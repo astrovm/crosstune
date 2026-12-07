@@ -1302,16 +1302,13 @@ internal object Readings {
     private const val POINTS = ".．"
 
     /**
-     * The digit at [at] as written half width, when it's a full-width one in a number of more than one digit, or on either
-     * side of a point between digits: ２１人 reads as 21人 does, and ２．２人 as 2．2人. Each full-width digit is a word of
-     * its own to the dictionaries, so ２１人 would be に and １人, ひとり, and ２．２人 に． and ふたり.
+     * The digit at [at] as written half width, when it's a full-width one in a number of more than one digit, or after a
+     * point between digits: ２１人 reads as 21人 does, and ２．２人 as ２．2人. Each full-width digit is a word of its own to
+     * the dictionaries, so ２１人 would be に and １人, ひとり, and ２．２人 に． and ふたり.
      */
     private fun halfWidthInNumber(line: String, at: Int): Char? = line[at].takeIf { it in '０'..'９' }
-        ?.takeIf { line.getOrNull(at - 1)?.isDigit() == true || line.getOrNull(at + 1)?.isDigit() == true || afterPoint(line, at) || beforePoint(line, at) }
+        ?.takeIf { line.getOrNull(at - 1)?.isDigit() == true || line.getOrNull(at + 1)?.isDigit() == true || afterPoint(line, at) }
         ?.let { '0' + (it - '０') }
-
-    /** Whether the digit at [at] comes before a point between digits, the 1 of 1.5 or 1．5. */
-    private fun beforePoint(line: String, at: Int) = line.getOrNull(at + 1)?.let { it in POINTS } == true && line.getOrNull(at + 2)?.isDigit() == true
 
     /** Digits, also as written full width, and the kanji counting with them. */
     private val KANJI_DIGITS = ("1一2二3三4四5五6六7七8八9九" + "１一２二３三４四５五６六７七８八９九").chunked(2).associate { it[0] to it[1] }
@@ -2228,16 +2225,20 @@ internal object Readings {
      * kana, 3分の2, 4分の3拍子, 3分のいち, 3分の何, it's a fraction; where the line or the phrase ends after の, at a
      * mark, it can't be told, and stays as the dictionaries read it.
      */
-    private fun minutesBeforeNo(pieces: List<Piece>): List<Piece> = pieces.indices.flatMap { at ->
-        val piece = pieces[at]
-        val alone = piece.takeIf { minutesAt(pieces, at - 1) && it.subkind == "接尾" }?.let { alone(it.surface) }
-        when {
-            minutesAt(pieces, at) -> listOf(
-                Piece("分", "ふん", "名詞", "接尾", end = piece.end - 1, reader = Reader.RULES),
-                Piece("の", "の", "助詞", "連体化", end = piece.end, reader = Reader.RULES)
-            )
-            alone != null -> listOf(Piece(piece.surface, alone, "名詞", "一般", end = piece.end, reader = Reader.RULES))
-            else -> listOf(piece)
+    private fun minutesBeforeNo(pieces: List<Piece>): List<Piece> {
+        val minutes = pieces.indices.map { minutesAt(pieces, it) }
+        return pieces.indices.flatMap { at ->
+            val piece = pieces[at]
+            val alone = piece.takeIf { minutes.getOrNull(at - 1) == true && it.subkind == "接尾" }?.let { alone(it.surface) }
+            when {
+                // の ends where 分の did; nothing reads where 分 ends.
+                minutes[at] -> listOf(
+                    Piece("分", "ふん", "名詞", "接尾", reader = Reader.RULES),
+                    Piece("の", "の", "助詞", "連体化", end = piece.end, reader = Reader.RULES)
+                )
+                alone != null -> listOf(Piece(piece.surface, alone, "名詞", "一般", end = piece.end, reader = Reader.RULES))
+                else -> listOf(piece)
+            }
         }
     }
 
@@ -2246,7 +2247,7 @@ internal object Readings {
      * that starts with a kanji that is no number or with katakana: [minutesBeforeNo] reads those as minutes.
      */
     private fun minutesAt(pieces: List<Piece>, at: Int): Boolean {
-        val piece = pieces.getOrNull(at) ?: return false
+        val piece = pieces[at]
         val number = pieces.getOrNull(at - 1)?.surface?.let(::digitsOf)
         val next = pieces.drop(at + 1).firstOrNull { it.surface.isNotBlank() }
         val first = next?.surface?.first()
@@ -2285,7 +2286,7 @@ internal object Readings {
         val piece = pieces[at]
         val counter = piece.surface.drop(1).ifEmpty { pieces.getOrNull(at + 1)?.surface.orEmpty() }.firstOrNull()
         val lone = piece.surface.getOrNull(1)?.let { it.isDigit() || it in POINTS } != true
-        val digit = digitsOf(piece.surface.take(1))?.takeIf { lone && counter != null && (isHan(counter) || counter == 'つ') }
+        val digit = digitsOf(piece.surface.take(1))?.takeIf { lone && counter?.let(::isHan) == true }
         val name = digit?.let { DIGIT_NAMES[it.single() - '0'] }
         // Only いち, はち and ろく run into a counter, いっぷん, as ranInto has it: よっか, 4日, is a word of its own.
         val runInto = name?.takeIf { it.last() in "ちく" }?.dropLast(1)?.plus("っ")
