@@ -5369,6 +5369,33 @@ class MainViewModelTest {
     }
 
     @Test
+    fun searchingACardWhoseLinkIsAlreadyMadeDoesNotLookItUpAgain() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        // An older matcher found this. YouTube Music doesn't answer now, so the card keeps it, to be looked up again next time.
+        fake.handler = { FakeSpotify.html(it, "{}", code = 503) }
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val older = PreparedLink(ytLink, exact = true, matchingEnabled = true, olderMatcher = 1)
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band", album = "The Album"), mapOf("YOUTUBE_MUSIC" to older))
+        HistoryStore(prefs()).add(entry)
+        val model = model()
+        val effects = mutableListOf<Effect>()
+        model.viewModelScope.launch { model.effects.collect { effects += it } }
+        model.showHistoryEntry(entry)
+        until("the card's link was made") { !model.lookingUp && model.uiState.resultDestination in model.uiState.destinationUrls }
+        val made = model.uiState.destinationUrls.getValue(model.uiState.resultDestination)
+        assertEquals(older, made)
+        val asked = fake.requestedUrls.count { "music.youtube.com" in it }
+        assertTrue(asked > 0)
+        model.searchResult()
+        assertFalse(model.uiState.isMatching)
+        assertFalse(model.lookingUp)
+        idle()
+        assertTrue(effects.filterIsInstance<Effect.Open>().single().url.contains("/search"))
+        assertEquals(asked, fake.requestedUrls.count { "music.youtube.com" in it })
+        assertEquals(made, model.uiState.destinationUrls[model.uiState.resultDestination])
+    }
+
+    @Test
     fun anUncheckedRecentCardCanShareTheOriginalLinkWhileItsAlbumIsHeld() {
         prefs().edit().putString("default_target", "DEEZER").commit()
         withHeldRecentAlbum { model, entry, _, _ ->

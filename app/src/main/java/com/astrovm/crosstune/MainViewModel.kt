@@ -2712,8 +2712,9 @@ internal class MainViewModel(
         // Whatever was on its way to open or play, the search is what was asked for now.
         pendingOpen = false
         pendingPlay = false
-        // Open the search now, but still make the card's link from the details that come back.
-        prepareResultDestination()
+        // Open the search now. A link still being made, as while a Recent song's album is asked, is made again from the
+        // details that come back. One already made stays as it is, so a search costs no lookup and keeps Play and Open.
+        if (lookingUp || destination !in uiState.destinationUrls) prepareResultDestination()
         effectChannel.trySend(opening(destination.searchUrl(searchQuery(result)).forSharing(), destination.packageName, finishAfterOpen = false))
     }
 
