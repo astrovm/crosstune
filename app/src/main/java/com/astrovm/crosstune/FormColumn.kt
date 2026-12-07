@@ -30,11 +30,11 @@ internal fun FormColumn(modifier: Modifier, verticalArrangement: Arrangement.Ver
     Column(modifier = Modifier.then(FormToItsFoot(LocalFormPage.current)).then(modifier), verticalArrangement = verticalArrangement, content = content)
 }
 
-private data class FormToItsFoot(val page: ScrollState?) : ModifierNodeElement<FormToItsFootNode>() {
+private data class FormToItsFoot(private val page: ScrollState?) : ModifierNodeElement<FormToItsFootNode>() {
     override fun create() = FormToItsFootNode(page)
 
     override fun update(node: FormToItsFootNode) {
-        node.page = page
+        node.at(page)
     }
 }
 
@@ -44,11 +44,16 @@ private data class FormToItsFoot(val page: ScrollState?) : ModifierNodeElement<F
  * bigger one only where it fits matters, as the page shows an ask that's too big for it anyway when it's the only one
  * it keeps, which it is where what asked is already in sight, and that would take the field's own top out of sight.
  */
-private class FormToItsFootNode(var page: ScrollState?) : Modifier.Node(), BringIntoViewModifierNode, LayoutAwareModifierNode {
+private class FormToItsFootNode(private var page: ScrollState?) : Modifier.Node(), BringIntoViewModifierNode, LayoutAwareModifierNode {
     private lateinit var form: LayoutCoordinates
 
     override fun onPlaced(coordinates: LayoutCoordinates) {
         form = coordinates
+    }
+
+    /** On the page the form is on now. */
+    fun at(page: ScrollState?) {
+        this.page = page
     }
 
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {

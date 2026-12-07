@@ -55,13 +55,14 @@ class FormColumnTest {
     private var formThere by mutableStateOf(true)
     private var childThere by mutableStateOf(true)
     private var askAtOnce = false
+    private var pageHeight by mutableStateOf(200.dp)
 
     private fun setContent() {
         composeRule.setContent {
             scope = rememberCoroutineScope()
             val page = rememberScrollState()
             CompositionLocalProvider(LocalFormPage provides page.takeIf { known }) {
-                Column(Modifier.height(200.dp).fillMaxWidth().verticalScroll(page)) {
+                Column(Modifier.height(pageHeight).fillMaxWidth().verticalScroll(page)) {
                     Spacer(Modifier.height(600.dp))
                     if (formThere) {
                         FormColumn(modifier = Modifier, verticalArrangement = Arrangement.Top) {
@@ -164,5 +165,16 @@ class FormColumnTest {
         composeRule.runOnIdle { scope.launch { requester.bringIntoView(Rect(0f, 20f, 10f, 30f)) } }
         composeRule.waitForIdle()
         assertEquals("the child's top at the page's", 0f, composeRule.onNodeWithTag("child").getUnclippedBoundsInRoot().top.value, 0.5f)
+    }
+
+    @Test
+    fun theFormsFootIsShownWithWhatAskedWhereItFitsThePageToTheDp() {
+        known = true
+        // The child at the form's top, to its foot: 40, 100 and 40 dp.
+        pageHeight = 180.dp
+        setContent()
+        ask()
+        assertEquals("the foot shown", true, shown("foot"))
+        assertEquals("the child shown", true, shown("child"))
     }
 }
