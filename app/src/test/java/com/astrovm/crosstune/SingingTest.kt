@@ -789,9 +789,14 @@ class SingingTest {
             plays(positionMs = 1_000)
             waitUntil { downloadStarted.count == 0L }
             assertTrue("Expected sound tap to be closed while model downloads", tapClosed.get())
-            // Changing songs or pausing following must not cancel the automatic download.
+            // Changing songs or pausing following must not cancel the automatic download: it runs to its end, where
+            // what came isn't the model, so the download by hand is offered.
             composeRule.runOnIdle { model().pauseFollowingNext() }
             composeRule.runOnIdle { model().dismissLyrics() }
+            assertNull(model().uiState.singingModel)
+            releaseDownload.countDown()
+            assertTrue(downloadDone.await(5, TimeUnit.SECONDS))
+            waitUntil { model().uiState.singingModel == ModelOffer.MISSING }
             assertFalse("Expected automatic model download to survive song change", downloadCancelled.get())
         } finally {
             MainActivity.cleanSoundFactory = cleanSound

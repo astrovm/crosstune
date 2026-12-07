@@ -287,7 +287,7 @@ class UnsungTest {
     }
 
     @Test
-    fun aSpeechModelDownloadTakenOverByHandLeavesTheSongTakenForOneItCantHear() {
+    fun aSpeechModelDownloadTakenOverByHandIsWaitedForInstead() {
         singing.missing = true
         var autoCancelled = false
         singing.fetchedIfAllowed = {
@@ -299,37 +299,83 @@ class UnsungTest {
             }
         }
         val landed = CompletableDeferred<Boolean>()
-        singing.fetched = { landed.await() }
+        singing.fetched = { landed.await().also { if (it) singing.missing = false } }
+        singing.answers = listOf(null, music)
         openLyrics()
         waitUntil { singing.hears == 1 }
-        // Asked for by hand, the download it waited on stops: it can't tell an instrumental without it, as before there was one.
+        // Pressed while it waits, as the offer can still show from a song on mobile data: the download it waited on
+        // stops, and the one by hand is waited on instead.
         composeRule.runOnIdle { model().fetchSingingModel() }
-        waitUntil { autoCancelled && problems() == listOf("no_lyrics") }
+        waitUntil { autoCancelled }
+        passes(MainViewModel.VOICE_PAUSE_MS * 2)
+        assertEquals(emptyList<String>(), problems())
         assertEquals(1, singing.hears)
-        landed.complete(false)
+        landed.complete(true)
+        waitUntil { singing.hears == 2 }
+        repeat(MainViewModel.VOICE_TRIES) { passes(MainViewModel.VOICE_PAUSE_MS) }
+        waitUntil { singing.hears == 1 + MainViewModel.VOICE_TRIES }
+        assertEquals(emptyList<String>(), problems())
     }
 
     @Test
-    fun aVoiceCheckWhileTheSpeechModelComesByHandDoesntWaitForIt() {
-        singing.answers = listOf(music, null)
+    fun aVoiceCheckWhileTheSpeechModelComesByHandWaitsForIt() {
+        singing.answers = listOf(music, null, music)
         var autoFetches = 0
         singing.fetchedIfAllowed = {
             autoFetches++
             false
         }
         val landed = CompletableDeferred<Boolean>()
-        singing.fetched = { landed.await() }
+        singing.fetched = { landed.await().also { if (it) singing.missing = false } }
         openLyrics()
         waitUntil { singing.hears == 1 }
         // Between whiles, the model goes missing and is asked for by hand.
         singing.missing = true
         composeRule.runOnIdle { model().fetchSingingModel() }
         passes(MainViewModel.VOICE_PAUSE_MS)
-        // The next while misses it: none is fetched beside the one by hand, and it isn't heard again for it.
-        waitUntil { problems() == listOf("no_lyrics") }
-        assertEquals(2, singing.hears)
+        // The next while misses it: none is fetched beside the one by hand, which is waited for.
+        waitUntil { singing.hears == 2 }
+        passes(MainViewModel.VOICE_PAUSE_MS * 2)
+        assertEquals(emptyList<String>(), problems())
         assertEquals(0, autoFetches)
-        landed.complete(false)
+        landed.complete(true)
+        waitUntil { singing.hears == 3 }
+        assertEquals(emptyList<String>(), problems())
+        assertEquals(0, autoFetches)
+    }
+
+    @Test
+    fun aSpeechModelDownloadClosedWhileWaitedForLeavesTheSongTakenForOneItCantHear() {
+        singing.missing = true
+        singing.fetchedIfAllowed = { awaitCancellation() }
+        singing.fetched = { awaitCancellation() }
+        openLyrics()
+        waitUntil { singing.hears == 1 }
+        composeRule.runOnIdle { model().fetchSingingModel() }
+        passes(MainViewModel.VOICE_PAUSE_MS)
+        assertEquals(emptyList<String>(), problems())
+        // Not wanted after all: without it, it's reported as it always was.
+        composeRule.runOnIdle { model().closeSingingModel() }
+        waitUntil { problems() == listOf("no_lyrics") }
+        assertEquals(1, singing.hears)
+    }
+
+    @Test
+    fun aSongPausedWhileTheSpeechModelDownloadsIsHeardOnceItPlaysAgain() {
+        singing.missing = true
+        val landed = CompletableDeferred<Boolean>()
+        singing.fetchedIfAllowed = { landed.await().also { if (it) singing.missing = false } }
+        singing.answers = listOf(null, music)
+        openLyrics()
+        waitUntil { singing.hears == 1 }
+        plays(playing = false)
+        landed.complete(true)
+        passes(MainViewModel.VOICE_PAUSE_MS * 2)
+        // Paused when the model lands, the mic stays shut.
+        assertEquals(1, singing.hears)
+        plays()
+        waitUntil { singing.hears == 2 }
+        assertEquals(emptyList<String>(), problems())
     }
 
     @Test
@@ -807,6 +853,22 @@ class UnsungTest {
         assertEquals(MainViewModel.VOICE_TRIES + 1, singing.hears)
         assertTrue(shows(R.string.lyrics_instrumental))
         assertFalse(showsWords())
+        assertEquals(emptyList<String>(), problems())
+    }
+
+    @Test
+    fun wordsHeldWithoutTheSpeechModelShowAtOnceAndTheModelIsFetchedForNextTime() {
+        markedOnLrclibWithWords()
+        singing.missing = true
+        var autoFetches = 0
+        singing.fetchedIfAllowed = {
+            autoFetches++
+            awaitCancellation()
+        }
+        openLyrics(::showsWords)
+        waitUntil { autoFetches == 1 }
+        assertEquals(1, singing.hears)
+        assertFalse(shows(R.string.lyrics_instrumental))
         assertEquals(emptyList<String>(), problems())
     }
 
