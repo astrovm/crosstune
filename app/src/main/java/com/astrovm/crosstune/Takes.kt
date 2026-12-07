@@ -65,9 +65,8 @@ internal object Takes {
         val first = words.firstOrNull().orEmpty()
         val mark = UNPLUGGED_MARKS.firstOrNull(first::startsWith) ?: return false
         if (mark == UNPLUGGED && first != UNPLUGGED) return false
-        val rest = (listOf(first.removePrefix(mark)) + words.drop(1)).filter(String::isNotEmpty)
-            .dropLastWhile { it in VERSION_ENDINGS || it.all(Char::isDigit) }
-        return !endsInTake(rest)
+        // The mark itself ends in no take, so the tag's end is read with it: "アンプラグドリミックス" ends in a remix.
+        return !endsInTake(words.dropLastWhile { it in VERSION_ENDINGS || it.all(Char::isDigit) })
     }
 
     /** The last of [words] is another take: "Remix", "Covers", "Off Vocal", or a word that ends in "リミックス" or "카라오케". */
