@@ -64,8 +64,10 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 16 can prove a parenthesized catalog alias from both credited video titles.
  * Version 17 checks the recording and artist across Apple Music, Deezer and MusicBrainz.
  * Version 18 opens an explicit or a clean edition by Apple's badge, or the first, and a radio edit's album take.
+ * Version 22, past the albums' 20 and 21 (HistoryStore), reads a credit's guests and separators written in wide or styled
+ * letters, "ｆｅａｔ．" or "＆", and a separator that starts a credit as part of its first name, "X JAPAN" or "FT Island".
  */
-internal const val MATCH_VERSION = 18
+internal const val MATCH_VERSION = 22
 
 /**
  * TIDAL finds an album's edition, so with the link's unread, as when its service failed, it isn't looked for yet. Nor is

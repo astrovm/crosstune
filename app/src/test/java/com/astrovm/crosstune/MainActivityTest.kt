@@ -2235,7 +2235,16 @@ class MainActivityTest {
 
     @Test
     fun aRecentAlbumFoundBeforeLinksCountedIsLookedUpAgain() =
-        assertRecentAlbumOpens(storedAt = MATCH_VERSION, opened = "https://tidal.com/browse/album/8", searches = 1)
+        assertRecentAlbumOpens(storedAt = olderMatcher, opened = "https://tidal.com/browse/album/8", searches = 1)
+
+    /**
+     * PR #1473: what was found before a credit's guests and separators were read in wide and styled letters, and before a
+     * separator that starts a credit was read as part of its name, as "X JAPAN", is found again, even at the last version
+     * main kept anything at.
+     */
+    @Test
+    fun aRecentAlbumFoundBeforeWideCreditsWereReadIsLookedUpAgain() =
+        assertRecentAlbumOpens(storedAt = HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, opened = "https://tidal.com/browse/album/8", searches = 1)
 
     @Test
     fun aRecentAlbumFoundSinceLinksCountedOpensWhatItKept() =
@@ -2244,7 +2253,7 @@ class MainActivityTest {
     @Test
     fun aRecentAlbumMissedBeforeLinksCountedIsLookedUpAgain() =
         // The standard album was missed once, and the deluxe one Apple names alike was given that miss, a search.
-        assertRecentAlbumOpens(storedAt = MATCH_VERSION, opened = "https://tidal.com/browse/album/8", searches = 1, kept = recordsSearch)
+        assertRecentAlbumOpens(storedAt = olderMatcher, opened = "https://tidal.com/browse/album/8", searches = 1, kept = recordsSearch)
 
     /**
      * A deluxe album Recent kept with the answer of the standard one Apple names alike, from before answers were kept by
@@ -2262,18 +2271,18 @@ class MainActivityTest {
     @Test
     fun aRecentAlbumFoundBeforeLinksCountedKeepsItsAnswerUntilALookupAnswers() {
         // Offline, the lookup can't answer, so what Recent kept opens, and stays to be looked up again.
-        keepRecentRecord(standardRecord, storedAt = MATCH_VERSION)
+        keepRecentRecord(standardRecord, storedAt = olderMatcher)
         fake.handler = { throw IOException("offline") }
         launch()
         assertEquals("https://tidal.com/browse/album/7", openRecentRecord())
-        assertEquals(MATCH_VERSION, recentRecordsVersion())
+        assertEquals(olderMatcher, recentRecordsVersion())
         // Online, it's looked up, once: what's found is kept at an album's version now, and opens from then on.
         fake.requestedUrls.clear()
         fake.handler = ::recordOnTidal
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
-        // A TIDAL album's version is past every album's, as TIDAL looks for its edition too.
-        assertEquals(HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, recentRecordsVersion())
+        // A TIDAL album's version is past every album's, as TIDAL looks for its edition too, and never before the matcher's.
+        assertEquals(maxOf(MATCH_VERSION, HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION), recentRecordsVersion())
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
     }
@@ -2281,19 +2290,19 @@ class MainActivityTest {
     @Test
     fun anAlbumOpenedAgainKeepsWhatAnOlderMatcherFoundWhileItsLookupFails() {
         // The link opened again, as when shared once more, offline: Recent says what it is, but Deezer and TIDAL can't.
-        keepRecentRecord(standardRecord, storedAt = MATCH_VERSION)
+        keepRecentRecord(standardRecord, storedAt = olderMatcher)
         fake.handler = { throw IOException("offline") }
         val model = ViewModelProvider(launch())[MainViewModel::class.java]
         resolveTyped("https://music.apple.com/us/album/record/1500000002")
         waitForDestinationReady()
         assertEquals("https://tidal.com/browse/album/7", model.destinationUrl())
-        assertEquals(MATCH_VERSION, recentRecordsVersion())
+        assertEquals(olderMatcher, recentRecordsVersion())
     }
 
     @Test
     fun aRecentAlbumFoundBeforeLinksCountedOpensASearchWithoutExactMatching() {
         // Nothing is looked up then, so the old answer isn't kept for a lookup that didn't answer: a search opens, as for any.
-        keepRecentRecord(standardRecord, storedAt = MATCH_VERSION)
+        keepRecentRecord(standardRecord, storedAt = olderMatcher)
         prefs().edit().putBoolean("play_right_away", false).commit()
         fake.handler = ::recordOnTidal
         launch()
@@ -2306,11 +2315,11 @@ class MainActivityTest {
         // Deezer can say an album isn't there, but a miss an older matcher kept is what's looked up again, not proof: offline,
         // its search opens, as a lookup that didn't answer, rather than the album's own link, which a miss opens here.
         prefs().edit().putString("not_found", "ORIGINAL").commit()
-        keepRecentRecord(recordsDeezerSearch, storedAt = MATCH_VERSION, target = "DEEZER")
+        keepRecentRecord(recordsDeezerSearch, storedAt = olderMatcher, target = "DEEZER")
         fake.handler = { throw IOException("offline") }
         launch()
         assertEquals(recordsDeezerSearch.url, openRecentRecord())
-        assertEquals(MATCH_VERSION, recentRecordsVersion("DEEZER"))
+        assertEquals(olderMatcher, recentRecordsVersion("DEEZER"))
     }
 
     @Test
@@ -2326,7 +2335,7 @@ class MainActivityTest {
     @Test
     fun anAlbumOpenedAgainIsntMissingByAnOlderMatchersMissWhileItsLookupFails() {
         // The card, offline: the older miss is its search, not an album Deezer doesn't have.
-        keepRecentRecord(recordsDeezerSearch, storedAt = MATCH_VERSION, target = "DEEZER")
+        keepRecentRecord(recordsDeezerSearch, storedAt = olderMatcher, target = "DEEZER")
         fake.handler = { throw IOException("offline") }
         val model = ViewModelProvider(launch())[MainViewModel::class.java]
         resolveTyped("https://music.apple.com/us/album/record/1500000002")
@@ -2336,6 +2345,15 @@ class MainActivityTest {
     }
 
     private val recordsDeezerSearch = PreparedLink("https://www.deezer.com/search/Record%20Band", exact = false, matchingEnabled = true)
+
+    /**
+     * A version of the matcher older than an album's, as before answers were kept by their link: below
+     * [HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION], and so below [MATCH_VERSION] too.
+     */
+    private val olderMatcher = HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION - 1
+
+    /** The version an album's answer is kept at now. */
+    private val albumsMatcher = maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
 
     private val standardRecord = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
 
@@ -2350,13 +2368,13 @@ class MainActivityTest {
         val kept = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
         HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Record", "Band", ItemType.PLAYLIST), mapOf("TIDAL" to kept)))
         val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
-        stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
+        stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", albumsMatcher)
         prefs().edit().putString(HistoryStore.KEY_HISTORY, stored.toString()).commit()
         fake.handler = ::recordOnTidal
         launch()
         assertEquals(kept.url, openRecentRecord())
         assertEquals(0, recordSearches())
-        assertEquals(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, recentRecordsVersion())
+        assertEquals(albumsMatcher, recentRecordsVersion())
     }
 
     /** Recent with Apple's deluxe Record, by Band, and [kept] for [target], written by the matcher's version [storedAt], or now's. */
