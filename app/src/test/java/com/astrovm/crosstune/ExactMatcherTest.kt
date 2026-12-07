@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -14,10 +15,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
@@ -45,6 +49,7 @@ import java.util.concurrent.TimeUnit.SECONDS
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.GZIPInputStream
+import java.io.File
 import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlin.time.Duration.Companion.milliseconds
@@ -934,6 +939,26 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun bandcampPageNamedForTheWholeCreditIsTheArtistsOwn() {
+        // Issue #1474: a name written with "&" or "/" is on a page named for all of it, as each of its names may be.
+        fun page(host: String, band: String) =
+            """{"auto":{"results":[{"type":"t","name":"Song","band_name":"$band","item_url_root":"https://$host.bandcamp.com","item_url_path":"https://$host.bandcamp.com/track/song"}]}}"""
+        respond(page("lenalinus", "Lena&Linus"))
+        assertEquals("https://lenalinus.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Lena&Linus")) })
+        respond(page("acdc", "AC/DC"))
+        assertEquals("https://acdc.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "AC/DC")) })
+        respond(page("linus", "Linus"))
+        assertEquals("https://linus.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Lena&Linus")) })
+        // A page named for more than the credit is still someone else's.
+        respond(page("lenalinusfans", "Lena&Linus"))
+        assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Lena&Linus")) })
+        // The page must be named for the song's own credit: a "DC"'s song on a page named for all of "AC/DC" is no
+        // "AC/DC" song, as each matches a different name of the link's.
+        respond(page("acdc", "DC"))
+        assertNull(runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "AC/DC")) })
+    }
+
+    @Test
     fun bandcampIgnoresUploadsCreditedToTheArtistFromSomeoneElsesPage() {
         respond(
             """{"auto":{"results":[
@@ -1586,6 +1611,22 @@ class ExactMatcherTest {
         val before = asked.size
         assertNull(runBlocking { matcher.find(MusicService.SPOTIFY, song.copy(artist = "")) })
         assertEquals(before, asked.size)
+    }
+
+    @Test
+    fun theFirstOfTwoArtistsWrittenWithASlashIsLookedAmong() {
+        // Issue #1474: "川村ミナ/Blue Sky Band" credits two artists, and the songs of the first are asked for.
+        val song = "3songDDDDDDDDDDDDDDDDD"
+        fake.handler = { request ->
+            when (request.url.host) {
+                "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+                else -> FakeSpotify.html(request, FakeSpotify.artistPage("川村ミナ, Blue Sky Band", Triple("Song", song, 200)))
+            }
+        }
+        val asked = mutableListOf<String>()
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name -> asked += name; "1minaAAAAAAAAAAAAAAAAA".takeIf { name == "川村ミナ" } })
+        assertEquals("https://open.spotify.com/track/$song", runBlocking { matcher.find(MusicService.SPOTIFY, MusicMetadata("Song", "川村ミナ/Blue Sky Band", lengthMs = 200_000)) })
+        assertEquals(listOf("川村ミナ"), asked)
     }
 
     @Test
@@ -4513,6 +4554,818 @@ class ExactMatcherTest {
     private val video = "https://music.youtube.com/watch?v=video000000"
 
     @Test
+    fun aSignWithoutSpacesStillSplitsACreditIntoItsArtists() {
+        // Issue #1474: real credits write two artists as "X/Y", so a row by either one is theirs.
+        assertEquals(video, findsVideo("Song", "川村ミナ/Blue Sky Band", "Song", "川村ミナ"))
+        assertEquals(video, findsVideo("Song", "川村ミナ/Blue Sky Band", "Song", "Blue Sky Band"))
+        // An act named with "&" matches itself whole, and a row by half of it, as main has it.
+        assertEquals(video, findsVideo("Song", "Lena&Linus", "Song", "Lena&Linus"))
+        assertEquals(video, findsVideo("Song", "Lena&Linus", "Song", "Linus"))
+        assertEquals(video, findsVideo("Back In Black", "AC/DC", "Back In Black", "AC/DC"))
+        // A duo credited with spaces around the sign matches a row by either one.
+        assertEquals(video, findsVideo("Song", "Fake Duo & Corvo", "Song", "Corvo"))
+        assertEquals(video, findsVideo("Song", "Fake Duo / Corvo", "Song", "Fake Duo"))
+    }
+
+    /** The row YouTube Music's song search picks for "Song" by [artist], among rows of that name by each of [credits], in order. */
+    private fun youTubeMusicPicks(artist: String, vararg credits: String, title: String = "Song"): String? {
+        val rows = credits.mapIndexed { index, credit -> youTubeMusicRow(title, "$credit • Album • 3:00", videoId = "row$index".padEnd(11, '0')) }
+        respond(youTubeMusicPage(*rows.toTypedArray()))
+        return runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, artist)) }?.substringAfter("v=")
+    }
+
+    @Test
+    fun aRowByAcDcIsTakenOverAnEarlierRowByDcOnYouTubeMusic() {
+        // Issue #1474: a row by "AC/DC" says it's one band, so a "DC"'s song of the same name, though first, is another's.
+        assertEquals("row10000000", youTubeMusicPicks("AC/DC", "DC", "AC/DC", title = "Back In Black"))
+        // All of it with a guest is still theirs.
+        assertEquals("row10000000", youTubeMusicPicks("AC/DC", "DC", "AC/DC & Guest", "AC/DC", title = "Back In Black"))
+    }
+
+    @Test
+    fun aRowBySimonAndGarfunkelIsTakenOverAnEarlierRowBySimonOnYouTubeMusic() {
+        assertEquals("row10000000", youTubeMusicPicks("Simon & Garfunkel", "Simon", "Simon & Garfunkel"))
+    }
+
+    @Test
+    fun aRowByBothOfTwoArtistsIsTakenOverAnEarlierRowByOneOnYouTubeMusic() {
+        assertEquals("row10000000", youTubeMusicPicks("川村ミナ/青空バンド", "川村ミナ", "川村ミナ/青空バンド"))
+    }
+
+    @Test
+    fun aRowByEitherOfTwoArtistsIsTheirsWhereNoneIsByBothOnYouTubeMusic() {
+        // "X/Y" credits two artists: with no row by all of it, a row by either is theirs.
+        assertEquals("row00000000", youTubeMusicPicks("川村ミナ/青空バンド", "川村ミナ"))
+        assertEquals("row00000000", youTubeMusicPicks("川村ミナ/青空バンド", "青空バンド"))
+        // An act named with "&" matches a row by half of it, as on main, where no row is by all of it.
+        assertEquals("row00000000", youTubeMusicPicks("Lena&Linus", "Linus"))
+    }
+
+    @Test
+    fun knownLimitAnAcDcLinkStillTakesARowByDcWhereNoRowIsByAcDc() {
+        // Issue #1474's known limit: with no row by all of "AC/DC", nothing says it's one band, so its names count apart, as
+        // two artists' "X/Y" does, and a "DC"'s song of the same name is taken.
+        assertEquals("row00000000", youTubeMusicPicks("AC/DC", "DC", title = "Back In Black"))
+    }
+
+    private val backInBlack = MusicMetadata("Back In Black", "AC/DC")
+
+    @Test
+    fun aSongByAcDcIsTakenOverAnEarlierSongByDcOnApple() {
+        respond(
+            """{"results":[
+                {"trackName":"Back In Black","artistName":"DC","trackViewUrl":"https://music.apple.com/dc"},
+                {"trackName":"Back In Black","artistName":"AC/DC","trackViewUrl":"https://music.apple.com/acdc"}
+            ]}"""
+        )
+        assertEquals("https://music.apple.com/acdc", find(MusicService.APPLE_MUSIC, backInBlack))
+    }
+
+    @Test
+    fun aSongByAcDcIsTakenOverAnEarlierSongByDcOnDeezer() {
+        respond(
+            """{"data":[{"title":"Back In Black","link":"https://www.deezer.com/track/1","artist":{"name":"DC"}},
+                {"title":"Back In Black","link":"https://www.deezer.com/track/2","artist":{"name":"AC/DC"}}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/2", find(MusicService.DEEZER, backInBlack))
+    }
+
+    @Test
+    fun aSongByAcDcIsTakenOverAnEarlierSongByDcOnSpotify() {
+        val dc = "1dcAAAAAAAAAAAAAAAAAAA"
+        val band = "2acdcBBBBBBBBBBBBBBBBB"
+        spotifyKnows(listOf(dc, band), mapOf(dc to spotifyPage("Back In Black", "DC · Album · Song · 1990", 255), band to spotifyPage("Back In Black", "AC/DC · Back In Black · Song · 1980", 255)))
+        assertEquals("https://open.spotify.com/track/$band", find(MusicService.SPOTIFY, backInBlack))
+    }
+
+    @Test
+    fun aCopyByAcDcIsTakenOverAMorePlayedCopyByDcOnTidal() {
+        // TIDAL's copies under the code Deezer gives, the "DC"'s most played.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                if (request.url.queryParameter("isrc") == null) {
+                    """{"data":[{"title":"Back In Black","artist":{"name":"AC/DC"},"isrc":"AU0000000001","duration":255}]}"""
+                } else {
+                    """{"items":[{"id":1,"title":"Back In Black","artists":[{"name":"DC"}],"duration":255,"popularity":90},
+                        {"id":2,"title":"Back In Black","artists":[{"name":"AC/DC"}],"duration":255,"popularity":10}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/2", find(MusicService.TIDAL, backInBlack))
+    }
+
+    @Test
+    fun aSongByEitherOfTwoArtistsIsTakenOnAppleDeezerSpotifyAndTidalWhereNoneIsByBoth() {
+        // Issue #1474: "川村ミナ/青空バンド" credits two artists, and no song by all of it says otherwise.
+        val two = MusicMetadata("Song", "川村ミナ/青空バンド")
+        respond("""{"results":[{"trackName":"Song","artistName":"青空バンド","trackViewUrl":"https://music.apple.com/sora"}]}""")
+        assertEquals("https://music.apple.com/sora", find(MusicService.APPLE_MUSIC, two))
+        respond("""{"data":[{"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"川村ミナ"}}]}""")
+        assertEquals("https://www.deezer.com/track/1", find(MusicService.DEEZER, two))
+        val mina = "1minaAAAAAAAAAAAAAAAAA"
+        spotifyKnows(listOf(mina), mapOf(mina to spotifyPage("Song", "川村ミナ · Album · Song · 1990", 200)))
+        assertEquals("https://open.spotify.com/track/$mina", find(MusicService.SPOTIFY, two))
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                if (request.url.queryParameter("isrc") == null) {
+                    """{"data":[{"title":"Song","artist":{"name":"川村ミナ"},"isrc":"JP0000000001","duration":200}]}"""
+                } else {
+                    """{"items":[{"id":3,"title":"Song","artists":[{"name":"青空バンド"}],"duration":200,"popularity":10}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/3", find(MusicService.TIDAL, two))
+    }
+
+    /** A 3:00 link to "Song" by "Ann/Bea", where each service has it by "Ann" at 3:00, and by "Ann/Bea" too, but at 4:00. */
+    private val annAndBea = MusicMetadata("Song", "Ann/Bea", lengthMs = 180_000)
+
+    @Test
+    fun aSongByAllOfTheCreditAtAnotherLengthSaysNothingOfItOnApple() {
+        // A 4:00 song isn't the 3:00 link's, so its credit can't rule out the song that is.
+        respond(
+            """{"results":[
+                {"trackName":"Song","artistName":"Ann","trackTimeMillis":180000,"trackViewUrl":"https://music.apple.com/ann"},
+                {"trackName":"Song","artistName":"Ann/Bea","trackTimeMillis":240000,"trackViewUrl":"https://music.apple.com/both"}
+            ]}"""
+        )
+        assertEquals("https://music.apple.com/ann", find(MusicService.APPLE_MUSIC, annAndBea))
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditAtAnotherLengthSaysNothingOfItOnDeezer() {
+        respond(
+            """{"data":[{"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"Ann"},"duration":180},
+                {"title":"Song","link":"https://www.deezer.com/track/2","artist":{"name":"Ann/Bea"},"duration":240}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/1", find(MusicService.DEEZER, annAndBea))
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditAtAnotherLengthSaysNothingOfItOnSpotify() {
+        val ann = "1annAAAAAAAAAAAAAAAAAA"
+        val both = "2bothBBBBBBBBBBBBBBBBB"
+        spotifyKnows(listOf(ann, both), mapOf(ann to spotifyPage("Song", "Ann · Album · Song · 1990", 180), both to spotifyPage("Song", "Ann/Bea · Album · Song · 1990", 240)))
+        assertEquals("https://open.spotify.com/track/$ann", find(MusicService.SPOTIFY, annAndBea))
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditAtAnotherLengthSaysNothingOfItOnTidal() {
+        // Deezer's songs give the codes TIDAL is asked for: the 4:00 one can't rule out the 3:00 one's.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                when (request.url.queryParameter("isrc")) {
+                    null -> """{"data":[{"title":"Song","artist":{"name":"Ann"},"isrc":"XX0000000001","duration":180},
+                        {"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"XX0000000002","duration":240}]}"""
+                    "XX0000000001" -> """{"items":[{"id":1,"title":"Song","artists":[{"name":"Ann"}],"duration":180,"popularity":10}]}"""
+                    else -> """{"items":[{"id":2,"title":"Song","artists":[{"name":"Ann/Bea"}],"duration":240,"popularity":90}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/1", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun aCopyByAllOfTheCreditAtAnotherLengthSaysNothingOfItOnTidal() {
+        // Deezer credits the song to "Ann" only; TIDAL has a 4:00 copy by "Ann/Bea" under the same code.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                if (request.url.queryParameter("isrc") == null) {
+                    """{"data":[{"title":"Song","artist":{"name":"Ann"},"isrc":"XX0000000001","duration":180}]}"""
+                } else {
+                    """{"items":[{"id":1,"title":"Song","artists":[{"name":"Ann"}],"duration":180,"popularity":10},
+                        {"id":2,"title":"Song","artists":[{"name":"Ann/Bea"}],"duration":240,"popularity":90}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/1", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun aRowByAllOfTheCreditAtAnotherLengthSaysNothingOfItOnYouTubeMusic() {
+        val ann = youTubeMusicRow("Song", "Ann • Album • 3:00", videoId = "ann00000000")
+        val both = youTubeMusicRow("Song", "Ann/Bea • Album • 4:00", videoId = "both0000000")
+        namesAndTabs(songs = listOf(ann, both))
+        assertEquals("https://music.youtube.com/watch?v=ann00000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, annAndBea) })
+    }
+
+    @Test
+    fun aRowByAllOfTheCreditThatIsAnotherVersionOrCantPlaySaysNothingOfItOnYouTubeMusic() {
+        // Its live take, its disco mix, or a row with nothing to play is no row that opens.
+        val ann = youTubeMusicRow("Song", "Ann • Album • 3:00", videoId = "ann00000000")
+        for (both in listOf(
+            youTubeMusicRow("Song (Live)", "Ann/Bea • Album • 3:00", videoId = "both0000000"),
+            youTubeMusicRow("Song (Disco Version)", "Ann/Bea • Album • 3:30", videoId = "both0000000"),
+            youTubeMusicRow("Song", "Ann/Bea • Album • 3:00", browseId = "MPREb_both")
+        )) {
+            namesAndTabs(songs = listOf(ann, both))
+            assertEquals(both, "https://music.youtube.com/watch?v=ann00000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, annAndBea) })
+        }
+    }
+
+    @Test
+    fun anAppleSongByAllOfTheCreditAtAnotherLengthSaysNothingOfTheNamesFound() {
+        // YouTube Music has the song only by its Japanese name, which Japan's store gives; Apple's US store has it by "Ann",
+        // and by "Ann/Bea" at 4:00, which isn't the link's take.
+        val row = youTubeMusicRow("ソング", "Ann • Album • 3:00", videoId = "ann00000000")
+        namesAndTabs(
+            songs = listOf(row),
+            apple = mapOf("US" to appleSong("Song", "Ann", 180_000) + "," + appleSong("Song", "Ann/Bea", 240_000, id = 8)),
+            elsewhere = mapOf("JP" to appleSong("ソング", "Ann", 180_000))
+        )
+        assertEquals("https://music.youtube.com/watch?v=ann00000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, annAndBea) })
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditWithNoLinkSaysNothingOfItOnApple() {
+        // A song there's no link to can't open, so it can't rule out the one that can.
+        respond(
+            """{"results":[
+                {"trackName":"Song","artistName":"Ann","trackTimeMillis":180000,"trackViewUrl":"https://music.apple.com/ann"},
+                {"trackName":"Song","artistName":"Ann/Bea","trackTimeMillis":180000}
+            ]}"""
+        )
+        assertEquals("https://music.apple.com/ann", find(MusicService.APPLE_MUSIC, annAndBea))
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditWithNoLinkSaysNothingOfItOnDeezer() {
+        respond(
+            """{"data":[{"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"Ann"},"duration":180},
+                {"title":"Song","artist":{"name":"Ann/Bea"},"duration":180}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/1", find(MusicService.DEEZER, annAndBea))
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditWithNoLinkSaysNothingOfItOnSpotify() {
+        // Among the most played songs of the credit's first artist, which ListenBrainz doesn't know yet.
+        val ann = "1annAAAAAAAAAAAAAAAAAA"
+        fake.handler = { request ->
+            when (request.url.host) {
+                "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+                else -> FakeSpotify.html(
+                    request,
+                    """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[""" +
+                        """{"title":"Song","subtitle":"Ann","uri":"spotify:track:$ann","duration":180000},""" +
+                        """{"title":"Song","subtitle":"Ann/Bea","uri":"","duration":180000}]}}}}}}</script>"""
+                )
+            }
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name -> "6hp2uD84OrQ3u3ukmTjLz2".takeIf { name == "Ann" } })
+        assertEquals("https://open.spotify.com/track/$ann", runBlocking { matcher.find(MusicService.SPOTIFY, annAndBea) })
+    }
+
+    @Test
+    fun aSongByAllOfTheCreditWithNoCodeSaysNothingOfItOnTidal() {
+        // TIDAL is asked by the code of Deezer's song: one with none finds nothing there, so it can't rule out one that does.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                if (request.url.queryParameter("isrc") == null) {
+                    """{"data":[{"title":"Song","artist":{"name":"Ann"},"isrc":"XX0000000001","duration":180},
+                        {"title":"Song","artist":{"name":"Ann/Bea"},"duration":180}]}"""
+                } else {
+                    """{"items":[{"id":1,"title":"Song","artists":[{"name":"Ann"}],"duration":180,"popularity":10}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/1", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun aRowByAllOfTheCreditOnADiscoAlbumSaysNothingOfItOnYouTubeMusic() {
+        // With no length to tell, a row on a disco mix's album isn't opened for a link that doesn't ask for one.
+        val song = MusicMetadata("Song", "Ann/Bea")
+        val ann = youTubeMusicRow("Song", "Ann • Album • 3:00", videoId = "ann00000000")
+        val disco = youTubeMusicRow("Song", "Ann/Bea • Album (Disco Version) • 3:00", videoId = "both0000000")
+        namesAndTabs(songs = listOf(ann, disco))
+        assertEquals("https://music.youtube.com/watch?v=ann00000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, song) })
+    }
+
+    @Test
+    fun aRowByAllOfTheCreditOnALiveAlbumOpensWhereItsTheOnlyOne() {
+        // A plain title on a live album is a row the pick opens, so it's a row that can say the credit is one name.
+        val song = MusicMetadata("Song", "Ann/Bea")
+        namesAndTabs(songs = listOf(youTubeMusicRow("Song", "Ann/Bea • Live at the Hall • 3:00", videoId = "both0000000")))
+        assertEquals("https://music.youtube.com/watch?v=both0000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, song) })
+    }
+
+    @Test
+    fun aHalfNameRuledOutByAllOfTheCreditIsntTakenBackFromApple() {
+        // YouTube Music's rows by "AC/DC" rule out the "DC"'s, but disagree on the recording. Apple has only the "DC"'s song:
+        // its loose search mustn't make "DC" a name of the link's, and open the row the rule ruled out. Then the first row by
+        // "AC/DC" as long as the link opens.
+        val link = MusicMetadata("Song", "AC/DC", lengthMs = 180_000)
+        val dc = youTubeMusicRow("Song", "DC • Hits • 3:00", videoId = "dc000000000")
+        val short = youTubeMusicRow("Song", "AC/DC • Album One • 2:53", videoId = "acdc1000000")
+        val long = youTubeMusicRow("Song", "AC/DC • Album Two • 3:07", videoId = "acdc2000000")
+        namesAndTabs(songs = listOf(dc, short, long), apple = mapOf("US" to appleSong("Song", "DC", 180_000)))
+        assertEquals("https://music.youtube.com/watch?v=acdc1000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, link) })
+    }
+
+    @Test
+    fun aSongByPartOfTheCreditIsntTakenFromAppleOnceAllOfItIsKnown() {
+        // YouTube Music's rows by "Ann/Bea" say it's one name, but disagree on the recording. Apple has only a "Bea" song
+        // whose name holds the song's: its loose search mustn't make "Bea" and that name the link's, and open the "Bea" row.
+        val link = MusicMetadata("Blue Moon Tonight", "Ann/Bea", lengthMs = 180_000)
+        val short = youTubeMusicRow("Blue Moon Tonight", "Ann/Bea • Album One • 2:53", videoId = "both1000000")
+        val long = youTubeMusicRow("Blue Moon Tonight", "Ann/Bea • Album Two • 3:07", videoId = "both2000000")
+        val bea = youTubeMusicRow("Blue Moon Tonight Extra", "Bea • Hits • 3:00", videoId = "bea00000000")
+        namesAndTabs(songs = listOf(bea, short, long), apple = mapOf("US" to appleSong("Blue Moon Tonight Extra", "Bea", 180_000)))
+        assertEquals("https://music.youtube.com/watch?v=both1000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, link) })
+    }
+
+    @Test
+    fun aCopyByAcDcUnderOneCodeRulesOutACopyByDcUnderAnother() {
+        // Deezer gives two codes for the song; TIDAL has the "AC/DC"'s copy under the first, and a more played "DC"'s under the second.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                when (request.url.queryParameter("isrc")) {
+                    null -> """{"data":[{"title":"Back In Black","artist":{"name":"AC/DC"},"isrc":"AU0000000001","duration":255},
+                        {"title":"Back In Black","artist":{"name":"AC/DC"},"isrc":"AU0000000002","duration":255}]}"""
+                    "AU0000000001" -> """{"items":[{"id":2,"title":"Back In Black","artists":[{"name":"AC/DC"}],"duration":255,"popularity":10}]}"""
+                    else -> """{"items":[{"id":1,"title":"Back In Black","artists":[{"name":"DC"}],"duration":255,"popularity":90}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/2", find(MusicService.TIDAL, backInBlack))
+    }
+
+    /** "Back In Black" by "AC/DC", with the link's length: each service's songs are as long as it. */
+    private val backInBlackTimed = backInBlack.copy(lengthMs = 255_000)
+
+    @Test
+    fun aSongByAcDcAsLongAsTheLinkRulesOutOneByDcOnApple() {
+        // With the link's length known, a song as long says the credit is one name, as one of any length does without it.
+        respond(
+            """{"results":[
+                {"trackName":"Back In Black","artistName":"DC","trackTimeMillis":255000,"trackViewUrl":"https://music.apple.com/dc"},
+                {"trackName":"Back In Black","artistName":"AC/DC","trackTimeMillis":255000,"trackViewUrl":"https://music.apple.com/acdc"}
+            ]}"""
+        )
+        assertEquals("https://music.apple.com/acdc", find(MusicService.APPLE_MUSIC, backInBlackTimed))
+    }
+
+    @Test
+    fun aSongByAcDcAsLongAsTheLinkRulesOutOneByDcOnDeezer() {
+        respond(
+            """{"data":[{"title":"Back In Black","link":"https://www.deezer.com/track/1","artist":{"name":"DC"},"duration":255},
+                {"title":"Back In Black","link":"https://www.deezer.com/track/2","artist":{"name":"AC/DC"},"duration":255}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/2", find(MusicService.DEEZER, backInBlackTimed))
+    }
+
+    @Test
+    fun aSongByAcDcAsLongAsTheLinkRulesOutOneByDcOnSpotify() {
+        val dc = "1dcAAAAAAAAAAAAAAAAAAA"
+        val band = "2acdcBBBBBBBBBBBBBBBBB"
+        spotifyKnows(listOf(dc, band), mapOf(dc to spotifyPage("Back In Black", "DC · Album · Song · 1990", 255), band to spotifyPage("Back In Black", "AC/DC · Back In Black · Song · 1980", 255)))
+        assertEquals("https://open.spotify.com/track/$band", find(MusicService.SPOTIFY, backInBlackTimed))
+    }
+
+    @Test
+    fun aSongByAcDcAsLongAsTheLinkRulesOutOneByDcOnDeezerForTidal() {
+        // Deezer's "AC/DC" song as long as the link says the "DC"'s code isn't the song's, though TIDAL's copy under the
+        // "AC/DC" code is another length, and the "DC"'s copy is as long.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                when (request.url.queryParameter("isrc")) {
+                    null -> """{"data":[{"title":"Back In Black","artist":{"name":"DC"},"isrc":"AU0000000001","duration":255},
+                        {"title":"Back In Black","artist":{"name":"AC/DC"},"isrc":"AU0000000002","duration":255}]}"""
+                    "AU0000000001" -> """{"items":[{"id":1,"title":"Back In Black","artists":[{"name":"DC"}],"duration":255,"popularity":90}]}"""
+                    else -> """{"items":[{"id":2,"title":"Back In Black","artists":[{"name":"AC/DC"}],"duration":300,"popularity":10}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/2", find(MusicService.TIDAL, backInBlackTimed))
+    }
+
+    @Test
+    fun aCopyByAcDcAsLongAsTheLinkRulesOutOneByDcOnTidal() {
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                if (request.url.queryParameter("isrc") == null) {
+                    """{"data":[{"title":"Back In Black","artist":{"name":"AC/DC"},"isrc":"AU0000000001","duration":255}]}"""
+                } else {
+                    """{"items":[{"id":1,"title":"Back In Black","artists":[{"name":"DC"}],"duration":255,"popularity":90},
+                        {"id":2,"title":"Back In Black","artists":[{"name":"AC/DC"}],"duration":255,"popularity":10}]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/2", find(MusicService.TIDAL, backInBlackTimed))
+    }
+
+    @Test
+    fun anAlbumByAcDcRulesOutOneByDcOnTidal() {
+        // Deezer's albums give the barcodes TIDAL is asked for: the "DC"'s finds only its own, and the "AC/DC"'s finds a more
+        // played "DC" album of the same name too.
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Hits","artist":{"name":"DC"}},{"id":2,"title":"Hits","artist":{"name":"AC/DC"}}]}"""
+                "/album/1" -> """{"id":1,"upc":"100"}"""
+                "/album/2" -> """{"id":2,"upc":"200"}"""
+                else -> if (request.url.queryParameter("upc") == "100") """{"items":[{"id":7,"title":"Hits","artists":[{"name":"DC"}]}]}"""
+                else """{"items":[{"id":9,"title":"Hits","artists":[{"name":"DC"}],"popularity":90},{"id":8,"title":"Hits","artists":[{"name":"AC/DC"}],"popularity":10}]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        assertEquals("https://tidal.com/browse/album/8", find(MusicService.TIDAL, MusicMetadata("Hits", "AC/DC", ItemType.ALBUM)))
+    }
+
+    @Test
+    fun theFirstSongByAllOfTheCreditThatOpensIsTakenOnApple() {
+        // The last says the credit is one name, which rules out "Ann"'s; the first by all of it has no link to open.
+        respond(
+            """{"results":[
+                {"trackName":"Song","artistName":"Ann","trackTimeMillis":180000,"trackViewUrl":"https://music.apple.com/ann"},
+                {"trackName":"Song","artistName":"Ann/Bea","trackTimeMillis":180000},
+                {"trackName":"Song","artistName":"Ann/Bea","trackTimeMillis":180000,"trackViewUrl":"https://music.apple.com/annbea"}
+            ]}"""
+        )
+        assertEquals("https://music.apple.com/annbea", find(MusicService.APPLE_MUSIC, annAndBea))
+    }
+
+    @Test
+    fun theFirstSongByAllOfTheCreditThatOpensIsTakenOnDeezer() {
+        respond(
+            """{"data":[{"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"Ann"},"duration":180},
+                {"title":"Song","artist":{"name":"Ann/Bea"},"duration":180},
+                {"title":"Song","link":"https://www.deezer.com/track/3","artist":{"name":"Ann/Bea"},"duration":180}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/3", find(MusicService.DEEZER, annAndBea))
+    }
+
+    @Test
+    fun theFirstSongByAllOfTheCreditThatOpensIsTakenOnSpotify() {
+        // Among the most played songs of the credit's first artist, which ListenBrainz doesn't know yet.
+        val ann = "1annAAAAAAAAAAAAAAAAAA"
+        val both = "3bothCCCCCCCCCCCCCCCCC"
+        fake.handler = { request ->
+            when (request.url.host) {
+                "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+                else -> FakeSpotify.html(
+                    request,
+                    """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[""" +
+                        """{"title":"Song","subtitle":"Ann","uri":"spotify:track:$ann","duration":180000},""" +
+                        """{"title":"Song","subtitle":"Ann/Bea","uri":"","duration":180000},""" +
+                        """{"title":"Song","subtitle":"Ann/Bea","uri":"spotify:track:$both","duration":180000}]}}}}}}</script>"""
+                )
+            }
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name -> "6hp2uD84OrQ3u3ukmTjLz2".takeIf { name == "Ann" } })
+        assertEquals("https://open.spotify.com/track/$both", runBlocking { matcher.find(MusicService.SPOTIFY, annAndBea) })
+    }
+
+    @Test
+    fun aSongTidalHasNoneOfUnderTheWholeCreditsCodeIsAskedUnderTheOther() {
+        // Deezer credits one copy to "Ann" alone; TIDAL has nothing under the "Ann/Bea" copy's code, and the song under the other.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                when (request.url.queryParameter("isrc")) {
+                    null -> """{"data":[{"title":"Song","artist":{"name":"Ann"},"isrc":"AU0000000001","duration":180},
+                        {"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"AU0000000002","duration":180}]}"""
+                    "AU0000000001" -> """{"items":[{"id":1,"title":"Song","artists":[{"name":"Ann"},{"name":"Bea"}],"duration":180}]}"""
+                    else -> """{"items":[]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/1", find(MusicService.TIDAL, annAndBea))
+        assertEquals(listOf("AU0000000002", "AU0000000001"), fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") })
+    }
+
+    @Test
+    fun aSongTidalHasNoneOfUnderTheWholeCreditsCodeIsntAskedForAgain() {
+        // Both of Deezer's copies have one code: TIDAL is asked for it once.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                when (request.url.queryParameter("isrc")) {
+                    null -> """{"data":[{"title":"Song","artist":{"name":"Ann"},"isrc":"AU0000000001","duration":180},
+                        {"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"AU0000000001","duration":180}]}"""
+                    else -> """{"items":[]}"""
+                }
+            )
+        }
+        assertEquals(null, find(MusicService.TIDAL, annAndBea))
+        assertEquals(listOf("AU0000000001"), fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") })
+    }
+
+    @Test
+    fun aCopyByPartOfTheCreditIsntTakenFromTidalUnderAnotherCode() {
+        // Deezer's "Ann/Bea" says the credit is one name: TIDAL's copy credited to "Bea" alone, under the code of Deezer's
+        // "Bea", is hers, not the link's, though TIDAL has nothing under the "Ann/Bea" code.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                when (request.url.queryParameter("isrc")) {
+                    null -> """{"data":[{"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"AU0000000001","duration":180},
+                        {"title":"Song","artist":{"name":"Bea"},"isrc":"AU0000000002","duration":180}]}"""
+                    "AU0000000002" -> """{"items":[{"id":9,"title":"Song","artists":[{"name":"Bea"}],"duration":180}]}"""
+                    else -> """{"items":[]}"""
+                }
+            )
+        }
+        assertEquals(null, find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun anAlbumByPartOfTheCreditIsntTakenFromTidalUnderAnotherBarcode() {
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Ann/Bea"}},{"id":2,"title":"Record","artist":{"name":"Bea"}}]}"""
+                "/album/1" -> """{"id":1,"upc":"100"}"""
+                "/album/2" -> """{"id":2,"upc":"200"}"""
+                else -> if (request.url.queryParameter("upc") == "200") """{"items":[{"id":7,"title":"Record","artists":[{"name":"Bea"}]}]}"""
+                else """{"items":[]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        assertEquals(null, find(MusicService.TIDAL, MusicMetadata("Record", "Ann/Bea", ItemType.ALBUM)))
+    }
+
+    @Test
+    fun aCopyAsLongAsTheLinkUnderAnotherCodeIsTakenOverOneOfAnotherLength() {
+        // TIDAL has nothing under the first "Ann/Bea" code, and only the extended mix under the second: the code Deezer
+        // credits to "Ann" is asked too, as main asked all three, and its copy is as long as the link.
+        fake.handler = { request ->
+            FakeSpotify.html(
+                request,
+                when (request.url.queryParameter("isrc")) {
+                    null -> """{"data":[{"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"AU0000000001","duration":180},
+                        {"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"AU0000000002","duration":270},
+                        {"title":"Song","artist":{"name":"Ann"},"isrc":"AU0000000003","duration":180}]}"""
+                    "AU0000000002" -> """{"items":[{"id":5,"title":"Song","artists":[{"name":"Ann"},{"name":"Bea"}],"duration":270,"popularity":90}]}"""
+                    "AU0000000003" -> """{"items":[{"id":6,"title":"Song","artists":[{"name":"Ann"},{"name":"Bea"}],"duration":180,"popularity":10}]}"""
+                    else -> """{"items":[]}"""
+                }
+            )
+        }
+        assertEquals("https://tidal.com/browse/track/6", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun anAlbumsBarcodeIsAskedOfTidalOnce() {
+        // Deezer's "Ann/Bea" album and its "Ann" one have one barcode, which TIDAL has nothing under: it's asked once.
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Ann/Bea"}},{"id":2,"title":"Record","artist":{"name":"Ann"}}]}"""
+                "/album/1", "/album/2" -> """{"upc":"100"}"""
+                else -> """{"items":[]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        assertEquals(null, find(MusicService.TIDAL, MusicMetadata("Record", "Ann/Bea", ItemType.ALBUM)))
+        assertEquals(listOf("100"), fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("upc") })
+    }
+
+    @Test
+    fun aDeezerSongAsLongAsTheLinkIsTakenOverAnEarlierOneOfAnotherLength() {
+        // By "Ann", for an "Ann/Bea" link: neither is by all of the credit, so neither comes first for that.
+        respond(
+            """{"data":[{"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"Ann"},"duration":270},
+                {"title":"Song","link":"https://www.deezer.com/track/2","artist":{"name":"Ann"},"duration":180}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/2", find(MusicService.DEEZER, annAndBea))
+    }
+
+    /** TIDAL with [copies] under the codes they're keyed by, and nothing under others; Deezer with [songs]. */
+    private fun tidalCopies(songs: String, copies: Map<String, String>) {
+        fake.handler = { request ->
+            FakeSpotify.html(request, request.url.queryParameter("isrc")?.let { """{"items":[${copies[it].orEmpty()}]}""" } ?: """{"data":[$songs]}""")
+        }
+    }
+
+    @Test
+    fun tidalIsAskedForTheCodesAsLongAsTheLinkFirst() {
+        // Three of Deezer's songs are another length, and TIDAL is asked for three codes at most: the one as long is first.
+        // By "Ann", for an "Ann/Bea" link, none is by all of the credit, so none comes first for that.
+        tidalCopies(
+            (1..3).joinToString(",") { """{"title":"Song","artist":{"name":"Ann"},"isrc":"AU000000000$it","duration":270}""" } +
+                """,{"title":"Song","artist":{"name":"Ann"},"isrc":"AU0000000004","duration":180}""",
+            mapOf("AU0000000004" to """{"id":4,"title":"Song","artists":[{"name":"Ann"}],"duration":180}""")
+        )
+        assertEquals("https://tidal.com/browse/track/4", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun aCopyByAllOfTheCreditRulesOutOneByAPartOnTidalWhereDeezerSaysNothing() {
+        // Deezer's "Ann/Bea" song is another length, so it says nothing of the credit; TIDAL's copies as long say it's one name.
+        tidalCopies(
+            """{"title":"Song","artist":{"name":"Ann"},"isrc":"AU0000000001","duration":180},
+                {"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"AU0000000002","duration":270}""",
+            mapOf(
+                "AU0000000001" to """{"id":1,"title":"Song","artists":[{"name":"Ann"}],"duration":180,"popularity":90}""",
+                "AU0000000002" to """{"id":2,"title":"Song","artists":[{"name":"Ann"},{"name":"Bea"}],"duration":180,"popularity":10}"""
+            )
+        )
+        assertEquals("https://tidal.com/browse/track/2", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun aCopyByPartOfTheCreditUnderTheWholeCreditsCodeDoesntStopTheFallback() {
+        // TIDAL credits the "Ann/Bea" code's copy to "Bea" alone, which Deezer's evidence rules out: the "Ann" code is asked.
+        tidalCopies(
+            """{"title":"Song","artist":{"name":"Ann/Bea"},"isrc":"AU0000000001","duration":180},
+                {"title":"Song","artist":{"name":"Ann"},"isrc":"AU0000000002","duration":180}""",
+            mapOf(
+                "AU0000000001" to """{"id":1,"title":"Song","artists":[{"name":"Bea"}],"duration":180}""",
+                "AU0000000002" to """{"id":6,"title":"Song","artists":[{"name":"Ann"},{"name":"Bea"}],"duration":180}"""
+            )
+        )
+        assertEquals("https://tidal.com/browse/track/6", find(MusicService.TIDAL, annAndBea))
+    }
+
+    @Test
+    fun anAlbumByAllOfTheCreditRulesOutOneByAPartOnTidalWhereDeezerSaysNothing() {
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Ann"}}]}"""
+                "/album/1" -> """{"id":1,"upc":"100"}"""
+                else -> """{"items":[{"id":7,"title":"Record","artists":[{"name":"Ann"}],"popularity":90},""" +
+                    """{"id":8,"title":"Record","artists":[{"name":"Ann"},{"name":"Bea"}],"popularity":10}]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        assertEquals("https://tidal.com/browse/album/8", find(MusicService.TIDAL, MusicMetadata("Record", "Ann/Bea", ItemType.ALBUM)))
+    }
+
+    @Test
+    fun aDuetCreditedToTheLeadInAnotherScriptStaysBesideOneByTheLeadAlone() {
+        // "リード" may be "Lead" written another way, so it can't be told to be a part of the credit: the duet stays first,
+        // as on main, though "Lead" alone says the lead is one name.
+        respond(
+            """{"data":[{"title":"Song","link":"https://www.deezer.com/track/1","artist":{"name":"リード feat. Guest"},"duration":180},
+                {"title":"Song","link":"https://www.deezer.com/track/2","artist":{"name":"Lead"},"duration":180}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/1", find(MusicService.DEEZER, MusicMetadata("Song", "Lead Feat. Guest", lengthMs = 180_000)))
+    }
+
+    @Test
+    fun aSongByAcDcWithAGuestRulesOutOneByDcOnDeezer() {
+        // The credit before its guest is the one name: "AC/DC" with a guest says it's one band, as "AC/DC" alone does.
+        respond(
+            """{"data":[{"title":"Back In Black","link":"https://www.deezer.com/track/1","artist":{"name":"DC"},"duration":255},
+                {"title":"Back In Black","link":"https://www.deezer.com/track/2","artist":{"name":"AC/DC feat. Guest"},"duration":255}]}"""
+        )
+        assertEquals("https://www.deezer.com/track/2", find(MusicService.DEEZER, backInBlackTimed.copy(artist = "AC/DC Feat. Guest")))
+    }
+
+    @Test
+    fun anAlbumTidalHasNoneOfUnderTheWholeCreditsBarcodeIsAskedUnderTheOther() {
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Ann"}},{"id":2,"title":"Record","artist":{"name":"Ann/Bea"}}]}"""
+                "/album/1" -> """{"id":1,"upc":"100"}"""
+                "/album/2" -> """{"id":2,"upc":"200"}"""
+                else -> if (request.url.queryParameter("upc") == "100") """{"items":[{"id":7,"title":"Record","artists":[{"name":"Ann"},{"name":"Bea"}]}]}"""
+                else """{"items":[]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        assertEquals("https://tidal.com/browse/album/7", find(MusicService.TIDAL, MusicMetadata("Record", "Ann/Bea", ItemType.ALBUM)))
+    }
+
+    @Test
+    fun anAlbumByAcDcIsTakenOverAnEarlierOneByDcOnYouTubeMusic() {
+        respond(
+            youTubeMusicPage(
+                youTubeMusicRow("Hits", "Album • DC • 1990", browseId = "MPREb_dc"),
+                youTubeMusicRow("Hits", "Album • AC/DC • 1980", browseId = "MPREb_acdc")
+            )
+        )
+        assertEquals("https://music.youtube.com/browse/MPREb_acdc", find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Hits", "AC/DC", ItemType.ALBUM)))
+    }
+
+    @Test
+    fun aLooselyNamedRowByAcDcRulesOutOneByDcInAQueue() {
+        // In a queue, a row whose name holds all of the link's words is taken where none has its name: one by all of the
+        // credit says the credit is one name there too.
+        respond(
+            youTubeMusicPage(
+                youTubeMusicRow("Blue Moon Tonight", "DC • Album • 3:00", videoId = "dc000000000"),
+                youTubeMusicRow("Blue Moon Tonight", "AC/DC • Album • 3:00", videoId = "acdc0000000")
+            )
+        )
+        val queue = runBlocking { matcher().youtubeQueue(MusicService.YOUTUBE_MUSIC, listOf(MusicMetadata("Blue Moon", "AC/DC"))) {} }
+        assertEquals("https://music.youtube.com/watch?v=acdc0000000", queue?.url)
+    }
+
+    @Test
+    fun aRowByDcIsntTakenAsAppleNamesTheAcDcSong() {
+        // YouTube Music's rows by "AC/DC" disagree on the recording, so Apple's song is asked for, which it credits to
+        // "AC/DC": a "DC" row as long as it isn't one of its names.
+        val link = MusicMetadata("Song", "AC/DC", lengthMs = 180_000)
+        val dc = youTubeMusicRow("Song", "DC • Hits • 3:00", videoId = "dc000000000")
+        val short = youTubeMusicRow("Song", "AC/DC • Album One • 2:53", videoId = "acdc1000000")
+        val long = youTubeMusicRow("Song", "AC/DC • Album Two • 3:07", videoId = "acdc2000000")
+        namesAndTabs(songs = listOf(dc, short, long), apple = mapOf("US" to appleSong("Song", "AC/DC", 180_000)))
+        assertNotEquals("https://music.youtube.com/watch?v=dc000000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, link) })
+    }
+
+    @Test
+    fun aRowByAllOfTheCreditWithAGuestIsTheSongAppleNames() {
+        // YouTube Music's rows by "AC/DC" disagree on the recording, and neither is as long as Apple's song, which a row by
+        // "AC/DC & Someone" is: that row's credit holds all of "AC/DC", read whole, so it's the song's.
+        val short = youTubeMusicRow("Song", "AC/DC • Album One • 2:54", videoId = "acdc1000000")
+        val long = youTubeMusicRow("Song", "AC/DC • Album Two • 3:06", videoId = "acdc2000000")
+        val guest = youTubeMusicRow("Song", "AC/DC & Someone • Hits • 3:15", videoId = "guest000000")
+        namesAndTabs(songs = listOf(short, long, guest), apple = mapOf("US" to appleSong("Song", "AC/DC", 195_000)))
+        assertEquals("https://music.youtube.com/watch?v=guest000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "AC/DC")) })
+    }
+
+    @Test
+    fun aRowCreditedAsTheLinkWithAGuestIsTheSongAppleNames() {
+        // As above, with the link's credit, guest and all, word for word on each row: read whole, it's still the artist's,
+        // though its guest marker isn't a lead's name. Shazam writes "Feat.", and "ft." and "featuring" are the same.
+        for (credit in listOf("Band feat. Guest", "Band ft. Guest", "Band featuring Guest")) {
+            val short = youTubeMusicRow("Song", "$credit • Album One • 2:54", videoId = "short000000")
+            val long = youTubeMusicRow("Song", "$credit • Album Two • 3:06", videoId = "long0000000")
+            val apples = youTubeMusicRow("Song", "$credit • Hits • 3:15", videoId = "apples00000")
+            namesAndTabs(songs = listOf(short, long, apples), apple = mapOf("US" to appleSong("Song", credit, 195_000)))
+            val link = MusicMetadata("Song", credit.replace("feat.", "Feat."))
+            assertEquals(credit, "https://music.youtube.com/watch?v=apples00000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, link) })
+        }
+    }
+
+    @Test
+    fun aRowByTheLeadAloneIsTheSongAppleNamesBesideOneByTheLinksWholeCredit() {
+        // Services credit a guest's song to its lead alone, "Band": a row credited "Band feat. Guest" word for word, a
+        // remix of another length, doesn't make the lead's rows a part's, as a "DC" is of "AC/DC".
+        val short = youTubeMusicRow("Song", "Band • Album One • 2:54", videoId = "short000000")
+        val long = youTubeMusicRow("Song", "Band • Album Two • 3:06", videoId = "long0000000")
+        val apples = youTubeMusicRow("Song", "Band • Hits • 3:15", videoId = "apples00000")
+        val remix = youTubeMusicRow("Song", "Band feat. Guest • Remixes • 4:30", videoId = "remix000000")
+        namesAndTabs(songs = listOf(short, long, apples, remix), apple = mapOf("US" to appleSong("Song", "Band feat. Guest", 195_000)))
+        val found = runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "Band Feat. Guest")) }
+        assertEquals("https://music.youtube.com/watch?v=apples00000", found)
+    }
+
+    @Test
+    fun aRowByAnotherLeadWithTheLinksGuestIsntTheSongAppleNames() {
+        // PR #1335's rule, with the credit read whole: a guest both credits feature leads neither.
+        val short = youTubeMusicRow("Song", "AC/DC feat. Guest • Album One • 2:54", videoId = "short000000")
+        val long = youTubeMusicRow("Song", "AC/DC feat. Guest • Album Two • 3:06", videoId = "long0000000")
+        val other = youTubeMusicRow("Song", "Other feat. Guest • Hits • 3:15", videoId = "other000000")
+        namesAndTabs(songs = listOf(short, long, other), apple = mapOf("US" to appleSong("Song", "AC/DC feat. Guest", 195_000)))
+        val found = runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "AC/DC feat. Guest")) }
+        assertNotEquals("https://music.youtube.com/watch?v=other000000", found)
+    }
+
+    @Test
+    fun appleSaysWhichEditionByAllOfTheCreditIsExplicit() {
+        // Two "AC/DC" rows told apart only by the explicit badge: Apple's editions as long as the link are asked, and its
+        // "DC" song, explicit, is no edition of the "AC/DC" one, which is clean.
+        val explicit = JSONObject(youTubeMusicRow("Back In Black", "AC/DC • Best • 4:15", videoId = "explicit000"))
+        explicit.getJSONObject("musicResponsiveListItemRenderer").put("badges", JSONArray().put(JSONObject().put("musicInlineBadgeRenderer",
+            JSONObject().put("icon", JSONObject().put("iconType", "MUSIC_EXPLICIT_BADGE")))))
+        val clean = youTubeMusicRow("Back In Black", "AC/DC • Studio • 4:15", videoId = "clean000000")
+        val apple = appleSong("Back In Black", "DC", 255_000).removeSuffix("}") + ""","trackExplicitness":"explicit"}""" + "," +
+            appleSong("Back In Black", "AC/DC", 255_000, id = 8).removeSuffix("}") + ""","trackExplicitness":"notExplicit"}"""
+        namesAndTabs(songs = listOf(explicit.toString(), clean), apple = mapOf("US" to apple))
+        assertEquals("https://music.youtube.com/watch?v=clean000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, backInBlackTimed) })
+    }
+
+    @Test
+    fun anArtistNamedWithNoLettersIsFound() {
+        // An artist's link names no credit, and "???" has no letters: neither says anything of a credit, as on main.
+        respond("""{"data":[{"name":"???","link":"https://www.deezer.com/artist/9"}]}""")
+        assertEquals("https://www.deezer.com/artist/9", find(MusicService.DEEZER, MusicMetadata("???", "", ItemType.ARTIST)))
+    }
+
+    @Test
+    fun aDeezerSongWithNoArtistIsCreditedToItsName() {
+        // As on main: a song Deezer gives no artist for counts as its name's, as a song named for its artist is.
+        respond("""{"data":[{"title":"Corvo","link":"https://www.deezer.com/track/5"}]}""")
+        assertEquals("https://www.deezer.com/track/5", find(MusicService.DEEZER, MusicMetadata("Corvo", "Corvo")))
+    }
+
+    @Test
+    fun aCreditHoldingTheWholeNameIsReadAsTheRuleIsSwitchedOn() {
+        // A row by "AC/DC" switches the rule on for a link credited "ÁC/DC", as the matcher folds accents, case and spaces:
+        // so a row by "AC/DC & Guest", or by "AC / DC & Guest" for "AC/DC", holds all of it, and the first opens, as on main.
+        fun apple(guest: String) =
+            respond(
+                """{"results":[
+                    {"trackName":"Song","artistName":"$guest","trackTimeMillis":180000,"trackViewUrl":"https://music.apple.com/guest"},
+                    {"trackName":"Song","artistName":"AC/DC","trackTimeMillis":180000,"trackViewUrl":"https://music.apple.com/band"}
+                ]}"""
+            )
+        apple("AC/DC & Guest")
+        assertEquals("https://music.apple.com/guest", find(MusicService.APPLE_MUSIC, MusicMetadata("Song", "ÁC/DC", lengthMs = 180_000)))
+        apple("AC / DC & Guest")
+        assertEquals("https://music.apple.com/guest", find(MusicService.APPLE_MUSIC, MusicMetadata("Song", "AC/DC", lengthMs = 180_000)))
+    }
+
+    @Test
     fun titleTagsAreIgnoredInEveryFormAndCase() {
         assertEquals(video, findsVideo("Song - REMASTERED 2012", "Band", "Song", "Band"))
         assertEquals(video, findsVideo("Song (Remastered)", "Band", "Song", "Band"))
@@ -5048,6 +5901,7 @@ class ExactMatcherTest {
             val url = request.url
             when {
                 url.host == "api.deezer.com" && url.encodedPath == "/search/track" -> FakeSpotify.html(request, tidalFixture("deezer-search-track-isrc"))
+                url.host == "api.deezer.com" && url.encodedPath == "/search/artist" -> FakeSpotify.html(request, tidalFixture("deezer-search-artist-rick-astley"))
                 url.host == "api.deezer.com" && url.encodedPath == "/search/album" -> FakeSpotify.html(request, tidalFixture("deezer-search-album"))
                 url.host == "api.deezer.com" && url.encodedPath == "/album/302127" -> FakeSpotify.html(request, tidalFixture("deezer-album"))
                 url.encodedPath.startsWith("/v1/search") ->
@@ -5095,8 +5949,8 @@ class ExactMatcherTest {
         // Deezer rows with no artist, no ISRC or no barcode, codes with spaces around them, and TIDAL copies credited to someone else.
         fake.handler = { request ->
             val body = when (request.url.encodedPath) {
-                "/search/track" -> """{"data":[{"title":"Song","isrc":"X0"},{"title":"Song","artist":{"name":"Band"},"isrc":""},
-                    {"title":"Song","artist":{"name":"Band"},"isrc":" X1 "},{"title":"Tune","artist":{"name":"Solo"},"isrc":"X2"}]}"""
+                "/search/track" -> """{"data":[{"title":"Song","isrc":"X0"},{"title":"Song","artist":{"id":1,"name":"Band"},"isrc":""},
+                    {"title":"Song","artist":{"id":1,"name":"Band"},"isrc":" X1 "},{"title":"Tune","artist":{"id":2,"name":"Solo"},"isrc":"X2"}]}"""
                 "/search/album" -> """{"data":[{"id":0,"title":"Record"},{"id":1,"title":"Record","artist":{"name":"Band"}},{"id":2,"title":"Record","artist":{"name":"Band"}}]}"""
                 "/album/1" -> """{"id":1,"upc":""}"""
                 "/album/2" -> """{"id":2,"upc":" 123\n"}"""
@@ -5740,6 +6594,148 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aLessKnownArtistsSongFirstInDeezersSongSearchDoesNotDecideTheArtist() {
+        // What Deezer and TIDAL answered for Low on 2026-12-06, trimmed: the song search had the band's "Just Like Christmas"
+        // and, after it, a song by another Low with 2 fans, here moved ahead of it. TIDAL credits that song to another Low.
+        val namesakeFirst = tidalFixture("deezer-search-track-low-namesake-first")
+        var songs = namesakeFirst
+        var artists = tidalFixture("deezer-search-artist-low")
+        fake.handler = { request ->
+            val body = when (request.url.queryParameter("isrc")) {
+                "USANG2638828" -> tidalFixture("tidal-tracks-isrc-low-namesake-song")
+                "USI4R0401462" -> tidalFixture("tidal-tracks-isrc-low-christmas")
+                else -> if (request.url.encodedPath == "/search/track") songs else lowOnDeezer(request, artists)
+            }
+            FakeSpotify.html(request, body)
+        }
+        fun isrcsAsked() = fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") }
+        fun withoutSongsOf(id: Long) = JSONObject(namesakeFirst).getJSONArray("data").objects()
+            .filter { it.getJSONObject("artist").getLong("id") != id }.let { """{"data":${JSONArray(it)}}""" }
+        val low = MusicMetadata("Low", "", ItemType.ARTIST)
+        val band = "https://tidal.com/browse/artist/19151"
+        // The band has far the most fans, so their own song in the search gives the code, with nothing more asked of Deezer.
+        assertEquals(band, find(MusicService.TIDAL, low))
+        assertEquals(listOf("USI4R0401462"), isrcsAsked())
+        assertTrue(fake.requestedUrls.none { "/top" in it })
+        // Without the band's song there, their most played, not the other Low's song.
+        songs = withoutSongsOf(4377)
+        fake.requestedUrls.clear()
+        assertEquals(band, find(MusicService.TIDAL, low))
+        assertEquals(listOf("QM24S2204917"), isrcsAsked())
+        // Fans too close to tell: TIDAL's search, though Deezer found a song of the name.
+        artists = """{"data":[{"id":4377,"name":"Low","nb_fan":22813},{"id":413552201,"name":"Low","nb_fan":2000}]}"""
+        songs = namesakeFirst
+        fake.requestedUrls.clear()
+        assertNull(find(MusicService.TIDAL, low))
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        // The artist search with none of the name: the song search's artists of it, whose fans it doesn't tell, so one
+        // only when there's no other. Two Lows there is TIDAL's search.
+        artists = """{"data":[{"id":189,"name":"Lenny Kravitz","nb_fan":1887371}]}"""
+        assertNull(find(MusicService.TIDAL, low))
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        songs = withoutSongsOf(413552201)
+        fake.requestedUrls.clear()
+        assertEquals(band, find(MusicService.TIDAL, low))
+        assertEquals(listOf("USI4R0401462"), isrcsAsked())
+    }
+
+    @Test
+    fun theArtistWithTheMostFansIsTakenWhenDeezersFirstSongOfTheNameIsTheirsToo() {
+        // What Deezer and TIDAL answered for Live on 2026-12-06, trimmed: the artist search has the band with 87,740 fans,
+        // Liv.E, whose name reads the same, with 1,684, and another Live with 534, so the band has 52 times the next one's
+        // fans, under the fans rule's 100. The first song of the name in the song search is the band's "Lightning Crashes".
+        val own = tidalFixture("deezer-search-track-live")
+        var songs = own
+        var artists = tidalFixture("deezer-search-artist-live")
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/track" -> songs
+                "/search/artist" -> artists
+                else -> tidalFixture("tidal-tracks-isrc-live")
+            }
+            FakeSpotify.html(request, body)
+        }
+        val live = MusicMetadata("Live", "", ItemType.ARTIST)
+        assertEquals("https://tidal.com/browse/artist/3425", find(MusicService.TIDAL, live))
+        assertEquals(listOf("USRR29442180"), fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") })
+        // Another Live's song first is no sign: TIDAL's search, with TIDAL not asked.
+        val data = JSONObject(own).getJSONArray("data")
+        songs = """{"data":${JSONArray(listOf(JSONObject().put("title", "Night").put("isrc", "QZ0000000001")
+            .put("artist", JSONObject().put("id", 13556541).put("name", "Live"))) + data.objects())}}"""
+        fake.requestedUrls.clear()
+        assertNull(find(MusicService.TIDAL, live))
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        // Nor is the band's song first when another of the name has as many fans.
+        songs = own
+        artists = """{"data":[{"id":168,"name":"Live","nb_fan":87740},{"id":12948063,"name":"Liv.E","nb_fan":87740}]}"""
+        assertNull(find(MusicService.TIDAL, live))
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+    }
+
+    @Test
+    fun anArtistDeezerDoesntListIsFoundOnTidalByTheCodesMusicBrainzGivesForTheLink() = runBlocking {
+        // What Deezer and TIDAL answered for Love, Arthur Lee's band, on 2026-12-06, trimmed: Deezer's searches for the
+        // name list no Love, and TIDAL credits the band's "Signed D.C." to them. MusicBrainz's codes for the band's
+        // Spotify page are the first five it gave, see MusicBrainzTest.
+        val codes = listOf("USEE10180954", "USEE10180966", "USEE10180962", "USEE10609238", "USRH10802825")
+        var linked: List<String>? = codes
+        val asked = mutableListOf<MusicLink>()
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/track" -> tidalFixture("deezer-search-track-love")
+                "/search/artist" -> tidalFixture("deezer-search-artist-love")
+                else -> if (request.url.queryParameter("isrc") == "USEE10180966") tidalFixture("tidal-tracks-isrc-love-USEE10180966") else NO_TIDAL_COPY
+            }
+            FakeSpotify.html(request, body)
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { link, named ->
+            // MusicBrainz's artist for the page has to go by the name looked for.
+            assertTrue(named("Love"))
+            // As Deezer's and TIDAL's names are taken: case and accents aside, but every word.
+            assertTrue(named("LOVE"))
+            assertTrue(named("Lóve"))
+            assertFalse(named("Lovely"))
+            assertFalse(named("The Love"))
+            asked += link
+            linked
+        })
+        val love = MusicMetadata("Love", "", ItemType.ARTIST)
+        val link = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"))
+        // TIDAL is asked by the first three codes at once, and the first with the band opens, though the first code has none.
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        assertEquals(listOf(link), asked)
+        assertEquals(codes.take(3).toSet(), fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") }.toSet())
+        // No link, only the name: MusicBrainz isn't asked, and TIDAL's search opens.
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookup(MusicService.TIDAL, love).match)
+        assertEquals(1, asked.size)
+        // MusicBrainz knowing no one for the link is none; MusicBrainz not answering is no answer, asked again next time.
+        linked = emptyList()
+        val other = requireNotNull(MusicLinks.linkFor("https://music.youtube.com/channel/UCs1lMnTZ5QWnvlSGSaeod2g"))
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookup(MusicService.TIDAL, love, link = other).match)
+        linked = null
+        val apple = requireNotNull(MusicLinks.linkFor("https://music.apple.com/us/artist/love/4049"))
+        assertEquals(ExactMatcher.Match.Failed, matcher.lookup(MusicService.TIDAL, love, link = apple).match)
+        linked = codes
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), matcher.lookup(MusicService.TIDAL, love, link = apple).match)
+        assertEquals(listOf(link, other, apple, apple), asked)
+        // A matcher given no MusicBrainz knows no codes for the link, so TIDAL's search opens.
+        val alone = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined)
+        assertEquals(ExactMatcher.Match.Missing, alone.lookup(MusicService.TIDAL, love, link = link).match)
+    }
+
+    @Test
+    fun anArtistDeezerSettlesIsntAskedOfMusicBrainz() {
+        // The band Low has far the most fans of the Lows on Deezer, so their Spotify page isn't looked up.
+        lowOnDeezer()
+        val asked = mutableListOf<MusicLink>()
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { link, _ -> asked += link; null })
+        val link = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/0wz0jO9anccPzH04N7FLBH"))
+        val lookup = runBlocking { matcher.lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = link) }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), lookup.match)
+        assertEquals(emptyList<MusicLink>(), asked)
+    }
+
+    @Test
     fun theOnlyArtistOfTheNameOnDeezerIsFoundOnTidal() {
         lowOnDeezer {
             val artists = JSONObject(tidalFixture("deezer-search-artist-low")).getJSONArray("data").objects()
@@ -5749,6 +6745,440 @@ class ExactMatcherTest {
         assertTrue(fake.requestedUrls.any { it.endsWith("/artist/4377/top?limit=1") })
     }
 
+    /** Real rows of Deezer's song search for Low on 2026-12-06, those by the Deezer [artists], in that order. */
+    private fun lowSongs(vararg artists: Long): String = JSONObject(tidalFixture("deezer-search-track-low-namesake-first")).getJSONArray("data").objects()
+        .filter { it.getJSONObject("artist").getLong("id") in artists }.sortedBy { artists.indexOf(it.getJSONObject("artist").getLong("id")) }
+        .let { """{"data":${JSONArray(it)}}""" }
+
+    private val lowLink = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/0wz0jO9anccPzH04N7FLBH"))
+
+    @Test
+    fun deezersTwoSearchesDisagreeingOnWhoTheArtistIsLeaveItToTheLink() = runBlocking {
+        // The band's "Just Like Christmas" first in the song search and another Low's song after it, but an artist search
+        // listing only that other Low, as one cut short could: neither search knows all the Lows, so neither decides.
+        val onlyNamesake = JSONObject(tidalFixture("deezer-search-artist-low")).getJSONArray("data").objects()
+            .filter { it.getLong("id") == 413552201L }.let { """{"data":${JSONArray(it)}}""" }
+        fake.handler = { request ->
+            val body = when {
+                request.url.encodedPath == "/search/track" -> lowSongs(4377, 413552201)
+                request.url.encodedPath == "/search/artist" -> onlyNamesake
+                request.url.queryParameter("isrc") == "USI4R0401462" -> tidalFixture("tidal-tracks-isrc-low-christmas")
+                else -> tidalFixture("tidal-tracks-isrc-low-namesake-song")
+            }
+            FakeSpotify.html(request, body)
+        }
+        val low = MusicMetadata("Low", "", ItemType.ARTIST)
+        var linked: List<String>? = emptyList()
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { _, _ -> linked })
+        // MusicBrainz knowing no one for the link: TIDAL's search, with TIDAL not asked.
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookup(MusicService.TIDAL, low, link = lowLink).match)
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+        // MusicBrainz giving the band's code for the link: the band.
+        linked = listOf("USI4R0401462")
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), matcher.lookup(MusicService.TIDAL, low, link = lowLink).match)
+    }
+
+    @Test
+    fun anArtistSearchThatCantBackTheSongSearchLetsTheLinkSayFirst() = runBlocking {
+        // Only the other Low's song in the song search, and an artist search that finds no one or fails: the song alone
+        // would open that Low for a link to the band.
+        for ((what, artists) in listOf<Pair<String, (Request) -> Response>>(
+            "no one" to { request -> FakeSpotify.html(request, """{"data":[]}""") },
+            "failing" to { request -> FakeSpotify.html(request, "", code = 503) },
+        )) {
+            fake.handler = { request ->
+                when {
+                    request.url.encodedPath == "/search/artist" -> artists(request)
+                    request.url.encodedPath == "/search/track" -> FakeSpotify.html(request, lowSongs(413552201))
+                    request.url.queryParameter("isrc") == "USI4R0401462" -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+                    else -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-namesake-song"))
+                }
+            }
+            val low = MusicMetadata("Low", "", ItemType.ARTIST)
+            var linked: List<String>? = listOf("USI4R0401462")
+            val asked = mutableListOf<MusicLink>()
+            val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { link, _ -> asked += link; linked })
+            // MusicBrainz giving the band's code for the link: the band.
+            assertEquals(what, ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), matcher.lookup(MusicService.TIDAL, low, link = lowLink).match)
+            assertEquals(what, listOf(lowLink), asked)
+            // MusicBrainz naming no one, or not answering: the song search says alone, as with no link, and MusicBrainz is asked once.
+            for (none in listOf(emptyList<String>(), null)) {
+                linked = none
+                asked.clear()
+                assertEquals(what, ExactMatcher.Match.Found("https://tidal.com/browse/artist/40977172"), matcher.lookup(MusicService.TIDAL, low, link = lowLink).match)
+                assertEquals(what, listOf(lowLink), asked)
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun theSongSearchIsGivenUpOnceMusicBrainzHasSaid() = runTest {
+        // Only the other Low's song in the song search, an artist search that finds no one, and TIDAL holding that song's
+        // answer until the lookup is over; MusicBrainz gives the band's code for the link once the song search has asked.
+        val tidalMayAnswer = CountDownLatch(1)
+        val askedForTheSong = CompletableDeferred<Unit>()
+        val tidalAsked = CountDownLatch(1)
+        val bandRead = AtomicBoolean()
+        fake.handler = { request ->
+            when {
+                request.url.encodedPath == "/search/artist" -> FakeSpotify.html(request, """{"data":[]}""")
+                request.url.encodedPath == "/search/track" -> FakeSpotify.html(request, lowSongs(413552201))
+                request.url.queryParameter("isrc") == "USI4R0401462" -> {
+                    val response = FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+                    // Read and closed by the lookup, on the test's clock: the link's TIDAL answer is in.
+                    val read = object : ForwardingSource(response.body.source()) {
+                        override fun close() = super.close().also { bandRead.set(true) }
+                    }
+                    response.newBuilder().body(read.buffer().asResponseBody(response.body.contentType())).build()
+                }
+                else -> {
+                    askedForTheSong.complete(Unit)
+                    tidalAsked.countDown()
+                    tidalMayAnswer.await(30, SECONDS)
+                    FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-namesake-song"))
+                }
+            }
+        }
+        // Whether the song's TIDAL request was called off, looked at once TIDAL lets it go, ahead of the fake.
+        val songCalledOff = CompletableDeferred<Boolean>()
+        val client = fake.client().newBuilder().apply {
+            interceptors().add(0, Interceptor { chain ->
+                try {
+                    chain.proceed(chain.request())
+                } finally {
+                    if (chain.request().url.queryParameter("isrc") == "USANG2638828") songCalledOff.complete(chain.call().isCanceled())
+                }
+            })
+        }.build()
+        // The lookup's clock is the test's, so a lookup that waits on TIDAL's held answer runs out of its 5 s at once
+        // when the test moves the clock on, and fails, instead of hanging until TIDAL lets go.
+        val matcher = ExactMatcher(
+            client, "AR", StandardTestDispatcher(testScheduler), timeoutMs = 5_000,
+            linkedArtistIsrcs = { _, _ -> askedForTheSong.await(); listOf("USI4R0401462") }, lookupTime = testScheduler.timeSource
+        )
+        val lookup = async { matcher.lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = lowLink).match }
+        try {
+            testScheduler.runCurrent()
+            val deadline = System.nanoTime() + 30_000_000_000L
+            while (tidalAsked.count > 0L || !bandRead.get()) {
+                assertTrue("TIDAL was asked for both songs", System.nanoTime() < deadline)
+                testScheduler.runCurrent()
+                Thread.sleep(1)
+            }
+            // Nothing else is on its way now but TIDAL's held answer for the song: what the link found is taken at once,
+            // or the lookup's own time runs out as the clock moves on.
+            testScheduler.runCurrent()
+            testScheduler.advanceTimeBy(5_000)
+            testScheduler.runCurrent()
+            // The band opens as MusicBrainz says, without waiting on TIDAL's answer for the song.
+            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), lookup.await())
+        } finally {
+            tidalMayAnswer.countDown()
+        }
+        // And the song's request is called off, not left to read TIDAL's answer for nothing.
+        assertTrue(songCalledOff.await())
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aSlowMusicBrainzLeavesTheSongSearchsArtistTimeToOpenHoweverLongDeezerTook() = runTest {
+        // A 5 s lookup: Deezer answers at 2.5 s, with only the band's song in the song search and an artist search that
+        // finds no one; TIDAL answers for the song 0.3 s later, and MusicBrainz never does.
+        val deezerAsked = CountDownLatch(1)
+        val deezerMayAnswer = CountDownLatch(1)
+        val tidalAsked = CountDownLatch(1)
+        val tidalMayAnswer = CountDownLatch(1)
+        val tidalRead = AtomicBoolean()
+        fake.handler = { request ->
+            when (request.url.encodedPath) {
+                "/search/artist", "/search/track" -> {
+                    deezerAsked.countDown()
+                    deezerMayAnswer.await(30, SECONDS)
+                    FakeSpotify.html(request, if (request.url.encodedPath == "/search/track") lowSongs(4377) else """{"data":[]}""")
+                }
+                else -> {
+                    tidalAsked.countDown()
+                    tidalMayAnswer.await(30, SECONDS)
+                    val response = FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+                    // Read and closed by the lookup, on the test's clock: TIDAL's answer is in.
+                    val read = object : ForwardingSource(response.body.source()) {
+                        override fun close() = super.close().also { tidalRead.set(true) }
+                    }
+                    response.newBuilder().body(read.buffer().asResponseBody(response.body.contentType())).build()
+                }
+            }
+        }
+        // The lookup's clock is the test's, so only the held answers move it.
+        val matcher = ExactMatcher(
+            fake.client(), "AR", StandardTestDispatcher(testScheduler), timeoutMs = 5_000,
+            linkedArtistIsrcs = { _, _ -> awaitCancellation() }, lookupTime = testScheduler.timeSource
+        )
+        fun runUntil(what: String, done: () -> Boolean) {
+            val deadline = System.nanoTime() + 30_000_000_000L
+            while (!done()) {
+                assertTrue(what, System.nanoTime() < deadline)
+                testScheduler.runCurrent()
+                Thread.sleep(1)
+            }
+        }
+        val lookup = async { matcher.lookup(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST), link = lowLink).match }
+        try {
+            testScheduler.runCurrent()
+            assertTrue("Deezer was asked", deezerAsked.await(30, SECONDS))
+            testScheduler.advanceTimeBy(2_500)
+            testScheduler.runCurrent()
+            deezerMayAnswer.countDown()
+            runUntil("TIDAL was asked for the song") { tidalAsked.count == 0L }
+            testScheduler.advanceTimeBy(300)
+            testScheduler.runCurrent()
+            tidalMayAnswer.countDown()
+            runUntil("TIDAL's answer was read") { tidalRead.get() }
+            // MusicBrainz had three fifths of the lookup's time from its start, to 3 s; then the song's artist opens,
+            // with the 2 s left, not a window counted from Deezer's answer that outlasts the lookup.
+            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), lookup.await())
+            assertEquals(3_000L, testScheduler.currentTime)
+        } finally {
+            deezerMayAnswer.countDown()
+            tidalMayAnswer.countDown()
+        }
+    }
+
+    /** The requests a client has out, and how many of those a test holds on purpose, counted as OkHttp starts and ends each. */
+    private class Requests : EventListener() {
+        val out = AtomicInteger()
+        val held = AtomicInteger()
+        override fun callStart(call: Call) {
+            out.incrementAndGet()
+        }
+        override fun callEnd(call: Call) {
+            out.decrementAndGet()
+        }
+        override fun callFailed(call: Call, ioe: IOException) {
+            out.decrementAndGet()
+        }
+    }
+
+    /**
+     * What [lookup] comes to on the test's clock, which moves on 10 ms at a time, and only while no request of [requests]
+     * is out but those held on purpose: an answer comes back on OkHttp's own thread, and is in before the clock moves on.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun <T> TestScope.onTheTestsClock(requests: Requests, lookup: Deferred<T>): T {
+        val deadline = System.nanoTime() + 60_000_000_000L
+        while (!lookup.isCompleted) {
+            assertTrue("the lookup ended", System.nanoTime() < deadline)
+            testScheduler.runCurrent()
+            if (requests.out.get() > requests.held.get()) Thread.sleep(1)
+            else {
+                testScheduler.advanceTimeBy(10)
+                testScheduler.runCurrent()
+            }
+        }
+        return lookup.await()
+    }
+
+    /** Love's Deezer, MusicBrainz and TIDAL, as on 2026-12-06, with MusicBrainz busy for the page's first [busy] asks, each asking for a second. */
+    private fun loveOnBusyMusicBrainz(busy: Int, urlAsks: AtomicInteger) {
+        fake.handler = { request ->
+            when (request.url.encodedPath) {
+                "/ws/2/url" -> if (urlAsks.incrementAndGet() <= busy) {
+                    FakeSpotify.html(request, tidalFixture("musicbrainz-busy"), code = 503).newBuilder().header("Retry-After", "1").build()
+                } else FakeSpotify.html(request, tidalFixture("musicbrainz-url-spotify-love"))
+                "/ws/2/recording" -> FakeSpotify.html(request, tidalFixture("musicbrainz-recordings-isrc-love"))
+                "/search/track" -> FakeSpotify.html(request, tidalFixture("deezer-search-track-love"))
+                "/search/artist" -> FakeSpotify.html(request, tidalFixture("deezer-search-artist-love"))
+                else -> FakeSpotify.html(request, if (request.url.queryParameter("isrc") == "USEE10180966") tidalFixture("tidal-tracks-isrc-love-USEE10180966") else NO_TIDAL_COPY)
+            }
+        }
+    }
+
+    private val loveLink = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"))
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aMusicBrainzBusyUntilItsFourthAskStillOpensTheTidalArtistWithinTheTimeALinkHas() = runTest {
+        val urlAsks = AtomicInteger()
+        loveOnBusyMusicBrainz(busy = 3, urlAsks)
+        val requests = Requests()
+        val client = fake.client().newBuilder().eventListener(requests).build()
+        // The app's own MusicBrainz at its own pace, on the test's clock, as on the Samsung try, where it was busy for one link in three.
+        val cache = LookupCache(File.createTempFile("musicbrainz", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined)
+        val brainz = MusicBrainz(client, "1", cache, MusicBrainz.Turn(testScheduler.timeSource), Dispatchers.Unconfined)
+        val matcher = ExactMatcher(
+            client, "AR", StandardTestDispatcher(testScheduler), linkedArtistIsrcs = brainz::linkedArtistIsrcs, lookupTime = testScheduler.timeSource
+        )
+        val lookup = async { matcher.lookup(MusicService.TIDAL, MusicMetadata("Love", "", ItemType.ARTIST), link = loveLink).match }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), onTheTestsClock(requests, lookup))
+        assertEquals(4, urlAsks.get())
+        // Asked at 0, 1.1, 3.3 and 7.7 s, the recordings at 8.8 s: past a plain lookup's 5 s, inside the 12 s an artist's link has.
+        assertTrue("${testScheduler.currentTime} ms", testScheduler.currentTime in 8_800L until 12_000L)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun onlyATidalArtistWithALinkHasLongerThanTheLookupsTime() = runTest {
+        // A link kept with each, even where the app keeps none, so only what's looked for and where says how long it has.
+        val artist = MusicMetadata("Love", "", ItemType.ARTIST, url = loveLink.url)
+        val song = MusicMetadata("Alone Again Or", "Love", url = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8")
+        for ((what, lookup, ms) in listOf(
+            Triple("a TIDAL artist's link", Triple(MusicService.TIDAL, artist, loveLink), 12_000L),
+            Triple("a TIDAL artist's name", Triple(MusicService.TIDAL, artist.copy(url = null), null), 5_000L),
+            // Deezer's own artist page, which TIDAL's lookup reads on Deezer, not on MusicBrainz.
+            Triple("a TIDAL artist's Deezer link", Triple(MusicService.TIDAL, artist.copy(url = null), requireNotNull(MusicLinks.linkFor("https://www.deezer.com/artist/27"))), 5_000L),
+            Triple("a Deezer artist's link", Triple(MusicService.DEEZER, artist, loveLink), 5_000L),
+            Triple("a TIDAL song", Triple(MusicService.TIDAL, song, null), 5_000L),
+        )) {
+            // Deezer never answers, so each lookup runs out of its own time.
+            val deezerMayAnswer = CountDownLatch(1)
+            val requests = Requests()
+            fake.handler = { request ->
+                requests.held.incrementAndGet()
+                deezerMayAnswer.await(60, SECONDS)
+                FakeSpotify.html(request, "", code = 503)
+            }
+            val client = fake.client().newBuilder().eventListener(requests).build()
+            val matcher = ExactMatcher(
+                client, "AR", StandardTestDispatcher(testScheduler), linkedArtistIsrcs = { _, _ -> awaitCancellation() },
+                lookupTime = testScheduler.timeSource
+            )
+            val start = testScheduler.currentTime
+            val (target, metadata, link) = lookup
+            try {
+                assertEquals(what, ExactMatcher.Match.Failed, onTheTestsClock(requests, async { matcher.lookup(target, metadata, link = link).match }))
+                assertEquals(what, ms, testScheduler.currentTime - start)
+            } finally {
+                deezerMayAnswer.countDown()
+            }
+        }
+    }
+
+    @Test
+    fun aDeezerArtistSearchThatFailsLeavesTheSongSearchToSay() {
+        var songs = lowSongs(4377)
+        fake.handler = { request ->
+            when {
+                request.url.encodedPath == "/search/artist" -> FakeSpotify.html(request, "", code = 503)
+                request.url.encodedPath == "/search/track" -> FakeSpotify.html(request, songs)
+                request.url.queryParameter("isrc") == "USI4R0401462" -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-christmas"))
+                else -> FakeSpotify.html(request, tidalFixture("tidal-tracks-isrc-low-namesake-song"))
+            }
+        }
+        val low = MusicMetadata("Low", "", ItemType.ARTIST)
+        // Only the band's song of the name: the band, as before the artist search was asked.
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/19151"), runBlocking { matcher().lookup(MusicService.TIDAL, low) }.match)
+        // Two Lows' songs and no fans to tell them apart: no answer, so it's looked up again, not TIDAL's search for good.
+        songs = lowSongs(4377, 413552201)
+        fake.requestedUrls.clear()
+        assertEquals(ExactMatcher.Match.Failed, runBlocking { matcher().lookup(MusicService.TIDAL, low) }.match)
+        assertTrue(fake.requestedUrls.none { "api.tidal.com" in it })
+    }
+
+    @Test
+    fun deezersArtistOfTheNameWithNothingOnTidalStillLetsTheLinkSay() = runBlocking {
+        // Love's real searches, with a made-up Love in the artist search: Deezer has no song of theirs, then one TIDAL credits to no Love.
+        val withLove = JSONObject(tidalFixture("deezer-search-artist-love")).apply {
+            getJSONArray("data").put(JSONObject().put("id", 999).put("name", "Love").put("nb_fan", 3))
+        }.toString()
+        var top = """{"data":[]}"""
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/track" -> tidalFixture("deezer-search-track-love")
+                "/search/artist" -> withLove
+                "/artist/999/top" -> top
+                "/artist/999/albums" -> """{"data":[]}"""
+                "/track/5" -> """{"id":5,"isrc":"QZ0000000005"}"""
+                else -> if (request.url.queryParameter("isrc") == "USEE10180966") tidalFixture("tidal-tracks-isrc-love-USEE10180966") else NO_TIDAL_COPY
+            }
+            FakeSpotify.html(request, body)
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { _, _ -> listOf("USEE10180966") })
+        val love = MusicMetadata("Love", "", ItemType.ARTIST)
+        val link = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"))
+        val band = ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735")
+        assertEquals(band, matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        top = """{"data":[{"id":5}]}"""
+        fake.requestedUrls.clear()
+        assertEquals(band, matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        assertTrue(fake.requestedUrls.any { it.toHttpUrl().queryParameter("isrc") == "QZ0000000005" })
+    }
+
+    @Test
+    fun codesFromTheLinkOpenTheArtistOnlyWhenTidalAgreesOnWhoTheyAre() = runBlocking {
+        // TIDAL's real answer for the band's "Signed D.C.", with a made-up second Love credited first on it.
+        val band = tidalFixture("tidal-tracks-isrc-love-USEE10180966")
+        val twoLoves = JSONObject(band).apply {
+            getJSONArray("items").objects().forEach { item ->
+                item.put("artists", JSONArray(listOf(JSONObject().put("id", 9999).put("name", "Love")) + item.getJSONArray("artists").objects()))
+            }
+        }.toString()
+        var second = NO_TIDAL_COPY
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/track" -> tidalFixture("deezer-search-track-love")
+                "/search/artist" -> tidalFixture("deezer-search-artist-love")
+                else -> when (request.url.queryParameter("isrc")) {
+                    "USEE10180966" -> twoLoves
+                    "USEE10180954" -> second
+                    else -> NO_TIDAL_COPY
+                }
+            }
+            FakeSpotify.html(request, body)
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { _, _ -> listOf("USEE10180966", "USEE10180954", "USEE10180962") })
+        val love = MusicMetadata("Love", "", ItemType.ARTIST)
+        val link = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"))
+        // Two Loves on the only copy found: TIDAL's search.
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        // Another of the artist's recordings credited to the band alone says which of the two it is.
+        second = band
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), matcher.lookup(MusicService.TIDAL, love, link = link).match)
+    }
+
+    @Test
+    fun tidalFailingOnSomeOfTheLinksCodesLetsTheRestSayAndOnAllOfThemIsNoAnswer() = runBlocking {
+        val codes = listOf("USEE10180966", "USEE10180954", "USEE10180962")
+        var tidal = mapOf<String, String?>()
+        fake.handler = { request ->
+            when (request.url.encodedPath) {
+                "/search/track" -> FakeSpotify.html(request, tidalFixture("deezer-search-track-love"))
+                "/search/artist" -> FakeSpotify.html(request, tidalFixture("deezer-search-artist-love"))
+                // null is TIDAL busy for that code.
+                else -> tidal.getValue(request.url.queryParameter("isrc").orEmpty())
+                    ?.let { FakeSpotify.html(request, it) } ?: FakeSpotify.html(request, "{}", code = 503)
+            }
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, linkedArtistIsrcs = { _, _ -> codes })
+        val love = MusicMetadata("Love", "", ItemType.ARTIST)
+        val link = requireNotNull(MusicLinks.linkFor("https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"))
+        val band = tidalFixture("tidal-tracks-isrc-love-USEE10180966")
+        // A code TIDAL doesn't answer for says nothing against the band the others name.
+        tidal = mapOf(codes[0] to band, codes[1] to null, codes[2] to NO_TIDAL_COPY)
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/artist/13735"), matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        // With TIDAL naming no one, its not answering is no answer, so the artist is looked for again next time.
+        tidal = mapOf(codes[0] to null, codes[1] to NO_TIDAL_COPY, codes[2] to NO_TIDAL_COPY)
+        assertEquals(ExactMatcher.Match.Failed, matcher.lookup(MusicService.TIDAL, love, link = link).match)
+        // TIDAL answering for each code and having none of them is TIDAL's search.
+        tidal = codes.associateWith { NO_TIDAL_COPY }
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookup(MusicService.TIDAL, love, link = link).match)
+    }
+
+    @Test
+    fun aTidalArtistFoundBeforeTheFansRuleRanOnTheSongSearchIsLookedUpAgain() = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
+        try {
+            lowOnDeezer()
+            val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
+            // Another Low, as an earlier matcher could open for the band (Issue #1381).
+            cache.keep("find@18|TIDAL|ARTIST|Low||", "https://tidal.com/browse/artist/40977172")
+            val matcher = ExactMatcher(fake.client(), "AR", Dispatchers.Unconfined, cache)
+            val band = "https://tidal.com/browse/artist/19151"
+            assertEquals(band, matcher.find(MusicService.TIDAL, MusicMetadata("Low", "", ItemType.ARTIST)))
+            assertEquals(band, cache.get("find@${matchVersion(MusicService.TIDAL.name, ItemType.ARTIST)}|TIDAL|ARTIST|Low||"))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 
     /** SoundCloud with its key already read, answering searches with [results]. */
     private fun soundCloud(results: (String) -> String) {
