@@ -1,5 +1,8 @@
 package com.astrovm.crosstune
 
+import android.icu.text.BreakIterator
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -10,11 +13,15 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.MultiContentMeasurePolicy
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * A setting's [label] with what it's set to, [value], beside it on the right, or under it once the
@@ -118,3 +125,30 @@ private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean) 
     override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<List<IntrinsicMeasurable>>, height: Int): Int =
         measurables[0].single().maxIntrinsicWidth(height) + gap.roundToPx() + measurables[1].single().maxIntrinsicWidth(height)
 }
+
+/**
+ * For a [Text]'s `autoSize`: its [largest] size, or the biggest one below it, down to [smallest], at which
+ * the text breaks only between words, as the language's own rules find them. Where even a word on its own
+ * line is wider than the room, as "Продолжить" at the biggest font in a window 200 dp wide, the text is
+ * smaller rather than cut inside it.
+ */
+internal class WholeWords(private val largest: TextUnit, private val language: java.util.Locale, private val smallest: TextUnit = 8.sp) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        val words = BreakIterator.getWordInstance(language)
+        words.setText(text.text)
+        var size = largest.value
+        while (size > smallest.value && performLayout(constraints, text, size.sp).breaksInsideAWord(words)) size -= SIZE_STEP
+        return size.coerceAtLeast(smallest.value).sp
+    }
+
+    override fun equals(other: Any?) = other is WholeWords && other.largest == largest && other.language == language && other.smallest == smallest
+
+    override fun hashCode() = (31 * largest.hashCode() + language.hashCode()) * 31 + smallest.hashCode()
+}
+
+/** How much smaller each try is. */
+private const val SIZE_STEP = 0.5f
+
+/** Whether a line ends where no word does. */
+private fun TextLayoutResult.breaksInsideAWord(words: BreakIterator): Boolean =
+    (0 until lineCount - 1).any { !words.isBoundary(getLineEnd(it, visibleEnd = true)) }

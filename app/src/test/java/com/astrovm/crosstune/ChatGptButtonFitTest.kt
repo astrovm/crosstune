@@ -1,16 +1,18 @@
 package com.astrovm.crosstune
 
 import android.app.Application
+import android.icu.text.BreakIterator
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
@@ -23,6 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.GraphicsMode
+import java.util.Locale
 
 /**
  * The lyrics screen's **About the song** sheet, signed out of ChatGPT, in a window as narrow as a split screen gives, at the
@@ -39,7 +42,7 @@ class ChatGptButtonFitTest(private val language: String, private val widthDp: In
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1} dp at {2}x")
         fun windows(): List<Array<Any>> =
-            languages.flatMap { language -> listOf(200, 240).map { arrayOf<Any>(language, it, 2f) } } + arrayOf<Any>("en", 360, 1f)
+            languages.flatMap { language -> listOf(200, 240).map { arrayOf<Any>(language, it, 2f) } } + listOf(arrayOf<Any>("en", 360, 1f))
     }
 
     @get:Rule
@@ -72,11 +75,12 @@ class ChatGptButtonFitTest(private val language: String, private val widthDp: In
         val text = words.layoutInput.text.text
         assertFalse("\"$text\" is cut short", (0 until words.lineCount).any(words::isLineEllipsized))
         assertFalse("\"$text\" is cut off", words.didOverflowHeight || words.multiParagraph.height > words.size.height + 0.5f)
-        // Each line ends where a word does: at a space, or after a hyphen or a slash, or where the text ends.
+        // Each line ends where a word does, as the language finds its words: no letters of one are left for the next line.
+        val boundaries = BreakIterator.getWordInstance(Locale.getDefault())
+        boundaries.setText(text)
         for (line in 0 until words.lineCount - 1) {
             val end = words.getLineEnd(line, visibleEnd = true)
-            val between = text.getOrNull(end)?.isWhitespace() != false || text.getOrNull(end - 1)?.let { it.isWhitespace() || it == '-' || it == '/' } == true
-            assertTrue("\"$text\" breaks inside a word at $end of ${text.length}, in a line of ${words.size.width} px", between)
+            assertTrue("\"$text\" breaks inside a word at $end of ${text.length}, in a line of ${words.size.width} px", boundaries.isBoundary(end))
         }
         // Nothing of it is drawn past its own box, where the button would clip it.
         for (line in 0 until words.lineCount) {
@@ -88,7 +92,7 @@ class ChatGptButtonFitTest(private val language: String, private val widthDp: In
     fun theButtonStaysInTheWindow() {
         openTheSheet()
         val button = composeRule.onNodeWithText(string(R.string.chatgpt_continue)).performScrollTo().getUnclippedBoundsInRoot()
-        val window = composeRule.onRoot().getUnclippedBoundsInRoot()
+        val window = DpRect(0.dp, 0.dp, widthDp.dp, 800.dp)
         assertTrue("button at ${button.left}..${button.right} of ${window.left}..${window.right}", button.left >= window.left && button.right <= window.right)
     }
 
