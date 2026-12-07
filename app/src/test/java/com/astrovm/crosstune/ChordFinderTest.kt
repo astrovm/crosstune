@@ -1103,6 +1103,39 @@ Singing to the morning light</div>"""
     }
 
     @Test
+    fun theSameLinesAskedAgainHaveTheirChordsAtOnceWhereAsked() {
+        fake.handler = { request ->
+            answer(
+                request,
+                mapOf(
+                    "https://www.ultimate-guitar.com/search.php" to ugSearch(ugResult("https://tabs.ultimate-guitar.com/tab/few-1", "River Road", "The Walkers", 3)),
+                    "https://tabs.ultimate-guitar.com/tab/few-1" to ugTab(ugWalking)
+                )
+            )
+        }
+        val finder = finder()
+        val first = chords(river, english, finder)
+        assertTrue(first is ChordFinder.Chords.Found)
+        val readFrom = mutableSetOf<String>()
+        val texts = { lines: List<String> ->
+            object : AbstractList<String>() {
+                override val size get() = lines.size
+                override fun get(index: Int) = lines[index].also { readFrom += Thread.currentThread().name.substringBefore(" @") }
+            }
+        }
+        // Opened again, e.g. translated into another language since: no wait for another thread, so they show with the words.
+        fake.handler = { throw IOException("offline") }
+        val asker = Thread.currentThread().name
+        assertEquals(first, chords(river, texts(english), finder))
+        assertEquals(setOf(asker), readFrom)
+
+        // Other lines are placed again, away from whoever asked.
+        readFrom.clear()
+        assertEquals(ChordFinder.Chords.Unavailable, chords(river, texts(english.take(1)), finder))
+        assertTrue(readFrom.toString(), LOOKUPS in readFrom)
+    }
+
+    @Test
     fun aTitleIsLookedUpWithoutWhatItAddsInBrackets() {
         val words = listOf("川の道を歩いていく", "朝の光に歌っている")
         val inTwo = "プラスティック・ラブ (Directors Edit Version) - Plastic Love(Directors Edit Version)"

@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import android.text.Html
 import android.util.Log
+import android.util.LruCache
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -166,15 +167,31 @@ internal class ChordFinder(
         data object WikiCheck : Chords
     }
 
+    /**
+     * The sheet each song's lines last took, by song, held in memory. The same lines shown again, e.g. once
+     * they're translated into another language, get it at once, on the caller's own thread, so their chords
+     * are there on the same frame as the words, which come from what's kept the same way (Issue #1564).
+     */
+    private val placed = LruCache<String, Pair<List<String>, ChordSheet>>(PLACED_SONGS)
+
     /** [song]'s chords, from a sheet whose words line up with [texts], the lines shown. */
-    suspend fun chordsOf(song: MusicMetadata, texts: List<String>, timeoutMs: Long = TIMEOUT_MS): Chords = withContext(ioDispatcher) {
+    suspend fun chordsOf(song: MusicMetadata, texts: List<String>, timeoutMs: Long = TIMEOUT_MS): Chords {
         val key = "$CACHE_VERSION\u0000${SongNames.normalize(song.title)}\u0000${SongNames.normalize(song.artist)}"
+        placed[key]?.takeIf { (lines, _) -> lines == texts }?.let { (_, sheet) -> return Chords.Found(sheet) }
+        // The lines are read away from whoever asked: placing a sheet on them can take reading them in Latin letters.
+        return withContext(ioDispatcher) {
+            lookUp(song, key, texts, timeoutMs).also { if (it is Chords.Found) placed.put(key, texts.toList() to it.sheet) }
+        }
+    }
+
+    /** [chordsOf] away from whoever asked: from what's kept on disk, or else from the sites. */
+    private suspend fun lookUp(song: MusicMetadata, key: String, texts: List<String>, timeoutMs: Long): Chords {
         note("lookup title=${song.title} artist=${song.artist} lines=${texts.size}")
         // One kept before a page of the words alone stopped counting as chords is looked up again.
         cache?.get(key)?.let { kept ->
             fromCache(kept)?.takeIf { ChordSheets.place(it, texts) != null }?.let {
                 note("cache ${it.site.name}")
-                return@withContext Chords.Found(it)
+                return Chords.Found(it)
             }
         }
         // U-FRET and J-Total both want the song's other names, so this lookup asks for them once, and only if a step does.
@@ -191,8 +208,8 @@ internal class ChordFinder(
             aligned.placed != null
         }
         // ChordWiki only for a song in Japanese, and alongside the others: their sheet wins, and it doesn't go first.
-        if (!wantsChordWiki(song, texts)) return@withContext answered(key, readSites(sites, timeoutMs, fits))
-        coroutineScope {
+        if (!wantsChordWiki(song, texts)) return answered(key, readSites(sites, timeoutMs, fits))
+        return coroutineScope {
             val wiki = async { wikiTried(song, texts, otherNames, fits, timeoutMs) }
             yield()
             val earlier = readSites(sites, timeoutMs, fits)
@@ -862,6 +879,9 @@ internal class ChordFinder(
     internal companion object {
         /** Raised when sheets are read differently, so ones kept before are looked up again. */
         const val CACHE_VERSION = 2
+
+        /** Songs whose sheet [placed] holds: those of the last few songs opened is all it's for. */
+        private const val PLACED_SONGS = 8
         private const val WIKI_MISS_VERSION = 3
 
         /** Per site; looking a song up by its other names takes a few more requests. */
