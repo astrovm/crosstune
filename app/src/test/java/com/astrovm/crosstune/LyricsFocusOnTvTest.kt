@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -107,7 +108,11 @@ class LyricsFocusOnTvTest {
         // On a TV, sheets and dialogs are drawn over the screen, where the remote reaches them, as the app draws them there.
         started.get().setContent {
             CompositionLocalProvider(LocalVisuals provides { _, _ -> }) {
-                CrosstuneTheme { WithOverlays(inside = true, rememberOverlays { false }) { LyricsScreen(screen.value, actions) } }
+                // Kept as the app keeps it, so the screen comes back as it was when it's shown again.
+                val kept = rememberSaveableStateHolder()
+                CrosstuneTheme {
+                    WithOverlays(inside = true, rememberOverlays { false }) { if (lyricsShown.value) kept.SaveableStateProvider("lyrics") { LyricsScreen(screen.value, actions) } }
+                }
             }
         }
         rule.waitForIdle()
@@ -115,6 +120,18 @@ class LyricsFocusOnTvTest {
 
     /** How many times the word looked up in a line was put away, as the line's card went. */
     private var wordsPutAway = 0
+
+    /** Whether the words are on screen, or another screen is over them, as a fix step is, keeping what they were. */
+    private val lyricsShown = mutableStateOf(true)
+
+    /** A fix step shows over the words while [meanwhile] happens, then closes. */
+    private fun awayWhile(meanwhile: () -> Unit) {
+        rule.runOnIdle { lyricsShown.value = false }
+        rule.waitForIdle()
+        meanwhile()
+        rule.runOnIdle { lyricsShown.value = true }
+        rule.waitForIdle()
+    }
 
     private fun passes(ms: Long) {
         rule.mainClock.advanceTimeBy(ms)
@@ -676,6 +693,29 @@ class LyricsFocusOnTvTest {
         assertTrue("The line open is still drawn under the card", rule.onAllNodes(hasTestTag(LYRIC_LINE_TAG) and hasText("Line 02 of the long song")).fetchSemanticsNodes().isEmpty())
         back()
         assertOnlyFocused(line("Line 35 of the long song"))
+    }
+
+    @Test
+    fun aLineOpenToStudyThatWentWhileAFixStepWasOverTheWordsIsClosedOnTheWayBack() {
+        show()
+        studyAWordOf("The sixth made up line")
+        awayWhile { change { shorter(it) } }
+        assertFalse("The card is over the words", cardOpen())
+        // Closed for good: the line coming back with the words doesn't open it again by itself.
+        change { words(it) }
+        assertFalse("The card opened again as the line came back", cardOpen())
+        // Not on Dismiss, gone with the card, but where a remote no key has moved on a screen shown afresh goes, the bar's first tool.
+        assertOnlyFocused(tool(R.string.lyrics_learn))
+    }
+
+    @Test
+    fun backFromALineOpenToStudyThroughAFixStepLandsOnThatLine() {
+        show()
+        studyAWordOf("The third made up line")
+        awayWhile {}
+        assertTrue("The card didn't come back with the words", cardOpen())
+        back()
+        assertOnlyFocused(line("The third made up line"))
     }
 
     @Test

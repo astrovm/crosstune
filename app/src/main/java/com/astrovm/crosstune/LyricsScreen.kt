@@ -335,7 +335,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val handBack = { if (!studiedLine.requestFocus() && !sungLine.requestFocus() && !wordsList.requestFocus()) bar.requestFocus() }
     LaunchedEffect(cardOpen) {
         if (cardOpen) cardOpened = true
-        if (cardOpen || !cardOpened) return@LaunchedEffect
+        // A card kept while the screen was away, as under a fix step, whose line went meanwhile, is closed on the first run.
+        if (cardOpen || !cardOpened && studying == null) return@LaunchedEffect
         // A line the words no longer have, as when they're written again shorter, closes for good.
         studying = null
         actions.onDismissWord()
