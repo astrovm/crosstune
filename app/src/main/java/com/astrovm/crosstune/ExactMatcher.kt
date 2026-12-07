@@ -65,8 +65,10 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 16 can prove a parenthesized catalog alias from both credited video titles.
  * Version 17 checks the recording and artist across Apple Music, Deezer and MusicBrainz.
  * Version 18 opens an explicit or a clean edition by Apple's badge, or the first, and a radio edit's album take.
+ * Version 23, past the albums' 20 and 21 in [HistoryStore] and TIDAL artists' 22, takes no guest's name, nor a later name
+ * joined by "with", "vs." or "con", as proof of an artist whose name holds it, in Deezer's and Apple's names too.
  */
-internal const val MATCH_VERSION = 18
+internal const val MATCH_VERSION = 23
 
 /**
  * TIDAL's artists from 22, when the fans rule ran on Deezer's song search too: before, a less known artist's song first
