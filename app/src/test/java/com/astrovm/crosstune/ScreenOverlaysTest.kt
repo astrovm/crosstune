@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
@@ -139,6 +140,41 @@ class ScreenOverlaysTest {
         // The corner is the scrim's, beside the dialog.
         compose.onRoot().performTouchInput { click(Offset(2f, 2f)) }
         assertEquals(2, dismissed)
+    }
+
+    @Test
+    fun anAlertInsideTheScreenDimsWhatIsUnderIt() {
+        screen(inside = true) {
+            Box(Modifier.fillMaxSize()) { Text("Behind") }
+            if (alert) ScreenAlert({ alert = false }, { Button(onClick = {}) { Text("Ok") } }, text = { Text("Words") })
+        }
+        fun corner() = compose.onRoot().captureToImage().asAndroidBitmap().getPixel(2, 2) and 0xFF
+        val dimmed = corner()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertTrue("${corner()} beside it, $dimmed under it", corner() > dimmed)
+    }
+
+    @Test
+    fun inTheCoverASheetDroppedWhileItGoesOutLeavesNothingThatPutsItAwayOnALaterTouch() {
+        var behind = 0
+        screen(inside = true, touch = true) {
+            Button(onClick = { behind++ }) { Text("Behind") }
+            if (alert) ScreenSheet({ dismissed++ }) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        flick()
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        // Dropped by what shows it for a reason of its own, as a new song does, before it's out of sight.
+        alert = false
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        compose.onAllNodesWithText("Line 0").assertCountEquals(0)
+        compose.onNodeWithText("Behind").performTouchInput { click() }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(1, behind)
+        assertEquals(0, dismissed)
     }
 
     @Test

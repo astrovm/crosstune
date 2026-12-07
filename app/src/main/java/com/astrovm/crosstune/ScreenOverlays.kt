@@ -536,10 +536,7 @@ internal class SheetPull(private val scope: CoroutineScope) {
             }
             animate(down, if (out) tall else 0f, velocity, block = follow)
             // The sheet may be taller by the time it's down there, as a long answer arriving makes it: on to its height now.
-            while (out && !arrived) {
-                arrive()
-                if (!arrived) animate(down, tall, block = follow)
-            }
+            while (out && !arrived) animate(down, tall, block = follow)
         }
     }
 

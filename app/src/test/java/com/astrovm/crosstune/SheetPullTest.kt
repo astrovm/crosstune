@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
 /** Where a sheet pulled down by a finger goes, each step and each edge of it, with the frames of its animation held till the test lets them by. */
 class SheetPullTest {
     /** Animation frames that come when [frame] says. */
-    private class Frames : MonotonicFrameClock {
+    private class Frames(private val step: Long = FRAME) : MonotonicFrameClock {
         private val waiting = mutableListOf<Pair<CancellableContinuation<*>, (Long) -> Unit>>()
         private var nanos = 0L
 
@@ -28,7 +28,7 @@ class SheetPullTest {
         }
 
         fun frame() {
-            nanos += FRAME
+            nanos += step
             val now = waiting.toList()
             waiting.clear()
             // A frame is never given to what's been cancelled, as Compose's isn't.
@@ -274,6 +274,30 @@ class SheetPullTest {
         assertEquals(1, gone)
         assertTrue("came back to $lowest", lowest >= TALL)
         assertTrue(pull.goingOut)
+    }
+
+    @Test
+    fun aSheetPutAwayAndKeptComesBackUp150MsAfterTheFrameThatFollows() {
+        // Frames of 15 ms, so ten of them are exactly 150 ms.
+        val quarter = Frames(15_000_000L)
+        val pull = SheetPull(CoroutineScope(Dispatchers.Unconfined + quarter)).apply {
+            tallAs(TALL)
+            by(TALL)
+        }
+        pull.letGo(0f, FAR, FLICK) { gone++ }
+        var frames = 0
+        while (gone == 0 && frames < 60) {
+            quarter.frame()
+            frames++
+        }
+        assertEquals(1, gone)
+        // The first frame after it's put away, then 150 ms more: it's on its way back up on the last of those.
+        repeat(10) {
+            quarter.frame()
+            assertTrue("back after ${it + 1}", pull.goingOut)
+        }
+        quarter.frame()
+        assertFalse(pull.goingOut)
     }
 
     @Test
