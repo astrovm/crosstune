@@ -11,7 +11,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -152,13 +159,13 @@ class BidiRowsTest {
         assertEquals(listOf(4, 3), visualOrder(listOf(3, 4), line(0, 0, 0, 1, 1)))
     }
 
-    /** Each piece drawn as a box 10 wide a letter, and as tall as its reading says, with its text as its tag */
+    /** Each piece drawn as a box 10 wide a letter, and as tall as its reading says, with its text as its tag, to focus by the keyboard. */
     private fun rows(line: BidiLine, width: Int = 100) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 Box(Modifier.width(width.dp)) {
                     BidiRows(line, Modifier.testTag("rows")) { piece ->
-                        Box(Modifier.size((piece.text.length * 10).dp, (piece.reading?.toInt() ?: 10).dp).testTag(piece.text))
+                        Box(Modifier.size((piece.text.length * 10).dp, (piece.reading?.toInt() ?: 10).dp).testTag(piece.text).focusable())
                     }
                 }
             }
@@ -213,6 +220,18 @@ class BidiRowsTest {
         assertEquals(Rect(30f, 0f, 60f, 10f), at("الى"))
         assertEquals(Rect(70f, 0f, 100f, 10f), at("تحت"))
         assertEquals(Rect(0f, 10f, 30f, 20f), at("بحر"))
+    }
+
+    @Test
+    fun theKeyboardsNextGoesThroughThePiecesInTheLinesOrder() {
+        rows(BidiLine(listOf(BidiPiece("a", null, 0, 0, 0), BidiPiece("b", null, 1, 1, 1), BidiPiece("c", null, 2, 1, 2), BidiPiece("d", null, 3, 0, 3)), 0))
+        // Drawn a, c, b, d; read a, b, c, d.
+        assertEquals(listOf(0f, 20f, 10f, 30f), listOf("a", "b", "c", "d").map { at(it).left })
+        compose.onNodeWithTag("a").requestFocus()
+        for (next in listOf("b", "c", "d")) {
+            compose.onRoot().performKeyInput { pressKey(Key.Tab) }
+            compose.onNodeWithTag(next).assertIsFocused()
+        }
     }
 
     @Test
