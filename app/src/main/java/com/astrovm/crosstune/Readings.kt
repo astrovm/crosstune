@@ -2237,7 +2237,7 @@ internal object Readings {
      * out of 一人舞う; never starting or ending in a particle, so 今日は stays きょうは; and never one piece
      * alone when the dictionary knows it, as 上野 うえの, which JMdict has only as こうずけ. An unread kanji followed by
      * る or るる can use its one JMdict reading. Never take a number that starts a longer word, 一重 of 一重項;
-     * see [numberGoesOn].
+     * see [numberGoesOn]; nor one that ends a longer number, 三日 of 十三日; see [numberGoesBefore].
      */
     private fun listedWords(pieces: List<Piece>): List<Piece> {
         val table = listed.orEmpty()
@@ -2246,7 +2246,7 @@ internal object Readings {
         var at = 0
         while (at < pieces.size) {
             val found = (minOf(LISTED_PIECES, pieces.size - at) downTo 1).firstNotNullOfOrNull { count ->
-                listedAs(pieces.subList(at, at + count), table)?.takeUnless { numberGoesOn(pieces, at, count) }?.let { count to it }
+                listedAs(pieces.subList(at, at + count), table)?.takeUnless { numberGoesOn(pieces, at, count) || numberGoesBefore(pieces, at) }?.let { count to it }
             }
             if (found == null) out += pieces[at++] else {
                 out += found.second
@@ -2261,6 +2261,12 @@ internal object Readings {
      * word, 一重 of 一重項 いちじゅうこう or 二五 of 二五進法, which JMdict's 一重 ひとえ and the dictionary's 二十五 don't read.
      * Kana end a word, 一重の, and so does a verb, 三尺下がって. A word that starts with no number goes on as JMdict reads it, 保湿剤.
      */
+    /**
+     * Whether the piece at [at] is a number after another, 三 of 十三日: a word JMdict lists from there, 三日 みっか, would read
+     * the end of the number as a word of its own, じゅうみっか, where it's said じゅうさんにち.
+     */
+    private fun numberGoesBefore(pieces: List<Piece>, at: Int) = pieces[at].subkind in NUMBERS && pieces.getOrNull(at - 1)?.subkind in NUMBERS
+
     private fun numberGoesOn(pieces: List<Piece>, at: Int, count: Int): Boolean {
         val next = pieces.getOrNull(at + count) ?: return false
         return pieces[at].subkind in NUMBERS && isHan(pieces[at + count - 1].surface.last()) && isHan(next.surface.first()) && next.kind !in INFLECTED

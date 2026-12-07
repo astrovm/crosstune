@@ -4419,6 +4419,19 @@ class ReadingsTest {
     }
 
     @Test
+    fun aWordJmdictListsIsNotTakenFromTheEndOfALongerNumber() {
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> (if (withUniDic) TestUniDic.reading { reading(line) } else reading(line)).reading }
+            // JMdict's 三日 is みっか, but in 十三日 it's the end of thirteen: じゅうさんにち, not じゅうみっか.
+            assertEquals("$withUniDic", "じゅうさんにち", read("十三日"))
+            assertEquals("$withUniDic", "じゅうににちに", read("十二日に"))
+            // A word it lists from the number's start stays: 二十日 はつか, 十四日 じゅうよっか.
+            assertEquals("$withUniDic", "はつか", read("二十日"))
+            assertEquals("$withUniDic", "じゅうよっか", read("十四日"))
+        }
+    }
+
+    @Test
     fun aJapaneseLineWrittenChinasWayIsWrittenAndReadAsJapanWritesIt() {
         // 瞬间 is how China writes 瞬間, which the dictionary reads; the line ends in China's comma.
         val line = Readings.asJapanWrites("真実の瞬间はいつも，")
