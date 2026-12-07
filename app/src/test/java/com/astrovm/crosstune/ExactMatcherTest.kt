@@ -5513,6 +5513,11 @@ class ExactMatcherTest {
         val deezer = """[{"title":"Song","artist":{"id":1,"name":"DC"},"duration":173},{"title":"Song","artist":{"id":2,"name":"AC/DC"},"duration":187}]"""
         namesAndTabs(videos = listOf(fan), apple = apple, failing = setOf("JP"), deezer = deezer)
         assertEquals("https://music.youtube.com/watch?v=fan00000000", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, song) })
+        // The band's first song there gives no length, so it says nothing of how long the song is: the next one does.
+        val untimed = """[{"title":"Song","artist":{"id":1,"name":"DC"},"duration":173},{"title":"Song","artist":{"id":2,"name":"AC/DC"},"duration":0},""" +
+            """{"title":"Song","artist":{"id":2,"name":"AC/DC"},"duration":187}]"""
+        namesAndTabs(videos = listOf(fan), apple = apple, failing = setOf("JP"), deezer = untimed)
+        assertEquals("https://music.youtube.com/watch?v=fan00000000", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, song) })
     }
 
     @Test

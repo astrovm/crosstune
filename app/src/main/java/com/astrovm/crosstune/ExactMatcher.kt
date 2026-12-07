@@ -343,7 +343,7 @@ internal class ExactMatcher(
      */
     private suspend fun findOn(target: MusicService, metadata: MusicMetadata, loosely: Boolean): Answer = coroutineScope {
         val asked = async(start = CoroutineStart.LAZY) {
-            MusicBrainz.oneName(metadata.artist) { withTimeoutOrNull(artistAliasTimeoutMs) { artistAliases(it) } } == true
+            MusicBrainz.oneName(metadata.artist) { withTimeoutOrNull(artistAliasTimeoutMs) { artistAliases(it) } }
         }
         try {
             withContext(OneNameAsked(asked)) { findOnService(target, metadata, loosely) }
@@ -2707,8 +2707,9 @@ internal class ExactMatcher(
     /** How long Deezer says [metadata]'s song is, when its search has it: by all of its credit, when that's one name, see [byWholeCredit]. */
     private suspend fun deezerLength(metadata: MusicMetadata, results: List<JSONObject>): Long? {
         fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name").orEmpty()
+        fun timed(result: JSONObject) = durationMs(result) > 0
         val named = results.filter { matches(metadata, MetadataParsers.deezerTitle(it), artist(it)) }
-        return byWholeCredit(metadata, named, opens = { durationMs(it) > 0 }, artist = ::artist).firstOrNull()?.let(::durationMs)?.takeIf { it > 0 }
+        return byWholeCredit(metadata, named, opens = ::timed, artist = ::artist).firstOrNull()?.takeIf(::timed)?.let(::durationMs)
     }
 
     private suspend fun addDeezerLength(metadata: MusicMetadata, results: List<JSONObject>, lengths: MutableList<Long>) {

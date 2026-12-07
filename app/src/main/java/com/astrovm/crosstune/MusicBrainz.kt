@@ -77,7 +77,7 @@ internal class MusicBrainz(
      * searched whole, and kept apart from what its first name found before.
      */
     suspend fun release(song: MusicMetadata): ReleaseFacts? {
-        val whole = oneName(song.artist, ::artistAliases) == true
+        val whole = oneName(song.artist, ::artistAliases)
         val artist = searchedArtist(song.artist, whole) ?: return null
         val title = SongNames.withoutEditionTag(song.title).trim().ifEmpty { return null }
         val key = "release|${song.title}|${song.artist}" + if (whole) "|whole" else ""
@@ -360,16 +360,16 @@ internal class MusicBrainz(
          * Whether [credit], before its guests, is one act's name though it holds "/" or "&", signs that in most credits join
          * two artists' names: MusicBrainz knows exactly one artist by all of it, and writes that name with the sign too, as
          * "AC/DC" or "Simon & Garfunkel" (Issues #1499 and #1505). [aliases] are MusicBrainz's names for the one artist it
-         * knows by a name, see [artistAliases]. False for a credit with neither sign, which isn't asked; null when MusicBrainz
+         * knows by a name, see [artistAliases]. False for a credit with neither sign, which isn't asked, and when MusicBrainz
          * couldn't be asked. Asked on 2026-12-07 of 26 acts with either sign in their name, it named 20 of them one artist,
          * and none of 24 credits that name two artists, as "Kygo & Selena Gomez" or "YOASOBI/Ado". The sign must be in
          * MusicBrainz's name too: its search also finds "X/Y" as an artist it writes "X Y", and that name says nothing of the sign.
          */
-        suspend fun oneName(credit: String, aliases: suspend (String) -> Set<String>?): Boolean? {
+        suspend fun oneName(credit: String, aliases: suspend (String) -> Set<String>?): Boolean {
             val lead = SongNames.withoutGuests(credit).trim()
             if (!joinsNames(lead)) return false
             val whole = SongNames.wholeArtist(lead)
-            return aliases(lead)?.any { joinsNames(it) && SongNames.wholeArtist(it) == whole }
+            return aliases(lead)?.any { joinsNames(it) && SongNames.wholeArtist(it) == whole } == true
         }
 
         /** Whether [credit] holds "/" or "&", in any width. */

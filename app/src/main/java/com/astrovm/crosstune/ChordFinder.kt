@@ -396,7 +396,7 @@ internal class ChordFinder(
         val more = (chordWikiSpellings(known) + chordWikiSpellings(song.title)).distinct()
         val names = listOf(known, song.title).filter { it.isNotBlank() } + more
         // All of a band's name, as "AC/DC", where MusicBrainz knows it as one; else the first name of a credit of two.
-        val artist = MusicBrainz.searchedArtist(song.artist, MusicBrainz.oneName(song.artist, artistAliases) == true).orEmpty()
+        val artist = MusicBrainz.searchedArtist(song.artist, MusicBrainz.oneName(song.artist, artistAliases)).orEmpty()
         for (query in names.map { chordWikiQuery(it, artist) }.distinct()) {
             chordWikiPause()
             val hits = chordWikiHits(pages.page(chordWikiSearchUrl(query)))
