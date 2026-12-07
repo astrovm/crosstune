@@ -592,7 +592,10 @@ pitest {
     pitestVersion.set(providers.gradleProperty("pitest.version"))
     targetClasses.set(providers.gradleProperty("mutateClasses").map { it.split(",") }.orElse(listOf("com.astrovm.crosstune.*")))
     providers.gradleProperty("mutateTests").orNull?.let { targetTests.set(it.split(",")) }
-    providers.gradleProperty("mutateLines").orNull?.let { features.set(listOf("+CHANGED(file[$it])")) }
+    // The plugin adds each kept mutant's Compose shape to labels[...], which scripts/mutants-part/mutants_part.py
+    // reads to say what would kill the ones that live.
+    val shapes = layout.buildDirectory.file("mutants/shapes.tsv").get().asFile.path
+    providers.gradleProperty("mutateLines").orNull?.let { features.set(listOf("+CHANGED(file[$it] labels[$shapes])")) }
     // The store's screenshots aren't tests of what the app does, and take long to draw; the song check asks real services;
     // the notices check reads the build, not the app. The counted tests run as in the unit tests: each text read once,
     // shorter, and nothing judged, as only the work-count agent counts. LongTitlesTest reads thousands

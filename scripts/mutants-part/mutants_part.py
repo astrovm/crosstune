@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ROOT / "app/src/main/java"
 LINES = ROOT / "app/build/mutants/part-lines.txt"
 REPORT = ROOT / "app/build/reports/pitest/debug/mutations.xml"
+# Which of Compose's shapes each mutant is part of, as the PIT plugin in tools/pitest-changed-lines writes it.
+SHAPES = ROOT / "app/build/mutants/shapes.tsv"
 # The app's code: Kotlin, and the few classes in Java that Kotlin would add bridges to which PIT never sees run.
 CODE = (".kt", ".java")
 
@@ -41,15 +43,47 @@ def part(lines, k, n):
     return lines[len(lines) * k // n : len(lines) * (k + 1) // n]
 
 
-def lived(report):
+def shapes(file=SHAPES):
+    """Each mutant's Compose shape, by class, method, descriptor, mutator and instruction: (shape, names)."""
+    if not file.exists():
+        return {}
+    found = {}
+    for line in file.read_text(encoding="utf-8").splitlines():
+        clazz, method, desc, mutator, index, shape, names = line.split("\t")
+        found[(clazz, method, desc, mutator, index)] = (shape, [name for name in names.split(",") if name])
+    return found
+
+
+def label(shape, names, status):
+    """What a mutant of a Compose shape is, and what test kills it, or why none can."""
+    listed = ", ".join(names)
+    if shape == "DEFAULT":
+        return f"$default mask of {listed or 'a parameter'}: test a call that passes it and one that leaves the default"
+    if shape == "REMEMBER":
+        return f"remember keys {listed or 'unnamed'}: change one key alone and check the result is worked out again"
+    if shape == "BITS":
+        return f"$dirty/$changed bits of {listed or 'its parameters'}: change it alone and check the screen follows"
+    if status == "NO_COVERAGE":
+        return "restart bookkeeping: the composable reads no state, so the call never runs"
+    return "restart: change a state it reads alone and check the screen follows"
+
+
+def lived(report, shapes_file=SHAPES):
     """What no test killed, "File.kt:12  survived: description", by file and line, and how many changes there were.
     Anything but KILLED counts: a change that ran out of memory or broke the run was not caught either, and
-    must not vanish from the list while the job says success."""
+    must not vanish from the list while the job says success. A change to what Compose wrote is named by
+    its shape, with what test would kill it."""
     mutations = ET.parse(report).getroot()
+    known = shapes(shapes_file)
     left = [m for m in mutations if m.get("status") != "KILLED"]
     left.sort(key=lambda m: (m.findtext("sourceFile"), int(m.findtext("lineNumber"))))
+
+    def compose(m):
+        key = (m.findtext("mutatedClass"), m.findtext("mutatedMethod"), m.findtext("methodDescription"), m.findtext("mutator"), m.findtext("indexes/index"))
+        return f" (Compose {label(*known[key], m.get('status'))})" if key in known else ""
+
     rows = [
-        f"{m.findtext('sourceFile')}:{m.findtext('lineNumber')}  {m.get('status').lower().replace('_', ' ')}: {m.findtext('description')} [class={m.findtext('mutatedClass')} method={m.findtext('mutatedMethod')}{m.findtext('methodDescription')} mutator={m.findtext('mutator')} index={','.join(e.text for e in m.findall('indexes/index'))} block={','.join(e.text for e in m.findall('blocks/block'))}]"
+        f"{m.findtext('sourceFile')}:{m.findtext('lineNumber')}  {m.get('status').lower().replace('_', ' ')}: {m.findtext('description')}{compose(m)} [class={m.findtext('mutatedClass')} method={m.findtext('mutatedMethod')}{m.findtext('methodDescription')} mutator={m.findtext('mutator')} index={','.join(e.text for e in m.findall('indexes/index'))} block={','.join(e.text for e in m.findall('blocks/block'))}]"
         for m in left
     ]
     return rows, len(mutations)
@@ -70,6 +104,7 @@ def main(argv=None):
         LINES.parent.mkdir(parents=True, exist_ok=True)
         LINES.write_text("\n".join(lines) + "\n")
         REPORT.unlink(missing_ok=True)
+        SHAPES.unlink(missing_ok=True)
         subprocess.run([*shlex.split(args.gradle), ":app:pitestDebug", f"-PmutateLines={LINES}"], cwd=ROOT, check=True)
         rows, total = lived(REPORT)
     for row in rows:

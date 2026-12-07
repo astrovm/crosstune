@@ -58,6 +58,53 @@ class Lived(unittest.TestCase):
         self.assertEqual(total, 2)
         self.assertEqual(len(set(rows)), 2)
 
+    def test_a_compose_shape_says_what_kills_it(self):
+        report = """<mutations>
+          <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Math</mutator><lineNumber>3</lineNumber><indexes><index>7</index></indexes><description>Replaced bitwise AND with OR</description></mutation>
+          <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Math</mutator><lineNumber>4</lineNumber><indexes><index>9</index></indexes><description>Replaced bitwise OR with AND</description></mutation>
+          <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Negate</mutator><lineNumber>5</lineNumber><indexes><index>11</index></indexes><description>negated conditional</description></mutation>
+          <mutation status="NO_COVERAGE"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Void</mutator><lineNumber>6</lineNumber><indexes><index>13</index></indexes><description>removed call to updateScope</description></mutation>
+          <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Void</mutator><lineNumber>7</lineNumber><indexes><index>15</index></indexes><description>removed call to updateScope</description></mutation>
+          <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Negate</mutator><lineNumber>8</lineNumber><indexes><index>17</index></indexes><description>negated conditional</description></mutation>
+          <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Negate</mutator><lineNumber>9</lineNumber><indexes><index>19</index></indexes><description>negated conditional</description></mutation>
+        </mutations>"""
+        desc = "(ILandroidx/compose/runtime/Composer;II)V"
+        shapes = "".join(
+            f"pkg.AKt\tRow\t{desc}\t{mutator}\t{index}\t{shape}\t{names}\n"
+            for mutator, index, shape, names in [
+                ("Math", 7, "DEFAULT", "count"),
+                ("Math", 9, "REMEMBER", "text,count"),
+                ("Negate", 11, "BITS", "text"),
+                ("Void", 13, "RESTART", ""),
+                ("Void", 15, "RESTART", ""),
+                ("Negate", 17, "BITS", ""),
+            ]
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "mutations.xml").write_text(report)
+            (Path(folder) / "shapes.tsv").write_text(shapes)
+            rows, total = mutants_part.lived(Path(folder) / "mutations.xml", Path(folder) / "shapes.tsv")
+        self.assertEqual(total, 7)
+        self.assertEqual(
+            [row.split(" [class=")[0] for row in rows],
+            [
+                "A.kt:3  survived: Replaced bitwise AND with OR (Compose $default mask of count: test a call that passes it and one that leaves the default)",
+                "A.kt:4  survived: Replaced bitwise OR with AND (Compose remember keys text, count: change one key alone and check the result is worked out again)",
+                "A.kt:5  survived: negated conditional (Compose $dirty/$changed bits of text: change it alone and check the screen follows)",
+                "A.kt:6  no coverage: removed call to updateScope (Compose restart bookkeeping: the composable reads no state, so the call never runs)",
+                "A.kt:7  survived: removed call to updateScope (Compose restart: change a state it reads alone and check the screen follows)",
+                "A.kt:8  survived: negated conditional (Compose $dirty/$changed bits of its parameters: change it alone and check the screen follows)",
+                "A.kt:9  survived: negated conditional",
+            ],
+        )
+
+    def test_names_left_out_are_said_plainly(self):
+        self.assertEqual(mutants_part.label("DEFAULT", [], "SURVIVED"), "$default mask of a parameter: test a call that passes it and one that leaves the default")
+        self.assertEqual(mutants_part.label("REMEMBER", [], "SURVIVED"), "remember keys unnamed: change one key alone and check the result is worked out again")
+
+    def test_with_no_shapes_written_rows_are_as_before(self):
+        self.assertEqual(mutants_part.shapes(Path("/nonexistent/shapes.tsv")), {})
+
     def test_what_no_test_caught_is_listed_by_file_and_line(self):
         report = """<mutations>
           <mutation status='KILLED'><sourceFile>A.kt</sourceFile><lineNumber>3</lineNumber><description>killed</description></mutation>
