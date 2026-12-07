@@ -183,8 +183,12 @@ internal fun BidiRows(line: BidiLine, space: Int, modifier: Modifier, piece: @Co
         },
         modifier = modifier.semantics { isTraversalGroup = true }
     ) { measurables, constraints ->
-        // A reading is centered over its piece, so its spaces are as much its letters as anything.
-        val spaced = line.pieces.map { one -> if (one.text.isBlank() || one.reading != null) 0 else one.spaces * space }
+        val spaced = line.pieces.mapIndexed { at, one ->
+            // A reading is centered over its piece, so its spaces are as much its letters as anything.
+            val spaces = if (one.reading == null) one.spaces * space else 0
+            // A word too long for the row wraps inside its own Text, which keeps its letters in the row, as one Text of the line does.
+            if (measurables[at].maxIntrinsicWidth(constraints.maxHeight) - spaces > constraints.maxWidth) 0 else spaces
+        }
         // Each with room for its own spaces past the row, as a Text lets its spaces hang past its width.
         val placeables = measurables.mapIndexed { at, it -> it.measure(constraints.offset(horizontal = spaced[at]).copy(minWidth = 0, minHeight = 0)) }
         val hangs = line.pieces.mapIndexed { at, one -> if (one.text.isBlank()) placeables[at].width else spaced[at] }

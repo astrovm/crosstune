@@ -23,10 +23,17 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 
 /** A line's pieces put in rows, and each row in the order the bidi algorithm reads it, as one Text of the line would show them. */
 @RunWith(RobolectricTestRunner::class)
@@ -234,6 +241,35 @@ class BidiRowsTest {
             }
         }
     }
+
+    /** Each piece drawn as a real Text at 40 sp, in a row [width] wide, with its text as its tag. */
+    private fun texts(line: BidiLine, width: Int) {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                val style = TextStyle(fontSize = 40.sp)
+                val measurer = rememberTextMeasurer()
+                val space = measurer.measure(" ", style).multiParagraph.maxIntrinsicWidth.roundToInt()
+                Box(Modifier.width(width.dp)) {
+                    BidiRows(line, space, Modifier.testTag("rows")) { piece -> Text(piece.text, style = style.copy(textDirection = piece.direction), modifier = Modifier.testTag(piece.text)) }
+                }
+            }
+        }
+    }
+
+    /** That [word], with a space after it and too long for a row 200 wide, wraps inside its own Text, its letters in the row. */
+    private fun wrapsInside(word: String) {
+        texts(bidiLine(units(Ruby("$word ")), rightToLeftApp = false), width = 200)
+        val box = at("$word ")
+        assertTrue("$box", box.left >= 0f && box.right <= 200f)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun aWordTooLongForItsRowWrapsInsideIt() = wrapsInside("w".repeat(20))
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun anArabicWordTooLongForItsRowWrapsInsideIt() = wrapsInside("ت".repeat(30))
 
     private fun at(tag: String): Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
 
