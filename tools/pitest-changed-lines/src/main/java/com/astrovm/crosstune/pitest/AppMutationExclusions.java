@@ -109,7 +109,7 @@ final class AppMutationExclusions {
         place("ExactMatcher.kt", "ExactMatcher", "isTheSongInAnotherScript", 2714, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
         place("ExactMatcher.kt", "ExactMatcher", "knownVideoFitsSource", 1418, "if (videoNamesDifferentEdition(row.name, names)) return fals", "3decf0d8e206"),
         place("ExactMatcher.kt", "ExactMatcher", "pickedFrom", 2212, "val off = row.lengthMs?.let { length -> search.names.lengths", "12178e5a0917"),
-        place("ExactMatcher.kt", "ExactMatcher", "titleIn", 2905, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
+        place("ExactMatcher.kt", "ExactMatcher", "titleIn", 2906, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
         place("Feedback.kt", "ComposableSingletons$FeedbackKt", "lambda__799765584$lambda$0", 409, "icon = { AppIcon(R.drawable.ic_feedback, contentDescription ", "272452b6a07a"),
         place("Feedback.kt", "FeedbackKt", "SendDialog$lambda$2$1", 529, 530, "else AppIcon(R.drawable.ic_send, contentDescription = null, ", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "6c4be8956ddf"),
         place("Feedback.kt", "Report", "getComment", 80, "val comment: String = \"\",", "836aaa691467"),
@@ -543,7 +543,7 @@ final class AppMutationExclusions {
             // U+007F is no letter, so a letter past 0x7f and one at 0x7f or past are the same letters.
             case "isTheSongInAnotherScript" -> change.equals(boundary) && line == 2714;
             // SongNames.normalize keeps only letters and digits, so U+007F is never among them.
-            case "titleIn" -> change.equals(boundary) && line == 2905;
+            case "titleIn" -> change.equals(boundary) && line == 2906;
             // Of two equal offsets, either is the smallest.
             case "pickedFrom" -> change.equals(boundary) && line == 2212;
             // Java's empty set and Kotlin's are the same empty set to every caller.

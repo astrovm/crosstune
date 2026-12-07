@@ -824,7 +824,9 @@ class MatcherCasesTest {
             listOf("♪ - Remastered (with Bjørk)", "♪ - 2011 Remaster (with Bjørk)")
         val rows = listOf(row("Søng"), row("Søng(Mix)"), row("Søng (x) y)")) + credits.map { row(it) }
         val cases = rows.map { Case("only marks", null, title = "♪♪♪", songs = listOf(it)) } +
-            Case("another title", null, songs = listOf(row("Other Søng")))
+            Case("another title", null, songs = listOf(row("Other Søng"))) +
+            // Nor is any row the song of a link with no title: a spelling left blank is no title either.
+            (rows + row("Other Søng")).map { Case("no title", null, title = " ", songs = listOf(it)) }
         assertEquals(cases.map { null }, cases.map(::find))
     }
 

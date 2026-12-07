@@ -77,7 +77,7 @@ public class ExcludedLinesTest {
         {"Readings.kt", "3101", "fun isKana(c: Char) = c in 'ぁ'..'ゟ' || c in '゠'..'ヿ'"},
         {"Readings.kt", "3243","ends.getOrElse(i - 1) { \"\" }"},
         {"ExactMatcher.kt", "2714", "row.name.none { it.isLetter() && it.code > 0x7f }"},
-        {"ExactMatcher.kt", "2905", "letters.any { it.code > 0x7f }"},
+        {"ExactMatcher.kt", "2906", "letters.any { it.code > 0x7f }"},
         {"ExactMatcher.kt", "2212", "search.names.lengthsMs.minOfOrNull"},
         {"ExactMatcher.kt", "1845", "if (live || !names.appleFound) return emptySet()"},
         {"ExactMatcher.kt", "1848", "if (primary != null && group.size > 1)"},
