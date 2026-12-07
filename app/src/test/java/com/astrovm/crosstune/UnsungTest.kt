@@ -233,6 +233,7 @@ class UnsungTest {
         waitUntil { problems() == listOf("no_lyrics") }
         // Failed once on GitHub with nothing heard (Issue #886), so what the app noted on the way says why.
         assertEquals(TimingLog.lastMinute(), 1, singing.hears)
+        assertTrue(TimingLog.lastMinute(), "voice while 1: nothing heard, model missing true" in TimingLog.lastMinute())
     }
 
     @Test
@@ -954,6 +955,21 @@ class UnsungTest {
         passes(MainViewModel.VOICE_PAUSE_MS * 2)
         assertTrue("A later window should hear the voice", showsWords())
         assertEquals(MainViewModel.VOICE_TRIES + 1, singing.hears)
+    }
+
+    @Test
+    fun aPauseWhileHeldWordsAreHeardLaterGoesOnWhereItWas() {
+        hiddenAfterFourWindows()
+        plays(playing = false)
+        passes(MainViewModel.VOICE_PAUSE_MS * 2)
+        assertEquals(MainViewModel.VOICE_TRIES, singing.hears)
+        // Played again, it's heard later as before: the four whiles already said no one sings, and it isn't said again.
+        fun saidNoOneSings() = Regex("held words, the listen: NO_VOICE").findAll(TimingLog.lastMinute()).count()
+        val said = saidNoOneSings()
+        plays()
+        assertEquals(TimingLog.lastMinute(), said, saidNoOneSings())
+        passes(MainViewModel.VOICE_PAUSE_MS * 2)
+        assertTrue("A later window should hear the voice", showsWords())
     }
 
     @Test
