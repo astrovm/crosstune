@@ -239,7 +239,7 @@ class KeyboardRoomTest {
 }
 
 /** How MainActivity's window, by its manifest, has Android make room for the keyboard: its adjust mode. */
-internal fun mainScreensKeyboard(context: Context): Int {
+private fun mainScreensKeyboard(context: Context): Int {
     val activities = context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_ACTIVITIES.toLong())).activities.orEmpty()
     return activities.single { it.name == MainActivity::class.java.name }.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
 }
