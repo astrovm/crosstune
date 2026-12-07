@@ -731,6 +731,9 @@ internal fun Modifier.lastRow(): Modifier {
     return onSizeChanged { end.last = it.height }
 }
 
+/** The room at the top of the main page, over the first thing on it. */
+internal val MainPageTop = 8.dp
+
 /** The room each side of a [Page], between its column and the window's edges on a phone. */
 internal val PageGutter = 16.dp
 
@@ -748,6 +751,8 @@ internal fun Page(
     scrollState: ScrollState = rememberScrollState(),
     /** Told the room the page has under its top bar, whatever's at the bottom, keyboard or not. */
     room: Modifier = Modifier,
+    /** Laid out around the page's scroll, so it can scroll it once it's measured, before it's placed. */
+    scrolling: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
     var shown by remember { mutableIntStateOf(0) }
@@ -760,6 +765,7 @@ internal fun Page(
             modifier = Modifier
                 .widthIn(max = ContentMaxWidth)
                 .fillMaxWidth()
+                .then(scrolling)
                 .verticalScroll(scrollState)
                 .padding(start = PageGutter, end = PageGutter)
         ) {
@@ -935,10 +941,11 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = { songList?.let { PlayButton(it, state, actions, visible = !mainButtonShown) } },
         scrollState = scroll,
-        room = fixPlace.page
+        room = fixPlace.page,
+        scrolling = fixPlace.scrolling
     ) {
         // The empty hint below says what the app does, so there's no tagline above it.
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(MainPageTop))
         // Where pinned it would leave the page too little room, it's the first thing on the page instead.
         if (fixBarInPage) FixBar(toFix, actions.onOpenFixes, modifier = fixPlace.inPageBar)
         UpdateNotice(state, actions)

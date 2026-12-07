@@ -296,6 +296,9 @@ internal class FixBarPlace(private val scroll: ScrollState) {
     /** Whether the page had the bar as it was last composed. */
     private var pageHadIt = false
 
+    /** Whether the page gets the bar (true) or loses it (false) in the layout to come, or neither (null). */
+    private var change: Boolean? = null
+
     private val focus = FocusRequester()
 
     val bar: Modifier = Modifier.onSizeChanged { height = it.height }.onFocusChanged { focused = it.hasFocus }.focusRequester(focus)
@@ -313,6 +316,20 @@ internal class FixBarPlace(private val scroll: ScrollState) {
 
     val page: Modifier = Modifier.onSizeChanged { room = it.height }
 
+    /**
+     * Laid out around the page's scroll. Once the page is measured with the bar or without it, it knows its new end, so
+     * it can scroll with the bar there, before anything's placed. Scrolled before, at the end, it would stop at the old end.
+     */
+    val scrolling: Modifier = Modifier.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        change?.let { gets ->
+            change = null
+            val to = scrollWithBar(scroll.value, MainPageTop.roundToPx(), height, gets)
+            scroll.dispatchRawDelta((to - scroll.value).toFloat())
+        }
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+
     fun measurePlaying(height: Int) {
         playingHeight = height
     }
@@ -328,13 +345,10 @@ internal class FixBarPlace(private val scroll: ScrollState) {
         inPage = toPage
     }
 
-    /**
-     * As the page gets the bar or loses it, by a move or the last fix, it comes or goes above what's in sight once the
-     * page is scrolled. So the page scrolls by as much, as that's composed, to keep what's in sight still in the same frame.
-     */
+    /** Notes whether the page gets the bar or loses it, by a move or the last fix, as that's composed, for [scrolling] to keep in sight. */
     fun keepInSight(shown: Boolean) {
         val has = shown && inPage
-        if (has != pageHadIt && scroll.value > 0) scroll.dispatchRawDelta(if (has) height.toFloat() else -height.toFloat())
+        if (has != pageHadIt) change = has
         pageHadIt = has
     }
 
@@ -350,6 +364,17 @@ internal class FixBarPlace(private val scroll: ScrollState) {
 private val unplaced = Modifier.layout { measurable, constraints ->
     val placeable = measurable.measure(constraints)
     layout(placeable.width, placeable.height) {}
+}
+
+/**
+ * Where a page scrolled to [scroll] scrolls as it gets the bar or loses it, [height] tall, [top] from its start. Gone, or
+ * come in all above what's in sight, the bar moves what's in sight by its height, so the page scrolls as much, to keep that
+ * still. Come in where it would show, even in part, it shows whole instead.
+ */
+internal fun scrollWithBar(scroll: Int, top: Int, height: Int, gets: Boolean): Int = when {
+    !gets -> scroll - height
+    scroll >= top + height -> scroll + height
+    else -> minOf(scroll, top)
 }
 
 /** What's playing, measured whole as it comes in, so the bar of things to fix knows at once the room it takes, and forgotten once it's gone. */

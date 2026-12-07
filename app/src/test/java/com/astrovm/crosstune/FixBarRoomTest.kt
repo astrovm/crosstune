@@ -587,6 +587,41 @@ class FixBarRoomTest {
     }
 
     @Test
+    fun aSongInSightAtTheEndOfThePageStaysThereAsSomethingToFixPutsTheBarInIt() {
+        // Scrolled to the end, the page can only scroll on by the bar once it's laid out with it, so it's longer.
+        val fixed = allBroken.copy(history = recent(20), intercepted = emptySet(), canFollowApps = true, reminder = Reminder())
+        val state = mutableStateOf(allBroken.copy(history = recent(20)))
+        show(state)
+        state.value = fixed
+        compose.waitForIdle()
+        scrollPage(100_000f)
+        val top = bounds(song(19)).top
+        val tops = eachFrame(change = { state.value = allBroken.copy(history = recent(20)) }) { bounds(song(19)).top }
+        assertFalse(pinned())
+        assertTrue("Song 19 moved, frame by frame from $top: $tops", tops.all { abs(it - top) <= 1f })
+    }
+
+    @Test
+    fun scrolledShortOfWhereTheBarComesInItComesInSight() = barComesInSightScrolledBy(3f)
+
+    @Test
+    fun scrolledShortOfTheBottomOfWhereTheBarComesInItComesInSight() = barComesInSightScrolledBy(20f)
+
+    /** The page scrolled [by] so little that where the bar comes in is in sight, or nearly: it shows it, rather than keep a few pixels still. */
+    private fun barComesInSightScrolledBy(by: Float) {
+        val fixed = allBroken.copy(history = recent(20), intercepted = emptySet(), canFollowApps = true, reminder = Reminder())
+        val state = mutableStateOf(allBroken.copy(history = recent(20)))
+        show(state)
+        state.value = fixed
+        compose.waitForIdle()
+        scrollPage(by)
+        state.value = allBroken.copy(history = recent(20))
+        compose.waitForIdle()
+        assertFalse(pinned())
+        assertWhole(fixBar(), "Things to fix, scrolled $by px")
+    }
+
+    @Test
     @Config(qualifiers = "en-w411dp-h914dp", fontScale = 1f)
     fun atANormalSizeTheBarIsReadOutAsSoonAsItComesWithWhatsPlaying() {
         val fixed = allBroken.copy(intercepted = emptySet(), canFollowApps = true, reminder = Reminder(), playingNow = null)
@@ -661,6 +696,19 @@ class FixBarRoomTest {
         assertEquals(24, endRoom(gap = 32, nav = 24, last = 78, shown = 82))
         // A page with no row marked keeps it all.
         assertEquals(56, endRoom(gap = 32, nav = 24, last = 0, shown = 56))
+    }
+
+    @Test
+    fun thePageScrollsWithTheBarUnlessItWouldComeInJustOutOfSight() {
+        // The bar, 100 tall, comes in 8 from the page's start.
+        assertEquals(208, scrollWithBar(scroll = 108, top = 8, height = 100, gets = true))
+        assertEquals(8, scrollWithBar(scroll = 107, top = 8, height = 100, gets = true))
+        assertEquals(8, scrollWithBar(scroll = 9, top = 8, height = 100, gets = true))
+        assertEquals(8, scrollWithBar(scroll = 8, top = 8, height = 100, gets = true))
+        assertEquals(7, scrollWithBar(scroll = 7, top = 8, height = 100, gets = true))
+        assertEquals(0, scrollWithBar(scroll = 0, top = 8, height = 100, gets = true))
+        // Gone, it takes its height, as far as the page goes.
+        assertEquals(8, scrollWithBar(scroll = 108, top = 8, height = 100, gets = false))
     }
 
     @Test
