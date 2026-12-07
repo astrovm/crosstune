@@ -124,9 +124,10 @@ class HistoryStoreTest {
 
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val storedArtist = old.getJSONObject(0).getJSONObject("destinations").getJSONObject(service)
-        assertEquals(FIRST_TIDAL_ARTIST_MATCH_VERSION, storedArtist.getInt("matcher"))
-        // Past every other version, as versions go up in one line.
-        assertTrue(FIRST_TIDAL_ARTIST_MATCH_VERSION > maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION))
+        assertEquals(maxOf(MATCH_VERSION, FIRST_TIDAL_ARTIST_MATCH_VERSION), storedArtist.getInt("matcher"))
+        // Past every version given before it, and the matcher's later one past it, as versions go up in one line.
+        assertTrue(FIRST_TIDAL_ARTIST_MATCH_VERSION > maxOf(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION))
+        assertTrue(MATCH_VERSION > FIRST_TIDAL_ARTIST_MATCH_VERSION)
         assertEquals(MATCH_VERSION, old.getJSONObject(1).getJSONObject("destinations").getJSONObject(service).getInt("matcher"))
         storedArtist.put("matcher", 18)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
