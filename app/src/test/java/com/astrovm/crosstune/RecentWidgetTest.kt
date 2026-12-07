@@ -350,6 +350,9 @@ class RecentWidgetTest {
                 picked(if (change % 2 == 0) Palette.OCEAN else Palette.FOREST)
                 download?.countDown()
             }
+            // Drawn while the changes kept coming: the download the last change asks for is still held.
+            until { drawings().drop(from).any { "Technologic" in shown(it) } }
+            assertTrue("drawn while changes kept coming", drawings().drop(from).any { "Technologic" in shown(it) })
             // The last change picked the forest: drawn at last, whatever was drawn on the way, with what it then downloads.
             fun last(shown: List<String>) = "Technologic" in shown && wears(shown, Palette.FOREST)
             until { held.poll()?.countDown(); last(shown(drawing())) }
