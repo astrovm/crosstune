@@ -399,6 +399,19 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aNameKnownWholeIsFoundInACreditWrittenWide() {
+        // Read narrowName, as artists(credit) reads a credit: a wide "／" and "＆" are separators, and wide letters are letters.
+        val acDcAndGuest = setOf("acdc", "guest", "acdcguest")
+        assertEquals(acDcAndGuest, SongNames.artists("ＡＣ／ＤＣ ＆ Guest", "AC/DC"))
+        assertEquals(acDcAndGuest, SongNames.artists("AC／DC & Guest", "AC/DC"))
+        assertEquals(acDcAndGuest, SongNames.artists("AC/DC & Guest", "ＡＣ／ＤＣ"))
+        assertEquals(SongNames.wholeArtist("AC/DC"), SongNames.wholeArtist("ＡＣ／ＤＣ"))
+        // Where it holds none of it, it's as artists(credit), wide or not.
+        assertEquals(SongNames.artists("Ａ ＆ Ｂ"), SongNames.artists("Ａ ＆ Ｂ", "AC/DC"))
+        assertEquals(setOf("a", "b", "ab"), SongNames.artists("Ａ ＆ Ｂ", "AC/DC"))
+    }
+
+    @Test
     fun aCreditsGuestIsCutAfterANumberToo() {
         assertEquals("Fake Band 9", SongNames.withoutGuests("Fake Band 9 feat. Corvo"))
         assertEquals("Fake Band 9", SongNames.withoutGuests("Fake Band 9 ft. Corvo"))
