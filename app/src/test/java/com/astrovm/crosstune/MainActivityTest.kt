@@ -2592,7 +2592,7 @@ class MainActivityTest {
         composeRule.runOnIdle { online.openRecent(source) }
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://music.youtube.com/watch?v=studio00000", nextStartedActivity()?.dataString)
-        assertEquals(23, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
+        assertEquals(MATCH_VERSION, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
             .getJSONObject("destinations").getJSONObject("YOUTUBE_MUSIC").getInt("matcher"))
     }
 
