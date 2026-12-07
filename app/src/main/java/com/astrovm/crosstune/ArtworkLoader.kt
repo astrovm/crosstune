@@ -159,13 +159,16 @@ internal class ArtworkLoader(
             dir?.mkdirs()
             file.writeBytes(bytes)
             validators.writeTo(validatorsFile(file))
-            if (prune) dir?.listFiles()?.let { kept ->
-                val covers = kept.filterNot { it.name.endsWith(VALIDATORS_SUFFIX) }
-                covers.sortedByDescending(File::lastModified).drop(MAX_ON_DISK).forEach { it.delete(); validatorsFile(it).delete() }
-            }
+            if (prune && dir != null) pruneOld(dir)
         } catch (_: IOException) {
             // A cover that isn't kept is just downloaded again next time.
         }
+    }
+
+    /** Drops the oldest covers past [MAX_ON_DISK], with what the server said of each; those files aren't covers, so aren't counted. */
+    private fun pruneOld(dir: File) {
+        val covers = dir.listFiles().orEmpty().filterNot { it.name.endsWith(VALIDATORS_SUFFIX) }
+        covers.sortedByDescending(File::lastModified).drop(MAX_ON_DISK).forEach { it.delete(); validatorsFile(it).delete() }
     }
 
     /**
