@@ -771,7 +771,8 @@ internal fun Page(
     var shown by remember { mutableIntStateOf(0) }
     val end = remember { PageEnd() }
     val moveWith = { room: Int, bar: Int, laidOut: Int ->
-        scrollState.takeUnless { topBarPinned(room - (bottomBars?.invoke() ?: laidOut), bar, keeps()) }
+        // And room for its last row, as the last song in Recent, to show whole.
+        scrollState.takeUnless { topBarPinned(room - (bottomBars?.invoke() ?: laidOut), bar, maxOf(keeps(), end.last)) }
     }
     PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton, room, moveWith) { top, entered ->
         // How much of the page is in sight at once.

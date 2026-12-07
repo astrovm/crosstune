@@ -1154,4 +1154,25 @@ class FixBarRoomTest {
         assertWhole(fixBar(), "Things to fix")
         assertEquals(page().top + 8f, bounds(fixBar()).top, 0.5f)
     }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h195dp", fontScale = 2f)
+    fun onATvWherePinnedTheTopBarWouldLeaveUnderASongItScrollsWithThePageFromTheFirstFrame() {
+        // Pinned, the 124 dp top bar would leave the page 71 dp, over a third of 195 but under a song's 78.
+        compose.mainClock.autoAdvance = false
+        show(mutableStateOf(allFine.copy(phone = Phone.TV)), insets = false)
+        val eachFrame = List(30) {
+            compose.mainClock.advanceTimeByFrame()
+            bounds(settings())
+        }
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+        assertTrue(inThePage(settings()))
+        assertTrue("The top bar's Settings, frame by frame: $eachFrame", eachFrame.all { it == bounds(settings()) })
+        repeat(5) {
+            song(it).performScrollTo()
+            compose.waitForIdle()
+            assertWhole(song(it), "Song $it")
+        }
+    }
 }
