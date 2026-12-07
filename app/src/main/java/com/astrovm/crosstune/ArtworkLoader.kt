@@ -43,9 +43,29 @@ internal class CoverChecks(
     val scope: CoroutineScope,
     /** The network it may be asked on now: one that costs no data, as the big downloads wait for, or none. */
     val network: () -> Network?,
+    /** What holds the asks to their hour and to a few at a time; shared by whatever asks in this process, see [CheckLimits.process]. */
+    val limits: CheckLimits = CheckLimits(),
     /** Told which cover's picture changed, e.g. for the widgets that show it to draw it. */
     val onChanged: suspend (String) -> Unit
 )
+
+/**
+ * What holds the asks about old covers in check: each address is looked at once an hour at most, and a couple of asks go at
+ * a time. The app and every widget drawing ask through the same one, so a widget updating often doesn't ask more than the app.
+ */
+internal class CheckLimits {
+    /** When each address was last looked at, in the loader's `elapsed` time. */
+    val looked = LruCache<String, Long>(ArtworkLoader.MAX_LOOKED)
+
+    /** At most this many asks at a time, so the app's own cover downloads keep the rest of each host's slots. */
+    val slots = Semaphore(ArtworkLoader.CHECKS_AT_ONCE)
+
+    companion object {
+        /** The one the app and the widgets ask through; a test may start from a new one. */
+        @VisibleForTesting
+        var process = CheckLimits()
+    }
+}
 
 /** A cover on disk is asked about again once it's this old: covers rarely change, and each ask costs a request. */
 internal const val COVER_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000L
@@ -93,15 +113,9 @@ internal class ArtworkLoader(
     /** The color each cover leans to, once worked out. */
     private val colors = LruCache<String, Color>(MAX_COLORS)
 
-    /** When each address was last looked at, in [elapsed]'s time. */
-    private val looked = LruCache<String, Long>(MAX_LOOKED)
-
     private val refreshes = MutableSharedFlow<String>(extraBufferCapacity = MAX_PENDING_REFRESHES, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     override val refreshed: SharedFlow<String> = refreshes
-
-    /** At most this many asks at a time, so the app's own cover downloads keep the rest of each host's slots. */
-    private val checkSlots = Semaphore(CHECKS_AT_ONCE)
 
     /** A check that goes wrong any way at all is just one that didn't happen: nothing here may end the app. */
     private val checkFailed = CoroutineExceptionHandler { _, _ -> }
@@ -239,6 +253,7 @@ internal class ArtworkLoader(
         // A cover kept as a file, not fetched from anywhere, has nothing to ask.
         val httpUrl = url.toHttpUrlOrNull() ?: return
         val now = elapsed()
+        val looked = checks.limits.looked
         synchronized(looked) {
             if (looked[url]?.let { now - it < COVER_LOOK_EVERY_MS } == true) return
             looked.put(url, now)
@@ -257,7 +272,7 @@ internal class ArtworkLoader(
      * turn comes; one found changed is replaced, and [CoverChecks.onChanged] says so.
      */
     private suspend fun askAgain(checks: CoverChecks, url: String, httpUrl: HttpUrl) {
-        val changed = checkSlots.withPermit {
+        val changed = checks.limits.slots.withPermit {
             val due = withContext(ioDispatcher) { copies(url).firstOrNull()?.takeIf { isOld(it, COVER_MAX_AGE_MS) } } ?: return@withPermit false
             val network = checks.network() ?: return@withPermit false
             try {
@@ -341,21 +356,21 @@ internal class ArtworkLoader(
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sampleSize })
     }
 
-    private companion object {
+    companion object {
         /** Room for the result, Recent and a screenful or two of a playlist's songs. */
-        const val MAX_CACHED_BYTES = 24 * 1024 * 1024
-        const val BYTES_PER_PIXEL = 4
-        const val MAX_ON_DISK = 600
-        const val MAX_COLORS = 200
+        private const val MAX_CACHED_BYTES = 24 * 1024 * 1024
+        private const val BYTES_PER_PIXEL = 4
+        private const val MAX_ON_DISK = 600
+        private const val MAX_COLORS = 200
         const val MAX_LOOKED = 1000
-        const val MAX_PENDING_REFRESHES = 64
-        const val NOT_MODIFIED = 304
-        val CLIENT_ERRORS = 400..499
-        const val LAST_MODIFIED = "Last-Modified"
+        private const val MAX_PENDING_REFRESHES = 64
+        private const val NOT_MODIFIED = 304
+        private val CLIENT_ERRORS = 400..499
+        private const val LAST_MODIFIED = "Last-Modified"
         private val HTTP_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).withZone(ZoneOffset.UTC)
         const val CHECKS_AT_ONCE = 2
-        const val DATE_SUFFIX = ".modified"
-        const val PART_SUFFIX = ".part"
-        const val MAX_SIZE_PX = 400
+        private const val DATE_SUFFIX = ".modified"
+        private const val PART_SUFFIX = ".part"
+        private const val MAX_SIZE_PX = 400
     }
 }

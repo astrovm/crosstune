@@ -78,13 +78,13 @@ class MainActivity : ComponentActivity() {
                 fun cache(name: String, maxEntries: Int = LookupCache.MAX_ENTRIES) =
                     LookupCache(File(cacheDir, name), lookupDispatcher, maxEntries, pinnedFile = File(noBackupFilesDir, "$KEPT_OFFLINE_DIR/$name")).also(caches::add)
                 // The widgets show Recent's covers: only one of those changing draws them, and changes in a row draw them once.
-                val redraws = WidgetRedraws(CoroutineScope(SupervisorJob() + Dispatchers.IO), shows = { url -> recentShows(applicationContext, url) }, waitMs = WIDGET_REDRAW_WAIT_MS) { widgetsUpdater(applicationContext) }
+                val redraws = widgetRedraws(applicationContext, CoroutineScope(SupervisorJob() + Dispatchers.IO))
                 val artwork = ArtworkLoader(
                     client,
                     cacheDir = File(cacheDir, ARTWORK_DIR),
                     keptDir = File(noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"),
                     // Old covers are asked about again out of sight, on Wi-Fi.
-                    checks = CoverChecks(CoroutineScope(SupervisorJob() + Dispatchers.IO), applicationContext::unmeteredNetwork) { url -> redraws.changed(url) }
+                    checks = CoverChecks(CoroutineScope(SupervisorJob() + Dispatchers.IO), applicationContext::unmeteredNetwork, CheckLimits.process) { url -> redraws.changed(url) }
                 )
                 // Left out of backups, so the tokens never leave the phone.
                 val chatGpt = ChatGpt(client, File(noBackupFilesDir, "chatgpt.json"), packageName)
@@ -583,11 +583,15 @@ class MainActivity : ComponentActivity() {
          * TV's 2 GB, where it would push the music app out.
          */
         @VisibleForTesting
-        internal var singingFactory: (Context, OkHttpClient) -> SingingHearing? = { context, client ->
+        internal var singingFactory: (Context, OkHttpClient) -> SingingHearing? = { context, client -> singingHearing(context, client, playedHearing(context)) }
+
+        /** What hears the words sung in what [sound] brings: see [singingFactory]. */
+        @VisibleForTesting
+        internal fun singingHearing(context: Context, client: OkHttpClient, sound: Microphone): SingingHearing? {
             val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(it) }
             val model = whisperModel(context, client)
-            SingingListener(
-                playedHearing(context),
+            return SingingListener(
+                sound,
                 model::file,
                 NativeWhisper::open,
                 fetch = model::fetchAnyway,
@@ -615,6 +619,11 @@ class MainActivity : ComponentActivity() {
 
         /** How long after the last cover that changed the widgets draw again, so a playlist's covers found changed in a row draw them once. */
         private const val WIDGET_REDRAW_WAIT_MS = 2_000L
+
+        /** What draws the widgets again, in [scope], for a cover that changed on disk: only one of Recent's, and once for changes in a row. */
+        @VisibleForTesting
+        internal fun widgetRedraws(context: Context, scope: CoroutineScope) =
+            WidgetRedraws(scope, shows = { url -> recentShows(context, url) }, waitMs = WIDGET_REDRAW_WAIT_MS) { widgetsUpdater(context) }
 
         /** Whether the widgets show the cover at [url]: it's one of Recent's. */
         private suspend fun recentShows(context: Context, url: String): Boolean = withContext(Dispatchers.IO) {

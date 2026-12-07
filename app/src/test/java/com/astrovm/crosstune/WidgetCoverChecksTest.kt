@@ -6,6 +6,10 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -14,6 +18,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +51,7 @@ class WidgetCoverChecksTest {
 
     @Before
     fun aWeekOldCoverAndAnUpstreamThatChangedIt() {
+        CheckLimits.process = CheckLimits()
         app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE).edit().clear().commit()
         file.parentFile?.mkdirs()
         file.writeBytes(png(Color.RED))
@@ -63,6 +69,7 @@ class WidgetCoverChecksTest {
     fun backToWhatShips() {
         CrosstuneWidget.clientFactory = shippedFactory
         CrosstuneWidget.redrawWidgets = shippedRedraw
+        CheckLimits.process = CheckLimits()
     }
 
     private fun shown() = checkNotNull(runBlocking { CrosstuneWidget.widgetSongs(app) }.single().cover) { "Expected a cover" }.getPixel(0, 0)
@@ -72,8 +79,11 @@ class WidgetCoverChecksTest {
         app.useNetwork(NETWORK_WIFI)
 
         // The update that finds it a week old still draws the picture it has, and asks in the background.
+        val start = System.nanoTime()
         assertEquals(Color.RED, shown())
         runBlocking { withTimeout(10_000) { redraw.await() } }
+        // Not at once: a few covers found changed in a row draw the widgets once, a couple of seconds after the last.
+        assertTrue("drawn after ${(System.nanoTime() - start) / 1_000_000} ms", System.nanoTime() - start >= 1_900_000_000L)
         assertEquals(listOf(cover), fake.requestedUrls)
 
         // The widgets, drawn again, read the new picture, once.
@@ -106,5 +116,39 @@ class WidgetCoverChecksTest {
         val before = CrosstuneWidget.coverChanges.value
         shippedRedraw(app)
         assertEquals(before + 1, CrosstuneWidget.coverChanges.value)
+    }
+
+    /** Gives up after a moment: a server that's down, the case an ask that fails and leaves the cover as old as it was. */
+    private fun serverDown() { fake.handler = { FakeSpotify.image(it, ByteArray(0), 503) } }
+
+    private fun waitForAsks(count: Int) = runBlocking { withTimeout(10_000) { while (fake.requestedUrls.size < count) delay(20) } }
+
+    @Test
+    fun aWidgetUpdatedOftenAsksAboutAnOldCoverOnceAnHour() {
+        app.useNetwork(NETWORK_WIFI)
+        serverDown()
+
+        repeat(5) { shown() }
+        waitForAsks(1)
+        // The ones that failed leave the cover as old as it was; none of the later updates ask again.
+        runBlocking { delay(500) }
+        assertEquals(1, fake.requestedUrls.size)
+    }
+
+    @Test
+    fun theAppAndTheWidgetsAskAboutACoverOnceAnHourBetweenThem() {
+        app.useNetwork(NETWORK_WIFI)
+        serverDown()
+        // The app's loader, which asks through the same limits the widgets do.
+        val appLoader = ArtworkLoader(
+            fake.client(), cacheDir = File(app.cacheDir, "artwork"),
+            checks = CoverChecks(CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), app::unmeteredNetwork, CheckLimits.process) { }
+        )
+        runBlocking { appLoader.load(cover); appLoader.checksDone() }
+        assertEquals(1, fake.requestedUrls.size)
+
+        repeat(3) { shown() }
+        runBlocking { delay(500) }
+        assertEquals(1, fake.requestedUrls.size)
     }
 }

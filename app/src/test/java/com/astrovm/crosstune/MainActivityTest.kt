@@ -100,6 +100,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -166,6 +167,7 @@ class MainActivityTest {
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.connectionFactory = ::AndroidConnection
         MainActivity.widgetsUpdater = widgetsUpdaterAsShipped
+        CheckLimits.process = CheckLimits()
     }
 
     // region helpers
@@ -3554,6 +3556,8 @@ class MainActivityTest {
         runBlocking { model().artwork.checksDone() }
         assertTrue(FakeSpotify.png(size = 8).contentEquals(file.readBytes()))
         assertEquals(1, fake.requestedUrls.count { it == cover })
+        // It asks through the limits the widgets ask through, so between them an address is asked about once an hour.
+        assertSame(CheckLimits.process, model().artwork.checks?.limits)
         file.delete()
     }
 

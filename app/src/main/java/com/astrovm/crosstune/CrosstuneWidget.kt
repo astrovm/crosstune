@@ -189,7 +189,7 @@ class CrosstuneWidget : GlanceAppWidget() {
             val preferences = context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
             // A cover a week old is asked about again too, as the app does, so someone who only uses the widget gets the new picture.
             application = context.applicationContext
-            val checks = CoverChecks(checkScope, context::unmeteredNetwork) { coverRedraws.changed(it) }
+            val checks = CoverChecks(checkScope, context::unmeteredNetwork, CheckLimits.process) { coverRedraws.changed(it) }
             val artwork = ArtworkLoader(
                 clientFactory(),
                 cacheDir = File(context.cacheDir, ARTWORK_DIR),
