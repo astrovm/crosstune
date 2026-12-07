@@ -338,16 +338,17 @@ class FormKeyboardTest {
         button(R.string.add_custom_destination_button).performScrollTo().performClick()
         composeRule.waitForIdle()
         field(R.string.custom_name_label).requestFocus()
-        // Gboard on a TV at 1080p: 480 px, 240 dp.
-        keyboard(240.dp)
-        assertTrue("Add at ${button(R.string.add_button).getUnclippedBoundsInRoot()}, under the keyboard", button(R.string.add_button).over(240.dp))
+        // A little taller than Gboard on a TV at 1080p, 480 px: the form opens at the page's top, and over a keyboard
+        // of up to 252 dp it shows whole with nothing scrolled; over one of 256 dp, only once the page moves up.
+        keyboard(256.dp)
+        assertTrue("Add at ${button(R.string.add_button).getUnclippedBoundsInRoot()}, under the keyboard", button(R.string.add_button).over(256.dp))
         // Again with the keyboard coming up a little each frame, as Gboard's does, from the field taking the remote.
         keyboard(0.dp)
         composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
         composeRule.waitForIdle()
         composeRule.mainClock.autoAdvance = false
         field(R.string.custom_template_label).requestFocus()
-        for (tall in 24..240 step 24) {
+        for (tall in 32..256 step 32) {
             val px = with(composeRule.density) { tall.dp.roundToPx() }
             composeRule.runOnUiThread {
                 ViewCompat.dispatchApplyWindowInsets(
@@ -359,6 +360,6 @@ class FormKeyboardTest {
         }
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
-        assertTrue("Add at ${button(R.string.add_button).getUnclippedBoundsInRoot()}, under the keyboard as it came up", button(R.string.add_button).over(240.dp))
+        assertTrue("Add at ${button(R.string.add_button).getUnclippedBoundsInRoot()}, under the keyboard as it came up", button(R.string.add_button).over(256.dp))
     }
 }
