@@ -75,6 +75,18 @@ internal fun rememberFittingStyle(text: AnnotatedString, style: TextStyle): Text
     return remember(fitter, text, style, room, typeface) { fitter.fit(text, style, room) }
 }
 
+/**
+ * The style a line open to study is drawn in, in the room [LocalLineRoom] gives it, as its [items] lay it out: side by side, each flowing onto the
+ * next row whole, each piece of one with its reading over it, [scale] times its size. [style], or smaller, so the widest item fits a row.
+ */
+@Composable
+internal fun rememberFittingStyle(items: List<List<Ruby>>, style: TextStyle, scale: Float): TextStyle {
+    val room = LocalLineRoom.current
+    val fitter = rememberLineFitter()
+    val typeface = fitter.typefaceOf(style)
+    return remember(fitter, items, style, scale, room, typeface) { fitter.fit(items, style, scale, room) }
+}
+
 /** Each of [lines], a text as drawn and its style, fitted to a [room] away from the screen, so a list's lines are fitted by the time it shows them. */
 @Composable
 @NonRestartableComposable
@@ -118,7 +130,7 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
      * What a line's fit is told apart by: what it measures, down to the typeface it's drawn in now. The typeface, not the fonts that pick it, so a
      * window made again, as when the phone turns, finds its lines fitted.
      */
-    private fun keyOf(text: AnnotatedString, style: TextStyle, room: Int): List<Any> =
+    private fun keyOf(text: Any, style: TextStyle, room: Int): List<Any> =
         listOf(text, style, room, density.density, density.fontScale, direction, locales, typefaceOf(style))
 
     /** The typeface [style] is drawn in now: until a font that loads later does, the one drawn instead. */
@@ -132,6 +144,34 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
         return kept[key] ?: fitting(text, style, room).also { kept.put(key, it) }
     }
 
+    /**
+     * [items] of a line laid out side by side, each flowing onto the next row whole, each piece of one with its reading over it, [scale] times its
+     * size, in [style], or smaller, so the widest fits a [room]. Each is measured as it's drawn, as wide as its pieces or, where wider, their
+     * readings: at a big font Android grows a reading's small size more than the line's. One too wide even at the smallest size breaks where it runs
+     * out of room, with a hyphen where Android finds one, as only a piece too wide for its row breaks.
+     */
+    fun fit(items: List<List<Ruby>>, style: TextStyle, scale: Float, room: Int): TextStyle {
+        val key = keyOf(items, style, room) + scale
+        return kept[key] ?: fittingItems(items, style, scale, room).also { kept.put(key, it) }
+    }
+
+    private fun fittingItems(items: List<List<Ruby>>, style: TextStyle, scale: Float, room: Int): TextStyle {
+        fun wide(text: String, tried: TextStyle) = measurer.measure(text, tried).size.width
+        fun widest(tried: TextStyle) =
+            items.maxOfOrNull { item -> item.sumOf { piece -> maxOf(wide(piece.text, tried), piece.reading?.let { wide(it, readingStyle(tried, scale)) } ?: 0) } }?.toFloat() ?: 0f
+        return fittingStyle(
+            style, smallestOf(style), room, ::drawn,
+            widest = ::widest,
+            fits = { tried -> widest(tried) <= room },
+            hopeless = { least -> least.copy(hyphens = Hyphens.Auto) }
+        )
+    }
+
+    // Half its size at the usual font, the smallest it gets, is still read with ease from a phone held close.
+    private fun smallestOf(style: TextStyle) = with(density) { (style.fontSize.value * SMALLEST_SHARE).dp.toSp() }
+
+    private fun drawn(size: Float) = with(density) { size.sp.toPx() }
+
     private fun fitting(text: AnnotatedString, style: TextStyle, room: Int): TextStyle {
         val first = measurer.measure(text, style, constraints = Constraints(maxWidth = room))
         // Most lines fit as they are, their rows ending where any line breaker may end one: those need nothing more worked out.
@@ -140,11 +180,8 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
         fun laid(tried: TextStyle) = if (tried === style) first else measurer.measure(text, tried, constraints = Constraints(maxWidth = room))
         // On one row, as wide as each run between two breaks is drawn.
         fun widths(tried: TextStyle) = measurer.measure(text, tried).let { row -> breaks.zipWithNext { start, end -> row.widthOf(start, end) } }
-        // Half its size at the usual font, the smallest it gets, is still read with ease from a phone held close.
-        val smallest = with(density) { (style.fontSize.value * SMALLEST_SHARE).dp.toSp() }
         return fittingStyle(
-            style, smallest, room,
-            drawn = { size -> with(density) { size.sp.toPx() } },
+            style, smallestOf(style), room, ::drawn,
             widest = { tried -> widths(tried).maxOrNull() ?: 0f },
             fits = { tried -> laid(tried).let { brokenRuns(it.rowEnds(), breaks).isEmpty() && it.rowsInRoom(room) } },
             hopeless = { least -> hopelessStyle(least, widths(least), room) { brokenRuns(laid(it).rowEnds(), breaks) } }

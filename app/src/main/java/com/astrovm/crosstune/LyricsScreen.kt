@@ -2593,7 +2593,7 @@ internal fun Density.stacked(words: TextStyle, over: List<TextStyle>): TextUnit 
 internal fun Density.rowHeight(style: TextStyle): Float = style.lineHeight.value / style.fontSize.value * style.fontSize.toPx()
 
 /** The small type of readings over words in [style], [scale] times as big. */
-private fun readingStyle(style: TextStyle, scale: Float) =
+internal fun readingStyle(style: TextStyle, scale: Float) =
     style.copy(fontSize = style.fontSize * scale, lineHeight = style.fontSize * (scale + READING_GAP), fontWeight = FontWeight.Medium)
 
 /**
@@ -2875,11 +2875,10 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
         }
     }
     val highlight = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, color = MaterialTheme.colorScheme.onPrimaryContainer)
-    // Sized as the line reads with its readings' room, so a word too wide for the sheet is made smaller rather than split.
-    val drawn = remember(parts, scale) { rubyText(parts, scale) }
-    val style = rememberFittingStyle(drawn, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold))
-    val over = readingStyle(style, scale)
     val items = remember(parts) { studyItems(parts) }
+    // Sized so the widest item, which is never cut, fits a row of the sheet with its readings, rather than being squeezed.
+    val style = rememberFittingStyle(items, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), scale)
+    val over = readingStyle(style, scale)
     FlowRow(modifier = Modifier.testTag(STUDY_LINE_TAG)) {
         var at = 0
         items.forEach { item ->

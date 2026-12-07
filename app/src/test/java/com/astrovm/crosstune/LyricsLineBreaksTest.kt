@@ -63,6 +63,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -621,6 +622,70 @@ class LyricsLineBreaksTest {
         assertEquals(listOf("yeah"), looked)
     }
 
+    /**
+     * Each piece of the line of [parts] opened to study is drawn whole, on one row, inside the line: none squeezed beside a wide one. And the line
+     * is as large as that allows, a quarter sp a step: a step bigger, its widest item, with the readings over it, is wider than a row of the sheet.
+     */
+    private fun eachPieceWholeInStudy(parts: List<Ruby>) {
+        val pieces = studyPieces(parts)
+        val line = compose.onNode(hasTestTag(STUDY_LINE_TAG), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        pieces.forEach { piece ->
+            val layout = layoutOf(piece)
+            assertNull(problem(layout))
+            assertEquals(piece.shown, 1, layout.lineCount)
+            assertTrue("${piece.shown} at ${piece.boundsInRoot} out of $line", piece.boundsInRoot.right <= line.right && piece.boundsInRoot.width > 0f)
+        }
+        val input = layoutOf(pieces.first()).layoutInput
+        val bigger = input.style.copy(fontSize = (input.style.fontSize.value + 0.25f).sp)
+        val measurer = TextMeasurer(input.fontFamilyResolver, input.defaultLocaleList, input.density, input.layoutDirection, 0)
+        fun wide(text: String, style: TextStyle) = measurer.measure(text, style).size.width
+        val widest = studyItems(parts).maxOf { item -> item.sumOf { maxOf(wide(it.text, bigger), it.reading?.let { reading -> wide(reading, readingStyle(bigger, READING_SCALE)) } ?: 0) } }
+        // The sheet's row: the screen, but for the sheet's sides.
+        val room = compose.onAllNodes(isRoot()).fetchSemanticsNodes().maxOf { it.size.width } - with(input.density) { 48.dp.roundToPx() }
+        assertTrue("fits at ${bigger.fontSize} too: $widest px in $room", widest > room)
+    }
+
+    @Test
+    fun aWordWithALongReadingAndTheFullStopAfterItFitOneRowOfTheStudySheet() =
+        eachPieceWholeInStudy(listOf(Ruby("一生懸命", "いっしょうけんめい"), Ruby("。")))
+
+    @Test
+    fun bracketsAroundAWordWithALongReadingFitOneRowOfTheStudySheet() =
+        eachPieceWholeInStudy(listOf(Ruby("「"), Ruby("一生懸命", "いっしょうけんめい"), Ruby("」")))
+
+    @Test
+    fun aWordWithTheLongMarksAfterItFitsOneRowOfTheStudySheet() =
+        eachPieceWholeInStudy(listOf(Ruby("夜", "よる"), Ruby("ーーーーーー")))
+
+    @Test
+    fun aLineOpenToStudyIsFittedOnceForItsItemsStyleReadingSizeAndRoom() {
+        lateinit var fitter: LineFitter
+        compose.setContent { CrosstuneTheme { fitter = LineFitter(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current) } }
+        compose.waitForIdle()
+        val style = TextStyle(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
+        val items = studyItems(listOf(Ruby("一生懸命", "いっしょうけんめい"), Ruby("。")))
+        val fitted = fitter.fit(items, style, READING_SCALE, 456)
+        assertTrue("${fitted.fontSize}", fitted.fontSize < style.fontSize)
+        assertSame(fitted, fitter.fit(items, style, READING_SCALE, 456))
+        // A bigger reading takes more room, so the line is smaller; with room to spare, it keeps its size.
+        assertTrue(fitter.fit(items, style, MAX_READING_SCALE, 456).fontSize < fitted.fontSize)
+        assertSame(style, fitter.fit(items, style, MAX_READING_SCALE, Constraints.Infinity))
+    }
+
+    @Test
+    fun aWordTooLongForAnySizeInTheStudySheetIsHyphenatedAtHalfItsUsualSize() {
+        val pieces = studyPieces(listOf(Ruby("夜", "よる"), Ruby(" Moonlitwanderersforevermoreandeveragain")))
+        val word = layoutOf(pieces.single { "Moonlit" in it.shown })
+        assertNull(problem(word, wideMayBreak = true))
+        assertTrue(word.lineCount > 1)
+        assertEquals(Hyphens.Auto, word.layoutInput.style.hyphens)
+        // Half the 24 sp the sheet's line has at the usual font, as drawn at this one.
+        val input = word.layoutInput
+        assertEquals(12f, with(input.density) { input.style.fontSize.toDp().value }, 0.3f)
+        // A piece that fits isn't broken.
+        assertEquals(1, layoutOf(pieces.first()).lineCount)
+    }
+
     @Test
     fun anArabicWordInALineOpenToStudyIsOnePieceNeverWrappedInside() = keptWholeInStudy("المسافرونتحتضوءالقمر")
 
@@ -692,6 +757,7 @@ class LyricsLineBreaksTest {
         assertPieces(listOf("नमस्ते। ", "क्षत्रिय"), "नमस्ते। क्षत्रिय")
         assertPieces(listOf("Τι\u037E ", "Ναι"), "Τι\u037E Ναι")
         assertPieces(listOf("100% ", "\$5 ", "#1 ", "@you"), "100% \$5 #1 @you")
+
         // The same where they're beside a word read over it.
         assertEquals(listOf(listOf(Ruby("\"Hello\" ")), listOf(Ruby("君", "きみ")), listOf(Ruby("に"))), studyItemsOf(listOf(Ruby("\"Hello\" "), Ruby("君", "きみ"), Ruby("に"))))
         assertEquals(listOf(listOf(Ruby("「"), Ruby("夜", "よる"), Ruby("」!"))), studyItemsOf(listOf(Ruby("「"), Ruby("夜", "よる"), Ruby("」!"))))
