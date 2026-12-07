@@ -160,7 +160,7 @@ internal class FormInView {
     private val fields = mutableMapOf<Int, LayoutCoordinates>()
     private val problems = mutableMapOf<Int, LayoutCoordinates>()
 
-    /** How tall the form was when last shown, so an error shown with nothing typed in shows once, as it appears. */
+    /** How tall the form was when last shown whole, so an error shown with nothing typed in shows once, as it appears. */
     private var shownAt = 0
 
     /** The field typed in, by its place in the form. */
@@ -194,8 +194,8 @@ internal class FormInView {
      */
     internal suspend fun show() {
         val whole = form ?: return
-        val grew = whole.size.height != shownAt
-        shownAt = whole.size.height
+        val height = whole.size.height
+        val grew = height != shownAt
         // The first error in the form, as two could show in either order.
         val wrong = problems.filterValues { it.isAttached }.minByOrNull { it.key }
         val field = (typedIn ?: wrong?.key?.takeIf { grew })?.let(fields::get) ?: return
@@ -211,6 +211,8 @@ internal class FormInView {
                 launch { requester.bringIntoView(from(top, top + error.size.height)) }
             }
         }
+        // Only once shown: a show stopped by the next keyboard frame is tried again, as the form still grew.
+        shownAt = height
     }
 }
 

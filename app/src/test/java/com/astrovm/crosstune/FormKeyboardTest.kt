@@ -249,6 +249,35 @@ class FormKeyboardTest {
     }
 
     @Test
+    @Config(qualifiers = "w200dp-h300dp", fontScale = 2f)
+    fun anErrorShownAsTheKeyboardComesUpStillBringsTheButtonsBack() {
+        frontendSiteForm()
+        // The form's foot at the window's, nothing typed in.
+        val foot = composeRule.onRoot().getUnclippedBoundsInRoot().bottom - button(R.string.cancel_button).getUnclippedBoundsInRoot().bottom
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -with(composeRule.density) { foot.toPx() }) }
+        composeRule.waitForIdle()
+        // Save, and the keyboard coming up a little each frame as the error shows: each step asks again,
+        // stopping the one before, and the last one still shows the error with the buttons.
+        composeRule.mainClock.autoAdvance = false
+        button(R.string.save_button).performClick()
+        for (tall in 4..40 step 4) {
+            val px = with(composeRule.density) { tall.dp.roundToPx() }
+            composeRule.runOnUiThread {
+                ViewCompat.dispatchApplyWindowInsets(
+                    view,
+                    WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px)).setVisible(WindowInsetsCompat.Type.ime(), true).build()
+                )
+            }
+            composeRule.mainClock.advanceTimeByFrame()
+        }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertTrue("the error off the page", error().over(40.dp))
+        assertTrue("Save off the page", button(R.string.save_button).over(40.dp))
+        assertTrue("Cancel off the page", button(R.string.cancel_button).over(40.dp))
+    }
+
+    @Test
     @Config(qualifiers = "w400dp-h700dp")
     fun anErrorShownWithNothingTypedInLeavesThePageWhereItsScrolledAsTheKeyboardChanges() {
         composeRule.setContent {
