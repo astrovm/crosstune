@@ -609,11 +609,18 @@ class FixBarRoomTest {
     @Test
     fun scrolledShortOfTheBottomOfWhereTheBarComesInItComesInSight() = barComesInSightScrolledBy(20f)
 
-    /** The page scrolled [by] so little that where the bar comes in is in sight, or nearly: it shows it, rather than keep a few pixels still. */
+    /**
+     * The page scrolled [by] so little that where the bar comes in is in sight, or nearly: it shows it, rather than keep a few
+     * pixels still. Where it comes in, 8 dp from the page's start, is in sight up to 8 px: the page stays where it is. Past
+     * that, it scrolls back to 8, so the bar is at the top.
+     */
     private fun barComesInSightScrolledBy(by: Float) {
         val fixed = allBroken.copy(history = recent(20), intercepted = emptySet(), canFollowApps = true, reminder = Reminder())
         val state = mutableStateOf(allBroken.copy(history = recent(20)))
         show(state)
+        // The page's 8 dp at its top, then the bar's own 8 over the button.
+        val top = bounds(fixBar()).top - page().top
+        assertEquals(16f, top, 0.5f)
         state.value = fixed
         compose.waitForIdle()
         scrollPage(by)
@@ -621,6 +628,7 @@ class FixBarRoomTest {
         compose.waitForIdle()
         assertFalse(pinned())
         assertWhole(fixBar(), "Things to fix, scrolled $by px")
+        assertEquals(page().top + top - minOf(by, 8f), bounds(fixBar()).top, 0.5f)
     }
 
     @Test
@@ -736,6 +744,34 @@ class FixBarRoomTest {
         show(mutableStateOf(allBroken), navigation = 0, side = -48)
         assertEquals(1, compose.onAllNodesWithTag(FIX_BAR_TAG).fetchSemanticsNodes().size)
         assertTrue("The bar at ${bounds(fixBar())}, under the navigation bar to 48", bounds(fixBar()).left >= 48f)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w560dp-h300dp", fontScale = 1f)
+    fun inThePageBesideANavigationBarAtTheLeftTheBarKeepsClearOfIt() = inThePageBesideANavigationBar(side = -48)
+
+    @Test
+    @Config(qualifiers = "en-w560dp-h300dp", fontScale = 1f)
+    fun inThePageBesideANavigationBarAtTheRightTheBarKeepsClearOfIt() = inThePageBesideANavigationBar(side = 40)
+
+    /**
+     * In landscape, pinned over what's playing the bar would leave the page under a third of the window, so it's in the
+     * page, as wide as the page between the window's sides: a navigation bar at a [side] is clear of it.
+     */
+    private fun inThePageBesideANavigationBar(side: Int) {
+        show(mutableStateOf(allBroken), navigation = 0, side = side)
+        assertFalse(pinned())
+        // The bar's own 12 dp each side, inside the room between the window's sides.
+        assertEquals(maxOf(-side, 0) + 12f, bounds(fixBar()).left, 0.5f)
+        assertEquals(560f - maxOf(side, 0) - 12f, bounds(fixBar()).right, 0.5f)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h310dp", fontScale = 2f)
+    fun withOneSongInRecentItRestsWholeInAShortPageToo() {
+        show(allBroken.copy(history = recent(1), playingNow = null, intercepted = emptySet(), canFollowApps = true, reminder = Reminder()))
+        scrollPage(100_000f)
+        assertWhole(song(0), "Song 0")
     }
 
     @Test
