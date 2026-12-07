@@ -2,10 +2,11 @@
 """Checks the readings (furigana) Crosstune shows on Japanese songs against how the songs are sung.
 
   python3 scripts/readingsaudit/readingsaudit.py songs     # the songs below, as SongCheck's songs.json
-  python3 scripts/readingsaudit/readingsaudit.py run       # the app's lyrics, timing, chords and readings on each, through gradle-box
+  python3 scripts/readingsaudit/readingsaudit.py run       # the app's lyrics, timing, chords and readings on each, through gradle-box, into this checkout's audit
+  python3 scripts/readingsaudit/readingsaudit.py run --shared   # the same into the shared audit/ that `lines` reads and the golden file names: a new audit
   python3 scripts/readingsaudit/readingsaudit.py compare   # each word's reading against UtaTen's ruby; numbers, and the wrong ones by cause
   python3 scripts/readingsaudit/readingsaudit.py compare --words   # every wrong word too, with its song: for a person to read, not to publish
-  python3 scripts/readingsaudit/readingsaudit.py compare --before before   # and what changed since a run kept in that folder: cp -r audit before
+  python3 scripts/readingsaudit/readingsaudit.py compare --before before   # and what changed since a run kept in that folder: cp -r the audit `run` named before
   python3 scripts/readingsaudit/readingsaudit.py table     # remake the app's jmdict-readings.txt from jmdict.json, through gradle-box
   python3 scripts/readingsaudit/readingsaudit.py golden    # lock every reading right today into readings-golden.tsv, through gradle-box; a row already there stays
   python3 scripts/readingsaudit/readingsaudit.py golden --accept WORD KANA   # and drop the lock on WORD read as KANA, when that change is on purpose
@@ -19,10 +20,20 @@
 JMdict workflow does on a runner. EDRDG's licence asks for a way to update JMdict's data regularly from
 its newest version: the JMdict workflow runs fetch, table and oldkana each month.
 
-Songs' words are people's, so everything goes in the agent cache, never in the repo:
-$READINGSAUDIT_DIR, or /mnt/data/agent-cache/crosstune-anime-readings, or ~/.cache/agent-cache/crosstune-anime-readings.
+Songs' words are people's, so everything goes in a cache, never in the repo: $READINGSAUDIT_DIR, or
+/mnt/data/cache/crosstune-anime-readings, or ~/.cache/crosstune-anime-readings. Not the agent cache: its cleanup
+deletes a folder left 3 days, and the golden file names the audit by its lines, so one made again is a new audit.
 `run` looks each song's words up once (found/), and works the readings out again each time, so a
 change to them is measured on the same words; UtaTen's pages are kept (http/) and asked a second apart.
+What `run` writes depends on the checkout's code, so each checkout has its own audit, in audits/, named by the
+checkout's folder: `golden`, `hole` and `compare` read that one, never another checkout's. `lines` reads the shared
+audit/ instead, as the golden file names it by its hash and every checkout's `lines` must read the same lines;
+`run --shared` makes it. A run writes a new folder in runs/ and puts it in place only once every song is in it, so a
+run stopped part way leaves the audit it had. Putting it in place holds its lock alone, and a step that reads an
+audit holds it shared, so no step reads part of one run and part of another. `run` also removes the audits of
+checkouts whose folder runs have found missing for 14 days, and audit unused as long, a worktree moved or removed.
+Each lines, golden, table and fetch run keeps its job in a folder of its own in runs/, removed after; a run
+removes what a stopped one left there. Only the script writes in runs/: keep copies, like `before`, out of it.
 The truth is UtaTen's ruby, the kana it writes over each kanji as it's sung, on the page the app
 itself finds; a song UtaTen doesn't have has none, and isn't counted. `compare` wants `jmdict.json`
 in the folder (jmdict-eng from github.com/scriptin/jmdict-simplified) to tell a word read another
@@ -34,7 +45,9 @@ Lines with no ruby are checked against Sudachi with its full dictionary instead,
 when the folder has a venv with it: uv venv venv && VIRTUAL_ENV=venv uv pip install sudachipy sudachidict_full
 """
 import argparse
+import contextlib
 import datetime
+import fcntl
 import hashlib
 import http.client
 import io
@@ -43,8 +56,10 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.parse
@@ -56,11 +71,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def data_dir():
+def data_dir(mr=Path("/mnt/data/cache"), home=None):
     if os.environ.get("READINGSAUDIT_DIR"):
         return Path(os.environ["READINGSAUDIT_DIR"])
-    mr = Path("/mnt/data/agent-cache")
-    return (mr if mr.is_dir() else Path.home() / ".cache/agent-cache") / "crosstune-anime-readings"
+    return (mr if mr.is_dir() else (home or Path.home()) / ".cache") / "crosstune-anime-readings"
+
+
+def agent_cache(mr=Path("/mnt/data/agent-cache"), home=None):
+    """Where a folder that's thrown away after goes, such as main's checkout for `lines`: not next to the audit, so
+    one a killed run leaves is deleted by the agent cache's cleanup, not kept for good."""
+    folder = mr if mr.is_dir() else (home or Path.home()) / ".cache" / "agent-cache"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 # Well-known songs, kanji-heavy, across decades: anime openings and endings, city pop, and the rest.
@@ -271,6 +293,51 @@ def old_kana(words):
     return {kana: next(iter(lookups)) if len(lookups) == 1 else kana for kana, lookups in sorted(looked_up.items())}, sorted(modern)
 
 
+MEANING_SENSES = 3
+
+
+def reading_meanings(words):
+    """{written: {reading: glosses}} for written forms with two or more common readings that are different JMdict
+    entries, different words, 印 いん a seal and 印 しるし a mark: each of its readings with the first gloss of each of
+    its first [MEANING_SENSES] senses that hold for both, 日 にち "Sunday; day". A form read one word's ways, or with one
+    common reading, is left out, as 重なる is: a translator gets it right from the form. A pair two entries share takes a
+    common one first, then the first listed."""
+    best = {}
+    for order, entry in enumerate(words):
+        for kanji in entry["kanji"]:
+            written = kanji["text"]
+            if set(kanji["tags"]) & ODD_FORMS:
+                continue
+            for kana in entry["kana"]:
+                if set(kana["tags"]) & ODD_KANA or not ("*" in kana["appliesToKanji"] or written in kana["appliesToKanji"]):
+                    continue
+                senses = [s for s in entry.get("sense", []) if ("*" in s.get("appliesToKanji", ["*"]) or written in s["appliesToKanji"])
+                          and ("*" in s.get("appliesToKana", ["*"]) or kana["text"] in s["appliesToKana"]) and s.get("gloss")]
+                if not senses:
+                    continue
+                glosses = list(dict.fromkeys(s["gloss"][0]["text"] for s in senses[:MEANING_SENSES]))
+                key = (written, hiragana(kana["text"]))
+                common = bool(kanji.get("common") and kana.get("common"))
+                if key not in best or (not common, order) < (not best[key][0], best[key][1]):
+                    best[key] = (common, order, glosses)
+    found = defaultdict(dict)
+    for (written, reading), picked in best.items():
+        found[written][reading] = picked
+    return {written: {reading: glosses for reading, (_, _, glosses) in sorted(readings.items())}
+            for written, readings in sorted(found.items())
+            if len({order for common, order, _ in readings.values() if common}) > 1}
+
+
+def meanings_header(date, version):
+    """jmdict-meanings.txt's header: where its words come from, their licence and how they were changed, as CC BY-SA 4.0 asks."""
+    return [f"# JMdict {date}, by the Electronic Dictionary Research and Development Group, {JMDICT_URL}",
+            f"# through jmdict-simplified {version}. Licensed under CC BY-SA 4.0, {CC_BY_SA_URL}",
+            f"# as the Group's licence asks, {EDRDG_LICENCE_URL}",
+            "# Changed: only written forms with two or more common readings that are different words, each reading with",
+            f"# the first gloss of each of its first {MEANING_SENSES} senses, tab-separated. For a word's meaning by the reading shown.",
+            "# Made by scripts/readingsaudit/readingsaudit.py oldkana."]
+
+
 def old_kana_header(date, version):
     """old-kana.txt's header: where its words come from, their licence and how they were changed, as CC BY-SA 4.0 asks."""
     return [f"# JMdict {date}, by the Electronic Dictionary Research and Development Group, {JMDICT_URL}",
@@ -288,7 +355,11 @@ def oldkana(folder):
     no_downgrade(jmdict["dictDate"], OLD_KANA)
     no_downgrade(jmdict["dictDate"], OLD_KANA.with_name("shifted-words.txt"))
     no_downgrade(jmdict["dictDate"], OLD_KANA.with_name("common-split-words.txt"))
+    no_downgrade(jmdict["dictDate"], OLD_KANA.with_name(MEANINGS))
     today, modern = old_kana(jmdict["words"])
+    meanings = reading_meanings(jmdict["words"])
+    rows = ["\t".join([written, reading, *glosses]) for written, readings in meanings.items() for reading, glosses in readings.items()]
+    OLD_KANA.with_name(MEANINGS).write_text("\n".join(meanings_header(jmdict["dictDate"], jmdict["version"]) + rows) + "\n")
     header = old_kana_header(jmdict["dictDate"], jmdict["version"])
     small = small_kana(jmdict["words"])
     adjectives = kana_adjectives(jmdict["words"])
@@ -306,10 +377,12 @@ def oldkana(folder):
     OLD_KANA.write_text("\n".join(header + [f"{kana}\t{lookup}" for kana, lookup in today.items()] + modern
                                    + [f"+{kana}\t{lookup}" for kana, lookup in small.items()]
                                    + [f"~{kana}\t" + "\t".join(forms) for kana, forms in adjectives.items()]) + "\n")
-    print(f"{len(today)} words today and {len(modern)} modern words in {OLD_KANA}; {len(small)} small-kana words for search")
+    print(f"{len(today)} words today and {len(modern)} modern words in {OLD_KANA}; {len(small)} small-kana words for search;"
+          f" {len(meanings)} words read with other meanings in {MEANINGS}")
 
 
 OLD_KANA = ROOT / "app/src/main/resources/com/astrovm/crosstune/old-kana.txt"
+MEANINGS = "jmdict-meanings.txt"
 
 
 def table(folder, gradle=None):
@@ -318,30 +391,345 @@ def table(folder, gradle=None):
     no_downgrade(jmdict["dictDate"], TABLE)
     candidates = listed_candidates(jmdict["words"])
     header = table_header(jmdict["dictDate"], jmdict["version"])
-    (folder / "listed.txt").write_text("\n".join(header + [f"{form}\t{kana}" for form, kana in candidates.items()]) + "\n")
-    print(f"{len(candidates)} candidates in {folder / 'listed.txt'}")
-    run(folder, "com.astrovm.crosstune.songcheck.JmdictReadings", gradle)
+    # The list is this run's alone: two checkouts' tables at once would each read the other's.
+    with job_folder(folder, "table") as job:
+        (job / "listed.txt").write_text("\n".join(header + [f"{form}\t{kana}" for form, kana in candidates.items()]) + "\n")
+        print(f"{len(candidates)} candidates for JmdictReadings")
+        run(job, "com.astrovm.crosstune.songcheck.JmdictReadings", gradle)
 
 
 # How Gradle runs unless --gradle says otherwise: in the build box, which keeps a machine's builds in turn.
 GRADLE_BOX = ("scripts/gradle-box/gradle-box.sh", "--max-workers=2")
 
 
-def songcheck(folder, test, gradle=None, root=ROOT, also=()):
+def songcheck(folder, test, gradle=None, root=ROOT, also=(), props=()):
     """Runs one songcheck test class through Gradle, gradle-box unless [gradle] says otherwise, on the audit folder, in
     the checkout at [root]: gradle-box builds the checkout its script is in. Then in each checkout of [also] too, in
-    the same gradle-box run, so it waits in line once. Its exit code."""
+    the same gradle-box run, so it waits in line once. [props] are more Gradle properties for the test. Its exit code."""
     # gradle-box mounts SONGCHECK_DIR, so the words stay out of the checkout.
     env = {**os.environ, "SONGCHECK_DIR": str(folder)}
     if gradle and also:
         raise SystemExit("Only gradle-box reads more than one checkout in one run: leave out --gradle")
     gradle = shlex.split(gradle) if gradle else [str(Path(root) / GRADLE_BOX[0]), *(f"--also={Path(tree).resolve()}" for tree in also), *GRADLE_BOX[1:]]
-    command = ["nice", "-n", "10", *gradle, ":app:songCheck", f"-PsongcheckDir={folder}", f"-PsongcheckTest={test}"]
-    return subprocess.call(command, env=env, cwd=root)
+    command = ["nice", "-n", "10", *gradle, ":app:songCheck", f"-PsongcheckDir={folder}", f"-PsongcheckTest={test}", *props]
+    child = subprocess.Popen(command, env=env, cwd=root)
+    try:
+        return child.wait()
+    except BaseException:
+        stop_child(child)
+        raise
 
 
-def run(folder, test="com.astrovm.crosstune.songcheck.ReadingsAudit", gradle=None):
-    sys.exit(songcheck(folder, test, gradle))
+# How long gradle-box has to stop its container and give up its place in line once asked.
+STOP_SECONDS = 60
+
+
+def stop_child(child):
+    """Asks [child] to stop with SIGTERM and waits for it, then kills it if it has not stopped in STOP_SECONDS.
+    subprocess.call kills at once with SIGKILL, which no trap sees: gradle-box would then leave its container building
+    and its ticket in the line. A build that does not stop within STOP_SECONDS of the SIGTERM gets that SIGKILL too, and
+    leaves its container running until the next gradle-box build removes it (Issue #1408)."""
+    child.terminate()
+    try:
+        child.wait(timeout=STOP_SECONDS)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+
+
+# The folder in the audit folder that holds the run folders. Only this script writes in it, so its sweep never takes
+# a copy a person keeps in the audit folder, such as `cp -r audit before`.
+RUNS = "runs"
+# A run folder that no run holds is a stopped run's, but only once it is this old: between mkdtemp and its lock, a new
+# one is held by no run yet.
+STALE_SECONDS = 60 * 60
+
+
+@contextlib.contextmanager
+def job_folder(folder, name):
+    """A new folder in [folder]/runs for one run's job and its answers, gone after, whatever happens. Each run has its
+    own, as two lines runs, or two golden runs, at once would read and remove each other's."""
+    runs = folder / RUNS
+    runs.mkdir(exist_ok=True)
+    job = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=runs))
+    held = os.open(job, os.O_RDONLY)
+    try:
+        # The lock lives until the run ends, however it ends, even by SIGKILL: a later run's sweep then knows the
+        # folder is a stopped run's, and takes the songs' lines in it away.
+        fcntl.flock(held, fcntl.LOCK_EX)
+        sweep(runs)
+        yield job
+    finally:
+        shutil.rmtree(job, ignore_errors=True)
+        os.close(held)
+
+
+def sweep(runs):
+    """Removes the run folders in [runs] that a stopped run left: no run holds them, and they are STALE_SECONDS old."""
+    for old in runs.iterdir():
+        try:
+            held = os.open(old, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except OSError:
+            # Another sweep or its run took it away, or it is not a real folder (such as a symlink loop or FIFO).
+            continue
+        try:
+            if time.time() - os.fstat(held).st_mtime < STALE_SECONDS:
+                continue
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            # A run that still lives, waiting in line in gradle-box.
+            continue
+        else:
+            shutil.rmtree(old, ignore_errors=True)
+        finally:
+            os.close(held)
+
+
+def exit_on_signals():
+    """SIGTERM, SIGHUP and SIGINT end the command as an exit does, once. By default SIGTERM and SIGHUP end the process
+    at once, so no `finally` runs and a run folder with the songs' lines stays. Once the first signal starts the exit,
+    later ones do nothing, so a second signal arriving with the first or while gradle-box stops cannot cut cleanup
+    short. A signal the command was started ignoring stays ignored: `nohup` ignores SIGHUP so a run goes on once its
+    terminal closes, and a shell ignores SIGINT for `cmd &`."""
+    stopping = False
+
+    def stop(number, _frame):
+        nonlocal stopping
+        if stopping:
+            return
+        stopping = True
+        raise SystemExit(128 + number)
+
+    for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, stop)
+
+
+# The audit `lines` reads, the one the golden file names. Each checkout's own are in AUDITS.
+SHARED = "audit"
+AUDITS = "audits"
+
+
+def audit_of(folder, root=ROOT):
+    """The audit the checkout at [root] writes with `run` and reads with `golden`, `hole` and `compare`: what `run`
+    writes depends on the checkout's code, so another checkout's would give it readings its code did not read. Named
+    by the checkout's folder, its name for a person and a hash of its path, so two checkouts never share one."""
+    root = Path(root).resolve()
+    return folder / AUDITS / f"{root.name}-{hashlib.sha256(str(root).encode()).hexdigest()[:12]}"
+
+
+def no_audit(found):
+    return SystemExit(f"no audit in {found}: make it with readingsaudit.py run{' --shared' if found.name == SHARED else ''}")
+
+
+def lock_of(found):
+    return found.with_name(f"{found.name}.lock")
+
+
+def same_file(lock, path):
+    try:
+        held, named = os.fstat(lock.fileno()), os.stat(path)
+    except FileNotFoundError:
+        return False
+    return (held.st_dev, held.st_ino) == (named.st_dev, named.st_ino)
+
+
+@contextlib.contextmanager
+def lock_held(path, kind, waiting=None):
+    """Holds the lock file at [path] with [kind]: True once held. With no [waiting], False when another holds it;
+    else [waiting] is called once, and this waits. drop_gone removes a lock file while it holds it, so a lock taken on
+    a file no longer at [path] is let go and taken again on the one there now: two holders never hold two files."""
+    said = False
+    while True:
+        with open(path, "a") as lock:
+            try:
+                fcntl.flock(lock, kind | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if waiting is None:
+                    yield False
+                    return
+                if not said:
+                    said = True
+                    waiting()
+                fcntl.flock(lock, kind)
+            if same_file(lock, path):
+                yield True
+                return
+
+
+@contextlib.contextmanager
+def audit_held(found, alone=False):
+    """Holds the audit folder [found]: [alone] while `run` puts a new one in its place, else shared while a step reads
+    it, so no step reads part of one run and part of another."""
+    # A step that reads it says plainly that there is none, before the lock file would fail with a traceback.
+    if not alone and not found.parent.is_dir():
+        raise no_audit(found)
+    found.parent.mkdir(parents=True, exist_ok=True)
+
+    def waiting():
+        print(f"Waiting for another audit to {'finish with' if alone else 'finish writing'} {found}",
+              file=sys.stderr, flush=True)
+    with lock_held(lock_of(found), fcntl.LOCK_EX if alone else fcntl.LOCK_SH, waiting):
+        # Looked for once held: while a run swaps a new audit in, there is none for a moment.
+        if not alone and not found.is_dir():
+            raise no_audit(found)
+        if not alone:
+            # Read now: drop_gone leaves an audit that's in use.
+            with contextlib.suppress(FileNotFoundError):
+                os.utime(checkout_of(found))
+        yield
+
+
+# Next to each checkout's audit, the path of its checkout, so `run` can tell which checkouts are gone. Its time is
+# when the audit was last made or read.
+CHECKOUT = ".checkout"
+# Next to it too, once a run finds the checkout's folder missing: its time is when one first did. A run that finds
+# the folder there again removes it.
+MISSING = ".missing"
+# How long a checkout's folder must be missing, by MISSING, and its audit unused, before `run` removes the audit. A
+# folder can be missing for a moment, as a worktree is renamed or a disk is not mounted yet: only one long gone is
+# gone for good.
+GONE_SECONDS = 14 * 24 * 60 * 60
+
+
+def checkout_of(found):
+    return found.with_name(f"{found.name}{CHECKOUT}")
+
+
+def gone_for_good(named, now):
+    """The checkout path in the marker [named] when that folder has been missing for GONE_SECONDS and the audit unused
+    as long, else None. A folder missing now and not before is noted as missing from [now]; one there again is noted
+    as not. Called with the audit's lock held, so no other run notes or clears the same checkout meanwhile."""
+    missing = named.with_suffix(MISSING)
+    try:
+        checkout, used = named.read_text(), named.stat().st_mtime
+    except FileNotFoundError:
+        return None
+    if Path(checkout).exists():
+        missing.unlink(missing_ok=True)
+        return None
+    try:
+        since = missing.stat().st_mtime
+    except FileNotFoundError:
+        # Made and dated through one open file, so the date can't land on a file another removed.
+        note = os.open(missing, os.O_WRONLY | os.O_CREAT, 0o644)
+        try:
+            os.utime(note, (now, now))
+        finally:
+            os.close(note)
+        return None
+    return checkout if now - since >= GONE_SECONDS and now - used >= GONE_SECONDS else None
+
+
+def worth_a_look(named):
+    """Whether the checkout in the marker [named] is missing, or was: else drop_gone has nothing to note or remove,
+    and leaves its lock alone."""
+    try:
+        return not Path(named.read_text()).exists() or named.with_suffix(MISSING).exists()
+    except FileNotFoundError:
+        return False
+
+
+def drop_gone(folder, now=None):
+    """Removes the audits of checkouts long gone, a worktree moved or removed: nothing else would, as the data folder
+    is kept for good. One a step holds stays, so no step loses the audit it reads. Its lock file goes too, while held:
+    lock_held lets go of a lock on a file no longer at its path, so no two hold two files. A problem with one checkout's
+    audit is said, and the run goes on: removing old audits never stops one."""
+    audits = folder / AUDITS
+    if not audits.is_dir():
+        return
+    for named in sorted(audits.glob(f"*{CHECKOUT}")):
+        found = named.with_suffix("")
+        try:
+            if not worth_a_look(named):
+                continue
+            with lock_held(lock_of(found), fcntl.LOCK_EX) as held:
+                if not held:
+                    continue
+                checkout = gone_for_good(named, now or time.time())
+                if checkout is None:
+                    continue
+                # The audit first: should it not all go, the marker and its note stay, and the next run tries again.
+                # The marker before the note, so a prune stopped between them leaves no marker to count 14 days
+                # again, only files drop_strays takes. The lock file last of all: once it is gone, a run can take a
+                # new one at its path and make a new audit and marker there, so nothing of this checkout is touched
+                # after it.
+                if found.exists():
+                    shutil.rmtree(found)
+                named.unlink(missing_ok=True)
+                named.with_suffix(MISSING).unlink(missing_ok=True)
+                lock_of(found).unlink(missing_ok=True)
+        except OSError as problem:
+            print(f"Could not look at the audit in {found}: {problem}", file=sys.stderr)
+            continue
+        print(f"Removed the audit of {checkout}, a checkout missing for {GONE_SECONDS // 86400} days")
+    drop_strays(audits)
+
+
+def drop_strays(audits):
+    """Removes the lock files and notes in [audits] that belong to no audit: neither its folder nor its marker is
+    there. A prune stopped part way leaves them, and so does a step that waited on a lock its audit lost. Each lock is
+    taken without waiting and removed while held, as drop_gone does; one held stays."""
+    for stray in sorted({path.with_suffix("") for pattern in ("*.lock", f"*{MISSING}") for path in audits.glob(pattern)}):
+        if stray.exists() or checkout_of(stray).exists():
+            continue
+        try:
+            with lock_held(lock_of(stray), fcntl.LOCK_EX) as held:
+                if not held or stray.exists() or checkout_of(stray).exists():
+                    continue
+                # The lock file last, as in drop_gone.
+                checkout_of(stray).with_suffix(MISSING).unlink(missing_ok=True)
+                lock_of(stray).unlink(missing_ok=True)
+        except OSError as problem:
+            print(f"Could not look at {lock_of(stray)}: {problem}", file=sys.stderr)
+
+
+# What exit_on_signals turns into an exit: held back while an audit is swapped, so the swap is never cut in half.
+STOPS = {signal.SIGTERM, signal.SIGHUP, signal.SIGINT}
+
+
+def swap(new, dest, old):
+    """Puts the audit [new] in place of [dest], moving the one there to [old]. A stop signal waits until both moves
+    are done. Should the second move fail, the old audit goes back, so a step reads the audit it had."""
+    blocked = signal.pthread_sigmask(signal.SIG_BLOCK, STOPS)
+    try:
+        moved = dest.exists()
+        if moved:
+            dest.rename(old)
+        try:
+            new.rename(dest)
+        except BaseException:
+            if moved:
+                old.rename(dest)
+            raise
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, blocked)
+
+
+AUDIT_TEST = "com.astrovm.crosstune.songcheck.ReadingsAudit"
+
+
+def run(folder, test=AUDIT_TEST, gradle=None, shared=False, root=ROOT):
+    """Runs [test] on the audit folder. ReadingsAudit writes a new audit for the checkout at [root], or the shared one,
+    in a run folder first: it takes the place of the old one only once every song is in it."""
+    if test != AUDIT_TEST:
+        sys.exit(songcheck(folder, test, gradle))
+    dest = folder / SHARED if shared else audit_of(folder, root)
+    drop_gone(folder)
+    with job_folder(folder, "audit") as job:
+        new = job / SHARED
+        code = songcheck(folder, test, gradle, root=root, props=(f"-PreadingsauditOut={new}",))
+        if code != 0:
+            sys.exit(code)
+        wanted = {song["id"] for song in json.loads((folder / "songs.json").read_text())}
+        wrote = {path.stem for path in new.glob("*.json")} if new.is_dir() else set()
+        if wanted - wrote:
+            raise SystemExit(f"ReadingsAudit wrote {len(wanted & wrote)} of {len(wanted)} songs; {dest} stays as it was")
+        with audit_held(dest, alone=True):
+            if not shared:
+                checkout_of(dest).write_text(str(Path(root).resolve()))
+            swap(new, dest, job / "old")
+    print(f"audit in {dest}")
 
 
 # ---- fetch and age ----
@@ -474,8 +862,11 @@ def fetch(folder, tag=None, opener=urllib.request.urlopen):
     if got != expected:
         raise SystemExit(f"{asset['name']} has {got}, release {tag} says {expected}")
     folder.mkdir(parents=True, exist_ok=True)
-    # Written by its own name, whatever path the zip gives it.
-    unzip_json(data, asset["name"], folder / "jmdict.json")
+    # Written by its own name, whatever path the zip gives it, first in a folder of this fetch's own: two fetches at
+    # once would write one .part file. Then moved in whole.
+    with job_folder(folder, "fetch") as job:
+        unzip_json(data, asset["name"], job / "jmdict.json")
+        (job / "jmdict.json").replace(folder / "jmdict.json")
     print(f"jmdict-simplified {tag}, {asset['name']}, {got}, in {folder / 'jmdict.json'}")
     # The workflow names the tag in its pull request; it has passed TAG_FORM, so it holds no newline.
     if os.environ.get("GITHUB_OUTPUT"):
@@ -692,9 +1083,9 @@ def checked(audit):
     return out
 
 
-def changed(folder, before):
+def changed(folder, found, before):
     """Words right before and wrong now, and the other way, by reader, from the run kept in [before]."""
-    old, new = checked(folder / before / "."), checked(folder / "audit")
+    old, new = checked(folder / before / "."), checked(found)
     for reader in ("builtIn", "uniDic", "shown"):
         keys = [k for k in new if k[0] == reader and k in old]
         broke = [new[k] for k in keys if old[k][0] and not new[k][0]]
@@ -704,17 +1095,19 @@ def changed(folder, before):
             print(f"  now wrong: {word} {shown}→{right}")
 
 
-def compare(folder, words, before=None):
-    if before:
-        changed(folder, before)
+def compare(folder, words, before=None, root=ROOT):
+    found = audit_of(folder, root)
+    with audit_held(found):
+        if before:
+            changed(folder, found, before)
+        reports = [json.loads(path.read_text()) for path in sorted(found.glob("*.json"))]
     jmdict = load_jmdict(folder)
     totals = defaultdict(Counter)
     wrong = defaultdict(list)
     found = defaultdict(Counter)
     missing = defaultdict(list)
     unruled = []
-    for path in sorted((folder / "audit").glob("*.json")):
-        song = json.loads(path.read_text())
+    for song in reports:
         kind = song["kind"]
         found[kind]["songs"] += 1
         name = f"{song['title']} / {song['artist']}"
@@ -794,8 +1187,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("step", choices=["songs", "run", "compare", "table", "oldkana", "fetch", "age", "golden", "hole", "lines"])
     parser.add_argument("--words", action="store_true", help="compare: list every wrong word shown, with its song and line")
-    parser.add_argument("--before", help="compare: a folder in the data folder with an earlier run's audit/, to count what changed")
+    parser.add_argument("--before", help="compare: a folder in the data folder with a copy of an earlier run's audit, to count what changed")
     parser.add_argument("--gradle", help="run, table: the Gradle command, instead of gradle-box")
+    parser.add_argument("--shared", action="store_true", help="run: write the shared audit lines reads, a new audit, instead of this checkout's")
     parser.add_argument("--tag", help="fetch: this jmdict-simplified release instead of the newest")
     parser.add_argument("--accept", action="append", nargs=2, default=[], metavar=("WORD", "KANA"),
                         help="golden, lines: drop the lock on WORD read as KANA, when the app now reads it otherwise on purpose")
@@ -812,7 +1206,7 @@ def main(argv=None):
     if args.step == "songs":
         songs(folder)
     elif args.step == "run":
-        run(folder, gradle=args.gradle)
+        run(folder, gradle=args.gradle, shared=args.shared)
     elif args.step == "table":
         table(folder, args.gradle)
     elif args.step == "oldkana":
@@ -820,7 +1214,8 @@ def main(argv=None):
     elif args.step == "fetch":
         fetch(folder, args.tag)
     elif args.step == "age":
-        sys.exit(age([TABLE, OLD_KANA, OLD_KANA.with_name("shifted-words.txt"), OLD_KANA.with_name("common-split-words.txt")], datetime.date.today()))
+        sys.exit(age([TABLE, OLD_KANA, OLD_KANA.with_name("shifted-words.txt"), OLD_KANA.with_name("common-split-words.txt"),
+                     OLD_KANA.with_name(MEANINGS)], datetime.date.today()))
     elif args.step == "lines":
         # wholelines.py reads this module's audit too.
         import wholelines
@@ -837,4 +1232,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    exit_on_signals()
     main()

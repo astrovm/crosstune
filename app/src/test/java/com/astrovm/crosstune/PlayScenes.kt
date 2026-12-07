@@ -143,7 +143,8 @@ internal object PlayScenes {
         override fun shuffle(app: MediaController, on: Boolean) = Unit
         override fun repeats(app: MediaController): Repeat? = null
         override fun repeat(app: MediaController, how: Repeat) = Unit
-        override fun watch(app: MediaController, handler: Handler, changed: () -> Unit): () -> Unit = {}
+        override fun watch(app: MediaController, handler: Handler, changed: (Repeat?) -> Unit): () -> Unit = {}
+        override fun afterTold(act: () -> Unit) = act()
     }
 
     /** What following [song], in [app] or any, finds first, with a source new to it: the app that has it, and whether it plays. */

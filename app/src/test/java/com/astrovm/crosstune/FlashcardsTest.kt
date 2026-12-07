@@ -111,7 +111,7 @@ class FlashcardsTest {
         MainActivity.httpClientFactory = ::httpClient
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.linePlayerFactory = realLinePlayer
         MainActivity.phoneFactory = realPhone
@@ -258,7 +258,7 @@ class FlashcardsTest {
             lyrics.put("16\u0000${RecordingKey.of(song)}", """{"words":"雨が降る\n${text}かな","lines":[[1000,"雨が降る"],[2000,"$text"]]}""")
             val key = "oldcounters|band|${lines.hashCode()}"
             sung.put("utaten|3|$key", """[[1,"都会","まち"]]""")
-            sung.put("utaten|4|$key", "[]")
+            sung.put("utaten|${SungReadings.CACHE_VERSION}|$key", "[]")
             answers.put("readings|old-model|${song.title}|Band|${lines.hashCode()}", """[{"line":2,"kanji":"存在","reading":"こと"}]""")
             answers.put("readings|bad-model|${song.title}|Band|${lines.hashCode()}", "bad cache entry")
             answers.put("readings|other-model|${song.title}|Other Band|${lines.hashCode()}", """[{"line":2,"kanji":"存在","reading":"もの"}]""")

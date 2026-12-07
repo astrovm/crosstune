@@ -126,7 +126,7 @@ class TvPlayTest {
         MainActivity.phoneFactory = realPhone
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.hearingFactory = null
         FloatingLyricsService.host = null
         FloatingLyricsService.covering = false
@@ -343,6 +343,23 @@ class TvPlayTest {
         waitUntil { !onPlayer() }
         composeRule.waitForIdle()
         composeRule.onNode(hasContentDescription(play) and hasClickAction()).assertIsFocused()
+    }
+
+    @Test
+    fun onATvTheWordsGoToThePlayerOnceTheAppGoesOnToWhatNamesNoSongAndTheRemoteLandsOnPause() {
+        launch()
+        playCovered()
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        playing()
+        waitUntil { shown("Demo one") }
+        // YouTube goes on to a video by its title alone, with no artist, which names no song (Issue #1353).
+        val video = "Tum Hi Ho (Aashiqui 2) Full HD Video Song | Arijit Singh | AdityaRoy Kapur,Shraddha Kapoor RE-UPLOAD"
+        playback.unnamed.value = Unnamed(MusicService.YOUTUBE_TV, "YouTube", video, said = false)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.NAMELESS_NEXT_MS))
+        waitUntil { onPlayer() && !shown("Demo one") }
+        assertTrue(shown(video))
+        composeRule.waitForIdle()
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_pause)) and hasClickAction()).assertIsFocused()
     }
 
     @Test
