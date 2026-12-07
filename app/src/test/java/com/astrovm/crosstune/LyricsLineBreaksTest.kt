@@ -55,6 +55,8 @@ import androidx.compose.ui.text.font.FontLoadingStrategy
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.Paragraph
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.text.font.FontWeight
@@ -1048,6 +1050,29 @@ class LyricsLineBreaksTest {
         compose.setContent { CrosstuneTheme { fitter = LineFitter(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current) } }
         compose.waitForIdle()
         return fitter
+    }
+
+    @Test
+    fun hyphensBreakNoWordThatFitsARowInTheseTests() {
+        // Robolectric loads Android's hyphenation patterns, but a hyphen never breaks a word that fits a row here. So the rule that a line with a word
+        // too wide for any size leaves hyphens off where they'd break such a word (hopelessStyle) is checked with a fake in LineFitTest, as no line
+        // here can show it. Once this fails, check that rule on real lines too.
+        lateinit var measurer: TextMeasurer
+        compose.setContent { CrosstuneTheme { measurer = rememberTextMeasurer() } }
+        compose.waitForIdle()
+        val lines = mapOf(
+            "en" to "Unforgettable wanderers remembering extraordinary international celebrations tonight",
+            "de" to "Unvergessliche Mondscheinträume verschwinden langsam hinter Sternenhimmelsbergen",
+            "es" to "Inolvidablemente caminamos maravillosamente bajo constelaciones extraordinarias"
+        )
+        for ((language, line) in lines) {
+            val style = TextStyle(fontSize = 20.sp, lineHeight = 24.sp, localeList = LocaleList(language))
+            val widest = line.split(" ").maxOf { word -> measurer.measure(word, style).size.width }
+            for (room in widest..900 step 5) {
+                val laid = measurer.measure(line, style.copy(hyphens = Hyphens.Auto), constraints = Constraints(maxWidth = room))
+                assertEquals("$language at $room px", emptyList<Int>(), brokenRuns((0 until laid.lineCount - 1).map { laid.getLineEnd(it) }, lineBreaks(line)))
+            }
+        }
     }
 
     @Test
