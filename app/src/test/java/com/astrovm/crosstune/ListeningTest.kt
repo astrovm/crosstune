@@ -4119,6 +4119,31 @@ class ListeningTest {
     }
 
     @Test
+    fun leadsMovedByHandInOneAppAndThenAnotherAreEachPutBackByReset() {
+        val hearing = FakeHearing()
+        val phone = videoLinedUp(hearing, opened = "$YOUTUBE:demo", matchId = "reference")
+        val song = checkNotNull(controllerModel().uiState.lyricsFor) { "Expected words shown" }
+        val kept = checkNotNull(LeadStore(prefs()).load(song)) { "Expected the first video's lead kept" }
+        // Put in time by hand in the first video, then the song goes on in another app, lined up there, and put in time by hand again.
+        composeRule.runOnIdle { controllerModel().nudgeSync(2_000) }
+        composeRule.waitForIdle()
+        assertTrue(LeadStore(prefs()).load(song).toString(), LeadStore(prefs()).load(song) != kept)
+        composeRule.runOnIdle { phone.playing.value = Following(PlaybackClock(20_000, SystemClock.elapsedRealtime()), "NewPipe", canSeek = true, appPackage = NEWPIPE, video = true, durationMs = 90_000) }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 4 }
+        hearIntro(phone, hearing, 0..2, leadMs = 25_000, listened = 3, matchId = "reference")
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        val learnt = composeRule.runOnIdle { wordsAt() }
+        composeRule.runOnIdle { controllerModel().nudgeSync(2_000) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertTrue("not moved by hand: ${wordsAt()}", kotlin.math.abs(wordsAt() - learnt) > 1_000) }
+        // Reset puts both back: the other app's lead where it was learnt, and the first video's as it was kept.
+        composeRule.runOnIdle { controllerModel().resetSync() }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { assertEquals("the other app's lead isn't put back: ${controllerModel().uiState.following}", learnt.toDouble(), wordsAt().toDouble(), 200.0) }
+        assertEquals(kept, LeadStore(prefs()).load(song))
+    }
+
+    @Test
     fun aMusicAppsLeadDoesntMoveTheLinesSavedFromIt() {
         // A line kept from the music app, timed as the words are: its release isn't a video with an intro to skip.
         SavedLinesStore(prefs()).toggle(SavedLine("Demo two", title = "Demo", artist = "Band", startMs = 10_000, endMs = 40_000))
@@ -4431,6 +4456,38 @@ class ListeningTest {
         assertTrue(checkNotNull(LeadStore(prefs()).load(song)) { "Expected LeadStore(prefs()).load(song) to be non-null" } in 4_000..6_000)
         assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs()).load(song, lines))
     }
+
+    /**
+     * A video's lead moved by hand from 5 to 10 seconds, then put back by Reset once [next] plays the song instead, or
+     * nothing does: it's kept put back for the video, and what plays now isn't followed by it.
+     */
+    private fun movedByHandThenReset(next: Following?) {
+        val (phone, song) = videoLinedUpByShazam()
+        composeRule.runOnIdle { phone.playing.value = checkNotNull(phone.playing.value).copy(clock = PlaybackClock(20_000, SystemClock.elapsedRealtime())) }
+        click(string(R.string.lyrics_sync))
+        waitForText(string(R.string.lyrics_sync_hint))
+        composeRule.onNodeWithText("Demo two").performClick()
+        waitUntil(TIMEOUT_MS) { lit("Demo two") }
+        assertTrue(checkNotNull(LeadStore(prefs()).load(song)) in 9_400..10_600)
+        composeRule.runOnIdle { phone.playing.value = next?.copy(clock = PlaybackClock(20_000, SystemClock.elapsedRealtime())) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { controllerModel().resetSync() }
+        composeRule.waitForIdle()
+        val kept = LeadStore(prefs()).load(song)
+        val at = if (next != null) composeRule.runOnIdle { wordsAt() } else null
+        val wrong = listOfNotNull(
+            "the reset isn't kept for the first video: kept $kept".takeIf { kept !in 4_000L..6_000L },
+            "the other app is followed by the first video's lead: at $at".takeIf { at != null && kotlin.math.abs(at - 20_000) > 1_000 },
+        )
+        assertTrue(wrong.joinToString("; "), wrong.isEmpty())
+    }
+
+    @Test
+    fun aLeadMovedByHandAndResetOnceAnotherAppPlaysIsPutBackForTheFirstVideoAlone() =
+        movedByHandThenReset(Following(PlaybackClock(0, 0), "NewPipe", canSeek = true, appPackage = NEWPIPE, video = true, durationMs = 90_000))
+
+    @Test
+    fun aLeadMovedByHandAndResetOnceTheAppStoppedIsKeptPutBack() = movedByHandThenReset(null)
 
     @Test
     fun aGapMovedByHandOffersToReportByItselfAndTheOfferStaysOnceTheBarGoes() {

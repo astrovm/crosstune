@@ -2807,9 +2807,12 @@ internal class MainViewModel(
 
     /**
      * Shazam's gap for the recording it [match]ed, as it was before the words were put in time by hand
-     * by moving it, and the music app's lead then, so Reset puts both back; and the line that moved it.
+     * by moving it, and the music apps' [leads] then, so Reset puts them all back; and the line that moved it.
      */
-    private data class HandGap(val match: String, val gapMs: Long?, val leadMs: Long?, val lineMs: Long)
+    private data class HandGap(val match: String, val gapMs: Long?, val leads: List<HandLead>, val lineMs: Long)
+
+    /** How far [app] was ahead, [ms], before the words were moved by hand in it; [here] till it goes on to another play of the song. */
+    private data class HandLead(val app: Following, val ms: Long, val here: Boolean = true)
     private var handGap: HandGap? = null
     private var leadTiming = LeadTiming()
     private var gapTiming = LeadTiming()
@@ -4315,6 +4318,7 @@ internal class MainViewModel(
                 if (playing?.let(::playsAnother) == true) {
                     newPlay()
                     hear(null)
+                    handGap = handGap?.let { hand -> hand.copy(leads = hand.leads.map { it.copy(here = false) }) }
                     // A hearing begun in the last one, answered now, would be taken for one of this one: it's heard afresh.
                     if (alongJob?.isActive == true) {
                         pauseListeningAlong()
@@ -4520,10 +4524,13 @@ internal class MainViewModel(
     /** Whether a lead kept for [song], which is kept for the recording it names, is how far what [app] plays is ahead: another video of it, or another app's, is another recording. */
     private fun keptFor(song: MusicMetadata, app: Following) = app.recording == song.recordingId
 
-    /** [lead], how far what [app] plays is ahead of [song]'s words, kept for it and the lines saved from it, when it's the recording the words were opened for. */
-    private fun keepLead(song: MusicMetadata, app: Following, lead: Long) {
+    /**
+     * [lead], how far what [app] plays is ahead of [song]'s words, kept for it and the lines saved from it, when it's the
+     * recording the words were opened for, with how long the recording Shazam placed the song in to learn it was, [lengthMs].
+     */
+    private fun keepLead(song: MusicMetadata, app: Following, lead: Long, lengthMs: Long? = leadLengthMs) {
         if (!keptFor(song, app)) return
-        leadStore.save(song, lead, leadLengthMs)
+        leadStore.save(song, lead, lengthMs)
         if (app.video) leadSavedLines(song, app.appPackage, lead)
     }
 
@@ -5014,7 +5021,7 @@ internal class MainViewModel(
         handGap?.let { hand ->
             handGap = null
             wordsMs?.let { words -> hand.gapMs?.let { gapStore.save(song, words, hand.match, it) } ?: gapStore.forget(words, hand.match) }
-            hand.leadMs?.let { moveLead(song, it) }
+            hand.leads.forEach { putLeadBack(song, it) }
             placeHeard()
         }
         setSync(song, emptyList())
@@ -5034,11 +5041,14 @@ internal class MainViewModel(
         val before = gapStore.load(words, match)
         val gap = (before ?: 0L) - shiftMs
         if (abs(gap) > MAX_GAP_MS) return false
-        if (handGap == null) handGap = HandGap(match, before, appLeadMs.takeIf { app != null }, lineMs)
+        val hand = handGap ?: HandGap(match, before, emptyList(), lineMs)
+        // Moved by hand in another play of the song since, its lead is put back by Reset too.
+        val lead = app?.let { played -> appLeadMs?.let { HandLead(played, it) } }?.takeIf { hand.leads.none(HandLead::here) }
+        handGap = hand.copy(leads = hand.leads + listOfNotNull(lead))
         gapStore.save(song, words, match, gap)
         TimingLog.note("gap moved by hand to $gap")
         timingAtCorrection = playedIn to currentPlayerTiming()
-        appLeadMs?.takeIf { app != null }?.let { moveLead(song, it + shiftMs) }
+        app?.let { played -> appLeadMs?.let { moveLead(song, played, it + shiftMs) } }
         placeHeard()
         uiState = uiState.copy(lyricsSynced = true, lyricsOffTake = false)
         keepInTime()
@@ -5047,11 +5057,22 @@ internal class MainViewModel(
     }
 
     /** The music app's video put [leadMs] ahead of the words, and kept so, for it and the lines saved from it. */
-    private fun moveLead(song: MusicMetadata, leadMs: Long) {
+    private fun moveLead(song: MusicMetadata, app: Following, leadMs: Long) {
         // Moved by as much as the words were, from where the video's speed is already taken from.
         appLeadMs = leadMs
-        appFollowing?.let { keepLead(song, it, leadMs) }
+        keepLead(song, app, leadMs)
         // Hearings from before were taken with the gap as it was.
+        leadTiming = LeadTiming()
+    }
+
+    /**
+     * How far an app was ahead before the words were moved by hand in it, [lead], put back: kept again for the recording
+     * it's kept for, even once the app stopped, and followed again while that play goes on; not once another plays.
+     */
+    private fun putLeadBack(song: MusicMetadata, lead: HandLead) {
+        keepLead(song, lead.app, lead.ms, leadStore.placedInMs(song))
+        if (!lead.here) return
+        appLeadMs = lead.ms
         leadTiming = LeadTiming()
     }
 
