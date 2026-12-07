@@ -72,8 +72,9 @@ internal object SongNames {
 
     /** The most letters [featuringWord] and [featuringSaid] read: "featuring" and the one after it. */
     private const val LONGEST_WORD = 10
-    private val TAG_OPENS = TitleDelimiters.tagOpens
-    private val TAG_CLOSES = TitleDelimiters.tagCloses
+    private val TAG_OPENS = TitleDelimiters.versionOpens
+    private val TAG_CLOSES = TitleDelimiters.versionCloses
+    private const val EM_DASH = TitleDelimiters.EM_DASH
 
     /** Skip native matcher setup and word copies when the required first letter is absent. */
     private fun CutTitle.beginsWith(at: Int, letter: Char) = at < end && readsAs(this[at], letter)
@@ -99,9 +100,11 @@ internal object SongNames {
     private const val VIDEO_MARK = "m/v"
     private val videoMarkAt = phoneRegex("""M/V\b""", RegexOption.IGNORE_CASE)
 
+    // The patterns below read ASCII brackets and dashes. [editionTag] and [guestCredit] read a title as [asEditionReads] and
+    // [TitleDelimiters.asciiBrackets] write it, so they read the other version brackets and an em dash as those.
     private val tagOpenClass = TitleDelimiters.regexClass(TitleDelimiters.tagOpens)
     private val tagCloseClass = TitleDelimiters.regexClass(TitleDelimiters.tagCloses)
-    private val tagBracketClass = TitleDelimiters.regexClass(TitleDelimiters.tagBrackets)
+    private val tagBracketClass = TitleDelimiters.regexClass(TitleDelimiters.tagOpens + TitleDelimiters.tagCloses)
     private val tagDashClass = TitleDelimiters.regexClass(TitleDelimiters.tagDashes)
     private val inTag = """(?:(?!\s[$tagDashClass]\s)[^$tagBracketClass])"""
 
@@ -121,7 +124,8 @@ internal object SongNames {
     /**
      * The [editionTag] that ends [title], as main's pattern found it, and where it was looked for from. A tag starts at
      * the last bracket that opens, or after it at one of the last two dashes, and holds no bracket that closes but one
-     * it ends on, so it's looked for from there, and each pass of a long title's loop reads its end only.
+     * it ends on, so it's looked for from there, and each pass of a long title's loop reads its end only. A dash is one
+     * between spaces, or an em dash however it's spaced.
      */
     private fun editionTagIn(title: CutTitle): TagLook {
         val first = title.next(0)
@@ -132,17 +136,47 @@ internal object SongNames {
             val char = title[at]
             val next = title.next(at + 1)
             val spacedDash = char in TitleDelimiters.tagDashes && next < title.end && isPatternSpace(title[title.previous(at - 1)]) && isPatternSpace(title[next])
+            val dash = spacedDash || char == EM_DASH
             // A tag holds no bracket but the one that opens it and the one that closes it at the end.
             val bracket = char in TAG_OPENS || char in TAG_CLOSES && at != lastCloser
-            if (bracket || spacedDash && ++dashes == 2) break
+            if (bracket || dash && ++dashes == 2) break
             at = title.previous(at - 1)
         }
         val start = title.spacesStart(maxOf(at, first))
         val (end, places) = title.lettersFrom(start)
         if (!mayNameEdition(end)) return TagLook(start, null)
-        val tag = editionTag.find(end)?.range?.let { places[it.first]..places[it.last] }
+        val (read, readPlaces) = asEditionReads(end, places)
+        val tag = editionTag.find(read)?.range?.let { readPlaces[it.first]..readPlaces[it.last] }
         return TagLook(start, tag)
     }
+
+    /**
+     * [letters], which are at [places] in a title, as [editionTag] reads them, with where each is: each version bracket as
+     * an ASCII one, and an em dash as a dash between spaces, with the spaces it lacks, which are at its place. So
+     * "Song—Remastered" reads as "Song - Remastered", and the tag cut is from the em dash on.
+     */
+    private fun asEditionReads(letters: String, places: IntArray): Pair<String, IntArray> {
+        val read = StringBuilder(letters.length)
+        val readPlaces = IntArray(letters.length * LETTERS_PER_DASH)
+        fun add(letter: Char, place: Int) {
+            readPlaces[read.length] = place
+            read.append(letter)
+        }
+        for ((index, letter) in letters.withIndex()) {
+            if (letter != EM_DASH) {
+                add(TitleDelimiters.asciiBracket(letter), places[index])
+                continue
+            }
+            // Where letters start, there's none before: the spaces before the tag would be read from there.
+            if (index == 0 || !isPatternSpace(letters[index - 1])) add(' ', places[index])
+            add('-', places[index])
+            if (index + 1 < letters.length && !isPatternSpace(letters[index + 1])) add(' ', places[index])
+        }
+        return read.toString() to readPlaces.copyOf(read.length)
+    }
+
+    /** An em dash reads as a dash and the two spaces it may lack. */
+    private const val LETTERS_PER_DASH = 3
 
     /** The ASCII words in [editionTag] start with these letters. Other writing still goes to the full pattern. */
     private fun mayNameEdition(text: String): Boolean {
@@ -436,12 +470,15 @@ internal object SongNames {
         val song = bareTitle(title.substring(0, tag.first)).ifEmpty { return null }
         // Where tags hold tags, the name ends at one, "(In the Style of Artist (Live))"; where not, at the tag's end.
         val by = if (bracketsInOrder(title, COVER_OPENS, COVER_CLOSES)) coverByOwnName else coverBy
-        return Covered(song, by.find(title.substring(tag))?.groupValues?.get(1)?.trim()?.ifEmpty { null })
+        // Read with ASCII brackets, letter for letter, and taken from the tag as it's written.
+        val said = title.substring(tag)
+        val name = by.find(TitleDelimiters.asciiBrackets(said))?.groups?.get(1)?.range?.let(said::substring)
+        return Covered(song, name?.trim()?.ifEmpty { null })
     }
 
     /**
-     * "Song - Acoustic Cover": a dash between spaces, then a cover's words on the last line with no dash between, to the
-     * end. Read in code as the pattern `\s[-–]\s[^-–]*(?:words).*$` read it, which tried each dash, and took time squared
+     * "Song - Acoustic Cover": a dash between spaces, or an em dash however it's spaced, then a cover's words on the last
+     * line with no dash between, to the end. Read in code as the pattern `\s[-–]\s[^-–]*(?:words).*$` read it, which tried each dash, and took time squared
      * on a long title: here each of the words on the last line is read once, with the last dash before it, by one look
      * along it, as on a phone each new look copies the title first.
      */
@@ -455,11 +492,20 @@ internal object SongNames {
         var found = words.find(lineStart)
         while (found) {
             // The space after the dash comes before the words, which start with a letter.
-            val dash = marks.dashBefore(words.start())
-            if (isBetweenSpaces(title, dash)) return dash - 1 until end
+            coverTagStart(title, marks.dashBefore(words.start()))?.let { return it until end }
             found = words.find()
         }
         return null
+    }
+
+    /**
+     * Where a cover's tag starts at [dash] in [title], or null: at the space before a dash between spaces, and at an em
+     * dash after the name, or the space before it, however it's spaced.
+     */
+    private fun coverTagStart(title: String, dash: Int): Int? = when {
+        isBetweenSpaces(title, dash) -> dash - 1
+        dash > 0 && title[dash] == EM_DASH -> if (isPatternSpace(title[dash - 1])) dash - 1 else dash
+        else -> null
     }
 
     /**
@@ -633,13 +679,13 @@ internal object SongNames {
     private const val COVER_WORDS = """\bcover(?:ed)?\b|\bin the style of\b|\boriginally (?:performed )?by\b|\bmade famous by\b|カバー|歌ってみた|翻唱|커버"""
     private val coverWords = phoneRegex("""(?:$COVER_WORDS)""", RegexOption.IGNORE_CASE)
 
-    private val COVER_OPENS = TitleDelimiters.OPENS.take(3)
-    private val COVER_CLOSES = TitleDelimiters.CLOSES.take(3)
-    private val DASHES = TitleDelimiters.tagDashes
+    private val COVER_OPENS = TitleDelimiters.versionOpens
+    private val COVER_CLOSES = TitleDelimiters.versionCloses
+    private val DASHES = TitleDelimiters.DASHES
 
-    /** Whose song it is, up to the end of the tag. */
-    private val coverCloseClass = TitleDelimiters.regexClass(COVER_CLOSES)
-    private val coverBracketClass = TitleDelimiters.regexClass(COVER_OPENS + COVER_CLOSES)
+    /** Whose song it is, up to the end of the tag, read with ASCII brackets: the version brackets are written so first. */
+    private val coverCloseClass = TitleDelimiters.regexClass(TitleDelimiters.CLOSES.take(3))
+    private val coverBracketClass = TitleDelimiters.regexClass(TitleDelimiters.OPENS.take(3) + TitleDelimiters.CLOSES.take(3))
     private val coverBy = phoneRegex("""(?:$COVER_BY)\s+([^$coverCloseClass]+)""", RegexOption.IGNORE_CASE)
 
     /** The same, up to the start of a tag inside it too, "(In the Style of Artist (Live))". */
@@ -743,7 +789,8 @@ internal object SongNames {
     /**
      * Where a [bareTitle]'s last tag starts, as the pattern `(?:\s*[(\[][^()\[\]]*[)\]]|\s+[-–]\s+[^-–]*)$` found it in
      * the text up to a place: a tag in brackets ends right before it, or before the line break that ends it, and a part
-     * after a dash runs from the last dash to the very end, line break and all. With whether it's after a dash.
+     * after a dash runs from the last dash to the very end, line break and all. With whether it's after a dash. The
+     * brackets are any [TitleDelimiters.versionBrackets], and the dash may be an em dash, however it's spaced.
      */
     private class TrailingMarks(private val text: String) {
         private val lastBracket = IntArray(text.length + 1)
@@ -755,7 +802,7 @@ internal object SongNames {
             for (at in text.indices) {
                 lastBracket[at] = bracket
                 lastDash[at] = dash
-                if (text[at] in TitleDelimiters.tagBrackets) bracket = at
+                if (text[at] in TitleDelimiters.versionBrackets) bracket = at
                 if (text[at] in DASHES) dash = at
             }
             lastBracket[text.length] = bracket
@@ -771,10 +818,11 @@ internal object SongNames {
             val inBrackets = if (open >= 0 && text[open] in TAG_OPENS) spacesStart(text, open) else Int.MAX_VALUE
             val dash = lastDash[end]
             // The space after the dash is in the text up to [end], not one a tag in brackets after it had, or it's the
-            // line break: on a phone `\s` reads U+0085 as a space, which trimming leaves.
+            // line break: on a phone `\s` reads U+0085 as a space, which trimming leaves. An em dash needs no spaces,
+            // only something after it.
             val after = if (dash < end - 1) text.getOrNull(dash + 1) else lineBreak.firstOrNull()
-            val spaced = dash > 0 && isPatternSpace(text[dash - 1]) && after?.let(::isPatternSpace) == true
-            val afterDash = if (spaced) spacesStart(text, dash) else Int.MAX_VALUE
+            val setsApart = dash > 0 && (isPatternSpace(text[dash - 1]) && after?.let(::isPatternSpace) == true || text[dash] == EM_DASH && after != null)
+            val afterDash = if (setsApart) spacesStart(text, dash) else Int.MAX_VALUE
             return when {
                 afterDash < inBrackets -> afterDash to true
                 inBrackets < Int.MAX_VALUE -> inBrackets to false
@@ -946,7 +994,8 @@ internal object SongNames {
         // Without a cut or a trim, both passes read the same words at the same positions.
         val notes = if (named == title) original else RecordingNotes(named)
         val start = notes.tokens.firstOrNull { token ->
-            token.start > 0 && isPatternSpace(named[token.start - 1]) && (bareNotes || notes.afterDash(token.start)) &&
+            // A note follows a space, or an em dash, which sets it apart however it's spaced: "Song —Live".
+            token.start > 0 && (isPatternSpace(named[token.start - 1]) || named[token.start - 1] == EM_DASH) && (bareNotes || notes.afterDash(token.start)) &&
                 notes.isNote(token.start, named.length, notes.afterDash(token.start))
         }?.start ?: named.length
         return if (start < named.length) named.substring(0, start).trim().trimEnd { it in NAME_TAG_DASHES }.trim() else named
@@ -1193,7 +1242,8 @@ internal object SongNames {
      * "Paraquedas (feat. Gusttavo Lima)": some sites have a song under a guest's name only.
      */
     fun withGuests(artist: String, title: String): String =
-        (listOf(artist) + guestCredit.matchesIn(title).map { it.groupValues[1].trim() }).joinToString(" feat. ")
+        // A guest's name holds no bracket, so it's the same in the title as written with ASCII brackets.
+        (listOf(artist) + guestCredit.matchesIn(TitleDelimiters.asciiBrackets(title)).map { it.groupValues[1].trim() }).joinToString(" feat. ")
 
     /**
      * The iTunes Store of the country that writes names as [names] are, which names its songs as

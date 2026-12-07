@@ -263,9 +263,9 @@ internal class CutTitle(private val title: String) {
          * a) y". One in brackets reads on from the bracket that opens it, which is the last before the cut.
          */
         private const val NEAR = 10
-        private val BRACKETS = TitleDelimiters.tagBrackets
-        private val OPENS = TitleDelimiters.tagOpens
-        private val CLOSES = TitleDelimiters.tagCloses
+        private val BRACKETS = TitleDelimiters.versionBrackets
+        private val OPENS = TitleDelimiters.versionOpens
+        private val CLOSES = TitleDelimiters.versionCloses
     }
 }
 

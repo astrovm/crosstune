@@ -582,12 +582,12 @@ internal object MetadataParsers {
      * [text] without the tags that say what the video is, and the spaces before each: "Song (Official Video)" is "Song".
      * A tag that holds tags is read whole, as main read the title with no tag in another: "Song (Live at Wembley [HD])"
      * says it's a video, so it goes. Where a bracket doesn't close in order, tags are read as [bracketTags] reads them,
-     * as main did.
+     * as main did. Tags are read in [opens] and [closes], the ASCII brackets unless given.
      */
-    private fun withoutVideoNoise(text: String): String {
+    private fun withoutVideoNoise(text: String, opens: String = TAG_OPENS, closes: String = TAG_CLOSES): String {
         val kept = StringBuilder()
         var from = 0
-        for (tag in bracketTags(text, TAG_OPENS, TAG_CLOSES)) {
+        for (tag in bracketTags(text, opens, closes)) {
             kept.append(text, from, tag.first)
             if (videoNoiseWords.containsMatchIn(text.substring(tag))) dropEndSpaces(kept) else kept.append(text, tag.first, tag.last + 1)
             from = tag.last + 1
@@ -676,9 +676,12 @@ internal object MetadataParsers {
         // "YOASOBI「アイドル」 Official Music Video".
         bracketedSong(rawTitle)?.let { (artist, song) -> return MusicMetadata(song.trim(), artist.trim().ifEmpty { author }) }
         // Topic channels title songs by name alone, so a dash there is part of it, e.g. "Song - Remastered 2011";
-        // anywhere, a dash before only such a tag is.
-        val untagged = SongNames.withoutEditionTag(rawTitle)
-        val tagOnly = untagged != rawTitle && " - " !in untagged
+        // anywhere, a dash before only such a tag is. An em dash may set the tag apart too, so "Artist — Song — Remastered
+        // 2011" still has its artist's dash. The tag is read past what a full-width bracket says of the video, as past
+        // "[4K]", which is cut before: "Song - Remastered 2011 【4K】" keeps its dash.
+        val read = withoutVideoNoise(rawTitle, TitleDelimiters.versionOpens, TitleDelimiters.versionCloses)
+        val untagged = SongNames.withoutEditionTag(read)
+        val tagOnly = untagged != read && " - " !in untagged && " — " !in untagged
         val separator = if (channel.endsWith(TOPIC) || tagOnly && !sessionCaption) null else artistSeparatorRange(rawTitle)
         if (separator == null) return MusicMetadata(rawTitle, author)
         val left = rawTitle.substring(0, separator.first).trim()

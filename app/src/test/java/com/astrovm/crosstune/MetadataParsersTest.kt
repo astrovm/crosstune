@@ -416,6 +416,20 @@ class MetadataParsersTest {
         // A dash before only an edition's tag is part of the song's name, on any channel.
         assertEquals(MusicMetadata("Song - Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Song - Remastered 2011", "Band"))
         assertEquals(MusicMetadata("Song - Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Band - Song - Remastered 2011", "Label"))
+        // So is one after an em dash, or in full-width brackets, and the artist's dash, or em dash, still names them (Issue #1575).
+        assertEquals(MusicMetadata("Song — Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Song — Remastered 2011", "Band"))
+        assertEquals(MusicMetadata("Song — Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Band — Song — Remastered 2011", "Label"))
+        assertEquals(MusicMetadata("Song（2011 Remaster）", "Band"), MetadataParsers.youtubeVideo("Band - Song（2011 Remaster）", "Label"))
+        assertEquals(MusicMetadata("Song (2011 Remaster)", "Band"), MetadataParsers.youtubeVideo("Band — Song (2011 Remaster)", "Label"))
+        // The tag is read past what a full-width bracket says of the video, as past "[4K]", though the bracket stays.
+        assertEquals(MusicMetadata("Song - Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Song - Remastered 2011 [4K]", "Band"))
+        assertEquals(MusicMetadata("Song - Remastered 2011 【4K】", "Band"), MetadataParsers.youtubeVideo("Song - Remastered 2011 【4K】", "Band"))
+        assertEquals(
+            MusicMetadata("Song - Remastered 2011 （Official Video）", "Band"),
+            MetadataParsers.youtubeVideo("Song - Remastered 2011 （Official Video）", "Band"),
+        )
+        // Only what says it's a video: "【Live】" is no such tag, so the dash before it names the artist.
+        assertEquals(MusicMetadata("Live 【Remix】", "Song"), MetadataParsers.youtubeVideo("Song - Live 【Remix】", "Band"))
         // What a title says of the video without brackets is left off too.
         assertEquals(MusicMetadata("Song", "Band"), MetadataParsers.youtubeVideo("Band - Song Official Music Video", "BandVEVO"))
         assertEquals(MusicMetadata("Song", "Band"), MetadataParsers.youtubeVideo("Band - Song | Official Audio", "Label"))
