@@ -98,6 +98,33 @@ class Lived(unittest.TestCase):
             ],
         )
 
+    def test_a_restart_no_test_reached_is_not_said_to_read_no_state(self):
+        # Row's check of its scope ran (and was killed), so its updateScope not running means Row reads no state.
+        # No test composed Column: its restart says nothing of what Column reads.
+        def mutation(method, status, index, description):
+            return f"<mutation status=\"{status}\"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>{method}</mutatedMethod><methodDescription>{desc}</methodDescription><mutator>M{index}</mutator><lineNumber>{index}</lineNumber><indexes><index>{index}</index></indexes><description>{description}</description></mutation>"
+
+        desc = "(Landroidx/compose/runtime/Composer;I)V"
+        report = "<mutations>" + "".join([
+            mutation("Row", "KILLED", 1, "negated conditional"),
+            mutation("Row", "NO_COVERAGE", 2, "removed call to updateScope"),
+            mutation("Column", "NO_COVERAGE", 3, "negated conditional"),
+            mutation("Column", "NO_COVERAGE", 4, "removed call to updateScope"),
+        ]) + "</mutations>"
+        shapes = "".join(f"pkg.AKt\t{method}\t{desc}\tM{index}\t{index}\tRESTART\t\n" for method, index in [("Row", 1), ("Row", 2), ("Column", 3), ("Column", 4)])
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "mutations.xml").write_text(report)
+            (Path(folder) / "shapes.tsv").write_text(shapes)
+            rows, _ = mutants_part.lived(Path(folder) / "mutations.xml", Path(folder) / "shapes.tsv")
+        self.assertEqual(
+            [row.split(" [class=")[0] for row in rows],
+            [
+                "A.kt:2  no coverage: removed call to updateScope (Compose restart bookkeeping: the composable reads no state, so the call never runs)",
+                "A.kt:3  no coverage: negated conditional (Compose restart: no test composes this composable, so compose it in one first)",
+                "A.kt:4  no coverage: removed call to updateScope (Compose restart: no test composes this composable, so compose it in one first)",
+            ],
+        )
+
     def test_names_left_out_are_said_plainly(self):
         self.assertEqual(mutants_part.label("DEFAULT", [], "SURVIVED"), "$default mask of a parameter: test a call that passes it and one that leaves the default")
         self.assertEqual(mutants_part.label("REMEMBER", [], "SURVIVED"), "remember keys unnamed: change one key alone and check the result is worked out again")
