@@ -5,6 +5,7 @@ import android.content.Context
 import android.icu.text.BreakIterator
 import android.os.Build
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
@@ -45,73 +46,81 @@ class WholeWordsTest {
     private val label = "Продолжить с ChatGPT"
     private var room by mutableStateOf(400)
     private var fixed by mutableStateOf<TextUnit?>(null)
-    private var drawn: TextLayoutResult? = null
 
-    private fun show(largest: TextUnit = 14.sp, smallest: TextUnit = 8.sp) {
+    /** The label at the size [WholeWords] gives, and, beside it, at a [fixed] size to tell it by. */
+    private var drawn: TextLayoutResult? = null
+    private var reference: TextLayoutResult? = null
+
+    /** Drawn smaller, Robolectric's lines are as wide at 8 sp as at 14, so a size is told from another only from here up. */
+    private val largest = 30.sp
+    private val smallest = 16.sp
+
+    private fun show(largest: TextUnit = this.largest, smallest: TextUnit = this.smallest) {
         composeRule.setContent {
             Box(Modifier.width(room.dp)) {
-                val size = fixed
-                Text(label, fontSize = size ?: largest, autoSize = if (size == null) WholeWords(largest, russian, smallest) else null, onTextLayout = { drawn = it })
+                Column {
+                    Text(label, fontSize = largest, autoSize = WholeWords(largest, russian, smallest), onTextLayout = { drawn = it })
+                    fixed?.let { Text(label, fontSize = it, onTextLayout = { layout -> reference = layout }) }
+                }
             }
         }
         composeRule.waitForIdle()
     }
 
-    /** How big the letters are drawn, by the first one's width. */
-    private fun letters(): Float = checkNotNull(drawn).getBoundingBox(0).width
+    /** How big the letters are drawn, by how wide the lines are: a letter's own box is the same at sizes a few sp apart. */
+    private fun letters(layout: TextLayoutResult?): Float = checkNotNull(layout).let { drawn -> (0 until drawn.lineCount).sumOf { (drawn.getLineRight(it) - drawn.getLineLeft(it)).toDouble() }.toFloat() }
 
-    private fun breaksInsideAWord(): Boolean {
-        val layout = checkNotNull(drawn)
+    private fun breaksInsideAWord(layout: TextLayoutResult?): Boolean {
         val words = BreakIterator.getWordInstance(russian)
         words.setText(label)
-        return (0 until layout.lineCount - 1).any { !words.isBoundary(layout.getLineEnd(it, visibleEnd = true)) }
+        return (0 until checkNotNull(layout).lineCount - 1).any { !words.isBoundary(layout.getLineEnd(it, visibleEnd = true)) }
     }
 
-    private fun lettersAt(size: TextUnit): Float {
+    /** The label drawn at [size], as a text of its own, not given by [WholeWords]. */
+    private fun at(size: TextUnit): TextLayoutResult {
+        fixed = null
+        composeRule.waitForIdle()
+        reference = null
         fixed = size
         composeRule.waitForIdle()
-        return letters()
+        return checkNotNull(reference)
     }
 
     @Test
     fun whereTheWordsFitItIsTheLargestSize() {
         show()
-        val shown = letters()
-        assertFalse(breaksInsideAWord())
-        assertEquals(lettersAt(14.sp), shown, 0.01f)
+        assertFalse(breaksInsideAWord(drawn))
+        assertEquals(letters(at(largest)), letters(drawn), 0.01f)
     }
 
     @Test
     fun whereNoSizeFitsItIsTheSmallest() {
         room = 12
         show()
-        val shown = letters()
-        assertEquals(lettersAt(8.sp), shown, 0.01f)
+        assertEquals(letters(at(smallest)), letters(drawn), 0.01f)
     }
 
     @Test
     fun betweenTheTwoItIsTheBiggestSizeThatBreaksNoWord() {
         show()
-        for (width in listOf(60, 75, 90, 105, 120, 135, 150, 165)) {
-            fixed = null
+        for (width in listOf(110, 130, 150, 170, 200, 250, 300)) {
             room = width
             composeRule.waitForIdle()
-            val shown = letters()
-            assertFalse("at $width dp", breaksInsideAWord())
+            val shown = letters(drawn)
+            assertFalse("at $width dp", breaksInsideAWord(drawn))
             // The biggest, a half step at a time, that doesn't, as seen by drawing each at its own size.
-            val sizes = generateSequence(14f) { it - 0.5f }.takeWhile { it >= 8f }
-            val fits = sizes.firstOrNull { lettersAt(it.sp); !breaksInsideAWord() } ?: 8f
-            assertEquals("at $width dp", lettersAt(fits.sp), shown, 0.01f)
+            val sizes = generateSequence(largest.value) { it - 0.5f }.takeWhile { it >= smallest.value }
+            val fits = sizes.firstOrNull { !breaksInsideAWord(at(it.sp)) } ?: smallest.value
+            assertEquals("at $width dp", letters(at(fits.sp)), shown, 0.01f)
         }
     }
 
     @Test
     fun aSizeBetweenTheStepsEndsAtTheSmallest() {
-        // 13.7 never lands on 8 exactly, but the size is never below it.
+        // 29.7 never lands on 16 exactly, but the size is never below it.
         room = 12
-        show(largest = 13.7.sp)
-        val shown = letters()
-        assertEquals(lettersAt(8.sp), shown, 0.01f)
+        show(largest = 29.7.sp)
+        assertEquals(letters(at(smallest)), letters(drawn), 0.01f)
     }
 
     /** Asks for a size where sizes bigger than [breaksAbove] break (the label fits at it and below), and says which sizes it was asked about and what it took. */
