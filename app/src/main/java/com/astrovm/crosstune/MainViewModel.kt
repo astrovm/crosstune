@@ -4471,8 +4471,6 @@ internal class MainViewModel(
     private fun stopFollowing() {
         followJob?.cancel()
         followJob = null
-        singingJob?.cancel()
-        singingJob = null
         voiceJob?.cancel()
         newPlay()
         appFollowing = null
@@ -4499,6 +4497,9 @@ internal class MainViewModel(
      * words, with the hearings that was learnt by, so the next play is heard and lined up again, or its lead loaded.
      */
     private fun newPlay() {
+        // A while of singing heard in what played would be placed in what plays now.
+        singingJob?.cancel()
+        singingJob = null
         singingTries = 0
         clockSure = false
         lastAppClock = null

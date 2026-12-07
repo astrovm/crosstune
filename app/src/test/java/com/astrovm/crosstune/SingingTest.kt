@@ -1868,6 +1868,24 @@ class SingingTest {
     }
 
     @Test
+    fun aWhileOfSingingBegunInTheLastAppIsntPlacedInTheNext() {
+        val heard = CompletableDeferred<Sung?>()
+        // Only the first while, begun in the first app, is answered: the next one, in the other app, never is.
+        singing.answer = { if (singing.hears == 1) heard.await() else awaitCancellation() }
+        openLyrics()
+        plays(positionMs = 3_000)
+        waitUntil { singing.hears == 1 }
+        // Another app plays the song on from there, and is heard afresh.
+        composeRule.runOnIdle { playback.playing.value = checkNotNull(playback.playing.value).copy(app = "NewPipe", appPackage = "org.schabi.newpipe") }
+        waitUntil { singing.hears == 2 }
+        assertEquals(6_000L, model().uiState.lyricLines[2].timeMs)
+        // The first while answers late, heard 1.3 s off: that was in the first app, so it moves nothing here.
+        composeRule.runOnIdle { heard.complete(sung(SHIFT_MS)) }
+        composeRule.waitForIdle()
+        assertEquals("a while heard in the first app was placed in the next", 6_000L, model().uiState.lyricLines[2].timeMs)
+    }
+
+    @Test
     fun linesShownSungWhereTheyreTimedArentOncePutInTimeByHandAndReset() {
         val times = listOf(2, 5, 8, 30, 33, 36)
         sungWhereTimedInAVideoAsLongAsTheWords(times) {
