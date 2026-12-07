@@ -421,6 +421,9 @@ class MetadataParsersTest {
         assertEquals(MusicMetadata("Song — Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Band — Song — Remastered 2011", "Label"))
         assertEquals(MusicMetadata("Song（2011 Remaster）", "Band"), MetadataParsers.youtubeVideo("Band - Song（2011 Remaster）", "Label"))
         assertEquals(MusicMetadata("Song (2011 Remaster)", "Band"), MetadataParsers.youtubeVideo("Band — Song (2011 Remaster)", "Label"))
+        // A spaced en dash is the artist's dash too, as a hyphen is.
+        assertEquals(MusicMetadata("Song – Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Band – Song – Remastered 2011", "Label"))
+        assertEquals(MusicMetadata("Song – Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Song – Remastered 2011", "Band"))
         // The tag is read past what a full-width bracket says of the video, as past "[4K]", though the bracket stays.
         assertEquals(MusicMetadata("Song - Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Song - Remastered 2011 [4K]", "Band"))
         assertEquals(MusicMetadata("Song - Remastered 2011 【4K】", "Band"), MetadataParsers.youtubeVideo("Song - Remastered 2011 【4K】", "Band"))

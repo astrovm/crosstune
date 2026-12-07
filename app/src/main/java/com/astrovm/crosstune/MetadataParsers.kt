@@ -179,6 +179,8 @@ internal object MetadataParsers {
         musicTagWords.containsMatchIn(word) || trailingVideoNoiseRegex.containsMatchIn("x $word")
 
     /** The brackets of a tag, "(Official Video [4K])", which [bracketTags] reads. Its words are looked for in it after. */
+    /** A dash between spaces, of each kind, as the artist's dash in a video's title. */
+    private val SPACED_DASHES = TitleDelimiters.DASHES.map { " $it " }
     private val TAG_OPENS = TitleDelimiters.tagOpens
     private val TAG_CLOSES = TitleDelimiters.tagCloses
 
@@ -676,12 +678,12 @@ internal object MetadataParsers {
         // "YOASOBI「アイドル」 Official Music Video".
         bracketedSong(rawTitle)?.let { (artist, song) -> return MusicMetadata(song.trim(), artist.trim().ifEmpty { author }) }
         // Topic channels title songs by name alone, so a dash there is part of it, e.g. "Song - Remastered 2011";
-        // anywhere, a dash before only such a tag is. An em dash may set the tag apart too, so "Artist — Song — Remastered
-        // 2011" still has its artist's dash. The tag is read past what a full-width bracket says of the video, as past
-        // "[4K]", which is cut before: "Song - Remastered 2011 【4K】" keeps its dash.
+        // anywhere, a dash before only such a tag is. Any dash between spaces may set the tag apart, so "Artist – Song –
+        // Remastered 2011" and "Artist — Song — Remastered 2011" still have their artist's dash. The tag is read past what
+        // a full-width bracket says of the video, as past "[4K]", which is cut before: "Song - Remastered 2011 【4K】".
         val read = withoutVideoNoise(rawTitle, TitleDelimiters.versionOpens, TitleDelimiters.versionCloses)
         val untagged = SongNames.withoutEditionTag(read)
-        val tagOnly = untagged != read && " - " !in untagged && " — " !in untagged
+        val tagOnly = untagged != read && SPACED_DASHES.none { it in untagged }
         val separator = if (channel.endsWith(TOPIC) || tagOnly && !sessionCaption) null else artistSeparatorRange(rawTitle)
         if (separator == null) return MusicMetadata(rawTitle, author)
         val left = rawTitle.substring(0, separator.first).trim()

@@ -224,9 +224,10 @@ class TitlesAgainstMainTest {
             // Remastered 2011". That tag is now read in wide brackets and after an em dash too, while what a wide bracket
             // says of the video stays, so where a title has those, one reading is the other's two halves at a dash:
             // "Band - OST【Audio】" is "OST【Audio】" by "Band", and "Band （4K） - （Album Version）" is whole, as "Band (4K) -
-            // (Album Version)" is.
+            // (Album Version)" is. And a spaced en dash left once the tag is cut is the artist's, as a hyphen is: "Band –
+            // Song – Remastered 2011" is "Song – Remastered 2011" by "Band", where main kept it whole.
             Better("split at a dash as its edition tag says", SONGS) { reading ->
-                (asciiForm(reading.title) != reading.title || TitleDelimiters.EM_DASH in reading.title) &&
+                (asciiForm(reading.title) != reading.title || TitleDelimiters.EM_DASH in reading.title || " – " in reading.title) &&
                     (halves(reading.main(), reading.here()) || halves(reading.here(), reading.main()))
             },
             // "Song[（Acoustic）…Cover】" pairs no bracket with its own kind, so its tag ends at the first that closes, "）",
