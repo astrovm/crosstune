@@ -5,6 +5,8 @@ export interface Init {
   method?: "GET" | "POST";
   headers?: Record<string, string>;
   body?: string;
+  /** Gives the request up, as once the lookup it's for has run out of time. */
+  signal?: AbortSignal;
 }
 
 /** What a service answered; [url] is where the answer came from, after any redirects. */
@@ -13,6 +15,11 @@ export interface Reply {
   ok: boolean;
   url: string;
   text: string;
+  /**
+   * How long the service asked to be left alone, as it said it: in seconds, or a date. Only where the browser lets the
+   * extension read it: a service on another site has to say it may.
+   */
+  retryAfter?: string;
 }
 
 export type Fetcher = (url: string, init?: Init) => Promise<Reply>;
@@ -32,10 +39,13 @@ export function realFetcher(timeoutMs: number, signal?: AbortSignal): Fetcher {
         headers: init.headers,
         body: init.body,
         credentials: "omit",
-        signal: signal === undefined ? limit : AbortSignal.any([limit, signal]),
+        signal: AbortSignal.any([limit, ...[signal, init.signal].filter((given) => given !== undefined)]),
       });
       const text = await boundedText(response);
-      return { status: response.status, ok: response.ok, url: response.url, text };
+      const reply: Reply = { status: response.status, ok: response.ok, url: response.url, text };
+      const retryAfter = response.headers.get("retry-after");
+      if (retryAfter !== null) reply.retryAfter = retryAfter;
+      return reply;
     } catch (error) {
       throw new Unreachable(error instanceof Error ? error.message : String(error));
     }
