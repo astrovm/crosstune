@@ -2767,10 +2767,10 @@ internal class MainViewModel(
     private var followedLengthMs: Long? = null
 
     /**
-     * Where [heardSong] would be had it played on through one listen that named nothing, as a quiet bridge or talk over it
-     * gives: it may still be playing, till a second such listen in a row says it stopped.
+     * Whether [heardClock] was stopped by one listen that named nothing, as a quiet bridge or talk over the song gives: the
+     * song may still be playing, till a second such listen in a row says it stopped.
      */
-    private var quietHold: PlaybackClock? = null
+    private var stoppedOnce = false
 
     /** A place heard far from where the words are, held until a second hearing agrees with it. */
     private var unconfirmed: PlaybackClock? = null
@@ -3255,19 +3255,12 @@ internal class MainViewModel(
                 is Heard.Song -> {
                     quiet = 0
                     heardAlong(heard, capturedSpeed)
-                    quietHold = null
                     delay(listenAlongPauseMs)
                 }
                 // Nothing heard, the music has most likely stopped, so the words stop where they are,
                 // and the microphone rests, longer each time, until the app playing it plays again.
                 Heard.Nothing -> {
-                    // Only a second listen in a row that names nothing says the song stopped, as far as another version
-                    // of it heard next goes; see quietHold.
-                    quietHold = heardClock?.takeIf { it.playing && quiet == 0 }
-                    heardClock?.takeIf { it.playing }?.let { clock ->
-                        heardClock = clock.copy(positionMs = clock.positionAt(now()), atMs = now(), playing = false)
-                        keepInTime()
-                    }
+                    heardNothingAlong()
                     val rest = quietPauseMs * (1L shl minOf(quiet, QUIET_PAUSE_DOUBLINGS))
                     quiet++
                     withTimeoutOrNull(rest) { appPlaysAgain.first() }
@@ -3285,6 +3278,18 @@ internal class MainViewModel(
                     delay(listenAlongPauseMs * 2)
                 }
             }
+        }
+    }
+
+    /**
+     * Nothing heard: the words stop where they are. Only a second listen in a row that names nothing says the song
+     * stopped, as far as another version of it heard next goes ([stoppedOnce]).
+     */
+    private fun heardNothingAlong() {
+        stoppedOnce = heardClock?.playing == true
+        heardClock?.takeIf { it.playing }?.let { clock ->
+            heardClock = clock.copy(positionMs = clock.positionAt(now()), atMs = now(), playing = false)
+            keepInTime()
         }
     }
 
@@ -3330,13 +3335,14 @@ internal class MainViewModel(
      * still be playing, so it changes nothing else (Issue #1525). Shazam names whichever version it matches best, and one
      * that shares the song's singing can match well into it; taken as the next song, the words would load again and an
      * open menu close. [shown] should still be playing while where it was last heard goes on and is inside its length,
-     * or would be had it played on through one listen that named nothing ([quietHold]): the next song starts once it's
+     * or would be had it played on through one listen that named nothing ([stoppedOnce]): the next song starts once it's
      * over, or after a stop. Without its length, nothing says it still plays, so the version takes over, as before. One
      * heard right where [shown] is is the same recording, which [keepsHeardRecording] keeps in time with.
      */
     private fun heldFor(hearing: Heard.Song, shown: MusicMetadata): PlaybackClock? {
         val song = hearing.metadata
-        val clock = listOfNotNull(heardClock, quietHold).firstOrNull(::stillPlays) ?: return null
+        val heard = heardClock ?: return null
+        val clock = (heard.takeIf { it.playing } ?: heard.copy(playing = true).takeIf { stoppedOnce })?.takeIf(::stillPlays) ?: return null
         if (sameSong(song, shown) || !versionOf(song, shown)) return null
         return clock.takeUnless { hearing.clock?.let { at -> sameRecordingThere(song, shown, at, clock) } == true }
     }
@@ -3498,7 +3504,7 @@ internal class MainViewModel(
         heardMatch = match
         heardGapMs = gapMs
         followedLengthMs = lengthMs
-        quietHold = null
+        stoppedOnce = false
     }
 
     /**
