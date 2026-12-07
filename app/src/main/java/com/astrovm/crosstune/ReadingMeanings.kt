@@ -52,9 +52,9 @@ internal object ReadingMeanings {
 
     /**
      * The glosses of the one of [readings] that's [shown], or reads as it does with its first sound unvoiced, a long
-     * mark on either side read as the vowel it draws out: ちゅー is ちゅう, めえとる めーとる, ほー ほう or ほお. Of the rows
-     * that spell out to it, the one with the lowest key goes, so the table's order never picks. A row written as asked
-     * is the lowest, as ー sorts after every hiragana.
+     * mark on either side read as the vowel it draws out: ちゅー is ちゅう, めえとる めーとる, ほー ほう or ほお. A row
+     * written exactly as asked is found first. Otherwise the one with the lowest key of the rows that spell out to it
+     * goes, so the table's order never picks.
      */
     private fun matching(readings: Map<String, List<String>>, shown: String): List<String>? {
         val reading = longMarks(shown)
@@ -67,11 +67,11 @@ internal object ReadingMeanings {
 
     /**
      * [reading] with each other way lyrics write a long mark, as ー: the wave dashes 〜 ～ and ~, the hyphens ‐ − － and ―, and
-     * the half-width ｰ. One is a long mark only right after a kana, or after a long mark: between two words a 〜 is a
+     * the half-width ｰ. One is a long mark only right after a kana that is a letter (not ・ or ゛), or after a long mark: between two words a 〜 is a
      * range or decoration, and at the start it draws out nothing. An em dash is a pause, not a long mark.
      */
     private fun longMarks(reading: String): String = buildString {
-        for (c in reading) append(if (c in LONG_MARK_LOOKALIKES && lastOrNull()?.let(Readings::isKana) == true) LONG_MARK else c)
+        for (c in reading) append(if (c in LONG_MARK_LOOKALIKES && lastOrNull()?.let { Readings.isKana(it) && it.isLetter() } == true) LONG_MARK else c)
     }
 
     /**

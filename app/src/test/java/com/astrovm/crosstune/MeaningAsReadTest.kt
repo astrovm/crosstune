@@ -198,7 +198,7 @@ class MeaningAsReadTest {
         assertNull(ReadingMeanings.of(Word("方", reading = "ほ—")))
         // Between two words they're a range or decoration. Each of these has a row that it would find were its dash a ー, so a
         // dash that wrongly became one is seen: after a letter, a space, a digit or a kanji, or at the start.
-        for (reading in marks.map { "a$it" } + listOf("ほ 〜う", "1〜", "日〜", "〜ほう", "ほa〜")) {
+        for (reading in marks.map { "a$it" } + listOf("ほ 〜う", "1〜", "日〜", "〜ほう", "ほa〜", "ほ・〜", "ほ゛〜")) {
             ReadingMeanings.goBy(mapOf("方" to mapOf(marks.fold(reading) { text, mark -> text.replace(mark, "ー") } to listOf("odd"))))
             assertNull(reading, ReadingMeanings.of(Word("方", reading = reading)))
         }
@@ -229,6 +229,17 @@ class MeaningAsReadTest {
         assertEquals(listOf("ゔう"), ReadingMeanings.spellings("ゔー"))
         // ゎ and ゕ are the あ row, ゖ the え row.
         assertEquals(listOf("ゎあ", "ゕあ", "ゖい", "ゖえ"), listOf("ゎー", "ゕー", "ゖー").flatMap(ReadingMeanings::spellings))
+    }
+
+    @Test
+    fun aRowSpelledOutBeatsOneWithALongMarkOfItsOwn() {
+        // A row that only spells out to it beats one with a ー of its own, as ー sorts after every hiragana: ほーお is asked for.
+        val long = "ほおー" to listOf("long")
+        val spelled = "ほおお" to listOf("spelled")
+        for (order in listOf(listOf(long, spelled), listOf(spelled, long))) {
+            ReadingMeanings.goBy(mapOf("方" to order.toMap()))
+            assertEquals(order.toString(), listOf("spelled"), ReadingMeanings.of(Word("方", reading = "ほーお")))
+        }
     }
 
     @Test
