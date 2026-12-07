@@ -138,7 +138,7 @@ class TakesTest {
             "Album (Unplugged Remix 2019)", "Album (Unplugged Instrumental Ver.)", "Album (Unplugged Karaoke Version)", "Album (Unplugged Remixes)",
             "Album (Unplugged Covers)", "Album (Unplugged Off Vocal)", "Album (Unplugged Inst.)", "Album (Unplugged Remix Edit)",
             "Album (アンプラグド・リミックス)", "Album (アンプラグドリミックス)", "Album (アンプラグド リミックス バージョン)", "Album (언플러그드 리믹스)",
-            "Album (Unplugged at ギター Hall カラオケ)", "Album (アンプラグド ピアノリミックス)")) {
+            "Album (Unplugged at ギター Hall カラオケ)", "Album (アンプラグド ピアノリミックス)", "Album (アンプラグド ピアノRemix)")) {
             assertFalse(album, Takes.saysLiveOnAlbum(album))
         }
         assertFalse(Takes.saysAnotherVersionThanLive("偽の歌 (ライブ)"))
