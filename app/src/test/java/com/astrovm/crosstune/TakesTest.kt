@@ -104,6 +104,11 @@ class TakesTest {
             assertFalse(live, Takes.saysAnotherVersionBesidesLive("Song ($live)"))
             assertTrue(live, Takes.saysAnotherVersionBesidesLive("Song ($live) (Karaoke)"))
         }
+        // A live word alone names a song or an album; after a colon, in a tag or in guillemets it's a note.
+        for (word in listOf("Live", "Vivo", "Directo", "En Vivo")) {
+            assertFalse(word, Takes.saysLive(word))
+            for (noted in listOf("Song: $word", "Song ($word)", "Song «$word»")) assertTrue(noted, Takes.saysLive(noted))
+        }
         assertFalse(Takes.saysAnotherVersionThanLive("偽の歌 (ライブ)"))
         assertFalse(Takes.saysAnotherVersionThanLive("Fake Song (Live)"))
         assertTrue(Takes.saysAnotherVersionThanLive("Fake Song (Live Remix)"))

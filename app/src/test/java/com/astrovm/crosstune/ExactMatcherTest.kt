@@ -263,6 +263,18 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aSongNamedOnlyALiveWordIsNoLiveTake() = runBlocking {
+        // "Vivo" and "Directo" are the songs' names, so neither row is live, and the first opens, as on main.
+        for (title in listOf("Vivo", "Directo")) {
+            val song = MusicMetadata(title, "Artist", album = "Estudio", lengthMs = 90_000)
+            val hits = youTubeMusicRow(title, "Artist • Grandes Exitos • 1:30", videoId = "hits0000000")
+            val deluxe = youTubeMusicRow(title, "Artist • $title Deluxe • 1:30", videoId = "deluxe00000")
+            namesAndTabs(songs = listOf(hits, deluxe), apple = mapOf("US" to appleSong(title, "Artist", 90_000, album = "Estudio")))
+            assertEquals(title, "https://music.youtube.com/watch?v=hits0000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        }
+    }
+
+    @Test
     fun aLiveAlbumDoesNotExcuseARowThatAlsoSaysAnotherTake() = runBlocking {
         val song = MusicMetadata("Song", "Artist", lengthMs = 90_000)
         val apple = mapOf("US" to appleSong("Song", "Artist", 90_000, album = "Live at Budokan"))

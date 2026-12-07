@@ -29,11 +29,14 @@ internal object Takes {
     fun saysAnotherTake(name: String, artists: Collection<String> = emptyList(), includeUnclearLive: Boolean = true): Take? =
         takesInTags(name, artists, includeUnclearLive).firstOrNull()
 
-    /** Live notes, not an ordinary title such as "Live Forever" or a release called "Live Best". */
+    /**
+     * Live notes, not an ordinary title such as "Live Forever" or a release called "Live Best". A live word alone is a note
+     * only after a colon, in a tag or in guillemets: a song or an album named just "Vivo" or "Directo" is a name.
+     */
     fun saysLive(name: String): Boolean {
         val title = name.trim()
         val base = SongNames.bareTitle(title)
-        return bareLiveLabel(title) || liveAtEnd(title) || liveAtEnd(base) || tagsOf(title).any { isLiveTag(it) }
+        return liveAtEnd(title) || liveAtEnd(base) || tagsOf(title).any { isLiveTag(it) }
     }
 
     /** A bare note rather than an arbitrary name that starts with a live word. */
