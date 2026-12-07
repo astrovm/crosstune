@@ -719,6 +719,33 @@ class LyricsFocusOnTvTest {
     }
 
     @Test
+    fun anotherScreenOverALineOpenToStudyPutsItsWordAway() {
+        show()
+        studyAWordOf("The third made up line")
+        // As Listening takes the screen: the next card opened shouldn't show the word looked up here.
+        awayWhile { assertEquals("The word looked up stayed", 1, wordsPutAway) }
+    }
+
+    @Test
+    fun practiceOverALineOpenToStudyPutsItsWordAway() {
+        show()
+        studyAWordOf("The third made up line")
+        change { it.copy(practice = Practice()) }
+        assertEquals("The word looked up stayed", 1, wordsPutAway)
+    }
+
+    @Test
+    fun theAppGoingWithALineOpenToStudyKeepsItsWord() {
+        show()
+        studyAWordOf("The third made up line")
+        // As when the phone turns: the card and its word come back with the next one.
+        val going = checkNotNull(controller)
+        going.pause().stop().destroy()
+        controller = null
+        assertEquals("The word looked up went", 0, wordsPutAway)
+    }
+
+    @Test
     fun backFromALineOpenToStudyLandsOnThatLineNotOnDismiss() {
         show(following = null)
         studyAWordOf("The third made up line")
