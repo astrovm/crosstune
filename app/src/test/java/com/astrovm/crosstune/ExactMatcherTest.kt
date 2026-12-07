@@ -1450,6 +1450,17 @@ class ExactMatcherTest {
         assertEquals("https://music.youtube.com/browse/MPREb_year", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, album.copy(lengthMs = null)) })
     }
 
+    // Over an hour, YouTube Music writes the length with hours too.
+    @Test
+    fun anHourLongAlbumLinksLengthPicksItsRow() {
+        respond(youTubeMusicPage(
+            youTubeMusicRow("Fake Album", "Album • Fake Artist • 2020", browseId = "MPREb_year"),
+            youTubeMusicRow("Fake Album", "Album • Fake Artist • 1:02:03", browseId = "MPREb_long")
+        ))
+        val album = MusicMetadata("Fake Album", "Fake Artist", ItemType.ALBUM, lengthMs = 3_723_000)
+        assertEquals("https://music.youtube.com/browse/MPREb_long", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, album) })
+    }
+
     /** YouTube Music answers its songs tab with [songs] and its videos tab with [videos]. */
     private fun youTubeMusicTabs(songs: List<String>, videos: List<String>) {
         fake.handler = { request ->
