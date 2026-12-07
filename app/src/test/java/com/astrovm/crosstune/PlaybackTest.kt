@@ -6909,6 +6909,29 @@ class PlaybackTest {
 
     @Test
     @Config(shadows = [AppAsked::class])
+    fun aSongAskedForAfterARefusalGoesOutAfterTheOffItWasTold() = runBlocking {
+        // Another song tapped before off went out, as from Recent: it's asked for after off, or the app errs again.
+        val source = toldInTurn()
+        refusedJustNow(source, "asked.as.it.refused")
+        assertTrue(source.playSong(song, "asked.as.it.refused", link = null, mustStart = false, orLastPlayed = false))
+        shadowOf(Looper.getMainLooper()).idle()
+        val asked = asked()
+        assertEquals(listOf("repeat ONE", "repeat OFF"), asked.take(2))
+        assertTrue(asked.toString(), asked.drop(2).single().startsWith("playFromSearch"))
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aListAskedForAfterARefusalGoesOutAfterTheOffItWasTold() = runBlocking {
+        val source = toldInTurn()
+        refusedJustNow(source, "list.asked.as.it.refused")
+        assertTrue(source.playList("list.asked.as.it.refused", "https://open.spotify.com/playlist/1"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("repeat ONE", "repeat OFF", "playFromUri https://open.spotify.com/playlist/1"), asked())
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
     fun aSkipEndsTheAskAsItsTappedThoughItGoesOutAfter() {
         // Its error already waiting as the user skips: the skip ended the ask, so the error is no refusal.
         val source = toldInTurn()
