@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -10,7 +11,8 @@ import java.io.File
  */
 internal class RootShell(
     /** Starts a command, its errors in its output. */
-    private val start: (List<String>) -> Process = { ProcessBuilder(it).redirectErrorStream(true).start() }
+    @VisibleForTesting
+    internal val start: (List<String>) -> Process = { ProcessBuilder(it).redirectErrorStream(true).start() }
 ) : Shell {
     override val root = true
 

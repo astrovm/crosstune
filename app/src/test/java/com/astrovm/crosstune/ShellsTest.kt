@@ -1,8 +1,12 @@
 package com.astrovm.crosstune
 
+import android.os.Binder
+import android.os.IInterface
 import android.os.ParcelFileDescriptor
+import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import moe.shizuku.server.IRemoteProcess
+import moe.shizuku.server.IShizukuService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -11,11 +15,13 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import rikka.shizuku.Shizuku
 import java.io.File
 import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.lang.reflect.Proxy
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -77,6 +83,14 @@ class ShellsTest {
     }
 
     @Test
+    fun rootStartsACommandWithItsErrorsInItsOutput() {
+        // As su is started, here with sh, which every computer has.
+        val process = RootShell().start(listOf("sh", "-c", "echo said; echo failed >&2; exit 3"))
+        assertEquals("said\nfailed\n", process.inputStream.bufferedReader().use { it.readText() })
+        assertEquals(3, process.waitFor())
+    }
+
+    @Test
     fun rootIsReadyOnlyWithSu() {
         // This computer has no su in Android's places for it.
         assertFalse(RootShell().ready())
@@ -134,6 +148,34 @@ class ShellsTest {
     fun shizukuReadsACommandsErrorsToTheirEndSoItEnds() {
         val command = ShizukuCommand(outBytes = 0, errorBytes = PIPE_BYTES * 3)
         assertTrue(within { ShizukuShell { command }.run(listOf("pm", "grant")) })
+        assertTrue(command.given.none { it.fileDescriptor.valid() })
+    }
+
+    @Test
+    fun shizukuStartsACommandThroughTheServiceItWasHanded() {
+        val command = ShizukuCommand(outBytes = PIPE_BYTES * 3, errorBytes = PIPE_BYTES * 3)
+        val asked = mutableListOf<List<Any?>>()
+        lateinit var binder: Binder
+        // Shizuku's service, as it answers in this app's own process: only a command is asked of it here.
+        val service = Proxy.newProxyInstance(IShizukuService::class.java.classLoader, arrayOf(IShizukuService::class.java)) { _, method, args ->
+            when (method.name) {
+                "newProcess" -> command.also { asked += (args[0] as Array<*>).toList() }
+                "asBinder" -> binder
+                else -> error("Shizuku was asked ${method.name}")
+            }
+        } as IShizukuService
+        binder = object : Binder() {
+            override fun queryLocalInterface(descriptor: String): IInterface = service
+        }
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>().packageName
+        // Handed over as Shizuku's provider hands it, and taken back after, as when Shizuku stops.
+        Shizuku.onBinderReceived(binder, app)
+        try {
+            assertTrue(within { ShizukuShell().run(listOf("pm", "grant")) })
+        } finally {
+            Shizuku.onBinderReceived(null, app)
+        }
+        assertEquals(listOf(listOf("pm", "grant")), asked)
         assertTrue(command.given.none { it.fileDescriptor.valid() })
     }
 
