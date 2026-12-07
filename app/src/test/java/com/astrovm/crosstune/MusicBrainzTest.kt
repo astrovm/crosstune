@@ -116,16 +116,16 @@ class MusicBrainzTest {
 
     @Test
     fun aSearchAsksForTheWholeFirstNameOfTheCredit() {
-        // "FT" starts a name here, and "featuring" is one marker, not "feat" and "uring" (in every width). A separator
-        // with no name before it is part of the name: main asked for "Island" and "JAPAN".
-        val credits = listOf("FTISLAND", "ＦＴＩＳＬＡＮＤ", "Fake Band featuring Corvo", "Fake Band ｆｅａｔｕｒｉｎｇ Corvo", "FT Island", "Ｘ ＪＡＰＡＮ feat. Corvo")
+        // "FT" starts a name here, and "featuring" is one marker, not "feat" and "uring" (in every width). An "x" with no
+        // name before it is part of the name: main asked for "JAPAN". A guest's credit alone asks for the guest, as on main.
+        val credits = listOf("FTISLAND", "ＦＴＩＳＬＡＮＤ", "Fake Band featuring Corvo", "Fake Band ｆｅａｔｕｒｉｎｇ Corvo", "feat Corvo", "Ｘ ＪＡＰＡＮ feat. Corvo")
         val asked = credits.map { credit ->
             answering(emptyList())
             fake.requestedUrls.clear()
             facts(MusicMetadata("Fake Song", credit))
             fake.requestedUrls.first().toHttpUrl().queryParameter("query").orEmpty().substringAfter("artist:\"").substringBefore('"')
         }
-        assertEquals(listOf("FTISLAND", "ＦＴＩＳＬＡＮＤ", "Fake Band", "Fake Band", "FT Island", "Ｘ ＪＡＰＡＮ"), asked)
+        assertEquals(listOf("FTISLAND", "ＦＴＩＳＬＡＮＤ", "Fake Band", "Fake Band", "Corvo", "Ｘ ＪＡＰＡＮ"), asked)
     }
 
     @Test

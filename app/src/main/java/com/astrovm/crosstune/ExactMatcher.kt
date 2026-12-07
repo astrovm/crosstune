@@ -67,7 +67,7 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 18 opens an explicit or a clean edition by Apple's badge, or the first, and a radio edit's album take.
  * Version 25, past the albums' 20 and 21 (HistoryStore) and the TIDAL artists' 22, reads a credit's guests and
  * separators written in wide or styled letters, "ｆｅａｔ．" or "＆", and a separator that starts a credit as part of its
- * first name, "X JAPAN" or "FT Island". 23 and 24 are left to two other open changes (PRs #1475 and #1498), so this
+ * first name, "X JAPAN" or "&TEAM". 23 and 24 are left to two other open changes (PRs #1475 and #1498), so this
  * line conflicts whichever merges first, and the one merging takes one more than main's.
  */
 internal const val MATCH_VERSION = 25

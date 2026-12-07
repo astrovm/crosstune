@@ -427,10 +427,10 @@ internal object SongNames {
 
     /**
      * Where in [credit] as written each separator between its names is, found in its [NarrowText] reading, so a wide "＆" is
-     * one, and only between characters as a person sees them: "&\u0301" is no "&". One with no name before it is part of
-     * the first name: "X JAPAN", "FT Island" and "Feat Club" are one name each, in any width. But a dotted "feat." there
-     * says a guest, so "feat. Corvo" is Corvo, and a credit of only separators, "&", names no one, as on main.
-     * [artistNames] and [ArtistBefore] split on them.
+     * one, and only between characters as a person sees them: "&\u0301" is no "&". An "x" or a sign with no name before it
+     * is part of the first name: "X JAPAN" and "&TEAM" are one name each, in any width. But a guest's "feat", "ft" or
+     * "featuring" there says a guest, so "feat Corvo" is Corvo, and a credit of only separators, "&", names no one, as on
+     * main. [artistNames] and [ArtistBefore] split on them.
      */
     private fun separatorsIn(credit: String): List<IntRange> {
         val narrow = NarrowText(credit)
@@ -444,7 +444,8 @@ internal object SongNames {
             val range = found.range
             val start = narrow.start(range.first)
             val end = narrow.start(range.last + 1)
-            val splits = named < start || '.' in found.value || ended < end
+            // A guest's marker is the one separator of more than a letter: "x" is one, and the signs none.
+            val splits = named < start || found.value.count(Char::isLetter) > 1 || ended < end
             if (splits && narrow.breaksAt(range.first) && narrow.breaksAt(range.last + 1)) separators += start until end
         }
         return separators

@@ -514,26 +514,34 @@ class SongNamesEdgesTest {
     }
 
     /**
-     * PR #1473's review: a separator with no name before it is part of the first name, so a band named for one keeps its
-     * whole name, in every width. Main split "X JAPAN" to "JAPAN", "FT Island" to "Island" and "Feat Club" to "Club".
+     * PR #1473's review: an "x" or a sign with no name before it is part of the first name, so a band named for one keeps
+     * its whole name, in every width. Main split "X JAPAN" to "JAPAN" and "&TEAM" to "TEAM". A guest's "feat", "ft" or
+     * "featuring" there says a guest, dotted or not, as on main.
      */
     @Test
     fun aSeparatorWithNoNameBeforeItIsPartOfTheFirstName() {
         val whole = listOf(
-            "X JAPAN", "x japan", "  X JAPAN", "FT Island", "Feat Club", "Featuring Band", "& Band", "&Band", "& B", "X Y", "+ Band", "/ Band", ", Band",
+            "X JAPAN", "x japan", "  X JAPAN", "& Band", "&Band", "& B", "X Y", "+ Band", "/ Band", ", Band",
             "Ｘ ＪＡＰＡＮ", "\uD835\uDC17 \uD835\uDC09\uD835\uDC00\uD835\uDC0F\uD835\uDC00\uD835\uDC0D", "Ⅹ JAPAN", "Ⓧ JAPAN",
-            "ＦＴ Ｉｓｌａｎｄ", "\u3000Ｘ ＪＡＰＡＮ", "＆ Band",
+            "\u3000Ｘ ＪＡＰＡＮ", "＆ Band",
             // A control character before it is no name, as trimming reads it, though the pattern reads it as no space.
             "\u001CX JAPAN",
         )
         for (credit in whole) assertEquals(credit, listOf(credit.trim()), SongNames.artistNames(credit))
-        // A dotted "feat." or "ft." says a guest, not a name: a credit of only a guest is the guest, as on main. And a
-        // credit of only separators names no one, so nothing searches for "&".
-        for (credit in listOf("feat. Corvo", "Ft. Corvo", "ft.Corvo", "  feat. Corvo", "ｆｅａｔ． Corvo", "Featuring. Corvo")) {
+        // A guest's marker says a guest, not a name: a credit of only a guest is the guest, as on main, and "featuring" is
+        // one marker, where main read "uring Corvo". And a credit of only separators names no one, so nothing searches for "&".
+        for (credit in listOf(
+            "feat. Corvo", "Ft. Corvo", "ft.Corvo", "  feat. Corvo", "ｆｅａｔ． Corvo", "Featuring. Corvo", "feat Corvo", "ft Corvo",
+            "featuring Corvo", "ＦＴ Corvo", "\u001Cft Corvo",
+        )) {
             assertEquals(credit, listOf("Corvo"), SongNames.artistNames(credit))
         }
+        assertEquals(listOf("Island"), SongNames.artistNames("FT Island"))
+        assertEquals(listOf("FTISLAND"), SongNames.artistNames("FTISLAND"))
         for (credit in listOf("&", " & ", "ft", "FEAT.", "＆", ",", "\u001C&")) assertEquals(credit, emptyList<String>(), SongNames.artistNames(credit))
         assertEquals(setOf("corvo", "featcorvo"), SongNames.artists("feat. Corvo"))
+        assertEquals(setOf("corvo", "featcorvo"), SongNames.artists("feat Corvo"))
+        assertEquals(setOf("corvo", "ftcorvo"), SongNames.artists("ft Corvo"))
         // Names after it are split as before, the first with the separator in it.
         assertEquals(listOf("X JAPAN", "Guest"), SongNames.artistNames("X JAPAN & Guest"))
         assertEquals(listOf("Ｘ ＪＡＰＡＮ", "Guest"), SongNames.artistNames("Ｘ ＪＡＰＡＮ ｆｅａｔ． Guest"))
