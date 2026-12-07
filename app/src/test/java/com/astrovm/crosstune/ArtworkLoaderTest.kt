@@ -1,6 +1,9 @@
 package com.astrovm.crosstune
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.launchIn
@@ -170,7 +173,7 @@ class ArtworkLoaderTest {
         var clock = System.currentTimeMillis()
         var unmetered = true
         val checks = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val refreshed = mutableListOf<String>()
+        val refreshed = java.util.concurrent.CopyOnWriteArrayList<String>()
         var widgetsTold = 0
 
         /** A new loader, as after the app restarts, over the same files. */
@@ -262,6 +265,9 @@ class ArtworkLoaderTest {
         old.loader().load(COVER)
         old.age(MAX_AGE_MS)
         val loader = old.loader()
+        // Listening before the cover's asked for, and waited for: the news reaches a listener on the thread
+        // the answer came on, which the check may leave before it's read, so a list read after isn't sure.
+        val told = async(start = CoroutineStart.UNDISPATCHED) { loader.refreshed.first() }
         loader.keepColor(COVER, androidx.compose.ui.graphics.Color.Red)
         // What's on disk shows first.
         assertEquals(4, checkNotNull(loader.load(COVER)) { "Expected the cover on disk" }.width)
@@ -269,7 +275,7 @@ class ArtworkLoaderTest {
 
         assertEquals(8, checkNotNull(loader.cover(COVER)) { "Expected the new cover in memory" }.width)
         assertNull(loader.color(COVER))
-        assertEquals(listOf(COVER), old.refreshed)
+        assertEquals(COVER, told.await())
         assertEquals(1, old.widgetsTold)
         assertEquals(old.clock, old.file().lastModified())
         // After a restart it's the new one, from disk, with no request, and the next ask says "v2".
