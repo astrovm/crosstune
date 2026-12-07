@@ -5953,6 +5953,58 @@ class MainViewModelTest {
     }
 
     @Test
+    fun anAdMarkedAfterAnEarlySpotifyPauseIsStillWaitedOut() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val blue = MusicMetadata("Blue Window", "Band")
+        val model = playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Band"), null, app = spotify) }
+        spotifyPlaysThenPauses(playback, blue, 200)
+        pass(500)
+        // Played again, Spotify marks the ad before it says anything plays under the song's name, and the ad runs past 13 s.
+        playback.playsAd = spotify
+        pass(START_SONG_MS)
+        assertNotNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
+        playback.playsAd = null
+        playback.inApp(spotify).value = AppPlays(blue, null, session = 7)
+        playback.onThePhone = Heard.Song(blue, null, app = spotify, session = 7)
+        playsOn()
+        until("back after the ad") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun aSpotifySongPausedAfterHalfASecondAcrossTheFirstWindowIsStillComeBackTo() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val blue = MusicMetadata("Blue Window", "Band")
+        val model = playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Band"), null, app = spotify) }
+        playback.playsAd = spotify
+        pass(12_500)
+        playback.playsAd = null
+        pass(100)
+        // It plays from 12.6 s, and the user pauses it at 13.2 s: 600 ms of play, though only 200 ms of it in the second wait.
+        spotifyPlaysThenPauses(playback, blue, 600)
+        playsOn()
+        until("back over the paused song") { playback.cameBack == 1 }
+        assertNotNull(model.uiState.player)
+    }
+
+    @Test
+    fun anotherSessionPausedEarlyOnTheSameSongIsntItsEarlyPause() {
+        val playback = FakePlayback().apply { access = true }
+        val model = playTappedInSpotify(playback)
+        val song = MusicMetadata("Never Gonna Give You Up", "Rick Astley")
+        playback.inApp(MusicService.SPOTIFY.packageName).value = AppPlays(song, null)
+        playback.playing.value = spotifyFollowed()
+        pass(200)
+        // Not the session the hold began with: it breaks the hold, but nobody paused the song, and Spotify's still busy.
+        playback.playing.value = spotifyFollowed(playing = false).copy(session = 7)
+        pass(START_SONG_MS)
+        assertNotNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
+    }
+
+    @Test
     fun aSpotifySongPausedEarlyThenPlayedAgainStillWaitsOutTheAdAfterIt() {
         val spotify = MusicService.SPOTIFY.packageName
         val playback = FakePlayback().apply { access = true }

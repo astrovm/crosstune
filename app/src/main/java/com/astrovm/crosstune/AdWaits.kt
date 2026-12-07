@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -18,25 +19,48 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Only this timing is shared by the waits for a song. Each caller says what's busy, what's seen, and what's done when
  * the song never comes: for the first song, an ad, another song playing or a session that names nothing is busy, and
  * the player closes; for a later song of a list, only an ad is, and the list plays on. Both see the song once it's played
- * on for [SONG_HELD_MS], not once it's named. A song the user [paused] too early to tell from an ad, and hasn't played
- * since, leaves nothing busy: the user stopped what was getting somewhere, and the wait ends with its first window.
+ * on for [SONG_HELD_MS], not once it's named. A song the user paused too early to tell from an ad, see [HeldPlay.pausedEarly],
+ * leaves nothing busy: the user stopped what was getting somewhere, and the wait ends with its first window. Unless one
+ * of the app's [ads] comes next: Spotify can mark one before it says anything plays under the song's name.
  */
-internal suspend fun <T : Any> seenOrBusy(busy: Flow<Boolean>?, paused: EarlyPause, seen: suspend () -> T?): Pair<T?, Boolean> = coroutineScope {
+internal suspend fun <T : Any> seenOrBusy(
+    busy: Flow<Boolean>?, ads: Flow<Boolean>?, play: HeldPlay<*>, seen: suspend () -> T?
+): Pair<T?, Boolean> = coroutineScope {
     val anything = async { busy != null && withTimeoutOrNull(MainViewModel.LOAD_SONG_MS) { busy.first { it } } != null }
+    val adAfterPause = launch { ads?.collect { if (it) play.pausedEarly = false } }
     val found = seen()
-    (found to (found == null && anything.await() && !paused.now)).also { anything.cancel() }
+    adAfterPause.cancel()
+    (found to (found == null && anything.await() && !play.pausedEarly)).also { anything.cancel() }
 }
 
-/** What [seen] gives within [START_SONG_MS], or, should the app be [busy] meanwhile, see [seenOrBusy], within [MainViewModel.ADS_MS] more. */
-internal suspend fun <T : Any> seenAfterAnyAds(busy: Flow<Boolean>, paused: EarlyPause, seen: suspend (withinMs: Long) -> T?): T? {
-    val (found, wasBusy) = seenOrBusy(busy, paused) { seen(START_SONG_MS) }
+/** What [seen] gives within [START_SONG_MS], or, should the app play any [ads] meanwhile, see [seenOrBusy], within [MainViewModel.ADS_MS] more. */
+internal suspend fun <T : Any> seenAfterAnyAds(ads: Flow<Boolean>, play: HeldPlay<*>, seen: suspend (withinMs: Long) -> T?): T? {
+    val (found, wasBusy) = seenOrBusy(ads, ads, play) { seen(START_SONG_MS) }
     return found ?: if (wasBusy) seen(MainViewModel.ADS_MS) else null
 }
 
-/** Whether the song a wait last saw start was paused before [playBeforePauseMs], and not played since. Set by [firstHeld]. */
-internal class EarlyPause {
+/**
+ * What the holds of one wait for a song share, from the wait before any ads to the wait after: when the song a hold began
+ * with started to play, by [now], so the end of the first wait doesn't start [playBeforePauseMs] over; and whether it
+ * was [pausedEarly]. Set by [firstHeld].
+ */
+internal class HeldPlay<T>(private val now: () -> Long) {
+    /** The song was paused before [playBeforePauseMs], and hasn't played since. */
     @Volatile
-    var now = false
+    var pausedEarly = false
+
+    private var started: Pair<T, Long>? = null
+
+    /** How long [value] has played: since the hold a wait's end cut off began, if that was [same] song; else none. */
+    fun playedMs(value: T, same: (T, T) -> Boolean): Long {
+        val at = started?.takeIf { same(it.first, value) }?.second ?: now().also { started = value to it }
+        return now() - at
+    }
+
+    /** The song stopped, or another came: a hold after this starts its count again. */
+    fun broke() {
+        started = null
+    }
 }
 
 /**
@@ -57,34 +81,37 @@ internal const val START_SONG_MS = MainViewModel.LOAD_SONG_MS + SONG_HELD_MS
 /**
  * The first of these to pass [starts], once it and each after it have passed [keeps] for [ms] without a break. One that
  * fails [keeps], differs from the first according to [same], or pauses before [playBeforePauseMs] breaks the hold;
- * that last one is told in [paused] until a value plays again. [starts] tells whether a value is playing. Calls
- * [onStarted] and keeps the value that began each hold.
+ * that last one is told in [play] until a value plays again. [starts] tells whether a value is playing. Calls
+ * [onStarted] and keeps the value that began each hold. A hold of the song an earlier wait's hold was cut off on counts
+ * [playBeforePauseMs] from when that one began, see [HeldPlay].
  */
 internal suspend fun <T> Flow<T>.firstHeld(
     ms: Long, keeps: (T) -> Boolean, starts: (T) -> Boolean, same: (T, T) -> Boolean = { _, _ -> true },
-    playBeforePauseMs: Long = 0, onStarted: (T) -> Unit = {}, paused: EarlyPause
+    playBeforePauseMs: Long = 0, onStarted: (T) -> Unit = {}, play: HeldPlay<T>
 ): T = channelFlow {
     var holding: SongHold<T>? = null
     collect { value ->
         val keepsNow = keeps(value)
         val playing = keepsNow && starts(value)
-        if (playing) paused.now = false
-        if (keepsNow && holding?.pausedTooSoon(value, playing, same) == true) paused.now = true
+        if (playing) play.pausedEarly = false
+        if (keepsNow && holding?.pausedTooSoon(value, playing, same) == true) play.pausedEarly = true
         if (!keepsNow || holding?.breaksOn(value, playing, same) == true) {
             holding?.job?.cancel()
             holding = null
+            play.broke()
         }
         if (holding == null && playing) {
-            val next = SongHold(value, canPause = playBeforePauseMs == 0L)
+            val beforePause = (playBeforePauseMs - play.playedMs(value, same)).coerceAtLeast(0)
+            val next = SongHold(value, canPause = beforePause == 0L)
             onStarted(value)
             launchKept({ job ->
                 next.job = job
                 holding = next
             }) {
                 // No wait at all where a pause may end the hold from the start: delay(0) returns at once.
-                delay(playBeforePauseMs)
+                delay(beforePause)
                 next.mayPause()
-                delay(ms - playBeforePauseMs)
+                delay(ms - beforePause)
                 send(value)
             }
         }

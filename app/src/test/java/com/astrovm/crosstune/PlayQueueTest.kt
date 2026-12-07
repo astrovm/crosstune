@@ -55,6 +55,7 @@ class PlayQueueTest {
 
     private val missing = mutableSetOf<MusicMetadata>()
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun queue(file: File = this.file, scope: CoroutineScope = this.scope, wakes: Boolean = false) = PlayQueue(
         phone,
         { _, songs -> looked += songs; if (finds) YouTubeQueue("https://music.youtube.com/watch?v=${songs.first().title}&list=TL", songs) else null },
@@ -62,7 +63,8 @@ class PlayQueueTest {
         file,
         scope,
         Dispatchers.Unconfined,
-        wakes = { wakes }
+        wakes = { wakes },
+        now = { time.currentTime }
     )
 
     @After
@@ -852,6 +854,40 @@ class PlayQueueTest {
         spotifyPlays("Song 2", 5)
         playsOn()
         assertEquals(0, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun anAdMarkedAfterALaterSpotifySongsEarlyPauseIsStillWaitedOut() {
+        spotifyOnSecond()
+        spotifyPlays("Song 2", 5)
+        time.advanceTimeBy(200)
+        phone.inApp(spotify).value = AppPlays(MusicMetadata("Song 2", "Band"), 5, playing = false)
+        time.advanceTimeBy(500)
+        // Played again, Spotify marks the ad first, and the ad runs 30 s.
+        phone.playsAd = spotify
+        time.advanceTimeBy(30_000)
+        assertEquals(0, phone.cameBack)
+        phone.playsAd = null
+        spotifyPlays("Song 2", 5)
+        playsOn()
+        assertEquals(1, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aLaterSpotifySongPausedAfterHalfASecondAcrossTheFirstWindowIsStillComeBackTo() {
+        spotifyOnSecond()
+        phone.playsAd = spotify
+        time.advanceTimeBy(12_500)
+        phone.playsAd = null
+        time.advanceTimeBy(100)
+        spotifyPlays("Song 2", 5)
+        time.advanceTimeBy(600)
+        phone.inApp(spotify).value = AppPlays(MusicMetadata("Song 2", "Band"), 5, playing = false)
+        playsOn()
+        time.runCurrent()
+        assertEquals(1, phone.cameBack)
     }
 
     @Test

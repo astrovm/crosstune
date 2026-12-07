@@ -466,9 +466,9 @@ class MainActivity : ComponentActivity() {
                 File(app.noBackupFilesDir, "play_queue.json"),
                 CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                 lookupDispatcher,
-                app::hasApp
-            ) { app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).getBoolean(MainViewModel.KEY_WAKES_FOR_NEXT_SONG, false) }
-                .also { playQueue = app to it }
+                app::hasApp,
+                { app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).getBoolean(MainViewModel.KEY_WAKES_FOR_NEXT_SONG, false) }
+            ).also { playQueue = app to it }
         }
 
         /** The app's turn at MusicBrainz, and the app it's for. */

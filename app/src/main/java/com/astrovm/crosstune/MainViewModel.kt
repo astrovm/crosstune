@@ -2216,7 +2216,7 @@ internal class MainViewModel(
         if (source == null || !exact || app == null) return false.also { closePlayer() }
         val mayComeBack = source.unlockGuard()
         if (!openWatched(source, song, app, link)) return false.also { closePlayer() }
-        val holdStart = HoldStart()
+        val holdStart = HoldStart(now)
         // Kept as the wait after the ads is, so closing the player meanwhile, with Back or another link, ends this one too.
         val (seen, busy) = coroutineScope { asyncKept({ adJob = it }) { seenPlayingOrBusy(source, song, app, link, holdStart) }.await() }
         if (!busy) return true.also { leftOrNot(source, seen, song, app, list, mayComeBack) }
@@ -2305,18 +2305,18 @@ internal class MainViewModel(
                     unnamed != null && sameApp(it, unnamed.app, interception::isInstalled)
             }
         }
-        return seenOrBusy(busy, holdStart.paused) { seenPlaying(source, song, app, link, holdStart, withinMs = START_SONG_MS) }
+        return seenOrBusy(busy, app?.let(source::adUpdates), holdStart.play) { seenPlaying(source, song, app, link, holdStart, withinMs = START_SONG_MS) }
     }
 
     /** What an app was seen doing with a song it was asked for: playing it as that song, or something it calls otherwise. */
     private data class Seen(val following: Following?, val playing: Heard.Song?, val canLearn: Boolean = true)
 
     /** The first song seen playing after this open, shared by the wait before and the wait after any ads. */
-    private class HoldStart {
+    private class HoldStart(now: () -> Long) {
         lateinit var song: Watched
 
-        /** A song paused too early to count, see [playBeforePauseMs]: the wait ends with its first window. */
-        val paused = EarlyPause()
+        /** How long the song's played across both waits, and whether it was paused too early to count, see [HeldPlay]. */
+        val play = HeldPlay<Watched>(now)
 
         fun remember(value: Watched) {
             if (!::song.isInitialized) song = value
@@ -2368,7 +2368,7 @@ internal class MainViewModel(
             same = ::sameHeldSong,
             playBeforePauseMs = playBeforePauseMs,
             onStarted = holdStart::remember,
-            paused = holdStart.paused
+            play = holdStart.play
         )
         return Seen(held.following, held.playing, canLearn = sameHeldSong(holdStart.song, held))
     }
