@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -122,6 +123,8 @@ private fun OverlayFrame(overlay: Overlay) {
     Box(
         Modifier
             .fillMaxSize()
+            // Over the keyboard, as the window it stands in for is.
+            .imePadding()
             // Said to be a dialog, as the window it stands in for is.
             .semantics { dialog() }
             .onFocusChanged { focused = it.hasFocus }

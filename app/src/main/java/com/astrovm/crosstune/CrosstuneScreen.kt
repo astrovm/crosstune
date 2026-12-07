@@ -52,6 +52,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -87,6 +89,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -754,7 +757,7 @@ private fun PageFrame(
         snackbarHost = snackbarHost,
         topBar = {
             if (title != null) {
-                Surface(color = MaterialTheme.colorScheme.surface) {
+                Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.givesWayTo(WindowInsets.ime, keeps = TopAppBarDefaults.windowInsets)) {
                     // A large title can use another row without covering the page or losing its ending.
                     LeadAndWords(
                         lead = { Box { navigationIcon() } },
@@ -791,6 +794,20 @@ private fun PageFrame(
             body()
         }
     }
+}
+
+/**
+ * A page's top bar, out of the way while the [keyboard] leaves the page under it less room than the bar
+ * itself takes, as in a window wide and short, like a phone on its side: the field typed in shows over
+ * the keyboard rather than the title alone. Gone, it still keeps the room it [keeps] over the page, the
+ * status bar's, as the page goes under it. With the keyboard down, or room enough, it stays.
+ */
+private fun Modifier.givesWayTo(keyboard: WindowInsets, keeps: WindowInsets): Modifier = layout { measurable, constraints ->
+    val bar = measurable.measure(constraints)
+    val covered = keyboard.getBottom(this)
+    // The bar is given the whole window's height to fill, so what's left of it is the page's.
+    if (covered > 0 && constraints.maxHeight - covered - bar.height < bar.height) layout(bar.width, keeps.getTop(this)) {}
+    else layout(bar.width, bar.height) { bar.place(0, 0) }
 }
 
 @Composable
