@@ -92,6 +92,7 @@ private class FormToItsFootNode(private var page: ScrollState?) : Modifier.Node(
 private fun LayoutCoordinates.partsOf(form: LayoutCoordinates): List<LayoutCoordinates> {
     // What's in the column has the column's inside for a parent, and so has all that's around it in the same layout.
     fun inColumn(coordinates: LayoutCoordinates) = coordinates.parentLayoutCoordinates?.parentLayoutCoordinates == form.parentLayoutCoordinates
-    val layout = generateSequence(this) { it.parentLayoutCoordinates }.firstOrNull(::inColumn) ?: return emptyList()
+    val layout = generateSequence(this) { it.parentLayoutCoordinates }.firstOrNull(::inColumn)
+    // No layout, no parts: a sequence with nothing to start from is empty.
     return generateSequence(layout) { it.parentCoordinates }.takeWhile(::inColumn).toList().asReversed()
 }
