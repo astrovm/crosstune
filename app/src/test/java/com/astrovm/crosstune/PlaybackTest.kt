@@ -6184,7 +6184,12 @@ class PlaybackTest {
             shadowOf(original).setPlaybackState(PlaybackState.Builder().setState(state, 42_000, 1f).build())
             return playback.matching(song).single().also { assertEquals(session, it.session) }
         }
-        assertTrue(says(PlaybackState.STATE_PAUSED).paused)
+        val playing = says(PlaybackState.STATE_PLAYING)
+        assertTrue(playing.playing)
+        assertFalse(playing.paused)
+        val paused = says(PlaybackState.STATE_PAUSED)
+        assertTrue(paused.paused)
+        assertFalse(paused.playing)
         for (loading in listOf(PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING)) {
             val match = says(loading)
             assertFalse(match.paused)

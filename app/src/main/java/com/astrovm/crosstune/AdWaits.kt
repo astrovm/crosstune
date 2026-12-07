@@ -71,10 +71,9 @@ internal suspend fun <T> Flow<T>.firstHeld(
                 next.job = job
                 holding = next
             }) {
-                if (playBeforePauseMs > 0) {
-                    delay(playBeforePauseMs)
-                    next.canPause = true
-                }
+                // No wait at all where a pause may end the hold from the start: delay(0) returns at once.
+                delay(playBeforePauseMs)
+                next.canPause = true
                 delay(ms - playBeforePauseMs)
                 send(value)
             }
