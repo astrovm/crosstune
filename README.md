@@ -85,7 +85,7 @@ Crosstune found no confident match. Choose what happens then in **Settings** →
 Crosstune tries two more lookups for a local file:
 
 - When the file's title ends in a video tag, such as (Lyric Video) or (Official Video), it looks up the artist credit and song named in that title on LRCLIB, even if the player shows a different credit.
-- When the title reads "Artist - Word X Word", with the artist the player shows, and the words found have no times, it searches YouTube Music for a release listed under the initials, such as "W X T". Only when the song's length is known, and that release is as long, it times the lines that match. Other lines stay untimed.
+- When the title reads "Artist - Word X Word", with the artist the player shows, the words found have no times, and the song's length is known, it searches YouTube Music for a release listed under the initials, such as "W X T". When that release is as long, it times the lines that match. Other lines stay untimed.
 
 **An older Japanese line still shows its old reading.**
 Open the song to refresh its readings. Lines you edited by hand are left alone.

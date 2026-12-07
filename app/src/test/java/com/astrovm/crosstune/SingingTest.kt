@@ -328,7 +328,13 @@ class SingingTest {
     }
 
     @Test
-    fun pickedUpPartwayALineTheTimingSheetCouldNotPlaceIsntWhereTheSingingStarts() {
+    fun pickedUpPartwayALineTheTimingSheetCouldNotPlaceIsntWhereTheSingingStartsWhenSungLate() = pickedUpPartwayPastALineNotPlaced(500)
+
+    @Test
+    fun pickedUpPartwayALineTheTimingSheetCouldNotPlaceIsntWhereTheSingingStartsWhenSungEarly() = pickedUpPartwayPastALineNotPlaced(-700)
+
+    /** Picked up at 3 s, the lines [shiftMs] off and the second with no time, one word heard of each line after it. */
+    private fun pickedUpPartwayPastALineNotPlaced(shiftMs: Long) {
         lines = lines + "Over the hills"
         val times = listOf(0, 3, 6, 9, 12, 15, 18)
         lyricsTimedFor(null, times)
@@ -346,7 +352,7 @@ class SingingTest {
         File(app.cacheDir, "kept_words.json").delete()
         // Heard from 3 s, one word of each line after it: how far off is told, though no one line is placed.
         singing.answer = {
-            Sung(startedAt, (2 until lines.size).map { index -> HeardWord(lines[index].substringBefore(' '), times[index] * 1_000L + SungAlignment.HEARD_LATE_MS - 3_000) })
+            Sung(startedAt, (2 until lines.size).map { index -> HeardWord(lines[index].substringBefore(' '), times[index] * 1_000L + shiftMs + SungAlignment.HEARD_LATE_MS - 3_000) })
         }
         openLyrics()
         assertEquals(LyricLine.UNMATCHED_CUE, model().uiState.lyricLines[1].timeMs)
@@ -355,8 +361,8 @@ class SingingTest {
         passes(3_000)
         waitUntil { singing.hears == 1 }
         composeRule.waitForIdle()
-        // The singing starts at the first line placed after it, so the lines after the one with no time stay where they're sung.
-        assertEquals(listOf(0L, LyricLine.UNMATCHED_CUE) + times.drop(2).map { it * 1_000L }, model().uiState.lyricLines.map { it.timeMs })
+        // The singing starts at the first line placed after it, so the lines after the one with no time move to where they're sung.
+        assertEquals(listOf(shiftMs, LyricLine.UNMATCHED_CUE) + times.drop(2).map { it * 1_000L + shiftMs }, model().uiState.lyricLines.map { it.timeMs })
     }
 
     /** Picked up partway, words timed for another take heard [offMs] off in each while: the first, then the next once the song plays on to it. */

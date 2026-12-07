@@ -277,6 +277,15 @@ internal object SungAlignment {
     }
 
     /**
+     * The first of [lines], [shiftMs] off as a whole, sung at [fromMs] or after it, when heard there but no
+     * line's told where. Only a timed line: one a timing sheet couldn't place has no time to be off from.
+     * With none timed after [fromMs], the last timed one, as it's still sung. -1 when none is timed, though
+     * then nothing says how far off the lines are.
+     */
+    fun firstSungFrom(lines: List<LyricLine>, shiftMs: Long, fromMs: Long): Int =
+        lines.indexOfFirst { it.heard && it.timeMs + shiftMs >= fromMs }.takeIf { it >= 0 } ?: lines.indexOfLast { it.heard }
+
+    /**
      * Where each of [lines] heard sung starts, by index, once they're [shiftMs] off as a whole. A line
      * timed word by word is placed by most of its words heard. One timed a line at a time is placed by
      * its first two words heard one after the other, or by the words heard just before a pair, as many

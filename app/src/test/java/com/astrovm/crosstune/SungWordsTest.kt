@@ -86,6 +86,17 @@ class SungWordsTest {
     }
 
     @Test
+    fun singingHeardWithNoLineToldWhereStartsAtATimedLine() {
+        // A timing sheet couldn't place the first line or the last.
+        val lines = listOf(LyricLine(LyricLine.UNMATCHED_CUE, ""), LyricLine(3_000, "Blue"), LyricLine(6_000, "Green"), LyricLine(LyricLine.UNMATCHED_CUE, "Red"))
+        assertEquals(1, SungAlignment.firstSungFrom(lines, 500, 0))
+        assertEquals(2, SungAlignment.firstSungFrom(lines, 500, 4_000))
+        // Picked up as the last timed line is sung, it's that line: none timed starts after, and the first has no time.
+        assertEquals(2, SungAlignment.firstSungFrom(lines, 500, 7_000))
+        assertEquals(-1, SungAlignment.firstSungFrom(listOf(lines[0], lines[3]), 500, 0))
+    }
+
+    @Test
     fun aLineAsFarFromTheWordsHeardAsALineMayBeIsStillPlaced() {
         val line = listOf(LyricLine(10_000, "Under moon", words = listOf(TimedWord(10_000, "Under"), TimedWord(10_300, "moon"))))
         // Both words heard at 12 s: a second off is as far as a line goes, before them or after.

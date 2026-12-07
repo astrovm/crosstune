@@ -845,15 +845,19 @@ internal class LyricsFinder(
         val found = (available as? Lyrics.Found)?.let { cleaned(it, metadata, lookup.copies.toList()) } ?: available
         if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(asKept(it, metadata), final = true, fallback = true) }
         // Once this recording is confirmed instrumental, none of NetEase's old lyrics for it, kept under any version before, may return offline.
-        if (checkCredit && found == Lyrics.Instrumental) discardNetEase(metadata)
+        if (saved.netEaseKept && found == Lyrics.Instrumental) discardNetEase(metadata)
         return settled(metadata, found, own, lookup)
     }
 
-    /** [netEaseEarlier]: whether NetEase's words were kept under a version before, shown or not, so they go once the recording is instrumental. */
+    /**
+     * [netEaseEarlier]: whether NetEase's words were kept under a version before its checks, shown or not, so they're checked
+     * again. [netEaseKept]: whether NetEase's words were kept under any version before, so they go once the recording is instrumental.
+     */
     private class SavedLook(
         val current: Pair<Lyrics.Found, Boolean>?,
         val earlier: Pair<Lyrics.Found, Boolean>?,
         val netEaseEarlier: Boolean = earlier?.first?.source?.startsWith(NETEASE) == true,
+        val netEaseKept: Boolean = netEaseEarlier,
         private val beforeUpgrade: Lyrics.Found? = null
     ) {
         fun fillingMiss(answer: Lyrics): Lyrics = if (answer == Lyrics.None) beforeUpgrade ?: answer else answer
@@ -870,7 +874,8 @@ internal class LyricsFinder(
         // NetEase's words from before its checks aren't among them: main's recheck drops them when the services have none.
         val unchecked = earlier?.first?.source?.startsWith(NETEASE) == true
         return SavedLook(prior?.takeIf { it.first.lines.isNotEmpty() },
-            earlier?.takeIf { it.first.lines.isNotEmpty() }, unchecked, prior?.first ?: earlier?.first?.takeUnless { unchecked })
+            earlier?.takeIf { it.first.lines.isNotEmpty() }, unchecked,
+            unchecked || prior?.first?.source?.startsWith(NETEASE) == true, prior?.first ?: earlier?.first?.takeUnless { unchecked })
     }
 
     private suspend fun keptAt(metadata: MusicMetadata, version: Int) = cache?.get(cacheKey(metadata, version))?.let(::fromCache)

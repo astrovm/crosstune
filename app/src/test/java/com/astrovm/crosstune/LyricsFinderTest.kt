@@ -3350,8 +3350,8 @@ class LyricsFinderTest {
         assertNull(cache.get("${LyricsFinder.cacheVersion(playing)}\u0000${RecordingKey.of(playing)}"))
     }
 
-    @Test
-    fun aRecordingNetEaseSaysIsInstrumentalKeepsNoneOfItsOldPlainWordsAfterTheInitialsUpgrade() = reviewInitialsCache { cache ->
+    /** NetEase says the review song is instrumental; nothing else has words for it. */
+    private fun netEaseSaysReviewSongIsInstrumental() {
         fake.handler = { request ->
             FakeSpotify.html(request, when {
                 request.url.host == "lrclib.net" -> "[]"
@@ -3361,8 +3361,24 @@ class LyricsFinderTest {
                 else -> """{"results":[]}"""
             })
         }
+    }
+
+    @Test
+    fun aRecordingNetEaseSaysIsInstrumentalKeepsNoneOfItsOldPlainWordsAfterTheInitialsUpgrade() = reviewInitialsCache { cache ->
+        netEaseSaysReviewSongIsInstrumental()
         // NetEase's untimed words, kept before its checks, for a title the initials lookup reads.
         cache.put("18\u0000${RecordingKey.of(reviewSong)}", """{"words":"Old words","lines":[],"source":"netease"}""")
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
+        assertEquals(Lyrics.Instrumental, finder.lyricsOf(reviewSong))
+        fake.handler = { throw IOException("offline") }
+        assertEquals(Lyrics.Unavailable, finder.lyricsOf(reviewSong))
+    }
+
+    @Test
+    fun netEasesPlainWordsKeptJustBeforeTheInitialsUpgradeGoOnceItSaysTheRecordingIsInstrumental() = reviewInitialsCache { cache ->
+        netEaseSaysReviewSongIsInstrumental()
+        // Kept after NetEase's checks, so they aren't checked again, but the initials upgrade looks the song up again.
+        cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(reviewSong)}", """{"words":"Old words","lines":[],"source":"netease"}""")
         val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
         assertEquals(Lyrics.Instrumental, finder.lyricsOf(reviewSong))
         fake.handler = { throw IOException("offline") }
