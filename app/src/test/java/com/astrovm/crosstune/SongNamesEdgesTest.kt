@@ -407,6 +407,36 @@ class SongNamesEdgesTest {
         assertFalse(SongNames.leadInside("Other Band ft. Corvo Lantern", "Corvo"))
         assertTrue(SongNames.leadInside("Corvo", "Fake Band feat. Corvo"))
         assertTrue(SongNames.leadInside("Fake Band feat. Corvo Lantern", "Fake Bandits feat. Corvo"))
+        // So does a guest joined by "with", "vs." or "con", which no service splits a credit at (Issue #1390).
+        for (join in listOf(" with ", " WITH ", " vs. ", " Vs. ", " vs ", " con ", " Con ")) {
+            assertFalse(join, SongNames.leadInside("Corvo", "Fake Duo${join}Corvo Lantern"))
+            assertFalse(join, SongNames.leadInside("Fake Duo${join}Corvo Lantern", "Corvo"))
+            assertFalse(join, SongNames.leadInside("Corvo Lantern", "Fake Duo${join}Corvo"))
+            assertFalse(join, SongNames.leadInside("Other Band", "Fake Duo${join}Corvo Lantern"))
+            // The lead and the guest's whole name still count, as for "and".
+            assertTrue(join, SongNames.leadInside("Fake Duo", "Fake Duo${join}Corvo Lantern"))
+            assertTrue(join, SongNames.leadInside("Corvo Lantern", "Fake Duo${join}Corvo Lantern"))
+            assertTrue(join, SongNames.leadInside("Corvo Lantern Band", "Corvo Lantern${join}Fake Duo"))
+            // A band named with the word is still itself, written the same or as a list joined otherwise.
+            assertTrue(join, SongNames.leadInside("Corvo${join}Lantern", "Corvo${join}Lantern"))
+            assertTrue(join, SongNames.leadInside("Corvo${join}Lantern", "Corvo & Lantern"))
+            assertTrue(join, SongNames.leadInside("Corvo", "Corvo${join}Lantern"))
+        }
+        assertTrue(SongNames.leadInside("Fake Duo with Strings", "Fake Duo With Strings"))
+        assertTrue(SongNames.leadInside("Fake Duo with Strings", "Fake Duo with Strings feat. Corvo"))
+        assertFalse(SongNames.leadInside("Strings Quartet", "Fake Duo with Strings"))
+        // Only a word on its own joins: "Convoy", "Withers" and "Vsevolod" hold no join.
+        assertTrue(SongNames.leadInside("Corvo", "Corvo Withers"))
+        assertTrue(SongNames.leadInside("Corvo", "Corvo Convoy"))
+        assertTrue(SongNames.leadInside("Corvo", "Corvo Vsevolod"))
+        assertTrue(SongNames.leadInside("Corvo", "Corvo-with-Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "Fake Duo-with Corvo Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "Fake Duo with-Corvo Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "Fake Duo vs.Corvo Lantern"))
+        // Nor is one that ends the credit, with no name after it.
+        assertTrue(SongNames.leadInside("Corvo", "Corvo Lantern with"))
+        // Written at the start, it's the name's own word.
+        assertTrue(SongNames.leadInside("With Corvo", "With Corvo Lantern"))
         // A lead that ends in a number has its guest too: a credit has no feet.
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band 9 feat. Corvo"))
         assertFalse(SongNames.leadInside("Corvo", "Fake Band 9 feat. Corvo Lantern"))

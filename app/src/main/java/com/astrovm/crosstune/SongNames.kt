@@ -1241,19 +1241,52 @@ internal object SongNames {
      * is a guest or a second lead. A guest after a number is cut too, as a credit has no feet (see [withoutGuests]). A
      * name still counts by its whole name wherever it is, as a store may credit the song to the guest alone, and so does
      * a lead that is another's once their guests are cut: "Al & Bo feat. Q" is "Al-Bo".
+     *
+     * A credit joined by "with", "vs." or "con" is read as such a list too, so "Fake Duo with Corvo Lantern" is no
+     * "Corvo" (Issue #1390). A band named with the word, as "Fake Duo with Strings", is still itself and its first name
+     * written alike, as "Tom Petty and the Heartbreakers" is: a credit can't tell the two apart, and both lead with it.
      */
     fun leadInside(name: String, credit: String): Boolean {
         val theirs = artists(name)
         if (theirs.isEmpty()) return false
         val ours = artists(credit)
-        if (ours.isEmpty() || ours.any(theirs::contains)) return true
-        val leads = artists(withoutGuests(name))
-        val leadNames = firstNames(name)
-        val ourNames = firstNames(credit)
-        return artists(withoutGuests(credit)).any { our ->
+        if (ours.isEmpty()) return true
+        val named = asList(name)
+        val crediting = asList(credit)
+        if ((ours + artists(crediting)).any((theirs + artists(named))::contains)) return true
+        val leads = artists(withoutGuests(named))
+        val leadNames = firstNames(named)
+        val ourNames = firstNames(crediting)
+        return artists(withoutGuests(crediting)).any { our ->
             leads.any { lead -> lead == our || leadsInLead(lead, our, leadNames, ourNames) || leadsInLead(our, lead, ourNames, leadNames) }
         }
     }
+
+    /**
+     * [credit] with each "with", "vs." and "con" between spaces written as a list's comma: "Fake Duo with Corvo", "DJ vs.
+     * Band" and "Corvo con Lantern" are a lead and a later name to [leadInside]. [artists] keeps such a credit whole, as a
+     * band may be named with the word, so only that check reads it as a list. Read letter by letter, as a pattern would
+     * read it with `\s`, but with no pattern of its own to measure on a phone.
+     */
+    private fun asList(credit: String): String {
+        val listed = StringBuilder(credit.length)
+        var at = 0
+        while (at < credit.length) {
+            val end = laterNameJoinEnd(credit, at)
+            if (end == null) listed.append(credit[at++]) else listed.append(',').also { at = end }
+        }
+        return listed.toString()
+    }
+
+    /** Where the "with", "vs." or "con" at [at] in [credit] ends, when a space is right before it and right after it. */
+    private fun laterNameJoinEnd(credit: String, at: Int): Int? {
+        if (at == 0 || !isPatternSpace(credit[at - 1])) return null
+        val join = LATER_NAME_JOINS.firstOrNull { credit.regionMatches(at, it, 0, it.length, ignoreCase = true) } ?: return null
+        return (at + join.length).takeIf { it < credit.length && isPatternSpace(credit[it]) }
+    }
+
+    /** "vs." before "vs", so the dot is read as the word's. */
+    private val LATER_NAME_JOINS = listOf("with", "vs.", "vs", "con")
 
     /**
      * Whether [short], the first name of its credit or the whole of it ([shortNames]), is written inside [long], the
