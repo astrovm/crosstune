@@ -6097,7 +6097,7 @@ class ExactMatcherTest {
     }
 
     /** The requests a client has out, and how many of those a test holds on purpose, counted as OkHttp starts and ends each. */
-    private class Requests : EventListener() {
+    private open class Requests : EventListener() {
         val out = AtomicInteger()
         val held = AtomicInteger()
         override fun callStart(call: Call) {
@@ -6113,7 +6113,9 @@ class ExactMatcherTest {
 
     /**
      * What [lookup] comes to on the test's clock, which moves on 10 ms at a time, and only while no request of [requests]
-     * is out but those held on purpose: an answer comes back on OkHttp's own thread, and is in before the clock moves on.
+     * is out but those held on purpose. OkHttp counts a call over on its own thread before it hands the answer on, so the
+     * clock could run on past an answer it's handing on: a request answered in the lookup's time is answered on the test's
+     * thread, by [FakeSpotify.inlineClient]. Only one held until the lookup is over may be on OkHttp's thread.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun <T> TestScope.onTheTestsClock(requests: Requests, lookup: Deferred<T>): T {
@@ -6152,8 +6154,16 @@ class ExactMatcherTest {
     fun aMusicBrainzBusyUntilItsFourthAskStillOpensTheTidalArtistWithinTheTimeALinkHas() = runTest {
         val urlAsks = AtomicInteger()
         loveOnBusyMusicBrainz(busy = 3, urlAsks)
-        val requests = Requests()
-        val client = fake.client().newBuilder().eventListener(requests).build()
+        // Each call's thread held up a while once the call is over, before the answer is handed on, as a busy or
+        // just-started machine holds it: the clock waits all the same.
+        val requests = object : Requests() {
+            override fun callEnd(call: Call) {
+                super.callEnd(call)
+                Thread.sleep(20)
+            }
+        }
+        // Answered on the test's thread, so each answer is handed on before the clock can move.
+        val client = fake.inlineClient().newBuilder().eventListener(requests).build()
         // The app's own MusicBrainz at its own pace, on the test's clock, as on the Samsung try, where it was busy for one link in three.
         val cache = LookupCache(File.createTempFile("musicbrainz", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined)
         val brainz = MusicBrainz(client, "1", cache, MusicBrainz.Turn(testScheduler.timeSource), Dispatchers.Unconfined)
