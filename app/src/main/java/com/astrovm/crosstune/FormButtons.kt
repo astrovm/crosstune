@@ -160,7 +160,7 @@ internal class FormInView {
     private val fields = mutableMapOf<Int, LayoutCoordinates>()
     private val problems = mutableMapOf<Int, LayoutCoordinates>()
 
-    /** How tall the form was when last shown whole, so an error shown with nothing typed in shows once, as it appears. */
+    /** How tall the form was when a show last finished, so an error shown with nothing typed in shows once, as it appears. */
     private var shownAt = 0
 
     /** The field typed in, by its place in the form. */
