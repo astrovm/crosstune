@@ -45,9 +45,6 @@ internal class NarrowText(val text: String) {
     /** Where in [text] the letter at [place] in [read] starts: [text]'s length for [read]'s. */
     fun start(place: Int) = starts?.get(place) ?: place
 
-    /** Where [text]'s characters as a person sees them start: a letter with its marks, "é", or emoji joined as one. Made once asked. */
-    private val clusters by lazy { BreakIterator.getCharacterInstance(Locale.ROOT).apply { setText(this@NarrowText.text) } }
-
     /**
      * Whether the place [place] in [read] is between two of [text]'s characters as a person sees them, so a cut or a
      * split there leaves no mark apart from its letter: an "&" with an accent on it is no "&", and a guest's ")" with one
@@ -55,7 +52,38 @@ internal class NarrowText(val text: String) {
      */
     fun breaksAt(place: Int): Boolean {
         val at = start(place)
-        return clusters.isBoundary(at) || text[at - 1] == '\r'
+        if (at == 0 || at == text.length) return true
+        val before = text[at - 1]
+        // Most names are letters and spaces that never join: nothing below U+0300 joins the character before it, and
+        // nothing below U+0600 joins the one after it, so there the answer needs no BreakIterator.
+        if (text[at] < FIRST_JOINING_AFTER && before < FIRST_JOINING_BEFORE) return true
+        return clusters().isBoundary(at) || before == '\r'
+    }
+
+    /** Where [text]'s characters as a person sees them start: a letter with its marks, "é", or emoji joined as one. */
+    private fun clusters(): BreakIterator {
+        val reader = READER.get() ?: Reader().also(READER::set)
+        if (reader.text !== text) {
+            reader.clusters.setText(text)
+            reader.text = text
+        }
+        return reader.clusters
+    }
+
+    /** A thread's one BreakIterator, as making one costs more than the rest of a name's reading, and the text it reads. */
+    private class Reader {
+        val clusters: BreakIterator = BreakIterator.getCharacterInstance(Locale.ROOT)
+        var text: String? = null
+    }
+
+    private companion object {
+        val READER = ThreadLocal<Reader>()
+
+        /** U+0300, the first combining mark: no character before it joins the one before it. */
+        const val FIRST_JOINING_AFTER = '\u0300'
+
+        /** U+0600, the first character that joins the one after it, an Arabic number sign. */
+        const val FIRST_JOINING_BEFORE = '\u0600'
     }
 
     /** What [cut], made on [read] or a copy as long, kept, as [text] writes it. */

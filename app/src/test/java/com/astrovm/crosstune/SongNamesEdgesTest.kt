@@ -7,6 +7,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.lang.management.ManagementFactory
 import java.util.zip.GZIPInputStream
 
 /** The edges of comparing names: Android versions that can't write kanji as China does, names with no letters, and credits that hold each other. Runs under Robolectric for the Android version. */
@@ -447,10 +448,35 @@ class SongNamesEdgesTest {
         else -> true
     }
 
+    /**
+     * PR #1473's review: each matcher row reads its credit and title, so a reading costs about what main's did, a few
+     * hundred bytes. Before, each split or guest cut made a BreakIterator and copied the text twice more: 1,840 bytes for
+     * "Fake Band feat. Corvo", and as much for one in kanji, where the iterator is needed. Now one iterator a thread is
+     * kept, and none is asked of letters that never join.
+     */
+    @Test
+    fun aNameIsReadWithoutCopiesItNeverNeeds() {
+        val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        fun bytesEach(read: () -> Any): Long {
+            repeat(WARM_UP) { read() }
+            val before = threads.currentThreadAllocatedBytes
+            repeat(READS) { read() }
+            return (threads.currentThreadAllocatedBytes - before) / READS
+        }
+        for (credit in listOf("Fake Band feat. Corvo", "米津玄師 & Fake Band")) {
+            val bytes = bytesEach { SongNames.artistNames(credit) }
+            assertTrue("$credit: $bytes B", bytes < MOST_BYTES)
+        }
+        // The same thread reads one text after another with the one iterator, each as its own: read as the kanji credit
+        // before it, "&\u0301" would end where "津" and "玄" meet, and split.
+        assertEquals(listOf("師&\u0301B"), SongNames.artistNames("師&\u0301B"))
+        assertEquals(listOf("米津玄師", "Fake Band"), SongNames.artistNames("米津玄師 & Fake Band"))
+    }
+
     @Test
     fun noCutOrSplitLeavesACombiningMarkAlone() {
         // A sign or a marker with a mark on it, "&\u0301" or "feat.\u0301", is another letter: no separator, and no guest.
-        for (credit in listOf("Band &\u0301 Guest", "Band ＆\u0301 Guest", "Band ,\u0301 Guest", "Band ，\u0301 Guest", "Band feat.\u0301 Guest", "Band ｆｅａｔ．\u0301 Guest", "Band ft\u0301 Guest")) {
+        for (credit in listOf("Band &\u0301 Guest", "Band &\u0300 Guest", "Band ＆\u0301 Guest", "Band ,\u0301 Guest", "Band ，\u0301 Guest", "Band feat.\u0301 Guest", "Band ｆｅａｔ．\u0301 Guest", "Band ft\u0301 Guest")) {
             assertEquals(credit, listOf(credit), SongNames.artistNames(credit))
             assertEquals(credit, credit, SongNames.withoutGuests(credit))
             assertEquals(credit, credit, SongNames.withoutFeaturing(credit))
@@ -479,6 +505,11 @@ class SongNamesEdgesTest {
         assertEquals(listOf("Band؀ & Guest"), SongNames.artistNames("Band؀ & Guest"))
         assertEquals("Band؀ (feat. Guest)", SongNames.withoutGuests("Band؀ (feat. Guest)"))
         assertEquals("Band؀ ｆｅａｔ． Guest", SongNames.withoutGuests("Band؀ ｆｅａｔ． Guest"))
+        // A guest cut from the very start, or a separator that ends the credit, is at a character's edge: the text's own.
+        assertEquals("Song", SongNames.withoutFeaturing("(feat. Guest) Song").trim())
+        assertEquals("Song", SongNames.withoutFeaturing("（ｆｅａｔ． Guest） Song").trim())
+        assertEquals(listOf("Band"), SongNames.artistNames("Band &"))
+        assertEquals(listOf("Ｂａｎｄ"), SongNames.artistNames("Ｂａｎｄ ＆"))
     }
 
     @Test
@@ -666,5 +697,13 @@ class SongNamesEdgesTest {
         assertFalse(many("A Song About a Concert"))
         assertFalse(many("Side A / Side B"))
         assertFalse(many("AC/DC Song"))
+    }
+
+    private companion object {
+        const val WARM_UP = 50_000
+        const val READS = 20_000
+
+        /** Halfway between what a split costs now, about 950 bytes, and what it cost with a new iterator and copies. */
+        const val MOST_BYTES = 1_400
     }
 }

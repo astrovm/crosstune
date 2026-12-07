@@ -47,11 +47,13 @@ internal object SongNames {
     /** [text] without its guests, found in its [NarrowText] reading and cut as written: a [credit]'s or a title's. */
     private fun withoutGuestsIn(text: String, credit: Boolean): String {
         val narrow = NarrowText(text)
+        // Read as written, it has no wide bracket to put back, and the cut text is the text kept.
+        val asWritten = narrow.read === text
         // A guest is cut only between characters as a person sees them: never a mark from its letter.
-        val cut = CutTitle(guestBracketsOnly(narrow)).apply {
+        val cut = CutTitle(if (asWritten) text else guestBracketsOnly(narrow)).apply {
             cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit)?.takeIf { end -> narrow.breaksAt(at) && narrow.breaksAt(end) } }
         }
-        return narrow.kept(cut)
+        return if (asWritten) cut.toString() else narrow.kept(cut)
     }
 
     /**
@@ -409,19 +411,31 @@ internal object SongNames {
 
     /** Each name in a credit, split on the separators services use between them, wide ones too, as "＆" or "ｆｅａｔ．". */
     fun artistNames(credit: String): List<String> {
-        val ends = separatorsIn(credit)
-        val starts = listOf(0) + ends.map { it.last + 1 }
-        return starts.mapIndexed { index, start -> credit.substring(start, ends.getOrNull(index)?.first ?: credit.length).trim() }.filter { it.isNotEmpty() }
+        val names = ArrayList<String>()
+        var start = 0
+        fun name(end: Int) = credit.substring(start, end).trim().takeIf { it.isNotEmpty() }?.let(names::add)
+        for (separator in separatorsIn(credit)) {
+            name(separator.first)
+            start = separator.last + 1
+        }
+        name(credit.length)
+        return names
     }
 
     /**
      * Where in [credit] as written each separator between its names is, found in its [NarrowText] reading, so a wide "＆" is
-     * one, and only between characters as a person sees them: "&\u0301" is no "&". [artistNames] and [ArtistBefore] split on them.
+     * one, and only between characters as a person sees them: "&\u0301" is no "&". [artistNames] and [ArtistBefore] split on
+     * them.
      */
     private fun separatorsIn(credit: String): List<IntRange> {
         val narrow = NarrowText(credit)
-        return artistSeparator.matchesIn(narrow.read).map { it.range }.filter { narrow.breaksAt(it.first) && narrow.breaksAt(it.last + 1) }
-            .map { narrow.start(it.first) until narrow.start(it.last + 1) }.toList()
+        val separators = ArrayList<IntRange>()
+        for (found in artistSeparator.matchesIn(narrow.read)) {
+            val range = found.range
+            val start = narrow.start(range.first)
+            if (narrow.breaksAt(range.first) && narrow.breaksAt(range.last + 1)) separators += start until narrow.start(range.last + 1)
+        }
+        return separators
     }
 
     /** The same name, whatever punctuation, spacing, accents or case write it. */
