@@ -1,6 +1,7 @@
 // A PIT plugin that keeps only the mutants on the lines a branch changed: scripts/mutants.py
 // lists them, so a run takes minutes rather than the hours the whole app would. It leaves out what
-// Kotlin and Compose add to the app's code too, which no test of the app can tell apart.
+// Kotlin and Compose add to the app's code too, which no test of the app can tell apart, and names
+// the shape of what Compose adds that a test can (ComposeShape).
 plugins {
     `java-library`
 }

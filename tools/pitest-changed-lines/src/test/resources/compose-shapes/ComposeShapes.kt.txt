@@ -1,0 +1,50 @@
+package com.astrovm.crosstune
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+
+// Each shape of what Compose writes into a composable, for the mutation filter in tools/pitest-changed-lines.
+
+/** Default arguments: Compose's $default mask picks which to fill in. */
+@Composable
+fun Defaults(text: String, count: Int = 2, loud: Boolean = false) {
+    Text(if (loud) "$text $count".uppercase() else "$text $count", modifier = Modifier.testTag("defaults"))
+}
+
+/** A remember with two keys, then one with three. */
+@Composable
+fun Keyed(text: String, count: Int, loud: Boolean) {
+    val two = remember(text, count) { "$text $count" }
+    val three = remember(text, count, loud) { if (loud) two.uppercase() else two }
+    Text(three, modifier = Modifier.testTag("keyed"))
+}
+
+/** Passes its $changed bits on to Text, and Column's on to AnimatedVisibility. */
+@Composable
+fun PassesBits(text: String, shown: Boolean) {
+    Column {
+        Text(text, modifier = Modifier.testTag("passes"))
+        AnimatedVisibility(shown) {
+            Text(text, modifier = Modifier.testTag("shown"))
+        }
+    }
+}
+
+/** Reads a state, so Compose keeps a way to compose it again on its own: the restart at its closing brace. */
+@Composable
+fun ReadsState(ticks: State<Int>) {
+    Text("${ticks.value}", modifier = Modifier.testTag("reads"))
+}
+
+/** The app's own bit math and conditions, which the filter must leave in. */
+fun handWritten(a: Int, b: Int, c: Boolean, d: Boolean): Int {
+    val mixed = (a and 3) or (b shl 2)
+    val either = (a > b) or (a == 3)
+    return if (c || d && either) mixed else mixed xor 1
+}
