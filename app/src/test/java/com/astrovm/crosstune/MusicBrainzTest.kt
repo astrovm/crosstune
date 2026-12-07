@@ -153,6 +153,14 @@ class MusicBrainzTest {
     }
 
     @Test
+    fun theFirstOfTwoArtistsWrittenWithASlashIsAskedFor() {
+        // Issue #1474: "川村ミナ/Blue Sky Band" credits two artists; the first is searched for, and a recording of hers is the song.
+        answering(listOf(recording("studio", "1990", title = "Song", credit = "川村ミナ")))
+        assertEquals(1990, facts(MusicMetadata("Song", "川村ミナ/Blue Sky Band"))?.year)
+        assertEquals("artist:\"川村ミナ\"", fake.requestedUrls.first().toHttpUrl().queryParameter("query")?.substringAfter(" AND ")?.substringBefore(" AND "))
+    }
+
+    @Test
     fun aSongIsAskedAboutOnceAndRemembersWhenThereWasNoAnswer() {
         answering(listOf(recording("studio", "1990")), mapOf("studio" to listOf(group("Canción animal", "1990"))))
         val file = File(folder.root, "musicbrainz.json")
