@@ -239,6 +239,51 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun anAppleAlbumNamedForAnUnpluggedConcertExcusesItsLiveRow() = runBlocking {
+        // A plain link's song is only on Apple's live album: the picker may open the live row of it, as for "(Live)". Whatever
+        // show's name comes before "Unplugged" in the album's tag, it's that concert (Issue #1582); a studio album only named
+        // with the word is not, nor is an unplugged karaoke album.
+        val song = MusicMetadata("Quiet Rooms", "Band", lengthMs = 90_000)
+        val live = "https://music.youtube.com/watch?v=live0000000"
+        val albums = listOf(
+            "Quiet Rooms (MTV Unplugged)" to live, "Quiet Rooms (Unplugged in New York)" to live, "Quiet Rooms (Live & Unplugged)" to live,
+            "Quiet Rooms - Unplugged (Deluxe)" to live, "Quiet Rooms (Unplugged) [Deluxe]" to live, "Quiet Rooms (Unplugged)" to live,
+            "Quiet Rooms (Live)" to live, "Unplugged Hearts" to null, "Unplugged Hearts (Deluxe)" to null, "Quiet Rooms (Karaoke Unplugged)" to null
+        )
+        for ((album, expected) in albums) {
+            namesAndTabs(songs = listOf(youTubeMusicRow("Quiet Rooms (Live)", "Band • $album • 1:30", videoId = "live0000000")),
+                apple = mapOf("US" to appleSong("Quiet Rooms", "Band", 90_000, album = album)))
+            assertEquals(album, expected, ExactMatcher(fake.client(), "US", pick = { _, _, _ -> 0 }).find(MusicService.YOUTUBE_MUSIC, song))
+            // Without the picker, the live tag still isn't the plain link's song.
+            assertNull(album, matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        }
+    }
+
+    @Test
+    fun anAlbumNamedForAnUnpluggedConcertIsLiveWhereverItsNameIsRead() = runBlocking {
+        val studio = "https://music.youtube.com/watch?v=studio00000"
+        val live = "https://music.youtube.com/watch?v=live0000000"
+        for ((album, expected) in listOf("Quiet Rooms (MTV Unplugged)" to studio, "Unplugged Hearts" to live)) {
+            // A row on the concert's album is its live take, though its own name says nothing: a studio link opens the studio row.
+            val rows = listOf(
+                youTubeMusicRow("Quiet Rooms", "Band • $album • 1:30", videoId = "live0000000"),
+                youTubeMusicRow("Quiet Rooms", "Band • Quiet Rooms • 1:30", videoId = "studio00000")
+            )
+            namesAndTabs(songs = rows)
+            assertEquals(album, expected, matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Quiet Rooms", "Band")))
+        }
+        for ((album, expected) in listOf("Quiet Rooms (Live)" to live, "Quiet Rooms (MTV Unplugged)" to live, "Unplugged Hearts" to studio)) {
+            // A link that names the concert's album, as Spotify's and Deezer's do, is its live take, as one on "(Live)" is.
+            val rows = listOf(
+                youTubeMusicRow("Quiet Rooms", "Band • Quiet Rooms • 1:30", videoId = "studio00000"),
+                youTubeMusicRow("Quiet Rooms", "Band • Rooms (Live) • 1:30", videoId = "live0000000")
+            )
+            namesAndTabs(songs = rows)
+            assertEquals(album, expected, matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Quiet Rooms", "Band", album = album)))
+        }
+    }
+
+    @Test
     fun anotherScriptRowsMustFitTheSourceLengthInEitherOrder() = runBlocking {
         val song = MusicMetadata("Song", "アーティスト", lengthMs = 240_000)
         val short = youTubeMusicRow("別名", "アーティスト • Studio • 1:30", videoId = "short000000")

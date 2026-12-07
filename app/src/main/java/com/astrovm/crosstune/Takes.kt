@@ -42,6 +42,15 @@ internal object Takes {
      */
     fun saysAnotherVersionThanLive(title: String): Boolean = SongNames.saysAnotherVersion(title, LIVE_TAKE_WORDS, "")
 
+    /**
+     * A tag of [album] names an unplugged concert, whatever show's name comes before the word: "(MTV Unplugged)", "(Unplugged
+     * in New York)", "(Live & Unplugged)", "- Unplugged (Deluxe)". An album of one is the live take's. In the album's own name,
+     * "Unplugged Hearts", the word is a name; and a tag that also says another take, "(Karaoke Unplugged)", is that take. Read
+     * on a compatibility copy, as a store may write it wide: "（ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ）".
+     */
+    fun namesUnpluggedShow(album: String): Boolean =
+        tagsOf(Normalizer.normalize(album, Normalizer.Form.NFKC)).any { tag -> "unplugged" in SongNames.wordList(tag) && !saysAnotherVersionThanLive(tag) }
+
     /** Read only a disco note on a normalized copy. The matcher still needs the original title or album. */
     fun namesDisco(name: String): Boolean =
         tagsOf(Normalizer.normalize(name, Normalizer.Form.NFKC)).any { tag ->

@@ -2094,7 +2094,7 @@ internal class ExactMatcher(
 
     private fun liveAlbum(text: String): Boolean {
         val album = text.trim().lowercase(Locale.ROOT)
-        return saysLive(album) || liveAlbumStarts.any(album::startsWith)
+        return saysLive(album) || liveAlbumStarts.any(album::startsWith) || Takes.namesUnpluggedShow(album)
     }
 
     /** A live album as a link names it, with its edition: "Hits (Live) (2019 Remaster)". */

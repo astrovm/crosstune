@@ -110,6 +110,23 @@ class TakesTest {
     }
 
     @Test
+    fun anAlbumTagNamingAnUnpluggedShowSaysLiveWhateverComesBeforeTheWord() {
+        // Issue #1582: "(MTV Unplugged)" is the concert, as "(Unplugged)" is.
+        val shows = listOf(
+            "Quiet Rooms (MTV Unplugged)", "Quiet Rooms (Unplugged in New York)", "Quiet Rooms (Live & Unplugged)", "Quiet Rooms (Unplugged)",
+            "Quiet Rooms - Unplugged (Deluxe)", "Quiet Rooms (Unplugged) [Deluxe]", "Quiet Rooms [MTV Unplugged (Deluxe Edition)]",
+            "Quiet Rooms （ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ）", "(MTV Unplugged) Quiet Rooms"
+        )
+        for (album in shows) assertTrue(album, Takes.namesUnpluggedShow(album))
+        // The word in the album's own name is a name; a tag of another take is that take; a tag without the word says no show.
+        val others = listOf(
+            "Unplugged Hearts", "Unplugged Hearts (Deluxe)", "MTV Unplugged in New York", "Quiet Rooms (Karaoke Unplugged)",
+            "Quiet Rooms (Unplugged Remix)", "Quiet Rooms (MTV)", "Quiet Rooms (Unpluggedness)", "Quiet Rooms -Unplugged", "Quiet Rooms"
+        )
+        for (album in others) assertFalse(album, Takes.namesUnpluggedShow(album))
+    }
+
+    @Test
     fun aTagIsReadWhereverItsBracketsAndDashesAre() {
         // A bracket may open the name, close without opening, or hold another.
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("(Live) 偽の歌"))
