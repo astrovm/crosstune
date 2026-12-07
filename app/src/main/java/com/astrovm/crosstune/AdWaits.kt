@@ -38,6 +38,9 @@ internal suspend fun <T : Any> seenAfterAnyAds(busy: Flow<Boolean>, seen: suspen
  */
 internal const val SONG_HELD_MS = 1_000L
 
+/** Spotify can say a song is playing before it marks the ad. Give the mark half a second before trusting a pause. */
+internal fun MusicService?.playBeforePauseMs(): Long = if (this == MusicService.SPOTIFY) 500L else 0L
+
 /**
  * How long an app opened on a song is given to start it and play it on: [MainViewModel.LOAD_SONG_MS], and the
  * [SONG_HELD_MS] more a song started at its very end needs to be taken.
@@ -46,21 +49,39 @@ internal const val START_SONG_MS = MainViewModel.LOAD_SONG_MS + SONG_HELD_MS
 
 /**
  * The first of these to pass [starts], once it and each after it have passed [keeps] for [ms] without a break. One that
- * fails [keeps] or differs from the first according to [same] breaks the hold. The next to pass [starts] begins
- * another. Gives the value that began the hold.
+ * fails [keeps], differs from the first according to [same], or pauses before [playBeforePauseMs] breaks the hold.
+ * [starts] tells whether a value is playing. Calls [onStarted] and keeps the value that began each hold.
  */
 internal suspend fun <T> Flow<T>.firstHeld(
-    ms: Long, keeps: (T) -> Boolean, starts: (T) -> Boolean, same: (T, T) -> Boolean = { _, _ -> true }
+    ms: Long, keeps: (T) -> Boolean, starts: (T) -> Boolean, same: (T, T) -> Boolean = { _, _ -> true },
+    playBeforePauseMs: Long = 0, onStarted: (T) -> Unit = {}
 ): T = channelFlow {
-    var holding: Pair<T, Job>? = null
+    var holding: SongHold<T>? = null
     collect { value ->
         val keepsNow = keeps(value)
-        if (!keepsNow || holding?.let { !same(it.first, value) } == true) {
-            holding?.second?.cancel()
+        val playing = keepsNow && starts(value)
+        if (!keepsNow || holding?.let { !same(it.first, value) || !it.canPause && !playing } == true) {
+            holding?.job?.cancel()
             holding = null
         }
-        if (keepsNow && holding == null && starts(value)) {
-            launchKept({ holding = value to it }) { delay(ms); send(value) }
+        if (holding == null && playing) {
+            val next = SongHold(value, canPause = playBeforePauseMs == 0L)
+            onStarted(value)
+            launchKept({ job ->
+                next.job = job
+                holding = next
+            }) {
+                if (playBeforePauseMs > 0) {
+                    delay(playBeforePauseMs)
+                    next.canPause = true
+                }
+                delay(ms - playBeforePauseMs)
+                send(value)
+            }
         }
     }
 }.first()
+
+private class SongHold<T>(val first: T, @Volatile var canPause: Boolean) {
+    lateinit var job: Job
+}

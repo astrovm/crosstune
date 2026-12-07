@@ -95,6 +95,7 @@ internal class FakePlayback : PlaybackSource {
         return all.mapNotNull { flow ->
             val state = flow.value ?: return@mapNotNull null
             val app = state.appPackage
+            if (app != null && app == playsAd) return@mapNotNull null
             val ownSong = sessionSongs[number(flow)]
             val matches = if (ownSong == null) has(unnamed.value?.takeIf { it.app == app }?.played, onThePhone?.takeIf { it.app == app }?.metadata, song, null)
                 else SongNames.names(ownSong.title, ownSong.artist, song)

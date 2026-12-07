@@ -790,6 +790,7 @@ class PlayQueueTest {
         // It plays, and half a second on it's paused, by the user or a call: still the song, with no ad.
         spotifyPlays("Song 2", 5)
         time.advanceTimeBy(500)
+        time.runCurrent()
         phone.inApp(spotify).value = AppPlays(MusicMetadata("Song 2", "Band"), 5, ended = false, playing = false)
         time.advanceTimeBy(SONG_HELD_MS - 501)
         assertEquals(0, phone.cameBack)
@@ -811,6 +812,26 @@ class PlayQueueTest {
         time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1_000)
         assertEquals(0, phone.cameBack)
         // Crosstune's back once the song plays on after the ad.
+        phone.playsAd = null
+        playsOn()
+        assertEquals(1, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aSpotifyAdBeforeALaterSongPausedBeforeItsMarkCannotFinishTheHold() {
+        spotifyOnSecond()
+        spotifyPlays("Song 2", 5)
+        time.advanceTimeBy(200)
+        phone.inApp(spotify).value = AppPlays(MusicMetadata("Song 2", "Band"), 5, playing = false)
+        playsOn()
+        assertEquals(0, phone.cameBack)
+
+        spotifyPlays("Song 2", 5)
+        time.advanceTimeBy(270)
+        phone.playsAd = spotify
+        playsOn()
+        assertEquals(0, phone.cameBack)
         phone.playsAd = null
         playsOn()
         assertEquals(1, phone.cameBack)

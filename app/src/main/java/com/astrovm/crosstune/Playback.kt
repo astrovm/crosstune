@@ -195,7 +195,9 @@ internal data class Following(
      * Which session plays it, by a number each session keeps, in every follow, even one started over: an app may start a
      * new one for what it plays next, and say nothing else of it, as a player of files with no title may.
      */
-    val session: Int = 0
+    val session: Int = 0,
+    /** The session is still getting ready to play, not paused by the user. */
+    val loading: Boolean = false
 )
 
 /**
@@ -233,7 +235,8 @@ internal data class AppPlays(
 internal data class PlaybackMatch(
     val following: Following?, val source: PlaybackSource,
     val app: String? = following?.appPackage, val session: Int = following?.session ?: 0,
-    val playing: Boolean = following?.clock?.playing == true, val appSessions: Int = 1
+    val playing: Boolean = following?.clock?.playing == true, val appSessions: Int = 1,
+    val paused: Boolean = following?.let { !it.clock.playing && !it.loading } == true
 )
 
 /** What's playing on the phone, as far as Android lets Crosstune see. */
@@ -703,10 +706,12 @@ internal class MediaSessionPlayback(
     override fun matching(song: MusicMetadata): List<PlaybackMatch> = runCatching {
         val active = activeSessions()
         val counts = active.groupingBy { it.packageName }.eachCount()
-        active.filter { it.playbackState != null && it.has(song, null) }.map { controller ->
+        active.mapNotNull { controller ->
+            val state = controller.playbackState ?: return@mapNotNull null
+            if (!controller.has(song, null)) return@mapNotNull null
             val number = sessionNumbers.of(controller.sessionToken)
-            PlaybackMatch(following(controller, song.lengthMs)?.copy(session = number), forSession(controller.sessionToken), controller.packageName, number,
-                controller.playbackState?.state == PlaybackState.STATE_PLAYING, counts.getValue(controller.packageName))
+            PlaybackMatch(following(controller, song.lengthMs, state)?.copy(session = number), forSession(controller.sessionToken), controller.packageName, number,
+                state.state == PlaybackState.STATE_PLAYING, counts.getValue(controller.packageName), paused = state.state == PlaybackState.STATE_PAUSED)
         }
     }.getOrDefault(emptyList())
 
@@ -1259,7 +1264,7 @@ internal class MediaSessionPlayback(
         val queue = queueOf(controller).orEmpty()
         val previous = queue.getOrNull(queue.indexOfFirst { it.queueId == id } - 1)?.queueId
         return AppPlays(song, id, ended, previous, playing = !ended && controller.playbackState?.state == PlaybackState.STATE_PLAYING,
-            session = playing?.session ?: sessionNumbers.of(controller.sessionToken), ad = playing?.ad == true)
+            session = sessionNumbers.of(controller.sessionToken), ad = playing?.ad ?: false)
     }
 
     override fun adUpdates(app: String): Flow<Boolean> = changes {
@@ -1472,9 +1477,9 @@ internal class MediaSessionPlayback(
                 MediaMetadata.METADATA_KEY_ALBUM, MediaMetadata.METADATA_KEY_MEDIA_ID, MediaMetadata.METADATA_KEY_MEDIA_URI).map(metadata::getString))
         }
 
-    private fun following(controller: MediaController, asked: Long?): Following? {
+    private fun following(controller: MediaController, asked: Long?, reported: PlaybackState? = controller.playbackState): Following? {
         // Stopped, or failing, e.g. a video that won't play in the background, it plays nothing to follow.
-        val state = controller.playbackState?.takeIf { it.state !in NOT_PLAYING } ?: return null
+        val state = reported?.takeIf { it.state !in NOT_PLAYING } ?: return null
         val matches = controller.clockMatches(state)
         // An app that doesn't say where it is gives nothing to keep the words in time with.
         if (state.position < 0) return null
@@ -1484,8 +1489,9 @@ internal class MediaSessionPlayback(
         val speed = state.playbackSpeed.takeIf { it > 0f } ?: 1f
         // Under an ad, the song waits at its start until the ad's over. So does one that stops to load as its ad ends.
         val metadata = controller.metadata
-        val loading = state.state == PlaybackState.STATE_BUFFERING && controller.adEnding(metadata, state)
-        val ad = loading || metadata?.let { controller.songUnderAd(it, asked) } != null
+        val loading = state.state == PlaybackState.STATE_BUFFERING || state.state == PlaybackState.STATE_CONNECTING
+        val adLoading = state.state == PlaybackState.STATE_BUFFERING && controller.adEnding(metadata, state)
+        val ad = adLoading || metadata?.let { controller.songUnderAd(it, asked) } != null
         val reported = if (ad) PlaybackClock(0, at, speed, playing = false) else PlaybackClock(state.position, at, speed, state.state == PlaybackState.STATE_PLAYING)
         val clock = queueClock(controller, state, reported, matches, at)
         return Following(
@@ -1496,7 +1502,8 @@ internal class MediaSessionPlayback(
             shuffle = modes.shuffles(controller),
             repeat = modes.repeats(controller),
             like = state.customActions.firstOrNull { it.action in LIKES }?.let { AppAction(it.action, it.name.toString(), it.icon, liked(controller.packageName, it)) },
-            ad = ad
+            ad = ad,
+            loading = loading
         )
     }
 

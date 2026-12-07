@@ -1450,6 +1450,24 @@ class PlaybackTest {
     }
 
     @Test
+    fun theAppsReportStillMarksAnAdUnderTheSongsNameWhenPaused() {
+        allow()
+        val music = MusicService.YOUTUBE_MUSIC.packageName
+        val title = "Cross My Heart"
+        val artist = "Jody Watley"
+        SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).of(title, artist, 210_674)
+        val player = player(music, "YouTube Music", title, artist, state = PlaybackState.STATE_PAUSED, album = "Larger Than Life",
+            position = 5_000, duration = 17_066)
+        shadowOf(sessions).addController(player)
+        val ad = checkNotNull(runBlocking { playback.plays(music).first() })
+        assertTrue(ad.ad)
+        player.says(title, artist, 210_674)
+        val song = checkNotNull(runBlocking { playback.plays(music).first() })
+        assertFalse(song.ad)
+        assertEquals(checkNotNull(ad.session), song.session)
+    }
+
+    @Test
     fun youTubesAdsBeforeAVideoAreWaitedOutWhenTheSongIsKnownLonger() {
         allow()
         sounding()
@@ -6154,6 +6172,27 @@ class PlaybackTest {
         val matches = playback.matching(song)
         assertEquals(setOf("com.example.stopped", "com.example.unknown"), matches.map { it.app }.toSet())
         assertTrue(matches.all { it.following == null })
+    }
+
+    @Test
+    fun theLastLookCanTellAPauseFromASessionGettingReadyToPlay() {
+        allow()
+        val original = player("com.example.player", "Player", song.title, song.artist)
+        shadowOf(sessions).addController(original)
+        val session = playback.matching(song).single().session
+        fun says(state: Int): PlaybackMatch {
+            shadowOf(original).setPlaybackState(PlaybackState.Builder().setState(state, 42_000, 1f).build())
+            return playback.matching(song).single().also { assertEquals(session, it.session) }
+        }
+        assertTrue(says(PlaybackState.STATE_PAUSED).paused)
+        for (loading in listOf(PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING)) {
+            val match = says(loading)
+            assertFalse(match.paused)
+            assertTrue(checkNotNull(match.following).loading)
+        }
+        val stopped = says(PlaybackState.STATE_STOPPED)
+        assertFalse(stopped.paused)
+        assertNull(stopped.following)
     }
 
     @Test

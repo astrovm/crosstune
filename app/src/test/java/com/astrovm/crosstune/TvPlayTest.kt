@@ -1054,8 +1054,8 @@ class TvPlayTest {
         waitUntil { playback.opened.size == 1 }
         playback.playing.value = ytMusicAt(0, playing = true).copy(session = session)
         idleFor(800)
-        // Loading looks as a pause looks: not playing. No pause of the user's, so it's still watched.
-        playback.playing.value = ytMusicAt(800, playing = false).copy(session = session)
+        // The app is loading, not paused by the user, so it's still watched.
+        playback.playing.value = ytMusicAt(800, playing = false).copy(session = session, loading = true)
         idleFor(SONG_HELD_MS - 800)
         waitUntil { playback.cameBack == 1 }
     }

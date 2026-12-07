@@ -281,7 +281,10 @@ internal class PlayQueue(
         scope.launchKept({ back = it }) {
             val plays = seenAfterAnyAds(playback.adUpdates(queue.app)) { withinMs ->
                 withTimeoutOrNull(withinMs) {
-                    playback.plays(queue.app).firstHeld(SONG_HELD_MS, keeps = { it != null && sameEntry(song, it.song) }, starts = { it?.playing == true })
+                    playback.plays(queue.app).firstHeld(
+                        SONG_HELD_MS, keeps = { it != null && sameEntry(song, it.song) }, starts = { it?.playing == true },
+                        playBeforePauseMs = queue.service.playBeforePauseMs()
+                    )
                 }
             }
             // Locked meanwhile, nobody's looking any more.
