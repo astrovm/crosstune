@@ -46,19 +46,42 @@ internal fun bidiLine(units: List<Ruby>, rightToLeftApp: Boolean): BidiLine {
 
 /**
  * [pieces] of a line, with a word in Arabic or Hebrew put back together where they cut it, letter by letter, so its letters join
- * up as they're written; and a mark, like an accent or a vowel sign, kept with the letter before it.
+ * up as they're written and no row ends inside it. Kept with what's before them too: a mark, like an accent or a vowel sign; a
+ * zero-width joiner or non-joiner, and what comes after it, as Persian writes them inside a word; a quote or apostrophe between two
+ * Hebrew letters, as gershayim and geresh are typed; and what closes a phrase, like a comma, which a Text never starts a row with.
  */
-internal fun wordsWhole(pieces: List<String>): List<String> = pieces.fold(mutableListOf()) { joined, piece ->
+internal fun wordsWhole(pieces: List<String>): List<String> = pieces.foldIndexed(mutableListOf()) { at, joined, piece ->
     val before = joined.lastOrNull()
-    if (before != null && joins(before.codePointBefore(before.length), piece.codePointAt(0))) joined[joined.lastIndex] = before + piece else joined += piece
+    if (before != null && joins(before, piece, pieces.getOrNull(at + 1))) joined[joined.lastIndex] = before + piece else joined += piece
     joined
 }
 
-private fun joins(last: Int, next: Int): Boolean {
-    val after = Character.getDirectionality(next)
-    return after == Character.DIRECTIONALITY_NONSPACING_MARK && !Character.isWhitespace(last) ||
-        after in RIGHT_TO_LEFT && Character.getDirectionality(last) in JOINED_AFTER
+private fun joins(before: String, piece: String, after: String?): Boolean {
+    val last = before.codePointBefore(before.length)
+    val next = piece.codePointAt(0)
+    return when {
+        Character.isWhitespace(last) || Character.isWhitespace(next) -> false
+        heldOn(last, next) -> true
+        piece.length == 1 && next in QUOTES -> hebrew(last) && after != null && hebrew(after.codePointAt(0))
+        last in QUOTES -> before.length > 1 && hebrew(before.codePointBefore(before.length - 1)) && hebrew(next)
+        else -> Character.getDirectionality(next) in RIGHT_TO_LEFT && Character.getDirectionality(last) in JOINED_AFTER
+    }
 }
+
+/** Whether [next] goes with [last] whatever they're written in: a mark, a joiner either side, or what closes a phrase. */
+private fun heldOn(last: Int, next: Int) =
+    Character.getDirectionality(next) == Character.DIRECTIONALITY_NONSPACING_MARK || next in JOINERS || last in JOINERS || next in CLOSING
+
+private fun hebrew(code: Int) = Character.UnicodeScript.of(code) == Character.UnicodeScript.HEBREW
+
+/** The zero-width non-joiner and joiner, which sit inside a word. */
+private val JOINERS = setOf(0x200C, 0x200D)
+
+/** What closes a phrase, kept with the word before it: Arabic's comma, semicolon and question mark, and the Latin ones. */
+private val CLOSING = setOf('،', '؛', '؟', '.', ',', '!', '?', ':', ';').mapTo(HashSet()) { it.code }
+
+/** A quote and an apostrophe, which Hebrew types for gershayim and geresh. */
+private val QUOTES = setOf('"'.code, '\''.code)
 
 private val RIGHT_TO_LEFT = setOf(Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC)
 

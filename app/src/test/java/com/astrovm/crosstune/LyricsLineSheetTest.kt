@@ -197,6 +197,12 @@ class LyricsLineSheetTest {
     }
 
     @Test
+    fun aPersianWordWithANonJoinerInItIsOnePiece() {
+        openMixed("夜の می\u200Cخواهم 空")
+        compose.onNode(hasText("می\u200Cخواهم") and hasAnyAncestor(study)).assertExists()
+    }
+
+    @Test
     fun aNumberInAnArabicRunReadsLeftToRightInItsPlace() {
         openMixed("夜の المسافرون 12 تحت 空")
         assertEquals(listOf("の", "تحت", "12", "المسافرون", "空"), listOf("の", "تحت", "12", "المسافرون", "空").sortedBy(::left))

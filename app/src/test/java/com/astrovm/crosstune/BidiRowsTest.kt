@@ -42,6 +42,41 @@ class BidiRowsTest {
     }
 
     @Test
+    fun aZeroWidthJoinerOrNonJoinerKeepsAWordWhole() {
+        // Persian writes a non-joiner inside a word: one piece, so no row ends inside it and the remote stops on it once.
+        assertEquals(listOf("می\u200Cخواهم"), wordsWhole(listOf("م", "ی", "\u200C", "خ", "و", "ا", "ه", "م")))
+        assertEquals(listOf("a\u200Db"), wordsWhole(listOf("a", "\u200D", "b")))
+        // Not onto a space, either side of it.
+        assertEquals(listOf("ت\u200C", " "), wordsWhole(listOf("ت", "\u200C", " ")))
+        assertEquals(listOf(" ", "\u200Cت"), wordsWhole(listOf(" ", "\u200C", "ت")))
+    }
+
+    @Test
+    fun aQuoteBetweenTwoHebrewLettersIsPartOfTheWord() {
+        // Gershayim and geresh, typed as a quote and an apostrophe.
+        assertEquals(listOf("צה\"ל"), wordsWhole(listOf("צ", "ה", "\"", "ל")))
+        assertEquals(listOf("ג'ירפה"), wordsWhole(listOf("ג", "'", "י", "ר", "פ", "ה")))
+        // Not one that only follows or only comes before a Hebrew letter, nor in Arabic.
+        assertEquals(listOf("ש", "\"", "a"), wordsWhole(listOf("ש", "\"", "a")))
+        assertEquals(listOf("ש", "\""), wordsWhole(listOf("ש", "\"")))
+        assertEquals(listOf("夜", "\"", "ש"), wordsWhole(listOf("夜", "\"", "ש")))
+        assertEquals(listOf("ت", "\"", "ت"), wordsWhole(listOf("ت", "\"", "ت")))
+        assertEquals(listOf("ש\"", "a"), wordsWhole(listOf("ש\"", "a")))
+        assertEquals(listOf("a\"", "ש"), wordsWhole(listOf("a\"", "ש")))
+        // A quote with a space after it ends the word.
+        assertEquals(listOf("ש", "\" ", "ל"), wordsWhole(listOf("ש", "\" ", "ל")))
+    }
+
+    @Test
+    fun whatClosesAPhraseStaysWithTheWordBeforeIt() {
+        assertEquals(listOf("مرحبا، ", "عالم"), wordsWhole(listOf("م", "ر", "ح", "ب", "ا", "، ", "ع", "ا", "ل", "م")))
+        assertEquals(listOf("تحت؟", "夜!"), wordsWhole(listOf("ت", "ح", "ت", "؟", "夜", "!")))
+        for (mark in listOf("؛", ".", ",", "?", ":", ";")) assertEquals(listOf("ت$mark "), wordsWhole(listOf("ت", "$mark ")))
+        // Not after a space.
+        assertEquals(listOf(" ", "،"), wordsWhole(listOf(" ", "،")))
+    }
+
+    @Test
     fun aLineIsCutWhereItsLettersChangeLevel() {
         val line = bidiLine(listOf(Ruby("夜", "よる"), Ruby("の "), Ruby("المسافرون "), Ruby("12 "), Ruby("تحت "), Ruby("空", "そら")), rightToLeftApp = false)
         assertEquals(0, line.base)
@@ -109,7 +144,7 @@ class BidiRowsTest {
         assertEquals(listOf(4, 3), visualOrder(listOf(3, 4), line(0, 0, 0, 1, 1)))
     }
 
-    /** Each piece drawn as a box 10 wide a letter, and as tall as its reading says, with its text as its tag. */
+    /** Each piece drawn as a box 10 wide a letter, and as tall as its reading says, with its text as its tag */
     private fun rows(line: BidiLine, width: Int = 100) {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
