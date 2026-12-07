@@ -65,6 +65,28 @@ class PageTextTest(unittest.TestCase):
             notices.page_text(page, "utf-8", "https://www.edrdg.org/edrdg/licence.html").decode(),
         )
 
+    def test_a_bold_numbered_lead_in_of_its_paragraph_stays_in_it(self):
+        page = (
+            b'<html><body>'
+            b'<p><a href="https://x.org/a"><b>1. Intro</b></a> Text of it.</p>'
+            b'<p><strong><a name="d">2. Grant of Copyright License</a></strong>. Subject to the terms.</p>'
+            b'<p><b>3. Note:</b> The files are free.</p>'
+            b'<p><b>4. Scope</b> covers the files.</p>'
+            b'<p><b>5. Use</b> <a href="https://x.org/b">The rules</a> apply.</p>'
+            b'<p><b>6. Terms</b> <i>These</i> apply.</p>'
+            b'</body></html>'
+        )
+        self.assertEqual(
+            "1. Intro <https://x.org/a> Text of it.\n\n"
+            "2. Grant of Copyright License. Subject to the terms.\n\n"
+            "3. Note: The files are free.\n\n"
+            "4. Scope covers the files.\n\n"
+            "5. Use The rules <https://x.org/b> apply.\n\n"
+            "6. Terms\n\n"
+            "These apply.\n",
+            notices.page_text(page, "utf-8", "https://www.edrdg.org/edrdg/licence.html").decode(),
+        )
+
 
 class DownloadsTest(unittest.TestCase):
     def test_a_transient_timeout_retries_the_same_source(self):

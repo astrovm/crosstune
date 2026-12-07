@@ -55,6 +55,7 @@ class Text(html.parser.HTMLParser):
         self.base = base
         self.blocks, self.words, self.links, self.skip, self.bold = [], [], [], 0, 0
         self.heading = False
+        self.split = None
 
     def flush(self):
         line = re.sub(r"\s+", " ", "".join(self.words)).strip()
@@ -63,6 +64,7 @@ class Text(html.parser.HTMLParser):
         self.words = []
         self.bold = 0
         self.heading = False
+        self.split = None
 
     def handle_starttag(self, tag, attrs):
         if tag in ("script", "style", "head", "form"):
@@ -72,6 +74,8 @@ class Text(html.parser.HTMLParser):
         elif tag == "br":
             self.words.append(" ")
         elif tag == "a":
+            # A link right after a heading keeps it inline, as its start is counted in the words before the split.
+            self.split = None
             href = dict(attrs).get("href") or ""
             self.links.append((urllib.parse.urljoin(self.base, href) if href and not href.startswith("#") else "", len(self.words)))
         elif tag in ("b", "strong") and not self.skip:
@@ -94,12 +98,23 @@ class Text(html.parser.HTMLParser):
             self.bold -= 1
             if not self.bold and self.heading:
                 self.heading = False
-                if re.match(r"\d+\. \S", re.sub(r"\s+", " ", "".join(self.words)).strip()):
-                    self.flush()
+                # A heading is a number and a title that ends on a letter or digit, outside a link, and a new
+                # sentence follows it. "2. Note:" and "2. Grant of Licence" before ". Subject" are lead-ins of
+                # their paragraph, and a link's words can't be split from its address.
+                if not self.links and re.fullmatch(r"\d+\. \S.*\w", re.sub(r"\s+", " ", "".join(self.words)).strip()):
+                    self.split = len(self.words)
 
     def handle_data(self, data):
-        if not self.skip:
-            self.words.append(data)
+        if self.skip:
+            return
+        if self.split is not None and data.strip():
+            split, self.split = self.split, None
+            if data.lstrip()[0].isupper():
+                rest = self.words[split:]
+                self.words = self.words[:split]
+                self.flush()
+                self.words = rest
+        self.words.append(data)
 
 
 def page_text(data: bytes, charset: str, base: str) -> bytes:
