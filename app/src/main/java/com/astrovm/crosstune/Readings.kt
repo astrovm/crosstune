@@ -126,7 +126,8 @@ internal object Readings {
      * 32 to read colloquial adjectives before a noun, after an adverb and before んだ, Kansai ええ as いい, まじうざい, 頭蓋 and 一口.
      * 33 to read full-width numbers as half-width ones and look up phrase-final いい after でも as the adjective.
      * 34 for minutes after a number in digits, said as the number's last word makes them, 30分 ぷん, and before の and
-     * a word, 10分の休み; and a digit read as its kanji, 4時, keeping its sound where a reading in its line is put right.
+     * a word, 10分の休み; a number with a point, 1.5分 and 1234.5円, read whole; and a digit read as its kanji, 4時,
+     * keeping its sound where a reading in its line is put right.
      */
     const val VERSION = 34
 
@@ -207,7 +208,7 @@ internal object Readings {
         val other = uniDic
         val mixed = other?.let { mixed(known, uniDicPieces(it, line, text)) } ?: known
         val read = saidAsWritten(modernPieces(splitLeadingLongMarks(line, text, mixed)))
-        return minutesBeforeNo(goodAfterDemo(nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(if (other == null) wholeOldKanaWord(line, read) ?: read else read))))))
+        return minutesBeforeNo(decimalNumbers(goodAfterDemo(nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(if (other == null) wholeOldKanaWord(line, read) ?: read else read)))))))
     }
 
     /**
@@ -1286,9 +1287,18 @@ internal object Readings {
         return out
     }
 
-    /** Whether the digit at [at] is one alone before a counter, a kanji or the つ of 1つ, rather than part of a number, 100人. */
+    /**
+     * Whether the digit at [at] is one alone before a counter, a kanji or the つ of 1つ, rather than part of a number, 100人,
+     * or the last digit of one with a point, 1.5分.
+     */
     private fun counts(line: String, at: Int) =
-        line.getOrNull(at - 1)?.isDigit() != true && line.getOrNull(at + 1)?.let { isHan(it) || it == 'つ' } == true
+        line.getOrNull(at - 1)?.isDigit() != true && !afterPoint(line, at) && line.getOrNull(at + 1)?.let { isHan(it) || it == 'つ' } == true
+
+    /** Whether the digit at [at] comes after a point between digits, the 5 of 1.5 or 1．5. */
+    private fun afterPoint(line: String, at: Int) = line.getOrNull(at - 1)?.let { it in POINTS } == true && line.getOrNull(at - 2)?.isDigit() == true
+
+    /** A decimal point, half or full width. */
+    private const val POINTS = ".．"
 
     /**
      * The digit at [at] as written half width, when it's a full-width one in a number of more than one digit: ２１人 reads as
@@ -1916,7 +1926,7 @@ internal object Readings {
             // 分 after a number after 寸 or 割 is a tenth of it, ぶ: 四寸四分, 五割五分. Elsewhere, minutes.
             val tenth = piece.surface == "分" && last?.subkind in NUMBERS && out.getOrNull(out.lastIndex - 1)?.surface?.lastOrNull()?.let { it in TENTHS } == true
             val count = last?.takeUnless { tenth }?.let { counted(it, piece) }
-            val digitMinutes = last?.let { minutesAfterDigits(it, out.getOrNull(out.lastIndex - 1), piece) }
+            val digitMinutes = last?.let { minutesAfterDigits(it, piece) }
             val hundred = last?.takeIf { it.subkind in NUMBERS && piece.subkind in NUMBERS }?.let { hundreds(it.kana, piece.kana) }
             // A suffix after a mark or a space, or starting the line, is a suffix to nothing.
             val stray = piece.takeIf { it.subkind == "接尾" && it.surface.all(::isHan) && (last == null || last.surface.none(Char::isLetterOrDigit)) }?.let { alone(it.surface) }
@@ -2186,21 +2196,23 @@ internal object Readings {
     /**
      * Minutes, 分 or 分間 read ふん, after a [number] in digits, as the word the number ends on runs into them, by the
      * rule for kanji: 30分 さんじゅっぷん, 100分 ひゃっぷん, 12分 じゅうにふん. The digits stay as written, so only the
-     * minutes' own kana change, ぷん. A number after a decimal point, after [before], is said a digit at a time. Null
-     * when [piece] is no such minutes or they don't change.
+     * minutes' own kana change, ぷん. Past a decimal point, 1.10, a number is said a digit at a time, いってんいちぜろ.
+     * Null when [piece] is no such minutes or they don't change.
      */
-    private fun minutesAfterDigits(number: Piece, before: Piece?, piece: Piece): String? {
+    private fun minutesAfterDigits(number: Piece, piece: Piece): String? {
         if (piece.surface !in MINUTE_WORDS || !piece.kana.startsWith("ふん")) return null
-        val digits = digitsOf(number) ?: return null
-        // A decimal point, half or full width: 1.10 and 1．10 are said いってんいちぜろ.
-        val decimal = before?.surface?.lastOrNull()?.let { it in ".．" } == true
-        val said = lastSaid(digits, decimal) ?: return null
+        val digits = digitsOf(number.surface.takeLastWhile { it !in POINTS }) ?: return null
+        val said = lastSaid(digits, number.surface.any { it in POINTS }) ?: return null
         return ranInto(said, "分", piece.kana)?.takeLast(piece.kana.length)
     }
 
-    /** [number]'s digits, as written half width: the piece keeps the line's own, full width too, ３０ for 30. Null when it isn't all digits. */
-    private fun digitsOf(number: Piece): String? {
-        val digits = number.surface.map { FULL_WIDTH_DIGITS.indexOf(it).let { at -> if (at < 0) it else DIGITS[at] } }.joinToString("")
+    /** A number [written] in digits, a point between them or none, half width: １２３４．５ is 1234.5, and 1234. is none. */
+    private fun numberOf(written: String): String? =
+        written.split(*POINTS.toCharArray()).map { digitsOf(it) ?: return null }.joinToString(".")
+
+    /** The digits [written], as written half width: a piece keeps the line's own, full width too, ３０ for 30. Null when it isn't all digits. */
+    private fun digitsOf(written: String): String? {
+        val digits = written.map { FULL_WIDTH_DIGITS.indexOf(it).let { at -> if (at < 0) it else DIGITS[at] } }.joinToString("")
         return digits.takeUnless { it.isEmpty() || it.any { c -> c !in DIGITS } }
     }
 
@@ -2211,12 +2223,30 @@ internal object Readings {
      */
     private fun minutesBeforeNo(pieces: List<Piece>): List<Piece> = pieces.indices.flatMap { at ->
         val piece = pieces[at]
-        val number = pieces.getOrNull(at - 1)?.let(::digitsOf)
+        val number = pieces.getOrNull(at - 1)?.surface?.let(::digitsOf)
         val wordAfter = pieces.getOrNull(at + 1)?.let { it.subkind !in NUMBERS } == true
         val readAsFraction = piece.surface == "分の" && piece.kana == "ぶんの"
         if (readAsFraction && number != null && wordAfter) {
             listOf(Piece("分", "ふん", "名詞", "接尾", reader = Reader.RULES), Piece("の", "の", "助詞", "連体化", reader = Reader.RULES))
         } else listOf(piece)
+    }
+
+    /**
+     * [pieces] with a number in digits with a point between them, 1234.5 or 1．5, as one number, as written half width: the
+     * dictionaries cut it at the point, 1234, . and 5, and read the 5 with the counter after it, 5円 ごえん. A point that
+     * isn't between digits, a line's end, 1234. alone, or .5, stays as they cut it.
+     */
+    private fun decimalNumbers(pieces: List<Piece>): List<Piece> = buildList {
+        var at = 0
+        while (at < pieces.size) {
+            val (whole, point, part) = pieces.subList(at, minOf(at + 3, pieces.size)).map { it.surface } + listOf("", "")
+            val digits = digitsOf(whole)
+            val after = digitsOf(part)
+            if (digits != null && point.singleOrNull()?.let { it in POINTS } == true && after != null) {
+                add(Piece(whole + point + part, digits + point + after, "名詞", "数", reader = Reader.RULES))
+                at += 3
+            } else add(pieces[at++])
+        }
     }
 
     /**
@@ -2883,10 +2913,10 @@ internal object Readings {
         val by = (word.filter { piece -> piece.surface.any(::isHan) }.ifEmpty { word }).map { it.reader }.distinct()
         // Letters the dictionary takes for marks, as Hangul in a Japanese line, are a word of marks: it looks itself up.
         val head = word.firstOrNull { it.kind != "記号" } ?: word.first()
-        // Keep what the number counts in the lookup: ２１人 and 21人 both ask for 21人, not 21.
+        // Keep what the number counts in the lookup: ２１人 and 21人 both ask for 21人, not 21, and 1234.5円 for 1234.5円.
         val after = text.getOrNull(head.surface.length)
-        val count = after != null && (isHan(after) || isKana(after)) && head.surface.all(Char::isDigit)
-        val base = if (count) head.surface.map { '0' + it.digitToInt() }.joinToString("") + text.drop(head.surface.length) else head.base
+        val count = numberOf(head.surface)?.takeIf { after != null && (isHan(after) || isKana(after)) }
+        val base = count?.plus(text.drop(head.surface.length)) ?: head.base
         // IPADIC says a few words in old kana alone as they're said today, きのふ as きのー: it names them so. Not an old
         // verb that ends in ひ, as that's a verb and 日 as well: ふるひ is 降る日 more than 振るひ.
         val ipadicSaid = word.singleOrNull()?.takeIf { it.reader == Reader.IPADIC && !(it.kind == "動詞" && it.surface.endsWith('ひ')) }?.said

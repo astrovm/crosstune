@@ -4310,9 +4310,9 @@ class ReadingsTest {
                 "100分" to "100ぷん", "300分" to "300ぷん", "1000分" to "1000ぷん", "20000分" to "20000ぷん",
                 "100000000000分" to "100000000000ぷん", "1000000000000分" to "1000000000000ふん", "0分" to "0ふん", "00分" to "00ふん",
                 // After a decimal point each digit is said alone: 1.10 is いってんいちぜろ.
-                "1.10分" to "1.10ふん", "1.13分" to "1.13ぷん", "1.5分" to "1.ごふん",
-                // A full-width point too. (The いち of １．５０ is a lone full-width digit, read as itself: Issue #1547.)
-                "1．10分" to "1．10ふん", "１．５０分" to "いち．50ふん",
+                "1.10分" to "1.10ふん", "1.13分" to "1.13ぷん", "1.5分" to "1.5ふん", "1.1分" to "1.1ぷん",
+                // A full-width point too, and full-width digits on either side: the number stays whole, Issue #1547.
+                "1．10分" to "1．10ふん", "１．５０分" to "1．50ふん", "１.５０分" to "1.50ふん", "１．１分" to "1．1ぷん",
                 // Minutes before 後 and 間 too, but a fraction is ぶん, and 分かる is another word.
                 "10分後" to "10ぷんご", "30分間" to "30ぷんかん", "30分の1" to "30ぶんの1", "30分かる" to "30わかる",
                 // Before の and a word, the dictionaries read ぶん, but it's minutes: 10分の休み is ten minutes' rest.
@@ -4334,6 +4334,31 @@ class ReadingsTest {
         fun word() = Readings.words("３０分", Script.JAPANESE).single()
         assertEquals("30ぷん", word().reading)
         assertEquals("30pun", TestUniDic.reading(::word).romanized)
+    }
+
+    @Test
+    fun aNumberWithAPointStaysWholeWithItsCounter() {
+        for (withUniDic in listOf(false, true)) {
+            fun check() {
+                // Issue #1559: 1234.5円 read as 1234. and 5円, and only 5円 was a word.
+                val line = reading("値段は1234.5円")
+                assertEquals("$withUniDic", "ねだんは1234.5えん", line.reading)
+                assertEquals("$withUniDic", listOf(Ruby("値段", "ねだん"), Ruby("は1234.5"), Ruby("円", "えん")), line.parts)
+                val word = Readings.words("値段は1234.5円", Script.JAPANESE).last()
+                assertEquals("$withUniDic", "1234.5円", word.text)
+                assertEquals("$withUniDic", "1234.5円", word.lookup)
+                val wide = Readings.words("１２３４．５円", Script.JAPANESE).single()
+                assertEquals("$withUniDic", "１２３４．５円", wide.text)
+                assertEquals("$withUniDic", "1234.5円", wide.lookup)
+                assertEquals("$withUniDic", "1234．5えん", reading("１２３４．５円").reading)
+                // A point not between two digits ends a sentence or starts a number: those read as they did.
+                assertEquals("$withUniDic", "それは1234.", reading("それは1234.").reading)
+                assertEquals("$withUniDic", "5円", Readings.words(".5円", Script.JAPANESE).single().text)
+                assertEquals("$withUniDic", "5円", Readings.words("1234. 5円", Script.JAPANESE).single().text)
+                assertEquals("$withUniDic", "おわり.10ぷん", reading("終わり.10分").reading)
+            }
+            if (withUniDic) TestUniDic.reading(::check) else check()
+        }
     }
 
     @Test
