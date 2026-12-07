@@ -3749,21 +3749,24 @@ internal class MainViewModel(
             return
         }
         if (voiceJob?.isActive == true) return
-        viewModelScope.launchKept({ voiceJob = it }) {
-            byEarLetsGo()
-            var heard = waiting
-            while (heard.tries < VOICE_TRIES) {
-                if (heard.tries > 0) delay(VOICE_PAUSE_MS)
-                val (started, sung) = hearForVoice(hearing, heard) ?: return@launchKept
-                TimingLog.note("voice while ${heard.tries + 1}: ${if (sung == null) "nothing heard, model missing ${hearing.missesModel}, no sound ${hearing.heardNoSound}" else "sings ${sung.sings}"}")
-                // Stopped: heard again once it plays, or, for held words, shown if it isn't in time.
-                if (unsung !== heard || uiState.following?.clock?.playing != true) return@launchKept
-                voiceIn(hearing, sung, held = heard.held != null)?.let { return@launchKept heardOut(heard, it) }
-                heard = voiceWindowFinished(heard, started)
-            }
-            if (waiting.tries < VOICE_TRIES) heardOut(heard, Listen.NO_VOICE)
-            if (heard.held != null) hearLater(hearing, heard)
+        viewModelScope.launchKept({ voiceJob = it }) { listenForVoice(hearing, waiting) }
+    }
+
+    /** [hearVoice]'s listen: [waiting] heard a while at a time till it's settled, or it can't be heard for now. */
+    private suspend fun listenForVoice(hearing: SingingHearing, waiting: Unsung) {
+        byEarLetsGo()
+        var heard = waiting
+        while (heard.tries < VOICE_TRIES) {
+            if (heard.tries > 0) delay(VOICE_PAUSE_MS)
+            val (started, sung) = hearForVoice(hearing, heard) ?: return
+            TimingLog.note("voice while ${heard.tries + 1}: ${if (sung == null) "nothing heard, model missing ${hearing.missesModel}, no sound ${hearing.heardNoSound}" else "sings ${sung.sings}"}")
+            // Stopped: heard again once it plays, or, for held words, shown if it isn't in time.
+            if (unsung !== heard || uiState.following?.clock?.playing != true) return
+            voiceIn(hearing, sung, held = heard.held != null)?.let { return heardOut(heard, it) }
+            heard = voiceWindowFinished(heard, started)
         }
+        if (waiting.tries < VOICE_TRIES) heardOut(heard, Listen.NO_VOICE)
+        if (heard.held != null) hearLater(hearing, heard)
     }
 
     /**
