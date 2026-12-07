@@ -92,7 +92,7 @@
     ],
     [
       "p",
-      "Ayarlarınız, son şarkılarınız, kaydedilen satırlar ve alıştırma kartları telefonunuzda kalır ve Android yedeklerine alınmaz. Çevrimdışı için sakladığınız şarkılar sözlerini, çevirilerini, akorlarını ve kapaklarını Wi-Fi ile indirilmiş olarak telefonda tutar. Telefonda tutulan kapaklar, resim değişmiş olabilir diye, geldikleri servisten yaklaşık haftada bir, yalnızca Wi-Fi ile yeniden istenir. Crosstune bir bağlantıyı yalnızca onu açtığınızda, paylaştığınızda veya yapıştırdığınızda okur; panoyu da yalnızca bir yapıştırma kısayolu kullandığınızda. Hangi müzik uygulamalarının kurulu olduğuna bakar ki onları önerebilsin."
+      "Ayarlarınız, son şarkılarınız, kaydedilen satırlar ve alıştırma kartları telefonunuzda kalır ve Android yedeklerine alınmaz. Çevrimdışı için sakladığınız şarkılar sözlerini, çevirilerini, akorlarını ve kapaklarını Wi-Fi ile indirilmiş olarak telefonda tutar. Telefonda tutulan kapaklar, resim değişmiş olabilir diye, geldikleri servisten yaklaşık haftada bir, yalnızca Wi-Fi ile yeniden istenir. İstek yalnızca sunucunun kapağa verdiği tarihi taşır, hiçbir zaman ETag taşımaz; bir sunucu ETag'i her telefon için farklı yapabilir. YouTube küçük resimlerinde olduğu gibi tarih vermeyen bir sunucu kapağı baştan tamamen gönderir, 10 ile 30 KB arası, ve Crosstune onu eldekiyle karşılaştırır. Widget da güncellenirken kendisi sorar, böylece değişen bir kapak uygulamayı açmadan orada görünür. Crosstune bir bağlantıyı yalnızca onu açtığınızda, paylaştığınızda veya yapıştırdığınızda okur; panoyu da yalnızca bir yapıştırma kısayolu kullandığınızda. Hangi müzik uygulamalarının kurulu olduğuna bakar ki onları önerebilsin."
     ],
     [
       "h2",

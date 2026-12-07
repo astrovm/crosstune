@@ -92,7 +92,7 @@
     ],
     [
       "p",
-      "Setelan, lagu terbaru, baris tersimpan, dan kartu latihanmu tetap di ponselmu dan tidak ikut dicadangkan oleh Android. Lagu yang kamu simpan untuk offline menyimpan lirik, terjemahan, chord, dan sampulnya di ponsel, diunduh lewat Wi-Fi. Sampul yang tersimpan di ponsel diminta lagi dari layanan asalnya sekitar seminggu sekali, hanya lewat Wi-Fi, kalau-kalau gambarnya berubah. Crosstune membaca link hanya saat kamu membuka, membagikan, atau menempelnya, dan papan klip hanya saat kamu memakai pintasan tempel. Aplikasi memeriksa aplikasi musik apa yang terpasang untuk menawarkannya."
+      "Setelan, lagu terbaru, baris tersimpan, dan kartu latihanmu tetap di ponselmu dan tidak ikut dicadangkan oleh Android. Lagu yang kamu simpan untuk offline menyimpan lirik, terjemahan, chord, dan sampulnya di ponsel, diunduh lewat Wi-Fi. Sampul yang tersimpan di ponsel diminta lagi dari layanan asalnya sekitar seminggu sekali, hanya lewat Wi-Fi, kalau-kalau gambarnya berubah. Permintaannya hanya membawa tanggal yang diberikan server pada sampul, tidak pernah ETag, yang bisa dibuat berbeda oleh server untuk tiap ponsel. Server yang tidak memberi tanggal, seperti thumbnail YouTube, mengirim ulang sampul utuh, 10 sampai 30 KB, dan Crosstune membandingkannya dengan yang sudah ada. Widget juga meminta sendiri saat diperbarui, jadi sampul yang berubah muncul di sana tanpa membuka aplikasi. Crosstune membaca link hanya saat kamu membuka, membagikan, atau menempelnya, dan papan klip hanya saat kamu memakai pintasan tempel. Aplikasi memeriksa aplikasi musik apa yang terpasang untuk menawarkannya."
     ],
     [
       "h2",

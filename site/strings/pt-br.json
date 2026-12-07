@@ -92,7 +92,7 @@
     ],
     [
       "p",
-      "Suas configurações, músicas recentes, linhas salvas e cartões de prática ficam no seu celular e não entram nos backups do Android. As músicas que você guarda para o modo offline mantêm no celular a letra, as traduções, os acordes e as capas, baixados no Wi-Fi. As capas guardadas no celular são pedidas de novo, cerca de uma vez por semana, ao serviço de onde vieram, só no Wi-Fi, para o caso de a imagem ter mudado. O Crosstune lê um link só quando você o abre, compartilha ou cola, e a área de transferência só quando você usa um atalho de colar. Ele verifica quais apps de música estão instalados para oferecê-los."
+      "Suas configurações, músicas recentes, linhas salvas e cartões de prática ficam no seu celular e não entram nos backups do Android. As músicas que você guarda para o modo offline mantêm no celular a letra, as traduções, os acordes e as capas, baixados no Wi-Fi. As capas guardadas no celular são pedidas de novo, cerca de uma vez por semana, ao serviço de onde vieram, só no Wi-Fi, para o caso de a imagem ter mudado. O pedido leva só a data que o servidor deu à capa, nunca um ETag, que um servidor pode fazer diferente para cada celular. Um servidor que não dá data, como as miniaturas do YouTube, manda a capa inteira de novo, de 10 a 30 KB, e o Crosstune a compara com a que tem. O widget também pede, quando se atualiza, então uma capa que mudou aparece nele sem abrir o app. O Crosstune lê um link só quando você o abre, compartilha ou cola, e a área de transferência só quando você usa um atalho de colar. Ele verifica quais apps de música estão instalados para oferecê-los."
     ],
     [
       "h2",
