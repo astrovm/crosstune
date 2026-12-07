@@ -1073,7 +1073,11 @@ private class GlThread(
         } catch (_: RuntimeException) {
             // Failed partway, the visuals just stop.
         } finally {
-            runCatching { renderer.stop() }
+            try {
+                renderer.stop()
+            } catch (_: RuntimeException) {
+                // Failed to stop, the context still goes.
+            }
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         }
         if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
