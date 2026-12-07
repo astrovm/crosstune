@@ -6760,6 +6760,42 @@ class PlaybackTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun howTheAppRepeatsIsLetGoOnceItsSessionCantBeRead() {
+        val spotify = music("com.spotify.music")
+        val seen = followed()
+        reportsRepeat(Repeat.ALL)
+        assertEquals(Repeat.ALL, seen.last()?.repeat)
+        for (each in listOf(Odd.STATE_FAILS, Odd.METADATA_FAILS, Odd.PACKAGE_FAILS)) {
+            OddControllers.odd[spotify] = each
+            reportsRepeat(Repeat.OFF)
+            assertEquals(each.name, Repeat.ALL, seen.last()?.repeat)
+            OddControllers.odd.remove(spotify)
+        }
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class, OddControllers::class])
+    fun anAskToRepeatTheSongIsLetGoOnceItsSessionCantBeRead() {
+        for (each in listOf(Odd.STATE_FAILS, Odd.METADATA_FAILS, Odd.PACKAGE_FAILS)) {
+            // Its error, said once it can't be read, isn't taken as a refusal.
+            val app = "refusing.${each.name.lowercase()}"
+            val erring = music(app)
+            playback.repeat(song, Repeat.ONE, app)
+            OddControllers.odd[erring] = each
+            erring.says(PlaybackState.STATE_ERROR)
+            assertEquals(each.name, told(app, Repeat.ONE), modes.toldRepeat.filter { (told, _) -> told == app })
+            OddControllers.odd.remove(erring)
+            // Refused while it could be read, off reaching it once it can't isn't followed by play.
+            val refused = refusing("off.${each.name.lowercase()}")
+            OddControllers.odd[refused] = each
+            reportsRepeat(Repeat.OFF)
+            assertEquals(each.name, emptyList<String>(), asked())
+            OddControllers.odd.remove(refused)
+        }
+    }
+
     /** [app], told to repeat the song, refuses it with an error, and is told not to repeat. */
     private fun refusing(app: String, state: Int = PlaybackState.STATE_PLAYING): MediaController = music(app, state).also {
         playback.repeat(song, Repeat.ONE, app)

@@ -766,7 +766,8 @@ internal class MediaSessionPlayback(
                     playing?.registerCallback(callback, handler)
                     // An app's shuffle and repeat aren't in what Android says of how it plays, so they're watched apart.
                     // What the session before posted, said once another is followed, is no longer this one's.
-                    modesWatched = playing?.let { app -> modes.watch(app, handler) { if (followed?.sessionToken == app.sessionToken) trySend(steadily(app)) } } ?: {}
+                    // Said of one that can't be read any more, it's let go, as Android 8 to 14 let it go.
+                    modesWatched = playing?.let { app -> modes.watch(app, handler) { if (followed?.sessionToken == app.sessionToken && app.readable()) trySend(steadily(app)) } } ?: {}
                 }
                 trySend(playing?.let(::steadily))
             }
@@ -1170,7 +1171,8 @@ internal class MediaSessionPlayback(
         private val sameItem get() = itemOf(app.metadata) == item
 
         private fun refuse() {
-            if (!sameItem) return end()
+            // One that can't be read any more can't be told it refused; see [readable].
+            if (!app.readable() || !sameItem) return end()
             refused = true
             repeatOneRefusals.refused(app.packageName)
             modes.repeat(app, Repeat.OFF)
@@ -1185,6 +1187,7 @@ internal class MediaSessionPlayback(
         private fun offReached() {
             // As it is now, which may be ahead of what it said so far: paused, or on another song, it's left so.
             // Saying nothing of how it plays now, it isn't known to have stopped: it's left so.
+            if (!app.readable()) return end()
             val now = app.playbackState?.state ?: return end()
             val again = !paused && now != PlaybackState.STATE_PLAYING && now != PlaybackState.STATE_PAUSED && sameItem &&
                 runCatching { activeSessions().any { it.sessionToken == app.sessionToken } }.getOrDefault(false)
