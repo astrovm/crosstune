@@ -231,10 +231,14 @@ class CrosstuneWidgetTest {
 
     @Test
     fun theWidgetIsDrawnFromTheSongsItFinds() {
-        val views = runBlocking { CrosstuneWidget().compose(app, size = CrosstuneWidget.LIST) }
-        val drawn = views.apply(app, android.widget.FrameLayout(app))
+        fun drawn() = texts(runBlocking { CrosstuneWidget().compose(app, size = CrosstuneWidget.LIST) }.apply(app, android.widget.FrameLayout(app)))
         // Its name is in what's drawn: with the theme or the content missing, nothing would be.
-        assertTrue(texts(drawn).toString(), texts(drawn).any { it == app.getString(R.string.app_name) })
+        assertTrue(drawn().toString(), app.getString(R.string.app_name) in drawn())
+        // With no songs it says so, and with one, in a list that isn't drawn here, it doesn't.
+        assertTrue(drawn().toString(), app.getString(R.string.empty_hint) in drawn())
+        val link = MusicLink(null, ItemType.TRACK, "https://example.com/a", "https://example.com/a")
+        HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).add(HistoryEntry(link, MusicMetadata("Drawn Song", "Band")))
+        assertTrue(drawn().toString(), app.getString(R.string.empty_hint) !in drawn())
     }
 
     private fun texts(view: android.view.View): List<String> = when (view) {

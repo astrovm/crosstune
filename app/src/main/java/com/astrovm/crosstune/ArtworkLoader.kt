@@ -67,7 +67,7 @@ internal class ArtworkLoader(
     /** Where the covers of songs kept offline go, never dropped, away from the app's cache Android may clear. */
     private val keptDir: File? = null,
     /** How an old cover is asked about again; with none, a cover on disk is never asked about. */
-    internal val checks: CoverChecks? = null,
+    @JvmField internal val checks: CoverChecks? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) : Covers {
     /** Sized by memory rather than count, since a playlist's covers come by the hundred. */
