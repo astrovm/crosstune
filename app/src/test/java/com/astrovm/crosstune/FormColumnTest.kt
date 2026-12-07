@@ -67,6 +67,7 @@ class FormColumnTest {
     private var askAtOnce = false
     private var pageHeight by mutableStateOf(200.dp)
     private var labelled by mutableStateOf(false)
+    private var nested by mutableStateOf(false)
     private var below by mutableStateOf(100.dp)
 
     private fun setContent() {
@@ -81,10 +82,13 @@ class FormColumnTest {
                     if (formThere) {
                         FormColumn(modifier = Modifier.padding(top = padding), verticalArrangement = Arrangement.spacedBy(gap)) {
                             if (askAtOnce) LaunchedEffect(Unit) { requester.bringIntoView() }
-                            if (labelled) {
-                                var text by remember { mutableStateOf("") }
-                                OutlinedTextField(text, { text = it }, label = { Text("Name") }, modifier = Modifier.testTag("child"))
-                            } else if (childThere) Box(Modifier.bringIntoViewRequester(requester).size(40.dp).testTag("child"))
+                            val asker = @Composable {
+                                if (labelled) {
+                                    var text by remember { mutableStateOf("") }
+                                    OutlinedTextField(text, { text = it }, label = { Text("Name") }, modifier = Modifier.testTag("child"))
+                                } else if (childThere) Box(Modifier.bringIntoViewRequester(requester).size(40.dp).testTag("child"))
+                            }
+                            if (nested) Box(Modifier.padding(top = 20.dp)) { asker() } else asker()
                             Spacer(Modifier.height(below))
                             Box(Modifier.size(40.dp).testTag("foot"))
                         }
@@ -251,6 +255,19 @@ class FormColumnTest {
         composeRule.onNodeWithTag("child").performTextInput("x")
         composeRule.waitForIdle()
         assertEquals("the field top ${top("child")} of the page, label and all, at the page top", true, top("child").value >= -0.5f)
+        assertEquals("the foot shown", true, shown("foot"))
+    }
+
+    @Test
+    fun aChildInsideAPartOfTheFormAsksFromTheTopOfThatPartWithItsPadding() {
+        known = true
+        nested = true
+        // The padding, the child, 100 dp and the foot: 200 dp, the page's height.
+        setContent()
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        composeRule.waitForIdle()
+        ask()
+        assertEquals("the form's top, with its padding over the child, at the page's", 20f, top("child").value, 0.5f)
         assertEquals("the foot shown", true, shown("foot"))
     }
 
