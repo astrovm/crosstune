@@ -510,6 +510,19 @@ class LyricsMenusOnTvTest {
         bar(R.string.singing_model_close).assertIsNotFocused()
     }
 
+    @Test
+    @Config(qualifiers = "w411dp-h900dp")
+    fun theSpeechModelOfferGoingOnAPhoneDoesNotMoveFocusToTheBar() {
+        show(offer = ModelOffer.MISSING, phone = Phone.PIXEL)
+        val download = rule.onNodeWithText(string(R.string.singing_model_download))
+        download.requestFocus()
+        download.assertIsFocused()
+        // Only a TV's remote is handed back to the bar; a phone's keyboard focus isn't moved for it.
+        change { it.copy(singingModel = null) }
+        download.assertDoesNotExist()
+        bar(R.string.lyrics_learn).assertIsNotFocused()
+    }
+
     // What a row's focus ring covers: a row's content starts, and ends, FOCUS_RING_ROOM inside it, while the content itself is where the card's padding puts it.
     private val density get() = app.resources.displayMetrics.density
 
