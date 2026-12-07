@@ -116,10 +116,13 @@ class TakesTest {
             assertFalse(album, Takes.namesOnlyLive(album))
         }
         // Whether the album says how a live take was played, as "(Unplugged)" does.
-        for (album in listOf("Album (Live)", "Album (Unplugged)", "Album - Live at Home", "Album (MTV Unplugged) (Live)")) {
+        for (album in listOf("Album (Live)", "Album (Unplugged)", "Album (2019 Unplugged)", "Album [Unplugged]", "Album - Unplugged",
+            "Album - Live at Home", "Album (MTV Unplugged) (Live)")) {
             assertTrue(album, Takes.saysLiveOnAlbum(album))
         }
-        for (album in listOf("Album", "Album (Remix)", "Album (Karaoke)", "Album (Acoustic)", "Album (MTV Unplugged)", "Unplugged")) {
+        // A tag that starts with how a live take was played but says another take too is that other take: "(Session Remix)".
+        for (album in listOf("Album", "Album (Remix)", "Album (Karaoke)", "Album (Acoustic)", "Album (MTV Unplugged)", "Unplugged",
+            "Album (Session Remix)", "Album (Tour Remix)", "Album (Concert Cover)", "Album (MTV Remix)", "Album (Ver. Remix)", "Album (Unplugged Remix)")) {
             assertFalse(album, Takes.saysLiveOnAlbum(album))
         }
         assertFalse(Takes.saysAnotherVersionThanLive("偽の歌 (ライブ)"))

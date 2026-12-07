@@ -1527,14 +1527,14 @@ class ExactMatcherTest {
     @Test
     fun aSingleNamedAfterItsLiveWordSongIsNoLiveAlbum() = runBlocking {
         // "Live" on "Live" is a single named after its song, not a live album: it opens as the single "Song" on "Song" does,
-        // by the album the link or Apple names, else by its place. A title in wide letters, "ＬＩＶＥ", is the same name.
+        // by the album the link or Apple names, else by its place. A title in wide letters, "ＬＩＶＥ", or with a sign, "Live™", is the same name.
         fun opens(title: String, album: String, ownFirst: Boolean, linkAlbum: String?, appleAlbum: String): String? {
             val own = youTubeMusicRow(title, "Artist • $album • 1:30", videoId = "single00000")
             val other = youTubeMusicRow(title, "Artist • Grandes Exitos • 1:30", videoId = "hits0000000")
             namesAndTabs(songs = if (ownFirst) listOf(own, other) else listOf(other, own), apple = mapOf("US" to appleSong(title, "Artist", 90_000, album = appleAlbum)))
             return runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, "Artist", album = linkAlbum, lengthMs = 90_000)) }
         }
-        for ((title, album) in listOf("Live" to "Live", "En Vivo" to "En Vivo", "ＬＩＶＥ" to "Live", "Live" to "ＬＩＶＥ")) {
+        for ((title, album) in listOf("Live" to "Live", "En Vivo" to "En Vivo", "ＬＩＶＥ" to "Live", "Live" to "ＬＩＶＥ", "Live™" to "Live")) {
             for (ownFirst in listOf(true, false)) for (linkAlbum in listOf(true, false)) for (appleAlbum in listOf(true, false)) {
                 fun named(name: String, on: String) = opens(name, on, ownFirst, on.takeIf { linkAlbum }, if (appleAlbum) on else "Grandes Exitos")
                 assertEquals("$title $ownFirst $linkAlbum $appleAlbum", named("Song", "Song"), named(title, album))
@@ -1560,11 +1560,15 @@ class ExactMatcherTest {
     @Test
     fun anAlbumOfApplesThatSaysUnpluggedExcusesItsLiveRow() {
         // "Unplugged" says how a live take was played, so the picker may pick a live row on Apple's "Quiet Rooms (Unplugged)",
-        // as on main. "(MTV Unplugged)" says no take at all, so it excuses nothing, on main too. Without the picker, main opens
-        // none of them: the row's live tag is not the plain link's song.
+        // as on main. "(MTV Unplugged)" says no take at all, so it excuses nothing, on main too, and a tag that says another take
+        // besides, as "(Session Remix)" does, excuses nothing either, as "(Remix)" doesn't. Without the picker, main opens none of
+        // them: the row's live tag is not the plain link's song.
         val song = MusicMetadata("Song", "Artist", lengthMs = 90_000)
         val picker = ExactMatcher(fake.client(), "US", pick = { _, _, _ -> 0 })
-        for ((album, picked) in listOf("Quiet Rooms (Unplugged)" to true, "Quiet Rooms (Live)" to true, "Quiet Rooms (MTV Unplugged)" to false)) {
+        val albums = listOf("Quiet Rooms (Unplugged)", "Quiet Rooms (2019 Unplugged)", "Quiet Rooms [Unplugged]", "Quiet Rooms - Unplugged",
+            "Quiet Rooms (Live)").map { it to true } + listOf("Quiet Rooms (MTV Unplugged)", "Quiet Rooms (Session Remix)", "Quiet Rooms (Tour Remix)",
+            "Quiet Rooms (Concert Cover)", "Quiet Rooms (MTV Remix)", "Quiet Rooms (Ver. Remix)", "Quiet Rooms (Unplugged Remix)").map { it to false }
+        for ((album, picked) in albums) {
             for ((which, finder) in listOf("plain" to matcher("US"), "picker" to picker)) {
                 namesAndTabs(songs = listOf(youTubeMusicRow("Song (Live)", "Artist • $album • 1:30", videoId = "live0000000")),
                     apple = mapOf("US" to appleSong("Song", "Artist", 90_000, album = album)))

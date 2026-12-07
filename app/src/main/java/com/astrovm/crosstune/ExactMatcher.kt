@@ -2119,12 +2119,12 @@ internal class ExactMatcher(
     /**
      * [text] names a live album, one of [title]'s: by a live note, "Live at ...", or a live word and nothing else, as "Live"
      * and "En Vivo" are, which is almost always a live album. But not when that word is [title]'s own name too: "Live" on
-     * "Live" is a single named after its song, in wide letters, "ＬＩＶＥ", too.
+     * "Live" is a single named after its song, in wide letters, "ＬＩＶＥ", or with a sign, "Live™", too.
      */
     private fun liveAlbum(text: String, title: String): Boolean {
         val album = text.trim().lowercase(Locale.ROOT)
         return saysLive(album) || liveAlbumStarts.any(album::startsWith) ||
-            Takes.namesOnlyLive(album) && SongNames.normalize(SongNames.narrow(album)) != SongNames.normalize(SongNames.narrow(SongNames.bareTitle(title)))
+            Takes.namesOnlyLive(album) && SongNames.normalize(SongNames.narrowName(album)) != SongNames.normalize(SongNames.narrowName(SongNames.bareTitle(title)))
     }
 
     /** A live album as a link names it, with its edition: "Hits (Live) (2019 Remaster)". */

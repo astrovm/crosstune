@@ -49,12 +49,12 @@ internal object Takes {
     fun namesOnlyLive(name: String): Boolean = SongNames.normalize(name) in LIVE_ALBUM_LABELS
 
     /**
-     * [album]'s tags say a live take, or how one was played, as "(Live)" and "(Unplugged)" do: an album of either is the live
-     * take's. "(MTV Unplugged)" says no take at all.
+     * [album]'s tags say a live take, or how one was played and nothing else, as "(Live)" and "(Unplugged)" do: an album of
+     * either is the live take's. "(Session Remix)" is a remix, as "(Remix)" is, and "(MTV Unplugged)" says no take at all.
      */
     fun saysLiveOnAlbum(album: String): Boolean = tagsOf(album).any { tag ->
-        isLiveTag(tag, includeUnclearLive = true) ||
-            isOtherTag(tag) && SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }.firstOrNull() in LIVE_PRESENTATIONS
+        isLiveTag(tag, includeUnclearLive = true) || isOtherTag(tag) && !saysAnotherVersionThanLive(tag) &&
+            SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }.firstOrNull() in LIVE_PRESENTATIONS
     }
 
     /** Live after a colon, in guillemets, or before "ver" or "version" in a link's own title. */
