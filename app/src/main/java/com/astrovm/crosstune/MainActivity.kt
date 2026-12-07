@@ -601,7 +601,7 @@ class MainActivity : ComponentActivity() {
 
         /** Has every widget read its covers again, once one changed, running or not; a test may count. */
         @VisibleForTesting
-        internal var widgetsUpdater: suspend (Context) -> Unit = { context -> CrosstuneWidget.coversChanged(context) }
+        internal var widgetsUpdater: suspend (Context) -> Unit = { context -> CrosstuneWidget.updateAllWidgets(context) }
 
         /** Whether the phone reaches the internet, as Android says, unless a test says. */
         @VisibleForTesting

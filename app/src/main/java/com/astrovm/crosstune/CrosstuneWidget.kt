@@ -3,8 +3,11 @@ package com.astrovm.crosstune
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -17,11 +20,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -92,7 +92,10 @@ class CrosstuneWidget : GlanceAppWidget() {
         val changes = coverChanges.value
         val songs = widgetSongs(context)
         val palette = widgetPalette(context)
-        provideContent { WidgetTheme(palette) { WidgetContent(followCovers(songs, changes, coverChanges) { widgetSongs(context) }) } }
+        provideContent {
+            val shown by songsFollowingCovers(context, changes).collectAsState(songs)
+            WidgetTheme(palette) { WidgetContent(shown) }
+        }
     }
 
     internal companion object {
@@ -134,25 +137,16 @@ class CrosstuneWidget : GlanceAppWidget() {
          */
         val coverChanges = MutableStateFlow(0)
 
-        /** A cover changed on disk: the widgets read the songs again, the ones with a session running as well as the rest. */
-        suspend fun coversChanged(context: Context) {
-            coverChanges.update { it + 1 }
-            updateAllWidgets(context)
-        }
-
         /**
-         * [songs], read when [seen] covers had changed, and the songs [read] again each time [changes] says another has
-         * since. Without it a session that read them before a change keeps the old cover until the session ends.
+         * The songs, read again each time the covers have changed since [seen] covers had: what a session that read them
+         * before a change follows, as without it the session keeps the old cover until it ends.
          */
-        @Composable
-        fun followCovers(songs: List<WidgetSong>, seen: Int, changes: StateFlow<Int>, read: suspend () -> List<WidgetSong>): List<WidgetSong> {
-            var shown by remember { mutableStateOf(songs) }
-            LaunchedEffect(Unit) { changes.collect { if (it != seen) shown = read() } }
-            return shown
-        }
+        fun songsFollowingCovers(context: Context, seen: Int, changes: StateFlow<Int> = coverChanges): Flow<List<WidgetSong>> =
+            changes.filter { it != seen }.map { widgetSongs(context) }
 
-        /** Every Crosstune widget, drawn again, e.g. in another color. */
+        /** Every Crosstune widget, drawn again, e.g. in another color or for a cover that changed, the ones with a session running as well. */
         suspend fun updateAllWidgets(context: Context) {
+            coverChanges.update { it + 1 }
             CrosstuneWidget().updateAll(context)
             RecognizeWidget().updateAll(context)
             LyricsWidget().updateAll(context)

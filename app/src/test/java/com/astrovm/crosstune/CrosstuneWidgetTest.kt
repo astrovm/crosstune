@@ -23,7 +23,11 @@ import androidx.glance.unit.ResourceColorProvider
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.LightColorScheme
 import com.astrovm.crosstune.ui.theme.Palette
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -205,29 +209,38 @@ class CrosstuneWidgetTest {
     }
 
     @Test
-    fun aWidgetSessionThatReadItsSongsBeforeACoverChangedReadsThemAgain() {
+    fun aWidgetSessionThatReadItsSongsBeforeACoverChangedReadsThemAgain() = runBlocking {
+        val first = HistoryEntry(MusicLink(null, ItemType.TRACK, "https://example.com/a", "https://example.com/a"), MusicMetadata("First", "Band"))
+        val preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        HistoryStore(preferences).add(first)
+        // A session that read the songs when 3 covers had changed, as Glance doesn't start another while it runs.
         val changes = MutableStateFlow(3)
-        var shown: List<WidgetSong> = emptyList()
-        var reads = 0
-        composeRule.setContent {
-            // A session that read the songs when 3 covers had changed, as Glance doesn't start another while it runs.
-            shown = CrosstuneWidget.followCovers(listOf(song), 3, changes) { reads++; listOf(withCover) }
-        }
-        composeRule.waitForIdle()
-        // Nothing's changed since, so what it read stays, and nothing's read again.
-        assertEquals(listOf(song), shown)
-        assertEquals(0, reads)
-
+        val read = async(start = CoroutineStart.UNDISPATCHED) { CrosstuneWidget.songsFollowingCovers(app, 3, changes).first() }
+        // Nothing's changed since, so nothing's read: the song added now is what the next read finds.
+        HistoryStore(preferences).add(HistoryEntry(MusicLink(null, ItemType.TRACK, "https://example.com/b", "https://example.com/b"), MusicMetadata("Second", "Band")))
         changes.value = 4
-        composeRule.waitUntil(WIDGET_TIMEOUT.inWholeMilliseconds) { shown == listOf(withCover) }
-        assertEquals(1, reads)
+        assertEquals(listOf("Second", "First"), withTimeout(WIDGET_TIMEOUT) { read.await() }.map { it.title })
     }
 
     @Test
-    fun aCoverChangingCountsForTheSessionsRunningAndStartsTheOnesNot() = runBlocking {
+    fun aCoverChangingCountsForTheSessionsRunningAndRedrawsTheRest() = runBlocking {
         val before = CrosstuneWidget.coverChanges.value
-        CrosstuneWidget.coversChanged(app)
+        CrosstuneWidget.updateAllWidgets(app)
         assertEquals(before + 1, CrosstuneWidget.coverChanges.value)
+    }
+
+    @Test
+    fun theWidgetIsDrawnFromTheSongsItFinds() {
+        val views = runBlocking { CrosstuneWidget().compose(app, size = CrosstuneWidget.LIST) }
+        val drawn = views.apply(app, android.widget.FrameLayout(app))
+        // Its name is in what's drawn: with the theme or the content missing, nothing would be.
+        assertTrue(texts(drawn).toString(), texts(drawn).any { it == app.getString(R.string.app_name) })
+    }
+
+    private fun texts(view: android.view.View): List<String> = when (view) {
+        is android.view.ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+        is android.widget.TextView -> listOf(view.text.toString())
+        else -> emptyList()
     }
 
     @Test
