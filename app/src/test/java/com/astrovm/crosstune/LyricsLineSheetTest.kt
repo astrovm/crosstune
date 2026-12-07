@@ -119,6 +119,15 @@ class LyricsLineSheetTest {
     }
 
     @Test
+    fun aTimedLineOpensAsItsTimedWordsSayItNotAsThePlainWordsAtThatPlace() {
+        // Timed words drawn from their own lines, which needn't match the plain words line for line.
+        val timed = base(timed = true)
+        open(timed.copy(lyricLines = listOf(LyricLine(1_000, "Night sky above"), LyricLine(2_000, "Stars"))), line = "Night sky above")
+        compose.onNode(study and hasText("Night sky above")).assertExists()
+        compose.onAllNodes(study and hasText("Night sky")).assertCountEquals(0)
+    }
+
+    @Test
     fun aWordInTheLineIsLookedUpWhereItIs() {
         open(base())
         compose.waitUntil(5_000) { runCatching { compose.onNode(study and hasText("Night sky")).performFirstLinkClick() }.isSuccess }
