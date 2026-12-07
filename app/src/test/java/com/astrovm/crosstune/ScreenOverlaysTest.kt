@@ -215,6 +215,33 @@ class ScreenOverlaysTest {
         assertEquals(true, "Sheet words" in order.first().words())
     }
 
+    /**
+     * Material's Surface is a container, not a traversal group, so Compose compares the scrim with the Surface's parts one
+     * by one: the order of the group's children above passes however the Surface itself is indexed, while TalkBack would read
+     * the scrim first if it didn't come after each word and button inside. (Robolectric gives no traversal order on the
+     * accessibility node of a Compose view, so the indexes are what a test can read.)
+     */
+    @Test
+    fun aSheetsCloseLabelIsReadAfterEachWordAndButtonInsideItAndNotOnlyAfterItsSurface() {
+        screen(inside = true) {
+            ScreenSheet({ dismissed++ }) {
+                Text("Sheet words")
+                Button(onClick = {}) { Text("Action") }
+            }
+        }
+        val scrim = compose.onNode(hasContentDescription("Close sheet"), useUnmergedTree = true).fetchSemanticsNode()
+        val sheet = checkNotNull(scrim.parent).children.first { it.id != scrim.id }
+        val read = sheet.descendants().filter {
+            val config = it.config
+            config.contains(SemanticsProperties.Text) || config.contains(SemanticsProperties.ContentDescription) || config.contains(SemanticsActions.OnClick)
+        }
+        assertEquals(true, read.size >= 3)
+        val after = scrim.config.getOrNull(SemanticsProperties.TraversalIndex) ?: 0f
+        read.forEach { assertEquals(it.config.toString(), true, after > (it.config.getOrNull(SemanticsProperties.TraversalIndex) ?: 0f)) }
+    }
+
+    private fun SemanticsNode.descendants(): List<SemanticsNode> = children + children.flatMap { it.descendants() }
+
     /** The text of a node and of all under it. */
     private fun SemanticsNode.words(): List<String> =
         (config.getOrNull(SemanticsProperties.Text)?.map { it.text }.orEmpty()) + children.flatMap { it.words() }
