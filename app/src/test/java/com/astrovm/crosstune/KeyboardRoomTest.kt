@@ -14,6 +14,9 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.Dp
@@ -22,6 +25,7 @@ import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -91,6 +95,77 @@ class KeyboardRoomTest {
         // Down again, the title is back over the page.
         keyboard(0.dp)
         assertEquals(TOP_BAR.value, pageTop().value, 0.5f)
+    }
+
+    private val searchUrl = field(R.string.custom_template_label)
+
+    /** Whether the Search URL field's hint, where {query} goes, shows under it. */
+    private fun searchUrlHint() = composeRule.onAllNodes(hasText(string(R.string.custom_template_hint)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+
+    /** The field with its two-line hint is taller than the room under the status bar, so the hint steps aside while it's typed in (Issue #1554). */
+    @Test
+    fun theSearchUrlFieldShowsWholeOverTheKeyboardWithItsHintSteppingAside() {
+        addAppOrSite()
+        val name = field(R.string.custom_name_label)
+        composeRule.onNode(name).requestFocus()
+        // A field as tall, typed in, with nothing under it.
+        val plain = heightOf(name)
+        composeRule.onNode(searchUrl).requestFocus()
+        assertTrue("the hint, with the keyboard down", searchUrlHint())
+        keyboard(SHORT_KEYBOARD)
+        assertShows("Search URL", searchUrl, SHORT_KEYBOARD, plain)
+        assertFalse("the hint, with no room for it", searchUrlHint())
+        keyboard(0.dp)
+        assertTrue("the hint, the keyboard gone", searchUrlHint())
+    }
+
+    @Test
+    fun theSearchUrlFieldsHintStaysWhileTheRoomHoldsTheFieldWithIt() {
+        addAppOrSite()
+        composeRule.onNode(searchUrl).requestFocus()
+        val tall = heightOf(searchUrl)
+        val px = with(composeRule.density) { (windowFoot() - STATUS_BAR - tall).roundToPx() }
+        keyboardPx(px)
+        assertTrue("the hint, with room for the field and it", searchUrlHint())
+        assertShows("Search URL", searchUrl, with(composeRule.density) { px.toDp() }, tall)
+        keyboardPx(px + 1)
+        assertFalse("the hint, with a pixel less", searchUrlHint())
+    }
+
+    /** Only the field typed in gives its hint's room up: typing a name, the Search URL field under it keeps its own. */
+    @Test
+    fun theSearchUrlFieldKeepsItsHintWhileAnotherFieldIsTypedIn() {
+        addAppOrSite()
+        composeRule.onNode(searchUrl).requestFocus()
+        composeRule.onNode(field(R.string.custom_name_label)).requestFocus()
+        keyboard(SHORT_KEYBOARD)
+        assertTrue("the hint", searchUrlHint())
+    }
+
+    /** A problem shows plainly, room or not: adding with no name says what's missing, under the field typed in. */
+    @Test
+    fun theSearchUrlFieldsProblemShowsWithNoRoomForItsHint() {
+        addAppOrSite()
+        composeRule.onNode(searchUrl).requestFocus()
+        keyboard(SHORT_KEYBOARD)
+        // Under the keyboard, it's clicked as the screen reader would.
+        composeRule.onNode(hasText(string(R.string.add_button)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNode(searchUrl).assertIsFocused()
+        assertTrue("the problem", composeRule.onAllNodes(hasText(string(R.string.custom_template_invalid)), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    /** At a phone's usual size the field keeps its hint as it's typed in, as on main. */
+    @Test
+    @Config(qualifiers = "w411dp-h891dp")
+    fun atAPhonesSizeTheSearchUrlFieldKeepsItsHintOverTheKeyboard() {
+        addAppOrSite()
+        composeRule.onNode(searchUrl).performScrollTo()
+        composeRule.onNode(searchUrl).requestFocus()
+        val tall = heightOf(searchUrl)
+        keyboard(PHONE_KEYBOARD)
+        assertTrue("the hint", searchUrlHint())
+        assertShows("Search URL", searchUrl, PHONE_KEYBOARD, tall)
     }
 
     @Test
@@ -169,6 +244,9 @@ class KeyboardRoomTest {
 
         /** Leaves 120 dp of the 411 over it. */
         val SHORT_KEYBOARD = 291.dp
+
+        /** A phone's keyboard, upright. */
+        val PHONE_KEYBOARD = 300.dp
 
         /** Over the foot of the card's options, so they would be under it. */
         val PRACTICE_KEYBOARD = 600.dp
