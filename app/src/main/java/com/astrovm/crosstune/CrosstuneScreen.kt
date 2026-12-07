@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -760,7 +761,6 @@ internal fun Page(
 ) {
     var shown by remember { mutableIntStateOf(0) }
     val end = remember { PageEnd() }
-    val nav = WindowInsets.navigationBars
     PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton, room) {
         // How much of the page is in sight at once.
         Spacer(Modifier.fillMaxHeight().onSizeChanged { shown = it.height })
@@ -773,12 +773,15 @@ internal fun Page(
                 .padding(start = PageGutter, end = PageGutter)
         ) {
             CompositionLocalProvider(LocalPageEnd provides end) { content() }
-            // Room under the last row, clear of the navigation bar where no bar at the bottom of the screen already is.
+            // Room under the last row, clear of the navigation bar where no bar at the bottom of the screen already is:
+            // what's measured under it is what the bars at the bottom haven't taken of it.
             Spacer(
-                Modifier.layout { measurable, constraints ->
-                    measurable.measure(constraints)
-                    layout(0, endRoom(32.dp.roundToPx(), nav.getBottom(this), end.last, shown)) {}
-                }
+                Modifier
+                    .layout { measurable, constraints ->
+                        val nav = measurable.measure(constraints).height
+                        layout(0, endRoom(32.dp.roundToPx(), nav, end.last, shown)) {}
+                    }
+                    .windowInsetsBottomHeight(WindowInsets.navigationBars)
             )
         }
     }

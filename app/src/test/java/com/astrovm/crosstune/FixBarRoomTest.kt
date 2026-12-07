@@ -6,6 +6,7 @@ import android.content.ContextWrapper
 import android.view.View
 import org.robolectric.Shadows.shadowOf
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.runtime.Composable
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -114,14 +115,19 @@ class FixBarRoomTest {
         navigation: Int = 24,
         side: Int = 0,
         actions: ScreenActions = ScreenActions()
-    ) {
+    ) = showContent(insets, navigation, side) {
+        Box(tall.value?.let { Modifier.height(it) } ?: Modifier.fillMaxSize()) {
+            CrosstuneTheme { CrosstuneScreen(state.value, actions) }
+        }
+    }
+
+    /** [content] drawn edge to edge, under the bars [show] says. */
+    private fun showContent(insets: Boolean = true, navigation: Int = 24, side: Int = 0, content: @Composable () -> Unit) {
         lateinit var view: View
         compose.setContent {
             view = LocalView.current
             inputModes = LocalInputModeManager.current
-            Box(tall.value?.let { Modifier.height(it) } ?: Modifier.fillMaxSize()) {
-                CrosstuneTheme { CrosstuneScreen(state.value, actions) }
-            }
+            content()
         }
         if (insets) compose.runOnIdle {
             var context = view.context
@@ -588,6 +594,39 @@ class FixBarRoomTest {
         scrollPage(100_000f)
         val bottom = compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom - 48 - 32
         assertEquals("Song 7 at ${bounds(song(7))}, 32 dp over the navigation bar at ${bottom + 32}", bottom, bounds(song(7)).bottom, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h914dp", fontScale = 1f)
+    fun overAPinnedBarTheLastSongEnds32dpOverIt() {
+        // The bar takes the navigation bar's room, so the page doesn't take it again.
+        show(mutableStateOf(allBroken.copy(history = recent(20), playingNow = null)), navigation = 48)
+        assertTrue(pinned())
+        scrollPage(100_000f)
+        assertEquals("Song 19 at ${bounds(song(19))}, the page to ${page().bottom}", page().bottom - 32, bounds(song(19)).bottom, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h914dp", fontScale = 1f)
+    fun overWhatsPlayingTheLastSongEnds32dpOverIt() {
+        show(mutableStateOf(allBroken.copy(history = recent(20), intercepted = emptySet(), canFollowApps = true, reminder = Reminder())), navigation = 48)
+        scrollPage(100_000f)
+        assertEquals("Song 19 at ${bounds(song(19))}, the page to ${page().bottom}", page().bottom - 32, bounds(song(19)).bottom, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h914dp", fontScale = 1f)
+    fun aPageWithNothingAtTheBottomEnds32dpOverTheNavigationBar() {
+        // As Settings and the fix steps: the page keeps clear of the navigation bar, so its end doesn't again.
+        showContent(navigation = 48) {
+            CrosstuneTheme {
+                Page(title = "Plain") { repeat(30) { Text("Row $it", Modifier.height(48.dp)) } }
+            }
+        }
+        assertEquals(914f - 48f, page().bottom, 0.5f)
+        scrollPage(100_000f)
+        val last = bounds(compose.onNode(hasText("Row 29")))
+        assertEquals("Row 29 at $last, the page to ${page().bottom}", page().bottom - 32, last.bottom, 1f)
     }
 
     @Test
