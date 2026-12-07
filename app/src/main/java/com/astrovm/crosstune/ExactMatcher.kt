@@ -65,14 +65,15 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 16 can prove a parenthesized catalog alias from both credited video titles.
  * Version 17 checks the recording and artist across Apple Music, Deezer and MusicBrainz.
  * Version 18 opens an explicit or a clean edition by Apple's badge, or the first, and a radio edit's album take.
- * Version 23 reads a credit as one name where a service credits all of it, so an AC/DC song or album isn't a DC one
+ * Version 24 reads a credit as one name where a service credits all of it, so an AC/DC song or album isn't a DC one
  * (Issue #1474). It skips 19 to 22 because albums are kept at 20 already, TIDAL's at 21 and TIDAL's artists at 22:
- * below 23, an AC/DC album or TIDAL artist kept at one of those would stay.
+ * below 23, an AC/DC album or TIDAL artist kept at one of those would stay. It skips 23 too, another fix's number, so
+ * the two never merge into one version and leave what the first kept at it unlooked-up by the second.
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
 // at those stay: it keeps each kind's at the higher of this and its own.
-internal const val MATCH_VERSION = 23
+internal const val MATCH_VERSION = 24
 
 /**
  * TIDAL's artists from 22, when the fans rule ran on Deezer's song search too: before, a less known artist's song first
