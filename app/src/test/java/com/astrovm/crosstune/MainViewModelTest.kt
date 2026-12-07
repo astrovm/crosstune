@@ -2214,12 +2214,12 @@ class MainViewModelTest {
         assertEquals(listOf<Int?>(41), playback.queuedSessions)
         assertEquals(listOf<Int?>(41), playback.controlSeekSessions)
         // Closed, what it asked is no longer watched for the app's answer.
-        assertEquals(0, playback.playersClosed)
+        assertEquals(0, playback.asksForgotten)
         model.closePlayer()
-        assertEquals(1, playback.playersClosed)
+        assertEquals(1, playback.asksForgotten)
         // Crosstune gone, nothing it asked is watched either.
         model.onClearedForTest()
-        assertEquals(2, playback.playersClosed)
+        assertEquals(2, playback.asksForgotten)
     }
 
     @Test

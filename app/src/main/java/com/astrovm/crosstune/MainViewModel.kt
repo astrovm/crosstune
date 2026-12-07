@@ -419,7 +419,7 @@ internal class MainViewModel(
         stopWatchingOneTap?.invoke()
         preferences.unregisterOnSharedPreferenceChangeListener(visualsChanged)
         // Gone, Crosstune no longer undoes what it asked of an app.
-        playback?.playerClosed()
+        playback?.forgetAsks()
     }
 
     /**
@@ -2505,7 +2505,7 @@ internal class MainViewModel(
         playerJob?.cancel()
         playerJob = null
         peekJob?.cancel()
-        playback?.playerClosed()
+        playback?.forgetAsks()
         uiState = uiState.copy(player = null)
     }
 

@@ -6704,7 +6704,7 @@ class PlaybackTest {
         ended.says(PlaybackState.STATE_ERROR)
         val closed = music("closed")
         playback.repeat(song, Repeat.ONE, "closed")
-        playback.playerClosed()
+        playback.forgetAsks()
         closed.says(PlaybackState.STATE_ERROR)
         val pausedHere = music("paused.here")
         playback.repeat(song, Repeat.ONE, "paused.here")
@@ -6722,7 +6722,7 @@ class PlaybackTest {
         // None of them refused: asked again, each is told to repeat the song.
         val apps = listOf("slow", "tapped", "ended", "closed", "paused.here")
         apps.forEach { playback.repeat(song, Repeat.ONE, it) }
-        playback.playerClosed()
+        playback.forgetAsks()
         assertEquals(apps.map { it to Repeat.ONE }, modes.toldRepeat.takeLast(5))
         // Out of that error and into another after the ask, it's an answer.
         stale.says(PlaybackState.STATE_BUFFERING)
@@ -6740,14 +6740,14 @@ class PlaybackTest {
         assertEquals(told("two.sessions", Repeat.ONE), modes.toldRepeat)
         // Sent as the ask ended, it arrives after: no answer either.
         shadowOf(asked).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_ERROR, 0, 1f, PLAYED_AT).build())
-        playback.playerClosed()
+        playback.forgetAsks()
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(told("two.sessions", Repeat.ONE), modes.toldRepeat)
         // So is a new song sent then.
         asked.says(PlaybackState.STATE_PLAYING)
         playback.repeat(song, Repeat.ONE, "two.sessions")
         shadowOf(asked).executeOnMetadataChanged(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Another Song").build())
-        playback.playerClosed()
+        playback.forgetAsks()
         shadowOf(Looper.getMainLooper()).idle()
         // The same song said again is still the song asked of.
         asked.says(song.title, song.artist, 200_000)
@@ -6998,7 +6998,7 @@ class PlaybackTest {
         assertEquals(told("seeking", Repeat.ONE, Repeat.OFF), modes.toldRepeat)
         // Off, as the app posts it, arriving once the player closed, plays nothing.
         val late = modes.watching.toList()
-        playback.playerClosed()
+        playback.forgetAsks()
         late.forEach { it(Repeat.OFF) }
         assertEquals(emptyList<String>(), asked())
         // Another item under the same name, by its id, is another song.

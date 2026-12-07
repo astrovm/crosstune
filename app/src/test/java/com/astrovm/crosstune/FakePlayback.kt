@@ -33,7 +33,7 @@ internal class FakePlayback : PlaybackSource {
     /** Each way it was asked to repeat. */
     val repeated: MutableList<Repeat> = CopyOnWriteArrayList()
     /** How many times it was told the player closed. */
-    var playersClosed = 0
+    var asksForgotten = 0
     /** How many times its like was pressed. */
     var liked = 0
     /** Each song up next it was asked to play now, by its number. */
@@ -381,8 +381,8 @@ internal class FakePlayback : PlaybackSource {
         controlledSessions += session
     }
 
-    override fun playerClosed() {
-        playersClosed++
+    override fun forgetAsks() {
+        asksForgotten++
     }
 
     override fun like(song: MusicMetadata, app: String?, session: Int?) {

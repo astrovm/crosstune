@@ -275,8 +275,8 @@ internal interface PlaybackSource {
     /** Has the app playing [song], [app] when named, repeat [how], or, one with a repeat button of its own, the next way it goes on to there. */
     fun repeat(song: MusicMetadata, how: Repeat, app: String? = null, session: Int? = null)
 
-    /** The player, or Crosstune, closed: what it asked an app is no longer watched for the app's answer. */
-    fun playerClosed()
+    /** Crosstune moved on, as the player or Crosstune closed: what it asked an app is no longer watched for its answer. */
+    fun forgetAsks()
 
     /** Presses the own like of the app playing [song], [app] when named, which likes it there, or no longer, as the app has it. */
     fun like(song: MusicMetadata, app: String? = null, session: Int? = null)
@@ -1090,7 +1090,7 @@ internal class MediaSessionPlayback(
         }
     }
 
-    override fun playerClosed() = endRepeatWatch()
+    override fun forgetAsks() = endRepeatWatch()
 
     /** The last ask to repeat the song, watched for a refusal; see [RepeatOneWatch]. */
     private val repeatWatch = AtomicReference<RepeatOneWatch?>(null)
