@@ -126,7 +126,8 @@ internal object Readings {
      * 31 to look up かわええ as かわいい, and read 頭がいてえ as 頭 が いてえ with UniDic.
      * 32 to read colloquial adjectives before a noun, after an adverb and before んだ, Kansai ええ as いい, まじうざい, 頭蓋 and 一口.
      * 33 to read full-width numbers as half-width ones and look up phrase-final いい after でも as the adjective.
-     * 34 to write the old ゐ and ゑ in romaji as i and e, and voiced, ヸ and ヹ, as vi and ve, and to find a long mark after them in a reading.
+     * 34 to write the old ゐ and ゑ in romaji as i and e, voiced, ヸ and ヹ, as vi and ve, and ヶ alone as ka, to read ゛ and ゜
+     *    written as marks of their own with their kana, and to find a long mark after ゐ, ゑ and ゔ in a reading.
      */
     const val VERSION = 34
 
