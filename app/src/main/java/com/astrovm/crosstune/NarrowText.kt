@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import java.text.BreakIterator
 import java.text.Normalizer
 import java.util.Locale
+import kotlin.concurrent.getOrSet
 
 /**
  * [text] read as NFKC reads each of its characters alone, where that is one letter: a wide "ｆｅａｔ．" as "feat.", "（" as
@@ -60,24 +61,15 @@ internal class NarrowText(val text: String) {
         return clusters().isBoundary(at) || before == '\r'
     }
 
-    /** Where [text]'s characters as a person sees them start: a letter with its marks, "é", or emoji joined as one. */
-    private fun clusters(): BreakIterator {
-        val reader = READER.get() ?: Reader().also(READER::set)
-        if (reader.text !== text) {
-            reader.clusters.setText(text)
-            reader.text = text
-        }
-        return reader.clusters
-    }
-
-    /** A thread's one BreakIterator, as making one costs more than the rest of a name's reading, and the text it reads. */
-    private class Reader {
-        val clusters: BreakIterator = BreakIterator.getCharacterInstance(Locale.ROOT)
-        var text: String? = null
-    }
+    /**
+     * Where [text]'s characters as a person sees them start: a letter with its marks, "é", or emoji joined as one. Told
+     * [text] each time, as another name may have been read on this thread since.
+     */
+    private fun clusters(): BreakIterator = CLUSTERS.getOrSet { BreakIterator.getCharacterInstance(Locale.ROOT) }.also { it.setText(text) }
 
     private companion object {
-        @JvmField val READER = ThreadLocal<Reader>()
+        /** A thread's one BreakIterator, as Android makes each by copying ICU's rules for it. */
+        @JvmField val CLUSTERS = ThreadLocal<BreakIterator>()
 
         /** U+0300, the first combining mark: no character before it joins the one before it. */
         const val FIRST_JOINING_AFTER = '\u0300'

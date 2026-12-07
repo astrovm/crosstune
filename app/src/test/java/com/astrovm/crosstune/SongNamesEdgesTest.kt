@@ -474,6 +474,23 @@ class SongNamesEdgesTest {
     }
 
     /**
+     * Names read one after another on one thread, each with characters that join, are each read by their own text: read
+     * as the name before, a place inside "&\u0301" or "👍🏽" would be where two characters meet, and split.
+     */
+    @Test
+    fun namesReadOneAfterAnotherAreEachReadAsWritten() {
+        val names = listOf(
+            "米津玄師 & Fake Band" to listOf("米津玄師", "Fake Band"),
+            "師&\u0301B" to listOf("師&\u0301B"),
+            "عمرو & Band" to listOf("عمرو", "Band"),
+            "👍&\u0301 Band" to listOf("👍&\u0301 Band"),
+            "Ba\u0301nd & Gue\u0301st" to listOf("Ba\u0301nd", "Gue\u0301st"),
+            "\u0928\u093F&\u0301\u0928" to listOf("\u0928\u093F&\u0301\u0928"),
+        )
+        repeat(2) { for ((credit, split) in names + names.reversed()) assertEquals(credit, split, SongNames.artistNames(credit)) }
+    }
+
+    /**
      * PR #1473's review: a separator with no name before it is part of the first name, so a band named for one keeps its
      * whole name, in every width. Main split "X JAPAN" to "JAPAN", "FT Island" to "Island" and "Feat Club" to "Club".
      */
