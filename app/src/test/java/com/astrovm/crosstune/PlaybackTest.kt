@@ -6857,10 +6857,8 @@ class PlaybackTest {
         assertEquals(listOf("skipToQueueItem 3", "play"), asked())
     }
 
-    @Test
-    @Config(shadows = [AppAsked::class])
-    fun aSkipAfterARefusalGoesOutAfterTheOffItWasTold() {
-        // As SessionModes tells an app on the main thread, in turn: off, told on the error, waits there a moment.
+    /** A source told of modes as SessionModes tells an app, on the main thread, in turn: what it's told waits there a moment. */
+    private fun toldInTurn(): MediaSessionPlayback {
         val main = android.os.Handler(Looper.getMainLooper())
         val inTurn = object : AppModes by modes {
             override fun repeat(app: MediaController, how: Repeat) {
@@ -6870,16 +6868,43 @@ class PlaybackTest {
                 main.post(act)
             }
         }
-        val source = MediaSessionPlayback(app, now = { NOW }, modes = inTurn)
-        val refusing = music("skipped.as.it.refused")
-        source.repeat(song, Repeat.ONE, "skipped.as.it.refused")
+        return MediaSessionPlayback(app, now = { NOW }, modes = inTurn)
+    }
+
+    /** [app] asked by [source] to repeat the song, and its error, heard: off is told, and waits to go out. */
+    private fun refusedJustNow(source: MediaSessionPlayback, app: String) {
+        val refusing = music(app)
+        source.repeat(song, Repeat.ONE, app)
         shadowOf(Looper.getMainLooper()).idle()
         shadowOf(refusing).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_ERROR, 1_000, 1f, PLAYED_AT).setActions(MODES).build())
-        // The error heard, off is told, and the user skips before it went out: the skip, and its play, go after it.
         shadowOf(Looper.getMainLooper()).runOneTask()
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aSkipAfterARefusalGoesOutAfterTheOffItWasTold() {
+        // The user skips before off went out: the skip, and its play, go after it.
+        val source = toldInTurn()
+        refusedJustNow(source, "skipped.as.it.refused")
         source.skip(song, next = true, app = "skipped.as.it.refused")
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(listOf("repeat ONE", "repeat OFF", "skipToNext", "play"), asked())
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aPlayAfterARefusalGoesOutAfterTheOffItWasTold() {
+        // Played before off went out, it would err again, with nothing watching: play goes after it.
+        val source = toldInTurn()
+        refusedJustNow(source, "played.as.it.refused")
+        source.playPause(song, play = true, app = "played.as.it.refused")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("repeat ONE", "repeat OFF", "play"), asked())
+        // Played from the bar, by its app, the same.
+        refusedJustNow(source, "bar.played.as.it.refused")
+        source.playApp("bar.played.as.it.refused")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("repeat ONE", "repeat OFF", "play"), asked())
     }
 
     @Test

@@ -1001,7 +1001,8 @@ internal class MediaSessionPlayback(
             put("command", command)
             put("target_ms", position ?: org.json.JSONObject.NULL)
         }
-        transportControls.act()
+        // Played after what the app was told, as repeat off on its refusal, or it errs again with nothing watching.
+        if (command == "play") modes.afterTold { runCatching { transportControls.act() } } else transportControls.act()
     }
 
     override fun playApp(app: String, session: Int?) {
