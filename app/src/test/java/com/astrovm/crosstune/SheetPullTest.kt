@@ -243,14 +243,16 @@ class SheetPullTest {
     }
 
     @Test
-    fun aSheetPutAwayStaysOutOfSightTillItIsShownAgainAFrameOrTwoAfter() {
+    fun aSheetPutAwayStaysOutOfSightTillItIsShownAgainThreeFramesAfter() {
         val pull = pulled(FAR + 4)
         pull.letGo(FLICK, FAR, FLICK) { gone++ }
         while (gone == 0) frames.frame()
         // The sheet is taken out of what's shown a frame later, and must not be seen open again before.
         assertEquals(TALL, pull.down, 0f)
-        frames.frame()
-        assertEquals(TALL, pull.down, 0f)
+        repeat(2) {
+            frames.frame()
+            assertEquals(TALL, pull.down, 0f)
+        }
         frames.frame()
         assertEquals(0f, pull.down, 0f)
     }

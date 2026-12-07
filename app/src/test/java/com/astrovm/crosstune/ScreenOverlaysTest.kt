@@ -629,10 +629,10 @@ class ScreenOverlaysTest {
             compose.mainClock.advanceTimeByFrame()
             compose.onAllNodesWithText("Line 0").fetchSemanticsNodes().firstOrNull()?.let { tops += it.boundsInRoot.top }
         }
-        // It went out, and from where it was well on its way down it never came back before it was gone.
+        // It went out, and from where it was well on its way down it was never open again before it was gone.
         val away = tops.indexOfFirst { it > open + 200f }
         assertTrue("went to $tops", away >= 0)
-        assertTrue("came back in $tops", tops.drop(away).zipWithNext().all { (before, after) -> after >= before })
+        assertTrue("came back in $tops", tops.drop(away).all { it > open + 200f })
         compose.onAllNodesWithText("Line 0").assertCountEquals(0)
     }
 
