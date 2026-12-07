@@ -450,50 +450,62 @@ class SongNamesEdgesTest {
 
     /**
      * PR #1473's review: each matcher row reads its credit and title, so a reading costs about what main's did. Before,
-     * each split or guest cut made a BreakIterator and copied the text twice more. Now one iterator a thread is kept, and
-     * none is asked of letters that never join. Counted, not timed or weighed in all: coverage tools add their own bytes
-     * to each call, and a JDK's iterator weighs a few dozen bytes, where Android's copies ICU's rules.
+     * each split or guest cut made a BreakIterator and copied the text twice more. Now each thread keeps one iterator, and
+     * none is asked of letters that never join. Counted, not timed or weighed: coverage tools add their own bytes to each
+     * call, and a JDK's iterator weighs a few dozen bytes, where Android's copies ICU's rules. Only this test's own threads
+     * are counted, so another test's thread still reading names changes nothing.
      */
     @Test
-    fun aThreadMakesOneBreakIteratorForEveryNameItReads() {
-        val made = java.util.concurrent.atomic.AtomicInteger()
+    fun eachThreadMakesOneBreakIteratorForEveryNameItReads() {
+        val made = java.util.concurrent.ConcurrentHashMap<Thread, Int>()
+        val readers = List(2) {
+            Thread {
+                repeat(THREAD_READS) {
+                    assertEquals(listOf("米津玄師", "Fake Band"), SongNames.artistNames("米津玄師 & Fake Band"))
+                    assertEquals("米津玄師", SongNames.withoutGuests("米津玄師 ｆｅａｔ． Corvo"))
+                }
+            }
+        }
+        // Letters that never join make none.
+        val plain = Thread { repeat(THREAD_READS) { SongNames.artistNames("Fake Band feat. Corvo") } }
+        val ours = readers + plain
         val make = newClusters
-        newClusters = { made.incrementAndGet(); make() }
+        newClusters = { Thread.currentThread().takeIf { it in ours }?.let { made.merge(it, 1, Int::plus) }; make() }
         try {
-            var split = emptyList<String>()
-            kotlin.concurrent.thread {
-                repeat(READS) { split = SongNames.artistNames("米津玄師 & Fake Band") }
-                repeat(READS) { SongNames.withoutGuests("米津玄師 ｆｅａｔ． Corvo") }
-            }.join()
-            assertEquals(listOf("米津玄師", "Fake Band"), split)
-            assertEquals(1, made.get())
-            // Letters that never join make none.
-            kotlin.concurrent.thread { repeat(READS) { SongNames.artistNames("Fake Band feat. Corvo") } }.join()
-            assertEquals(1, made.get())
+            var failed: Throwable? = null
+            for (thread in ours) thread.setUncaughtExceptionHandler { _, problem -> failed = problem }
+            for (thread in ours) thread.start()
+            for (thread in ours) thread.join()
+            failed?.let { throw it }
         } finally {
             newClusters = make
         }
+        assertEquals(readers.associateWith { 1 }, made.toMap())
     }
 
     /**
      * A name is read with no copy of it it never needs. Weighed as the bytes a read takes for each letter of a longer
-     * name, as what a coverage tool adds to each call is the same at either length. A plain name now takes 5 bytes a
-     * letter, the names cut from it among them; each copy of it would add at least one more.
+     * name, so what a coverage tool adds to each call drops out, with both names written before any is weighed. A plain
+     * name's read takes a byte a letter, for the names cut from it; one more copy of it would take one more.
      */
     @Test
     fun aNameIsReadWithoutCopiesItNeverNeeds() {
         val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
-        fun bytesEach(read: () -> Any): Long {
-            repeat(WARM_UP) { read() }
+        val short = "Fake ${"a".repeat(SHORT)} & A & B feat. Corvo"
+        val long = "Fake ${"a".repeat(LONG)} & A & B feat. Corvo"
+        repeat(WARM_UP) {
+            SongNames.artistNames(short)
+            SongNames.artistNames(long)
+        }
+        fun bytesEach(credit: String): Long {
             val before = threads.currentThreadAllocatedBytes
-            repeat(READS) { read() }
+            repeat(READS) { SongNames.artistNames(credit) }
             return (threads.currentThreadAllocatedBytes - before) / READS
         }
-        fun credit(letters: Int) = "Fake ${"a".repeat(letters)} & A & B feat. Corvo"
-        val short = bytesEach { SongNames.artistNames(credit(SHORT)) }
-        val long = bytesEach { SongNames.artistNames(credit(LONG)) }
-        val each = (long - short).toDouble() / (LONG - SHORT)
-        assertTrue("$short B, $long B: $each B a letter", each < MOST_BYTES_A_LETTER)
+        val shortBytes = bytesEach(short)
+        val longBytes = bytesEach(long)
+        val each = (longBytes - shortBytes).toDouble() / (LONG - SHORT)
+        assertTrue("$shortBytes B, $longBytes B: $each B a letter", each < MOST_BYTES_A_LETTER)
     }
 
     /**
@@ -776,13 +788,14 @@ class SongNamesEdgesTest {
     }
 
     private companion object {
-        const val WARM_UP = 50_000
-        const val READS = 20_000
+        const val WARM_UP = 5_000
+        const val READS = 1_000
+        const val THREAD_READS = 100
 
         const val SHORT = 100
         const val LONG = 1_100
 
-        /** Bytes a read takes for each letter of a plain name, at most: 5 now, and at least one more for each copy. */
-        const val MOST_BYTES_A_LETTER = 5.5
+        /** Bytes a read takes for each letter of a plain name, at most: 1 now, for the names cut from it, and 2 with a copy. */
+        const val MOST_BYTES_A_LETTER = 1.5
     }
 }
