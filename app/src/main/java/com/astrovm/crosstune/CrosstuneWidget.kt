@@ -2,6 +2,8 @@ package com.astrovm.crosstune
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -201,6 +203,9 @@ private val drawings = CopyOnWriteArraySet<Drawing<*>>()
 private class Drawing<T>(private val context: Context, val followsRecent: Boolean, private val read: suspend () -> T) {
     val readings = MutableStateFlow<Reading<T>?>(null)
 
+    /** What went wrong in an update's part, which ends this drawing as it would in the drawing itself: Glance shows the widget couldn't be drawn. */
+    val failed = CompletableDeferred<Unit>()
+
     /** Its first reading, unless an update read for it meanwhile, after the change it was for, which stays. */
     suspend fun first() = withContext(Dispatchers.IO) {
         val value = read()
@@ -208,13 +213,24 @@ private class Drawing<T>(private val context: Context, val followsRecent: Boolea
     }
 
     /** What it shows, read again, such as Recent with a song added. */
-    suspend fun reread() = withContext(Dispatchers.IO) {
+    suspend fun reread() = updating {
         val value = read()
         show { Reading(palette(), value) }
     }
 
     /** What it read last, in the color picked now; till it's read, its first reading takes the color. */
-    suspend fun restyle() = withContext(Dispatchers.IO) { show { last -> last?.let { Reading(palette(), it.value) } } }
+    suspend fun restyle() = updating { show { last -> last?.let { Reading(palette(), it.value) } } }
+
+    /** An update's part for this drawing. What goes wrong in it ends the drawing, not Crosstune, nor the update for the others. */
+    private suspend fun updating(part: suspend CoroutineScope.() -> Unit) {
+        try {
+            withContext(Dispatchers.IO, part)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (wrong: Exception) {
+            failed.completeExceptionally(wrong)
+        }
+    }
 
     /**
      * Shows what [next] makes of the last reading, unless a newer update cut this one short meanwhile: a slow reading,
@@ -250,6 +266,7 @@ internal suspend fun <T> GlanceAppWidget.provideRedrawn(
         // The first drawing waits for the first reading, so it never shows a Recent that's empty for a moment.
         drawing.first()
         val readings = drawing.readings.filterNotNull().stateIn(this)
+        launch { drawing.failed.await() }
         provideContent {
             val reading = readings.collectAsState().value
             // Made over, so it reads its words again too, e.g. in a language picked since.

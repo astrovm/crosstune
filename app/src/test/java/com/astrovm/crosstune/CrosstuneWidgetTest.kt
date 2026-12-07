@@ -22,7 +22,11 @@ import androidx.glance.unit.ResourceColorProvider
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.LightColorScheme
 import com.astrovm.crosstune.ui.theme.Palette
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -382,6 +386,25 @@ class CrosstuneWidgetTest {
         rereading.join()
         drawing.until { "Added" in it }.let { assertTrue(it.toString(), "${Palette.FOREST.light.primary.toArgb()}" in it) }
         drawing.stop()
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun anUpdateThatCantReadEndsThatDrawingNotTheOthersNorCrosstune() = runBlocking {
+        // As when it can't read in the drawing itself: Glance then shows it couldn't draw the widget, and draws it again at the next update.
+        val ended = CompletableDeferred<Throwable>()
+        val reads = AtomicInteger()
+        val broken = DrawingWidget(CoroutineScope(Job() + CoroutineExceptionHandler { _, wrong -> ended.complete(wrong) }), Shows({
+            if (reads.getAndIncrement() == 1) error("Can't read") else "Start"
+        }), app, CrosstuneWidget.LIST)
+        val other = DrawingWidget(this, Shows({ "Other" }), app, CrosstuneWidget.LIST)
+        broken.next()
+        other.next()
+        CrosstuneWidget.updateRecent(app)
+        assertEquals("Can't read", withTimeout(20.seconds) { ended.await() }.message)
+        other.next().let { assertTrue(it.toString(), "Other" in it) }
+        other.stop()
+        broken.stop()
     }
 
     @Test
