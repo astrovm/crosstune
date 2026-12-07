@@ -65,7 +65,7 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 16 can prove a parenthesized catalog alias from both credited video titles.
  * Version 17 checks the recording and artist across Apple Music, Deezer and MusicBrainz.
  * Version 18 opens an explicit or a clean edition by Apple's badge, or the first, and a radio edit's album take.
- * Version 19 lets in only the take an album says: a remix isn't the song Apple has on a karaoke album (Issue #1552).
+ * Version 19 lets in only the take an album or a title says: a remix isn't the song Apple has on a karaoke album (Issue #1552).
  */
 internal const val MATCH_VERSION = 19
 
@@ -2841,16 +2841,23 @@ internal class ExactMatcher(
 
     /**
      * [row] says it's a live, karaoke or other take, by a tag or by the live album it's on, and nothing says the song is that
-     * take: not its names, nor the albums Apple has it on. An album says only its own take: one of the karaoke lets no remix
-     * in (Issue #1552). A live take may be as long as the studio's, a karaoke one always is, so its length shows nothing; but
-     * where Apple knows recordings of different lengths, a live row may be one of them.
+     * take: not its names, nor the albums Apple has it on. An album or a name says only its own take: one of the karaoke lets no
+     * remix in (Issue #1552). A live take may be as long as the studio's, a karaoke one always is, so its length shows nothing;
+     * but where Apple knows recordings of different lengths, a live row may be one of them.
      */
     private fun isAnotherTake(row: Row, names: Names): Boolean {
         val album = row.details.getOrNull(1).orEmpty()
         val take = Takes.saysAnotherTake(row.name, names.artists + row.details.first()) ?: Takes.Take.LIVE.takeIf { liveAlbum(album) } ?: return false
-        if (take in names.takesOnAlbum || names.titles.any(::saysTake)) return false
+        if (take in names.takesOnAlbum || names.titles.any { excusesTake(it, take) }) return false
         return take != Takes.Take.LIVE || !names.severalRecordings
     }
+
+    /**
+     * [title] says the song is [take]: by a tag of that take, or by a word, "Song Remix", where no tag says which take it is,
+     * so any may be.
+     */
+    private fun excusesTake(title: String, take: Takes.Take): Boolean =
+        namesTake(title, take) || Takes.saysAnotherTake(title) == null && Takes.saysAnotherVersionBesidesLive(title)
 
     /** A title with a tag, or a word, that says it's a take of the song and not the song itself, in any script. */
     private fun saysTake(title: String): Boolean =

@@ -1271,7 +1271,7 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun anAlbumThatSaysOneTakeLetsOnlyThatTakeIn() {
+    fun anAlbumOrANameThatSaysOneTakeLetsOnlyThatTakeIn() {
         val angel = MusicMetadata("A Cruel Angel's Thesis", "Yoko Takahashi")
         fun find(row: String, album: String, linkAlbum: String? = null) = runBlocking {
             val rows = listOf(youTubeMusicRow(row, "Yoko Takahashi • 残酷な天使のテーゼ • 4:06", videoId = "take0000000"))
@@ -1301,6 +1301,28 @@ class ExactMatcherTest {
             "Live at Budokan" to "残酷な天使のテーゼ (ライブ)"
         )) {
             assertEquals("$row on $album", "https://music.youtube.com/watch?v=take0000000", find(row, album))
+        }
+        // So does the song's own name, by its tag; a word no tag places may name any take, as before.
+        fun named(title: String, row: String) = runBlocking {
+            val rows = listOf(youTubeMusicRow(row, "Yoko Takahashi • 残酷な天使のテーゼ • 4:06", videoId = "take0000000"))
+            namesAndTabs(songs = rows, apple = mapOf("AR" to appleSong(title, "Yoko Takahashi", 245_000, album = "Album")))
+            matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, "Yoko Takahashi"))
+        }
+        for ((title, row) in listOf(
+            "A Cruel Angel's Thesis (Karaoke Version)" to "残酷な天使のテーゼ (Remix)",
+            "A Cruel Angel's Thesis (Karaoke Version)" to "残酷な天使のテーゼ (Cover)",
+            "A Cruel Angel's Thesis (Remix)" to "残酷な天使のテーゼ (カラオケ)",
+            "A Cruel Angel's Thesis (Live)" to "残酷な天使のテーゼ (カラオケ)"
+        )) {
+            assertNull("$row for $title", named(title, row))
+        }
+        for ((title, row) in listOf(
+            "A Cruel Angel's Thesis (Karaoke Version)" to "残酷な天使のテーゼ (カラオケ)",
+            "A Cruel Angel's Thesis (Remix)" to "残酷な天使のテーゼ (Remix)",
+            "A Cruel Angel's Thesis Remix" to "残酷な天使のテーゼ (Remix)",
+            "A Cruel Angel's Thesis (Live)" to "残酷な天使のテーゼ (ライブ)"
+        )) {
+            assertEquals("$row for $title", "https://music.youtube.com/watch?v=take0000000", named(title, row))
         }
         // The link's own album, as Spotify's, says its take the same way, where Apple's says none.
         assertNull(find("残酷な天使のテーゼ (Remix)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ (Karaoke Version)"))
