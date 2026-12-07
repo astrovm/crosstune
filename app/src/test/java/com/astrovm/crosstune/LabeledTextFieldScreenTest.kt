@@ -246,6 +246,15 @@ class LabeledTextFieldScreenTest {
     }
 
     @Test
+    fun aRemotesOtherKeysLeaveTheFocusWhereItIs() {
+        val (first, _) = twoFields()
+        first.requestFocus()
+        first.performKeyPress(press(remote, NativeKeyEvent.KEYCODE_DPAD_CENTER))
+        rule.waitForIdle()
+        first.assertIsFocused()
+    }
+
+    @Test
     fun aKeyboardsArrowsMoveTheCursorAndKeepTheFocus() {
         val (first, _) = twoFields()
         first.requestFocus()
