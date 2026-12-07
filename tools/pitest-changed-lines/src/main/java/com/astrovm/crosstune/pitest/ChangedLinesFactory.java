@@ -24,6 +24,7 @@ import org.pitest.mutationtest.engine.Mutater;
 import org.pitest.mutationtest.engine.MutationDetails;
 import org.pitest.plugin.Feature;
 import org.pitest.plugin.FeatureParameter;
+import org.pitest.util.Log;
 
 /**
  * Keeps the mutants on the lines listed in a file, one "com/astrovm/crosstune/File.kt:12" a line,
@@ -100,10 +101,12 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
         @Override
         public void end() {
             if (!labelled.isEmpty()) {
+                // Labels only help read the report: when they can't be written, the run goes on without them.
                 try {
+                    Files.createDirectories(labels.toAbsolutePath().getParent());
                     Files.write(labels, labelled, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
                 } catch (IOException e) {
-                    throw new UncheckedIOException(e);
+                    Log.getLogger().warning("Compose shapes not written to " + labels + ": " + e);
                 }
             }
             clazz = null;
@@ -112,12 +115,21 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             labelled.clear();
         }
 
+        /** Adds [mutation]'s shape; a shape that can't be told costs its label, never the run. */
         private void label(MutationDetails mutation) {
+            try {
+                shapeOf(mutation).ifPresent(labelled::add);
+            } catch (RuntimeException e) {
+                Log.getLogger().warning("No Compose shape for " + mutation.getId() + ": " + e);
+            }
+        }
+
+        private Optional<String> shapeOf(MutationDetails mutation) {
             String owner = clazz.name().asInternalName();
-            clazz.method(mutation.getId().getLocation())
+            return clazz.method(mutation.getId().getLocation())
                 .flatMap(method -> shapes.computeIfAbsent(method.rawNode(), node -> Optional.ofNullable(ComposeShape.of(owner, node))))
                 .map(shape -> shape.at(mutation.getInstructionIndex()))
-                .ifPresent(found -> labelled.add(String.join("\t",
+                .map(found -> String.join("\t",
                     mutation.getClassName().asJavaName(),
                     mutation.getMethod(),
                     mutation.getId().getLocation().getMethodDesc(),
@@ -125,7 +137,7 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                     // The index the report gives, one past the instruction's in the method.
                     String.valueOf(mutation.getFirstIndex()),
                     found.kind().name(),
-                    String.join(",", found.names()))));
+                    String.join(",", found.names())));
         }
 
         private boolean changed(MutationDetails mutation) {
