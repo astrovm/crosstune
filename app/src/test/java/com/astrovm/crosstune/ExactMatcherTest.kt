@@ -6149,7 +6149,9 @@ class ExactMatcherTest {
 
     /**
      * What [lookup] comes to on the test's clock, which moves on 10 ms at a time, and only while no request of [requests]
-     * is out but those held on purpose: an answer comes back on OkHttp's own thread, and is in before the clock moves on.
+     * is out but those held on purpose. A request ends before the lookup has read its answer, so an answer read on OkHttp's
+     * own thread can still be read as the clock moves on: give [fake.inlineClient] for answers, which are read on the
+     * asking thread first. [fake.client] only for answers held until the lookup has run out of time.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun <T> TestScope.onTheTestsClock(requests: Requests, lookup: Deferred<T>): T {
