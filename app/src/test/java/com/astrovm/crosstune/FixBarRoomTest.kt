@@ -102,6 +102,7 @@ class FixBarRoomTest {
 
     /**
      * [state] drawn edge to edge, under a 24 dp status bar and a [navigation] bar, 24 dp for gestures as on the emulator, unless not [insets].
+     * In landscape, the navigation bar can be at a [side] instead, as many pixels wide, left where negative, right where positive.
      * It fills the window, or is [tall] where that's set, so a test can give the page more room or less in one go.
      */
     private fun show(
@@ -109,6 +110,7 @@ class FixBarRoomTest {
         tall: State<Dp?> = mutableStateOf(null),
         insets: Boolean = true,
         navigation: Int = 24,
+        side: Int = 0,
         actions: ScreenActions = ScreenActions()
     ) {
         lateinit var view: View
@@ -125,7 +127,7 @@ class FixBarRoomTest {
             WindowCompat.setDecorFitsSystemWindows(context.window, false)
             val insets = WindowInsetsCompat.Builder()
                 .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, 24, 0, 0))
-                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, navigation))
+                .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(maxOf(-side, 0), 0, maxOf(side, 0), navigation))
                 .build()
             ViewCompat.dispatchApplyWindowInsets(context.window.decorView, insets)
         }
@@ -709,6 +711,22 @@ class FixBarRoomTest {
         assertEquals(0, scrollWithBar(scroll = 0, top = 8, height = 100, gets = true))
         // Gone, it takes its height, as far as the page goes.
         assertEquals(8, scrollWithBar(scroll = 108, top = 8, height = 100, gets = false))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w560dp-h360dp", fontScale = 1f)
+    fun aNavigationBarAtTheLeftKeepsThePageClearOfIt() {
+        show(mutableStateOf(allBroken), navigation = 0, side = -48)
+        assertEquals(48f, page().left, 0.5f)
+        assertEquals(560f, page().right, 0.5f)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w560dp-h360dp", fontScale = 1f)
+    fun aNavigationBarAtTheRightKeepsThePageClearOfIt() {
+        show(mutableStateOf(allBroken), navigation = 0, side = 40)
+        assertEquals(0f, page().left, 0.5f)
+        assertEquals(520f, page().right, 0.5f)
     }
 
     @Test
