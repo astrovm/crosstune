@@ -18,6 +18,8 @@ export interface Metadata {
   lengthMs?: number;
   /** A Deezer link's own item, as TIDAL finds a Deezer artist by it. */
   deezerId?: string;
+  /** Where MusicBrainz may know another service's artist link by, as TIDAL finds an artist Deezer doesn't name by it. */
+  artistPages?: string[];
   /**
    * Whether an album link is the album's explicit edition, when its service says: Deezer and Apple say it of the
    * album, Spotify of each song. An explicit and a clean edition go by one name, so only this tells them apart.
