@@ -1,0 +1,26 @@
+{
+  "limit": 100,
+  "offset": 0,
+  "totalNumberOfItems": 1,
+  "items": [
+    {
+      "id": 29600635,
+      "title": "Signed D.C. (Mono)",
+      "version": null,
+      "duration": 166,
+      "popularity": 30,
+      "isrc": "USEE10180966",
+      "artists": [
+        {
+          "id": 13735,
+          "name": "Love",
+          "type": "MAIN"
+        }
+      ],
+      "album": {
+        "id": 29600629,
+        "title": "The Best Of: Love"
+      }
+    }
+  ]
+}
