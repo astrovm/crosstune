@@ -53,6 +53,7 @@ import org.junit.runner.RunWith
 import org.json.JSONArray
 import org.json.JSONObject
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowNetworkCapabilities
@@ -463,7 +464,8 @@ class MainViewModelTest {
     private val station = Unnamed("com.ilv.vradio", "VRadio", "RTP Antena 2", "https://example.com/logo.png")
 
     /** Hears [answers] in turn, the last one from then on, and keeps whether each time it was let use the microphone. */
-    private class EarsOnThePhone(vararg val answers: Heard) : SongHearing {
+    private class EarsOnThePhone(vararg answers: Heard) : SongHearing {
+        var answers = answers.toList()
         val asked = mutableListOf<Boolean>()
         /** Listens with no time gone by: see [Looping]. */
         private val listensNow = Looping()
@@ -1734,6 +1736,248 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongHeardPastTheEndOfWhatThePhonePlaysIsntFollowedThere() {
+        // As report 162 went: what plays names no song, and is heard as a longer recording of it, at a place past its
+        // own end. That place is in the other recording: the words followed there would light a line minutes off.
+        fake.handler = { request -> FakeSpotify.html(request, "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val now = SystemClock.elapsedRealtime()
+        val past = Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = 445_000), "1234", 331_000, now)
+        // Heard where it can be, it's followed; heard by the microphone, as when it plays away, it may be another song nearby.
+        // A live stream, which says it's 0 long, has no end to be past.
+        data class Case(val heard: Heard.Song, val where: Place, val length: Long, val followed: Long?)
+        val cases = listOf(
+            Case(past, Place.PHONE, 236_000, null), Case(past.copy(offsetMs = 74_000), Place.PHONE, 236_000, 74_000),
+            Case(past, Place.CAST, 236_000, 331_000), Case(past, Place.PHONE, 0, 331_000)
+        )
+        for ((heard, where, length, followed) in cases) {
+            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(74_000, now), durationMs = length) }
+            val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+            val model = radioModel(ears, playback, lyricsFinder = finder)
+            playback.unnamed.value = station.copy(where = where)
+            idle()
+            model.playingBarInSight(true)
+            idle()
+            model.listen(lyrics = true)
+            idle()
+            assertEquals("$where ${heard.offsetMs} $length", "Fake Song", model.uiState.lyricsFor?.title)
+            assertEquals("$where ${heard.offsetMs} $length", followed, model.uiState.following?.clock?.positionMs)
+        }
+    }
+
+    @Test
+    fun aPlaceHeardPastTheEndOfWhatThePhonePlaysDoesntHoldUpTheNextOneHeardInIt() {
+        // As report 162 went, the first hearing is past the end of what plays, and isn't followed. The next, in what
+        // plays, is where the song is: not a place far from the one not followed, to wait for a second hearing to agree.
+        fake.handler = { request -> FakeSpotify.html(request, "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val now = SystemClock.elapsedRealtime()
+        val past = Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = 445_000), "1234", 331_000, now)
+        val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(74_000, now), durationMs = 236_000) }
+        val ears = EarsOnThePhone(past).apply { heardNearby = past }
+        val model = radioModel(ears, playback, lyricsFinder = finder)
+        model.playingBarInSight(true)
+        idle()
+        model.listen(lyrics = true)
+        idle()
+        assertEquals("Fake Song", model.uiState.lyricsFor?.title)
+        assertNull(model.uiState.following)
+        ears.answers = listOf(Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = 236_000), "1234", 79_000, SystemClock.elapsedRealtime()))
+        model.listenAlong()
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        val at = model.uiState.following?.clock?.positionAt(SystemClock.elapsedRealtime())
+        assertTrue("$at", at != null && at in 79_000L..100_000L)
+    }
+
+    @Test
+    fun aPlaceHeardPastTheEndOfWhatThePhonePlaysIsFollowedWhereTimedWordsWithNoLengthGo() {
+        // Words with no recording length can still follow a place before their last line, past the end of a 200 s
+        // radio edit. A place far past the last line of a shorter sheet isn't followed.
+        // One at the very end of the edit is still in it.
+        val now = SystemClock.elapsedRealtime()
+        for ((lastLine, at, followed) in listOf(Triple("05:20.00", 260_000L, 260_000L), Triple("00:20.00", 260_000L, null), Triple("00:20.00", 200_000L, 200_000L))) {
+            val words = """[{"trackName":"Fake Song","artistName":"Fake Artist","syncedLyrics":"[00:00.00] One\n[00:10.00] Two\n[$lastLine] Three"}]"""
+            fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") words else "") }
+            val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+            val heard = Heard.Song(MusicMetadata("Fake Song", "Fake Artist"), "1234", at, now)
+            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(200_000, now), durationMs = 200_000) }
+            val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+            val model = radioModel(ears, playback, lyricsFinder = finder)
+            idle()
+            model.playingBarInSight(true)
+            idle()
+            model.listen(lyrics = true)
+            idle()
+            assertEquals("$lastLine $at", listOf("One", "Two", "Three"), model.uiState.lyricLines.map { it.text })
+            assertEquals("$lastLine $at", followed, model.uiState.following?.clock?.positionMs)
+        }
+    }
+
+    private fun followRadioEditWithWords(words: String, heard: Heard.Song, ears: EarsOnThePhone): MainViewModel {
+        val answer = """[{"trackName":"Fake Song","artistName":"Fake Artist","syncedLyrics":"$words"}]"""
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") answer else "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val playback = FakePlayback().apply {
+            playing.value = following(app = station.app).copy(clock = PlaybackClock(190_000, SystemClock.elapsedRealtime()), durationMs = 200_000)
+        }
+        ears.heardNearby = heard
+        val model = radioModel(ears, playback, lyricsFinder = finder)
+        model.playingBarInSight(true)
+        idle()
+        model.listen(lyrics = true)
+        idle()
+        assertEquals("Fake Song", model.uiState.lyricsFor?.title)
+        return model
+    }
+
+    private fun litRadioLineIndex(model: MainViewModel): Int? = model.uiState.run {
+        val at = following?.takeIf { it.timingKnown }?.clock?.positionAt(SystemClock.elapsedRealtime()) ?: return null
+        SyncedLyrics.indexAt(lyricLines, at, byEar = false).takeIf { it >= 0 }
+    }
+
+    private fun litRadioLine(model: MainViewModel): String? =
+        litRadioLineIndex(model)?.let { model.uiState.lyricLines[it].text }
+
+    @Test
+    fun theLastTimedLineOfWordsWithNoLengthIsLitWhileItsSungPastTheEndOfAnEdit() {
+        val heard = heardSong(lengthMs = null, offsetMs = 255_000)
+        val model = followRadioEditWithWords("""[00:10] One\n[04:10] Last""", heard, EarsOnThePhone(heard))
+        assertEquals("Last", litRadioLine(model))
+    }
+
+    @Test
+    fun theOnlyTimedLineOfWordsWithNoLengthStaysLitPastTheEndOfAnEdit() {
+        val heard = heardSong(lengthMs = null, offsetMs = 205_000)
+        val model = followRadioEditWithWords("[03:15] Only", heard, EarsOnThePhone(heard))
+        assertEquals("Only", litRadioLine(model))
+    }
+
+    @Test
+    fun theLastTimedLineOfWordsWithNoLengthStaysLitThroughAnOutroButNotFarPastIt() {
+        val words = """[00:10] One\n[04:10] Last"""
+        val outro = heardSong(lengthMs = null, offsetMs = 280_000)
+        assertEquals("Last", litRadioLine(followRadioEditWithWords(words, outro, EarsOnThePhone(outro))))
+        val past = heardSong(lengthMs = null, offsetMs = 280_001)
+        assertNull(litRadioLine(followRadioEditWithWords(words, past, EarsOnThePhone(past))))
+    }
+
+    @Test
+    fun aClockThatPlayedIntoTheLastTimedLineStillWaitsForTwoFarHearings() {
+        val heard = heardSong(lengthMs = null, offsetMs = 249_000)
+        val ears = EarsOnThePhone(heard)
+        val model = followRadioEditWithWords("""[00:10] One\n[04:10] Last""", heard, ears)
+        assertEquals("One", litRadioLine(model))
+        ears.answers = listOf(heardSong(lengthMs = null, offsetMs = 79_000))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("One far hearing", "Last", litRadioLine(model))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("Two agreeing hearings", "One", litRadioLine(model))
+    }
+
+    @Test
+    fun aLastLineMovedLaterCanStillBeFollowedAndWaitsForTwoFarHearings() {
+        val heard = heardSong(lengthMs = null, offsetMs = 274_000)
+        val ears = EarsOnThePhone(heard)
+        val model = followRadioEditWithWords("""[00:50] One\n[04:10] Last""", heard, ears)
+        assertEquals(1, litRadioLineIndex(model))
+        model.nudgeSync(40_000)
+        assertEquals(290_000L, model.uiState.lyricLines.last().timeMs)
+        pass(2 * MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("At the moved line", 1, litRadioLineIndex(model))
+        ears.answers = listOf(heardSong(lengthMs = null, offsetMs = 100_000))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("One far hearing", 1, litRadioLineIndex(model))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("Two agreeing hearings", 0, litRadioLineIndex(model))
+    }
+
+    @Test
+    fun aLastLineMovedEarlierDoesNotHoldUpAValidHearing() {
+        val heard = heardSong(lengthMs = null, offsetMs = 260_000)
+        val ears = EarsOnThePhone(heard)
+        val model = followRadioEditWithWords("""[00:50] One\n[04:10] Last""", heard, ears)
+        assertEquals(1, litRadioLineIndex(model))
+        model.nudgeSync(-40_000)
+        assertEquals(210_000L, model.uiState.lyricLines.last().timeMs)
+        assertNull("Past the moved line and its outro", litRadioLineIndex(model))
+        ears.answers = listOf(heardSong(lengthMs = null, offsetMs = 79_000))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("First valid hearing", 0, litRadioLineIndex(model))
+    }
+
+    @Test
+    fun wordsTimedAnewAreFollowedWhereTheyNowGo() {
+        // The remix's own words end at 20 s, so a place heard at 260 s, past the end of the 200 s radio edit that plays,
+        // isn't followed. Two copies under the song's bare name agree the lines are 280 s later: timed anew by them,
+        // the words go past that place, so they follow it there and then, not once the song's heard again. The copies
+        // are matched only once the song's been heard along with the words shown, as when they take a while to answer.
+        val now = SystemClock.elapsedRealtime()
+        fun answer(title: String, shiftS: Int) = listOf(0, 10, 20).zip(listOf("One", "Two", "Three")) { at, line ->
+            "[%02d:%02d.00] %s".format(java.util.Locale.ROOT, (at + shiftS) / 60, (at + shiftS) % 60, line)
+        }.joinToString("\\n").let { """{"trackName":"$title","artistName":"Fake Artist","syncedLyrics":"$it"}""" }
+        fake.handler = { request ->
+            val title = request.url.queryParameter("track_name")
+            FakeSpotify.html(
+                request,
+                when {
+                    request.url.host != "lrclib.net" -> ""
+                    title == "Fake Song (2018 Remix)" -> "[${answer("Fake Song (2018 Remix)", 0)}]"
+                    title == "Fake Song" -> "[${answer("Fake Song", 280)},${answer("Fake Song", 281)}]"
+                    else -> "[]"
+                }
+            )
+        }
+        lateinit var model: MainViewModel
+        val held = mutableListOf<Runnable>()
+        val matching = object : CoroutineDispatcher() {
+            override fun isDispatchNeeded(context: CoroutineContext) = model.uiState.lyricLines.isNotEmpty()
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                held += block
+            }
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = matching)
+        val heard = Heard.Song(MusicMetadata("Fake Song (2018 Remix)", "Fake Artist"), "1234", 260_000, now)
+        val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(200_000, now), durationMs = 200_000) }
+        val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+        model = radioModel(ears, playback, lyricsFinder = finder)
+        idle()
+        model.playingBarInSight(true)
+        idle()
+        model.listen(lyrics = true)
+        idle()
+        assertEquals(0L, model.uiState.lyricLines.first().timeMs)
+        assertNull(model.uiState.following)
+        while (held.isNotEmpty()) held.removeAt(0).run()
+        idle()
+        assertEquals(280_000L, model.uiState.lyricLines.first().timeMs)
+        assertEquals(260_000L, model.uiState.following?.clock?.positionMs)
+    }
+
+    @Test
+    fun aPlaceHeardPastTheEndOfWhatThePhonePlaysIsFollowedOnlyWhereTheWordsAre() {
+        // A radio edit, 200 s, of the 330 s recording the words are timed for, heard there 60 s ahead of the edit: past its
+        // end, the place is still in the words, so they follow it. Words for a 236 s recording, as in report 162, end
+        // before that place, so they don't.
+        val now = SystemClock.elapsedRealtime()
+        for ((wordsSeconds, followed) in listOf(330 to 260_000L, 236 to null)) {
+            val words = """[{"trackName":"Fake Song","artistName":"Fake Artist","duration":$wordsSeconds,"syncedLyrics":"[00:00.00] One\n[00:10.00] Two\n[00:20.00] Three"}]"""
+            fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") words else "") }
+            val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+            val heard = Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = wordsSeconds * 1000L), "1234", 260_000, now)
+            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(200_000, now), durationMs = 200_000) }
+            val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+            val model = radioModel(ears, playback, lyricsFinder = finder)
+            idle()
+            model.playingBarInSight(true)
+            idle()
+            model.listen(lyrics = true)
+            idle()
+            assertEquals("$wordsSeconds s", listOf("One", "Two", "Three"), model.uiState.lyricLines.map { it.text })
+            assertEquals("$wordsSeconds s", followed, model.uiState.following?.clock?.positionMs)
+        }
+    }
+
+    @Test
     fun aStationsButtonsFollowItsAppAsItPausesAndPlays() {
         val playback = FakePlayback()
         playback.playing.value = Following(PlaybackClock(1_000, 0, playing = true), "VRadio", canSeek = false)
@@ -1969,6 +2213,13 @@ class MainViewModelTest {
         assertEquals(List<Int?>(5) { 41 }, playback.controlledSessions)
         assertEquals(listOf<Int?>(41), playback.queuedSessions)
         assertEquals(listOf<Int?>(41), playback.controlSeekSessions)
+        // Closed, what it asked is no longer watched for the app's answer.
+        assertEquals(0, playback.asksForgotten)
+        model.closePlayer()
+        assertEquals(1, playback.asksForgotten)
+        // Crosstune gone, nothing it asked is watched either.
+        model.onClearedForTest()
+        assertEquals(2, playback.asksForgotten)
     }
 
     @Test
@@ -2977,7 +3228,8 @@ class MainViewModelTest {
         keptOnDisk: LookupCache? = null,
         reports: ReportSender? = null,
         words: Boolean = true,
-        listener: SongHearing = SongHearing { Heard.Nothing }
+        listener: SongHearing = SongHearing { Heard.Nothing },
+        cache: LookupCache? = null
     ): MainViewModel {
         fake.handler = { request ->
             // No answer at all is a service that can't be reached.
@@ -2986,7 +3238,7 @@ class MainViewModelTest {
         playback.playing.value = app
         // Answered on the thread that asks, so a lookup ahead is done before the words are, and none is
         // still on its way when a test counts what was asked.
-        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined, cache = cache)
         val model = playingModel(playback, lyricsFinder = finder, keptOnDisk = keptOnDisk, reports = reports, listener = listener)
         model.playerLyrics()
         if (words) until("found the words") { model.uiState.lyrics.isNotEmpty() }
@@ -4641,6 +4893,62 @@ class MainViewModelTest {
     private fun appAt(playback: FakePlayback, ms: Long) {
         playback.playing.value = following().copy(clock = PlaybackClock(ms, android.os.SystemClock.elapsedRealtime()))
         idle()
+    }
+
+    @Test
+    fun linesPutInTimeByHandStayPutWhenAFixRespellsTheirWords() {
+        val playback = FakePlayback()
+        fun words(one: String, two: String) = """[{"trackName":"Hush","artistName":"Band","duration":200,"syncedLyrics":"[00:10.00] $one\n[00:20.00] $two\n[01:50.00] Three"}]"""
+        val model = lyricsModel(playback, answer = words("La cancion", "Aqu estoy"))
+        assertEquals(10_000L, model.uiState.lyricLines[0].timeMs)
+        appAt(playback, 12_000)
+        model.syncLine(0)
+        assertEquals(12_000L, model.uiState.lyricLines[0].timeMs)
+        // Looked up again once a fix gives the words their accents back, the lines are where they were put, still by hand.
+        val again = lyricsModel(playback, answer = words("La canción", "Aquí estoy"))
+        assertEquals(listOf("La canción", "Aquí estoy", "Three"), again.uiState.lyricLines.map { it.text })
+        assertEquals(model.uiState.lyricLines.map { it.timeMs }, again.uiState.lyricLines.map { it.timeMs })
+        assertTrue(again.uiState.lyricsSynced)
+    }
+
+    @Test
+    fun wordsHeardSungStayHeardWhenTheirTimingMovesToTheirRespelling() {
+        val playback = FakePlayback()
+        fun words(one: String) = """[{"trackName":"Hush","artistName":"Band","duration":200,"syncedLyrics":"[00:10.00] $one\n[00:20.00] Two\n[01:50.00] Three"}]"""
+        val model = lyricsModel(playback, answer = words("La cancion"))
+        appAt(playback, 12_000)
+        model.syncLine(0)
+        val heard = checkNotNull(model.uiState.lyricsFor)
+        SungStore(prefs()).save(heard, listOf(LyricLine(10_000, "La cancion"), LyricLine(20_000, "Two"), LyricLine(110_000, "Three")))
+        // Looked up again respelled, the timing set by hand moves to the new words, and so does that they were heard sung.
+        val again = lyricsModel(playback, answer = words("La canción"), reports = ReportSender(fake.client(), "9.9.9", Dispatchers.Unconfined))
+        assertTrue(again.uiState.lyricsSynced)
+        assertTrue(SungStore(prefs()).heard(heard, listOf(LyricLine(10_000, "La canción"), LyricLine(20_000, "Two"), LyricLine(110_000, "Three"))))
+        again.sendReport("Off")
+        until("sent") { again.uiState.report == ReportStatus.SENT }
+        val sent = JSONObject(fake.requestBodies[fake.requestedUrls.indexOfLast { it.startsWith(ReportSender.URL) }])
+        assertTrue(sent.getJSONObject("song").getBoolean("sung"))
+    }
+
+    @Test
+    fun linesPutInTimeByHandOnTimesBorrowedForOtherWordsHoldForThoseWordsOnly() {
+        val playback = FakePlayback()
+        // Letras' words, timed by an LRCLIB copy of the song, as kept from an earlier lookup.
+        fun borrowed(one: String) = LookupCache(File.createTempFile("lyrics", ".json").apply { delete() }, Dispatchers.Unconfined).also { cache ->
+            val lines = JSONArray().put(JSONArray().put(10_000).put(one)).put(JSONArray().put(20_000).put("Two")).put(JSONArray().put(110_000).put("Three"))
+            val kept = JSONObject().put("words", "$one\nTwo\nThree").put("source", "letras, timed by lrclib").put("lines", lines)
+            runBlocking { cache.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", kept.toString()) }
+        }
+        val model = lyricsModel(playback, answer = "[]", cache = borrowed("La cancion"))
+        appAt(playback, 12_000)
+        model.syncLine(0)
+        assertEquals(12_000L, model.uiState.lyricLines[0].timeMs)
+        // The same words come back to it; others timed by the same copy, even spelled alike, may be other lines at those times.
+        assertEquals(12_000L, lyricsModel(playback, answer = "[]", cache = borrowed("La cancion")).uiState.lyricLines[0].timeMs)
+        val other = lyricsModel(playback, answer = "[]", cache = borrowed("La canción"))
+        assertEquals("La canción", other.uiState.lyricLines[0].text)
+        assertEquals(10_000L, other.uiState.lyricLines[0].timeMs)
+        assertFalse(other.uiState.lyricsSynced)
     }
 
     @Test
@@ -6509,6 +6817,206 @@ class MainViewModelTest {
         until("done playing it") { !model.uiState.playingResult }
         assertTrue(playback.opened.isEmpty())
         assertTrue(playback.plays.isEmpty())
+    }
+
+    /** Opens the links of [sources], as Settings → Open links from does, with YouTube Music where songs play. */
+    private fun listeningInYouTubeMusicWithLinksFrom(vararg sources: MusicService) {
+        DestinationStore(prefs()).setDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        sources.forEach { LinkInterception(app).setEnabled(it, true) }
+        // Gone through once, so a change can be seen to bring it back; and on a version that keeps what Crosstune
+        // turned off, so YouTube Music's links being off is the user's own doing.
+        prefs().edit().putBoolean("link_settings_helper_dismissed", true).putStringSet("links_off_for_the_app", emptySet()).commit()
+    }
+
+    private val fourSources = setOf(MusicService.SPOTIFY, MusicService.APPLE_MUSIC, MusicService.DEEZER, MusicService.TIDAL)
+
+    @Test
+    fun linksTurnedOffForTheMusicAppOpenHereAgainOnceSongsPlayElsewhere() {
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val model = model()
+        model.refreshSystemState()
+        assertEquals(fourSources, model.uiState.intercepted)
+        assertFalse(model.uiState.showLinkSettingsHelper)
+
+        // TIDAL's links would only go back to TIDAL.
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        assertEquals(fourSources - MusicService.TIDAL, model.uiState.intercepted)
+        assertFalse(model.uiState.showLinkSettingsHelper)
+
+        // Playing in YouTube Music again, they're worth opening here again, and Android may have to allow them again.
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources, model.uiState.intercepted)
+        assertTrue(model.uiState.showLinkSettingsHelper)
+        // Once back, they're nothing Crosstune turned off any more.
+        assertTrue(prefs().getStringSet("links_off_for_the_app", null).orEmpty().isEmpty())
+
+        // A web frontend is somewhere else to play songs too.
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        model.selectDefault(Destination.Alternative(Frontend.INVIDIOUS))
+        assertEquals(fourSources, model.uiState.intercepted)
+    }
+
+    @Test
+    fun linksTheUserTurnedOffStayOffAfterTheirAppIsPickedAndLeft() {
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val model = model()
+        model.setIntercepted(MusicService.TIDAL, false)
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources - MusicService.TIDAL, model.uiState.intercepted)
+
+        // Turned off by Crosstune, then on and off again by the user, the choice is the user's.
+        model.setIntercepted(MusicService.DEEZER, true)
+        model.selectDefault(Destination.Service(MusicService.DEEZER))
+        assertFalse(MusicService.DEEZER in model.uiState.intercepted)
+        model.setIntercepted(MusicService.DEEZER, true)
+        model.setIntercepted(MusicService.DEEZER, false)
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(setOf(MusicService.SPOTIFY, MusicService.APPLE_MUSIC), model.uiState.intercepted)
+    }
+
+    @Test
+    fun linksTurnedOffForTheMusicAppComeBackAfterARestart() {
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val before = model()
+        before.selectDefault(Destination.Service(MusicService.TIDAL))
+        assertFalse(LinkInterception(app).isEnabled(MusicService.TIDAL))
+        before.onClearedForTest()
+
+        val after = model()
+        after.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources, after.uiState.intercepted)
+    }
+
+    @Test
+    fun linksTurnedOffWhenTheirRuleGoesOpenHereAgainWithARule() {
+        listeningInYouTubeMusicWithLinksFrom(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC)
+        DestinationStore(prefs()).setRule(MusicService.YOUTUBE_MUSIC, Destination.Service(MusicService.SPOTIFY))
+        val model = model()
+        model.refreshSystemState()
+        assertEquals(setOf(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC), model.uiState.intercepted)
+
+        // Without the rule they'd only go back to YouTube Music, where songs still play.
+        model.setRule(MusicService.YOUTUBE_MUSIC, null)
+        assertEquals(setOf(MusicService.SPOTIFY), model.uiState.intercepted)
+        model.setRule(MusicService.YOUTUBE_MUSIC, Destination.Service(MusicService.APPLE_MUSIC))
+        assertEquals(setOf(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC), model.uiState.intercepted)
+        assertTrue(model.uiState.showLinkSettingsHelper)
+
+        // Picked as the music app, a rule for its links brings them back too.
+        model.selectDefault(Destination.Service(MusicService.SPOTIFY))
+        assertFalse(MusicService.SPOTIFY in model.uiState.intercepted)
+        model.setRule(MusicService.SPOTIFY, Destination.Service(MusicService.DEEZER))
+        assertTrue(MusicService.SPOTIFY in model.uiState.intercepted)
+    }
+
+    /** An install from before Crosstune kept what it turned off: TIDAL is the music app, and its links are off. */
+    private fun updatedWithTidalsLinksOff() {
+        DestinationStore(prefs()).setDefault(Destination.Service(MusicService.TIDAL))
+        (fourSources - MusicService.TIDAL).forEach { LinkInterception(app).setEnabled(it, true) }
+    }
+
+    private fun takenAsTurnedOff(): Set<String>? = prefs().getStringSet("links_off_for_the_app", null)
+
+    @Test
+    fun anUpdateWithTheMusicAppsLinksOffGetsThemBackOnceSongsPlayElsewhere() {
+        updatedWithTidalsLinksOff()
+        val model = model()
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources, model.uiState.intercepted)
+    }
+
+    @Test
+    fun theMusicAppsLinksOffAreTakenAsCrosstunesOnlyOnce() {
+        // Written already, even with nothing in it, they're the user's.
+        updatedWithTidalsLinksOff()
+        prefs().edit().putStringSet("links_off_for_the_app", emptySet()).commit()
+        model().selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources - MusicService.TIDAL, LinkInterception(app).let { links -> fourSources.filter(links::isEnabled).toSet() })
+
+        // With nothing to take, the first start writes it all the same, so links turned off after it stay off.
+        prefs().edit().clear().putBoolean("setup_complete", true).commit()
+        updatedWithTidalsLinksOff()
+        LinkInterception(app).setEnabled(MusicService.TIDAL, true)
+        model().onClearedForTest()
+        assertEquals(emptySet<String>(), takenAsTurnedOff())
+        LinkInterception(app).setEnabled(MusicService.TIDAL, false)
+        model().selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertFalse(LinkInterception(app).isEnabled(MusicService.TIDAL))
+    }
+
+    @Test
+    fun onlyTheMusicAppsOwnLinksOffWithNoRuleAreTakenAsCrosstunes() {
+        fun taken(phone: Phone = Phone.OTHER, setUp: () -> Unit = {}): Set<String>? {
+            prefs().edit().clear().putBoolean("setup_complete", true).commit()
+            MusicService.entries.filter { it.opensTappedLinks }.forEach { LinkInterception(app).setEnabled(it, false) }
+            updatedWithTidalsLinksOff()
+            setUp()
+            model(phone = phone).onClearedForTest()
+            return takenAsTurnedOff()
+        }
+        assertEquals(setOf("TIDAL"), taken())
+        // A TV opens no links, so it turned none off.
+        assertEquals(emptySet<String>(), taken(Phone.TV))
+        // Shown in Crosstune first, the app's own links come here too, so Crosstune never turned them off.
+        assertEquals(emptySet<String>(), taken { prefs().edit().putBoolean("links_in_crosstune", true).commit() })
+        // Sent elsewhere by a rule, they were worth opening.
+        assertEquals(emptySet<String>(), taken { DestinationStore(prefs()).setRule(MusicService.TIDAL, Destination.Service(MusicService.SPOTIFY)) })
+        assertEquals(emptySet<String>(), taken { LinkInterception(app).setEnabled(MusicService.TIDAL, true) })
+        // With no app picked, YouTube Music only stands in for one.
+        assertEquals(emptySet<String>(), taken { prefs().edit().remove("default_target").commit() })
+        // An app whose links Crosstune never opens, or a web frontend, had none to turn off.
+        assertEquals(emptySet<String>(), taken { DestinationStore(prefs()).setDefault(Destination.Service(MusicService.QOBUZ)) })
+        assertEquals(emptySet<String>(), taken { DestinationStore(prefs()).setDefault(Destination.Alternative(Frontend.INVIDIOUS)) })
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun beforeAndroid12LinksBackOnAskForANewLinkTestThoughOnePassed() {
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.TIDAL.packageName, "TIDAL"))
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val model = model()
+        model.refreshSystemState()
+        idle()
+        model.linkTested(testHost(MusicService.TIDAL))
+        val tidalApp = Need.StopApp(LinkApp(MusicService.TIDAL.packageName, "TIDAL")).key
+        assertTrue(tidalApp in model.uiState.linksTested)
+        assertEquals(true, model.uiState.linksCheck())
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        assertEquals(true, model.uiState.linksCheck())
+
+        // Back on, Android may ask which app opens them again, so the links show to fix; TIDAL's app was checked already.
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(false, model.uiState.linksCheck())
+        assertTrue(tidalApp in model.uiState.linksTested)
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun beforeAndroid12ALinkTurnedOnByHandAsksForANewLinkTestThoughOnePassed() {
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val model = model()
+        model.refreshSystemState()
+        model.linkTested(testHost(MusicService.SPOTIFY))
+        // Turning one off leaves the rest as they were tested.
+        model.setIntercepted(MusicService.DEEZER, false)
+        assertEquals(true, model.uiState.linksCheck())
+        model.setIntercepted(MusicService.YOUTUBE, true)
+        assertEquals(false, model.uiState.linksCheck())
+    }
+
+    /** Whether the fix list has Crosstune's links done: null when Android can't tell. */
+    private fun UiState.linksCheck(): Boolean? = checks().single { it.need == Need.Links }.done
+
+    @Test
+    fun onATvPickingAndLeavingAMusicAppOpensNoLinks() {
+        DestinationStore(prefs()).setDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        val model = model(phone = Phone.TV)
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        model.setRule(MusicService.YOUTUBE_MUSIC, null)
+        model.setRule(MusicService.YOUTUBE_MUSIC, Destination.Service(MusicService.SPOTIFY))
+        assertTrue(model.uiState.intercepted.isEmpty())
     }
 
     private companion object {

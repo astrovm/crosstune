@@ -83,7 +83,8 @@ Where each feature starts:
 
 - Test behavior through Compose in `MainActivityTest` and friends, with the fakes behind `MainActivity`'s `@VisibleForTesting` factories (`FakePlayback`, `FakeSpotify`, ...).
 - Tapping a disabled Compose node does nothing: wait for `isEnabled()` first.
-- The fakes answer at once, on `Dispatchers.Unconfined`, so loading states and late answers never show. To test one, hold the fake's answer (a `CountDownLatch` in its handler) until the test has looked.
+- The fakes answer at once, and the tests run `MainActivity`'s dispatchers on `Dispatchers.Unconfined`, so loading states and late answers rarely show. To test one, hold the fake's answer (a `CountDownLatch` in its handler) until the test has looked.
+- At once isn't always on the test's thread. `FakeSpotify.client()` answers an enqueued call, as `Call.answer` (`Http.kt`) makes through `executeAsync`, on request threads of its own, which a tap's `waitForIdle` doesn't wait for. A synchronous `execute()`, as in `Fetched.kt`, answers on the thread that calls, and `FakeSpotify.inlineClient()` answers enqueued calls there too. After a tap that may ask the network through `client()`, a song from Recent with no cover included, wait for what the test checks (`waitForResult`, `waitForText`). Where nothing is asked, or the test already waited, assert at once.
 - When the focused node goes away, focus can land anywhere. Assert focus on something that stays.
 - Compose's `waitForIdle` and `runOnIdle` wait 2 s for a resumed screen when none is: before one opens, or once it's stopped. There, use `settle(activity)` (`ActivityTeardown.kt`).
 - A screen that throws when it's composed again as it's laid out (a `Scaffold` slot, `BoxWithConstraints`, a lazy list), after state read outside it changed, doesn't fail a wait at once: Compose spins until the idle limit, 15 s in every Robolectric test (`ComposeIdleLimit.kt`), then fails with the screen's exception.

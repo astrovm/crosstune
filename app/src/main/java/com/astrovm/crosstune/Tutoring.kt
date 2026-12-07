@@ -4,8 +4,11 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /**
  * What's asked about the words on [screen]: what a word means, and, signed in with ChatGPT, a line or the whole
@@ -47,12 +50,33 @@ internal class Tutoring(
                 uiState = uiState.copy(word = WordMeaning(word, inLine.meaning, type = inLine.type))
                 return@launchKept
             }
+            val byReading = meaningAsRead(translator, word, language)
+            if (byReading != null) {
+                uiState = uiState.copy(word = byReading)
+                return@launchKept
+            }
             val translated = translator.translate(listOf(word.lookup), language)
             // Already in the app's language, a word means what the dictionary says.
             val definition = if (translated != null && translated.firstOrNull() == null) translator.define(word.lookup, language) else null
             val meaning = translated?.firstOrNull() ?: definition?.meaning
             uiState = uiState.copy(word = WordMeaning(word, meaning, failed = translated == null, type = definition?.type))
         }
+    }
+
+    /**
+     * What [word] means read as its line shows it, in [language], when its readings are different words: 印 read
+     * しるし is a mark, which a translator given 印 alone takes for a print. JMdict's meaning in English is what's
+     * translated then. Null for a word that reads one way, and in Japanese, where the word is its own meaning.
+     */
+    private suspend fun meaningAsRead(translator: Translator, word: Word, language: String): WordMeaning? {
+        val tongue = Locale.forLanguageTag(language).language
+        // In Japanese the word is its own meaning, and a word with no reading has none to go by: neither reads the table.
+        if (tongue == JAPANESE || word.reading == null) return null
+        val glosses = withContext(Dispatchers.Default) { ReadingMeanings.of(word) } ?: return null
+        val english = glosses.joinToString("; ")
+        val translated = if (tongue == ENGLISH) listOf(null) else translator.translate(listOf(glosses.joinToString(", ")), language)
+        val meaning = translated?.let { it.firstOrNull()?.let(ReadingMeanings::withoutRepeats) ?: english }
+        return WordMeaning(word, meaning, failed = translated == null)
     }
 
     fun dismissWord() {
@@ -264,5 +288,10 @@ internal class Tutoring(
     fun stopExplaining() {
         explanationJob?.cancel()
         songExplanationJob?.cancel()
+    }
+
+    private companion object {
+        const val JAPANESE = "ja"
+        const val ENGLISH = "en"
     }
 }

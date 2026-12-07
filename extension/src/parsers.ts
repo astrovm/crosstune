@@ -62,7 +62,27 @@ export function spotify(html: string, type: ItemType): Metadata | null {
         ? str(entity["subtitle"]).trim()
         : "";
   const lengthMs = num(entity["duration"]);
+  if (type === "album") {
+    const explicit = spotifyExplicit(entity["trackList"]);
+    return explicit === undefined ? { title, artist, type } : { title, artist, type, explicit };
+  }
   return type === "track" && lengthMs > 0 ? { title, artist, type, lengthMs } : { title, artist, type };
+}
+
+/** How many songs Spotify's embed page lists at most. */
+const SPOTIFY_EMBED_SONGS = 100;
+
+/**
+ * Whether an album on Spotify's embed page is its explicit edition, by its songs: Spotify calls the album itself not
+ * explicit even when it is, as DAMN.'s explicit edition, 13 of whose 14 songs it calls explicit. One explicit song says
+ * it is. That none is says it isn't only when the page lists them all and says of each: it lists 100 at most (The
+ * Complete Stevie Wonder's 579, 2026-12-06). The app also has the album page's count; a browser isn't given it.
+ */
+function spotifyExplicit(trackList: unknown): boolean | undefined {
+  const said = list(trackList).map((song) => obj(song)?.["isExplicit"]);
+  if (said.includes(true)) return true;
+  const whole = said.length > 0 && said.length < SPOTIFY_EMBED_SONGS && said.every((explicit) => typeof explicit === "boolean");
+  return whole ? false : undefined;
 }
 
 // Video titles often carry release noise such as "(Official Video)" or "[Lyrics]".
@@ -216,6 +236,9 @@ export function youtubeMusicPage(answer: unknown, type: ItemType): Metadata | nu
 }
 
 /** iTunes Lookup API result for a song, album or artist. */
+/** Apple's collectionExplicitness: the explicit edition, or a clean one, edited or never explicit. */
+const APPLE_EXPLICITNESS: Partial<Record<string, boolean>> = { explicit: true, cleaned: false, notExplicit: false };
+
 export function appleMusic(answer: unknown, type: ItemType): Metadata | null {
   const result = objects(obj(answer)?.["results"])[0];
   if (result === undefined) return null;
@@ -226,6 +249,8 @@ export function appleMusic(answer: unknown, type: ItemType): Metadata | null {
     found = { title: str(result["trackName"]), artist, type, ...(length > 0 ? { lengthMs: length } : {}) };
   } else if (type === "album") {
     found = { title: removeSuffix(removeSuffix(str(result["collectionName"]), " - Single"), " - EP"), artist, type };
+    const explicit = APPLE_EXPLICITNESS[str(result["collectionExplicitness"])];
+    if (explicit !== undefined) found.explicit = explicit;
   } else {
     found = { title: artist, artist: "", type };
   }
@@ -251,6 +276,13 @@ export function deezer(answer: unknown, type: ItemType): Metadata | null {
   const artist = type === "track" || type === "album" ? str(obj(json["artist"])?.["name"]) : "";
   const length = num(json["duration"]);
   if (title.trim() === "") return null;
+  if (type === "album") {
+    // An album says which edition it is, and its barcode, which finds that edition on TIDAL.
+    const explicit = json["explicit_lyrics"];
+    // Only as text, as a number would have lost a barcode's leading zeros.
+    const upc = typeof json["upc"] === "string" ? json["upc"].trim() : "";
+    return { title, artist, type, ...(typeof explicit === "boolean" ? { explicit } : {}), ...(upc === "" ? {} : { upc }) };
+  }
   return { title, artist, type, ...(type === "track" && length > 0 ? { lengthMs: length * 1000 } : {}) };
 }
 

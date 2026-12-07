@@ -54,7 +54,7 @@ class PlayQueueTest {
     @After
     fun tearDown() {
         scope.cancel()
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.lookupDispatcher = Dispatchers.IO
     }
 

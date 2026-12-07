@@ -3,13 +3,13 @@
 // flow for one link (LinkResolver, ExactMatcher, Destinations) without the parts that only the
 // app needs. Whatever can't be told leaves the link alone, so the user is never stuck.
 
-import { Apis } from "./apis.ts";
+import { Apis, musicBrainzPages } from "./apis.ts";
 import type { Fetcher } from "./http.ts";
 import { Unreachable } from "./http.ts";
 import { fromUrl, isShortLink, linkFromPage, youtubePlaylistOn, youtubeVideoOn, type MusicLink } from "./links.ts";
 import { canMatchExactly, lookFor } from "./matcher.ts";
 import { resolveMetadata } from "./resolver.ts";
-import { searchQuery, searchUrl, type Service } from "./services.ts";
+import { searchQuery, searchUrl, type Metadata, type Service } from "./services.ts";
 
 /** How the destination was found, for the one who wants to know: the same item, the same YouTube video, or a search. */
 export type How = "exact" | "direct" | "search";
@@ -20,6 +20,8 @@ export interface Io {
   fetch: Fetcher;
   /** The two-letter country the user is in, or blank when unknown. */
   country: string;
+  /** How a wait between two requests to MusicBrainz is waited out, cut short by the signal; a timer unless a test says otherwise. */
+  pause?: (ms: number, signal?: AbortSignal) => Promise<void>;
 }
 
 const LEAVE: Decision = { kind: "leave" };
@@ -45,7 +47,7 @@ export async function decide(rawUrl: string, preferred: Service, io: Io): Promis
   } catch {
     return LEAVE;
   }
-  const apis = new Apis(io.fetch, io.country);
+  const apis = new Apis(io.fetch, io.country, io.pause);
   try {
     const link = isShortLink(url) ? await followShortLink(url, io) : fromUrl(url);
     if (link === null || link.service === preferred) return LEAVE;
@@ -55,6 +57,16 @@ export async function decide(rawUrl: string, preferred: Service, io: Io): Promis
     if (error instanceof Unreachable) return LEAVE;
     throw error;
   }
+}
+
+/**
+ * [metadata] with what [link] says of who it is, as TIDAL finds an artist by it: Deezer has other artists of most names,
+ * as the band Low's. A Deezer link names its own; another service's artist link may name them through MusicBrainz.
+ */
+function withOwnArtist(metadata: Metadata, link: MusicLink): Metadata {
+  if (link.service === "deezer") return { ...metadata, deezerId: link.id };
+  const pages = musicBrainzPages(link);
+  return pages.length > 0 ? { ...metadata, artistPages: pages } : metadata;
 }
 
 async function decideFor(link: MusicLink, preferred: Service, io: Io, apis: Apis): Promise<Decision> {
@@ -72,8 +84,7 @@ async function decideFor(link: MusicLink, preferred: Service, io: Io, apis: Apis
   const metadata = await resolveMetadata(link, io.fetch, apis);
   if (metadata === null) return LEAVE;
   if (canMatchExactly(preferred, metadata.type)) {
-    // A Deezer link names its own artist, as TIDAL finds them: Deezer has other artists of most names, as the band Low's.
-    const match = await lookFor(preferred, link.service === "deezer" ? { ...metadata, deezerId: link.id } : metadata, apis);
+    const match = await lookFor(preferred, withOwnArtist(metadata, link), apis);
     if (match.kind === "found") return go(match.url, "exact");
     if (match.kind === "failed") return LEAVE;
   }

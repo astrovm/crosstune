@@ -12,6 +12,30 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class SongNamesEdgesTest {
 
+    /** A sign that normalize drops and NFKC would read as letters is a space, and nothing else is: wide letters are narrow ones. */
+    @Test
+    fun aNameReadsASignNormalizeDropsAsASpace() {
+        assertEquals("Song Title", SongNames.narrowName("Song™Title"))
+        assertEquals(" -ute 5 ", SongNames.narrowName("℃-ute 5㎏"))
+        // A currency sign NFKC writes in letters is one too, though it isn't a symbol as "™" is.
+        assertEquals("Band ", SongNames.narrowName("Band₨"))
+        // A sign that has no letters in it is left as it is, and so is a mark, a space or a sign between names.
+        assertEquals("A❤B & C", SongNames.narrowName("A❤B & C"))
+        assertEquals("Café", SongNames.narrowName("Café"))
+        // Letters and digits written another way are read as the plain ones, even past the first 65,536.
+        assertEquals("112 fi A", SongNames.narrowName("１１２ ﬁ 𝐀"))
+        // So is a letter in a circle or a box, though normalize drops it as it does a sign.
+        assertEquals("Song (inst) A", SongNames.narrowName("Song (ⓘⓝⓢⓣ) 🄰"))
+    }
+
+    /** A title's "6 ft. Under" is a height, but a credit has none: its guest is cut after a number too. */
+    @Test
+    fun aCreditsGuestIsCutAfterANumber() {
+        assertEquals("112", SongNames.withoutGuests("112 feat. Guest"))
+        assertEquals("Blink-182", SongNames.withoutGuests("Blink-182 ft. Guest"))
+        assertEquals("Band", SongNames.withoutGuests("Band (feat. Guest)"))
+    }
+
     @Test
     fun recordingNotesUseEveryTitleDelimiterWithoutLosingTheName() {
         val tags = listOf("(Live)", "[Live]", "【Live】", "「Live」", "〔Live〕", "（Live）", "［Live］", " - Live", " – Live", " — Live")
@@ -292,6 +316,19 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aNameOfMarksOnlyIsTheSameOnlyAsTheSameMarks() {
+        assertTrue(SongNames.same("♪♪♪", "♪♪♪ "))
+        assertTrue(SongNames.same("♪♪♪", "♪♪♪ - Remastered"))
+        assertFalse(SongNames.same("♪♪♪", "♪"))
+        assertFalse(SongNames.same("♪♪♪", "♪ - Remastered"))
+        assertFalse(SongNames.same("♪", "★"))
+        assertFalse(SongNames.same("♪♪♪", ""))
+        // Its version too: a remix of ♪ is not one of ★.
+        assertTrue(SongNames.sameVersion("♪ (Remix)", "♪ (2022 Remix)"))
+        assertFalse(SongNames.sameVersion("♪ (Remix)", "★ (2022 Remix)"))
+    }
+
+    @Test
     fun aCreditHoldingAnotherIsTheSameArtistFromEitherSide() {
         assertTrue(SongNames.sameArtist("Randy Nota Loca", "Randy"))
         assertTrue(SongNames.sameArtist("Randy", "Randy Nota Loca"))
@@ -312,6 +349,66 @@ class SongNamesEdgesTest {
         // No name to look for is in nothing; nothing to look in has everything.
         assertFalse(SongNames.artistInside("", "Bad Bunny"))
         assertTrue(SongNames.artistInside("Bad Bunny", ""))
+    }
+
+    @Test
+    fun aSignBetweenNamesSplitsHoweverItIsSpaced() {
+        // Issue #1474: services write two different artists as "X/Y" with no spaces, Japanese credits most of all, so a
+        // sign splits a credit with or without spaces around it, and a row by either name is theirs.
+        assertEquals(listOf("川村ミナ", "Blue Sky Band"), SongNames.artistNames("川村ミナ/Blue Sky Band"))
+        assertTrue(SongNames.sameArtist("川村ミナ/Blue Sky Band", "川村ミナ"))
+        for (credit in listOf("Fake Duo & Corvo", "Fake Duo / Corvo", "Fake Duo&Corvo", "Fake Duo/Corvo")) {
+            assertEquals(credit, listOf("Fake Duo", "Corvo"), SongNames.artistNames(credit))
+            assertTrue(credit, SongNames.sameArtist(credit, "Corvo"))
+        }
+        // A name written with the sign matches itself whole, and a row by half of it, as an act may be credited so.
+        assertTrue(SongNames.artists("Lena&Linus").containsAll(setOf("lena", "linus", "lenalinus")))
+        assertTrue(SongNames.sameArtist("Lena&Linus", "Lena&Linus"))
+        assertTrue(SongNames.sameArtist("Lena&Linus", "Linus"))
+        assertTrue(SongNames.sameArtist("AC/DC", "AC/DC"))
+    }
+
+    @Test
+    fun aNameKnownWholeIsOneNameWhereACreditHoldsIt() {
+        // Issue #1474: once "AC/DC" is known as one band, a credit holding it reads it whole, whatever its case.
+        assertEquals(setOf("acdc"), SongNames.artists("AC/DC", "AC/DC"))
+        assertEquals(setOf("acdc", "guest", "acdcguest"), SongNames.artists("ac/dc & Guest", "AC/DC"))
+        assertEquals(setOf("dc"), SongNames.artists("DC", "AC/DC"))
+        assertEquals(setOf("acdc", "acdcacdc"), SongNames.artists("AC/DC, AC/DC", "AC/DC"))
+        // A name it holds that a conjunction joins is whole too; other names are split as ever.
+        assertEquals(setOf("zionylennox", "q", "zionylennoxq"), SongNames.artists("Zion y Lennox & Q", "Zion y Lennox"))
+        assertEquals(setOf("simon", "garfunkel", "simongarfunkel"), SongNames.artists("Simon & Garfunkel", "Other"))
+        assertEquals(SongNames.artists("A & B"), SongNames.artists("A & B", null))
+        assertEquals(SongNames.artists("A & B"), SongNames.artists("A & B", " "))
+        assertEquals("acdc", SongNames.wholeArtist("The AC/DC"))
+    }
+
+    @Test
+    fun aNameKnownWholeIsFoundAsTheRuleComparesNames() {
+        // As [SongNames.wholeArtist] compares them, whatever the accents, case and spaces: the rule's switch and its reading
+        // agree on what all of the credit is.
+        assertEquals(setOf("acdc", "guest", "acdcguest"), SongNames.artists("AC/DC & Guest", "ÁC/DC"))
+        assertEquals(setOf("acdc", "guest", "acdcguest"), SongNames.artists("AC / DC & Guest", "AC/DC"))
+        assertEquals(setOf("acdc", "guest", "acdcguest"), SongNames.artists("The AC/DC & Guest", "AC/DC"))
+        assertEquals(setOf("guest", "acdc", "guesttheacdc"), SongNames.artists("Guest, The AC/DC", "AC/DC"))
+        // Only on a name's bounds: "MAC/DC" holds "AC/DC" in its letters, but is another name.
+        assertEquals(SongNames.artists("MAC/DC & Guest"), SongNames.artists("MAC/DC & Guest", "AC/DC"))
+        assertEquals(SongNames.artists("AC/DCX & Guest"), SongNames.artists("AC/DCX & Guest", "AC/DC"))
+        // A name of no letters is no name.
+        assertEquals(setOf("acdc"), SongNames.artists("AC/DC & ???", "AC/DC"))
+    }
+
+    @Test
+    fun aNameKnownWholeIsFoundInACreditWrittenWide() {
+        // Read narrowName, as artists(credit) reads a credit: a wide "／" and "＆" are separators, and wide letters are letters.
+        val acDcAndGuest = setOf("acdc", "guest", "acdcguest")
+        assertEquals(acDcAndGuest, SongNames.artists("ＡＣ／ＤＣ ＆ Guest", "AC/DC"))
+        assertEquals(acDcAndGuest, SongNames.artists("AC／DC & Guest", "AC/DC"))
+        assertEquals(acDcAndGuest, SongNames.artists("AC/DC & Guest", "ＡＣ／ＤＣ"))
+        assertEquals(SongNames.wholeArtist("AC/DC"), SongNames.wholeArtist("ＡＣ／ＤＣ"))
+        // Where it holds none of it, it's as artists(credit), wide or not.
+        assertEquals(SongNames.artists("Ａ ＆ Ｂ"), SongNames.artists("Ａ ＆ Ｂ", "AC/DC"))
+        assertEquals(setOf("a", "b", "ab"), SongNames.artists("Ａ ＆ Ｂ", "AC/DC"))
     }
 
     @Test
@@ -354,6 +451,16 @@ class SongNamesEdgesTest {
         assertFalse(SongNames.leadInside("Corvo Lantern", "!!!, Corvo"))
         assertFalse(SongNames.leadInside("!!!, Corvo", "Corvo Lantern"))
         assertTrue(SongNames.leadInside("Corvo", "!!!, Corvo"))
+        // So does a first name of signs that read as letters only when narrowed, as "™", on either side.
+        assertFalse(SongNames.leadInside("Corvo", "™, Corvo Lantern"))
+        assertFalse(SongNames.leadInside("™ & Corvo Lantern", "Corvo"))
+        assertFalse(SongNames.leadInside("Corvo", "™ ℃, Corvo Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "Corvo™ Lantern"))
+        // A sign anywhere else reads as a space, as in the credit's names: it still splits off an "and" or an article.
+        assertTrue(SongNames.leadInside("Corvo Star", "Corvo™and Lantern"))
+        assertTrue(SongNames.leadInside("Corvo", "™The Corvo Lantern"))
+        // A sign beside a word is no name of signs alone: "The ™" is a first name, as "The" is.
+        assertTrue(SongNames.leadInside("The ™, Corvo Lantern", "Corvo Lantern Star"))
         // A guest counts by its whole name only (Issue #1355).
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band feat. Corvo"))
         assertFalse(SongNames.leadInside("Corvo Lantern", "Fake Band (feat. Corvo)"))

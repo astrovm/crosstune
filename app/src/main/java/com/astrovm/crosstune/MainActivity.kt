@@ -106,7 +106,8 @@ class MainActivity : ComponentActivity() {
                 // Signed in, ChatGPT picks a song named otherwise among the results when nothing matches by name.
                 val matcher = ExactMatcher(
                     client, cache = cache("lookups.json"), apis = apis, pick = tutor::pickSong,
-                    missingForMs = MISSING_FOR_MS, spotifyArtist = musicBrainz::spotifyArtist, artistAliases = musicBrainz.matcherArtistAliases
+                    missingForMs = MISSING_FOR_MS, spotifyArtist = musicBrainz::spotifyArtist, artistAliases = musicBrainz.matcherArtistAliases,
+                    linkedArtistIsrcs = musicBrainz::linkedArtistIsrcs
                 )
                 MainViewModel(
                     LinkResolver(client, apis = apis),
@@ -416,9 +417,15 @@ class MainActivity : ComponentActivity() {
         @VisibleForTesting
         internal var lyricsMatchingDispatcher: CoroutineDispatcher? = null
 
+        /** The apps that refused repeating the song, one for every playback source while Crosstune runs. */
+        private val repeatOneRefusals = RepeatOneRefusals()
+
+        /** A playback source of the phone's media sessions, sharing what's learned of them with the others. */
+        internal val sessionPlayback: (Context) -> PlaybackSource = { MediaSessionPlayback(it, repeatOneRefusals = repeatOneRefusals) }
+
         /** What music apps are playing, which a song's timed words follow. */
         @VisibleForTesting
-        internal var playbackFactory: (Context) -> PlaybackSource = ::MediaSessionPlayback
+        internal var playbackFactory: (Context) -> PlaybackSource = sessionPlayback
 
         /** The small YouTube player a card's line plays in when its music app can't move to the line. */
         @VisibleForTesting
@@ -1304,12 +1311,15 @@ class MainActivity : ComponentActivity() {
         val apps = effect.packageName?.let { MusicService.appLinksIn(it, effect.url) }.orEmpty()
         // An app that opens no page of its website's is asked for the song by search instead.
         val search = effect.packageName?.let { MusicService.searchIn(it, effect.url, effect.asking) }
-        val opened = search?.let { tryStartActivityTwice(it.addFlags(flags)) } == true || apps.any { (app, link) ->
+        val inApp = search?.let { tryStartActivityTwice(it.addFlags(flags)) } == true || apps.any { (app, link) ->
             // Closing as it opens it gives Crosstune the time to open it again; a screen that stays doesn't.
             if (!effect.finishAfterOpen && MusicService.ofOwnApp(app) == MusicService.QOBUZ) openLeavingTimeToOpenAgain(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(app))
             else tryStartMusicActivity(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(app).addFlags(flags))
-        } || openOutsideCrosstune(uri, flags)
+        }
+        val opened = inApp || openOutsideCrosstune(uri, flags)
         effect.qobuz?.started(opened)
+        // Only a song opened in its app has an app load another song; a browser, a sign-in page or an update has none.
+        if (inApp) viewModel.songOpenedInApp()
         when {
             !opened -> viewModel.showError(AppError.NO_APP_TO_OPEN)
             floatOn -> floatOn()

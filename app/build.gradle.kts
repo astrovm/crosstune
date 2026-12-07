@@ -342,14 +342,17 @@ val shots = tasks.register<Test>("shots") {
 
 // The app's lookups on the songs people play most, against the real services, a report per song.
 // scripts/songcheck/songcheck.py runs it, with the songs and their previews fetched ahead.
+val songcheckTest = providers.gradleProperty("songcheckTest").orElse("com.astrovm.crosstune.songcheck.SongCheck")
 val songCheck = tasks.register<Test>("songCheck") {
     group = "verification"
     description = "Checks lyrics, timing, chords, readings and translations on the top songs. Run scripts/songcheck/songcheck.py instead."
     val unitTests = tasks.named<Test>("testDebugUnitTest").get()
     testClassesDirs = unitTests.testClassesDirs
     classpath = unitTests.classpath
-    filter.includeTestsMatching(providers.gradleProperty("songcheckTest").getOrElse("com.astrovm.crosstune.songcheck.SongCheck"))
+    filter.includeTestsMatching(songcheckTest.get())
     systemProperty("songcheck.dir", providers.gradleProperty("songcheckDir").getOrElse(rootProject.file("build/songcheck").path))
+    // Where ReadingsAudit writes the readings: scripts/readingsaudit/readingsaudit.py names a new folder for each run.
+    providers.gradleProperty("readingsauditOut").orNull?.let { systemProperty("readingsaudit.out", it) }
     testLogging.showStandardStreams = true
     outputs.upToDateWhen { false }
 }
@@ -512,8 +515,9 @@ tasks.withType<Test>().configureEach {
     if (name != "shots") filter.excludeTestsMatching("com.astrovm.crosstune.shots.*")
     if (name != "songCheck") filter.excludeTestsMatching("com.astrovm.crosstune.songcheck.*")
     if (name != "notices") filter.excludeTestsMatching("com.astrovm.crosstune.notices.*")
-    // The notices check runs no app code, so it needs no Android runtime.
-    if (name != "notices") dependsOn(robolectricDeps)
+    // Notices runs no app code. The JMdict table uses only the Japanese reader, which needs no Android APIs.
+    val jmdict = name == songCheck.name && songcheckTest.get() == "com.astrovm.crosstune.songcheck.JmdictReadings"
+    if (name != "notices" && !jmdict) dependsOn(robolectricDeps)
     systemProperty("robolectric-deps.properties", layout.buildDirectory.file("robolectric-deps.properties").get().asFile.path)
     // Robolectric loads a full Android runtime per SDK level the tests use.
     maxHeapSize = "3g"
