@@ -625,6 +625,11 @@ afterEvaluate {
     tasks.withType<pl.droidsonroids.gradle.pitest.PitestTask>().configureEach {
         providers.gradleProperty("mutateLines").orNull?.let {
             inputs.file(it).withPathSensitivity(PathSensitivity.NONE)
+            // The Compose shapes are part of what a run gives: a run the build cache gives back brings them too.
+            // The plugin adds to the file, so each run starts it empty.
+            val shapes = layout.buildDirectory.file("mutants/shapes.tsv")
+            outputs.file(shapes).withPropertyName("composeShapes")
+            doFirst { shapes.get().asFile.delete() }
         }
         dependsOn(robolectricDeps)
         // What the unit tests run with, like the app's resources, which Robolectric reads. The app's own
