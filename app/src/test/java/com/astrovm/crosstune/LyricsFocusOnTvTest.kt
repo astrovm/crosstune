@@ -641,12 +641,16 @@ class LyricsFocusOnTvTest {
     }
 
     @Test
-    fun theWordsGoingBackToLoadingLeaveTheRemoteOnTheCardsFirstToolNotOnTheBar() {
+    fun theFirstLineOpenToStudyClosesAsTheWordsGoBackToLoadingAndStaysClosed() {
         show(following = null)
         studyAWordOf("The first made up line")
+        // Loading words have no lines, the first no more than the rest, so there's no empty line left to save.
         change { words(it, loading = true) }
-        assertTrue("The card closed", cardOpen())
-        assertOnlyFocused(saveLine)
+        assertFalse("The card stayed over the loading words", cardOpen())
+        assertEquals("The word looked up stayed", 1, wordsPutAway)
+        assertOnlyFocused(tool(R.string.visuals_options))
+        change { words(it) }
+        assertFalse("The card opened again on the words that came", cardOpen())
     }
 
     @Test

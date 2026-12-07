@@ -2170,8 +2170,8 @@ private fun LyricLines(state: UiState, onStudy: (Int) -> Unit, studied: Int?, st
 /** The line last open to study, asked for by [studiedLine] as its card goes. */
 private fun Modifier.studied(studied: Boolean, studiedLine: FocusRequester): Modifier = if (studied) focusRequester(studiedLine) else this
 
-/** The line at [index] of the words shown, as its card shows it; null once they have no such line. */
-private fun studiedText(state: UiState, index: Int): String? = state.lyricLines.getOrNull(index)?.text ?: state.lyrics.lines().getOrNull(index)
+/** The line at [index] of the words shown, as its card shows it; null once they have no such line, as none while they load. */
+private fun studiedText(state: UiState, index: Int): String? = state.lyricLines.getOrNull(index)?.text ?: state.lyrics.takeIf { it.isNotEmpty() }?.lines()?.getOrNull(index)
 
 /** A song's [lines] down the screen, each no wider than reads well and fading out at the list's edges. */
 @Composable
