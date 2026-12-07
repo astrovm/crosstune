@@ -271,20 +271,33 @@ class SheetPullTest {
 
     @Test
     fun aTouchAndroidTookBackSendsASheetPulledDownBackUpAndNeverOut() {
-        val pull = pulled(FAR + 40)
+        val pull = pulled(0f)
         pull.touchStarted()
+        pull.by(FAR + 40)
         pull.touchTaken()
         frames.toTheEnd()
         assertEquals(0f, pull.down, 0f)
         // The end of what a scroll under it was doing is no let go either, whichever of the two comes first.
         val connection = pull.pastTop { gone++ }
         pull.by(FAR + 40)
-        runBlocking { assertEquals(Velocity(0f, 0f), connection.onPreFling(Velocity.Zero)) }
+        runBlocking { assertEquals(Velocity(0f, 5f), connection.onPreFling(Velocity(0f, 5f))) }
         assertEquals(0, gone)
         // And the next touch is its own.
         pull.touchStarted()
+        pull.by(1f)
         runBlocking { connection.onPreFling(Velocity(0f, 5f)) }
         assertEquals(1, gone)
+    }
+
+    @Test
+    fun theScrimIsAllThereWhereASheetIsOpenAndFadesAsItGoesDownTillItIsNoneWhereItIsOut() {
+        // Before it's measured, there is nothing to take it from.
+        assertEquals(1f, SheetPull(CoroutineScope(Dispatchers.Unconfined + frames)).shown, 0f)
+        assertEquals(1f, pulled(0f).shown, 0f)
+        assertEquals(0.75f, pulled(TALL / 4).shown, 0.001f)
+        assertEquals(0f, pulled(TALL).shown, 0f)
+        // Past its height, as a taller sheet that is still going out is, it is none, not less.
+        assertEquals(0f, pulled(TALL).apply { tallAs(TALL / 2) }.shown, 0f)
     }
 
     @Test

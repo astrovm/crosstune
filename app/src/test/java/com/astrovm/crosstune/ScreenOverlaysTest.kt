@@ -559,6 +559,49 @@ class ScreenOverlaysTest {
     }
 
     @Test
+    fun inTheCoverAPullWithTwoFingersLetGoByTheSecondAtASpeedPutsTheSheetAwayAtThatSpeed() {
+        headedSheet()
+        compose.onNodeWithText("Header").performTouchInput {
+            down(0, center)
+            down(1, center + Offset(30f, 0f))
+            // Slowly, short of far and short of a flick, then the first finger is lifted.
+            moveBy(0, Offset(0f, 25f), delayMillis = 500)
+            moveBy(0, Offset(0f, 10f), delayMillis = 300)
+            up(0)
+        }
+        compose.waitForIdle()
+        assertEquals(0, dismissed)
+        // The second goes on, quick, and its speed is taken from where it was when the first lifted.
+        compose.onNodeWithText("Header").performTouchInput {
+            moveBy(1, Offset(0f, 10f), delayMillis = 10)
+            advanceEventTime(5)
+            up(1)
+        }
+        compose.waitForIdle()
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun inTheCoverAPullWithTwoFingersLetGoByTheSecondAtOnceGoesAtTheSecondsSpeedAndNotTheFirstsAndAJumpBetweenThem() {
+        headedSheet()
+        val open = top("Header")
+        compose.onNodeWithText("Header").performTouchInput {
+            // The second finger is a long way below the first, and still.
+            down(0, center)
+            down(1, center + Offset(30f, 150f))
+            moveBy(0, Offset(0f, 25f), delayMillis = 20)
+            moveBy(0, Offset(0f, 15f), delayMillis = 20)
+            advanceEventTime(10)
+            up(0)
+            advanceEventTime(10)
+            up(1)
+        }
+        compose.waitForIdle()
+        assertEquals(0, dismissed)
+        assertEquals(open, top("Header"))
+    }
+
+    @Test
     fun onATvASheetHasNoHandleAsTheRemoteCantDragIt() {
         coverSheet(touch = false)
         compose.onNodeWithText("Line 0").assertExists()
@@ -602,16 +645,15 @@ class ScreenOverlaysTest {
     @Test
     fun inTheCoverTheScrimFadesAsTheSheetIsPulledDownAndIsBackWhenItGoesBackUp() {
         coverSheet()
-        // The corner is the scrim's, beside the sheet, over nothing: its alpha is the scrim's.
-        fun scrim() = compose.onRoot().captureToImage().asAndroidBitmap().getPixel(2, 2) ushr 24
+        // The corner is the scrim's, beside the sheet: the more of it there is, the darker it is over the screen's own color.
+        fun scrim() = compose.onRoot().captureToImage().asAndroidBitmap().getPixel(2, 2) and 0xFF
         val open = scrim()
-        assertTrue(open > 0)
         handle.performTouchInput {
             down(center)
             repeat(STEPS) { moveBy(Offset(0f, 20f), delayMillis = 100) }
         }
         compose.waitForIdle()
-        assertTrue("scrim $open then ${scrim()}", scrim() < open)
+        assertTrue("scrim $open then ${scrim()}", scrim() > open)
         handle.performTouchInput { cancel() }
         compose.waitForIdle()
         assertEquals(open, scrim())
