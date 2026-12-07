@@ -1,15 +1,15 @@
 # Ledger verdicts for PR #1315
 
-Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `d5c36db9` of `t3/fix-missed-mutants` (origin/main f2e7ff26 merged in).
+Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `c4153011` of `t3/fix-missed-mutants` (origin/main 0b6ba6df merged in).
 
 1. The verdicts:
-   a. Caught: a test at the ledger commit 2f5b9ae6c catches the mutant at the head, or PIT stops it with a timeout or a memory error.
+   a. Caught: a test on main catches the mutant at the head: one at the ledger commit 2f5b9ae6c, or, for 32 ExactMatcher.kt rows, one on main since PR #1335 merged. PIT stopping it with a timeout or a memory error counts too.
    b. Killed: a test this PR added or changed catches it.
    c. Rewritten: the method is still there, but the mutant is not.
    d. Excluded: `AppMutationExclusions` leaves it out, with a one-line reason and a test in `tools/pitest-changed-lines`.
    e. Gone: the method is not there any more.
    f. No verdict: the mutant survives at the head.
-2. CI at the head: `./gradlew :app:ci :pitest-changed-lines:test` passes (run here in two parts, unit tests then `:app:ci`, as one run at once ran out of the sandbox's 15 GB).
+2. CI at the head: `./gradlew :app:ci :pitest-changed-lines:test` passed at c4153011, in two parts: 6,481 unit tests and the 100 tool tests, then `:app:ci`.
 3. Row numbers below are line numbers in the `.tsv` file, counted from 1.
 4. `verdicts.json` has each row with its paired mutant: the PIT part, the line at the head, the status and the killing test. For Readings rows 29, 30, 58 and 59 it is the mutant part D01 saw survive, which the exclusions now leave out.
 
@@ -20,6 +20,10 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `d5c36
   - 877f153e pulled the owner commit 5f98b294 (`readings-golden.tsv`).
   - 2b303c38 merged origin/main at 56d3a918 (PR #1403, #1416, #1397, #1419). In the `LyricsFinder.kt` conflict, main drops NetEase words under every version (`discardNetEase`), and this branch reads `picked.own`. Both are kept.
   - fac92f91 merged origin/main at f2e7ff26 (PR #1414, #1398, #1431), with no conflict. It moved 6 places of the exclusions in `MainActivity.kt` and `MainViewModel.kt`; d5c36db9 moves them to where that code is now.
+  - 6579ef36 merged origin/main at 00e00452 (PR #1502, #1466, #1335 and 13 more). `HistoryStore.kt` takes main's version, which replaces the dead check this PR took out. d504ee67 moves the places, and drops PR #1335's own lines from the `ExactMatcher` rules.
+  - 78a8bbcf merged origin/main at 27fb5b86 (PR #1435), with no conflict. 491c72b9 moves the Readings places.
+  - 5792f2f3 merged origin/main at a469b818 (PR #1440), with no conflict. 2deb8812 moves the places in `ExactMatcher.kt`, `MetadataParsers.kt` and `MainViewModel.kt`.
+  - c140e08c merged origin/main at 0b6ba6df (PR #1482, #1450). `MusicBrainz.kt` takes main's version: its new pacing replaces the clock this PR passed in. `MusicBrainzTest` keeps this PR's exact pacing test on the test's clock. c4153011 moves the places.
 - After the merges, `git diff --name-only origin/main HEAD` and `git diff --name-only origin/main...HEAD` list the same files: only this PR's own.
 - Commits on top since the first merge, oldest first:
   - `f19b767b` chore(pitest): move the exclusions that name a line to where main's merge put those lines
@@ -57,17 +61,30 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `d5c36
   - `55766f1b` fix(pitest): fail the census on app classes built from other sources than the checkout's
   - `c024416e` test(pitest): name what a moved place's line holds now, where its code went, and the lines and hash to set
   - `d5c36db9` chore(pitest): move the places main's merge moved in MainActivity and MainViewModel
+  - `eefd71bb` fix(pitest): have the Kotlin compile note what it read and wrote, so the census fails on classes a skipped compile left
+  - `36cf5050` fix(pitest): note the Kotlin compile's inputs with lazy values and an object, so the configuration cache can store it
+  - `d504ee67` chore(pitest): move the places main's merge moved, and drop PR #1335's own lines now that it is in main
+  - `9fe813f0` test(lookup): keep one Config import where main's merge added a second
+  - `f7d958c2` test(lyrics): run the main thread in the line sheet's waits from main's merge
+  - `8c8627e7` test(lyrics): scroll the followed app's button into view in main's scrolling bar
+  - `491c72b9` chore(pitest): move the Readings places PR #1435's merge moved
+  - `2deb8812` chore(pitest): move the places PR #1440's merge moved in ExactMatcher, MetadataParsers and MainViewModel
+  - `851cb2c4` fix(matcher): a link with no title opens no row named only by its credit
+  - `31a2181f` test(matcher): an album over an hour picks its row by a length in hours
+  - `34aea58d` test(pitest): leave out the Latin credit mutants that only add a blank spelling or the whole title again
+  - `3e3515c4` test(matcher): a row's length in four parts is no length
+  - `c4153011` chore(pitest): move the places PR #1450's merge moved in ExactMatcher and MainActivity
 
 ## Counts per verdict
 
-5. Caught: 373.
-6. Killed: 359.
-7. Rewritten: 535.
-8. Excluded: 121.
+5. Caught: 405.
+6. Killed: 360.
+7. Rewritten: 536.
+8. Excluded: 125.
 9. Gone: 181.
-10. No verdict: 38.
+10. No verdict: 0.
 11. Total: 1607 ledger rows.
-12. `verdicts.json` has 1609 entries: these 1607 ledger rows and the 2 PR #1419 rows at the end of this report (`"extra": true`). Over all 1609: 373 caught, 359 killed, 535 rewritten, 123 excluded, 181 gone, 38 no verdict. The counts above and `counts.tsv`'s TOTAL row are the ledger's alone; its EXTRA and ALL rows add the PR #1419 rows.
+12. `verdicts.json` has 1609 entries: these 1607 ledger rows and the 2 PR #1419 rows at the end of this report (`"extra": true`). Over all 1609: 405 caught, 360 killed, 536 rewritten, 127 excluded, 181 gone, 0 no verdict. The counts above and `counts.tsv`'s TOTAL row are the ledger's alone; its EXTRA and ALL rows add the PR #1419 rows.
 
 ## Counts per ledger file
 
@@ -80,7 +97,7 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `d5c36
 | Components | 17 | 1 | 13 | 3 | 0 | 0 | 0 |
 | CrosstuneScreen | 130 | 7 | 27 | 49 | 8 | 39 | 0 |
 | CrosstuneWidget | 18 | 11 | 3 | 0 | 4 | 0 | 0 |
-| ExactMatcher | 56 | 7 | 5 | 2 | 3 | 1 | 38 |
+| ExactMatcher | 56 | 39 | 6 | 3 | 7 | 1 | 0 |
 | FixCenter | 56 | 25 | 6 | 18 | 7 | 0 | 0 |
 | FloatingLyrics | 18 | 9 | 3 | 4 | 0 | 2 | 0 |
 | FloatingLyricsService | 65 | 57 | 3 | 3 | 2 | 0 | 0 |
@@ -103,7 +120,7 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `d5c36
 | SungReadings | 9 | 1 | 4 | 2 | 0 | 2 | 0 |
 | SungTiming | 15 | 6 | 0 | 4 | 5 | 0 | 0 |
 | SungWords | 25 | 4 | 17 | 3 | 1 | 0 | 0 |
-| **Total** | **1607** | **373** | **359** | **535** | **121** | **181** | **38** |
+| **Total** | **1607** | **405** | **360** | **536** | **125** | **181** | **0** |
 
 ## The 8 Readings.kt rows of the last round
 
@@ -116,80 +133,81 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `d5c36
 19. Row 58: line 899, `modernPiece`, ConditionalsBoundaryMutator, index 786. Excluded. Each token starts and ends at `origins` of a letter, which is where a letter or a pair of the old spelling starts, or at the end. A pair's change is its second letter, so it is never there. A changed ひ, ふ or へ makes one letter, so it is at a token edge only if a token starts on it, and line 891 returns null first. Measured too: 709,731 generated old-kana lines, 0 read otherwise, and an instrumented copy saw the edge 0 times in 384,294 checks.
 20. Row 59: line 899, `modernPiece`, ConditionalsBoundaryMutator, index 793. Excluded, for the same reason as row 58, at the token's other edge.
 
-## Rows with no verdict
+## The 38 ExactMatcher.kt rows that waited on PR #1335
 
-### ExactMatcher.kt
+21. PR #1335 is on main since f06a7c30f. PIT ran at c4153011 on every line of the 21 methods these rows name: 435 mutants, 434 killed. The one left, a negated condition in `namesOf` at line 2537, is main's code and no ledger row. Lines are at the head.
+22. Row 1: line 255, `matchForQueue`, NegateConditionalsMutator: caught. By aQueueTakesEachVideoOnceAndStaysWithinWhatYouTubeTakes, on main.
+23. Row 2: line 255, `matchForQueue`, NegateConditionalsMutator: caught. By aQueueTakesEachVideoOnceAndStaysWithinWhatYouTubeTakes, on main.
+24. Row 3: line 255, `matchForQueue`, NullReturnValsMutator: caught. By aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved, on main.
+25. Row 5: line 535, `youtubeQueue`, VoidMethodCallMutator: caught. By aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved, on main.
+26. Row 7: line 1278, `isOnArtistsOwnPage`, ConditionalsBoundaryMutator: caught. By bandcampPageNamesMustBeTheWholeArtistName, on main.
+27. Row 8: line 1294, `findOnYouTubeMusic`, NullReturnValsMutator: caught. By youTubeOnlyOpensSongsFromTheSameSearch, on main.
+28. Row 12: line 2078, `namedLinkedEdition`, ConditionalsBoundaryMutator: caught. By aPlainTitlesStudioRowStaysTheSongUpToEightSecondsOffTheLink, on main.
+29. Row 14: line 2161, `partWithLabel`, NegateConditionalsMutator: caught. By aPartsNumberCanEndInAnyDigit, on main.
+30. Row 18: line 2173, `romanPart`, NegateConditionalsMutator: caught. By aTranslatedPartCanUseARomanNumeral, on main.
+31. Row 19: line 2174, `romanPart`, NegateConditionalsMutator: caught. By everyRomanNumeralNamesItsPart, on main.
+32. Row 20: line 2182, `liveAtEnd`, NegateConditionalsMutator: caught. By liveVerOrVersionAtTheEndSaysLive, on main.
+33. Row 21: line 2182, `liveAtEnd`, NegateConditionalsMutator: caught. By liveVerOrVersionAtTheEndSaysLive, on main.
+34. Row 23: line 2245, `plainLinkedTitle`, BooleanTrueReturnValsMutator: caught. By theLinksLengthPicksNoLiveTakeOfANamedPart, on main.
+35. Row 24: line 2266, `takeSaysLive`, BooleanFalseReturnValsMutator: caught. By anotherRowOfTheSongsNameOpensAtTheLinksLengthOnlyWhenItsNotesCanBeRead, on main.
+36. Row 25: line 2266, `takeSaysLive`, BooleanTrueReturnValsMutator: caught. By aRowAtTheLiveEditionsLengthOpensOnlyWhenItsNotesSayLive, on main.
+37. Row 26: line 2275, `takeSaysLive`, BooleanFalseReturnValsMutator: caught. By anotherRowOfTheSongsNameOpensAtTheLinksLengthOnlyWhenItsNotesCanBeRead, on main.
+38. Row 27: line 2275, `takeSaysLive`, BooleanTrueReturnValsMutator: caught. By eachNoteOfALinkedTakeIsReadOnItsOwn, on main.
+39. Row 28: line none, `takeSaysLive`, MathMutator: rewritten. PR #1335 reads a bracket note with no bound that can fail: takeSaysLive has no integer addition left.
+40. Row 29: line 2290, `takeNoteEnd`, MathMutator: caught. By eachNoteOfALinkedTakeIsReadOnItsOwn, on main.
+41. Row 30: line 2290, `takeNoteEnd`, ConditionalsBoundaryMutator: caught. By aPlainTitlesStudioRowStaysTheSongUpToEightSecondsOffTheLink, on main.
+42. Row 31: line 2291, `takeNoteEnd`, EmptyObjectReturnValsMutator: caught. By eachNoteOfALinkedTakeIsReadOnItsOwn, on main.
+43. Row 32: line 2296, `takeDash`, MathMutator: caught. By eachNoteOfALinkedTakeIsReadOnItsOwn, on main.
+44. Row 33: line 2296, `takeDash`, MathMutator: caught. By eachNoteOfALinkedTakeIsReadOnItsOwn, on main.
+45. Row 34: line 2299, `neutralTakeNote`, BooleanFalseReturnValsMutator: caught. By eachNoteOfALinkedTakeIsReadOnItsOwn, on main.
+46. Row 36: line 2323, `pickedFrom`, NegateConditionalsMutator: caught. By thePickerStillReadsLiveAlbumNotesOnSongRows, on main.
+47. Row 37: line 2403, `namesThePickedPart`, NegateConditionalsMutator: caught. By aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum, on main.
+48. Row 38: line 2405, `namesThePickedPart`, NegateConditionalsMutator: caught. By aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum, on main.
+49. Row 39: line 2405, `namesThePickedPart`, NegateConditionalsMutator: caught. By aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum, on main.
+50. Row 40: line 2439, `lengthMs`, ConditionalsBoundaryMutator: killed. MatcherCasesTest.aRowWhoseLengthCannotBeReadBeatsOneFarOff, whose four-part length is no length (the bound compiles to fewer than 4 parts).
+51. Row 41: line 2440, `lengthMs`, EmptyObjectReturnValsMutator: caught. By aRowWhoseLengthCannotBeReadBeatsOneFarOff, on main.
+52. Row 42: line 2517, `namesOf`, ConditionalsBoundaryMutator: caught. By aSongNamedOtherwiseAtHomeIsItUpToTheSameLengthGiveOrTakeEightSeconds, on main.
+53. Row 43: line 2695, `linkedAppleEdition`, ConditionalsBoundaryMutator: caught. By severalAppleRecordingsKeepSameNamedStudioAndLiveRowsAmbiguous, on main.
+54. Row 44: line 2820, `samePart`, ConditionalsBoundaryMutator: caught. By aPartWithNoNameIsNoPartToPick, on main.
+55. Row 46: line 2864, `sameLatinSpelling`, NegateConditionalsMutator: caught. By aLatinSpellingIsHeldToTheJapaneseReadingOnlyWithAMacron, on main.
+56. Row 47: line 2871, `withoutLatinCredit`, ConditionalsBoundaryMutator: excluded. Each spelling is listed whole beside its cut, and sameLatinSpelling drops a blank one (851cb2c4). So the title left whole, a blank cut in its place, and the lone space before a credit at 1 add nothing..
+57. Row 48: line 2871, `withoutLatinCredit`, EmptyObjectReturnValsMutator: excluded. Each spelling is listed whole beside its cut, and sameLatinSpelling drops a blank one (851cb2c4). So the title left whole, a blank cut in its place, and the lone space before a credit at 1 add nothing..
+58. Row 49: line 2872, `withoutLatinCredit`, EmptyObjectReturnValsMutator: excluded. Each spelling is listed whole beside its cut, and sameLatinSpelling drops a blank one (851cb2c4). So the title left whole, a blank cut in its place, and the lone space before a credit at 1 add nothing..
+59. Row 50: line 2874, `withoutLatinCredit`, EmptyObjectReturnValsMutator: excluded. Each spelling is listed whole beside its cut, and sameLatinSpelling drops a blank one (851cb2c4). So the title left whole, a blank cut in its place, and the lone space before a credit at 1 add nothing..
 
-21. These survive at this head. Their tests are on PR #1335 (`mutants/matcher`), which is not merged. A merge with it conflicts in `ExactMatcher.kt` and `LyricsFinder.kt`.
-22. Row 1: line 227, `matchForQueue`, NegateConditionalsMutator. Needs: ExactMatcherTest.aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved.
-23. Row 2: line 227, `matchForQueue`, NegateConditionalsMutator. Needs: ExactMatcherTest.aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved.
-24. Row 3: line 227, `matchForQueue`, NullReturnValsMutator. Needs: ExactMatcherTest.aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved.
-25. Row 5: line 468, `youtubeQueue`, VoidMethodCallMutator. Needs: ExactMatcherTest.aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved.
-26. Row 7: line 1024, `isOnArtistsOwnPage`, ConditionalsBoundaryMutator. Needs: bandcampPageNamesMustBeTheWholeArtistName.
-27. Row 8: line 1040, `findOnYouTubeMusic`, NullReturnValsMutator. Needs: youTubeOnlyOpensSongsFromTheSameSearch (as PR #1335 changes it).
-28. Row 12: line 1825, `namedLinkedEdition`, ConditionalsBoundaryMutator. Needs: aPlainTitlesStudioRowStaysTheSongUpToEightSecondsOffTheLink.
-29. Row 14: line 1892, `partWithLabel`, NegateConditionalsMutator. Needs: aPartsNumberCanEndInAnyDigit.
-30. Row 18: line 1904, `romanPart`, NegateConditionalsMutator. Needs: everyRomanNumeralNamesItsPart.
-31. Row 19: line 1905, `romanPart`, NegateConditionalsMutator. Needs: everyRomanNumeralNamesItsPart.
-32. Row 20: line 1913, `liveAtEnd`, NegateConditionalsMutator. Needs: liveVerOrVersionAtTheEndSaysLive.
-33. Row 21: line 1913, `liveAtEnd`, NegateConditionalsMutator. Needs: liveVerOrVersionAtTheEndSaysLive.
-34. Row 23: line 1977, `plainLinkedTitle`, BooleanTrueReturnValsMutator. Needs: theLinksLengthPicksNoLiveTakeOfANamedPart.
-35. Row 24: line 1997, `takeSaysLive`, BooleanFalseReturnValsMutator. Needs: anotherRowOfTheSongsNameOpensAtTheLinksLengthOnlyWhenItsNotesCanBeRead.
-36. Row 25: line 1997, `takeSaysLive`, BooleanTrueReturnValsMutator. Needs: eachNoteOfALinkedTakeIsReadOnItsOwn.
-37. Row 26: line 2006, `takeSaysLive`, BooleanFalseReturnValsMutator. Needs: anotherRowOfTheSongsNameOpensAtTheLinksLengthOnlyWhenItsNotesCanBeRead.
-38. Row 27: line 2006, `takeSaysLive`, BooleanTrueReturnValsMutator. Needs: eachNoteOfALinkedTakeIsReadOnItsOwn.
-39. Row 28: line 2011, `takeSaysLive`, MathMutator. Needs: no test: PR #1335 rewrites it away (6632b8b reads a bracket note without a bound that can fail).
-40. Row 29: line 2021, `takeNoteEnd`, MathMutator. Needs: eachNoteOfALinkedTakeIsReadOnItsOwn.
-41. Row 30: line 2021, `takeNoteEnd`, ConditionalsBoundaryMutator. Needs: aPlainTitlesStudioRowStaysTheSongUpToEightSecondsOffTheLink.
-42. Row 31: line 2022, `takeNoteEnd`, EmptyObjectReturnValsMutator. Needs: eachNoteOfALinkedTakeIsReadOnItsOwn.
-43. Row 32: line 2027, `takeDash`, MathMutator. Needs: eachNoteOfALinkedTakeIsReadOnItsOwn.
-44. Row 33: line 2027, `takeDash`, MathMutator. Needs: eachNoteOfALinkedTakeIsReadOnItsOwn.
-45. Row 34: line 2030, `neutralTakeNote`, BooleanFalseReturnValsMutator. Needs: eachNoteOfALinkedTakeIsReadOnItsOwn.
-46. Row 36: line 2052, `pickedFrom`, NegateConditionalsMutator. Needs: thePickerReadsADiscoNoteOnASongsAlbumAtAnyLength.
-47. Row 37: line 2134, `namesThePickedPart`, NegateConditionalsMutator. Needs: aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum.
-48. Row 38: line 2136, `namesThePickedPart`, NegateConditionalsMutator. Needs: aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum.
-49. Row 39: line 2136, `namesThePickedPart`, NegateConditionalsMutator. Needs: aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum.
-50. Row 40: line 2170, `lengthMs`, ConditionalsBoundaryMutator. Needs: theOfficialSongBeatsAnUploadWhenAppleKnowsALongerEditionOfIt (on PR #1335 base, caught there already).
-51. Row 41: line 2171, `lengthMs`, EmptyObjectReturnValsMutator. Needs: aRowWhoseLengthCannotBeReadBeatsOneFarOff.
-52. Row 42: line 2246, `namesOf`, ConditionalsBoundaryMutator. Needs: aSongNamedOtherwiseAtHomeIsItUpToTheSameLengthGiveOrTakeEightSeconds.
-53. Row 43: line 2423, `linkedAppleEdition`, ConditionalsBoundaryMutator. Needs: anEditionWithoutALengthIsNoSecondTimedEdition.
-54. Row 44: line 2548, `samePart`, ConditionalsBoundaryMutator. Needs: aPartWithNoNameIsNoPartToPick.
-55. Row 46: line 2591, `sameLatinSpelling`, NegateConditionalsMutator. Needs: aLatinSpellingIsHeldToTheJapaneseReadingOnlyWithAMacron.
-56. Row 47: line 2598, `withoutLatinCredit`, ConditionalsBoundaryMutator. Needs: no test: PR #1335 rewrites it away (b09b549, its withoutLatinCredit fix).
-57. Row 48: line 2598, `withoutLatinCredit`, EmptyObjectReturnValsMutator. Needs: aLatinSpellingMustMatchAKnownTitle.
-58. Row 49: line 2599, `withoutLatinCredit`, EmptyObjectReturnValsMutator. Needs: aLatinSpellingMustMatchAKnownTitle.
-59. Row 50: line 2601, `withoutLatinCredit`, EmptyObjectReturnValsMutator. Needs: aLatinSpellingMustMatchAKnownTitle.
+60. Rows with no verdict: 0.
 
 ## PR #1419 rows, not in the ledger
 
-60. PR #1419 (merged into main, then into this branch) left 2 surviving mutants on its own lines. They are in `verdicts.json` with `"extra": true`, and they are not in the counts above.
-61. `LyricsFinder.kt` line 390, `isLostLetter`, ConditionalsBoundaryMutator, index 7: excluded. Equivalent: the boundary adds code 0x7F, DEL, which is no letter, so letter.isLetter() turns it down either way. AppMutationExclusions leaves it out (30d624e4), with tool tests in ChangedLinesFactoryTest and ExcludedLinesTest. PIT part D05 at the head no longer makes it.
-62. `LyricsFinder.kt` line 405, `inCaseOf`, ConditionalsBoundaryMutator, index 184: excluded. Equivalent: index 184 is the inlined replaceFirstChar check that the word is not empty, not the written.length > 1 on line 404, which a test already kills. The word is a spelling the word pattern matched, never empty. AppMutationExclusions leaves it out (30d624e4), with tool tests. The new test aOneLetterCapitalThatLostItsAccentedLetterKeepsOnlyItsFirstCapital (cd787517) is a second guard on line 404.
+61. PR #1419 (merged into main, then into this branch) left 2 surviving mutants on its own lines. They are in `verdicts.json` with `"extra": true`, and they are not in the counts above.
+62. `LyricsFinder.kt` line 390, `isLostLetter`, ConditionalsBoundaryMutator, index 7: excluded. Equivalent: the boundary adds code 0x7F, DEL, which is no letter, so letter.isLetter() turns it down either way. AppMutationExclusions leaves it out (30d624e4), with tool tests in ChangedLinesFactoryTest and ExcludedLinesTest. PIT part D05 at the head no longer makes it.
+63. `LyricsFinder.kt` line 405, `inCaseOf`, ConditionalsBoundaryMutator, index 184: excluded. Equivalent: index 184 is the inlined replaceFirstChar check that the word is not empty, not the written.length > 1 on line 404, which a test already kills. The word is a spelling the word pattern matched, never empty. AppMutationExclusions leaves it out (30d624e4), with tool tests. The new test aOneLetterCapitalThatLostItsAccentedLetterKeepsOnlyItsFirstCapital (cd787517) is a second guard on line 404.
 
 ## The review of 107f745a6
 
-63. ExactMatcher.kt:1718 (`equivalentAlbumReleases`): real. A best-of row left alone in its group, beside a live row of its name that eligibility drops, opened with `>= 1`. `ExactMatcherTest.severalAppleRecordingsKeepSameNamedStudioAndLiveRowsAmbiguous` now holds it ambiguous (78e212ab), and the rule keeps only line 1711, with PR #1335's lines 1538 and 1541 (7be9ef58). Line 1711 is equivalent: every row `anotherScriptRows` reads has a length, so a lone row at the primary edition is as live as it, and `appleSongRow` returns a lone row from `chooseNamedRecording` first. No ledger row is on these lines.
-64. Readings.kt:1137 (`withGiven`): real. The rule dropped all three subtractions. It now drops indexes 136 and 144 only (29b24eda). Index 143 was always killed, by `ReadingsTest.readingsTheLyricsGiveInBracketsAreTheKanjisAndArentReadAgain`, as the cut goes below 0 and throws. Ledger rows 22 and 23 are indexes 136 and 144 and stay excluded.
-65. LyricsScreen.kt:633 and 642: real. `LyricsKeepScreenTest.aSwipeBackToWhereItStartedOrOfJustAQuarterOfTheWidthSkipsNothing` kills both (15737a96), and their rules are gone (0c5bfb13). Ledger rows 41 and 44 are now killed.
-66. Milkdrop.kt:277, 281, 310: real for 5 of 6. `MilkdropTest.eachAssetReadForTheVisualsIsClosedOnceRead` reads Android's count of open assets and kills the asset closes on 277, 281 and 310 (0f60e453), and the rule is gone (a453a5c2). Two closes on line 310 had no test: the texture file's close (index 179) and the asset's close when a copy fails (index 224). The first test now also counts the process's open files, and `texturesThatCantBeCopiedOutLeaveNoAssetOpen` puts a file where the textures' folder goes (3f3b1f76). Ledger rows 18, 19, 21, 22 and 23 are now killed. Row 20 (index 194, the texture file's close when a copy fails midway) stays excluded, by a rule for that index alone (8952fb6c): on the JVM no file the app may make fails a write once open, so no test can run it.
-67. Rules keyed on lambda numbers and hashes: real. Every rule is now held to its class, method and lines (21bd1962). `ExcludedLinesTest` makes all 96,086 mutants of the app as built and fails when a rule matches one outside its lines, or a line no longer holds its code. On real lines the rules drop the same 543 mutants as before. 128 others, at line 0 or past the end of the file where Kotlin puts inlined code, are no longer dropped. No changed line can name them, so PIT never ran them. The ledger also had 9 rows marked excluded whose mutant the head no longer makes (LyricsScreen rows 98, 104, 105, 106, 113, 115 and 119, PlayerScreen row 8, PracticeList row 5): the old rules matched the ledger's method name alone. They are now rewritten or gone. A row whose line moved more than 10 lines now pairs to the one mutant of its kind in the head's census.
-68. The waits on the clock: `MainViewModelTest` now waits until the fake server's calls have ended, the code each answer resumed included (ee2d7c01), and the frame test interrupts the wait instead of timing it (f4567d57). Each still catches its mutant: an uncancelled track lookup, an uncancelled cover lookup, no frame wait.
-69. The counts: both were right. 1,607 is the ledger and 1,609 is `verdicts.json`, which also has the 2 PR #1419 rows. This report and `counts.tsv` now give both. After the round before this one the excluded rows were 122 of the ledger and 124 in `verdicts.json`; after this one, 121 and 123.
+64. ExactMatcher.kt:1718 (`equivalentAlbumReleases`): real. A best-of row left alone in its group, beside a live row of its name that eligibility drops, opened with `>= 1`. `ExactMatcherTest.severalAppleRecordingsKeepSameNamedStudioAndLiveRowsAmbiguous` now holds it ambiguous (78e212ab), and the rule keeps only line 1711, with PR #1335's lines 1538 and 1541 (7be9ef58). Line 1711 is equivalent: every row `anotherScriptRows` reads has a length, so a lone row at the primary edition is as live as it, and `appleSongRow` returns a lone row from `chooseNamedRecording` first. No ledger row is on these lines.
+65. Readings.kt:1137 (`withGiven`): real. The rule dropped all three subtractions. It now drops indexes 136 and 144 only (29b24eda). Index 143 was always killed, by `ReadingsTest.readingsTheLyricsGiveInBracketsAreTheKanjisAndArentReadAgain`, as the cut goes below 0 and throws. Ledger rows 22 and 23 are indexes 136 and 144 and stay excluded.
+66. LyricsScreen.kt:633 and 642: real. `LyricsKeepScreenTest.aSwipeBackToWhereItStartedOrOfJustAQuarterOfTheWidthSkipsNothing` kills both (15737a96), and their rules are gone (0c5bfb13). Ledger rows 41 and 44 are now killed.
+67. Milkdrop.kt:277, 281, 310: real for 5 of 6. `MilkdropTest.eachAssetReadForTheVisualsIsClosedOnceRead` reads Android's count of open assets and kills the asset closes on 277, 281 and 310 (0f60e453), and the rule is gone (a453a5c2). Two closes on line 310 had no test: the texture file's close (index 179) and the asset's close when a copy fails (index 224). The first test now also counts the process's open files, and `texturesThatCantBeCopiedOutLeaveNoAssetOpen` puts a file where the textures' folder goes (3f3b1f76). Ledger rows 18, 19, 21, 22 and 23 are now killed. Row 20 (index 194, the texture file's close when a copy fails midway) stays excluded, by a rule for that index alone (8952fb6c): on the JVM no file the app may make fails a write once open, so no test can run it.
+68. Rules keyed on lambda numbers and hashes: real. Every rule is now held to its class, method and lines (21bd1962). `ExcludedLinesTest` makes all 96,086 mutants of the app as built and fails when a rule matches one outside its lines, or a line no longer holds its code. On real lines the rules drop the same 543 mutants as before. 128 others, at line 0 or past the end of the file where Kotlin puts inlined code, are no longer dropped. No changed line can name them, so PIT never ran them. The ledger also had 9 rows marked excluded whose mutant the head no longer makes (LyricsScreen rows 98, 104, 105, 106, 113, 115 and 119, PlayerScreen row 8, PracticeList row 5): the old rules matched the ledger's method name alone. They are now rewritten or gone. A row whose line moved more than 10 lines now pairs to the one mutant of its kind in the head's census.
+69. The waits on the clock: `MainViewModelTest` now waits until the fake server's calls have ended, the code each answer resumed included (ee2d7c01), and the frame test interrupts the wait instead of timing it (f4567d57). Each still catches its mutant: an uncancelled track lookup, an uncancelled cover lookup, no frame wait.
+70. The counts: both were right. 1,607 is the ledger and 1,609 is `verdicts.json`, which also has the 2 PR #1419 rows. This report and `counts.tsv` now give both. After the round before this one the excluded rows were 122 of the ledger and 124 in `verdicts.json`; after this one, 121 and 123.
 
 ## The re-check of 8952fb6ca
 
-70. Milkdrop.kt:310, index 194, the texture file's close on a copy cut short: real. The reason the rule gave was wrong: an asset that throws during the copy cuts it short with the file open. `milkdropTextures` now takes how it opens each asset and each copy (b6c917cc), and `MilkdropTest.aTextureCopyCutShortLeavesNoFileOpen` breaks an asset after its first bytes and sees the file and the asset closed. The rule is gone (c0ead0fc), and ledger row 20 is killed. An earlier version of this report called it row 21; row 21 is index 209.
-71. A place checked only its first and last lines: real. The change the review gave (a condition added inside `ControlFor`, a line taken out so line 132 is still `}`) passed every check at c0ead0fc. Now each place holds the hash of every line of its text, and `excluded-mutants.tsv` lists each of the 543 mutants each place leaves out (9c711d88). The same change now fails both checks. A failure names what the place's line holds now, where its first line went, and the lines and hash to set (c024416e).
-72. The census could read stale classes: real. Built from the attacked code and checked against the real sources, it passed at c0ead0fc. Now Gradle's `appClassesSources` notes the hash of the sources the classes were built from, and the census fails when the checkout's sources differ (55766f1b). The census covers the classes the Kotlin compiler writes for the debug build, with PIT's default mutators, which the app's PIT runs too. The app has no Java sources.
-73. The open file count in `MilkdropTest`: real, and worse than said. Run with the whole class, the test passed with the copy's close removed, as the garbage collector closed the leaked files first. The test now deletes the textures folder first and counts each copy's close through the new seam (b6c917cc). It fails with either close removed, every run.
-74. The frame wait: the flake is not real here, as Robolectric's clock moves only when a test moves it, so the wait is always known. The loose `assertThrows` is real. The test now sets Android's clock 1 ms short of a frame's time, sees the wait come from the renderer's own `Thread.sleep` in `frame`, then at the frame's time sees no wait (cdd3b1e4). It kills `wait >= 0`, which the old test let live.
-75. The held lookups: real. Each handler now says when the lookup is inside it, holds it with no time limit, and the test waits for the jobs that call started to end, not for the dispatchers to go idle (970da7b7). Each still fails with its `cancel()` removed, and passed 3 runs in a row.
+71. Milkdrop.kt:310, index 194, the texture file's close on a copy cut short: real. The reason the rule gave was wrong: an asset that throws during the copy cuts it short with the file open. `milkdropTextures` now takes how it opens each asset and each copy (b6c917cc), and `MilkdropTest.aTextureCopyCutShortLeavesNoFileOpen` breaks an asset after its first bytes and sees the file and the asset closed. The rule is gone (c0ead0fc), and ledger row 20 is killed. An earlier version of this report called it row 21; row 21 is index 209.
+72. A place checked only its first and last lines: real. The change the review gave (a condition added inside `ControlFor`, a line taken out so line 132 is still `}`) passed every check at c0ead0fc. Now each place holds the hash of every line of its text, and `excluded-mutants.tsv` lists each of the 543 mutants each place leaves out (9c711d88). The same change now fails both checks. A failure names what the place's line holds now, where its first line went, and the lines and hash to set (c024416e).
+73. The census could read stale classes: real. Built from the attacked code and checked against the real sources, it passed at c0ead0fc. Now Gradle's `appClassesSources` notes the hash of the sources the classes were built from, and the census fails when the checkout's sources differ (55766f1b). The census covers the classes the Kotlin compiler writes for the debug build, with PIT's default mutators, which the app's PIT runs too. The app has no Java sources.
+74. The open file count in `MilkdropTest`: real, and worse than said. Run with the whole class, the test passed with the copy's close removed, as the garbage collector closed the leaked files first. The test now deletes the textures folder first and counts each copy's close through the new seam (b6c917cc). It fails with either close removed, every run.
+75. The frame wait: the flake is not real here, as Robolectric's clock moves only when a test moves it, so the wait is always known. The loose `assertThrows` is real. The test now sets Android's clock 1 ms short of a frame's time, sees the wait come from the renderer's own `Thread.sleep` in `frame`, then at the frame's time sees no wait (cdd3b1e4). It kills `wait >= 0`, which the old test let live.
+76. The held lookups: real. Each handler now says when the lookup is inside it, holds it with no time limit, and the test waits for the jobs that call started to end, not for the dispatchers to go idle (970da7b7). Each still fails with its `cancel()` removed, and passed 3 runs in a row.
 
 ## How it was measured
 
-76. PIT 1.30.2 ran on the ledger lines, mapped to the head, in parts under 1 hour, one Gradle build at a time. Each part names the test classes that reach its lines.
-77. Parts whose files changed in the merge of 56d3a918 (LyricsFinder, MainViewModel, SungReadings) ran again at the merged head. The other parts ran at earlier heads of this branch, where those files are the same.
-78. After the merge of f2e7ff26, the 495 MainViewModel rows below line 2323, which that merge moved, ran again at the merged head (parts RA07 to RA11, each with its part's test classes), and their earlier results were set aside. Part D08 ran again for `Milkdrop.kt`.
-79. A row pairs to the mutant at the head with the same class, method, mutator and description, nearest in bytecode index and line. MainViewModel rows 85 to 87 are pinned by hand: `followPlayer` went from a Pair to a Triple, which moved its indexes by 5.
-80. PR #1419 made 82 mutants on the lines it changed in `LyricsFinder.kt`. At the merged head (part D04), 80 are killed and 2 survived. Those 2 are now excluded, as the section above says, and part D05 at the head kills the other 7 mutants on their lines. They pair to no ledger row.
-81. The tests use made-up words only. This report quotes no song.
+77. PIT 1.30.2 ran on the ledger lines, mapped to the head, in parts under 1 hour, one Gradle build at a time. Each part names the test classes that reach its lines.
+78. Parts whose files changed in the merge of 56d3a918 (LyricsFinder, MainViewModel, SungReadings) ran again at the merged head. The other parts ran at earlier heads of this branch, where those files are the same.
+79. After the merge of f2e7ff26, the 495 MainViewModel rows below line 2323, which that merge moved, ran again at the merged head (parts RA07 to RA11, each with its part's test classes), and their earlier results were set aside. Part D08 ran again for `Milkdrop.kt`.
+80. A row pairs to the mutant at the head with the same class, method, mutator and description, nearest in bytecode index and line. MainViewModel rows 85 to 87 are pinned by hand: `followPlayer` went from a Pair to a Triple, which moved its indexes by 5.
+81. PR #1419 made 82 mutants on the lines it changed in `LyricsFinder.kt`. At the merged head (part D04), 80 are killed and 2 survived. Those 2 are now excluded, as the section above says, and part D05 at the head kills the other 7 mutants on their lines. They pair to no ledger row.
+82. The 38 ExactMatcher.kt rows: PIT at c4153011 on the 261 lines of their 21 methods, with the test classes of part C00 and AlbumEditionTest (23 classes). Earlier runs at 5792f2f3, 34aea58d and 3e3515c4 found rows 40 and 47 to 50 alive and checked their tests. Rows 47 to 50 take their lines from the census, as PIT no longer makes them. A row pairs to the mutant of its method, mutator and description nearest its line, carried from d5c36db9 by a diff.
+83. The tests use made-up words only. This report quotes no song.

@@ -6968,25 +6968,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 159,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "matchForQueue",
 "descr": "(Lcom/astrovm/crosstune/MusicService;Lcom/astrovm/crosstune/MusicMetadata;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;",
-"line": 227,
+"line": 255,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
-"index": 164,
+"index": 144,
 "desc": "negated conditional",
-"status": "NO_COVERAGE",
-"killing": null,
-"tests": "0"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ExactMatcherTest.aQueueTakesEachVideoOnceAndStaysWithinWhatYouTubeTakes(com.astrovm.crosstune.ExactMatcherTest)",
+"tests": "1"
 },
 "stage": 0,
 "head_lines": [
-227
+255
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 227"
+"verdict": "caught",
+"why": "By aQueueTakesEachVideoOnceAndStaysWithinWhatYouTubeTakes, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7001,25 +7001,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 163,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "matchForQueue",
 "descr": "(Lcom/astrovm/crosstune/MusicService;Lcom/astrovm/crosstune/MusicMetadata;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;",
-"line": 227,
+"line": 255,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
-"index": 168,
+"index": 144,
 "desc": "negated conditional",
-"status": "NO_COVERAGE",
-"killing": null,
-"tests": "0"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ExactMatcherTest.aQueueTakesEachVideoOnceAndStaysWithinWhatYouTubeTakes(com.astrovm.crosstune.ExactMatcherTest)",
+"tests": "1"
 },
 "stage": 0,
 "head_lines": [
-227
+255
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 227"
+"verdict": "caught",
+"why": "By aQueueTakesEachVideoOnceAndStaysWithinWhatYouTubeTakes, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7034,25 +7034,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 172,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "matchForQueue",
 "descr": "(Lcom/astrovm/crosstune/MusicService;Lcom/astrovm/crosstune/MusicMetadata;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;",
-"line": 227,
+"line": 255,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
-"index": 177,
+"index": 178,
 "desc": "replaced return value with null for com/astrovm/crosstune/ExactMatcher::matchForQueue",
-"status": "NO_COVERAGE",
-"killing": null,
-"tests": "0"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ExactMatcherTest.aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved(com.astrovm.crosstune.ExactMatcherTest)",
+"tests": "1"
 },
 "stage": 0,
 "head_lines": [
-227
+255
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 227"
+"verdict": "caught",
+"why": "By aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7100,25 +7100,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 349,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "youtubeQueue",
 "descr": "(Lcom/astrovm/crosstune/MusicService;Ljava/util/List;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;",
-"line": 468,
+"line": 535,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.VoidMethodCallMutator",
 "index": 349,
 "desc": "removed call to com/astrovm/crosstune/LookupCache::save",
-"status": "SURVIVED",
-"killing": null,
-"tests": "9"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ExactMatcherTest.aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved(com.astrovm.crosstune.ExactMatcherTest)",
+"tests": "1"
 },
 "stage": 0,
 "head_lines": [
-468
+535
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 468"
+"verdict": "caught",
+"why": "By aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7166,25 +7166,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 223,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "isOnArtistsOwnPage",
 "descr": "(Lcom/astrovm/crosstune/MusicMetadata;Ljava/lang/String;)Z",
-"line": 1024,
+"line": 1278,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 223,
 "desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "5"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ExactMatcherTest.bandcampPageNamesMustBeTheWholeArtistName(com.astrovm.crosstune.ExactMatcherTest)",
+"tests": "3"
 },
 "stage": 0,
 "head_lines": [
-1024
+1278
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 1024"
+"verdict": "caught",
+"why": "By bandcampPageNamesMustBeTheWholeArtistName, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7199,25 +7199,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 108,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "findOnYouTubeMusic",
 "descr": "(Lcom/astrovm/crosstune/MusicMetadata;Ljava/lang/String;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;",
-"line": 1040,
+"line": 1294,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.NullReturnValsMutator",
 "index": 114,
 "desc": "replaced return value with null for com/astrovm/crosstune/ExactMatcher::findOnYouTubeMusic",
-"status": "SURVIVED",
-"killing": null,
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ExactMatcherTest.youTubeOnlyOpensSongsFromTheSameSearch(com.astrovm.crosstune.ExactMatcherTest)",
 "tests": "1"
 },
 "stage": 0,
 "head_lines": [
-1040
+1294
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 1040"
+"verdict": "caught",
+"why": "By youTubeOnlyOpensSongsFromTheSameSearch, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7331,25 +7331,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 30,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "namedLinkedEdition",
 "descr": "(Lcom/astrovm/crosstune/MusicMetadata;Ljava/util/List;Ljava/lang/Long;)Lcom/astrovm/crosstune/ExactMatcher$Row;",
-"line": 1825,
+"line": 2078,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 30,
 "desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "35"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.aPlainTitlesStudioRowStaysTheSongUpToEightSecondsOffTheLink(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "21"
 },
 "stage": 0,
 "head_lines": [
-1825
+2078
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 1825"
+"verdict": "caught",
+"why": "By aPlainTitlesStudioRowStaysTheSongUpToEightSecondsOffTheLink, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7382,25 +7382,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 139,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "partWithLabel",
 "descr": "(Ljava/lang/String;Ljava/lang/String;)Lcom/astrovm/crosstune/ExactMatcher$NumberedPart;",
-"line": 1892,
+"line": 2161,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 139,
 "desc": "negated conditional",
-"status": "SURVIVED",
-"killing": null,
-"tests": "15"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.aPartsNumberCanEndInAnyDigit(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "9"
 },
 "stage": 0,
 "head_lines": [
-1892
+2161
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 1892"
+"verdict": "caught",
+"why": "By aPartsNumberCanEndInAnyDigit, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7514,25 +7514,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 120,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "romanPart",
 "descr": "(Ljava/lang/String;)Lcom/astrovm/crosstune/ExactMatcher$NumberedPart;",
-"line": 1904,
+"line": 2173,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
-"index": 120,
+"index": 112,
 "desc": "negated conditional",
-"status": "NO_COVERAGE",
-"killing": null,
-"tests": "0"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.aTranslatedPartCanUseARomanNumeral(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "1"
 },
 "stage": 0,
 "head_lines": [
-1904
+2173
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 1904"
+"verdict": "caught",
+"why": "By aTranslatedPartCanUseARomanNumeral, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7547,25 +7547,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 168,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "romanPart",
 "descr": "(Ljava/lang/String;)Lcom/astrovm/crosstune/ExactMatcher$NumberedPart;",
-"line": 1905,
+"line": 2174,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 168,
 "desc": "negated conditional",
-"status": "SURVIVED",
-"killing": null,
-"tests": "2"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.everyRomanNumeralNamesItsPart(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "4"
 },
 "stage": 0,
 "head_lines": [
-1905
+2174
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 1905"
+"verdict": "caught",
+"why": "By everyRomanNumeralNamesItsPart, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7580,25 +7580,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 147,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "liveAtEnd",
 "descr": "(Ljava/lang/String;)Z",
-"line": 1913,
+"line": 2182,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 147,
 "desc": "negated conditional",
-"status": "NO_COVERAGE",
-"killing": null,
-"tests": "0"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.liveVerOrVersionAtTheEndSaysLive(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "1"
 },
 "stage": 0,
 "head_lines": [
-1913
+2182
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 1913"
+"verdict": "caught",
+"why": "By liveVerOrVersionAtTheEndSaysLive, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7613,25 +7613,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 161,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "liveAtEnd",
 "descr": "(Ljava/lang/String;)Z",
-"line": 1913,
+"line": 2182,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
-"index": 161,
+"index": 147,
 "desc": "negated conditional",
-"status": "SURVIVED",
-"killing": null,
-"tests": "6"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.liveVerOrVersionAtTheEndSaysLive(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "1"
 },
 "stage": 0,
 "head_lines": [
-1913
+2182
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 1913"
+"verdict": "caught",
+"why": "By liveVerOrVersionAtTheEndSaysLive, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7679,25 +7679,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 42,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "plainLinkedTitle",
 "descr": "(Lcom/astrovm/crosstune/MusicMetadata;)Z",
-"line": 1977,
+"line": 2245,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 42,
 "desc": "replaced boolean return with true for com/astrovm/crosstune/ExactMatcher::plainLinkedTitle",
-"status": "SURVIVED",
-"killing": null,
-"tests": "45"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.theLinksLengthPicksNoLiveTakeOfANamedPart(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "165"
 },
 "stage": 0,
 "head_lines": [
-1977
+2245
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 1977"
+"verdict": "caught",
+"why": "By theLinksLengthPicksNoLiveTakeOfANamedPart, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7712,25 +7712,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 26,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "takeSaysLive",
 "descr": "(Ljava/lang/String;)Ljava/lang/Boolean;",
-"line": 1997,
+"line": 2266,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
-"index": 26,
+"index": 142,
 "desc": "replaced Boolean return with False for com/astrovm/crosstune/ExactMatcher::takeSaysLive",
-"status": "NO_COVERAGE",
-"killing": null,
-"tests": "0"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.anotherRowOfTheSongsNameOpensAtTheLinksLengthOnlyWhenItsNotesCanBeRead(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "1"
 },
 "stage": 0,
 "head_lines": [
-1997
+2266
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 1997"
+"verdict": "caught",
+"why": "By anotherRowOfTheSongsNameOpensAtTheLinksLengthOnlyWhenItsNotesCanBeRead, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7745,25 +7745,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 26,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "takeSaysLive",
 "descr": "(Ljava/lang/String;)Ljava/lang/Boolean;",
-"line": 1997,
+"line": 2266,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
-"index": 26,
+"index": 142,
 "desc": "replaced Boolean return with True for com/astrovm/crosstune/ExactMatcher::takeSaysLive",
-"status": "NO_COVERAGE",
-"killing": null,
-"tests": "0"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.aRowAtTheLiveEditionsLengthOpensOnlyWhenItsNotesSayLive(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "2"
 },
 "stage": 0,
 "head_lines": [
-1997
+2266
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 1997"
+"verdict": "caught",
+"why": "By aRowAtTheLiveEditionsLengthOpensOnlyWhenItsNotesSayLive, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7778,25 +7778,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 86,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "takeSaysLive",
 "descr": "(Ljava/lang/String;)Ljava/lang/Boolean;",
-"line": 2006,
+"line": 2275,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
-"index": 86,
+"index": 202,
 "desc": "replaced Boolean return with False for com/astrovm/crosstune/ExactMatcher::takeSaysLive",
-"status": "NO_COVERAGE",
-"killing": null,
-"tests": "0"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.anotherRowOfTheSongsNameOpensAtTheLinksLengthOnlyWhenItsNotesCanBeRead(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "1"
 },
 "stage": 0,
 "head_lines": [
-2006
+2275
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 2006"
+"verdict": "caught",
+"why": "By anotherRowOfTheSongsNameOpensAtTheLinksLengthOnlyWhenItsNotesCanBeRead, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7811,25 +7811,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
 "index": 86,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "takeSaysLive",
 "descr": "(Ljava/lang/String;)Ljava/lang/Boolean;",
-"line": 2006,
+"line": 2275,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanTrueReturnValsMutator",
-"index": 86,
+"index": 202,
 "desc": "replaced Boolean return with True for com/astrovm/crosstune/ExactMatcher::takeSaysLive",
-"status": "NO_COVERAGE",
-"killing": null,
-"tests": "0"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.eachNoteOfALinkedTakeIsReadOnItsOwn(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "2"
 },
 "stage": 0,
 "head_lines": [
-2006
+2275
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 2006"
+"verdict": "caught",
+"why": "By eachNoteOfALinkedTakeIsReadOnItsOwn, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7843,26 +7843,11 @@
 "descr": "(Ljava/lang/String;)Ljava/lang/Boolean;",
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 272,
-"mut": {
-"part": "C00",
-"file": "ExactMatcher",
-"cls": "com.astrovm.crosstune.ExactMatcher",
-"method": "takeSaysLive",
-"descr": "(Ljava/lang/String;)Ljava/lang/Boolean;",
-"line": 2011,
-"mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
-"index": 272,
-"desc": "Replaced integer addition with subtraction",
-"status": "SURVIVED",
-"killing": null,
-"tests": "2"
-},
+"mut": null,
 "stage": 0,
-"head_lines": [
-2011
-],
-"verdict": "notdone",
-"why": "SURVIVED line 2011"
+"head_lines": [],
+"verdict": "rewritten",
+"why": "PR #1335 reads a bracket note with no bound that can fail: takeSaysLive has no integer addition left"
 },
 {
 "file": "ExactMatcher",
@@ -7877,25 +7862,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 12,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "takeNoteEnd",
 "descr": "(Ljava/lang/String;II)Ljava/lang/Integer;",
-"line": 2021,
+"line": 2290,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 12,
 "desc": "Replaced integer addition with subtraction",
-"status": "SURVIVED",
-"killing": null,
-"tests": "5"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.eachNoteOfALinkedTakeIsReadOnItsOwn(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "7"
 },
 "stage": 0,
 "head_lines": [
-2021
+2290
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2021"
+"verdict": "caught",
+"why": "By eachNoteOfALinkedTakeIsReadOnItsOwn, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7910,25 +7895,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 30,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "takeNoteEnd",
 "descr": "(Ljava/lang/String;II)Ljava/lang/Integer;",
-"line": 2021,
+"line": 2290,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
-"index": 30,
+"index": 4,
 "desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "5"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.aPlainTitlesStudioRowStaysTheSongUpToEightSecondsOffTheLink(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "2"
 },
 "stage": 0,
 "head_lines": [
-2021
+2290
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2021"
+"verdict": "caught",
+"why": "By aPlainTitlesStudioRowStaysTheSongUpToEightSecondsOffTheLink, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7943,25 +7928,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
 "index": 71,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "takeNoteEnd",
 "descr": "(Ljava/lang/String;II)Ljava/lang/Integer;",
-"line": 2022,
+"line": 2291,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
-"index": 71,
+"index": 72,
 "desc": "replaced Integer return value with 0 for com/astrovm/crosstune/ExactMatcher::takeNoteEnd",
-"status": "NO_COVERAGE",
-"killing": null,
-"tests": "0"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.eachNoteOfALinkedTakeIsReadOnItsOwn(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "1"
 },
 "stage": 0,
 "head_lines": [
-2022
+2291
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 2022"
+"verdict": "caught",
+"why": "By eachNoteOfALinkedTakeIsReadOnItsOwn, on main"
 },
 {
 "file": "ExactMatcher",
@@ -7976,25 +7961,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 44,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "takeDash",
 "descr": "(Ljava/lang/String;I)Z",
-"line": 2027,
+"line": 2296,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 44,
 "desc": "Replaced integer addition with subtraction",
-"status": "SURVIVED",
-"killing": null,
-"tests": "4"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.eachNoteOfALinkedTakeIsReadOnItsOwn(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "3"
 },
 "stage": 0,
 "head_lines": [
-2027
+2296
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2027"
+"verdict": "caught",
+"why": "By eachNoteOfALinkedTakeIsReadOnItsOwn, on main"
 },
 {
 "file": "ExactMatcher",
@@ -8009,25 +7994,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 19,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "takeDash",
 "descr": "(Ljava/lang/String;I)Z",
-"line": 2027,
+"line": 2296,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.MathMutator",
 "index": 19,
 "desc": "Replaced integer subtraction with addition",
-"status": "SURVIVED",
-"killing": null,
-"tests": "4"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.eachNoteOfALinkedTakeIsReadOnItsOwn(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "3"
 },
 "stage": 0,
 "head_lines": [
-2027
+2296
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2027"
+"verdict": "caught",
+"why": "By eachNoteOfALinkedTakeIsReadOnItsOwn, on main"
 },
 {
 "file": "ExactMatcher",
@@ -8042,25 +8027,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 9,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "neutralTakeNote",
 "descr": "(Ljava/lang/String;)Z",
-"line": 2030,
+"line": 2299,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.BooleanFalseReturnValsMutator",
 "index": 9,
 "desc": "replaced boolean return with false for com/astrovm/crosstune/ExactMatcher::neutralTakeNote",
-"status": "NO_COVERAGE",
-"killing": null,
-"tests": "0"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.eachNoteOfALinkedTakeIsReadOnItsOwn(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "2"
 },
 "stage": 0,
 "head_lines": [
-2030
+2299
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 2030"
+"verdict": "caught",
+"why": "By eachNoteOfALinkedTakeIsReadOnItsOwn, on main"
 },
 {
 "file": "ExactMatcher",
@@ -8108,25 +8093,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 137,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "pickedFrom",
 "descr": "(Lcom/astrovm/crosstune/ExactMatcher$ToPick;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;",
-"line": 2052,
+"line": 2323,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
-"index": 145,
+"index": 192,
 "desc": "negated conditional",
-"status": "SURVIVED",
-"killing": null,
-"tests": "147"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ExactMatcherTest.thePickerStillReadsLiveAlbumNotesOnSongRows(com.astrovm.crosstune.ExactMatcherTest)",
+"tests": "2"
 },
 "stage": 1,
 "head_lines": [
-2054
+2323
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2052"
+"verdict": "caught",
+"why": "By thePickerStillReadsLiveAlbumNotesOnSongRows, on main"
 },
 {
 "file": "ExactMatcher",
@@ -8141,25 +8126,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 4,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "namesThePickedPart",
 "descr": "(Lcom/astrovm/crosstune/ExactMatcher$NumberedPart;Lcom/astrovm/crosstune/ExactMatcher$Row;Z)Z",
-"line": 2134,
+"line": 2403,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 4,
 "desc": "negated conditional",
-"status": "SURVIVED",
-"killing": null,
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum(com.astrovm.crosstune.MatcherCasesTest)",
 "tests": "4"
 },
 "stage": 0,
 "head_lines": [
-2134
+2403
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2134"
+"verdict": "caught",
+"why": "By aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum, on main"
 },
 {
 "file": "ExactMatcher",
@@ -8174,25 +8159,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 82,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "namesThePickedPart",
 "descr": "(Lcom/astrovm/crosstune/ExactMatcher$NumberedPart;Lcom/astrovm/crosstune/ExactMatcher$Row;Z)Z",
-"line": 2136,
+"line": 2405,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 82,
 "desc": "negated conditional",
-"status": "SURVIVED",
-"killing": null,
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum(com.astrovm.crosstune.MatcherCasesTest)",
 "tests": "2"
 },
 "stage": 0,
 "head_lines": [
-2136
+2405
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2136"
+"verdict": "caught",
+"why": "By aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum, on main"
 },
 {
 "file": "ExactMatcher",
@@ -8207,25 +8192,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 94,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "namesThePickedPart",
 "descr": "(Lcom/astrovm/crosstune/ExactMatcher$NumberedPart;Lcom/astrovm/crosstune/ExactMatcher$Row;Z)Z",
-"line": 2136,
+"line": 2405,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
-"index": 94,
+"index": 82,
 "desc": "negated conditional",
-"status": "SURVIVED",
-"killing": null,
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum(com.astrovm.crosstune.MatcherCasesTest)",
 "tests": "2"
 },
 "stage": 0,
 "head_lines": [
-2136
+2405
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2136"
+"verdict": "caught",
+"why": "By aPickedPartCanBeNamedInAVideosHalfOrASongsAlbum, on main"
 },
 {
 "file": "ExactMatcher",
@@ -8240,25 +8225,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 40,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "lengthMs",
 "descr": "(Ljava/lang/String;)Ljava/lang/Long;",
-"line": 2170,
+"line": 2439,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 40,
 "desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "375"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.aRowWhoseLengthCannotBeReadBeatsOneFarOff(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "255"
 },
 "stage": 0,
 "head_lines": [
-2170
+2439
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2170"
+"verdict": "killed",
+"why": "MatcherCasesTest.aRowWhoseLengthCannotBeReadBeatsOneFarOff, whose four-part length is no length (the bound compiles to fewer than 4 parts)"
 },
 {
 "file": "ExactMatcher",
@@ -8273,25 +8258,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
 "index": 128,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "lengthMs",
 "descr": "(Ljava/lang/String;)Ljava/lang/Long;",
-"line": 2171,
+"line": 2440,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
 "index": 128,
 "desc": "replaced Long return value with 0L for com/astrovm/crosstune/ExactMatcher::lengthMs",
-"status": "NO_COVERAGE",
-"killing": null,
-"tests": "0"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.aRowWhoseLengthCannotBeReadBeatsOneFarOff(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "1"
 },
 "stage": 0,
 "head_lines": [
-2171
+2440
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 2171"
+"verdict": "caught",
+"why": "By aRowWhoseLengthCannotBeReadBeatsOneFarOff, on main"
 },
 {
 "file": "ExactMatcher",
@@ -8306,25 +8291,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 368,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "namesOf",
 "descr": "(Lcom/astrovm/crosstune/MusicMetadata;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;",
-"line": 2246,
+"line": 2517,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 374,
 "desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "224"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ExactMatcherTest.aSongNamedOtherwiseAtHomeIsItUpToTheSameLengthGiveOrTakeEightSeconds(com.astrovm.crosstune.ExactMatcherTest)",
+"tests": "118"
 },
 "stage": 0,
 "head_lines": [
-2246
+2517
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2246"
+"verdict": "caught",
+"why": "By aSongNamedOtherwiseAtHomeIsItUpToTheSameLengthGiveOrTakeEightSeconds, on main"
 },
 {
 "file": "ExactMatcher",
@@ -8339,25 +8324,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 79,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "linkedAppleEdition",
 "descr": "(Lcom/astrovm/crosstune/MusicMetadata;Ljava/util/List;)Lcom/astrovm/crosstune/ExactMatcher$LinkedEdition;",
-"line": 2423,
+"line": 2695,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
-"index": 79,
+"index": 113,
 "desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "30"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.ExactMatcherTest.severalAppleRecordingsKeepSameNamedStudioAndLiveRowsAmbiguous(com.astrovm.crosstune.ExactMatcherTest)",
+"tests": "90"
 },
 "stage": 0,
 "head_lines": [
-2423
+2695
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2423"
+"verdict": "caught",
+"why": "By severalAppleRecordingsKeepSameNamedStudioAndLiveRowsAmbiguous, on main"
 },
 {
 "file": "ExactMatcher",
@@ -8372,25 +8357,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 11,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "samePart",
 "descr": "(Lcom/astrovm/crosstune/ExactMatcher$NumberedPart;Lcom/astrovm/crosstune/ExactMatcher$NumberedPart;)Z",
-"line": 2548,
+"line": 2820,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 11,
 "desc": "changed conditional boundary",
-"status": "SURVIVED",
-"killing": null,
-"tests": "8"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.aPartWithNoNameIsNoPartToPick(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "1"
 },
 "stage": 0,
 "head_lines": [
-2548
+2820
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2548"
+"verdict": "caught",
+"why": "By aPartWithNoNameIsNoPartToPick, on main"
 },
 {
 "file": "ExactMatcher",
@@ -8424,25 +8409,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
 "index": 349,
 "mut": {
-"part": "C00",
+"part": "pit4",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "sameLatinSpelling",
 "descr": "(Ljava/lang/String;Lcom/astrovm/crosstune/ExactMatcher$Names;)Z",
-"line": 2591,
+"line": 2864,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.NegateConditionalsMutator",
-"index": 349,
+"index": 420,
 "desc": "negated conditional",
-"status": "SURVIVED",
-"killing": null,
-"tests": "58"
+"status": "KILLED",
+"killing": "com.astrovm.crosstune.MatcherCasesTest.aLatinSpellingIsHeldToTheJapaneseReadingOnlyWithAMacron(com.astrovm.crosstune.MatcherCasesTest)",
+"tests": "47"
 },
 "stage": 0,
 "head_lines": [
-2591
+2864
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2591"
+"verdict": "caught",
+"why": "By aLatinSpellingIsHeldToTheJapaneseReadingOnlyWithAMacron, on main"
 },
 {
 "file": "ExactMatcher",
@@ -8457,25 +8442,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 16,
 "mut": {
-"part": "C00",
+"part": "census",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "withoutLatinCredit",
 "descr": "(Ljava/lang/String;)Ljava/lang/String;",
-"line": 2598,
+"line": 2871,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.ConditionalsBoundaryMutator",
 "index": 16,
 "desc": "changed conditional boundary",
-"status": "SURVIVED",
+"status": "EXCLUDED",
 "killing": null,
-"tests": "5"
+"tests": null
 },
 "stage": 0,
 "head_lines": [
-2598
+2871
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2598"
+"verdict": "excluded",
+"why": "Each spelling is listed whole beside its cut, and sameLatinSpelling drops a blank one (851cb2c4). So the title left whole, a blank cut in its place, and the lone space before a credit at 1 add nothing."
 },
 {
 "file": "ExactMatcher",
@@ -8490,25 +8475,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
 "index": 28,
 "mut": {
-"part": "C00",
+"part": "census",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "withoutLatinCredit",
 "descr": "(Ljava/lang/String;)Ljava/lang/String;",
-"line": 2598,
+"line": 2871,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
 "index": 28,
 "desc": "replaced return value with \"\" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit",
-"status": "SURVIVED",
+"status": "EXCLUDED",
 "killing": null,
-"tests": "5"
+"tests": null
 },
 "stage": 0,
 "head_lines": [
-2598
+2871
 ],
-"verdict": "notdone",
-"why": "SURVIVED line 2598"
+"verdict": "excluded",
+"why": "Each spelling is listed whole beside its cut, and sameLatinSpelling drops a blank one (851cb2c4). So the title left whole, a blank cut in its place, and the lone space before a credit at 1 add nothing."
 },
 {
 "file": "ExactMatcher",
@@ -8523,25 +8508,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
 "index": 40,
 "mut": {
-"part": "C00",
+"part": "census",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "withoutLatinCredit",
 "descr": "(Ljava/lang/String;)Ljava/lang/String;",
-"line": 2599,
+"line": 2872,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
 "index": 40,
 "desc": "replaced return value with \"\" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit",
-"status": "NO_COVERAGE",
+"status": "EXCLUDED",
 "killing": null,
-"tests": "0"
+"tests": null
 },
 "stage": 0,
 "head_lines": [
-2599
+2872
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 2599"
+"verdict": "excluded",
+"why": "Each spelling is listed whole beside its cut, and sameLatinSpelling drops a blank one (851cb2c4). So the title left whole, a blank cut in its place, and the lone space before a credit at 1 add nothing."
 },
 {
 "file": "ExactMatcher",
@@ -8556,25 +8541,25 @@
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
 "index": 69,
 "mut": {
-"part": "C00",
+"part": "census",
 "file": "ExactMatcher",
 "cls": "com.astrovm.crosstune.ExactMatcher",
 "method": "withoutLatinCredit",
 "descr": "(Ljava/lang/String;)Ljava/lang/String;",
-"line": 2601,
+"line": 2874,
 "mutator": "org.pitest.mutationtest.engine.gregor.mutators.returns.EmptyObjectReturnValsMutator",
 "index": 69,
 "desc": "replaced return value with \"\" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit",
-"status": "NO_COVERAGE",
+"status": "EXCLUDED",
 "killing": null,
-"tests": "0"
+"tests": null
 },
 "stage": 0,
 "head_lines": [
-2601
+2874
 ],
-"verdict": "notdone",
-"why": "NO_COVERAGE line 2601"
+"verdict": "excluded",
+"why": "Each spelling is listed whole beside its cut, and sameLatinSpelling drops a blank one (851cb2c4). So the title left whole, a blank cut in its place, and the lone space before a credit at 1 add nothing."
 },
 {
 "file": "ExactMatcher",

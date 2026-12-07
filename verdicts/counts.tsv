@@ -6,7 +6,7 @@ Chords	21	7	4	5	5	0	0
 Components	17	1	13	3	0	0	0
 CrosstuneScreen	130	7	27	49	8	39	0
 CrosstuneWidget	18	11	3	0	4	0	0
-ExactMatcher	56	7	5	2	3	1	38
+ExactMatcher	56	39	6	3	7	1	0
 FixCenter	56	25	6	18	7	0	0
 FloatingLyrics	18	9	3	4	0	2	0
 FloatingLyricsService	65	57	3	3	2	0	0
@@ -29,6 +29,6 @@ SongNames	9	4	4	1	0	0	0
 SungReadings	9	1	4	2	0	2	0
 SungTiming	15	6	0	4	5	0	0
 SungWords	25	4	17	3	1	0	0
-TOTAL	1607	373	359	535	121	181	38
+TOTAL	1607	405	360	536	125	181	0
 EXTRA	2	0	0	0	2	0	0
-ALL	1609	373	359	535	123	181	38
+ALL	1609	405	360	536	127	181	0
