@@ -300,7 +300,7 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun anUpgradeOnlyLooksUpOldYouTubeMusicSongCacheEntriesAgain() = runBlocking {
+    fun anUpgradeOnlyLooksUpOldYouTubeSearchSongCacheEntriesAgain() = runBlocking {
         val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
         try {
             val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
@@ -308,15 +308,19 @@ class ExactMatcherTest {
             val fresh = "https://music.youtube.com/watch?v=studio00000"
             cache.put("find@18|YOUTUBE_MUSIC|TRACK|Song|Artist|", stale)
             cache.put("find@18|YOUTUBE_MUSIC|ALBUM|Album|Artist|", "https://music.youtube.com/browse/album")
-            cache.put("find@18|YOUTUBE|TRACK|Song|Artist|", "https://www.youtube.com/watch?v=kept0000000")
+            // YouTube's songs are found by the same search, so its old answer may be the karaoke row too.
+            cache.put("find@18|YOUTUBE|TRACK|Song|Artist|", "https://www.youtube.com/watch?v=karaoke0000")
+            cache.put("find@18|DEEZER|TRACK|Song|Artist|", "https://www.deezer.com/track/1")
             val matcher = ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
             namesAndTabs(songs = listOf(youTubeMusicRow("Song", "Artist • Studio • 1:30", videoId = "studio00000")))
             val song = MusicMetadata("Song", "Artist")
             assertEquals(fresh, matcher.find(MusicService.YOUTUBE_MUSIC, song))
+            assertEquals("https://www.youtube.com/watch?v=studio00000", matcher.find(MusicService.YOUTUBE, song))
             fake.handler = { error("The new and unaffected answers should be cached") }
             assertEquals(fresh, matcher.find(MusicService.YOUTUBE_MUSIC, song))
+            assertEquals("https://www.youtube.com/watch?v=studio00000", matcher.find(MusicService.YOUTUBE, song))
             assertEquals("https://music.youtube.com/browse/album", matcher.find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Album", "Artist", ItemType.ALBUM)))
-            assertEquals("https://www.youtube.com/watch?v=kept0000000", matcher.find(MusicService.YOUTUBE, song))
+            assertEquals("https://www.deezer.com/track/1", matcher.find(MusicService.DEEZER, song))
         } finally {
             directory.deleteRecursively()
         }

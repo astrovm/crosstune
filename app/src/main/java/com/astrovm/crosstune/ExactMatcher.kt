@@ -65,15 +65,17 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 16 can prove a parenthesized catalog alias from both credited video titles.
  * Version 17 checks the recording and artist across Apple Music, Deezer and MusicBrainz.
  * Version 18 opens an explicit or a clean edition by Apple's badge, or the first, and a radio edit's album take.
- * Version 23 looks up YouTube Music songs again, so a live album cannot keep an old karaoke answer, and replaces TIDAL
- * album answers kept at version 21.
+ * Version 23 looks up songs found by the YouTube Music search again, so a live album cannot keep an old karaoke answer:
+ * YouTube Music's, and YouTube's, which the same search finds and alternative apps such as Metrolist and NewPipe open.
+ * It also replaces TIDAL album answers kept at version 21.
  */
 internal const val MATCH_VERSION = 23
 /** The latest version that applies to every kind of answer. */
 internal const val BASE_MATCH_VERSION = 18
 
-internal fun isYouTubeMusicSong(service: MusicService?, type: ItemType): Boolean =
-    service == MusicService.YOUTUBE_MUSIC && type == ItemType.TRACK
+/** A song on [service] is found by the YouTube Music search, as ExactMatcher looks for both: YouTube Music's and YouTube's. */
+internal fun isYouTubeSearchSong(service: MusicService?, type: ItemType): Boolean =
+    (service == MusicService.YOUTUBE_MUSIC || service == MusicService.YOUTUBE) && type == ItemType.TRACK
 
 internal fun isTidalAlbum(service: MusicService?, type: ItemType): Boolean =
     service == MusicService.TIDAL && type == ItemType.ALBUM
@@ -84,14 +86,14 @@ internal fun isTidalArtist(service: MusicService?, type: ItemType): Boolean =
 /**
  * TIDAL's artists from 22, when the fans rule ran on Deezer's song search too: before, a less known artist's song first
  * there could open them for a famous one of the name, as another Low for the band (Issue #1381). It is independent of
- * the version for a TIDAL album or for a YouTube Music song.
+ * the version for a TIDAL album or for a song the YouTube Music search finds.
  */
 internal const val FIRST_TIDAL_ARTIST_MATCH_VERSION = 22
 
 /** The latest rule that applies to what was found for an item of [type] on [service]. */
 internal fun matchVersion(service: MusicService?, type: ItemType): Int {
     val scoped = when {
-        isYouTubeMusicSong(service, type) || isTidalAlbum(service, type) -> MATCH_VERSION
+        isYouTubeSearchSong(service, type) || isTidalAlbum(service, type) -> MATCH_VERSION
         isTidalArtist(service, type) -> FIRST_TIDAL_ARTIST_MATCH_VERSION
         else -> BASE_MATCH_VERSION
     }

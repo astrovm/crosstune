@@ -49,9 +49,12 @@ class HistoryStoreTest {
 
     @Test
     fun eachDestinationKeepsTheHighestVersionThatApplies() {
-        // Older albums and playlists are refreshed. Of songs and artists, only YouTube Music songs and TIDAL artists are.
+        // Older albums and playlists are refreshed. Of songs and artists, only the songs the YouTube Music search finds, on
+        // YouTube Music, YouTube and the apps that open them, and TIDAL artists are.
         val kinds = listOf(ItemType.ALBUM, ItemType.PLAYLIST, ItemType.TRACK, ItemType.ARTIST)
-        val services = listOf(MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.APPLE_MUSIC, MusicService.QOBUZ)
+        val services = listOf(
+            MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE, MusicService.APPLE_MUSIC, MusicService.QOBUZ
+        )
         val targets = services.map { Destination.Service(it) } + listOf(
             Destination.Service(MusicService.YOUTUBE_MUSIC, "app.morphe.android.apps.youtube.music"),
             Destination.Alternative(Frontend.METROLIST), Destination.Alternative(Frontend.NEWPIPE)
@@ -64,7 +67,7 @@ class HistoryStoreTest {
                 target.key to when (type) {
                     ItemType.ALBUM -> if (target.matchService == MusicService.TIDAL) 23 else 20
                     ItemType.PLAYLIST -> 20
-                    ItemType.TRACK -> if (target.matchService == MusicService.YOUTUBE_MUSIC) 23 else BASE_MATCH_VERSION
+                    ItemType.TRACK -> if (target.matchService in setOf(MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE)) 23 else BASE_MATCH_VERSION
                     ItemType.ARTIST -> if (target.matchService == MusicService.TIDAL) 22 else BASE_MATCH_VERSION
                 }
             }
@@ -91,18 +94,22 @@ class HistoryStoreTest {
     }
 
     @Test
-    fun aYouTubeMusicMissOnAFrontendIsLookedUpAgain() {
+    fun aYouTubeSearchMissOnAFrontendIsLookedUpAgain() {
+        // Metrolist opens YouTube Music and NewPipe YouTube: the YouTube Music search found both. NewPipe's SoundCloud didn't.
         val music = Destination.Alternative(Frontend.METROLIST).key
         val video = Destination.Alternative(Frontend.NEWPIPE).key
+        val other = Destination.Alternative(Frontend.NEWPIPE_SOUNDCLOUD).key
         val miss = PreparedLink("https://example.com/search", exact = false, matchingEnabled = true)
-        val original = entry(1).copy(destinationLinks = mapOf(music to miss, video to miss))
+        val original = entry(1).copy(destinationLinks = mapOf(music to miss, video to miss, other to miss))
         store.add(original)
         val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
-        saved.getJSONObject(0).getJSONObject("destinations").getJSONObject(music).put("matcher", BASE_MATCH_VERSION)
+        val destinations = saved.getJSONObject(0).getJSONObject("destinations")
+        for (key in listOf(music, video, other)) destinations.getJSONObject(key).put("matcher", BASE_MATCH_VERSION)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
 
+        val older = miss.copy(olderMatcher = BASE_MATCH_VERSION)
         assertEquals(
-            original.copy(destinationLinks = mapOf(music to miss.copy(olderMatcher = BASE_MATCH_VERSION), video to miss)),
+            original.copy(destinationLinks = mapOf(music to older, video to older, other to miss)),
             HistoryStore(preferences).load().single()
         )
     }

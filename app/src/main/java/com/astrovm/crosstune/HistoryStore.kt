@@ -180,11 +180,11 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val value = optJSONObject(key) ?: return@mapNotNull null
         val url = value.optString("url").ifBlank { return@mapNotNull null }
         val exact = value.optBoolean("exact")
-        // Old exact links are looked up again. So are old misses for albums, TIDAL artists and YouTube Music songs.
+        // Old exact links are looked up again. So are old misses for albums, TIDAL artists and songs the YouTube Music search finds.
         val service = destinationService(key)
         val matchingEnabled = value.optBoolean("matchingEnabled")
-        val youtubeMusicMiss = isYouTubeMusicSong(service, type) && matchingEnabled
-        val checkVersion = exact || foundAsAlbum(type) || isTidalArtist(service, type) || youtubeMusicMiss
+        val youtubeSearchMiss = isYouTubeSearchSong(service, type) && matchingEnabled
+        val checkVersion = exact || foundAsAlbum(type) || isTidalArtist(service, type) || youtubeSearchMiss
         val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type, service) }
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
         key to PreparedLink(url, exact, matchingEnabled, retry, older)
