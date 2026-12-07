@@ -95,6 +95,8 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
+import androidx.compose.ui.graphics.toArgb
+import com.astrovm.crosstune.ui.theme.Palette
 import okhttp3.Request
 import java.io.File
 import org.json.JSONObject
@@ -2855,6 +2857,54 @@ class MainActivityTest {
         runBlocking { drawing.until { "Fifth" !in it && "Fourth" in it } }
         runBlocking { drawing.stop() }
     }
+
+    @Test
+    @Config(sdk = [34])
+    fun aColorPickedRightBeforeCrosstuneClosesReachesAWidgetAlreadyDrawing() {
+        // Any reading after the first is slow, as a cover's download can be.
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val slow = java.util.concurrent.CountDownLatch(1)
+        val drawing = DrawingWidget(CoroutineScope(Job()), Shows({ if (reads.incrementAndGet() > 1) slow.await(); "Loaded" }, followsRecent = false), app, CrosstuneWidget.LIST)
+        val ocean = "${Palette.OCEAN.light.primary.toArgb()}"
+        runBlocking { drawing.next().let { assertFalse(it.toString(), ocean in it) } }
+        try {
+            launch()
+            openSettings()
+            composeRule.onNodeWithContentDescription(string(R.string.palette_ocean)).performScrollTo().performClick()
+            composeRule.waitForIdle()
+            checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
+        } finally {
+            slow.countDown()
+        }
+        runBlocking { drawing.until { ocean in it } }
+        runBlocking { drawing.stop() }
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aChangeInRecentTheWidgetDoesntShowLeavesItAsItIs() {
+        // Opening an album checks its edition once, which Recent keeps, but the widget doesn't show.
+        val recent = keepDamnAsBeforeEditionsCounted()
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        fake.handler = { request -> FakeSpotify.html(request, damnAnswer(request)) }
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val drawing = DrawingWidget(CoroutineScope(Job()), Shows({ "${reads.incrementAndGet()}" }), app, CrosstuneWidget.LIST)
+        runBlocking { drawing.next() }
+        launch()
+        settleWidgets()
+        val before = reads.get()
+        click(string(R.string.history_open, "DAMN."))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertNotNull(nextStartedActivity())
+        assertTrue(recent.load().single().albumChecked)
+        composeRule.waitForIdle()
+        settleWidgets()
+        assertEquals(before, reads.get())
+        runBlocking { drawing.stop() }
+    }
+
+    /** Waits till the widget updates Crosstune asked for are done. */
+    private fun settleWidgets() = runBlocking { MainActivity.widgetUpdates.coroutineContext.job.children.toList().joinAll() }
 
     @Test
     fun theShareSheetOffersTheDefaultAppAndToShareCopyOrShowAfterTheRecentSongs() {

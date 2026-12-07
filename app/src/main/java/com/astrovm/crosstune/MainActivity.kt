@@ -842,8 +842,8 @@ class MainActivity : ComponentActivity() {
         onDismissNotFoundOffer = viewModel::dismissNotFoundOffer,
         onPaletteChange = { palette ->
             viewModel.selectPalette(palette)
-            // The widgets wear the app's color too.
-            lifecycleScope.launch { CrosstuneWidget.updateAllWidgets(applicationContext) }
+            // The widgets wear the app's color too, even once Crosstune closes right after.
+            widgetUpdates.launch { CrosstuneWidget.updateAllWidgets(applicationContext) }
         },
         onPureBlackChange = viewModel::setPureBlack,
         onReminderChange = { on -> if (on) remind() else viewModel.setReminder(false) },
