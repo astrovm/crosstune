@@ -124,6 +124,12 @@ class BidiRowsTest {
         )
     }
 
+    @Test
+    fun aPartIsCutWhereItsLettersChangeLevelWithNoSpaceBetween() {
+        // A word in Arabic and a number written onto it: two pieces, the number with the space after it, at the line's level.
+        assertEquals(listOf(BidiPiece("تحت", null, 0, 1, 0, 1), BidiPiece("12 ", null, 3, 2, 0, 1)), bidiLine(units(Ruby("تحت12 ")), rightToLeftApp = false).pieces)
+    }
+
     /** Each of [parts] a unit of its own. */
     private fun units(vararg parts: Ruby) = parts.map { listOf(it) }
 
@@ -181,7 +187,7 @@ class BidiRowsTest {
         assertEquals(listOf(listOf(0), listOf(1)), bidiRows(listOf(0, 1), listOf(50, 41), listOf(10, 10), 100))
         // A word as wide as the row keeps its space on its row; a unit of spaces alone never starts one.
         assertEquals(listOf(listOf(0), listOf(1)), bidiRows(listOf(0, 1), listOf(100, 10), listOf(10, 0), 100))
-        assertEquals(listOf(listOf(0, 1)), bidiRows(listOf(0, 1), listOf(100, 0), listOf(0, 10), 100))
+        assertEquals(listOf(listOf(0, 1)), bidiRows(listOf(0, 1), listOf(100, 0), listOf(10, 10), 100))
         // Only a unit's last spaces hang: spaces inside it are as wide as its letters.
         assertEquals(listOf(listOf(0, 1)), bidiRows(listOf(0, 0), listOf(60, 40), listOf(0, 10), 100))
         assertEquals(listOf(listOf(0), listOf(1)), bidiRows(listOf(0, 0), listOf(60, 41), listOf(0, 10), 100))
