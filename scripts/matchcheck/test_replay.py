@@ -102,6 +102,26 @@ class RightIdsTest(unittest.TestCase):
             self.assertEqual(own, replay.own_channel(channel, ["YOASOBI"]), channel)
         self.assertTrue(replay.own_channel("Beyoncé", ["Beyonce"]))
 
+    def test_a_credit_is_split_as_the_app_splits_it(self):
+        # SongNames.artists: a separator that starts a name is part of it, "featuring" and "FTISLAND" are whole words,
+        # and a wide credit reads as the plain one.
+        self.assertEqual({"xjapan"}, replay.credited("X JAPAN"))
+        self.assertEqual({"ftisland"}, replay.credited("FTISLAND"))
+        self.assertEqual({"fakeband", "corvo", "fakebandfeaturingcorvo"}, replay.credited("Fake Band featuring Corvo"))
+        self.assertEqual({"fakeband", "corvo", "fakebandfeatcorvo"}, replay.credited("Ｆａｋｅ Ｂａｎｄ ｆｅａｔ． Corvo"))
+        self.assertFalse(replay.own_channel("JAPAN", ["X JAPAN"]))
+        self.assertTrue(replay.own_channel("Fake Band - Topic", ["Ｆａｋｅ Ｂａｎｄ ｆｅａｔ． Corvo"]))
+
+    def test_a_credit_with_no_name_before_a_dotted_guest_or_only_separators_reads_as_the_app_reads_it(self):
+        self.assertEqual({"corvo", "featcorvo"}, replay.credited("feat. Corvo"))
+        self.assertEqual(set(), replay.credited("&"))
+        self.assertEqual({"band", "guest", "bandguest"}, replay.credited("Band & Guest"))
+        self.assertEqual({"band"}, replay.credited("Band &"))
+        # A separator with a mark on it is no separator.
+        self.assertEqual({"bandguest"}, replay.credited("Band &\u0301 Guest"))
+        # A sign is a space, as "™" in "Band™".
+        self.assertEqual({"band", "guest", "bandguest"}, replay.credited("Band™ & Guest"))
+
 
 class PrepareTest(unittest.TestCase):
     def test_deezer_keeps_artist_names_from_raw_and_compact_captures(self):

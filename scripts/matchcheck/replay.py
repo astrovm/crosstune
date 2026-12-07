@@ -63,9 +63,10 @@ def ytm_path(out, query, params, language="en"):
 CHANNEL_SUFFIXES = {"topic", "vevo", "official", "music", "tv"}
 # Qobuz names the same artist both ways on this album: https://www.qobuz.com/us-en/album/kifak-inta-fairuz/mx9y215fx1z8a
 ARTIST_ALIASES = {"fairouz": {"fairuz"}, "fairuz": {"fairouz"}}
-# SongNames' leadingArticle, artistSeparator and conjunction, which split a credit into its artists.
+# SongNames' leadingArticle, artistSeparator and conjunction, which split a credit into its artists. "feat", "ft" and
+# "featuring" are whole words, so "FTISLAND" is no "ft" and "featuring" no "feat".
 LEADING_ARTICLE = re.compile(r"^the\s+", re.IGNORECASE)
-CREDIT_SEPARATOR = re.compile(r"\s*(?:,|&|\+|/|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*", re.IGNORECASE)
+CREDIT_SEPARATOR = re.compile(r"\s*(?:,|&|\+|/|\bx\b|\b(?:featuring|feat|ft)(?=[.\s()\[\]]|$)\.?)\s*", re.IGNORECASE)
 CONJUNCTION = re.compile(r"\s+(?:and|y|und|et)\s+", re.IGNORECASE)
 
 
@@ -76,10 +77,36 @@ def normalized(text):
     return "".join(c for c in folded.lower() if unicodedata.category(c)[0] in "LN")
 
 
+def narrow_name(text):
+    """SongNames.narrowName: NFKC, with each sign a space first, a sign being what normalized drops and NFKC writes in
+    letters, as "™". So a wide "Ｆａｋｅ ｆｅａｔ．" reads as "Fake feat."."""
+    def sign(c):
+        return not normalized(c) and normalized(unicodedata.normalize("NFKC", c))
+    return unicodedata.normalize("NFKC", "".join(" " if sign(c) else c for c in text))
+
+
+def artist_names(credit):
+    """SongNames.artistNames on a credit read narrow. A separator with no name before it is part of the first name,
+    "X JAPAN", unless it is a dotted guest marker, "feat. Corvo", or nothing comes after it, "&". One with a mark on it
+    is no separator."""
+    named = len(credit) - len(credit.lstrip())
+    ended = len(credit.rstrip())
+    names, start = [], 0
+    for found in CREDIT_SEPARATOR.finditer(credit):
+        if found.end() < len(credit) and unicodedata.category(credit[found.end()]).startswith("M"):
+            continue
+        if named < found.start() or "." in found.group() or ended <= found.end():
+            names.append(credit[start:found.start()])
+            start = found.end()
+    names.append(credit[start:])
+    return [name.strip() for name in names if name.strip()]
+
+
 def credited(credit):
-    """SongNames.artists: each artist in a credit, and the whole credit, without the article, normalized."""
-    names = [part for name in CREDIT_SEPARATOR.split(credit) if name.strip() for part in CONJUNCTION.split(name.strip())]
-    return {normalized(LEADING_ARTICLE.sub("", name)) for name in [*names, credit]} - {""}
+    """SongNames.artists: each artist in a credit, and the whole credit, read narrow, without the article, normalized."""
+    narrow = narrow_name(credit)
+    names = [part for name in artist_names(narrow) for part in CONJUNCTION.split(name)]
+    return {normalized(LEADING_ARTICLE.sub("", name)) for name in [*names, narrow]} - {""}
 
 
 def own_channel(uploader, credits):
