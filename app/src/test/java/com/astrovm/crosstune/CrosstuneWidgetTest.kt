@@ -215,6 +215,18 @@ class CrosstuneWidgetTest {
         widget.stop()
     }
 
+    @Test
+    @Config(sdk = [34])
+    fun aOneTapWidgetAlreadyDrawingKeepsItsButtonAtAnUpdate() = runBlocking {
+        for ((widget, label) in listOf(RecognizeWidget() to R.string.widget_recognize_label, LyricsWidget() to R.string.widget_lyrics_label)) {
+            val drawing = DrawingWidget(this, widget, app, DpSize(80.dp, 90.dp))
+            drawing.next().let { assertTrue(it.toString(), app.getString(label) in it) }
+            CrosstuneWidget.updateAllWidgets(app)
+            drawing.next().let { assertTrue(it.toString(), app.getString(label) in it) }
+            drawing.stop()
+        }
+    }
+
     /** Draws what it loads with [read], what [words] says as it's drawn, and the color it wears. */
     private class Shows(val read: () -> String, val words: () -> String) : GlanceAppWidget() {
         override suspend fun provideGlance(context: Context, id: GlanceId) {
