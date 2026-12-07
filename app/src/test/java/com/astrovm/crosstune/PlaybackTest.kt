@@ -58,6 +58,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import org.junit.Test
 import org.json.JSONObject
 import org.robolectric.shadows.ShadowLog
@@ -6879,6 +6880,29 @@ class PlaybackTest {
         source.skip(song, next = true, app = "skipped.as.it.refused")
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(listOf("repeat ONE", "repeat OFF", "skipToNext", "play"), asked())
+    }
+
+    @Test
+    fun anAskMadeAsTheLastFollowOfItsAppLeavesStaysWatched() {
+        // The old follow leaves, and before it's done a new one comes and asks: the new ask is the new follow's.
+        val shared = music("asked.as.it.left")
+        var meanwhile: () -> Unit = {}
+        val followers = object : ConcurrentHashMap<MediaSession.Token, Int>() {
+            override fun computeIfPresent(key: MediaSession.Token, remappingFunction: java.util.function.BiFunction<in MediaSession.Token, in Int, out Int?>): Int? =
+                super.computeIfPresent(key, remappingFunction).also { meanwhile().also { meanwhile = {} } }
+        }
+        val source = MediaSessionPlayback(app, now = { NOW }, modes = modes, followers = followers)
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val old = scope.launch { source.follow(song).collect {} }
+        shadowOf(Looper.getMainLooper()).idle()
+        meanwhile = {
+            collecting += scope.launch { source.follow(song).collect {} }
+            source.repeat(song, Repeat.ONE, "asked.as.it.left")
+        }
+        old.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        shared.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("asked.as.it.left", Repeat.ONE, Repeat.OFF), modes.toldRepeat)
     }
 
     @Test

@@ -395,7 +395,9 @@ internal class MediaSessionPlayback(
     /** What an app calls one of its drawings, by its number there; Robolectric has no other app's. */
     private val drawingName: (String, Int) -> String? = { app, id -> runCatching { context.packageManager.getResourcesForApplication(app).getResourceEntryName(id) }.getOrNull() },
     private val clockLog: PracticeClockLog = PracticeClockLog.of(context),
-    private val radioNotices: StateFlow<Set<MediaSession.Token>> = RadioNotice.tokens
+    private val radioNotices: StateFlow<Set<MediaSession.Token>> = RadioNotice.tokens,
+    /** How many follows are on each session, as an ask of one is watched while any follows it; a test holds one as it's counted. */
+    private val followers: ConcurrentHashMap<MediaSession.Token, Int> = ConcurrentHashMap()
 ) : PlaybackSource {
     private val listener = ComponentName(context, NowPlayingListener::class.java)
     private val covers = PlaybackCovers.shared(context)
@@ -1097,9 +1099,6 @@ internal class MediaSessionPlayback(
         repeatWatch.get()?.end()
     }
 
-    /** How many follows are on each session, as an ask of one is watched while any follows it. */
-    private val followers = ConcurrentHashMap<MediaSession.Token, Int>()
-
     private fun joinedSession(joined: MediaSession.Token?) {
         joined?.let { followers.merge(it, 1, Int::plus) }
     }
@@ -1107,8 +1106,10 @@ internal class MediaSessionPlayback(
     /** A follow moved on from the session [left], or ended: once none follows it, an ask of it is no longer watched. */
     private fun leftSession(left: MediaSession.Token?) {
         left ?: return
+        // The ask as the follow leaves, read first: a newer one, asked while it's counted out, isn't this follow's to end.
+        val asked = repeatWatch.get()?.takeIf { it.token == left }
         val stillFollowed = followers.computeIfPresent(left) { _, follows -> (follows - 1).takeIf { it > 0 } } != null
-        if (!stillFollowed) repeatWatch.get()?.takeIf { it.token == left }?.end()
+        if (!stillFollowed) asked?.end()
     }
 
     /**
