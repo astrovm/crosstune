@@ -24,7 +24,7 @@ internal class RootShell : Shell {
             val line = command.joinToString(" ") { "'" + it.replace("'", "'\\''") + "'" }
             val process = ProcessBuilder("su", "-c", line).redirectErrorStream(true).start()
             // Read to the end, so the command never waits on a full pipe.
-            process.inputStream.use { it.readBytes() }
+            process.inputStream.use { it.drain() }
             process.waitFor() == 0
         } catch (_: Exception) {
             false

@@ -48,8 +48,8 @@ internal class ShizukuShell : Shell {
         try {
             val process = IShizukuService.Stub.asInterface(Shizuku.getBinder()).newProcess(command.toTypedArray(), null, null)
             // Read to the end, so the command never waits on a full pipe.
-            ParcelFileDescriptor.AutoCloseInputStream(process.inputStream).use { it.readBytes() }
-            ParcelFileDescriptor.AutoCloseInputStream(process.errorStream).use { it.readBytes() }
+            ParcelFileDescriptor.AutoCloseInputStream(process.inputStream).use { it.drain() }
+            ParcelFileDescriptor.AutoCloseInputStream(process.errorStream).use { it.drain() }
             process.waitFor() == 0
         } catch (_: Exception) {
             false
