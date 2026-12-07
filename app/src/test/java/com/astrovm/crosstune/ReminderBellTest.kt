@@ -95,7 +95,7 @@ class ReminderBellTest {
         MainActivity.httpClientFactory = ::httpClient
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.remindersFactory = realReminders
         MainActivity.phoneFactory = realPhone
         MainActivity.shellFactory = realShells

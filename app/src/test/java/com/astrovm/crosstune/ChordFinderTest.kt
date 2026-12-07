@@ -2178,6 +2178,18 @@ Singing to the morning light</div>"""
     }
 
     @Test
+    fun theFirstOfTwoArtistsWrittenWithASlashIsSearchedForOnChordWiki() {
+        // Issue #1474: "川村ミナ/Blue Sky Band" credits two artists; ChordWiki is searched by the song and the first.
+        noOtherChordSites()
+        val queries = mutableListOf<String>()
+        chords(MusicMetadata("川の道", "川村ミナ/Blue Sky Band"), japanese, withWiki(ChordWikiPages { url ->
+            if ("search.html" in url) queries += java.net.URLDecoder.decode(url, "UTF-8").substringAfter("q=")
+            ""
+        }))
+        assertEquals(listOf("川の道 川村ミナ"), queries.distinct())
+    }
+
+    @Test
     fun aHalfwidthBangStillOpensTheFullwidthChordWikiPage() {
         // Apple writes a halfwidth "!". ChordWiki's page uses the fullwidth one, so the edit page of
         // the name Apple gives is empty. The search lists nothing for that halfwidth name either.
