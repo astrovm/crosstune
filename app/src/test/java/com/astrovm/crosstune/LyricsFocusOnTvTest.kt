@@ -15,6 +15,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -745,6 +747,16 @@ class LyricsFocusOnTvTest {
     }
 
     /** A guard: nothing runs as the screen goes now, so it passes on any version; it fails should the card put its word away then. */
+    @Test
+    fun fixTheTimingSaysItsOnWhileTheWordsArePutInTime() {
+        show(following = playing(false))
+        // Lit, and said to be on, as TalkBack reads it, only while it's at work.
+        tool(R.string.lyrics_sync).assertIsNotSelected()
+        focus(tool(R.string.lyrics_sync))
+        press(Key.DirectionCenter)
+        tool(R.string.lyrics_sync).assertIsSelected()
+    }
+
     @Test
     fun theAppGoingWithALineOpenToStudyKeepsItsWord() {
         show()
