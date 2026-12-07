@@ -738,7 +738,7 @@ internal fun Modifier.lastRow(): Modifier {
 internal val MainPageTop = 8.dp
 
 /** The room each side of a [Page], between its column and the window's edges on a phone. */
-internal val PageGutter = 16.dp
+private val PageGutter = 16.dp
 
 /** Page scaffold shared by every screen: a flat top bar (none when [title] is null) and a centered, scrollable column. */
 @Composable
