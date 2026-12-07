@@ -7,10 +7,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import androidx.glance.GlanceId
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
-import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.compose
 import androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest
 import androidx.glance.appwidget.testing.unit.hasStartActivityClickAction
@@ -19,7 +17,6 @@ import kotlin.time.Duration.Companion.seconds
 import androidx.glance.testing.unit.hasAnyDescendant
 import androidx.glance.testing.unit.hasContentDescription
 import androidx.glance.testing.unit.hasText
-import androidx.glance.layout.Column
 import androidx.glance.text.Text
 import androidx.glance.unit.ResourceColorProvider
 import androidx.test.core.app.ApplicationProvider
@@ -30,7 +27,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -194,7 +190,7 @@ class CrosstuneWidgetTest {
         val widget = DrawingWidget(this, CrosstuneWidget(), app, CrosstuneWidget.LIST)
         widget.next().let { assertTrue(it.toString(), "First" in it && "Second" !in it) }
         store.add(HistoryEntry(MusicLink(MusicService.DEEZER, ItemType.TRACK, "2", "https://www.deezer.com/track/2"), MusicMetadata("Second", "Band")))
-        CrosstuneWidget.updateAllWidgets(app)
+        CrosstuneWidget.updateRecent(app)
         widget.next().let { assertTrue(it.toString(), "Second" in it && "First" in it) }
         widget.stop()
     }
@@ -204,7 +200,7 @@ class CrosstuneWidgetTest {
     fun aWidgetAlreadyDrawingWearsAColorPickedSince() = runBlocking {
         val preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
         preferences.edit().putString(MainViewModel.KEY_PALETTE, "OCEAN").commit()
-        val widget = DrawingWidget(this, Shows({ "" }) { "" }, app, CrosstuneWidget.LIST)
+        val widget = DrawingWidget(this, Shows({ "" }), app, CrosstuneWidget.LIST)
         widget.next().let { assertTrue(it.toString(), "${Palette.OCEAN.light.primary.toArgb()}" in it) }
         preferences.edit().putString(MainViewModel.KEY_PALETTE, "FOREST").commit()
         CrosstuneWidget.updateAllWidgets(app)
@@ -256,9 +252,9 @@ class CrosstuneWidgetTest {
     fun whatAWidgetShowsIsReadOffTheThreadItDrawsOn() = runBlocking {
         // On a phone that's the main thread: Recent's covers read there would hold up Crosstune itself.
         val onItsThread = CopyOnWriteArrayList<Boolean>()
-        val drawing = DrawingWidget(this, Shows({ onItsThread += DrawingWidget.onItsThread; "Loaded" }) { "" }, app, CrosstuneWidget.LIST)
+        val drawing = DrawingWidget(this, Shows({ onItsThread += DrawingWidget.onItsThread; "Loaded" }), app, CrosstuneWidget.LIST)
         drawing.next()
-        CrosstuneWidget.updateAllWidgets(app)
+        CrosstuneWidget.updateRecent(app)
         drawing.next()
         drawing.stop()
         assertEquals(listOf(false, false), onItsThread)
@@ -278,9 +274,9 @@ class CrosstuneWidgetTest {
                 finished.set(true)
             }
             "Loaded"
-        }) { "" }, app, CrosstuneWidget.LIST)
+        }), app, CrosstuneWidget.LIST)
         drawing.next()
-        val updating = launch(Dispatchers.Default) { CrosstuneWidget.updateAllWidgets(app) }
+        val updating = launch(Dispatchers.Default) { CrosstuneWidget.updateRecent(app) }
         try {
             withTimeout(20.seconds) { while (reads.get() < 2) delay(10) }
             // Glance ends the drawing meanwhile; the update is still to come, and draws the widget again from the start.
@@ -305,36 +301,111 @@ class CrosstuneWidgetTest {
                 2 -> "Slow".also { slow.await() }
                 else -> "Later"
             }
-        }) { "" }, app, CrosstuneWidget.LIST)
+        }), app, CrosstuneWidget.LIST)
         drawing.next()
-        val first = launch(Dispatchers.Default) { CrosstuneWidget.updateAllWidgets(app) }
-        val second = try {
+        val first = launch(Dispatchers.Default) { CrosstuneWidget.updateRecent(app) }
+        try {
             withTimeout(20.seconds) { while (reads.get() < 2) delay(10) }
-            launch(Dispatchers.Default) { CrosstuneWidget.updateAllWidgets(app) }.also {
-                // Time for the second to read, were it not to wait its turn.
-                withTimeoutOrNull(1.seconds) { while (reads.get() < 3) delay(10) }
-            }
+            // The second doesn't wait in line behind the slow one: it's drawn while the first is still reading.
+            withTimeout(20.seconds) { CrosstuneWidget.updateRecent(app) }
         } finally {
             slow.countDown()
         }
-        drawing.until { "Slow" in it }
-        drawing.next().let { assertTrue(it.toString(), "Later" in it) }
         first.join()
-        second.join()
+        // Then something else to draw, so the last drawing shows what each update left.
+        app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE).edit().putString(MainViewModel.KEY_PALETTE, "FOREST").commit()
+        CrosstuneWidget.updateAllWidgets(app)
+        val forest = "${Palette.FOREST.light.primary.toArgb()}"
+        val drawn = mutableListOf(drawing.next())
+        while (forest !in drawn.last()) drawn += drawing.next()
+        assertTrue(drawn.toString(), "Later" in drawn.last() && drawn.none { "Slow" in it })
         drawing.stop()
     }
 
-    /** Draws what it loads with [read], what [words] says as it's drawn, and the color it wears. */
-    private class Shows(val read: suspend () -> String, val words: () -> String) : GlanceAppWidget() {
-        override suspend fun provideGlance(context: Context, id: GlanceId) {
-            provideRedrawn(context, { read() }) { loaded ->
-                Column {
-                    Text(loaded)
-                    Text(words())
-                    Text("${GlanceTheme.colors.primary.getColor(LocalContext.current).toArgb()}")
-                }
-            }
+    @Test
+    @Config(sdk = [34])
+    fun anUpdateWhileAWidgetFirstReadsStays() = runBlocking {
+        // The first reading began before the song was added; the update read after it, so it's the one that shows.
+        val slow = CountDownLatch(1)
+        val reads = AtomicInteger()
+        val drawing = DrawingWidget(this, Shows({ if (reads.incrementAndGet() == 1) "Before".also { slow.await() } else "Added" }), app, CrosstuneWidget.LIST)
+        try {
+            withTimeout(20.seconds) { while (reads.get() < 1) delay(10) }
+            CrosstuneWidget.updateRecent(app)
+            assertEquals(2, reads.get())
+        } finally {
+            slow.countDown()
         }
+        drawing.next().let { assertTrue(it.toString(), "Added" in it && "Before" !in it) }
+        drawing.stop()
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aColorPickedWhileAWidgetFirstReadsIsWornOnceItShows() = runBlocking {
+        val preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        preferences.edit().putString(MainViewModel.KEY_PALETTE, "OCEAN").commit()
+        val slow = CountDownLatch(1)
+        val reads = AtomicInteger()
+        val drawing = DrawingWidget(this, Shows({ reads.incrementAndGet(); slow.await(); "Loaded" }), app, CrosstuneWidget.LIST)
+        try {
+            withTimeout(20.seconds) { while (reads.get() < 1) delay(10) }
+            preferences.edit().putString(MainViewModel.KEY_PALETTE, "FOREST").commit()
+            CrosstuneWidget.updateAllWidgets(app)
+        } finally {
+            slow.countDown()
+        }
+        drawing.next().let { assertTrue(it.toString(), "Loaded" in it && "${Palette.FOREST.light.primary.toArgb()}" in it) }
+        drawing.stop()
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aColorPickedWhileRecentIsReadAgainIsKept() = runBlocking {
+        // Recent read with the old color, and shown after the new one was picked, still wears the new one.
+        val preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        preferences.edit().putString(MainViewModel.KEY_PALETTE, "OCEAN").commit()
+        val slow = CountDownLatch(1)
+        val reads = AtomicInteger()
+        val drawing = DrawingWidget(this, Shows({ if (reads.incrementAndGet() == 1) "Start" else "Added".also { slow.await() } }), app, CrosstuneWidget.LIST)
+        drawing.next()
+        val rereading = launch(Dispatchers.Default) { CrosstuneWidget.updateRecent(app) }
+        try {
+            withTimeout(20.seconds) { while (reads.get() < 2) delay(10) }
+            preferences.edit().putString(MainViewModel.KEY_PALETTE, "FOREST").commit()
+            // The color doesn't wait for Recent: it's worn at once, on what the widget shows now.
+            withTimeout(20.seconds) { CrosstuneWidget.updateAllWidgets(app) }
+            drawing.until { "${Palette.FOREST.light.primary.toArgb()}" in it }.let { assertTrue(it.toString(), "Start" in it) }
+        } finally {
+            slow.countDown()
+        }
+        rereading.join()
+        drawing.until { "Added" in it }.let { assertTrue(it.toString(), "${Palette.FOREST.light.primary.toArgb()}" in it) }
+        drawing.stop()
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aWidgetNoLongerDrawingIsntReadAgain() = runBlocking {
+        val reads = AtomicInteger()
+        val shows = Shows({ "${reads.incrementAndGet()}" })
+        val drawing = DrawingWidget(this, shows, app, CrosstuneWidget.LIST)
+        drawing.next()
+        drawing.stop()
+        withTimeout(20.seconds) { shows.ended.await() }
+        CrosstuneWidget.updateRecent(app)
+        assertEquals(1, reads.get())
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aWidgetThatDoesntShowRecentIsntReadAgainForIt() = runBlocking {
+        val reads = AtomicInteger()
+        val drawing = DrawingWidget(this, Shows({ "${reads.incrementAndGet()}" }, followsRecent = false), app, CrosstuneWidget.LIST)
+        drawing.next()
+        CrosstuneWidget.updateRecent(app)
+        assertEquals(1, reads.get())
+        drawing.stop()
     }
 
     @Test

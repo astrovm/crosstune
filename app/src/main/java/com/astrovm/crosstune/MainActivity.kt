@@ -668,7 +668,7 @@ class MainActivity : ComponentActivity() {
                 // Converted links saved on an entry don't show in it, so they don't.
                 snapshotFlow { viewModel.uiState.history.map { it.copy(destinationLinks = emptyMap()) } }
                     .distinctUntilChanged()
-                    .collect { widgetUpdates.launch { CrosstuneWidget.updateAllWidgets(applicationContext) } }
+                    .collect { widgetUpdates.launch { CrosstuneWidget.updateRecent(applicationContext) } }
             }
         }
         lifecycleScope.launch {

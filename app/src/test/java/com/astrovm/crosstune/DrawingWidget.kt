@@ -3,13 +3,21 @@ package com.astrovm.crosstune
 import android.content.Context
 import android.content.res.ColorStateList
 import android.widget.RemoteViews
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.glance.ExperimentalGlanceApi
+import androidx.glance.GlanceId
+import androidx.glance.GlanceTheme
+import androidx.glance.LocalContext
+import androidx.glance.layout.Column
+import androidx.glance.text.Text
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.runComposition
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -43,8 +51,12 @@ internal class DrawingWidget(scope: CoroutineScope, widget: GlanceAppWidget, con
         return words
     }
 
-    fun stop() {
-        session.cancel()
+    /**
+     * Stops drawing, as Glance ends a widget's drawing, and waits till the session has. Glance runs the widget's own
+     * content apart from it, so that ends a moment later: [Shows.ended] tells when.
+     */
+    suspend fun stop() {
+        session.cancelAndJoin()
         thread.shutdown()
     }
 
@@ -72,4 +84,27 @@ internal fun widgetValues(views: Any, seen: MutableSet<Any> = Collections.newSet
         .filter { !Modifier.isStatic(it.modifiers) && (!it.type.isPrimitive || it.type == Int::class.javaPrimitiveType) }
         .flatMap { field -> field.isAccessible = true; field.get(views)?.let { widgetValues(it, seen) }.orEmpty() }
         .toList()
+}
+
+/**
+ * A widget for tests that draws what it reads with [read], what [words] says as it's drawn, and the color it wears.
+ * It's read again for Recent when it [followsRecent], as the Recent widget is.
+ */
+internal class Shows(val read: suspend () -> String, val followsRecent: Boolean = true, val words: () -> String = { "" }) : GlanceAppWidget() {
+    /** Done once its content has ended, after its drawing stopped. */
+    val ended = CompletableDeferred<Unit>()
+
+    override suspend fun provideGlance(context: Context, id: GlanceId) {
+        try {
+            provideRedrawn(context, followsRecent, { read() }) { loaded ->
+                Column {
+                    Text(loaded)
+                    Text(words())
+                    Text("${GlanceTheme.colors.primary.getColor(LocalContext.current).toArgb()}")
+                }
+            }
+        } finally {
+            ended.complete(Unit)
+        }
+    }
 }

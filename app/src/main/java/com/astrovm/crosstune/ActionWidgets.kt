@@ -32,7 +32,7 @@ abstract class ActionWidget : GlanceAppWidget() {
 
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideRedrawn(context, {}) { ActionContent(icon, label, intent(context)) }
+        provideRedrawn(context, followsRecent = false, {}) { ActionContent(icon, label, intent(context)) }
     }
 }
 

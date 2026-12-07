@@ -2832,7 +2832,7 @@ class MainActivityTest {
         })
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         runBlocking { drawing.until { "Canción" in it } }
-        drawing.stop()
+        runBlocking { drawing.stop() }
     }
 
     @Test
@@ -2851,7 +2851,7 @@ class MainActivityTest {
         composeRule.waitForIdle()
         assertEquals(listOf("First", "Second", "Third", "Fourth"), HistoryStore(prefs()).load().map { it.metadata.title })
         runBlocking { drawing.until { "Fifth" !in it && "Fourth" in it } }
-        drawing.stop()
+        runBlocking { drawing.stop() }
     }
 
     @Test
