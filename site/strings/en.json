@@ -92,7 +92,7 @@
     ],
     [
       "p",
-      "Your settings, recent songs, saved lines and practice cards stay on your phone, and are left out of Android's backups. Songs you keep for offline keep their lyrics, translations, chords and covers on the phone, fetched on Wi-Fi. Crosstune reads a link only when you open, share or paste it, and the clipboard only when you use a paste shortcut. It checks which music apps are installed to offer them."
+      "Your settings, recent songs, saved lines and practice cards stay on your phone, and are left out of Android's backups. Songs you keep for offline keep their lyrics, translations, chords and covers on the phone, fetched on Wi-Fi. Covers kept on the phone are asked for again from where they came from about once a week, on Wi-Fi only, in case the picture changed. Crosstune reads a link only when you open, share or paste it, and the clipboard only when you use a paste shortcut. It checks which music apps are installed to offer them."
     ],
     [
       "h2",
