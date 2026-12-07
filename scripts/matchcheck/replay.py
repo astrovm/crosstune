@@ -151,16 +151,20 @@ EDITION_TAG = re.compile(
     r"(?:original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)|" + IN_TAG +
     r"*\b(?:remaster(?:ed|iz(?:ed|ado|ada))?|mono|stereo)\b" + IN_TAG + r"*+|" + IN_TAG +
     r"*(?:主[題题][曲歌]|挿入歌|插曲|片[頭头尾]曲|\bOST\b|\btheme\s+song\b)" + IN_TAG + r"*+)\s*+[)\]]?$", re.IGNORECASE)
-GUEST_CREDIT = re.compile(r"\s*[(\[]\s*(?:feat|ft|featuring)\b\.?\s*[^()\[\]]*[)\]]", re.IGNORECASE)
+# SongNames.withoutFeaturing's guests, in brackets or written out up to the next tag ("6 ft. Under" is a length), and the
+# "(M/V)" markEnd cuts, as their KDocs write them as patterns.
+GUEST_CREDIT = re.compile(r"\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]|(?<!\d)\s+(?:feat\.?|ft\.?|featuring)\s+[^()\[\]]*?(?=\s*[(\[]|$)",
+                          re.IGNORECASE)
+VIDEO_MARK = re.compile(r"\s*[(\[]\s*M/V\s*[)\]]|\s+M/V\b", re.IGNORECASE)
 OTHER_RECORDING = {"live", "remix", "acoustic", "demo", "instrumental", "unplugged", "karaoke", "cover", "session", "sessions"}
 
 
 def without_edition_tag(title):
-    """SongNames.withoutEditionTag: [title] without its guests and trailing edition tags, as "Live (2019 Remaster)" is "Live".
+    """SongNames.withoutEditionTag: [title] without its guests, its "(M/V)" and its trailing edition tags, as "Live (2019 Remaster)" is "Live".
     A tag that names another recording, "(Live Remaster)", stays, and so does a title that's only a tag."""
     name = title
     while True:
-        cut = GUEST_CREDIT.sub("", name)
+        cut = VIDEO_MARK.sub("", GUEST_CREDIT.sub("", name))
         tag = EDITION_TAG.search(cut)
         if tag and set(ordered_words(tag.group())) & OTHER_RECORDING:
             return cut
@@ -220,11 +224,24 @@ def says_live(name):
     return live_at_end(title) or live_at_end(analyze.bare_title(title)) or any(is_live_tag(tag) for tag in tags_of(title))
 
 
+def is_sign(char):
+    """SongNames.isSign: a character normalized drops that NFKC reads as letters or digits, as "™" as "TM". A letter written
+    another way, as "ⓘ", which Java calls alphabetic, is no sign: its Unicode name says LETTER."""
+    if ord(char) < 0x80 or char.isspace() or char.isalpha() or char.isdigit() or "LETTER" in unicodedata.name(char, ""):
+        return False
+    return not normalized(char) and bool(normalized(unicodedata.normalize("NFKC", char)))
+
+
+def narrow_name(text):
+    """SongNames.narrowName: [text] read NFKC, with each sign a space first, so "Live™" reads as "Live"."""
+    return unicodedata.normalize("NFKC", "".join(" " if is_sign(c) else c for c in text))
+
+
 def live_album(name, title):
     """ExactMatcher.liveAlbum: a live note, "Live at ...", or a live label alone, as "En Vivo", unless that is the song's
-    own name, widths folded, as a single "Live" on "Live" is."""
+    own name, read narrowName, as a single "Live" on "Live" is, or "ＬＩＶＥ" or "Live™" on "Live"."""
     album = name.strip().lower()
-    own = normalized(unicodedata.normalize("NFKC", album)) == normalized(unicodedata.normalize("NFKC", analyze.bare_title(title)))
+    own = normalized(narrow_name(album)) == normalized(narrow_name(analyze.bare_title(title)))
     return says_live(album) or album.startswith(LIVE_ALBUM_STARTS) or (normalized(album) in LIVE_ALBUM_LABELS and not own)
 
 

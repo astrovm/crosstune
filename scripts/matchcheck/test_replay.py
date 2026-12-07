@@ -54,13 +54,25 @@ class RightIdsTest(unittest.TestCase):
         self.assertEqual(set(), replay.album_takes("ＬＩＶＥ", "Song"))
         self.assertEqual(set(), replay.album_takes("Hits (ＬＩＶＥ)", "Song"))
         # A single named after its song, "Live" on "Live", is no live album, in wide letters too.
-        for title in ("Live", "ＬＩＶＥ", "Live (feat. Guest)"):
+        for title in ("Live", "ＬＩＶＥ", "Live (feat. Guest)", "Live™", "Live ℠"):
             self.assertEqual(set(), replay.album_takes("Live", title), title)
         # The row's own album is the single's, where the link names a compilation: right only as a single.
         single = {"title": "Live", "artist": "Artist", "album": "Grandes Exitos", "native": []}
         own = {"id": "own", "name": "Live", "details": ["Artist", "Live", "4:00"]}
         self.assertEqual(["own"], replay.right_ids(single, [own], []))
         self.assertEqual([], replay.right_ids(dict(single, title="Song"), [dict(own, name="Song")], []))
+
+    def test_a_name_is_read_narrow_as_the_app_reads_it(self):
+        # SongNames.narrowName: a sign is a space, a letter written another way is the letter, and wide letters are narrow.
+        for text, read in [("Live™", "live"), ("Live ℠", "live"), ("ⓘLive", "ilive"), ("ＬＩＶＥ", "live"), ("Live", "live")]:
+            self.assertEqual(read, replay.normalized(replay.narrow_name(text)), text)
+
+    def test_without_edition_tag_cuts_as_the_app_cuts(self):
+        # SongNames.withoutEditionTag's guests, written out or in brackets, its "(M/V)" and its edition tags.
+        for title, cut in [("Live ft. Guest (2019 Remaster)", "Live"), ("Live feat. Guest - Remastered", "Live"), ("Live (M/V)", "Live"),
+                           ("Live M/V (Mono)", "Live"), ("Hits (feat. Guest) (Live)", "Hits (Live)"), ("6 ft. Under", "6 ft. Under"),
+                           ("Hits (Live Remaster)", "Hits (Live Remaster)"), ("(2019 Remaster)", "(2019 Remaster)")]:
+            self.assertEqual(cut, replay.without_edition_tag(title), title)
 
     def test_a_live_note_in_guillemets_is_closed(self):
         # Takes.liveAtEnd reads what's between the last « and the » after it, so "Song «Vivo" says nothing.
@@ -71,10 +83,12 @@ class RightIdsTest(unittest.TestCase):
     def test_the_links_album_is_read_without_its_edition_tag_as_the_app_reads_it(self):
         # ExactMatcher.liveRelease reads the link's album as it is and without a trailing edition tag, as SongNames.withoutEditionTag
         # cuts one: a remaster, mono, stereo or "Album Version". "Deluxe Edition" is no such tag, so it stays.
-        for album in ("Live (2019 Remaster)", "En Vivo - Remastered 2012", "Live (Album Version)", "Live [Mono]", "Live (feat. Guest) (Stereo)"):
+        for album in ("Live (2019 Remaster)", "En Vivo - Remastered 2012", "Live (Album Version)", "Live [Mono]", "Live (feat. Guest) (Stereo)",
+                      "Live ft. Guest (2019 Remaster)", "Live feat. Guest - Remastered", "Live (M/V)", "Live M/V", "Live featuring Guest"):
             self.assertEqual({"live"}, replay.album_takes(album, "Song", release=True), album)
             self.assertEqual(set(), replay.album_takes(album, "Song"), album)
-        for album in ("Live (Deluxe Edition)", "Live (Live Remaster)", "Live (Expanded Edition)"):
+        # A guest after a number is a measure, "6 ft. Under", so it stays.
+        for album in ("Live (Deluxe Edition)", "Live (Live Remaster)", "Live (Expanded Edition)", "Live 6 ft. Under (2019 Remaster)"):
             self.assertEqual(set(), replay.album_takes(album, "Song", release=True), album)
         # A row on the live album "Live" is the song of a link whose album is "Live (2019 Remaster)", and not of "Live (Deluxe Edition)".
         row = {"id": "row", "name": "Song", "details": ["Artist", "Live", "4:00"]}
