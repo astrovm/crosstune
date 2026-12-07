@@ -13,6 +13,7 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.MultiContentMeasurePolicy
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 
 /**
  * A setting's [label] with what it's set to, [value], beside it on the right, or under it once the
@@ -128,27 +130,51 @@ private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean) 
 
 /**
  * For a [Text]'s `autoSize`: its [largest] size, or the biggest one below it, down to [smallest], at which
- * the text breaks only between words, as the language's own rules find them. Where even a word on its own
- * line is wider than the room, as "Продолжить" at the biggest font in a window 200 dp wide, the text is
- * smaller rather than cut inside it.
+ * the text breaks only between words. Where even a word on its own line is wider than the room, as
+ * "Продолжить" at the biggest font in a window 200 dp wide, the text is smaller rather than cut inside it.
+ * Words are what spaces separate, as in Korean's "ChatGPT로", and in Chinese and Japanese, written with
+ * none, what the [language]'s dictionary says they are.
  */
-internal class WholeWords(private val largest: TextUnit, private val language: java.util.Locale, private val smallest: TextUnit = 8.sp) : TextAutoSize {
+internal data class WholeWords(private val largest: TextUnit, val language: Locale, private val smallest: TextUnit = 8.sp) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
         val words = BreakIterator.getWordInstance(language)
         words.setText(text.text)
-        var size = largest.value
-        while (size > smallest.value && performLayout(constraints, text, size.sp).breaksInsideAWord(words)) size -= SIZE_STEP
-        return size.coerceAtLeast(smallest.value).sp
+        return wholeWordsSize(largest.value, smallest.value) { performLayout(constraints, text, it.sp).breaksInsideAWord(words) }.sp
     }
+}
 
-    override fun equals(other: Any?) = other is WholeWords && other.largest == largest && other.language == language && other.smallest == smallest
+/**
+ * [WholeWords] for a label in the language of the screen's own resources, the one its words are read in:
+ * the app's language, which on Android 12 and older is not the phone's `Locale.getDefault()`.
+ */
+@Composable
+internal fun wholeWords(largest: TextUnit): WholeWords = WholeWords(largest, LocalResources.current.configuration.locales[0])
 
-    override fun hashCode() = (31 * largest.hashCode() + language.hashCode()) * 31 + smallest.hashCode()
+/**
+ * The size [WholeWords] takes: [largest], or half a step less at a time, until [breaks] is false at it. [smallest]
+ * is the answer where it never is, with no need to try it.
+ */
+internal fun wholeWordsSize(largest: Float, smallest: Float, breaks: (Float) -> Boolean): Float {
+    var size = largest
+    while (size > smallest && breaks(size)) size -= SIZE_STEP
+    return size.coerceAtLeast(smallest)
 }
 
 /** How much smaller each try is. */
 private const val SIZE_STEP = 0.5f
 
 /** Whether a line ends where no word does. */
-private fun TextLayoutResult.breaksInsideAWord(words: BreakIterator): Boolean =
-    (0 until lineCount - 1).any { !words.isBoundary(getLineEnd(it, visibleEnd = true)) }
+private fun TextLayoutResult.breaksInsideAWord(words: BreakIterator): Boolean {
+    val text = layoutInput.text.text
+    return (0 until lineCount - 1).any { !endsAWord(text, getLineEnd(it, visibleEnd = true), words) }
+}
+
+/** At a space, or between words of a language written with none, as its dictionary finds them. */
+internal fun endsAWord(text: String, end: Int, words: BreakIterator): Boolean =
+    text[end].isWhitespace() || text[end - 1].isWhitespace() ||
+        (words.isBoundary(end) && unspaced(text.codePointBefore(end)) && unspaced(text.codePointAt(end)))
+
+/** Han, kana: written with no spaces between words. */
+private fun unspaced(codePoint: Int): Boolean = Character.UnicodeScript.of(codePoint) in UNSPACED
+
+private val UNSPACED = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)

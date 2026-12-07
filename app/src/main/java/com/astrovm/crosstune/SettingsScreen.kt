@@ -94,7 +94,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -591,7 +590,7 @@ internal fun ContinueWithChatGpt(chatGpt: ChatGptState, actions: ScreenActions, 
             ) {
                 // OpenAI's logo starts its button, or goes over its words where a word wouldn't fit beside it.
                 LeadAndWords(lead = { AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = null, modifier = Modifier.size(20.dp)) }, gap = 10.dp) {
-                    Text(stringResource(R.string.chatgpt_continue), autoSize = WholeWords(MaterialTheme.typography.labelLarge.fontSize, LocalLocale.current.platformLocale))
+                    Text(stringResource(R.string.chatgpt_continue), autoSize = wholeWords(MaterialTheme.typography.labelLarge.fontSize))
                 }
             }
         }
