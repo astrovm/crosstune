@@ -14,6 +14,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
@@ -56,6 +57,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.io.File
 import java.util.Locale
@@ -906,6 +908,21 @@ class SingingTest {
         assertNull(model().uiState.singingModel)
         assertEquals(1, singing.fetches)
         assertEquals(2, singing.autoFetches)
+    }
+
+    @Test
+    fun aDownloadByHandThatFailedIsOfferedAgainOnTheNextMiss() {
+        singing.missing = true
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { shown(R.string.singing_model_offer) }
+        composeRule.onNodeWithText(app.getString(R.string.singing_model_download)).performClick()
+        waitUntil { model().uiState.singingModel == ModelOffer.FAILED }
+        // Done failing, the try by hand doesn't stand in the way: missed again, the model's offered again.
+        val fetched = singing.autoFetches
+        plays(positionMs = 100)
+        waitUntil { singing.autoFetches > fetched && model().uiState.singingModel == ModelOffer.MISSING }
+        assertEquals(1, singing.fetches)
     }
 
     @Test
@@ -2774,6 +2791,40 @@ class SingingTest {
         // A TV's 2 GB would push the music app out.
         assertEquals(null, withMemory(2L * 1024 * 1024 * 1024))
         assertTrue(withMemory(3L * 1024 * 1024 * 1024) is SingingListener)
+    }
+
+    @Test
+    fun whatsHeardIsKeptOnlyWhileTimingIsLogged() {
+        val memory = android.app.ActivityManager.MemoryInfo().apply { totalMem = 4L * 1024 * 1024 * 1024 }
+        shadowOf(app.getSystemService(android.app.ActivityManager::class.java)).setMemoryInfo(memory)
+        // A model on the phone, though not one that loads here, and a song that's loud enough to hear.
+        val whisperDir = File(app.noBackupFilesDir, "whisper").apply { mkdirs() }
+        File(whisperDir, WhisperModel.URL.substringAfterLast('/')).writeBytes(byteArrayOf(1))
+        val cleanSound = MainActivity.cleanSoundFactory
+        MainActivity.cleanSoundFactory = {
+            Microphone {
+                object : Recording {
+                    override fun read(buffer: ShortArray, offset: Int, count: Int): Int {
+                        buffer.fill(1_000, offset, offset + count)
+                        return count
+                    }
+                    override fun close() = Unit
+                }
+            }
+        }
+        fun kept() = app.cacheDir.listFiles { file -> file.name.startsWith("heard-") }.orEmpty().onEach { it.delete() }.size
+        fun hears() = kotlinx.coroutines.runBlocking { realSinging(app, fake.client())?.hear(null, null) }
+        try {
+            kept()
+            hears()
+            assertEquals(0, kept())
+            ShadowLog.setLoggable(TIMING_LOG, Log.DEBUG)
+            hears()
+            assertEquals(1, kept())
+        } finally {
+            MainActivity.cleanSoundFactory = cleanSound
+            whisperDir.deleteRecursively()
+        }
     }
 
     /** Words heard, none of them sung: the sound the model tells of, as it does for music alone. */

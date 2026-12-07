@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
@@ -283,6 +284,52 @@ class UnsungTest {
         waitUntil { singing.hears == 2 + MainViewModel.VOICE_TRIES }
         assertEquals(emptyList<String>(), problems())
         assertEquals(1, fetches)
+    }
+
+    @Test
+    fun aSpeechModelDownloadTakenOverByHandLeavesTheSongTakenForOneItCantHear() {
+        singing.missing = true
+        var autoCancelled = false
+        singing.fetchedIfAllowed = {
+            try {
+                awaitCancellation()
+            } catch (e: CancellationException) {
+                autoCancelled = true
+                throw e
+            }
+        }
+        val landed = CompletableDeferred<Boolean>()
+        singing.fetched = { landed.await() }
+        openLyrics()
+        waitUntil { singing.hears == 1 }
+        // Asked for by hand, the download it waited on stops: it can't tell an instrumental without it, as before there was one.
+        composeRule.runOnIdle { model().fetchSingingModel() }
+        waitUntil { autoCancelled && problems() == listOf("no_lyrics") }
+        assertEquals(1, singing.hears)
+        landed.complete(false)
+    }
+
+    @Test
+    fun aVoiceCheckWhileTheSpeechModelComesByHandDoesntWaitForIt() {
+        singing.answers = listOf(music, null)
+        var autoFetches = 0
+        singing.fetchedIfAllowed = {
+            autoFetches++
+            false
+        }
+        val landed = CompletableDeferred<Boolean>()
+        singing.fetched = { landed.await() }
+        openLyrics()
+        waitUntil { singing.hears == 1 }
+        // Between whiles, the model goes missing and is asked for by hand.
+        singing.missing = true
+        composeRule.runOnIdle { model().fetchSingingModel() }
+        passes(MainViewModel.VOICE_PAUSE_MS)
+        // The next while misses it: none is fetched beside the one by hand, and it isn't heard again for it.
+        waitUntil { problems() == listOf("no_lyrics") }
+        assertEquals(2, singing.hears)
+        assertEquals(0, autoFetches)
+        landed.complete(false)
     }
 
     @Test
@@ -1360,9 +1407,14 @@ class UnsungTest {
             noSound = false
             hang = false
             fetchedIfAllowed = { false }
+            fetched = { false }
         }
 
-        override suspend fun fetchModel() = false
+        /** How a download of the speech model asked for by hand goes: whether the model's there after. */
+        @Volatile
+        var fetched: suspend () -> Boolean = { false }
+
+        override suspend fun fetchModel() = fetched()
         /** How a download of the speech model while the network allows it goes: whether the model's there after. */
         @Volatile
         var fetchedIfAllowed: suspend () -> Boolean = { false }
