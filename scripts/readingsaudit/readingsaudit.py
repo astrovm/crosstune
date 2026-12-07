@@ -935,22 +935,48 @@ def is_kana_letter(c):
     return ("ぁ" <= c <= "ゟ" or "゠" <= c <= "ヿ") and c.isalpha()
 
 
-def norm(kana):
-    """Kana as compared: hiragana, a long-vowel mark as the vowel it draws out (after っ, nothing; after ん or
-    nothing, itself; as in the app's ReadingMeanings), the other long marks 〜 ～ ~ ‐ − － ― ｰ as ー when they follow a
-    kana or a long mark, づ and ぢ as ず and じ, no spaces or other marks."""
-    out = []
+# What a long mark can be spelled as after a kana of each vowel's row, as the app's ReadingMeanings.drawnOut lists them: JMdict
+# writes a long o おう and a long e えい as often as おお and ええ.
+SPELLED_AS = {"お": "うお", "え": "いえ"}
+
+
+def spell_out(kana, every_way):
+    """The ways [kana] is spelled out, as the app's ReadingMeanings.spellings does, then as [norm] keeps it. A long mark
+    takes its vowel from the character right before it, whatever [norm] drops: after ん, a space, ・ or what has no vowel row it
+    stays ー, and after っ it is nothing. [every_way] gives each way a long o or e is spelled; else the row's vowel alone."""
+    spelled = [[]]
     last = ""
     for c in hiragana(kana).replace("づ", "ず").replace("ぢ", "じ"):
         if c in LONG_MARK_LOOKALIKES and is_kana_letter(last):
             c = "ー"
-        if c == "ー" and out:
-            if out[-1] != "っ":
-                out.append(next((v for v, row in VOWEL_ROWS.items() if out[-1] in row), "ー"))
-        elif c.isalnum() or c in "ゝゞ":
-            out.append(c)
+        if c == "ー":
+            drawn = []
+            for before in spelled:
+                prev = before[-1] if before else ""
+                vowel = next((v for v, row in VOWEL_ROWS.items() if prev in row), None)
+                if prev == "っ":
+                    drawn.append(before)
+                elif vowel is None:
+                    drawn.append(before + ["ー"])
+                else:
+                    drawn += [before + [v] for v in (SPELLED_AS.get(vowel, vowel) if every_way else vowel)]
+        else:
+            drawn = [before + [c] for before in spelled]
+        spelled = drawn
         last = c
-    return "".join(out)
+    return {"".join(c for c in word if c.isalnum() or c in "ゝゞ") for word in spelled}
+
+
+def norm(kana):
+    """Kana as compared: hiragana, a long-vowel mark as the vowel it draws out (after っ, nothing; after ん or nothing,
+    itself; as in the app's ReadingMeanings), the other long marks 〜 ～ ~ ‐ − － ― ｰ as ー when they follow a kana or a long
+    mark, づ and ぢ as ず and じ, no spaces or other marks."""
+    return spell_out(kana, False).pop()
+
+
+def same_kana(a, b):
+    """Whether the app would find one for the other: some way of spelling out the long marks in each is the same."""
+    return bool(spell_out(a, True) & spell_out(b, True))
 
 
 def is_han(c):
@@ -1028,7 +1054,7 @@ def compare_line(line, parts, units):
         if any(is_han(line[i]) and i not in covered for i in range(a, b)):
             continue
         wanted = [their_reading(line, (a, b), (start, end), others, o) for o in options]
-        right = any(norm(w) == norm(kana) for w in wanted)
+        right = any(same_kana(w, kana) for w in wanted)
         out.append((line[a:b], kana, max(wanted, key=len), right, (a, b)))
     return out
 
@@ -1076,11 +1102,11 @@ def cause(word, shown, right, jmdict, line):
         return "numbers and counters"
     listed = jmdict.get(word) if jmdict is not None else None
     if listed is not None:
-        if norm(right) in {norm(k) for k in listed} and norm(shown) in {norm(k) for k in listed}:
+        if any(same_kana(right, k) for k in listed) and any(same_kana(shown, k) for k in listed):
             return "another reading of the same word"
-        if norm(right) in {norm(k) for k in listed}:
+        if any(same_kana(right, k) for k in listed):
             return "wrong reading, dictionary knows the right one"
-    if jmdict is not None and not any(norm(right) in {norm(k) for k in jmdict.get(w, ())} for w in {word, kanji}):
+    if jmdict is not None and not any(same_kana(right, k) for w in {word, kanji} for k in jmdict.get(w, ())):
         return "sung as another word (ruby only)"
     return "other"
 

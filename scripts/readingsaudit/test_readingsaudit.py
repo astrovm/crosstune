@@ -1678,6 +1678,45 @@ class Norm(unittest.TestCase):
         self.assertEqual("ほんーー", readingsaudit.norm("ほんーー"))
         self.assertEqual("んー", readingsaudit.norm("ん〜"))
 
+    def test_a_long_mark_takes_the_character_right_before_it_not_the_last_one_norm_keeps(self):
+        # The app looks at the character before the ー, so after one norm drops there is no vowel to draw out (Issue #1622).
+        for dropped in " \u3000・゛゜゠\u3099\u309a、！—":
+            self.assertEqual("ほー", readingsaudit.norm(f"ほ{dropped}ー"), repr(dropped))
+        self.assertEqual("ほーー", readingsaudit.norm("ほ・ーー"))
+        self.assertEqual("ほー", readingsaudit.norm("ほ・〜ー"))
+        self.assertEqual("ほー", readingsaudit.norm("ほ ー"))
+        self.assertEqual("ほー", readingsaudit.norm("ほ\u3000ー"))
+        # A kana before it, with a dropped one after: the ー still draws it out.
+        self.assertEqual("ほおー", readingsaudit.norm("ほー・ー"))
+        # After っ, then a space: っ is no longer the character before it.
+        self.assertEqual("あっー", readingsaudit.norm("あっ ー"))
+
+    def test_the_ends_of_the_kana_ranges_are_kana(self):
+        # ぁ is the first of the hiragana block, ゟ its last, ヿ the last of the katakana's.
+        self.assertEqual("ぁあ", readingsaudit.norm("ぁ〜"))
+        self.assertEqual("ゟー", readingsaudit.norm("ゟ〜"))
+        self.assertEqual("ヿー", readingsaudit.norm("ヿ〜"))
+
+    def test_a_long_o_or_e_is_every_way_the_app_spells_it(self):
+        # ReadingMeanings.spellings: とーきょー is とうきょう, とうきょお, とおきょう and とおきょお.
+        for other in ("とうきょう", "とうきょお", "とおきょう", "とおきょお", "とーきょー"):
+            self.assertTrue(readingsaudit.same_kana("とーきょー", other), other)
+            self.assertTrue(readingsaudit.same_kana(other, "とーきょー"), other)
+        for other in ("せんせい", "せんせえ", "せんせー"):
+            self.assertTrue(readingsaudit.same_kana("せんせー", other), other)
+        for other in ("ほう", "ほお", "ほ〜"):
+            self.assertTrue(readingsaudit.same_kana("ほ〜", other), other)
+        # Another vowel's row has one way, and the app finds no ー for ん or after a dropped character.
+        self.assertTrue(readingsaudit.same_kana("かー", "かあ"))
+        self.assertFalse(readingsaudit.same_kana("かー", "かい"))
+        self.assertFalse(readingsaudit.same_kana("かー", "かう"))
+        self.assertFalse(readingsaudit.same_kana("ほー", "ほ"))
+        self.assertFalse(readingsaudit.same_kana("ほんー", "ほんん"))
+        self.assertFalse(readingsaudit.same_kana("ほ・ー", "ほう"))
+        self.assertTrue(readingsaudit.same_kana("ほ・ー", "ほ・ー"))
+        self.assertTrue(readingsaudit.same_kana("あっー", "あっ"))
+        self.assertFalse(readingsaudit.same_kana("とうきょう", "とうきょ"))
+
     def test_a_dash_right_after_a_kana_is_a_long_mark(self):
         # The wave dashes, the hyphens and dashes that join, and the half-width mark, as ReadingMeanings reads them.
         for mark in "〜～~‐−－―ｰ":
@@ -1698,6 +1737,29 @@ class Norm(unittest.TestCase):
         # A half-width kana is none either: ｰ after ｶ stays as it is, as in the app (Issue #1540).
         self.assertEqual("ｶｰ", readingsaudit.norm("ｶｰ"))
         self.assertEqual("aｰ", readingsaudit.norm("aｰ"))
+
+
+class CompareLine(unittest.TestCase):
+    """Whether our reading of a word is UtaTen's, as the app would find its row: any way a long mark is spelled."""
+
+    def right(self, ours, theirs, word="東京"):
+        return readingsaudit.compare_line(word, [(word, ours)], [(0, len(word), {theirs})])[0][3]
+
+    def test_a_long_mark_is_right_against_any_way_it_is_spelled(self):
+        self.assertTrue(self.right("とーきょー", "とうきょう"))
+        self.assertTrue(self.right("とーきょー", "とおきょお"))
+        self.assertTrue(self.right("せんせー", "せんせい", "先生"))
+        self.assertTrue(self.right("ほ〜", "ほう", "方"))
+        self.assertTrue(self.right("ほ〜", "ほお", "方"))
+
+    def test_a_reading_that_differs_in_more_than_a_long_mark_is_wrong(self):
+        self.assertFalse(self.right("とーきょー", "とうきょ"))
+        self.assertFalse(self.right("ほ〜", "ほ", "方"))
+        self.assertFalse(self.right("ほ〜", "ひ", "方"))
+
+    def test_the_cause_counts_a_long_mark_as_the_dictionary_spells_it(self):
+        self.assertEqual("another reading of the same word", readingsaudit.cause("方", "ほ〜", "ほう", {"方": ["ほう", "かた"]}, "x"))
+        self.assertEqual("wrong reading, dictionary knows the right one", readingsaudit.cause("先生", "せんせ", "せんせー", {"先生": ["せんせい"]}, "x"))
 
 
 class Run(unittest.TestCase):
