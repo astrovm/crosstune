@@ -2,19 +2,26 @@ package com.astrovm.crosstune
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.net.Network
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Headers
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -23,6 +30,10 @@ import java.io.File
 import java.io.IOException
 import java.net.URI
 import java.security.MessageDigest
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.TimeUnit
 
 /** Where covers are kept, in the app's cache. */
 internal const val ARTWORK_DIR = "artwork"
@@ -30,10 +41,10 @@ internal const val ARTWORK_DIR = "artwork"
 /** Where an old cover is asked about again, out of sight, and what's done when its picture changed. */
 internal class CoverChecks(
     val scope: CoroutineScope,
-    /** Whether it may be asked now: on a network that costs no data, as the big downloads wait for. */
-    val mayCheck: () -> Boolean,
-    /** Told once a cover's picture changed, e.g. for the widgets to draw it. */
-    val onChanged: suspend () -> Unit
+    /** The network it may be asked on now: one that costs no data, as the big downloads wait for, or none. */
+    val network: () -> Network?,
+    /** Told which cover's picture changed, e.g. for the widgets that show it to draw it. */
+    val onChanged: suspend (String) -> Unit
 )
 
 /** A cover on disk is asked about again once it's this old: covers rarely change, and each ask costs a request. */
@@ -50,15 +61,17 @@ internal const val COVER_LOOK_EVERY_MS = 60 * 60 * 1000L
  * A cover on disk shows as it is, never held up by the network. Some addresses keep the same one
  * after the picture changes (a YouTube video's thumbnail does), so, given [checks], one older than
  * [COVER_MAX_AGE_MS] is asked about again in the background, as long as it may be (a network that costs no
- * data): the server answers "not modified" in a few bytes, or sends the new picture, which then
- * replaces the old one on disk and on screen ([refreshed], and [CoverChecks.onChanged]). Offline, on a
- * metered network or on any failure, the old cover stays, without a word. Each address is looked
- * at once an hour at most, however often it's drawn, and one a server says is gone, or answers with
- * something that isn't a picture, waits its week again.
+ * data, which the ask is then held to): the server answers "not modified" in a few bytes, or sends the new
+ * picture, which then replaces the old one on disk and on screen ([refreshed], and [CoverChecks.onChanged]).
+ * Offline, on a metered network or on any failure, the old cover stays, without a word. Each address is looked
+ * at once an hour at most, however often it's drawn, a couple of asks go at a time so they never hold up a
+ * cover someone's waiting for, and one a server says is gone, or answers with something that isn't a
+ * picture, waits its week again.
  *
  * The ask carries the date the server gave the cover (`If-Modified-Since`), the same for everyone, and
  * never an ETag back: a server can make that one different for each phone, and read it like a cookie.
- * Without a date, or with a server that ignores it, the answer is the whole cover, and the bytes are compared.
+ * Without a date, or with a server that ignores it (YouTube's thumbnails send an ETag and no date), the
+ * answer is the whole cover, and the bytes are compared.
  */
 internal class ArtworkLoader(
     private val client: OkHttpClient,
@@ -68,7 +81,9 @@ internal class ArtworkLoader(
     private val keptDir: File? = null,
     /** How an old cover is asked about again; with none, a cover on disk is never asked about. */
     @JvmField internal val checks: CoverChecks? = null,
-    private val clock: () -> Long = System::currentTimeMillis
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Time that only goes forward, to hold each address to its hour whatever the clock is set to. */
+    private val elapsed: () -> Long = SystemClock::elapsedRealtime
 ) : Covers {
     /** Sized by memory rather than count, since a playlist's covers come by the hundred. */
     private val cache = object : LruCache<String, ImageBitmap>(MAX_CACHED_BYTES) {
@@ -78,19 +93,31 @@ internal class ArtworkLoader(
     /** The color each cover leans to, once worked out. */
     private val colors = LruCache<String, Color>(MAX_COLORS)
 
-    /** When each address was last looked at, in [clock]'s time. */
+    /** When each address was last looked at, in [elapsed]'s time. */
     private val looked = LruCache<String, Long>(MAX_LOOKED)
 
     private val refreshes = MutableSharedFlow<String>(extraBufferCapacity = MAX_PENDING_REFRESHES, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     override val refreshed: SharedFlow<String> = refreshes
 
+    /** At most this many asks at a time, so the app's own cover downloads keep the rest of each host's slots. */
+    private val checkSlots = Semaphore(CHECKS_AT_ONCE)
+
+    /** A check that goes wrong any way at all is just one that didn't happen: nothing here may end the app. */
+    private val checkFailed = CoroutineExceptionHandler { _, _ -> }
+
     /**
-     * The client that asks about old covers. It gives up where one that retries would try again, as the network
-     * was only read once, before the first try, and a retry could go out on mobile data.
+     * The client that asks about an old cover over [network], and only it: its own connections, opened on that network,
+     * so an ask that began on Wi-Fi can't carry on over mobile data when the phone moves, a redirect included: the
+     * connection fails instead. (Looking up the host, a few bytes, goes where the system sends it.)
+     * It gives up where one that retries would try again.
      */
     @VisibleForTesting
-    internal val checkClient: OkHttpClient by lazy { client.newBuilder().retryOnConnectionFailure(false).build() }
+    internal fun checkClient(network: Network): OkHttpClient = client.newBuilder()
+        .socketFactory(network.socketFactory)
+        .connectionPool(ConnectionPool(0, 1, TimeUnit.SECONDS))
+        .retryOnConnectionFailure(false)
+        .build()
 
     override fun cover(url: String): ImageBitmap? = cache[url]
 
@@ -158,7 +185,7 @@ internal class ArtworkLoader(
             client.newCall(request).answer(ioDispatcher) { response ->
                 if (!response.isSuccessful) return@answer null
                 val bytes = response.body.bytesAtMost()
-                decode(bytes)?.also { if (file != null) save(file, bytes, prune, response.header("Last-Modified")) }
+                decode(bytes)?.also { if (file != null) save(file, bytes, prune, httpDate(response.headers)) }
             }
         } catch (_: IOException) {
             null
@@ -198,7 +225,7 @@ internal class ArtworkLoader(
     private fun pruneOld(dir: File) {
         val files = dir.listFiles().orEmpty()
         // What a write that was cut short left, an hour on.
-        files.filter { it.name.endsWith(PART_SUFFIX) && clock() - it.lastModified() >= COVER_LOOK_EVERY_MS }.forEach(File::delete)
+        files.filter { it.name.endsWith(PART_SUFFIX) && isOld(it, COVER_LOOK_EVERY_MS) }.forEach(File::delete)
         val covers = files.filterNot { it.name.endsWith(DATE_SUFFIX) || it.name.endsWith(PART_SUFFIX) }
         covers.sortedByDescending(File::lastModified).drop(MAX_ON_DISK).forEach { it.delete(); dateFile(it).delete() }
     }
@@ -211,39 +238,48 @@ internal class ArtworkLoader(
         val checks = checks ?: return
         // A cover kept as a file, not fetched from anywhere, has nothing to ask.
         val httpUrl = url.toHttpUrlOrNull() ?: return
-        val now = clock()
+        val now = elapsed()
         synchronized(looked) {
             if (looked[url]?.let { now - it < COVER_LOOK_EVERY_MS } == true) return
             looked.put(url, now)
         }
-        checks.scope.launch { askAgain(checks, url, httpUrl, now) }
+        checks.scope.launch(checkFailed) { askAgain(checks, url, httpUrl) }
     }
 
     /** The copies of [url]'s cover on disk now: the kept one first, as it's the one shown. */
     private fun copies(url: String): List<File> = listOfNotNull(keptFile(url), cachedFile(url)).filter(File::isFile)
 
-    /** Asks the server about the cover on disk, if it's due; one found changed is replaced, and [CoverChecks.onChanged] says so. */
-    private suspend fun askAgain(checks: CoverChecks, url: String, httpUrl: HttpUrl, now: Long) {
-        val due = withContext(ioDispatcher) { copies(url).firstOrNull()?.takeIf { now - it.lastModified() >= COVER_MAX_AGE_MS } } ?: return
-        if (!checks.mayCheck()) return
-        val changed = try {
-            val request = Request.Builder().url(httpUrl).get().apply { readDate(due)?.let { header("If-Modified-Since", it) } }.build()
-            checkClient.newCall(request).answer(ioDispatcher) { response ->
-                when {
-                    // Not changed, or gone for good: asked again in a week, not at every start.
-                    response.code == NOT_MODIFIED || response.code in CLIENT_ERRORS -> { startAgain(url, now); false }
-                    !response.isSuccessful -> false
-                    else -> replace(url, response.body.bytesAtMost(), response.header("Last-Modified"), now)
+    /** Whether [file] is [ms] old or more, or dated later than now, which a clock set wrong leaves behind: it can't wait for that date. */
+    private fun isOld(file: File, ms: Long): Boolean = (clock() - file.lastModified()).let { it >= ms || it < 0 }
+
+    /**
+     * Asks the server about the cover on disk, if it's due, over the network that costs no data it finds when its
+     * turn comes; one found changed is replaced, and [CoverChecks.onChanged] says so.
+     */
+    private suspend fun askAgain(checks: CoverChecks, url: String, httpUrl: HttpUrl) {
+        val changed = checkSlots.withPermit {
+            val due = withContext(ioDispatcher) { copies(url).firstOrNull()?.takeIf { isOld(it, COVER_MAX_AGE_MS) } } ?: return@withPermit false
+            val network = checks.network() ?: return@withPermit false
+            try {
+                val request = Request.Builder().url(httpUrl).get().apply { readDate(due)?.let { header("If-Modified-Since", it) } }.build()
+                checkClient(network).newCall(request).answer(ioDispatcher) { response ->
+                    when {
+                        // Not changed, or gone for good: asked again in a week, not at every start.
+                        response.code == NOT_MODIFIED || response.code in CLIENT_ERRORS -> { startAgain(url); false }
+                        !response.isSuccessful -> false
+                        else -> replace(url, response.body.bytesAtMost(), httpDate(response.headers))
+                    }
                 }
+            } catch (_: IOException) {
+                false
             }
-        } catch (_: IOException) {
-            false
         }
-        if (changed) checks.onChanged()
+        if (changed) checks.onChanged(url)
     }
 
-    /** What's on disk for [url] is as new as [now] says, so it's due again in a week. */
-    private fun startAgain(url: String, now: Long) {
+    /** What's on disk for [url] is as new as now, so it's due again in a week. */
+    private fun startAgain(url: String) {
+        val now = clock()
         copies(url).forEach { it.setLastModified(now) }
     }
 
@@ -251,11 +287,12 @@ internal class ArtworkLoader(
      * Puts a cover that came again over every copy of it on disk now, one that was let go of or pruned meanwhile
      * staying gone; whether any picture was another.
      */
-    private fun replace(url: String, bytes: ByteArray, date: String?, now: Long): Boolean {
+    private fun replace(url: String, bytes: ByteArray, date: String?): Boolean {
+        val now = clock()
         val bitmap = decode(bytes)
         if (bitmap == null) {
             // Not a picture: asked again in a week.
-            startAgain(url, now)
+            startAgain(url)
             return false
         }
         var changed = false
@@ -278,7 +315,15 @@ internal class ArtworkLoader(
     /** The file beside a cover that has the date its server gave it, to ask with. */
     private fun dateFile(file: File): File = File(file.path + DATE_SUFFIX)
 
-    private fun readDate(file: File): String? = dateFile(file).takeIf(File::isFile)?.readText()?.ifEmpty { null }
+    /** What a request can carry: only plain characters, as it throws at any other, which a file from elsewhere could hold. */
+    private fun readDate(file: File): String? =
+        dateFile(file).takeIf(File::isFile)?.readText()?.takeIf { text -> text.isNotEmpty() && text.all { it in ' '..'~' } }
+
+    /**
+     * The date [headers] say the cover changed, written the one way a request can send it back: servers write dates
+     * their own ways, and a request refuses what isn't plain. None when it isn't a date at all.
+     */
+    private fun httpDate(headers: Headers): String? = headers.getInstant(LAST_MODIFIED)?.let(HTTP_DATE::format)
 
     private fun writeDate(file: File, date: String?) {
         if (date == null) dateFile(file).delete() else dateFile(file).writeText(date)
@@ -306,6 +351,9 @@ internal class ArtworkLoader(
         const val MAX_PENDING_REFRESHES = 64
         const val NOT_MODIFIED = 304
         val CLIENT_ERRORS = 400..499
+        const val LAST_MODIFIED = "Last-Modified"
+        val HTTP_DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US).withZone(ZoneOffset.UTC)
+        const val CHECKS_AT_ONCE = 2
         const val DATE_SUFFIX = ".modified"
         const val PART_SUFFIX = ".part"
         const val MAX_SIZE_PX = 400

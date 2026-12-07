@@ -21,6 +21,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.robolectric.shadows.ShadowNetwork
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
@@ -82,7 +83,7 @@ class CoversTest {
         File(dir, name).setLastModified(0)
         return dir to ArtworkLoader(
             fake.client(), Dispatchers.Unconfined, cacheDir = dir,
-            checks = CoverChecks(CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }) {}
+            checks = CoverChecks(CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { ShadowNetwork.newInstance(1) }) {}
         )
     }
 

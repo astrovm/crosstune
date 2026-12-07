@@ -8,9 +8,11 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.glance.ExperimentalGlanceApi
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
 import androidx.glance.appwidget.compose
+import androidx.glance.appwidget.runComposition
 import androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest
 import androidx.glance.appwidget.testing.unit.hasStartActivityClickAction
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
@@ -27,9 +29,11 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -39,6 +43,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.security.MessageDigest
 
@@ -241,7 +246,43 @@ class CrosstuneWidgetTest {
         assertTrue(drawn().toString(), app.getString(R.string.empty_hint) !in drawn())
     }
 
+    @OptIn(ExperimentalGlanceApi::class)
+    @Test
+    @Config(sdk = [34])
+    fun aWidgetRunningDrawsTheSongsItReadsAgainOnceACoverChanged() = runBlocking {
+        val preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        fun entry(title: String) = HistoryEntry(MusicLink(null, ItemType.TRACK, "https://example.com/$title", "https://example.com/$title"), MusicMetadata(title, "Band"))
+        HistoryStore(preferences).add(entry("First"))
+        val drawings = mutableListOf<List<String>>()
+        // A session, as a launcher keeps one running: it draws, and draws again only for what it's told of.
+        withTimeout(WIDGET_TIMEOUT) {
+            CrosstuneWidget().runComposition(app, sizes = listOf(CrosstuneWidget.LIST)).take(2).collect { views ->
+                drawings += texts(views.apply(app, android.widget.FrameLayout(app))) + rows(views)
+                if (drawings.size == 1) {
+                    // A cover changed, and the song that's newest now has the new one.
+                    HistoryStore(preferences).add(entry("Second"))
+                    CrosstuneWidget.updateAllWidgets(app)
+                }
+            }
+        }
+        assertTrue(drawings[0].toString(), "First" in drawings[0])
+        assertFalse(drawings[0].toString(), "Second" in drawings[0])
+        assertTrue(drawings[1].toString(), "Second" in drawings[1])
+    }
+
+    /**
+     * What the rows of a list in [views] say. Robolectric doesn't hand them to the list view when it applies the views, so
+     * they're read from what Glance set for it (from Android 12 a list's rows are in the views, not asked for).
+     */
+    private fun rows(views: android.widget.RemoteViews): List<String> =
+        ReflectionHelpers.getField<List<Any>>(views, "mActions").filter { it.javaClass.simpleName == "SetRemoteCollectionItemListAdapterAction" }.flatMap { action ->
+            val items = ReflectionHelpers.getField<android.widget.RemoteViews.RemoteCollectionItems>(action, "mItems")
+            (0 until items.itemCount).flatMap { texts(items.getItemView(it).apply(app, android.widget.FrameLayout(app))) }
+        }
+
     private fun texts(view: android.view.View): List<String> = when (view) {
+        // A list's rows are made as it asks for them.
+        is android.widget.AdapterView<*> -> (0 until (view.adapter?.count ?: 0)).flatMap { texts(view.adapter.getView(it, null, view)) }
         is android.view.ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
         is android.widget.TextView -> listOf(view.text.toString())
         else -> emptyList()

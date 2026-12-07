@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -12,13 +13,19 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
+import android.net.Network
+import kotlinx.coroutines.CoroutineExceptionHandler
+import okhttp3.OkHttpClient
 import okhttp3.Response
+import org.robolectric.shadows.ShadowNetwork
 import java.io.IOException
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -173,16 +180,27 @@ class ArtworkLoaderTest {
 
     /** Covers on disk, and a loader like each start of the app has, that asks about the old ones in the background. */
     private inner class Aged(val dir: File = createTempDirectory("artwork").toFile(), val kept: File? = null) {
+        /** What the wall clock says, which a person can set to anything. */
         var clock = System.currentTimeMillis()
+
+        /** Time that only goes forward, which an address's hour is counted in. */
+        var elapsed = 0L
         var unmetered = true
-        val checks = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        private val wifi: Network = ShadowNetwork.newInstance(1)
+
+        /** What escaped a check: nothing may, or it ends the app. */
+        val escaped = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+        val checks = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + CoroutineExceptionHandler { _, error -> escaped += error })
         val refreshed = java.util.concurrent.CopyOnWriteArrayList<String>()
-        var widgetsTold = 0
+
+        /** The covers the widgets were told changed. */
+        val told = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val widgetsTold: Int get() = told.size
 
         /** A new loader, as after the app restarts, over the same files. */
-        fun loader() = ArtworkLoader(
-            fake.client(), Dispatchers.Unconfined, cacheDir = dir, keptDir = kept,
-            checks = CoverChecks(checks, { unmetered }) { widgetsTold++ }, clock = { clock }
+        fun loader(client: OkHttpClient = fake.client()) = ArtworkLoader(
+            client, Dispatchers.Unconfined, cacheDir = dir, keptDir = kept,
+            checks = CoverChecks(checks, { wifi.takeIf { unmetered } }) { told += it }, clock = { clock }, elapsed = { elapsed }
         ).also { it.refreshed.onEach(refreshed::add).launchIn(CoroutineScope(Dispatchers.Unconfined)) }
 
         /** Waits for what the loader asked about in the background. */
@@ -286,7 +304,8 @@ class ArtworkLoaderTest {
         assertEquals(8, checkNotNull(loader.cover(COVER)) { "Expected the new cover in memory" }.width)
         assertNull(loader.color(COVER))
         assertEquals(COVER, told.await())
-        assertEquals(1, old.widgetsTold)
+        // The widgets are told which cover it was, once.
+        assertEquals(listOf(COVER), old.told)
         assertEquals(old.clock, old.file().lastModified())
         // Whole, with nothing left of how it got there.
         assertEquals(setOf(name(COVER), name(COVER) + ".modified"), old.dir.list().orEmpty().toSet())
@@ -350,7 +369,7 @@ class ArtworkLoaderTest {
         )
         failures.forEach { failure ->
             fake.handler = failure
-            old.clock += COVER_LOOK_EVERY_MS
+            old.elapsed += COVER_LOOK_EVERY_MS
             val shown = old.loader().load(COVER)
             old.settle()
             assertEquals(4, checkNotNull(shown) { "Expected the old cover" }.width)
@@ -420,11 +439,11 @@ class ArtworkLoaderTest {
         old.settle()
         assertEquals(2, fake.requestedUrls.size)
         repeat(3) { loader.load(COVER) }
-        old.clock += COVER_LOOK_EVERY_MS - 1
+        old.elapsed += COVER_LOOK_EVERY_MS - 1
         loader.load(COVER)
         old.settle()
         assertEquals(2, fake.requestedUrls.size)
-        old.clock += 1
+        old.elapsed += 1
         loader.load(COVER)
         old.settle()
         assertEquals(3, fake.requestedUrls.size)
@@ -568,7 +587,7 @@ class ArtworkLoaderTest {
                 answer(request, FakeSpotify.png(), modified = FIRST_DATE)
             } else {
                 asking.countDown()
-                answering.await()
+                assertTrue(answering.await(10, TimeUnit.SECONDS))
                 answer(request, FakeSpotify.png(size = 8), modified = SECOND_DATE)
             }
         }
@@ -579,7 +598,7 @@ class ArtworkLoaderTest {
         old.age(COVER_MAX_AGE_MS, old.file(in_ = kept))
         val loader = old.loader()
         loader.load(COVER)
-        asking.await()
+        assertTrue("Expected the server to be asked", asking.await(10, TimeUnit.SECONDS))
         // The song's no longer kept offline, and the cache's copy was pruned, while the answer was on its way.
         loader.letGo(COVER)
         old.file().delete()
@@ -596,11 +615,182 @@ class ArtworkLoaderTest {
     }
 
     @Test
-    fun theAsksAreMadeByAClientThatDoesNotTryAgainOnMobileData() {
+    fun aDateTheServerWritesItsOwnWayIsNeverSentBackAndEndsNothing() = runBlocking {
+        // Written as a server really writes it, a letter no request may carry in it; a fake client can't say that.
+        LocalServer { _, _ -> LocalServer.reply(FakeSpotify.png(), "Last-Modified: Mon, 01 Jän 2024 00:00:00 GMT") }.use { server ->
+            val url = "${server.origin}/cover.jpg"
+            val old = Aged()
+            old.loader(OkHttpClient()).load(url)
+            old.age(COVER_MAX_AGE_MS, old.file(url))
+            old.loader(OkHttpClient()).load(url)
+            old.settle()
+            // It was asked again, without the date it can't send, and nothing ended the app, or will at the next start.
+            assertEquals(2, server.requests.size)
+            assertNull(server.requests[1]["if-modified-since"])
+            assertEquals(emptyList<Throwable>(), old.escaped)
+            assertEquals(old.clock, old.file(url).lastModified())
+            old.dir.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun aDateTheServerWritesAnotherWayIsSentBackTheWayEveryoneWritesIt() = runBlocking {
+        LocalServer { _, _ -> LocalServer.reply(FakeSpotify.png(), "Last-Modified: Monday, 01-Jan-24 00:00:00 GMT") }.use { server ->
+            val url = "${server.origin}/cover.jpg"
+            val old = Aged()
+            old.loader(OkHttpClient()).load(url)
+            assertEquals(FIRST_DATE, old.date(old.file(url)).readText())
+            old.age(COVER_MAX_AGE_MS, old.file(url))
+            old.loader(OkHttpClient()).load(url)
+            old.settle()
+            assertEquals(FIRST_DATE, server.requests[1]["if-modified-since"])
+            old.dir.deleteRecursively()
+        }
+        Unit
+    }
+
+    @Test
+    fun aDateKeptThatARequestWouldRefuseIsLeftOutAndTheCoverIsAskedForAsItIs() = runBlocking {
+        val old = Aged()
+        val sent = mutableListOf<Pair<String?, String?>>()
+        fake.handler = { request -> sent += asked(request); answer(request, FakeSpotify.png()) }
+        old.loader().load(COVER)
+        old.age(COVER_MAX_AGE_MS)
+        for (kept in listOf("Mon, 01 Jän 2024 00:00:00 GMT", "Mon, 01 Jan 2024\r\nX: y", "")) {
+            old.date().writeText(kept)
+            old.age(COVER_MAX_AGE_MS)
+            old.elapsed += COVER_LOOK_EVERY_MS
+            old.loader().load(COVER)
+            old.settle()
+        }
+        assertEquals(listOf<Pair<String?, String?>>(null to null, null to null, null to null, null to null), sent)
+        assertEquals(emptyList<Throwable>(), old.escaped)
+        old.dir.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun aCheckThatGoesWrongAnyWayIsNothingTheAppHearsOf() = runBlocking {
+        val old = Aged()
+        fake.handler = { request -> answer(request, FakeSpotify.png()) }
+        old.loader().load(COVER)
+        old.age(COVER_MAX_AGE_MS)
+        val loader = ArtworkLoader(
+            fake.client(), Dispatchers.Unconfined, cacheDir = old.dir,
+            checks = CoverChecks(old.checks, { error("the phone's network is in a state nobody planned for") }) { }, clock = { old.clock }
+        )
+        assertEquals(4, checkNotNull(loader.load(COVER)) { "Expected the cover on disk" }.width)
+        old.settle()
+        assertEquals(emptyList<Throwable>(), old.escaped)
+        old.dir.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun aClockSetBackAndForwardDoesNotStopTheChecksForGood() = runBlocking {
+        val old = Aged()
+        fake.handler = { request -> answer(request, FakeSpotify.png(), code = if (fake.requestedUrls.size == 1) 200 else 500) }
+        val loader = old.loader()
+        loader.load(COVER)
+        old.age(30 * DAY_MS)
+        loader.load(COVER)
+        old.settle()
+        assertEquals(2, fake.requestedUrls.size)
+        // A day back, then two hours on: two hours have gone, so the hour is over, whatever the clock says now.
+        old.clock += -DAY_MS + 2 * HOUR_MS
+        old.elapsed += 2 * HOUR_MS
+        loader.load(COVER)
+        old.settle()
+        assertEquals(3, fake.requestedUrls.size)
+        // And an hour is still an hour: the clock going on doesn't make another one.
+        old.clock += 5 * HOUR_MS
+        old.elapsed += COVER_LOOK_EVERY_MS - 1
+        loader.load(COVER)
+        old.settle()
+        assertEquals(3, fake.requestedUrls.size)
+        old.dir.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun aCoverDatedLaterThanNowIsDueAtOnceNotWhenThatDateComes() = runBlocking {
+        val old = Aged()
+        fake.handler = { request -> answer(request, FakeSpotify.png(), code = if (fake.requestedUrls.size == 1) 200 else 304) }
+        old.loader().load(COVER)
+        // Written while the clock was wrong, a year ahead: it can't be a week old before then.
+        assertTrue(old.file().setLastModified(old.clock + 365 * DAY_MS))
+        old.loader().load(COVER)
+        old.settle()
+        assertEquals(2, fake.requestedUrls.size)
+        assertEquals(old.clock, old.file().lastModified())
+        // Just ahead, a second, is no less wrong.
+        assertTrue(old.file().setLastModified(old.clock + 1000))
+        old.elapsed += COVER_LOOK_EVERY_MS
+        old.loader().load(COVER)
+        old.settle()
+        assertEquals(3, fake.requestedUrls.size)
+        old.dir.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun coversAreAskedAboutAFewAtATimeSoNoneAnyoneIsWaitingForWaitsBehindThem() = runBlocking {
+        val old = Aged()
+        val covers = (1..8).map { "https://img.example/$it.jpg" }
+        fake.handler = { request -> answer(request, FakeSpotify.png()) }
+        val first = old.loader()
+        covers.forEach { first.load(it) }
+        covers.forEach { old.age(COVER_MAX_AGE_MS, old.file(it)) }
+        val answering = CountDownLatch(1)
+        val twoAsking = CountDownLatch(2)
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val most = java.util.concurrent.atomic.AtomicInteger()
+        val out = java.util.concurrent.atomic.AtomicInteger()
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/new.jpg") {
+                answer(request, FakeSpotify.png(size = 8))
+            } else {
+                asked.incrementAndGet()
+                most.accumulateAndGet(out.incrementAndGet(), ::maxOf)
+                twoAsking.countDown()
+                assertTrue(answering.await(30, TimeUnit.SECONDS))
+                out.decrementAndGet()
+                answer(request, FakeSpotify.png(), code = 304)
+            }
+        }
+        val loader = old.loader()
+        try {
+            covers.forEach { loader.load(it) }
+            assertTrue(twoAsking.await(10, TimeUnit.SECONDS))
+            // A cover someone's waiting for comes at once, though eight asks are due: the host's slots aren't all theirs.
+            val shown = kotlinx.coroutines.withTimeoutOrNull(10_000) { loader.load("https://img.example/new.jpg") }
+            assertEquals(8, checkNotNull(shown) { "Expected the new cover, held up by the asks" }.width)
+        } finally {
+            answering.countDown()
+        }
+        old.settle()
+        // All were asked, in the end, and never more than two at once.
+        assertEquals(8, asked.get())
+        assertEquals(2, most.get())
+        assertEquals(emptyList<Throwable>(), old.escaped)
+        old.dir.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun theAsksAreMadeByAClientHeldToTheNetworkTheyWereAllowedOnAndThatDoesNotTryAgain() {
         val loader = ArtworkLoader(fake.client(), Dispatchers.Unconfined)
+        val network = ShadowNetwork.newInstance(7)
+        val own = loader.checkClient(network)
         // The one everything else uses does retry, so it's only the asks that give up on a connection that failed.
         assertTrue(fake.client().retryOnConnectionFailure)
-        assertFalse(loader.checkClient.retryOnConnectionFailure)
+        assertFalse(own.retryOnConnectionFailure)
+        // Its sockets are the network's, so a phone that moves on can't take the ask over mobile data,
+        // and its connections are its own, not the app's others' to share.
+        assertSame(network.socketFactory, own.socketFactory)
+        assertNotSame(fake.client().connectionPool, own.connectionPool)
+        assertEquals(0, own.connectionPool.connectionCount())
     }
 
     @Test
@@ -639,5 +829,7 @@ class ArtworkLoaderTest {
         const val COVER = "https://img.example/cover.jpg"
         const val FIRST_DATE = "Mon, 01 Jan 2024 00:00:00 GMT"
         const val SECOND_DATE = "Tue, 02 Jan 2024 00:00:00 GMT"
+        const val HOUR_MS = 60 * 60 * 1000L
+        const val DAY_MS = 24 * HOUR_MS
     }
 }

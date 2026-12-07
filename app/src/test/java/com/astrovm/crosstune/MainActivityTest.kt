@@ -166,6 +166,7 @@ class MainActivityTest {
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.connectionFactory = ::AndroidConnection
         MainActivity.widgetsUpdater = widgetsUpdaterAsShipped
+        MainActivity.widgetRedrawWaitMs = widgetRedrawWaitAsShipped
     }
 
     // region helpers
@@ -3535,6 +3536,7 @@ class MainActivityTest {
         val file = File(app.cacheDir, "$ARTWORK_DIR/$name").apply { parentFile?.mkdirs(); writeBytes(FakeSpotify.png(size = 4)); setLastModified(0) }
         app.useNetwork(NETWORK_WIFI)
         val redrawn = AtomicInteger()
+        MainActivity.widgetRedrawWaitMs = 0
         val real = widgetsUpdaterAsShipped
         MainActivity.widgetsUpdater = { context -> real(context); redrawn.incrementAndGet() }
         fake.handler = { request ->
@@ -9182,6 +9184,7 @@ class MainActivityTest {
     private companion object {
         /** What redraws the widgets before any test changes it, put back after each, and run by the test that counts. */
         val widgetsUpdaterAsShipped: suspend (Context) -> Unit = MainActivity.widgetsUpdater
+        val widgetRedrawWaitAsShipped = MainActivity.widgetRedrawWaitMs
         const val UPDATE_APK = "https://github.com/astrovm/crosstune/releases/download/v99.0.0/Crosstune-v99.0.0.apk"
         const val TRACK_ID = "11dFghVXANMlKmJXsNCbNl"
         const val OTHER_TRACK_ID = "0VjIjW4GlUZAMYd2vXMi3b"

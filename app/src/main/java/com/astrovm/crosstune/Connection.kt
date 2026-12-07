@@ -19,12 +19,13 @@ internal interface Connection {
 }
 
 /**
- * Whether the network in use now costs the user no data, e.g. Wi-Fi: where the checks on what's kept wait for.
- * With none in use it doesn't: Android says such a phone is metered, though Robolectric's answer is the other.
+ * The network in use now when it costs the user no data, e.g. Wi-Fi: where the checks on what's kept wait for,
+ * and what they're held to, so one that starts on Wi-Fi can't carry on over mobile data.
+ * With none in use it's none: Android says such a phone is metered, though Robolectric's answer is the other.
  */
-internal fun Context.onUnmeteredNetwork(): Boolean {
-    val connectivity = getSystemService(ConnectivityManager::class.java)
-    return connectivity != null && connectivity.activeNetwork != null && !connectivity.isActiveNetworkMetered
+internal fun Context.unmeteredNetwork(): Network? {
+    val connectivity = getSystemService(ConnectivityManager::class.java) ?: return null
+    return connectivity.activeNetwork?.takeUnless { connectivity.isActiveNetworkMetered }
 }
 
 /**

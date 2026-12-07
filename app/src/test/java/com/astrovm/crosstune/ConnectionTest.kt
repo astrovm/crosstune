@@ -9,7 +9,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,13 +56,13 @@ class ConnectionTest {
     fun theNetworkInUseCostsNoDataOnlyWhenThereIsOneAndAndroidSaysItIsNotMetered() {
         // Wi-Fi costs none.
         app.useNetwork(NETWORK_WIFI)
-        assertTrue(app.onUnmeteredNetwork())
+        assertNotNull(app.unmeteredNetwork())
         // Mobile data does.
         app.useNetwork(NETWORK_MOBILE)
-        assertFalse(app.onUnmeteredNetwork())
+        assertNull(app.unmeteredNetwork())
         // With none in use, Android says it's metered, though Robolectric's own answer is not.
         app.useNetwork(null)
-        assertFalse(app.onUnmeteredNetwork())
+        assertNull(app.unmeteredNetwork())
     }
 
     @Test
