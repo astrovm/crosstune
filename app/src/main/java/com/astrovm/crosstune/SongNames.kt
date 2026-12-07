@@ -1292,6 +1292,13 @@ internal object SongNames {
     }
 
     /**
+     * [one] is [other]'s artist, as [sameArtist] says, but a name inside another counts only as [leadInside] reads it: a
+     * guest's name in a longer one proves nothing (Issue #1388). As [sameArtist], a credit of signs alone, as "!!!", says
+     * no one, so anyone is its artist.
+     */
+    fun sameLead(one: String, other: String) = artists(other).isEmpty() || leadInside(one, other)
+
+    /**
      * [credit] with each "with", "vs." and "con" between spaces written as a list's comma: "Fake Duo with Corvo", "DJ vs.
      * Band" and "Corvo con Lantern" are a lead and a later name to [leadInside]. [artists] keeps such a credit whole, as a
      * band may be named with the word, so only that check reads it as a list. Read letter by letter, as a pattern would

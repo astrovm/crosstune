@@ -2789,6 +2789,55 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun deezerTakesNoArtistByAnAliasWhoseGuestIsInTheirName() = runBlocking {
+        // Nor does an alias of the link's artist prove Deezer's artist by its guest's name (Issue #1388).
+        assertEquals(false, deezerArtistMatches("偽バンド feat. コルボ", "Corvo Lantern") { setOf("Fake Band feat. Corvo") })
+        assertEquals(true, deezerArtistMatches("偽バンド feat. コルボ", "Fake Band") { setOf("Fake Band feat. Corvo") })
+        assertEquals(null, deezerArtistMatches("偽バンド", "Corvo Lantern") { null })
+        // A credit of signs alone says no one, so anyone is its artist, as before: "!!!" is "!!!", and "Band" is "!!!".
+        assertEquals(true, deezerArtistMatches("!!!", "!!!") { null })
+        assertEquals(true, deezerArtistMatches("★★★", "!!!") { emptySet() })
+        assertEquals(true, deezerArtistMatches("Fake Band", "!!!") { null })
+        // While signs alone are no one's name: "!!!" is no "Fake Band".
+        assertEquals(false, deezerArtistMatches("!!!", "Fake Band") { emptySet() })
+    }
+
+    @Test
+    fun aHomeStoreNamesASongBySignsAloneAsBefore() {
+        // Japan's store names the song as the link does. A link credited to signs alone says no one, so any artist there is
+        // its, as on main.
+        val row = youTubeMusicRow("Paper Lanterns", "Fake Band • Album • 4:00", videoId = "lantern0000")
+        fun find(credit: String, home: String): String? {
+            namesAndTabs(
+                songs = listOf(row), apple = mapOf("AR" to appleSong("Paper Lanterns", "Fake Band", 240_000)),
+                elsewhere = mapOf("JP" to appleSong("紙の灯籠", home, 240_000))
+            )
+            return runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata("紙の灯籠", credit, lengthMs = 240_000)) }
+        }
+        assertEquals("https://music.youtube.com/watch?v=lantern0000", find("!!!", "★"))
+        assertEquals("https://music.youtube.com/watch?v=lantern0000", find("!!!", "偽バンド"))
+        // While signs alone are no one's name: "★" is no 偽バンド.
+        assertNull(find("偽バンド", "★"))
+    }
+
+    @Test
+    fun aStoreNamesTheSongByTheLinksArtistOnlyByTheLeadRule() {
+        // Whether Apple's other stores credit the song to the link's artist, which makes Apple's album the song's.
+        fun named(artist: String, vararg stores: String) = namedByLinksArtist(stores.map { JSONObject().put("artistName", it) }, artist)
+        assertTrue(named("偽バンド", "Fake Band", "偽バンド"))
+        assertTrue(named("偽バンド＆コルボラン", "偽バンド"))
+        // A longer name that holds a later name of the link's list, or a guest's, is no artist of theirs (Issue #1388).
+        assertFalse(named("偽バンド＆コルボラン", "コルボランタン"))
+        assertFalse(named("偽バンド feat. コルボラン", "Fake Band", "コルボランタン"))
+        assertFalse(named("偽バンド", "別のバンド"))
+        assertFalse(named("偽バンド"))
+        // A credit of signs alone says no one, so any store's artist is its, as before; while signs alone are no one's name.
+        assertTrue(named("!!!", "★"))
+        assertTrue(named("!!!", "偽バンド"))
+        assertFalse(named("偽バンド", "★"))
+    }
+
+    @Test
     fun deezerNamesOnlyTheSameTimedSongInItsSearch() {
         val song = MusicMetadata("Song", "アーティスト", lengthMs = 240_000)
         val row = youTubeMusicRow("Song", "Artist • Album • 4:00", videoId = "original000")
