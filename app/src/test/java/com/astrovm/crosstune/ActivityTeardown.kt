@@ -36,7 +36,8 @@ internal fun ActivityController<MainActivity>.destroyAndSettle(timeoutMs: Long =
 
 /** Whether this is Android's lifecycle refusing to move a screen that's already closed. */
 private fun IllegalStateException.isClosedScreenMoved() =
-    stackTrace.firstOrNull()?.className == "androidx.lifecycle.LifecycleRegistry" && message.orEmpty().startsWith("State is 'DESTROYED'")
+    stackTrace.firstOrNull()?.let { it.className == "androidx.lifecycle.LifecycleRegistryKt" && it.methodName == "checkLifecycleStateTransition" } == true &&
+        message.orEmpty().startsWith("State is 'DESTROYED'")
 
 /**
  * Runs [body], then [teardown] however it ends. When both fail, the body's error is the one reported, with the teardown's
