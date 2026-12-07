@@ -352,6 +352,19 @@ class RightIdsTest(unittest.TestCase):
         self.assertEqual(replay.credited("AC/DCX & Guest"), replay.credited("AC/DCX & Guest", "AC/DC"))
         self.assertEqual({"zionylennox", "q", "zionylennoxq"}, replay.credited("Zion y Lennox & Q", "Zion y Lennox"))
 
+    def test_a_credit_is_read_narrow_as_songnames_reads_it(self):
+        # As SongNames.narrowName: a wide "／" and "＆" are separators, wide letters are letters, and a sign is a space.
+        acdc_and_guest = {"acdc", "guest", "acdcguest"}
+        self.assertEqual(acdc_and_guest, replay.credited("ＡＣ／ＤＣ ＆ Guest", "AC/DC"))
+        self.assertEqual(acdc_and_guest, replay.credited("AC／DC & Guest", "AC/DC"))
+        self.assertEqual(acdc_and_guest, replay.credited("AC/DC & Guest", "ＡＣ／ＤＣ"))
+        self.assertEqual(replay.credited("Ａ ＆ Ｂ"), replay.credited("Ａ ＆ Ｂ", "AC/DC"))
+        self.assertEqual({"a", "b", "ab"}, replay.credited("Ａ ＆ Ｂ"))
+        self.assertEqual({"name"}, replay.credited("Name™"))
+        self.assertEqual({"ute"}, replay.credited("℃-ute"))
+        self.assertEqual({"i"}, replay.credited("ⓘ"))
+        self.assertEqual(replay.whole_name("AC/DC"), replay.whole_name("ＡＣ／ＤＣ"))
+
     def test_a_channel_is_named_as_the_app_normalizes_names(self):
         # SongNames.normalize drops accents but keeps fullwidth letters apart, as NFD does.
         for channel, own in (("YOASOBI", True), ("Yoasobi - Topic", True), ("ＹＯＡＳＯＢＩ", False)):

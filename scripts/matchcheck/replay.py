@@ -76,28 +76,50 @@ def normalized(text):
     return "".join(c for c in folded.lower() if unicodedata.category(c)[0] in "LN")
 
 
+# A letter in a circle or a box, as "ⓘ" or "🄸": Java's isAlphabetic counts these as letters, where Python's isalpha doesn't.
+LETTER_IN_A_SHAPE = re.compile(r"(?:NEGATIVE )?(?:CIRCLED|SQUARED) LATIN (?:CAPITAL|SMALL) LETTER ")
+
+
+def is_sign(c):
+    """SongNames.isSign: a character normalized drops that NFKC reads as letters or digits, as "™" or "℃"."""
+    if ord(c) < 0x80 or c.isspace() or c.isalpha() or c.isdigit() or LETTER_IN_A_SHAPE.match(unicodedata.name(c, "")):
+        return False
+    return not normalized(c) and bool(normalized(unicodedata.normalize("NFKC", c)))
+
+
+def narrow_name(text):
+    """SongNames.narrowName: each sign a space, then NFKC, so a wide "ＡＣ／ＤＣ ＆ Guest" reads "AC/DC & Guest" and "Name™" "Name"."""
+    return unicodedata.normalize("NFKC", "".join(" " if is_sign(c) else c for c in text))
+
+
+def artist_name(name):
+    """SongNames.artistName: a name without its article, normalized."""
+    return normalized(LEADING_ARTICLE.sub("", name))
+
+
 def whole_name(credit):
-    """SongNames.wholeArtist: all of a credit as one name, without the article, normalized."""
-    return normalized(LEADING_ARTICLE.sub("", credit))
+    """SongNames.wholeArtist: all of a credit as one name, read narrow_name, without the article, normalized."""
+    return artist_name(narrow_name(credit))
 
 
 def credited(credit, whole=None):
-    """SongNames.artists: each artist in a credit, and the whole credit, without the article, normalized. With [whole], as
-    SongNames.artists(credit, whole): the fewest names in a row that whole_name finds all of it in are one name, separators
-    and all, so "AC / DC & Guest" holds an "AC/DC", and "MAC/DC" none."""
+    """SongNames.artists: each artist in a credit read narrow_name, and the whole credit, without the article, normalized.
+    With [whole], as SongNames.artists(credit, whole): the fewest names in a row that are all of it are one name,
+    separators and all, so "AC / DC & Guest" and "ＡＣ／ＤＣ ＆ Guest" hold an "AC/DC", and "MAC/DC" none."""
     name = whole_name(whole or "")
+    narrow = narrow_name(credit)
     if not name:
-        names = [part for piece in CREDIT_SEPARATOR.split(credit) if piece.strip() for part in CONJUNCTION.split(piece.strip())]
-        return {whole_name(n) for n in [*names, credit]} - {""}
-    cuts = [m.span() for m in CREDIT_SEPARATOR.finditer(credit)]
+        names = [part for piece in CREDIT_SEPARATOR.split(narrow) if piece.strip() for part in CONJUNCTION.split(piece.strip())]
+        return {artist_name(n) for n in [*names, narrow]} - {""}
+    cuts = [m.span() for m in CREDIT_SEPARATOR.finditer(narrow)]
     starts = [0] + [end for _, end in cuts]
-    ends = [start for start, _ in cuts] + [len(credit)]
+    ends = [start for start, _ in cuts] + [len(narrow)]
     names, at = [], 0
     while at < len(starts):
-        last = next((i for i in range(at, len(starts)) if whole_name(credit[starts[at]:ends[i]]) == name), None)
-        names += CONJUNCTION.split(credit[starts[at]:ends[at]].strip()) if last is None else [credit[starts[at]:ends[last]]]
+        last = next((i for i in range(at, len(starts)) if artist_name(narrow[starts[at]:ends[i]]) == name), None)
+        names += CONJUNCTION.split(narrow[starts[at]:ends[at]].strip()) if last is None else [narrow[starts[at]:ends[last]]]
         at = (at if last is None else last) + 1
-    return {whole_name(n) for n in [*names, credit]} - {""}
+    return {artist_name(n) for n in [*names, narrow]} - {""}
 
 
 # What SongNames.withoutEditionTag cuts from a title, as it reads a name the same song's, in the patterns its comments give.
@@ -201,7 +223,7 @@ def whole_credit(artist, credits):
 def own_channel(uploader, credits, whole=None):
     """Whether a video's channel is the artist's own, as ExactMatcher.isOwnVideo tells: the whole channel name, without its
     article, is one of the artists in [credits], maybe with what YouTube adds to it, each read with [whole] as one name."""
-    channel = whole_name(uploader)
+    channel = artist_name(uploader)
     names = {name for credit in credits for name in credited(credit, whole)}
     return any(channel == a or (channel.startswith(a) and channel[len(a):] in CHANNEL_SUFFIXES) for a in names)
 
