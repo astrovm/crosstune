@@ -7,7 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Shape
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.onSubscription
 import androidx.annotation.DrawableRes
@@ -255,7 +255,7 @@ internal interface Covers {
     fun keepColor(url: String, color: Color)
 
     /** The address of each cover whose picture changed on the server and was fetched again, as it happens. */
-    val refreshed: Flow<String>
+    val refreshed: SharedFlow<String>
 }
 
 internal val LocalCovers = staticCompositionLocalOf<Covers?> { null }
@@ -307,7 +307,7 @@ internal fun CoverArt(url: String?, load: suspend (String) -> ImageBitmap?, size
  */
 private suspend fun Covers?.showAndAgain(url: String?, show: suspend () -> Unit) {
     if (this == null) return show()
-    refreshed.filter { it == url }.onSubscription { show() }.collect { show() }
+    refreshed.onSubscription { show() }.filter { it == url }.collect { show() }
 }
 
 /**
