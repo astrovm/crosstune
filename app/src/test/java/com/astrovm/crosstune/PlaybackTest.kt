@@ -5989,6 +5989,23 @@ class PlaybackTest {
         assertTrue(playback.matching(song).isEmpty())
     }
 
+    @Test
+    @Config(shadows = [DeniedMatchingSessions::class])
+    fun eachControlLeavesTheAppsAloneWhenAccessWasRevoked() {
+        playback.seekTo(song, 30_000)
+        playback.playPause(song, play = true)
+        playback.playPause(song, play = false)
+        playback.pauseApp("com.spotify.music")
+        playback.playApp("com.spotify.music")
+        playback.skip(song, next = true)
+        playback.playQueued(song, 7)
+        playback.shuffle(song, on = true)
+        playback.repeat(song, Repeat.ALL)
+        playback.like(song)
+        assertTrue(modes.told.isEmpty())
+        assertTrue(modes.toldRepeat.isEmpty())
+    }
+
     @Implements(MediaSessionManager::class)
     class DeniedMatchingSessions : ShadowMediaSessionManager() {
         @Implementation

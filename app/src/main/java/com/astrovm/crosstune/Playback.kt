@@ -463,7 +463,7 @@ internal class MediaSessionPlayback(
         // taken as said: as its sessions change, the app's word of who sings a song can be lost on its way here,
         // and the song's start after its ad would look like another song's.
         if (controller.namesAdsAsSongs()) {
-            adEnds.getOrPut(token, ::YouTubeMusicAdEnd)
+            adEnds.computeIfAbsent(token) { YouTubeMusicAdEnd() }
             controller.adPlaybackHeard(controller.metadata, controller.playbackState)
         }
     }
@@ -701,7 +701,7 @@ internal class MediaSessionPlayback(
     }
 
     private fun pauseSession(token: MediaSession.Token, app: String?) {
-        runCatching {
+        whileAllowed {
             activeSessions().filter { it.playbackState != null && it.sessionToken == token && (app == null || it.packageName == app) }
                 .forEach { it.clockCommand("pause") { pause() } }
         }
@@ -915,7 +915,7 @@ internal class MediaSessionPlayback(
     private fun seekIn(song: MusicMetadata, positionMs: Long, app: String?, token: MediaSession.Token?, session: Int?) {
         // Taken back meanwhile, the words just stay where they are. An app that doesn't offer a seek,
         // as Spotify's free plan, errors its player if one is sent, so it isn't.
-        runCatching {
+        whileAllowed {
             val controller = appFor(song, app = app, token = token, session = session) ?: return
             val actions = controller.playbackState?.actions ?: 0L
             if (actions and PlaybackState.ACTION_SEEK_TO == 0L) return
@@ -929,17 +929,17 @@ internal class MediaSessionPlayback(
     }
 
     private fun pauseIn(song: MusicMetadata, app: String?, token: MediaSession.Token?, session: Int?) {
-        runCatching { appFor(song, app = app, token = token, session = session)?.clockCommand("pause") { pause() } }
+        whileAllowed { appFor(song, app = app, token = token, session = session)?.clockCommand("pause") { pause() } }
     }
 
     private fun playIn(song: MusicMetadata, app: String?, token: MediaSession.Token?, session: Int?) {
         // Taken back meanwhile, the song just keeps on as it was.
-        runCatching { appFor(song, app = app, token = token, session = session)?.clockCommand("play") { play() } }
+        whileAllowed { appFor(song, app = app, token = token, session = session)?.clockCommand("play") { play() } }
     }
 
     override fun pauseApp(app: String) {
         // Taken back meanwhile, it plays on.
-        runCatching {
+        whileAllowed {
             activeSessions().filter { it.packageName == app && it.playbackState?.state == PlaybackState.STATE_PLAYING }.forEach { it.clockCommand("pause") { pause() } }
         }
     }
@@ -955,7 +955,7 @@ internal class MediaSessionPlayback(
     }
 
     override fun playApp(app: String, session: Int?) {
-        runCatching {
+        whileAllowed {
             activeSessions().filter { it.packageName == app && it.playbackState != null && (session == null || sessionNumbers.peek(it.sessionToken) == session) }
                 .minWithOrNull(nearestFirst)?.clockCommand("play") { play() }
         }
@@ -999,7 +999,7 @@ internal class MediaSessionPlayback(
     /** Has the app playing [song], [named] when it is, go on to another, as [move] asks it, and play it. */
     private fun moveOn(song: MusicMetadata, named: String?, session: Int?, move: MediaController.TransportControls.() -> Unit) {
         // Taken back meanwhile, the song just keeps on as it was.
-        runCatching {
+        whileAllowed {
             val app = appFor(song, app = named, session = session) ?: return
             val paused = (app.playbackState ?: return).state != PlaybackState.STATE_PLAYING
             app.transportControls.run {
@@ -1012,12 +1012,12 @@ internal class MediaSessionPlayback(
 
     override fun shuffle(song: MusicMetadata, on: Boolean, app: String?, session: Int?) {
         // Taken back meanwhile, it plays on as it did.
-        runCatching { appFor(song, app = app, session = session)?.let { modes.shuffle(it, on) } }
+        whileAllowed { appFor(song, app = app, session = session)?.let { modes.shuffle(it, on) } }
     }
 
     override fun repeat(song: MusicMetadata, how: Repeat, app: String?, session: Int?) {
         // Taken back meanwhile, it plays on as it did.
-        runCatching {
+        whileAllowed {
             val playing = appFor(song, app = app, session = session) ?: return
             // One with a button of its own for it goes on to its next way as when it's tapped there: YouTube Music
             // only repeats a mix's song, never the endless mix, and won't be told to.
@@ -1028,7 +1028,7 @@ internal class MediaSessionPlayback(
 
     override fun like(song: MusicMetadata, app: String?, session: Int?) {
         // Taken back meanwhile, nothing's liked.
-        runCatching {
+        whileAllowed {
             val playing = appFor(song, app = app, session = session) ?: return
             val like = playing.playbackState?.customActions?.firstOrNull { it.action in LIKES } ?: return
             playing.transportControls.sendCustomAction(like, Bundle())
@@ -1137,7 +1137,7 @@ internal class MediaSessionPlayback(
     override fun comesBack() {
         if (opened?.let(onlyInFront::contains) == true) return
         val back = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        runCatching { context.startActivity(back) }
+        context.tryStartActivity(back)
         if (!comesBackByItself()) context.noticeToReturn(back)
     }
 
@@ -1169,6 +1169,15 @@ internal class MediaSessionPlayback(
         val active = controllers.map { it.sessionToken }.toSet()
         late.keys.retainAll(active)
         covers.retainSessions(active)
+    }
+
+    /** Has [control] reach the music apps, unless the user took notification access back meanwhile, which Android says by throwing. */
+    private inline fun whileAllowed(control: () -> Unit) {
+        try {
+            control()
+        } catch (_: SecurityException) {
+            // Taken back, the apps are left as they are.
+        }
     }
 
     /**
