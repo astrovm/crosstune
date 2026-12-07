@@ -98,6 +98,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.only
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -922,7 +925,9 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
                 // Moved into the page, it goes from here at once rather than fade out, so it's never in both places.
                 if (!fixBarInPage) {
                     AnimatedVisibility(visible = toFix > 0, enter = Motion.appear, exit = Motion.disappear) {
-                        FixBar(toFix, actions.onOpenFixes, modifier = (if (bar == null) Modifier.navigationBarsPadding() else Modifier).then(fixPlace.pinnedBar))
+                        // Clear of the window's sides as the page is, so it's as wide, and as tall, as in the page.
+                        val sides = Modifier.windowInsetsPadding(ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal))
+                        FixBar(toFix, actions.onOpenFixes, modifier = sides.then(if (bar == null) Modifier.navigationBarsPadding() else Modifier).then(fixPlace.pinnedBar))
                     }
                 }
                 AnimatedVisibility(visible = bar != null, enter = Motion.appear, exit = Motion.disappear) {

@@ -282,6 +282,9 @@ internal class FixBarPlace(private val scroll: ScrollState) {
     var room by mutableIntStateOf(0)
         private set
 
+    /** How wide the page is between the window's sides, as [page] says, which is as wide as the bar is pinned. */
+    private var roomWidth by mutableIntStateOf(0)
+
     /** How tall the bar of what's playing is, whole as it comes in, with the navigation bar under it, as [PlayingMeasured] says; 0 while it's not there. */
     var playingHeight by mutableIntStateOf(0)
         private set
@@ -306,15 +309,19 @@ internal class FixBarPlace(private val scroll: ScrollState) {
     /** Pinned at the bottom, once it's known to stay there. Until then it's measured, and takes its room, but isn't placed. */
     val pinnedBar: Modifier get() = if (placed) bar else unplaced.then(bar)
 
-    /** In the page, out over its gutters, so it's as wide as pinned, and so as tall. */
+    /**
+     * In the page, out over its gutters, as wide as the page between the window's sides, centered where the page's
+     * column is narrower: as wide as pinned, and so as tall, or the two places wouldn't agree on where it goes.
+     */
     val inPageBar: Modifier = Modifier.layout { measurable, constraints ->
-        val gutter = PageGutter.roundToPx()
-        val wide = constraints.maxWidth + 2 * gutter
-        val placeable = measurable.measure(constraints.copy(minWidth = wide, maxWidth = wide))
-        layout(constraints.maxWidth, placeable.height) { placeable.place(-gutter, 0) }
+        val placeable = measurable.measure(constraints.copy(minWidth = roomWidth, maxWidth = roomWidth))
+        layout(constraints.maxWidth, placeable.height) { placeable.place((constraints.maxWidth - roomWidth) / 2, 0) }
     }.then(bar)
 
-    val page: Modifier = Modifier.onSizeChanged { room = it.height }
+    val page: Modifier = Modifier.onSizeChanged {
+        room = it.height
+        roomWidth = it.width
+    }
 
     /**
      * Laid out around the page's scroll. Once the page is measured with the bar or without it, it knows its new end, so

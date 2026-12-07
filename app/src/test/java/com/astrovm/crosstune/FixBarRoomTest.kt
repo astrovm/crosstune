@@ -730,6 +730,15 @@ class FixBarRoomTest {
     }
 
     @Test
+    fun withANavigationBarAtTheSideTheBarIsAsWideInBothPlacesSoItSettles() {
+        // Pinned under the full width and in the page between the window's sides, it was 122 px tall in one and 236 in
+        // the other, so neither place held: it went back and forth for good.
+        show(mutableStateOf(allBroken), navigation = 0, side = -48)
+        assertEquals(1, compose.onAllNodesWithTag(FIX_BAR_TAG).fetchSemanticsNodes().size)
+        assertTrue("The bar at ${bounds(fixBar())}, under the navigation bar to 48", bounds(fixBar()).left >= 48f)
+    }
+
+    @Test
     fun aPagesLastRowTellsItsHeightUntilItsGone() {
         val end = PageEnd()
         val there = mutableStateOf(true)
