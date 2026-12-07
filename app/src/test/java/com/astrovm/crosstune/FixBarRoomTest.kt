@@ -993,6 +993,10 @@ class FixBarRoomTest {
         show(allFine)
         assertTrue("The top bar at ${bounds(settings())}, under the status bar", bounds(settings()).top >= 24f)
         assertTrue(inThePage(settings()))
+        // It goes up with the page, as far as the page goes.
+        val top = bounds(settings()).top
+        scrollPage(50f)
+        assertEquals(top - 50f, bounds(settings()).top, 0.5f)
         scrollPage(100_000f)
         assertWhole(song(4), "Song 4")
         assertTrue("Song 4 ends at ${bounds(song(4)).bottom}, under the navigation bar from 256", bounds(song(4)).bottom <= 256f)
@@ -1080,6 +1084,17 @@ class FixBarRoomTest {
         compose.waitForIdle()
         assertTrue(inThePage(settings()))
         eachSongScrolledToWhole()
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h390dp", fontScale = 2f)
+    fun inAShortWindowTheTopBarIsPinnedAgainOnceAllsFixed() {
+        val state = mutableStateOf(allBroken.copy(history = recent(5)))
+        show(state)
+        assertTrue(inThePage(settings()))
+        state.value = allFine.copy(playingNow = allBroken.playingNow)
+        compose.waitForIdle()
+        assertFalse(inThePage(settings()))
     }
 
     /** With [state], each of the 5 songs in Recent can be scrolled into sight whole. */
