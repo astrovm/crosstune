@@ -744,11 +744,12 @@ class LyricsFocusOnTvTest {
         assertFalse("The card came back after Practice", cardOpen())
     }
 
+    /** A guard: nothing runs as the screen goes now, so it passes on any version; it fails should the card put its word away then. */
     @Test
     fun theAppGoingWithALineOpenToStudyKeepsItsWord() {
         show()
         studyAWordOf("The third made up line")
-        // As when the phone turns: the card and its word come back with the next one.
+        // As when the phone turns, or anything else rebuilds the app's screen: the card and its word come back with the next one.
         val going = checkNotNull(controller)
         going.pause().stop().destroy()
         controller = null

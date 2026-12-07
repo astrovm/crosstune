@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -24,8 +25,8 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * The word looked up in a line open to study goes with its card. The app keeps the words as they were under the steps to fix
- * something, or through a turn of the phone, so the card comes back with its word; any other screen over them starts them
- * afresh, with no card, so its word goes.
+ * something, through a turn of the phone or any rebuild of its screen, and when they're come back to before the move away has
+ * settled, so the card comes back with its word; any other screen over them starts them afresh, with no card, so its word goes.
  */
 @RunWith(RobolectricTestRunner::class)
 class LyricsWordKeptTest {
@@ -105,6 +106,54 @@ class LyricsWordKeptTest {
         // The words come back afresh, with no card, and the next card opened has no word.
         becomes(state.copy(listening = false))
         assertFalse("The card came back", cardShown())
+    }
+
+    /** Listening, as from a tile or a widget, ended [frames] frames later, by Back, Stop or a microphone that didn't open. */
+    private fun listenFor(frames: Int) {
+        compose.mainClock.autoAdvance = false
+        state = state.copy(listening = true)
+        Snapshot.sendApplyNotifications()
+        repeat(frames) { compose.mainClock.advanceTimeByFrame() }
+        state = state.copy(listening = false)
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun listeningEndedAtOnceBringsTheCardBackWithItsWord() {
+        lookUpAWord()
+        listenFor(10)
+        assertTrue("The card didn't come back", cardShown())
+        assertEquals("The word looked up went", 0, putAway)
+        assertTrue("The card came back without its word", shown("the heavens"))
+    }
+
+    @Test
+    fun listeningEndedBeforeTheMoveSettledBringsTheCardBackWithItsWord() {
+        lookUpAWord()
+        listenFor(25)
+        assertTrue("The card didn't come back", cardShown())
+        assertEquals("The word looked up went", 0, putAway)
+        assertTrue("The card came back without its word", shown("the heavens"))
+    }
+
+    @Test
+    fun listeningEndedOnceItsScreenSettledPutsTheCardAndItsWordAway() {
+        lookUpAWord()
+        listenFor(100)
+        assertFalse("The card came back", cardShown())
+        assertEquals("The word looked up stayed", 1, putAway)
+    }
+
+    @Test
+    fun theWordsComeBackToAtOnceAreStillKeptUnderAFixStepAfter() {
+        lookUpAWord()
+        listenFor(10)
+        becomes(state.copy(fixes = Fixes(steps = listOf(Need.Microphone))))
+        becomes(state.copy(fixes = null))
+        assertTrue("The card didn't come back from the fix step", cardShown())
+        assertTrue("The card came back without its word", shown("the heavens"))
     }
 
     @Test
