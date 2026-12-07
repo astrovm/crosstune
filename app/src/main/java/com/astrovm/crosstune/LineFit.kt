@@ -318,7 +318,7 @@ internal fun studyFit(
     fun width(text: String, tried: TextStyle) = widths.getOrPut(text to tried) { wide(text, tried) }
     fun widthOf(item: List<Ruby>, tried: TextStyle) =
         item.sumOf { piece -> maxOf(width(piece.text, tried), piece.reading?.let { width(it, readingStyle(tried, scale)) } ?: 0) }
-    fun widest(laid: List<List<Ruby>>, tried: TextStyle) = laid.maxOfOrNull { widthOf(it, tried) } ?: 0
+    fun widest(laid: List<List<Ruby>>, tried: TextStyle) = laid.fold(0) { most, item -> maxOf(most, widthOf(item, tried)) }
     val least = stepped(style, lastStep(style, smallest))
     // What fits at a size fits at every size smaller, so only what doesn't is measured again.
     val laid = items.flatMap { item -> if (widthOf(item, style) > room && widthOf(item, least) > room) cut(item) { widthOf(it, least) > room } else listOf(item) }
