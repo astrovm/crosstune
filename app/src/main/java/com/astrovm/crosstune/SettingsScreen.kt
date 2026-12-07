@@ -501,12 +501,6 @@ private fun FrontendSiteRow(web: Destination.Alternative, onChange: (String) -> 
     }
     var address by rememberSaveable { mutableStateOf(web.instance.orEmpty()) }
     var invalid by rememberSaveable { mutableStateOf(false) }
-    var typedIn by remember { mutableStateOf(false) }
-    // How tall the Search URL field is with its hint, as last laid out with it.
-    var tall by remember { mutableIntStateOf(0) }
-    // Two lines long, the hint steps aside while it's typed in where it would leave the field no room to show whole over
-    // the keyboard, as in a window wide and short; the field says what it's for, and a problem still shows (Issue #1554).
-    val hint = invalid || !typedIn || !keyboardLeavesLessThan(tall)
     Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
         OutlinedTextField(
             value = address,
