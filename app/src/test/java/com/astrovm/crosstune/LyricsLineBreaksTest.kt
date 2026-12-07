@@ -491,6 +491,43 @@ class LyricsLineBreaksTest {
         assertTrue(checkNotNull(fitter.fitted(AnnotatedString(far), style, room)).fontSize < 22.sp)
     }
 
+    @Test
+    fun linesFittedAheadFollowTheWordsSizeAndTheWordsThemselves() {
+        val away = QueuedAway()
+        fun timed(texts: List<String>) = texts.mapIndexed { index, text -> LyricLine(1_000L + index * 4_000L, text) }
+        val far = "Paper lanterns, Starlitdreamersahead tonight"
+        val farNext = "Paper lanterns, Moonlitwanderersahead tonight"
+        val lines = List(40) { "We sail on tonight $it" } + far
+        var state by mutableStateOf(UiState(lyricsFor = song, lyrics = lines.joinToString("\n"), lyricLines = timed(lines)))
+        lateinit var headline: TextStyle
+        lateinit var fitter: LineFitter
+        compose.setContent {
+            CrosstuneTheme {
+                headline = MaterialTheme.typography.headlineSmall
+                fitter = LineFitter(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current)
+                CompositionLocalProvider(LocalFitAway provides away) { LyricsScreen(state, ScreenActions()) }
+            }
+        }
+        compose.waitForIdle()
+        val room = layoutOf("We sail on tonight 0").layoutInput.constraints.maxWidth
+        fun fitted(text: String, scale: Float) =
+            fitter.fitted(AnnotatedString(text), lineStyle(headline, WordsLook.on(UiState().phone), page = true, scale = scale, centered = UiState().wordsCentered, text = text), room)
+        away.runAll()
+        assertNotNull(fitted(far, 1f))
+        // The words made bigger, and nothing else: what's ahead is fitted again at their new size.
+        state = state.copy(learning = state.learning.copy(wordsScale = 1.2f))
+        compose.waitForIdle()
+        assertNull(fitted(far, 1.2f))
+        away.runAll()
+        assertNotNull(fitted(far, 1.2f))
+        // Other words, and nothing else: those ahead now are fitted.
+        val next = lines.dropLast(1) + farNext
+        state = state.copy(lyrics = next.joinToString("\n"), lyricLines = timed(next))
+        compose.waitForIdle()
+        away.runAll()
+        assertNotNull(fitted(farNext, 1.2f))
+    }
+
     /** A plain page of [page] fitted away in [away], and the fitter and room to look up how its lines were fitted. */
     private class Page(val fitter: LineFitter, val style: TextStyle, val room: Int)
 
