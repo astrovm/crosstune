@@ -16,11 +16,13 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * What TalkBack says for the tap beside a sheet that puts it away. Material draws that scrim and labels
- * it with `close_sheet` from Compose UI's own resources, whose German is "Tabelle schließen" (close
- * table), and Portuguese "Fechar planilha" (close spreadsheet): the app overrides the string in each
- * language, so each one names a sheet, not a table. Each test opens a sheet in one language and reads
- * the label off the scrim, as the screen reader does.
+ * What TalkBack says for the tap beside a sheet that puts it away, in each language, and in the regions
+ * Compose UI ships a folder of its own for: Material draws that scrim and labels it with Compose UI's
+ * `close_sheet`, whose German is "Tabelle schließen" (close table) and Brazilian Portuguese "Fechar
+ * planilha" (close spreadsheet). The labels here are Material 3's own for its bottom sheet, so it reads the
+ * same as in any Material 3 app: each one closes the bottom sheet, and none names a table, a spreadsheet
+ * or a sheet of paper alone. Each test opens a sheet in one language and reads the label off the scrim, as
+ * the screen reader does.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -38,71 +40,107 @@ class SheetCloseLabelTest {
             .flatMap { it.config[SemanticsProperties.ContentDescription] }
     }
 
-    private fun assertCloses(expected: String) {
+    private fun assertHears(expected: String) {
         val labels = closeLabels()
         assertEquals(labels.toString(), true, expected in labels)
     }
 
     @Test
-    fun english() = assertCloses("Close sheet")
+    fun englishReadsAsClosingTheSheet() = assertHears("Close sheet")
 
     @Test
     @Config(qualifiers = "de")
-    fun german() = assertCloses("Ansicht am unteren Rand schließen")
+    fun germanReadsAsClosingTheBottomViewNotATable() = assertHears("Ansicht am unteren Rand schließen")
 
     @Test
     @Config(qualifiers = "es")
-    fun spanish() = assertCloses("Cerrar hoja inferior")
+    fun spanishReadsAsClosingTheBottomSheet() = assertHears("Cerrar hoja inferior")
 
     @Test
     @Config(qualifiers = "fr")
-    fun french() = assertCloses("Fermer la bottom sheet")
+    fun frenchReadsAsClosingTheBottomSheet() = assertHears("Fermer la bottom sheet")
 
     @Test
     @Config(qualifiers = "hi")
-    fun hindi() = assertCloses("शीट बंद करें")
+    fun hindiReadsAsDismissingTheBottomSheet() = assertHears("बॉटम शीट को खारिज करें")
 
     @Test
     @Config(qualifiers = "in")
-    fun indonesian() = assertCloses("Tutup sheet")
+    fun indonesianReadsAsClosingTheBottomSheet() = assertHears("Menutup sheet bawah")
 
     @Test
     @Config(qualifiers = "it")
-    fun italian() = assertCloses("Chiudi il riquadro inferiore")
+    fun italianReadsAsClosingTheBottomPanel() = assertHears("Chiudi il riquadro inferiore")
 
     @Test
     @Config(qualifiers = "ja")
-    fun japanese() = assertCloses("シートを閉じる")
+    fun japaneseReadsAsClosingTheBottomSheet() = assertHears("ボトムシートを閉じます")
 
     @Test
     @Config(qualifiers = "ko")
-    fun korean() = assertCloses("시트 닫기")
+    fun koreanReadsAsClosingTheBottomSheet() = assertHears("하단 시트 닫기")
 
     @Test
     @Config(qualifiers = "nl")
-    fun dutch() = assertCloses("Blad onderaan sluiten")
+    fun dutchReadsAsClosingTheBottomSheet() = assertHears("Blad onderaan sluiten")
 
     @Test
     @Config(qualifiers = "pl")
-    fun polish() = assertCloses("Zamknij planszę dolną")
+    fun polishReadsAsClosingTheBottomPanel() = assertHears("Zamknij planszę dolną")
 
     @Test
     @Config(qualifiers = "pt")
-    fun portuguese() = assertCloses("Fechar página inferior")
+    fun portugueseReadsAsClosingTheBottomPage() = assertHears("Fechar página inferior")
 
     @Test
     @Config(qualifiers = "ru")
-    fun russian() = assertCloses("Закрыть нижний экран")
+    fun russianReadsAsClosingTheBottomScreen() = assertHears("Закрыть нижний экран")
 
     @Test
     @Config(qualifiers = "tr")
-    fun turkish() = assertCloses("Sayfayı kapat")
+    fun turkishReadsAsClosingTheBottomPage() = assertHears("Alt sayfayı kapat")
 
     @Test
     @Config(qualifiers = "zh-rCN")
-    fun simplifiedChinese() = assertCloses("关闭底部动作条")
+    fun simplifiedChineseReadsAsClosingTheBottomPanel() = assertHears("关闭底部动作条")
 
     @Test
     @Config(qualifiers = "zh-rTW")
-    fun traditionalChinese() = assertCloses("關閉功能表")
+    fun taiwaneseChineseReadsAsClosingTheBottomMenu() = assertHears("關閉底部功能表")
+
+    // A folder for a region wins over the language's, so Compose UI's own for these, whose words are a
+    // spreadsheet's, are held by the app's folder of the same region. Android also gives Latin America's
+    // Spanish, Mexico's and Argentina's, the United States' folder before plain Spanish, so that one holds them.
+
+    @Test
+    @Config(qualifiers = "pt-rBR")
+    fun brazilianPortugueseReadsAsClosingTheBottomPageNotASpreadsheet() = assertHears("Fechar página inferior")
+
+    @Test
+    @Config(qualifiers = "pt-rPT")
+    fun europeanPortugueseReadsAsClosingTheBottomSection() = assertHears("Fechar secção inferior")
+
+    @Test
+    @Config(qualifiers = "es-rUS")
+    fun unitedStatesSpanishReadsAsClosingTheBottomSheet() = assertHears("Cerrar hoja inferior")
+
+    @Test
+    @Config(qualifiers = "es-rMX")
+    fun mexicanSpanishIsServedByTheUnitedStatesFolderAndReadsAsClosingTheBottomSheet() = assertHears("Cerrar hoja inferior")
+
+    @Test
+    @Config(qualifiers = "es-rAR")
+    fun argentineSpanishIsServedByTheUnitedStatesFolderAndReadsAsClosingTheBottomSheet() = assertHears("Cerrar hoja inferior")
+
+    @Test
+    @Config(qualifiers = "es-rES")
+    fun spanishInSpainReadsAsClosingTheBottomSheet() = assertHears("Cerrar hoja inferior")
+
+    @Test
+    @Config(qualifiers = "fr-rCA")
+    fun canadianFrenchReadsAsClosingTheContentAreaAtTheBottom() = assertHears("Fermer la zone de contenu dans le bas de l'écran")
+
+    @Test
+    @Config(qualifiers = "zh-rHK")
+    fun hongKongChineseReadsAsClosingTheBottomPanelNotAForm() = assertHears("關閉頁底面板")
 }

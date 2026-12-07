@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -116,13 +117,40 @@ class TranslationsTest {
         }
     }
 
+    /** The locales a locale config offers, by their names in it. */
+    private fun offered(file: File): Set<String> {
+        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).getElementsByTagName("locale")
+        return (0 until nodes.length).map { (nodes.item(it) as org.w3c.dom.Element).getAttribute("android:name") }.toSet()
+    }
+
     @Test
     fun languagesAreOfferedInAndroidsPerAppLanguageSetting() {
-        // The locale config is generated from the res folders, so the folders and the manifest have to line up.
+        // Listed here, not generated from the res folders: Compose UI's folders for a region (values-pt-rBR) each
+        // need a folder of the app's own to hold what it says, and each would be a language of its own in the setting.
         val manifest = File("src/main/AndroidManifest.xml").readText()
-        assertTrue(manifest.contains("android:localeConfig") || File("build.gradle.kts").readText().contains("generateLocaleConfig = true"))
+        assertTrue(manifest.contains("android:localeConfig=\"@xml/locales_config\""))
+        assertFalse(File("build.gradle.kts").readText().contains("generateLocaleConfig = true"))
         val folders = res.list().orEmpty().filter { it.startsWith("values-") && File(res, "$it/strings.xml").exists() }.toSet()
         assertEquals(languages.keys, folders)
+        val tags = setOf("en-US") + languages.keys.map { it.removePrefix("values-").replace("-r", "-") }
+        for (file in listOf("xml/locales_config.xml", "xml-v35/locales_config.xml")) assertEquals(file, tags, offered(File(res, file)))
+        // Android 15 reads the default from resources.properties; older versions from the config itself.
+        assertTrue(File(res, "xml/locales_config.xml").readText().contains("android:defaultLocale=\"en-US\""))
+        assertFalse(File(res, "xml-v35/locales_config.xml").readText().contains("defaultLocale"))
+        assertTrue(File(res, "resources.properties").readText().contains("unqualifiedResLocale=en-US"))
+    }
+
+    /** Compose UI and Material 3 ship these regions with their own words for the sheet's close label, which beat the language's. */
+    @Test
+    fun aFolderOfARegionHoldsOnlyTheSheetCloseLabelAndIsNotALanguage() {
+        val regions = res.list().orEmpty().filter { Regex("values-[a-z]{2}-r[A-Z]{2}").matches(it) && it !in languages.keys }.toSet()
+        assertEquals(setOf("values-pt-rBR", "values-pt-rPT", "values-es-rUS", "values-fr-rCA", "values-zh-rHK"), regions)
+        for (folder in regions) {
+            assertEquals(folder, listOf("close_sheet.xml"), File(res, folder).list().orEmpty().toList())
+            val document = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File(res, "$folder/close_sheet.xml"))
+            val names = document.documentElement.getElementsByTagName("string")
+            assertEquals(folder, listOf("close_sheet"), (0 until names.length).map { (names.item(it) as org.w3c.dom.Element).getAttribute("name") })
+        }
     }
 
     @Test
