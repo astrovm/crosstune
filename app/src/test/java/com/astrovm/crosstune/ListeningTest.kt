@@ -3635,11 +3635,10 @@ class ListeningTest {
 
     /**
      * Recognizes [title] by [artist], [lengthMs] long, 2 seconds in, opens its words, which keep listening along, and
-     * hears it again [seconds] into it, twice, as a skip is believed. Names, credits and lengths are the iTunes Store's,
-     * from `itunes/smalltown-boy.json`. LRCLIB has "<title> one" from the start of each song, "two" from 10 seconds
-     * in, "three" from 40 and "four" from 300.
+     * hears it again [seconds] into it, twice, as a skip is believed. LRCLIB has "<title> one" from the start of each
+     * song, "two" from 10 seconds in, "three" from 40 and "four" from 300. Every name here is made up.
      */
-    private fun versionsWords(hearing: FakeHearing, seconds: Double, title: String = "Smalltown Boy", artist: String = "Bronski Beat", lengthMs: Long? = 302_413) {
+    private fun versionsWords(hearing: FakeHearing, seconds: Double, title: String = LANTERNS, artist: String = "Band", lengthMs: Long? = LANTERNS_MS) {
         listeningAlong(hearing)
         fake.handler = { request ->
             val name = request.url.queryParameter("track_name")
@@ -3664,33 +3663,46 @@ class ListeningTest {
         return controllerModel().uiState.lyricsFor?.title == title && fake.requestedUrls.size == asked
     }
 
+    /** Hears [title] by [artist] [seconds] into it, and waits till it's taken in, as listen [listens] starts after it. */
+    private fun FakeHearing.heard(title: String, seconds: Double, listens: Int, artist: String = "Band", lengthMs: Long? = 336_000) {
+        song(title, seconds, artist = artist, lengthMs = lengthMs)
+        waitUntil(TIMEOUT_MS) { this.listens >= listens }
+    }
+
+    /** Where the words follow the song now, in it. */
+    private fun followedAt(): Long =
+        checkNotNull(controllerModel().uiState.following) { "Expected the words to follow the song" }.clock.positionAt(SystemClock.elapsedRealtime())
+
+    /** Moves the clock on till the words followed are [ms] into the song. */
+    private fun followTo(ms: Long) = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms - followedAt()))
+
     @Test
     fun anotherVersionOfTheSongShownHeardWhileItStillPlaysLeavesItsWordsAndWhatsOpen() {
         // As on the crosstune-phone emulator (Issue #1525): named right, then, 36 seconds in, Shazam named a remix with
         // another credit, so the words loaded again and the open Study menu closed.
         val hearing = FakeHearing()
         versionsWords(hearing, 36.0)
-        waitUntil(TIMEOUT_MS) { lit("Smalltown Boy two") }
+        waitUntil(TIMEOUT_MS) { lit("$LANTERNS two") }
         click(string(R.string.lyrics_study))
         waitForText(string(R.string.practice_song))
+        // The song itself, heard where it is by a match with no length: the length it had still holds.
+        hearing.heard(LANTERNS, 37.0, listens = 5, lengthMs = null)
         val asked = fake.requestedUrls.size
         // A remix by the band, heard far from where the song shown is: not the same recording, but the same song, still
         // playing.
-        hearing.song("Smalltown Boy (Arnaud Rebotini Remix)", 81.0, artist = "Bronski Beat", lengthMs = 336_224)
-        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
-        assertTrue(keptWordsOf("Smalltown Boy", asked))
-        // A remix credited to its singer alone, by name not the band's: its title says it's a version.
-        hearing.song("Smalltown Boy (1991 Remix)", 50.0, artist = "Jimmy Somerville", lengthMs = 288_520)
-        waitUntil(TIMEOUT_MS) { hearing.listens >= 6 }
-        assertTrue(keptWordsOf("Smalltown Boy", asked))
+        hearing.heard("$LANTERNS (Night Remix)", 81.0, listens = 6)
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        // The same remix with another credit that has the band in it.
+        hearing.heard("$LANTERNS (Night Remix)", 50.0, listens = 7, artist = "Band & DJ Moth")
+        assertTrue(keptWordsOf(LANTERNS, asked))
         // A live take its app names as a recording of its own: the song shown, heard, has none to tell it apart from.
-        val live = MusicMetadata("Smalltown Boy (Live)", "Jimmy Somerville", lengthMs = 220_933, recordingId = RecordingKey.playing("music", null, 220_933))
+        val live = MusicMetadata("$LANTERNS (Live)", "Band", lengthMs = 220_000, recordingId = RecordingKey.playing("music", null, 220_000))
         hearing.next.trySend(Heard.Song(live, null, 60_000, SystemClock.elapsedRealtime()))
-        waitUntil(TIMEOUT_MS) { hearing.listens >= 7 }
-        assertTrue(keptWordsOf("Smalltown Boy", asked))
-        assertTrue(lit("Smalltown Boy two"))
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 8 }
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        assertTrue(lit("$LANTERNS two"))
         assertTrue("The Study menu closed", shown(string(R.string.practice_song)))
-        assertEquals("Smalltown Boy", HistoryStore(prefs()).load().first().metadata.title)
+        assertEquals(LANTERNS, HistoryStore(prefs()).load().first().metadata.title)
     }
 
     @Test
@@ -3698,71 +3710,147 @@ class ListeningTest {
         val hearing = FakeHearing()
         versionsWords(hearing, 41.0)
         // Twice, 6 seconds on from where it was: the same recording on another release, so the song shown moves there.
-        hearing.song("Smalltown Boy (Live at Home)", 47.0, artist = "Bronski Beat", lengthMs = 302_413)
-        hearing.song("Smalltown Boy (Live at Home)", 47.0, artist = "Bronski Beat", lengthMs = 302_413)
-        waitUntil(TIMEOUT_MS) { hearing.listens >= 6 }
+        hearing.heard("$LANTERNS (Live at Home)", 47.0, listens = 5, lengthMs = LANTERNS_MS)
+        // The second by a match with no length: the length it had still holds.
+        hearing.heard("$LANTERNS (Live at Home)", 47.0, listens = 6, lengthMs = null)
         composeRule.waitForIdle()
-        val state = controllerModel().uiState
-        assertEquals("Smalltown Boy", state.lyricsFor?.title)
-        val at = checkNotNull(state.following) { "Expected the words to follow the song" }.clock.positionAt(SystemClock.elapsedRealtime())
-        assertTrue("The song shown is $at ms in", at >= 47_000)
+        assertEquals(LANTERNS, controllerModel().uiState.lyricsFor?.title)
+        assertTrue("The song shown is ${followedAt()} ms in", followedAt() >= 47_000)
+        val asked = fake.requestedUrls.size
+        hearing.heard("$LANTERNS (Night Remix)", 120.0, listens = 7)
+        assertTrue(keptWordsOf(LANTERNS, asked))
+    }
+
+    @Test
+    fun aShorterReleaseHeardWhereTheSongShownIsEndsItWhereThatReleaseEnds() {
+        // Shazam named the album take, 310 seconds long, then the 220 second edit a station plays, right where it was: the
+        // words follow the edit, so it's over once the edit is.
+        val hearing = FakeHearing()
+        versionsWords(hearing, 41.0, lengthMs = 310_000)
+        hearing.heard("$LANTERNS (Live at Home)", 42.0, listens = 5, lengthMs = 220_000)
+        assertEquals(LANTERNS, controllerModel().uiState.lyricsFor?.title)
+        followTo(221_000)
+        hearing.song("$LANTERNS (Night Remix)", 1.0)
+        assertEquals("$LANTERNS (Night Remix)", controllerModel().uiState.lyricsFor?.title)
+    }
+
+    @Test
+    fun theSongShownHeardAgainAsAShorterTakeEndsWhereThatTakeEnds() {
+        // Skipped on to 150 seconds, the same name is matched now to a take 220 seconds long: the words follow that take.
+        val hearing = FakeHearing()
+        versionsWords(hearing, 41.0, lengthMs = 310_000)
+        hearing.heard(LANTERNS, 150.0, listens = 5, lengthMs = 220_000)
+        hearing.heard(LANTERNS, 150.0, listens = 6, lengthMs = 220_000)
+        assertTrue("The words followed are ${followedAt()} ms in", followedAt() >= 150_000)
+        followTo(221_000)
+        hearing.song("$LANTERNS (Night Remix)", 1.0)
+        assertEquals("$LANTERNS (Night Remix)", controllerModel().uiState.lyricsFor?.title)
     }
 
     @Test
     fun theSongShownHeardAsAVersionOfItWhileItStillPlaysIsKeptToo() {
         // The other way round: the remix was named, and Shazam then names the original, which says no version.
         val hearing = FakeHearing()
-        versionsWords(hearing, 36.0, title = "Smalltown Boy (1991 Remix)", artist = "Jimmy Somerville", lengthMs = 288_520)
+        versionsWords(hearing, 36.0, title = "$LANTERNS (Night Remix)", lengthMs = 336_000)
         val asked = fake.requestedUrls.size
-        hearing.song("Smalltown Boy", 81.0, artist = "Bronski Beat", lengthMs = 302_413)
-        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
-        assertTrue(keptWordsOf("Smalltown Boy (1991 Remix)", asked))
+        hearing.heard(LANTERNS, 81.0, listens = 5, lengthMs = LANTERNS_MS)
+        assertTrue(keptWordsOf("$LANTERNS (Night Remix)", asked))
     }
 
     @Test
     fun anotherSongHeardWhileTheSongShownStillPlaysTakesOver() {
         val hearing = FakeHearing()
         versionsWords(hearing, 36.0)
-        // One of the same name by someone else, which says no version, may be another song, as one in the room.
-        hearing.song("Smalltown Boy", 81.0, artist = "Kele", lengthMs = 262_040)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.artist == "Kele" }
+        // One of the same name by someone else may be another song, as one in the room, even saying it's a version.
+        hearing.song("$LANTERNS (Live)", 81.0, artist = "Someone Else", lengthMs = 262_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.artist == "Someone Else" }
+        hearing.song(LANTERNS, 81.0, artist = "Other Act", lengthMs = 262_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.artist == "Other Act" }
         // Another song, by whoever, is the next song, skipped to.
-        hearing.song("Why?", 12.0, artist = "Bronski Beat", lengthMs = 240_000)
-        waitUntil(TIMEOUT_MS) { lit("Why? two") }
+        hearing.song("Glass Harbor", 12.0, artist = "Other Act", lengthMs = 240_000)
+        waitUntil(TIMEOUT_MS) { lit("Glass Harbor two") }
+    }
+
+    @Test
+    fun anotherPartOfTheSongShownTakesOver() {
+        // Part 2 of a song is a song of its own, not a version of part 1.
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0, title = "$LANTERNS (Part 1)")
+        hearing.song("$LANTERNS (Part 2)", 12.0, lengthMs = LANTERNS_MS)
+        waitUntil(TIMEOUT_MS) { lit("$LANTERNS (Part 2) two") }
+        hearing.song("$LANTERNS, Pt. 3", 12.0, lengthMs = LANTERNS_MS)
+        waitUntil(TIMEOUT_MS) { lit("$LANTERNS, Pt. 3 two") }
+    }
+
+    @Test
+    fun aVersionNamedInBracketsOrAfterADashTheTitleReaderDoesntReadTakesOverAsBefore() {
+        // The title reader only reads ASCII brackets and the first two dashes: a known issue, as on main.
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        hearing.song("$LANTERNS（Night Remix）", 81.0, lengthMs = 336_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS（Night Remix）" }
+        // The song itself again, heard twice as a skip is believed, takes the words back the same way.
+        hearing.song(LANTERNS, 36.0, lengthMs = LANTERNS_MS)
+        hearing.song(LANTERNS, 36.0, lengthMs = LANTERNS_MS)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == LANTERNS && hearing.listens >= 7 }
+        hearing.song("$LANTERNS — Night Remix", 81.0, lengthMs = 336_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS — Night Remix" }
     }
 
     @Test
     fun aVersionHeardOnceTheSongShownIsOverTakesOver() {
         val hearing = FakeHearing()
-        // Heard a moment before its end, a version heard then is still the song shown. Each wait of the test moves the
-        // clock on by a few dozen milliseconds, so the end itself can't be hit to the millisecond.
+        // Heard a moment before its end, a version heard then is still the song shown.
         versionsWords(hearing, 301.0)
-        waitUntil(TIMEOUT_MS) { lit("Smalltown Boy four") }
+        waitUntil(TIMEOUT_MS) { lit("$LANTERNS four") }
         val asked = fake.requestedUrls.size
-        hearing.song("Smalltown Boy (1991 Remix)", 1.0, artist = "Jimmy Somerville", lengthMs = 288_520)
-        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
-        assertTrue(keptWordsOf("Smalltown Boy", asked))
+        hearing.heard("$LANTERNS (Night Remix)", 1.0, listens = 5)
+        assertTrue(keptWordsOf(LANTERNS, asked))
         // At its very end, it's over, so the version heard now is the next song, as a playlist may have it. The clock is
         // moved on to the end to the millisecond.
-        val main = shadowOf(android.os.Looper.getMainLooper())
-        val clock = checkNotNull(controllerModel().uiState.following) { "Expected the words to follow the song" }.clock
-        main.idleFor(java.time.Duration.ofMillis(302_413 - clock.positionAt(SystemClock.elapsedRealtime())))
-        assertEquals(302_413L, clock.positionAt(SystemClock.elapsedRealtime()))
-        hearing.song("Smalltown Boy (1991 Remix)", 1.0, artist = "Jimmy Somerville", lengthMs = 288_520)
+        followTo(LANTERNS_MS)
+        assertEquals(LANTERNS_MS, followedAt())
+        hearing.song("$LANTERNS (Night Remix)", 1.0)
         // Taken in at once, as the test runs listening on Dispatchers.Unconfined, before a frame moves the clock on.
-        assertEquals("Smalltown Boy (1991 Remix)", controllerModel().uiState.lyricsFor?.title)
-        waitUntil(TIMEOUT_MS) { lit("Smalltown Boy (1991 Remix) one") }
+        assertEquals("$LANTERNS (Night Remix)", controllerModel().uiState.lyricsFor?.title)
+        waitUntil(TIMEOUT_MS) { lit("$LANTERNS (Night Remix) one") }
     }
 
     @Test
-    fun aVersionHeardAfterTheSongShownStoppedTakesOver() {
+    fun oneListenWithNoMatchMidSongDoesntEndIt() {
+        // A quiet bridge, or talk over the song: Shazam names nothing once, and the words stop where they are.
         val hearing = FakeHearing()
         versionsWords(hearing, 36.0)
-        // Nothing heard, the song stopped, so whatever plays next is another start.
+        val asked = fake.requestedUrls.size
         hearing.next.trySend(Heard.Nothing)
         waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
-        hearing.song("Smalltown Boy (1991 Remix)", 50.0, artist = "Jimmy Somerville", lengthMs = 288_520)
-        waitUntil(TIMEOUT_MS) { lit("Smalltown Boy (1991 Remix) three") }
+        // The song may still be playing, so a version heard next is the song shown, and the words go on.
+        hearing.heard("$LANTERNS (Night Remix)", 81.0, listens = 6)
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        assertEquals(true, controllerModel().uiState.following?.clock?.playing)
+        // Two in a row is a stop, so whatever plays next is another start.
+        hearing.next.trySend(Heard.Nothing)
+        hearing.next.trySend(Heard.Nothing)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 8 }
+        hearing.song("$LANTERNS (Night Remix)", 50.0)
+        waitUntil(TIMEOUT_MS) { lit("$LANTERNS (Night Remix) three") }
+    }
+
+    @Test
+    fun aSeekToNearTheEndHeardOnceEndsTheSongWhereThatHearingSaysItEnds() {
+        // With the microphone only, the song is sought from 40 seconds to 230 of its 240. One hearing so far off isn't
+        // believed yet, so the words stay; but the song may be over where that hearing says, so a version is the next song.
+        val hearing = FakeHearing()
+        versionsWords(hearing, 40.0, lengthMs = 240_000)
+        hearing.heard(LANTERNS, 230.0, listens = 5, lengthMs = 240_000)
+        val asked = fake.requestedUrls.size
+        // Still inside it either way, a version then is the song shown.
+        hearing.heard("$LANTERNS (Night Remix)", 81.0, listens = 6)
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(11))
+        assertTrue("The words followed are ${followedAt()} ms in", followedAt() < 240_000)
+        hearing.song("$LANTERNS (Night Remix)", 1.0)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS (Night Remix)" }
     }
 
     @Test
@@ -3770,8 +3858,8 @@ class ListeningTest {
         val hearing = FakeHearing()
         // Nothing says it's still playing.
         versionsWords(hearing, 36.0, lengthMs = null)
-        hearing.song("Smalltown Boy (1991 Remix)", 50.0, artist = "Jimmy Somerville", lengthMs = 288_520)
-        waitUntil(TIMEOUT_MS) { lit("Smalltown Boy (1991 Remix) three") }
+        hearing.song("$LANTERNS (Night Remix)", 50.0)
+        waitUntil(TIMEOUT_MS) { lit("$LANTERNS (Night Remix) three") }
     }
 
     @Test
@@ -8987,6 +9075,9 @@ class ListeningTest {
 
     private companion object {
         const val TIMEOUT_MS = 5_000L
+        /** A made-up song, and how long it is. */
+        const val LANTERNS = "Paper Lanterns"
+        const val LANTERNS_MS = 302_000L
 
         /** How long nothing new is asked before the app counts as done asking. */
         const val QUIET_MS = 100L
