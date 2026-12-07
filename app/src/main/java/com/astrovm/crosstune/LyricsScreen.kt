@@ -1858,7 +1858,7 @@ private fun PlainLyrics(words: String, scale: Float, centered: Boolean) {
     ) {
         items(lines) { (line, _) ->
             LineRoom(Modifier.fillMaxWidth(), Alignment.TopStart) {
-                val seen = LocalLineRoom.current
+                val seen = lineRoom
                 SideEffect { room = seen }
                 Text(line, style = rememberFittingStyle(line, style), modifier = Modifier.fillMaxWidth())
             }
@@ -2014,7 +2014,7 @@ private fun <T> WordsList(lines: List<T>, ahead: List<Pair<AnnotatedString, Text
         itemsIndexed(lines) { index, one ->
             // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
             LineRoom(Modifier.widthIn(max = look.width).fadedAtEdges(list, index), Alignment.TopStart) {
-                val seen = LocalLineRoom.current
+                val seen = lineRoom
                 SideEffect { room = seen }
                 line(index, one)
             }

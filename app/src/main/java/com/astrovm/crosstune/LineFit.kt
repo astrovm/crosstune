@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.NonRestartableComposable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -43,14 +44,29 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.ceil
 
-/** How wide a song's lines are laid out, in pixels, as [LineRoom] gives it: no narrower than that by default. */
-internal val LocalLineRoom = staticCompositionLocalOf { Constraints.Infinity }
+/**
+ * How wide a song's lines are laid out, in pixels, as [LineRoom] gives it, or null outside one: read through [lineRoom]. Not a default, as Compose
+ * works a default out once and keeps it, so a test after the first would never see it worked out.
+ */
+private val LocalLineRoom = staticCompositionLocalOf<Int?> { null }
+
+/** How wide a song's lines are laid out here, in pixels, as [LineRoom] gives it: no narrower than that outside one. */
+internal val lineRoom: Int
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalLineRoom.current ?: Constraints.Infinity
+
+/** Where a test fits lines away from the screen, holding them to see a line before it's fitted, or null: read through [awayFromScreen]. */
+internal val LocalFitAway = staticCompositionLocalOf<CoroutineContext?> { null }
 
 /**
- * Where lines are fitted away from the screen: off the main thread, so a page's first frame and a list's scroll aren't held up. A test holds it to
- * see a line before it's fitted.
+ * Where lines are fitted away from the screen: off the main thread, so a page's first frame and a list's scroll aren't held up, or where
+ * [LocalFitAway] says. Not a default, as for [LocalLineRoom].
  */
-internal val LocalFitAway = staticCompositionLocalOf<CoroutineContext> { Dispatchers.Default }
+internal val awayFromScreen: CoroutineContext
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalFitAway.current ?: Dispatchers.Default
 
 /** [content], placed by [contentAlignment], its lines fitted to the width it's laid out in, to the pixel, as Android draws them there. */
 @Composable
@@ -64,14 +80,14 @@ internal fun LineRoom(modifier: Modifier, contentAlignment: Alignment, content: 
 internal fun rememberFittingStyle(text: String, style: TextStyle): TextStyle = rememberFittingStyle(remember(text) { AnnotatedString(text) }, style)
 
 /**
- * The style a song's line is drawn in, its [text] as drawn, in the room [LocalLineRoom] gives it: [style] where Android lays it out with each
+ * The style a song's line is drawn in, its [text] as drawn, in the room [LineRoom] gives it: [style] where Android lays it out with each
  * word whole. At a big font in a narrow window a word can be wider than the line, and Android then breaks it anywhere, or lets it run past
  * the edge: such a line is made smaller, as little as it takes, so the word is whole again. It's worked out again only when what it reads
  * changes, so a line keeps its size as it scrolls or is lit, and once for a line, its style and room, however often the screen opens.
  */
 @Composable
 internal fun rememberFittingStyle(text: AnnotatedString, style: TextStyle): TextStyle {
-    val room = LocalLineRoom.current
+    val room = lineRoom
     val fitter = rememberLineFitter()
     // Read here, so a font that loads later has the line fitted again in it.
     val typeface = fitter.typefaceOf(style)
@@ -79,12 +95,12 @@ internal fun rememberFittingStyle(text: AnnotatedString, style: TextStyle): Text
 }
 
 /**
- * How a line open to study is drawn, in the room [LocalLineRoom] gives it, as its [items] lay it out: side by side, each flowing onto the next row
+ * How a line open to study is drawn, in the room [LineRoom] gives it, as its [items] lay it out: side by side, each flowing onto the next row
  * whole, each piece of one with its reading over it, [scale] times its size. See [studyFit].
  */
 @Composable
 internal fun rememberStudyFit(items: List<List<Ruby>>, style: TextStyle, scale: Float): StudyFit {
-    val room = LocalLineRoom.current
+    val room = lineRoom
     val fitter = rememberLineFitter()
     val typeface = fitter.typefaceOf(style)
     return remember(fitter, items, style, scale, room, typeface) { fitter.fit(items, style, scale, room) }
@@ -95,7 +111,7 @@ internal fun rememberStudyFit(items: List<List<Ruby>>, style: TextStyle, scale: 
 @NonRestartableComposable
 internal fun FitAhead(lines: List<Pair<AnnotatedString, TextStyle>>, room: Int) {
     val fitter = rememberLineFitter()
-    val away = LocalFitAway.current
+    val away = awayFromScreen
     LaunchedEffect(fitter, lines, room) { fitAway(away, fitter, lines, room) }
 }
 

@@ -295,7 +295,7 @@ class LyricsLineBreaksTest {
     @Test
     fun linesOutsideAListHaveNoRoomToFit() {
         var room = 0
-        compose.setContent { room = LocalLineRoom.current }
+        compose.setContent { room = lineRoom }
         compose.waitForIdle()
         assertEquals(Int.MAX_VALUE, room)
     }
@@ -303,7 +303,7 @@ class LyricsLineBreaksTest {
     @Test
     fun linesAreFittedAwayFromTheScreenOffTheMainThread() {
         var away: CoroutineContext? = null
-        compose.setContent { away = LocalFitAway.current }
+        compose.setContent { away = awayFromScreen }
         compose.waitForIdle()
         val screen = Thread.currentThread()
         // What's handed there runs on another thread than the screen's; the tests below show the lines ahead are handed there.
