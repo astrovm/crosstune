@@ -149,6 +149,7 @@ class SheetCloseLabelTest {
     @Test
     @Config(qualifiers = "zh-rHK")
     fun hongKongChineseReadsAsClosingTheBottomPanelNotAForm() = assertHears("關閉頁底面板")
+
     /** Every `close_sheet` the app wrote itself: in values/, a language's folder or a region's. */
     private fun ownLabels(res: File): Set<String> = res.listFiles().orEmpty().filter { it.name.startsWith("values") }
         .flatMap { listOf(File(it, "strings.xml"), File(it, "close_sheet.xml")) }.filter { it.exists() }
@@ -190,5 +191,31 @@ class SheetCloseLabelTest {
             "$tag reads \"$label\"".takeIf { label.replace(bidiMarks, "") !in own }
         }
         assertEquals("Locales that read a label the app didn't write", emptyList<String>(), wrong)
+    }
+
+    /** The locale a folder of the app's `res` is for, as the table names it: values-fr-rBE and values-b+fr+BE are "fr-BE". */
+    private fun tagOfFolder(name: String): String? = Regex("values-(?:b\\+([a-z]{2,3}(?:\\+[A-Za-z0-9]{2,4})*)|([a-z]{2,3})(?:-r([A-Z]{2}|[0-9]{3}))?)").matchEntire(name)?.let { match ->
+        match.groupValues[1].replace('+', '-').ifEmpty { listOf(match.groupValues[2], match.groupValues[3]).filter { it.isNotEmpty() }.joinToString("-") }
+    }
+
+    /**
+     * Compose UI or Material 3 may ship `close_sheet` in the folder of a region of a language the app has (fr-rBE,
+     * de-rCH, ...), and a region's folder beats the language's, so a phone there would read the library's words again,
+     * which name a table or a spreadsheet in some languages. This reads the built resource table for each locale that has
+     * a value of its own for the label. The ones in a language the app ships with a region have to be a folder of the app's
+     * own, as the five regions it holds today are. English is left out: its regions (en-GB, en-AU, en-CA, en-IN, and the
+     * pseudo-locales) read the app's own English, and the test above fails if a library's changes.
+     */
+    @Test
+    fun everyRegionTheBuiltResourcesHoldTheLabelForInALanguageTheAppShipsIsAFolderOfTheApp() {
+        val res = File("src/main/res")
+        val own = res.list().orEmpty().filter { File(res, "$it/strings.xml").exists() || File(res, "$it/close_sheet.xml").exists() }.mapNotNull { tagOfFolder(it) }.toSet()
+        val shipped = res.list().orEmpty().filter { File(res, "$it/strings.xml").exists() }.mapNotNull { tagOfFolder(it)?.substringBefore('-') }.toSet()
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val held = ResourceTableLocales.tagsWithAValueFor(File(app.packageResourcePath), R.string.close_sheet)
+        val regions = held.filter { '-' in it && it.substringBefore('-').let { language -> (if (language == "id") "in" else language) in shipped } }
+        // The five regions the app holds today, read from the table: if they're not there, it isn't the table of the whole app.
+        assertEquals(true, regions.containsAll(listOf("pt-BR", "pt-PT", "es-US", "fr-CA", "zh-HK")))
+        assertEquals("Regions of a language the app has, with no folder of the app's own", emptyList<String>(), regions.filter { it !in own }.sorted())
     }
 }
