@@ -52,11 +52,11 @@ class SheetCloseLabelTest {
 
     @Test
     @Config(qualifiers = "es")
-    fun spanish() = assertCloses("Cerrar hoja")
+    fun spanish() = assertCloses("Cerrar hoja inferior")
 
     @Test
     @Config(qualifiers = "fr")
-    fun french() = assertCloses("Fermer la feuille")
+    fun french() = assertCloses("Fermer la bottom sheet")
 
     @Test
     @Config(qualifiers = "hi")
@@ -80,7 +80,7 @@ class SheetCloseLabelTest {
 
     @Test
     @Config(qualifiers = "nl")
-    fun dutch() = assertCloses("Blad sluiten")
+    fun dutch() = assertCloses("Blad onderaan sluiten")
 
     @Test
     @Config(qualifiers = "pl")

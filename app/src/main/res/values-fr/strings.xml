@@ -105,7 +105,7 @@
     <string name="history_title">Récents</string>
     <string name="search_recent">Rechercher dans Récents</string>
     <string name="close_recent_search">Fermer la recherche</string>
-    <string name="close_sheet">Fermer la feuille</string>
+    <string name="close_sheet">Fermer la bottom sheet</string>
     <string name="playlist_songs_title">Titres</string>
     <string name="play_all_button">Tout lire</string>
     <string name="play_all_progress">Recherche des titres… %1$d sur %2$d</string>
