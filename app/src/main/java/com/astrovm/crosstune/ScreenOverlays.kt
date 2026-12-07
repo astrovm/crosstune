@@ -479,11 +479,14 @@ internal class SheetPull(private val scope: CoroutineScope) {
      * reader's, or a fling that goes on after the finger left, leaves the sheet where it is, even as it settles.
      */
     fun pastTop(letGo: (Float) -> Unit) = object : NestedScrollConnection {
+        /** A scroll is the sheet's to take only when a finger makes it, with a finger on the sheet. */
+        private fun isFingers(source: NestedScrollSource) = source == NestedScrollSource.UserInput && touching
+
         override fun onPreScroll(available: Offset, source: NestedScrollSource) =
-            if (available.y < 0f && down > 0f && source == NestedScrollSource.UserInput && touching) Offset(0f, by(available.y)) else Offset.Zero
+            if (available.y < 0f && down > 0f && isFingers(source)) Offset(0f, by(available.y)) else Offset.Zero
 
         override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
-            if (available.y > 0f && source == NestedScrollSource.UserInput && touching) Offset(0f, by(available.y)) else Offset.Zero
+            if (available.y > 0f && isFingers(source)) Offset(0f, by(available.y)) else Offset.Zero
 
         override suspend fun onPreFling(available: Velocity): Velocity {
             if (down <= 0f || !moved) return Velocity.Zero
