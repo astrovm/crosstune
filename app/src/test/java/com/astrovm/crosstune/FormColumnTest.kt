@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -50,6 +51,9 @@ class FormColumnTest {
     val composeRule = createComposeRule()
 
     private val requester = BringIntoViewRequester()
+    private val outside = BringIntoViewRequester()
+    private var padding by mutableStateOf(0.dp)
+    private var gap by mutableStateOf(0.dp)
     private lateinit var scope: CoroutineScope
     private var known by mutableStateOf(false)
     private var formThere by mutableStateOf(true)
@@ -63,9 +67,11 @@ class FormColumnTest {
             val page = rememberScrollState()
             CompositionLocalProvider(LocalFormPage provides page.takeIf { known }) {
                 Column(Modifier.height(pageHeight).fillMaxWidth().verticalScroll(page)) {
-                    Spacer(Modifier.height(600.dp))
+                    Spacer(Modifier.height(300.dp))
+                    Box(Modifier.bringIntoViewRequester(outside).size(40.dp).testTag("outside"))
+                    Spacer(Modifier.height(260.dp))
                     if (formThere) {
-                        FormColumn(modifier = Modifier, verticalArrangement = Arrangement.Top) {
+                        FormColumn(modifier = Modifier.padding(top = padding), verticalArrangement = Arrangement.spacedBy(gap)) {
                             if (askAtOnce) LaunchedEffect(Unit) { requester.bringIntoView() }
                             if (childThere) Box(Modifier.bringIntoViewRequester(requester).size(40.dp).testTag("child"))
                             Spacer(Modifier.height(100.dp))
@@ -84,6 +90,10 @@ class FormColumnTest {
         composeRule.waitForIdle()
     }
 
+    private fun top(tag: String) = composeRule.onNodeWithTag(tag).getUnclippedBoundsInRoot().top
+
+    private fun bottom(tag: String) = composeRule.onNodeWithTag(tag).getUnclippedBoundsInRoot().bottom
+
     private fun shown(tag: String) = runCatching { composeRule.onNodeWithTag(tag).assertIsDisplayed() }.isSuccess
 
     @Test
@@ -92,6 +102,7 @@ class FormColumnTest {
         ask()
         assertEquals("the child shown", true, shown("child"))
         assertEquals("the foot shown", false, shown("foot"))
+        assertEquals("the child's foot at the page's", 200f, bottom("child").value, 0.5f)
     }
 
     @Test
@@ -101,6 +112,40 @@ class FormColumnTest {
         ask()
         assertEquals("the child shown", true, shown("child"))
         assertEquals("the foot shown", true, shown("foot"))
+        assertEquals("the form's foot at the page's", 200f, bottom("foot").value, 0.5f)
+    }
+
+    @Test
+    fun whereTheFootDoesNotFitThePageOnlyWhatAskedIsShownAtItsEdge() {
+        known = true
+        pageHeight = 100.dp
+        setContent()
+        ask()
+        assertEquals("the child's foot at the page's", 100f, bottom("child").value, 0.5f)
+        assertEquals("the foot shown", false, shown("foot"))
+    }
+
+    @Test
+    fun anAskFromOutsideTheFormIsPassedUpAsItIs() {
+        known = true
+        setContent()
+        composeRule.runOnIdle { scope.launch { outside.bringIntoView() } }
+        composeRule.waitForIdle()
+        assertEquals("the outside box's foot at the page's", 200f, bottom("outside").value, 0.5f)
+        assertEquals("the child shown", false, shown("child"))
+    }
+
+    @Test
+    fun theFormFollowsItsModifierAndItsArrangementEachChangedAlone() {
+        setContent()
+        val start = top("foot")
+        padding = 10.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot down by the padding", start.value + 10f, top("foot").value, 0.5f)
+        gap = 7.dp
+        composeRule.waitForIdle()
+        // The arrangement spaces the child, the 100 dp and the foot: 2 gaps.
+        assertEquals("the foot down by the gaps too", start.value + 10f + 14f, top("foot").value, 0.5f)
     }
 
     @Test
