@@ -3908,6 +3908,7 @@ class ListeningTest {
         video: Boolean = true,
         durationMs: Long? = 62_000,
         synced: String = "[00:00.00] Demo one\\n[00:10.00] Demo two\\n[00:40.00] Demo three",
+        recording: String? = "video:demo",
     ): FakePlayback {
         listeningAlong(hearing)
         fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"$synced"}]""" else "{}") }
@@ -3916,7 +3917,7 @@ class ListeningTest {
             access = true
             // A music app says where it is; a video's app can't.
             onThePhone = if (video) Heard.Song(song.copy(title = "デモ - Demo"), null) else Heard.Song(song, null, 12_000, SystemClock.elapsedRealtime())
-            playing.value = Following(PlaybackClock(12_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, video = video, durationMs = durationMs)
+            playing.value = Following(PlaybackClock(12_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, video = video, durationMs = durationMs, recording = recording)
         }
         MainActivity.playbackFactory = { phone }
         inRecent("Demo")
@@ -3948,16 +3949,117 @@ class ListeningTest {
         assertFalse(controllerModel().uiState.listeningAlong)
     }
 
-    /** The song heard at [hearings], 10 seconds apart, while the video, [leadMs] ahead of it, plays. */
-    private fun hearIntro(phone: FakePlayback, hearing: FakeHearing, hearings: IntRange, leadMs: Long = 10_000, lengthMs: Long? = null) {
+    /** The song heard at [hearings], 10 seconds apart, while the video, [leadMs] ahead of it, plays; [listened] times listened before. */
+    private fun hearIntro(phone: FakePlayback, hearing: FakeHearing, hearings: IntRange, leadMs: Long = 10_000, lengthMs: Long? = null, listened: Int = 0) {
         for (index in hearings) {
             composeRule.runOnIdle {
                 val position = 2_000L + index * 10_000
                 phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position + leadMs, SystemClock.elapsedRealtime()))
                 hearing.song("Demo", position / 1000.0, lengthMs = lengthMs)
             }
-            if (index < hearings.last) waitUntil(TIMEOUT_MS) { hearing.listens == index + 2 }
+            if (index < hearings.last) waitUntil(TIMEOUT_MS) { hearing.listens == listened + index + 2 }
         }
+    }
+
+    /** Where the words have the song now, by what they follow. */
+    private fun wordsAt() = checkNotNull(controllerModel().uiState.following) { "Expected the words to follow something" }.clock.positionAt(SystemClock.elapsedRealtime())
+
+    /**
+     * Issue #1392: a video, [first] named, lined up 10 seconds ahead of the words, then [next] plays the same song 20
+     * seconds in, as another video or another app does: it's heard again, as a new play would be, not followed 10
+     * seconds behind. Its hearings put it 25 seconds ahead, where the words then follow it, and it's kept as itself
+     * alone. Then it goes on [after].
+     */
+    private fun anotherPlayOfTheSong(first: String?, next: Following, after: (FakePlayback, FakeHearing) -> Unit = { _, _ -> }) {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, recording = first)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        val song = checkNotNull(controllerModel().uiState.lyricsFor) { "Expected words shown" }
+        hearIntro(phone, hearing, 0..2)
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        composeRule.runOnIdle { assertEquals(22_000.0, wordsAt().toDouble(), 1_000.0) }
+        val kept = LeadStore(prefs()).load(song)
+        composeRule.runOnIdle { phone.playing.value = next.copy(clock = PlaybackClock(20_000, SystemClock.elapsedRealtime())) }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            assertEquals("followed as far behind as the last video was: ${controllerModel().uiState.following}", 20_000.0, wordsAt().toDouble(), 1_000.0)
+            assertFalse(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following).timingKnown)
+        }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 4 }
+        hearIntro(phone, hearing, 0..2, leadMs = 25_000, listened = 3)
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        composeRule.runOnIdle {
+            assertEquals(22_000.0, wordsAt().toDouble(), 1_000.0)
+            assertTrue(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following).timingKnown)
+        }
+        // How far the first one's ahead stays kept for it: the next isn't the recording the words were opened for.
+        assertEquals(kept, LeadStore(prefs()).load(song))
+        after(phone, hearing)
+    }
+
+    @Test
+    fun anotherVideoOfTheSongIsHeardAgainNotFollowedAsFarBehindAsTheLast() =
+        anotherPlayOfTheSong("video:demo", Following(PlaybackClock(0, 0), "YouTube", canSeek = true, video = true, durationMs = 90_000, recording = "video:live")) { _, _ ->
+            assertEquals(10_000.0, checkNotNull(LeadStore(prefs()).load(checkNotNull(controllerModel().uiState.lyricsFor))).toDouble(), 1_000.0)
+        }
+
+    @Test
+    fun anotherAppPlayingTheSongIsHeardAgainAndKeepsItsLeadOnceItNamesWhatItPlays() =
+        anotherPlayOfTheSong("video:demo", Following(PlaybackClock(0, 0), "NewPipe", canSeek = true, appPackage = NEWPIPE, video = true, durationMs = 90_000)) { phone, hearing ->
+            // Naming what it plays only now, it plays what it did: it isn't heard again.
+            composeRule.runOnIdle { phone.playing.value = checkNotNull(phone.playing.value).copy(recording = "$NEWPIPE:demo") }
+            composeRule.waitForIdle()
+            composeRule.runOnIdle { assertEquals(22_000.0, wordsAt().toDouble(), 1_000.0) }
+            assertEquals(6, hearing.listens)
+        }
+
+    @Test
+    fun anotherAppPlayingTheSongIsHeardAgainThoughNeitherNamesWhatItPlays() =
+        anotherPlayOfTheSong(null, Following(PlaybackClock(0, 0), "NewPipe", canSeek = true, appPackage = NEWPIPE, video = true, durationMs = 90_000)) { _, _ ->
+            // Learnt while the app named nothing it played, it was kept for nothing.
+            assertNull(LeadStore(prefs()).load(checkNotNull(controllerModel().uiState.lyricsFor)))
+        }
+
+    @Test
+    fun aHearingOfTheLastVideoAnsweredAfterAnotherStartsIsntTakenForOneOfIt() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // Two hearings are too few to know the first video's lead by, and a third is begun in it.
+        hearIntro(phone, hearing, 0..1)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 3 }
+        composeRule.runOnIdle {
+            phone.playing.value = Following(PlaybackClock(20_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, video = true, durationMs = 90_000, recording = "video:live")
+        }
+        // The next video is heard afresh, at the very places the first was heard at, and lined up by those hearings alone.
+        waitUntil(TIMEOUT_MS) { hearing.listens == 4 }
+        hearIntro(phone, hearing, 0..2, leadMs = 25_000, listened = 3)
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        composeRule.runOnIdle { assertEquals(22_000.0, wordsAt().toDouble(), 1_000.0) }
+    }
+
+    @Test
+    fun theSameVideoPausedMovedAndNamedOnlyLaterKeepsItsLead() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, recording = null)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        hearIntro(phone, hearing, 0..2)
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        fun says(clock: PlaybackClock, recording: String?) {
+            composeRule.runOnIdle { phone.playing.value = checkNotNull(phone.playing.value).copy(clock = clock, recording = recording) }
+            composeRule.waitForIdle()
+        }
+        val now = SystemClock.elapsedRealtime()
+        // It names what it plays, is paused, says nothing of it for a moment, as it loads, and plays on from further in.
+        says(PlaybackClock(32_000, now), "video:demo")
+        says(PlaybackClock(33_000, now, playing = false), "video:demo")
+        says(PlaybackClock(33_000, now, playing = false), null)
+        says(PlaybackClock(45_000, now), "video:demo")
+        composeRule.runOnIdle {
+            assertEquals(35_000.0, wordsAt().toDouble(), 1_000.0)
+            assertTrue(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following).timingKnown)
+        }
+        assertEquals(3, hearing.listens)
     }
 
     @Test
@@ -4368,7 +4470,7 @@ class ListeningTest {
         val phone = FakePlayback().apply {
             access = true
             onThePhone = Heard.Song(MusicMetadata("Demo", "Band", recordingId = "video:demo"), null)
-            playing.value = Following(PlaybackClock(playerMs, SystemClock.elapsedRealtime(), speed = playerSpeed), "YouTube", canSeek = true, video = true, durationMs = 62_000)
+            playing.value = Following(PlaybackClock(playerMs, SystemClock.elapsedRealtime(), speed = playerSpeed), "YouTube", canSeek = true, video = true, durationMs = 62_000, recording = "video:demo")
         }
         MainActivity.playbackFactory = { phone }
         allowMicrophone()
@@ -8846,6 +8948,8 @@ class ListeningTest {
 
     private companion object {
         const val TIMEOUT_MS = 5_000L
+        /** Another app that plays videos, as NewPipe does. */
+        const val NEWPIPE = "org.schabi.newpipe"
 
         /** How long nothing new is asked before the app counts as done asking. */
         const val QUIET_MS = 100L

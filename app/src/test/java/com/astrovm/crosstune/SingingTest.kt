@@ -1836,6 +1836,38 @@ class SingingTest {
     }
 
     @Test
+    fun linesShownSungWhereTheyreTimedInOneVideoArentInAnotherVideoOfTheSong() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        sungWhereTimedInAVideoAsLongAsTheWords(times) {
+            // Issue #1392: a live video of the same song, longer, may have more before the song than the first, and
+            // nothing was heard sung in it yet. Naming what it plays only now, the first still plays the one it did.
+            composeRule.runOnIdle { playback.playing.value = checkNotNull(playback.playing.value).copy(recording = "video:demo") }
+            composeRule.waitForIdle()
+            assertEquals(true, model().uiState.following?.timingKnown)
+            composeRule.runOnIdle {
+                playback.playing.value = Following(PlaybackClock(3_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, video = true, durationMs = 240_000, recording = "video:live")
+            }
+            composeRule.waitForIdle()
+            assertEquals(model().uiState.following.toString(), false, model().uiState.following?.timingKnown)
+        }
+    }
+
+    @Test
+    fun theLinesHeardThisTimeArentShownWhereAnotherAppPlayingTheSongHasThem() {
+        val heard = CompletableDeferred<Sung?>()
+        singing.answer = { if (singing.hears == 1) sung(SHIFT_MS) else heard.await() }
+        openLyrics()
+        plays(positionMs = 3_000)
+        waitUntil { singing.hears == 1 && model().uiState.lyricLines[2].timeMs == 6_000 + SHIFT_MS }
+        // Issue #1392: another app plays the song on from the same place. Where the first had its lines sung, by its
+        // clock, says nothing of this one's: they're as timed till they're heard there.
+        composeRule.runOnIdle { playback.playing.value = checkNotNull(playback.playing.value).copy(app = "NewPipe", appPackage = "org.schabi.newpipe") }
+        waitUntil { singing.hears == 2 }
+        assertEquals(6_000L, model().uiState.lyricLines[2].timeMs)
+        heard.complete(null)
+    }
+
+    @Test
     fun linesShownSungWhereTheyreTimedArentOncePutInTimeByHandAndReset() {
         val times = listOf(2, 5, 8, 30, 33, 36)
         sungWhereTimedInAVideoAsLongAsTheWords(times) {

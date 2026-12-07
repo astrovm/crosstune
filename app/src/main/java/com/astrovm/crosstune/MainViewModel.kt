@@ -2799,6 +2799,11 @@ internal class MainViewModel(
      * for, the song was placed in them. Kept with the lead, so a lead kept from an earlier play says it too.
      */
     private var leadLengthMs: Long? = null
+    /**
+     * The app the words follow, by its package, and the recording it last named: when it goes on to another of the
+     * song, another video of it or another app, how far the last one was ahead says nothing of this one (Issue #1392).
+     */
+    private var leadPlay: Pair<String?, String?>? = null
 
     /**
      * Shazam's gap for the recording it [match]ed, as it was before the words were put in time by hand
@@ -3324,8 +3329,10 @@ internal class MainViewModel(
                 leadMatch = hearing.matchId
                 leadLengthMs = hearing.metadata.lengthMs
                 TimingLog.note("lead $lead from hearing at ${hearing.offsetMs}")
-                leadStore.save(shown, lead, leadLengthMs)
-                if (app.video) leadSavedLines(shown, app.appPackage, lead)
+                if (keptFor(shown, app)) {
+                    leadStore.save(shown, lead, leadLengthMs)
+                    if (app.video) leadSavedLines(shown, app.appPackage, lead)
+                }
                 if (autoCalibrating) stopListeningAlong()
                 // Where the song is now known, a doubt from music alone heard where the words are timed may go.
                 doubtTiming(unheard)
@@ -4287,11 +4294,8 @@ internal class MainViewModel(
      */
     private fun follow(song: MusicMetadata) {
         stopFollowing()
-        leadTiming = LeadTiming()
         gapTiming = LeadTiming()
         gapMatch = null
-        calibrationAttempted = false
-        leadSpeeds.clear()
         placeHeard()
         uiState = uiState.copy(following = heardFollowing(song))
         val source = playback?.takeIf { it.hasAccess() } ?: return
@@ -4308,11 +4312,23 @@ internal class MainViewModel(
                     playedPackage = it.appPackage
                     playedSpeed = it.clock.speed
                 }
+                // Gone on to another video of the song, or to another app, it's heard and lined up again, as a new play
+                // would be: how far the last one was ahead, where the song was heard in it and where its lines were heard
+                // sung, by its clock, say nothing of this one.
+                if (playing?.let(::playsAnother) == true) {
+                    newPlay()
+                    hear(null)
+                    // A hearing begun in the last one, answered now, would be taken for one of this one: it's heard afresh.
+                    if (alongJob?.isActive == true) {
+                        pauseListeningAlong()
+                        listenAlong()
+                    }
+                }
                 playing?.clock?.let(::noteClock)
                 // Listening by itself only lines up what the app plays: once it plays this no more, there's
                 // nothing for it, and the microphone would hear the room, as between two songs.
                 if (playing == null && autoCalibrating) stopListeningAlong()
-                if (playing?.let(::needsLead) == true && appLeadMs == null) {
+                if (playing?.takeIf { needsLead(it) && keptFor(song, it) } != null && appLeadMs == null) {
                     // Kept for words timed otherwise, or kept wrongly, as a false answer once was, it can't be how far this one's ahead.
                     leadStore.load(song)?.takeIf { it in LeadTiming.possible(extraIn(playing)) }?.let { lead ->
                         appLeadMs = lead
@@ -4461,6 +4477,31 @@ internal class MainViewModel(
         singingJob?.cancel()
         singingJob = null
         voiceJob?.cancel()
+        newPlay()
+        appFollowing = null
+        leadPlay = null
+        playedIn = null
+        playedPackage = null
+        playedSpeed = null
+        uiState = uiState.copy(following = null)
+    }
+
+    /**
+     * Whether [app] plays another recording of the song than it did till now: another app's, or another the same app
+     * names, as another video of it. One that names none for a moment, or names one only now, plays the one it did.
+     */
+    private fun playsAnother(app: Following): Boolean {
+        val before = leadPlay
+        val recording = app.recording ?: before?.second?.takeIf { before.first == app.appPackage }
+        leadPlay = app.appPackage to recording
+        return before != null && (before.first != app.appPackage || before.second != null && before.second != recording)
+    }
+
+    /**
+     * Forgets what was learnt of what played: where its clock was, the singing heard by it, and how far it's ahead of the
+     * words, with the hearings that was learnt by, so the next play is heard and lined up again, or its lead loaded.
+     */
+    private fun newPlay() {
         singingTries = 0
         clockSure = false
         lastAppClock = null
@@ -4469,16 +4510,17 @@ internal class MainViewModel(
         heardThisTime = false
         farOffMs = null
         liningUp = false
-        appFollowing = null
-        playedIn = null
-        playedPackage = null
-        playedSpeed = null
         appLeadMs = null
         guessedLeadMs = null
         leadMatch = null
         leadLengthMs = null
-        uiState = uiState.copy(following = null)
+        leadTiming = LeadTiming()
+        leadSpeeds.clear()
+        calibrationAttempted = false
     }
+
+    /** Whether a lead kept for [song], which is kept for the recording it names, is how far what [app] plays is ahead: another video of it, or another app's, is another recording. */
+    private fun keptFor(song: MusicMetadata, app: Following) = app.recording == song.recordingId
 
     /** Back from Android's settings, where following music apps may have just been allowed. */
     fun refreshFollowing() {
@@ -5003,8 +5045,10 @@ internal class MainViewModel(
     private fun moveLead(song: MusicMetadata, leadMs: Long) {
         // Moved by as much as the words were, from where the video's speed is already taken from.
         appLeadMs = leadMs
-        leadStore.save(song, leadMs, leadLengthMs)
-        appFollowing?.takeIf { it.video }?.let { leadSavedLines(song, it.appPackage, leadMs) }
+        appFollowing?.takeIf { keptFor(song, it) }?.let {
+            leadStore.save(song, leadMs, leadLengthMs)
+            if (it.video) leadSavedLines(song, it.appPackage, leadMs)
+        }
         // Hearings from before were taken with the gap as it was.
         leadTiming = LeadTiming()
     }
