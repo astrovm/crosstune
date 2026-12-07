@@ -6189,7 +6189,9 @@ class ExactMatcherTest {
         val urlAsks = AtomicInteger()
         loveOnBusyMusicBrainz(busy = 3, urlAsks)
         val requests = Requests()
-        val client = fake.client().newBuilder().eventListener(requests).build()
+        // Answered on the thread that asks: on OkHttp's own, an answer's request ends before the lookup has read it,
+        // and the clock ran on while it did, past the link's time where the test ran slowly, as under PIT.
+        val client = fake.inlineClient().newBuilder().eventListener(requests).build()
         // The app's own MusicBrainz at its own pace, on the test's clock, as on the Samsung try, where it was busy for one link in three.
         val cache = LookupCache(File.createTempFile("musicbrainz", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined)
         val brainz = MusicBrainz(client, "1", cache, MusicBrainz.Turn(testScheduler.timeSource), Dispatchers.Unconfined)
