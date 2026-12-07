@@ -1,0 +1,510 @@
+# JMdict 2026-11-23, by the Electronic Dictionary Research and Development Group, https://www.edrdg.org/dokuwiki/doku.php?id=wiki_index.php_jmdict-edict_dictionary_project
+# through jmdict-simplified 3.6.2. Licensed under CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+# as the Group's licence asks, https://www.edrdg.org/edrdg/licence.html
+# Changed: only written forms with two or more common readings that are different words, each reading with
+# the first gloss of each of its first 3 senses, tab-separated. For a word's meaning by the reading shown.
+# Made by scripts/readingsaudit/readingsaudit.py oldkana.
+〇	ぜろ	zero	nothing
+〇	まる	circle	"correct"	*
+〇	れい	zero
+一	いち	one	best	first
+一	いっち	most
+一	いつ	one	same (mind, path, etc.)
+一	いー	one
+一	ひ	one
+一	ひい	one
+一	ひと	one
+一	ひとつ	one	for one thing	only
+一日	いちじつ	one day	first day of the month
+一日	いちにち	one day	all day (long)	first day of the month
+一日	いっぴ	first day of the month
+一日	ついたち	first day of the month
+一日	つきたち	first day of the month	first ten days of the lunar month
+一日	ひとひ	one day	all day (long)	1st day of the month
+一時	いちじ	one o'clock	once	for a time
+一時	いっとき	a (short) time	one time (in the past)	two-hour period
+一時	ひととき	a (short) time	one time (in the past)	two-hour period
+一月	いちがつ	January	first month of the lunar calendar
+一月	いちげつ	one month
+一月	ひとつき	one month
+一行	いちぎょう	(one) line
+一行	いっこう	party	one act
+一足	いっそく	a pair (of shoes or socks)
+一足	ひとあし	a step	short distance
+丈	じょう	3.03 meters (ten shaku)	length	Mr.
+丈	たけ	height	length (esp. of clothing)	all (one has)
+丈	だけ	only	as much as
+三十日	さんじゅうにち	30th day of the month	30 days
+三十日	みそか	last day of the month
+上	うえ	above	top	surface
+上	うわ	upper
+上	かみ	upper reaches (of a river)	top	long ago
+上	じょう	from the standpoint of	on	the best
+上下	うえした	top and bottom	upside-down
+上下	かみしも	samurai costume	top and bottom
+上下	しょうか	top and bottom	upper and lower classes
+上下	じょうか	top and bottom
+上下	じょうげ	top and bottom	going up and down	going and coming back
+下	か	under (influence, control, conditions, etc. of)
+下	げ	lowness (of degree, value, etc.)	second volume (of two)
+下	さがる	below
+下	した	below	bottom	beneath
+下	しも	lower reaches (of a river)	bottom	lower half (of the body, esp. the privates)
+下	もと	under (guidance, supervision, rules, the law, etc.)	under (a flag, the sun, etc.)	with (e.g. one blow)
+下手	したて	humble position	underarm grip on opponent's belt
+下手	したで	humble position	underarm grip on opponent's belt
+下手	しもて	lower part	left part of the stage (audience's or camera's POV)
+下手	へた	unskillful	imprudent
+中	うち	inside	while (e.g. one is young)	among
+中	じゅう	(all) through (e.g. the night)	within (e.g. the week)	all over
+中	ちゅう	medium (size)	in	during
+中	ちゅん	red dragon tile	winning hand with a pung (or kong) of red dragon tiles
+中	ぢゅう	(all) through (e.g. the night)	within (e.g. the week)	all over
+中	なか	inside	among	middle
+主	あるじ	head (of a household)	entertaining someone as one's guest
+主	おも	chief	main secondary or supporting role (in kyogen)
+主	しゅ	(one's) master	leader (of a country, group, etc.)	Lord
+主	しゅう	(one's) master
+主	す	honorific (or familiar) suffix used after a name
+主	にし	you
+主	ぬし	head (of a household, etc.)	owner	subject (of a rumour, etc.)
+主	のし	you
+人	じん	-ian (e.g. Italian)	-er (e.g. performer, etc.)	man
+人	と	person
+人	にん	counter for people
+人	ひと	person	human beings	human (Homo sapiens)
+人事	じんじ	human affairs	personnel affairs	human power
+人事	ひとごと	other people's affairs
+人前	にんまえ	portion of food
+人前	ひとまえ	presence of other people
+仏	ふつ	France
+仏	ぶつ	Buddha	Buddhism
+仏	ほとけ	Buddha	Buddhist image	the dead
+他	た	other (esp. people and abstract matters)
+他	ほか	another place	another (person or thing)	beyond (one's expectations, imagination, etc.)
+仮名	かな	kana
+仮名	かめい	alias
+仮名	かりな	alias
+位	い	rank	decimal place	counter for ghosts
+位	くらい	throne	government position	social standing
+何	なに	what	you-know-what	whatsit
+何	なん	what	how many	many
+何人	なにじん	what nationality
+何人	なにびと	anyone
+何人	なんにん	how many people
+何人	なんびと	anyone
+何人	なんぴと	anyone
+何分	なにぶん	some	please	anyway
+何分	なんぷん	what minute
+側	かたわら	side	while (doing)
+側	かわ	side (of something, or taking someone's side)	(watch) case
+側	がわ	side (of something, or taking someone's side)	(watch) case
+側	そく	first principle of the Eight Principles of Yong
+側	そば	(place) near by	as soon as
+入る	いる	to enter	to set (of the sun or moon)	to attain (nirvana, enlightenment, etc.)
+入る	はいる	to enter	to join (a club, company, etc.)	to be contained (in)
+共	ごと	including ...
+共	とも	together with	same	both
+共	ども	first-person plural (or singular)	second or third person plural (implies speaker is of higher status than those referred to)
+共	みた	together with ...
+共	むた	together with ...
+内	うち	inside	while (e.g. one is young)	among
+内	ない	within ...
+出来	しゅったい	occurrence	completion
+出来	しゅつらい	occurrence	completion
+出来	でき	workmanship	grades	quality (e.g. of a crop)
+分	ふん	minute (unit of time)	fun (one tenth of a monme, 5.787 grains)
+分	ぶ	one-tenth	one-quarter of a ryō (obsolete unit of currency)	thickness
+分	ぶん	part	amount	one's means
+分別	ふんべつ	discretion
+分別	ぶんべつ	separation (e.g. of rubbish when recycling)
+前	さき	point	head (of a line)	first
+前	ぜん	last (i.e. immediately preceding)	pre- (e.g. premodern)	before
+前	まえ	in front (of)	before	(the) front
+力	ちから	force	capability	efficacy
+力	りき	strength	the strength of ... people
+力	りょく	strength
+博士	はかせ	expert	doctor	instructor at the imperial court (ritsuryō period)
+博士	はくし	doctor
+印	いん	stamp	seal impression	mudra (symbolic hand gesture)
+印	しるし	mark	symbol	badge
+反る	かえる	to return	to turn over	to become extremely
+反る	そる	to warp	to bend backward (body or body part, e.g. fingers)
+叩き	たたき	finely chopped fish or meat (sometimes seared first)	hitting (e.g. a drum)	bashing
+叩き	はたき	(feather) duster	dusting
+吐く	つく	to breathe out	to tell (a lie)	to vomit
+吐く	はく	to vomit	to emit	to give (an opinion)
+君	きみ	you	monarch	he
+君	きんじ	you
+君	ぎみ	suffix appended to someone else's family members
+君	くん	Mr	Ms	sir
+品	しな	article	quality	flirtatiousness
+品	ひん	elegance	article	counter for items (of food, etc.)
+品	ほん	court rank	level	chapter
+園	えん	garden	kindergarten
+園	その	garden	place
+埋める	うずめる	to cover	to fill (completely)
+埋める	うめる	to bury (e.g. in the ground)	to fill up (e.g. audience fills a hall)	to plug (a gap)
+外	がい	outside ...
+外	そと	outside	the open (air)	other place
+外	ほか	another place	another (person or thing)	beyond (one's expectations, imagination, etc.)
+外	よそ	another place	outside (one's family or group)	not caring for
+大	おお	large	older	final
+大	おおい	greater (of equal court ranks)
+大	おおき	great	greater (of equal court ranks)	a great deal
+大	たい	nth year in the Taishō era (1912.7.30-1926.12.25)
+大	だい	large	great	-sized
+大勢	おおぜい	crowd of people	in great numbers
+大勢	たいせい	general situation	large majority (of a group, faction, etc.)
+大勢	たいぜい	crowd of people	in great numbers
+大家	おおや	landlord
+大家	たいか	master	mansion	rich family
+大家	たいけ	rich family
+子	こ	child	(one's) child	young woman
+子	こう	child	interest
+子	し	child (esp. a boy)	viscount	founder of a school of thought (esp. Confucius)
+子	す	honorific (or familiar) suffix used after a name
+子	ね	the Rat (first sign of the Chinese zodiac)	hour of the Rat (around midnight, 11pm to 1am, or 12 midnight to 2am)	north
+子	み	fruit	seed	(in broth) pieces of meat, vegetable, etc.
+字	あざ	section of village
+字	あざな	Chinese courtesy name (name formerly given to adult Chinese men, used in place of their given name in formal situations)	nickname	section of a village
+字	じ	character (esp. kanji)	handwriting	the ... word (e.g. "the L word" = "love")
+守り	まもり	protection	providence	amulet
+守り	もり	babysitting	protecting
+実	さね	seed (of a fruit)	tongue (projecting strip on a board that fits into a groove on another board)	clitoris
+実	じち	truth
+実	じつ	truth	sincerity	content
+実	そうじみ	the real person
+実	ただみ	the real person
+実	まこと	truth	sincerity	indeed
+実	み	fruit	seed	(in broth) pieces of meat, vegetable, etc.
+実	むざね	the real person	real thing
+家	いえ	house	family	lineage
+家	うち	one's house	house
+家	か	-ist
+家	け	house
+家	ち	's house
+家	や	shop	someone who sells (something) or works as (something)	someone with a (certain) personality trait
+家	んち	's house
+寒気	かんき	cold
+寒気	さむけ	chill
+対	たい	versus	to (e.g. score of 4 to 2, ratio of 3 to 1, vote of 320 to 180)	toward ...
+対	つい	pair	antithesis	counter for items that come in pairs
+小	お	small	familiar prefix	slightly
+小	ぐゎー	small
+小	こ	small	slightly less than	somewhat
+小	さ	narrow
+小	ささ	small
+小	さざ	small
+小	しょう	smallness	short month (i.e. having fewer than 31 days)	urine
+小人	こびと	little person (in folklore and fantasy, e.g. fairy, elf, gnome)	little person (i.e. a person with dwarfism)
+小人	しょうじん	person of little importance	narrow-minded person	child
+小人	しょうにん	child (esp. one of elementary school age or younger)
+山間	さんかん	among the mountains
+山間	やまあい	(in) the mountains
+市	いち	market
+市	し	city
+市場	いちば	(town) market
+市場	しじょう	market (financial, stock, domestic, etc.)	(street) market
+帯	おび	obi (kimono sash)	obi (strip of paper looped around a book, CD, etc. containing information about the product)	band
+帯	たい	band (e.g. conduction, valence)
+年	とし	year	age	past one's prime
+年	とせ	counter for years
+年	ねん	year	counter for years (e.g. of an era), grades (e.g. school)	period of an apprentice's contract (usu. ten years)
+床	しょう	counter for beds
+床	とこ	bed	sickbed	alcove
+床	ゆか	floor	stage (for the narrator and the shamisen player)	dining platform built across a river
+店	たな	merchant's home	rented home	store
+店	てん	store
+店	みせ	store
+度	たび	time (three times, each time, etc.)
+度	ど	degree (angle, temperature, scale, etc.)	counter for occurrences	strength (of glasses)
+弾く	はじく	to flip	to repel	to use (an abacus)
+弾く	ひく	to play (a stringed or keyboard instrument)
+後	あと	behind	after	remainder
+後	うしろ	back
+後	ご	after
+後	しり	buttocks	undersurface	last place
+後	しりえ	rear
+後	のち	later	future	after one's death
+得る	うる	to be able to ...	to get
+得る	える	to get	to understand	to receive something undesirable (e.g. a punishment)
+御	お	honorific/polite/humble prefix
+御	おおむ	august (in ref. to the emperor or the gods)
+御	おおん	august (in ref. to the emperor or the gods)
+御	おん	honorific/polite/humble prefix
+御	ぎょ	honorific affix	honorific prefix
+御	ご	honorific/polite/humble prefix	honorific suffix
+御	み	august	beautiful
+心	こころ	mind	the meaning of a phrase (riddle, etc.)
+心	しん	heart	bottom of one's heart	centre
+心中	しんじゅう	double suicide	group suicide	dedication to the point of self-sacrifice
+心中	しんちゅう	one's heart
+心中	しんぢゅう	double suicide	group suicide	dedication to the point of self-sacrifice
+忠実	ちゅうじつ	faithful
+忠実	まめ	diligent	healthy	faithful
+悪口	あっこう	(verbal) abuse
+悪口	わるくち	(verbal) abuse
+悪口	わるぐち	(verbal) abuse
+惚ける	とぼける	to play dumb	to play the fool	to be in one's dotage
+惚ける	ほうける	to be mentally slow	to become engrossed in	to become frayed and dishevelled (of hair, grass, etc.)
+惚ける	ぼける	to grow senile	to be mentally slow	to play stupid
+抱く	いだく	to hold in one's arms (e.g. a baby)	to have (a thought or feeling)
+抱く	うだく	to hold in one's arms (e.g. a baby)
+抱く	だく	to hold in one's arms (e.g. a baby)	to have sex with	to sit on (eggs)
+振り	ふり	swing	appearance	pretence
+振り	ぶり	way	(for) the first time in (e.g. ten years)	...-sized
+捲る	まくる	to turn up	to do over and over again	to stage a comeback (against) (in mahjong, horse racing, etc.)
+捲る	めくる	to turn over	to tear off
+摘む	つまむ	to pinch	to pick up and eat	to pick out (the main point)
+摘む	つむ	to pick	to snip
+擦る	かする	to graze (e.g. bullet)	to take a percentage
+擦る	こする	to rub	to repeatedly reuse (a joke, a topic of conversation, etc.)	to mash (a button)
+擦る	さする	to rub
+擦る	する	to rub	to squander (one's money)
+擦る	なする	to rub in	to lay the blame on
+故郷	こきょう	hometown
+故郷	ふるさと	hometown	ruins
+数	かず	number
+数	しばしば	often
+数	すう	several	number	counting
+文	あや	figure	style (of writing)	design
+文	ふみ	letter	book	literary arts
+文	ぶん	sentence	composition	the literary arts (as opposed to the military arts)
+文	もん	(family) crest	pattern	playing card suit (in karuta)
+方	かた	direction	person	method of
+方	がた	Sirs	around (the time that, etc.)
+方	さま	Mr	makes a word more polite (usu. in fixed expressions)	state
+方	へ	surrounding area	seashore	suffix used as a rough indicator of location, direction, time, etc.
+方	ほう	direction	side (of an argument, etc.)	type
+方々	かたがた	people	you (usu. plural)
+方々	ほうぼう	here and there
+日	か	day of month	counter for days
+日	ち	nth day (of the month)	counter for days
+日	にち	Sunday	nth day (of the month)	counter for days
+日	ひ	day	sun	(the) day
+日	んち	nth day (of the month)	counter for days
+早々	そうそう	as soon as ...	hurriedly
+早々	はやはや	quickly
+早々	はやばや	early
+旬	しゅん	season (for fruit, seafood, etc.)	in vogue
+旬	じゅん	ten-day period (in a month)	ten-year period (in one's age)
+昨夜	さくや	last night
+昨夜	ゆうべ	last night
+時	じ	hour	(specified) time
+時	とき	time	occasion	chance
+時	どき	time for ...	good time to ...	season
+月	がつ	month (of the year)
+月	げつ	Monday
+月	つき	Moon	month	moonlight
+月日	がっぴ	month and day (of the year)
+月日	つきひ	time	the Moon and the Sun
+未	ひつじ	the Sheep (eighth sign of the Chinese zodiac)	hour of the Sheep (around 2pm, 1-3pm, or 2-4pm)	south-southwest
+未	み	not yet
+末	うら	top end
+末	うれ	new shoots
+末	すえ	end	end (of the year, month, etc.)	youngest child
+末	まつ	the end (of)	powder
+本	ほん	book	this	main
+本	もと	origin	basis	cause
+札	さつ	banknote
+札	さね	armor platelet
+札	ふだ	ticket	label	sign
+柄	え	handle	stalk (of a mushroom, leaf, etc.)
+柄	から	trunk	shaft (of an arrow)	handle
+柄	がら	pattern	body build	essential qualities
+柄	つか	hilt (of a sword)
+様	さま	Mr	makes a word more polite (usu. in fixed expressions)	state
+様	ざま	mess	-ways	in the act of ...
+様	ためし	precedent
+様	よう	appearing ...	way to ...	form
+止まる	とどまる	to remain	to be limited to
+止まる	とまる	to stop (moving)	to stop (doing, working, being supplied)	to alight
+止まる	やまる	to cease
+止める	とどめる	to stop	to have (someone) stay	to fasten
+止める	とめる	to stop	to park	to prevent
+止める	やめる	to stop (an activity)	to cancel
+毎	ごと	each
+毎	まい	every (usu. with events, e.g. every weekend)
+気味	きあじ	market sentiment (stock market)
+気味	きび	sensation
+気味	きみ	sensation	tendency
+気味	ぎみ	-like
+注ぎ込む	そそぎこむ	to pour in (liquids)	to pour in (money)
+注ぎ込む	つぎこむ	to invest in
+注ぐ	そそぐ	to pour (into)	to sprinkle on (from above)	to shed (tears)
+注ぐ	つぐ	to pour (into a vessel)
+畳	じょう	tatami mat (esp. as a measure of room size, either 1.82 sqm or 1.54 sqm)
+畳	たたみ	tatami mat
+畳	たとう	folding paper-case
+疎か	おろか	not to mention ...	negligent
+疎か	おろそか	negligent
+目下	めした	subordinate
+目下	もっか	at present
+直	あたい	Atai (post-Taika reform hereditary title often given to regional administrators)
+直	あたえ	Atai (post-Taika reform hereditary title often given to regional administrators)
+直	じか	direct
+直	じき	soon	nearby	direct
+直	ただ	straight
+直	ちょく	direct	honest	easygoing
+直	なお	straight	ordinary	doing nothing
+直	ひた	earnestly
+直に	じかに	directly
+直に	じきに	immediately	easily
+相対	あいたい	involving only the parties concerned
+相対	そうたい	relativity	relative	facing (e.g. a problem)
+眼	がん	eye	insight	gist
+眼	まなこ	eye	pupil and (dark) iris of the eye	insight
+眼	め	eye	eyesight	look
+石	いし	stone	jewel	flint (in a lighter)
+石	こく	koku	measure of a Japanese-style boat's loading capacity (approx. 278.26 liters)
+石	せき	counter for jewels in a watch	counter for transistors, diodes, etc. in an electronic product
+私	あたい	I
+私	あたくし	I
+私	あたし	I
+私	あっし	I
+私	あて	I
+私	し	private affairs
+私	わい	I	you
+私	わし	I
+私	わたい	I
+私	わたくし	I	personal (affairs, etc.)	selfishness
+私	わたし	I
+私	わちき	I
+私	わっし	I
+私	わっち	I
+私	わて	I
+私	わらわ	I
+空	うろ	hollow
+空	から	emptiness	not carrying anything	dishonoured (bill, promise, etc.)
+空	くう	empty air	shunyata (the lack of an immutable intrinsic nature within any phenomenon)	air force
+空	そら	sky	weather	far-off place
+空く	あく	to open (e.g. doors)	to open (e.g. business, etc.)	to be empty
+空く	すく	to become less crowded	to be hungry
+突く	つく	to prick	to poke	to use (a cane)
+突く	つつく	to poke (repeatedly, lightly)	to peck at (one's food)	to peck at (someone's faults, etc.)
+等	とう	class	et cetera	equal
+等	など	et cetera	or something	the likes of
+等	ら	pluralizing suffix	or so	nominalizing suffix
+管	かん	pipe	wind instrument	vessel
+管	くだ	pipe	bobbin (in a shuttle or spinning wheel)
+節	せち	season	seasonal festival	seasonal banquet
+節	せつ	occasion	section (of a literary work or piece of music)	clause
+節	のっと	knot (nautical mile per hour)
+節	ふし	joint	tune	node (of a plant stem)
+節	ぶし	characteristic way of speaking
+節	よ	space between two nodes (on bamboo, etc.)
+米	こめ	(husked grains of) rice	staple (product, etc.)	(online) comment
+米	べい	(United States of) America
+米	めーとる	metre (unit of length)	meter
+米	よね	88 years old	rice
+紅葉	こうよう	leaves turning red (in autumn)
+紅葉	もみじ	maple (tree)	red leaves (of autumn)	layered colors in garments, resembling autumn colors
+細々	こまごま	minutely
+細々	ほそぼそ	poor (living)	barely continuing	very narrow
+綿	めん	cotton
+綿	わた	cotton plant (Gossypium spp.)	batting
+縦横	じゅうおう	length and width	every direction	as one wishes
+縦横	たてよこ	length and breadth	warp and weft
+罰	ばち	(divine) punishment
+罰	ばつ	punishment
+羽	う	fifth degree (of the Japanese and Chinese pentatonic scale)
+羽	は	feather	wing
+羽	はね	feather	wing	shuttlecock (in badminton)
+羽	ば	counter for birds or rabbits
+羽	ぱ	counter for birds or rabbits
+羽	わ	counter for birds or rabbits
+背	せ	back	reverse	height
+背	せい	height
+背	せな	back (of the body)
+背	そびら	back (of the body)
+脅かす	おどかす	to threaten	to startle
+脅かす	おびやかす	to intimidate	to threaten (e.g. peace)
+表	おもて	surface	face (i.e. the visible side of an object)	front (of a building, etc.)
+表	ひょう	table	memorial to an emperor
+裏面	うらめん	back (side)	B side (of a record)	secret levels
+裏面	りめん	back (side)	the inside
+角	かく	angle	square	bishop
+角	かど	corner	(street) corner	rough edges (of one's character, words, etc.)
+角	すみ	corner	downstage right (on a noh stage)
+角	つの	horn	antenna	horn-like projection (e.g. peaks of whipped cream)
+解く	とく	to untie	to unsew	to solve
+解く	ほどく	to undo
+解ける	とける	to be solved	to come loose	to be removed (of restrictions)
+解ける	ほどける	to come loose	to loosen up (e.g. tension)
+象	きさ	elephant
+象	しょう	form
+象	ぞう	elephant (Elephantidae spp.)
+貴方	あなた	you	dear
+貴方	あんた	you
+貴方	きほう	your home	you (referring to one's equal; epistolary style)
+辛い	からい	spicy	salty	harsh (criticism)
+辛い	つらい	painful	tough	cruel
+辛い	づらい	difficult to ... (physically or emotionally)
+退く	しりぞく	to step back	to withdraw (from the presence of a superior)	to resign
+退く	どく	to step aside
+退く	のく	to step aside	to resign
+退く	ひく	to move back	to lessen	to resign
+退ける	しりぞける	to refuse	to repel	to make (someone) leave
+退ける	どける	to put something out of the way
+退ける	のける	to put something out of the way	to set aside	to remove (someone) from the group
+通り	とおり	street	traffic	flow (of water, air, etc.)
+通り	どおり	in accordance with	roughly	Street
+連れ	つれ	companion	tritagonist
+連れ	づれ	in the company of	likes of ...
+逸れる	それる	to turn away	to deviate (e.g. of a conversation)
+逸れる	はぐれる	to lose sight of (one's companions)	to miss (one's chance to ...)
+金	かね	money	metal
+金	きん	gold (metal)	gold (color)	gold (medal)
+金	こがね	gold	gold coin	gold colour (color)
+金星	きんせい	Venus (planet)
+金星	きんぼし	dazzling victory	win of a rank-and-file wrestler over the grand champion
+鈍い	にぶい	dull (e.g. a knife)	thickheaded	dull (sound, color, etc.)
+鈍い	のろい	thickheaded	slow	indulgent (esp. to the opposite sex)
+開く	あく	to open (e.g. doors)	to open (e.g. business, etc.)	to be empty
+開く	ひらく	to open	to bloom	to open (for business, e.g. in the morning)
+開ける	あける	to open (a door, etc.)	to open (for business, etc.)	to empty
+開ける	はだける	to open (e.g. one's robe)	to open up (of clothing)	to open wide (one's legs, eyes, mouth, etc.)
+開ける	ひらける	to open out (of a view, scenery, etc.)	to improve (of luck, prospects, etc.)	to develop (of a town, civilization, etc.)
+間	あいだ	space (between)	period of time (during, while)	between (two parties or things)
+間	かん	interval	among	good opportunity
+間	けん	ken (6 shaku, approx. 1.818 m)	counter used to number the gaps between pillars
+間	はざま	gap	valley	loophole (in a castle wall)
+間	ま	time	space	room
+雁	かり	wild goose	glans
+雁	かりがね	call of a wild goose	wild goose (esp. a lesser white-fronted goose, Anser erythropus)	tea made from twigs of high-quality tea plants (esp. gyokuro)
+雁	がん	wild goose
+雛	ひな	young bird	hina doll
+雛	ひよこ	young bird	greenhorn
+雛	ひよっこ	young bird	greenhorn
+面	おも	face	surface
+面	おもて	face	surface	mask (esp. a noh or kyogen mask)
+面	つら	face	surface	cheek meat
+面	づら	looking like a ...
+面	めん	face	mask	striking the head (in kendo)
+音	おと	sound	(musical) note	fame
+音	おん	sound	(speech) sound	Chinese-derived reading of a kanji
+音	ね	sound
+頭	あたま	head	hair (on one's head)	mind
+頭	かしら	head	hair (on one's head)	leader
+頭	かぶし	shape of one's head
+頭	かぶり	head
+頭	がしら	top of ...	the moment that ...
+頭	こうべ	head
+頭	ず	head
+頭	つむ	head
+頭	つむり	head
+頭	とう	counter for large animals (e.g. head of cattle)
+頭	どたま	head
+額	がく	(picture) frame	amount (esp. of money)
+額	ひたい	forehead
+風	かぜ	wind	manner	cold
+風	ふう	manner	appearance	custom
+風	ふり	swing	appearance	pretence
+黄金	おうごん	gold (Au)	golden	money (esp. ōban coin)
+黄金	こがね	gold	gold coin	gold colour (color)
+０	ぜろ	zero	nothing
+０	れい	zero
+１日	いちじつ	one day	first day of the month
+１日	いちにち	one day	all day (long)	first day of the month
+１日	ついたち	first day of the month

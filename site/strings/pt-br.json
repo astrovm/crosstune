@@ -62,7 +62,7 @@
   "privacy_link": "Política de privacidade",
   "language_label": "Idioma",
   "privacy_title": "Política de privacidade do Crosstune",
-  "updated": "Última atualização: 30 de novembro de 2026",
+  "updated": "Última atualização: 6 de dezembro de 2026",
   "short_h2": "Em resumo",
   "short_items": [
     "Sem conta, anúncios ou análises.",
@@ -100,7 +100,7 @@
     ],
     [
       "p",
-      "Para reconhecer a música de um link, o Crosstune lê a página pública ou a API pública do serviço de origem: Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam ou Google, e carrega a capa. Para abri-la em outro app, o título e o artista vão para a busca desse app. Quando essa busca não tem certeza, eles vão também para as buscas da Apple e do Deezer. O Deezer também pode receber só o nome do artista para identificá-lo. Para o TIDAL, eles vão para a busca do Deezer, e o TIDAL recebe o ISRC da música ou o código de barras do álbum. Para o Spotify, eles vão para o ListenBrainz, o nome do artista vai para o MusicBrainz e as páginas públicas do Spotify são lidas. Tocar tudo e Aleatório fazem isso para cada música, e o YouTube monta a playlist com os vídeos encontrados. O nome de música que você digita vai para as buscas do Deezer e da Apple. Um destino personalizado recebe os termos de busca no endereço que você definir. Para encontrar um álbum no Presto Music, o app para Android envia o título e o artista do álbum à API de busca do Presto Music. A Apple também pode receber o título e o artista de um resultado para verificar se é a mesma gravação. O MusicBrainz pode receber o nome do artista para verificar seus outros nomes."
+      "Para reconhecer a música de um link, o Crosstune lê a página pública ou a API pública do serviço de origem: Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam ou Google, e carrega a capa. Para abri-la em outro app, o título e o artista vão para a busca desse app. Quando essa busca não tem certeza, eles vão também para as buscas da Apple e do Deezer. O Deezer também pode receber só o nome do artista para identificá-lo. Para o TIDAL, eles vão para a busca do Deezer, e o TIDAL recebe o ISRC da música ou o código de barras do álbum. Para um artista do TIDAL que o Deezer não define, o MusicBrainz recebe o endereço do link do artista e depois o ID do MusicBrainz desse artista para encontrar as gravações dele, e o TIDAL recebe até três ISRCs dessas gravações. Para o Spotify, eles vão para o ListenBrainz, o nome do artista vai para o MusicBrainz e as páginas públicas do Spotify são lidas. Tocar tudo e Aleatório fazem isso para cada música, e o YouTube monta a playlist com os vídeos encontrados. O nome de música que você digita vai para as buscas do Deezer e da Apple. Um destino personalizado recebe os termos de busca no endereço que você definir. Para encontrar um álbum no Presto Music, o app para Android envia o título e o artista do álbum à API de busca do Presto Music. A Apple também pode receber o título e o artista de um resultado para verificar se é a mesma gravação. O MusicBrainz pode receber o nome do artista para verificar seus outros nomes."
     ],
     [
       "p",
@@ -112,7 +112,7 @@
     ],
     [
       "p",
-      "O título e o artista de uma música vão para LRCLIB, YouTube Music, NetEase Cloud Music, Letras e Genius, para a letra; para Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total e ChordWiki, para os acordes; para a Apple, para achar o original de um cover; e para o UtaTen, para as leituras de uma música japonesa. As linhas que você traduz vão para o Google Tradutor ou para o MyMemory, e uma palavra que você consulta vai para eles ou para o Wikcionário. Letras que já estão no seu idioma não são enviadas. As leituras são calculadas no seu celular. O ChordWiki abre numa página de navegador oculta, que executa os scripts dele, pode guardar cookies no armazenamento do navegador do app e pode contatar a Cloudflare e o Google. Um dicionário de japonês do Maven Central e um modelo de voz do Hugging Face são baixados uma vez, no Wi-Fi."
+      "O título e o artista de uma música vão para LRCLIB, YouTube Music, NetEase Cloud Music, Letras e Genius, para a letra; para Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total e ChordWiki, para os acordes; para a Apple, para achar o original de um cover; e para o UtaTen, para as leituras de uma música japonesa. As linhas que você traduz vão para o Google Tradutor ou para o MyMemory, e uma palavra que você consulta vai para eles ou para o Wikcionário. Com o ChatGPT conectado, uma palavra que você consulta vai para a OpenAI com a linha dela. Sem o ChatGPT, ou quando a resposta dele vem vazia ou falha, uma palavra japonesa que o dicionário do app tem com a leitura mostrada vai para o tradutor como o significado em inglês dessa leitura, e as outras palavras vão como antes. Isso depende do idioma para o qual você traduz, não do idioma do app: para o inglês nada vai para o tradutor por essa palavra, e para o japonês ela vai como antes. Letras que já estão no seu idioma não são enviadas. As leituras são calculadas no seu celular. O ChordWiki abre numa página de navegador oculta, que executa os scripts dele, pode guardar cookies no armazenamento do navegador do app e pode contatar a Cloudflare e o Google. Um dicionário de japonês do Maven Central e um modelo de voz do Hugging Face são baixados uma vez, no Wi-Fi."
     ],
     [
       "p",
@@ -172,7 +172,7 @@
     ],
     [
       "p",
-      "A extensão para Chrome, Edge, Brave e Firefox só funciona nos sites de música que ela suporta. Ela envia o título e o artista de um link para onde o app envia e, só enquanto o painel de letra está aberto, para LRCLIB, YouTube Music, NetEase Cloud Music, Letras e Genius. Com a tradução ligada no painel, as linhas vão para o Google Tradutor ou para o MyMemory. Uma linha que o seu navegador reconhece com certeza no seu idioma não é enviada. Uma linha que ele não reconhece é enviada, mesmo que esteja no seu idioma. As letras latinas são calculadas no seu navegador. As configurações dela ficam no seu navegador, e ela não envia nada ao desenvolvedor."
+      "A extensão para Chrome, Edge, Brave e Firefox só funciona nos sites de música que ela suporta. Ela envia o título e o artista de um link para onde o app envia e, só enquanto o painel de letra está aberto, para LRCLIB, YouTube Music, NetEase Cloud Music, Letras e Genius. Como o app, para um artista do TIDAL que o Deezer não define, ela envia o endereço do link do artista e o ID do MusicBrainz do artista ao MusicBrainz, e até três ISRCs de gravações ao TIDAL. Com a tradução ligada no painel, as linhas vão para o Google Tradutor ou para o MyMemory. Uma linha que o seu navegador reconhece com certeza no seu idioma não é enviada. Uma linha que ele não reconhece é enviada, mesmo que esteja no seu idioma. As letras latinas são calculadas no seu navegador. As configurações dela ficam no seu navegador, e ela não envia nada ao desenvolvedor."
     ],
     [
       "h2",
