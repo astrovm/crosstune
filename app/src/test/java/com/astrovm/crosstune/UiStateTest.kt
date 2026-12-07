@@ -75,6 +75,21 @@ class UiStateTest {
     }
 
     @Test
+    fun copyAndShareUseTheSameVideoAcrossYouTubeAppsOnlyForAShownSong() {
+        val videoId = "video000000"
+        val video = "https://www.youtube.com/watch?v=$videoId"
+        val music = "https://music.youtube.com/watch?v=$videoId"
+        val youtube = Destination.Service(MusicService.YOUTUBE)
+        val youtubeMusic = Destination.Service(MusicService.YOUTUBE_MUSIC)
+        val state = UiState(result = song, link = checkNotNull(MusicLinks.linkFor(video)), selectedDestination = youtubeMusic)
+        assertEquals(music, state.destinationUrl())
+        assertEquals(video, state.copy(link = MusicLinks.linkFor(music), selectedDestination = youtube).destinationUrl())
+        assertNull(state.copy(link = null).destinationUrl())
+        assertNull(state.copy(result = null).destinationUrl())
+        assertNull(state.copy(result = list).destinationUrl())
+    }
+
+    @Test
     fun theWordsCanStartTheSongOnlyOnceTheyAreItsAndNotFollowedInAnAppYet() {
         val ready = UiState(
             result = song, lyricsFor = song,

@@ -5238,6 +5238,24 @@ class MainViewModelTest {
         playback.playing.value = Following(PlaybackClock(0, android.os.SystemClock.elapsedRealtime(), playing = playing), "Music", canSeek = true, appPackage = packageName)
     }
 
+    @Test
+    fun oneTapAllowsTvPlaybackBeforeAndroidReportsTheOverlayPermissionAgain() {
+        val grants = java.util.concurrent.atomic.AtomicInteger()
+        val shell = FakeShell(does = { "SYSTEM_ALERT_WINDOW" !in it || grants.incrementAndGet() == 1 })
+        shell.answer = CompletableDeferred()
+        val playback = FakePlayback()
+        val model = ytMusicModel(playback, phone = Phone.TV, oneTap = OneTapSetup(app, listOf(shell)))
+        val song = checkNotNull(model.uiState.result)
+        model.playResult()
+        assertEquals(OneTapFix.FLOAT, model.uiState.fixingInOneTap)
+        assertTrue(playback.songsAsked.isEmpty())
+        shell.answer.complete(Unit)
+        until("the grant was handled") { playback.songsAsked.isNotEmpty() || model.uiState.fixes?.failed == true }
+        assertTrue(model.uiState.canFloatOverApps)
+        assertEquals(1, grants.get())
+        assertEquals(listOf(song to ytMusic), playback.songsAsked)
+    }
+
     /** Holds the app's answer while an open is waiting to see if the song is already playing. */
     private fun pendingOpen(action: (MainViewModel, MutableSharedFlow<Following?>, List<Effect>, FakePlayback) -> Unit) {
         val playback = FakePlayback().apply { access = true }
@@ -5417,7 +5435,7 @@ class MainViewModelTest {
     }
 
     @Test
-    fun aRecentAlbumCheckRestoresTheMatchForItsOwnLinkNotTheNewestEntry() {
+    fun aRecentAlbumCheckRestoresTheLatestMatchForItsOwnLinkNotTheNewestEntry() {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
         withHeldRecentAlbum(album = "") { model, entry, release, _ ->
             val anotherUrl = "https://music.youtube.com/watch?v=other000000"
@@ -5426,13 +5444,26 @@ class MainViewModelTest {
                 MusicMetadata("Another", "Band"),
                 mapOf("YOUTUBE_MUSIC" to PreparedLink(anotherUrl, exact = true, matchingEnabled = true))
             )
-            HistoryStore(prefs()).add(another)
+            val recent = HistoryStore(prefs())
+            val latest = "https://music.youtube.com/watch?v=latest00000"
+            recent.remember(entry.link.url, "YOUTUBE_MUSIC", PreparedLink(latest, exact = true, matchingEnabled = true))
+            recent.add(another)
             release.countDown()
             until("the album check finished") { !model.lookingUp }
             assertEquals(another, model.uiState.history.first())
             assertEquals(entry.metadata, model.uiState.result)
-            assertEquals(ytLink, model.destinationUrl())
+            assertEquals(latest, model.destinationUrl())
         }
+    }
+
+    @Test
+    fun aRecentAlbumCheckCanFinishTheCardAfterRecentWasCleared() = withHeldRecentAlbum { model, _, release, _ ->
+        model.clearHistory()
+        release.countDown()
+        until("the album check finished") { !model.lookingUp }
+        assertEquals("The Album", model.uiState.result?.album)
+        assertTrue(model.uiState.history.isEmpty())
+        assertTrue(HistoryStore(prefs()).load().isEmpty())
     }
 
     @Test
