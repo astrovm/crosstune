@@ -65,11 +65,12 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 16 can prove a parenthesized catalog alias from both credited video titles.
  * Version 17 checks the recording and artist across Apple Music, Deezer and MusicBrainz.
  * Version 18 opens an explicit or a clean edition by Apple's badge, or the first, and a radio edit's album take.
- * Version 23, past the albums' 20 and 21 (HistoryStore) and the TIDAL artists' 22, reads a credit's guests and
+ * Version 25, past the albums' 20 and 21 (HistoryStore) and the TIDAL artists' 22, reads a credit's guests and
  * separators written in wide or styled letters, "ｆｅａｔ．" or "＆", and a separator that starts a credit as part of its
- * first name, "X JAPAN" or "FT Island".
+ * first name, "X JAPAN" or "FT Island". 23 and 24 are left to two other open changes (PRs #1475 and #1498), so this
+ * line conflicts whichever merges first, and the one merging takes one more than main's.
  */
-internal const val MATCH_VERSION = 23
+internal const val MATCH_VERSION = 25
 
 /**
  * TIDAL's artists from 22, when the fans rule ran on Deezer's song search too: before, a less known artist's song first

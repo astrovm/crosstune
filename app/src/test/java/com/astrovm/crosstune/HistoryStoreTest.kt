@@ -51,7 +51,7 @@ class HistoryStoreTest {
     fun albumsFoundBeforeLinksCountedAreFoundAgainOnEveryService() {
         // An album's answer was once kept by its name alone, so a deluxe album Apple names like its standard one may have
         // kept the standard one's; so may a playlist looked up as an album, as a SoundCloud set. A song's and an artist's
-        // are found again too, as version 23 reads credits in wide letters and "X JAPAN" whole, for every kind; a TIDAL
+        // are found again too, as version 25 reads credits in wide letters and "X JAPAN" whole, for every kind; a TIDAL
         // artist's was already, for its own fix (Issue #1381).
         val kinds = listOf(ItemType.ALBUM, ItemType.PLAYLIST, ItemType.TRACK, ItemType.ARTIST)
         val services = listOf(MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.APPLE_MUSIC, MusicService.QOBUZ)
@@ -187,7 +187,7 @@ class HistoryStoreTest {
     @Test
     fun tidalAlbumsKeptByTheirLinkBeforeEditionsCountedAreFoundAgain() {
         // Kept by the link, at an album's version, but before TIDAL looked for its edition: looked up again there, and, since
-        // version 23 reads credits otherwise for every service, on Deezer too.
+        // version 25 reads credits otherwise for every service, on Deezer too.
         val found = PreparedLink("https://example.com/album/1", true, true)
         val album = entry(1, ItemType.ALBUM).copy(destinationLinks = mapOf("TIDAL" to found, "DEEZER" to found))
         store.replace(listOf(album))
