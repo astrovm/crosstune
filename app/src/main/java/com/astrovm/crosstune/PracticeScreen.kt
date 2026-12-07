@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -115,7 +116,8 @@ internal fun PracticeScreen(state: UiState, actions: ScreenActions) {
     val ground = MaterialTheme.colorScheme.surface
     Surface(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0f to tint.copy(alpha = 0.5f), 0.55f to tint.copy(alpha = 0.12f), 1f to ground))) {
-            Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().widthIn(max = ContentMaxWidth).align(Alignment.TopCenter)) {
+            // The keyboard takes its room off the screen, so the card's options, which are as tall as 42% of it, shrink to what's left over it.
+            Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().widthIn(max = ContentMaxWidth).align(Alignment.TopCenter)) {
                 // All caught up, the kinds of card can still be set, shown on a line kept.
                 val optionLine = practice.line ?: state.savedLines.firstOrNull { it.practisable }.takeIf { practice.total == 0 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)) {
