@@ -212,6 +212,9 @@ class LyricsLineSheetTest {
         val asked = compose.onNode(hasText("تحت؟") and hasAnyAncestor(study))
         compose.waitUntil(5_000) { asked.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 4).isNotEmpty() }
         assertEquals(listOf(0 until 3), asked.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 4).map { it.start until it.end })
+        // A word that ends where a piece starts has no link of no letters in it.
+        val after = compose.onNode(hasText("の") and hasAnyAncestor(study)).fetchSemanticsNode().config[SemanticsProperties.Text].first()
+        assertTrue(after.getLinkAnnotations(0, after.length).all { it.start < it.end })
     }
 
     @Test

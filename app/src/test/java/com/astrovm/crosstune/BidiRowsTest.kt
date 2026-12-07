@@ -195,6 +195,14 @@ class BidiRowsTest {
     }
 
     @Test
+    fun aUnitGoesOntoTheNextRowWhole() {
+        rows(BidiLine(listOf(BidiPiece("aaaa", null, 0, 0, 0), BidiPiece("bbbb", null, 4, 0, 1), BidiPiece("cccc", null, 8, 0, 1)), 0))
+        // bbbb would fit beside aaaa, but not with cccc, which it's one with.
+        assertEquals(Rect(0f, 10f, 40f, 20f), at("bbbb"))
+        assertEquals(Rect(40f, 10f, 80f, 20f), at("cccc"))
+    }
+
+    @Test
     fun aRowOfALineReadRightToLeftIsAsWideAsItsRowWhenItsAlone() {
         rows(BidiLine(listOf(BidiPiece("aaaa", null, 0, 1, 0)), 1))
         assertEquals(Rect(0f, 0f, 40f, 10f), at("rows"))
