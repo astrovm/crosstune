@@ -129,20 +129,50 @@ def title_takes(name):
 
 
 # Takes.kt's live notes, as ExactMatcher.liveAlbum reads an album: "Live Like Comets" names an album, "Hits (Live)" a take.
+# Read with normalized and ordered_words, as the app reads them: accents off but widths kept, so "(ＬＩＶＥ)" is no live note.
 LIVE_WORDS = ("live", "vivo", "directo")
 LIVE_PAIRS = {"envivo", "aovivo", "endirecto"}
 LIVE_NOTE_WORDS = {"at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session", "sessions",
                    "concert", "tour"}
-LIVE_MARKS = [analyze.normalize(m) for m in ("ライブ", "ライヴ", "现场", "現場", "演唱会", "演唱會", "라이브")]
+LIVE_MARKS = [normalized(m) for m in ("ライブ", "ライヴ", "现场", "現場", "演唱会", "演唱會", "라이브")]
 BARE_LIVE_LABELS = set(LIVE_WORDS) | LIVE_PAIRS | {"livever", "liveversion"} | {
-    mark + analyze.normalize(suffix) for mark in LIVE_MARKS for suffix in ("", "版", "バージョン", "버전")}
+    mark + normalized(suffix) for mark in LIVE_MARKS for suffix in ("", "版", "バージョン", "버전")}
+# Takes.namesOnlyLive: the labels that alone name a live album, as main read them.
+LIVE_ALBUM_LABELS = {normalized(label) for label in (
+    "live", "live ver", "live version", "en vivo", "ao vivo", "ライブ", "ライヴ", "ライブバージョン", "ライヴバージョン", "现场版", "現場版",
+    "라이브", "라이브버전")}
 LIVE_ALBUM_STARTS = ("live at ", "live in ", "live from ")
 TAG_OPENS, TAG_CLOSES, TAG_DASHES = "([【〔（［", ")]】〕）］", "-–—"
 
+# SongNames.editionTag and guestCredit: a trailing tag that names no other recording, and a guest's credit.
+IN_TAG = r"(?:(?!\s[-–]\s)[^()\[\]])"
+EDITION_TAG = re.compile(
+    r"(?<!\s)(?:\s++[-–]\s++|\s*+[(\[]\s*+)(?=" + IN_TAG + r"*+\s*+[)\]]?$)"
+    r"(?:original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)|" + IN_TAG +
+    r"*\b(?:remaster(?:ed|iz(?:ed|ado|ada))?|mono|stereo)\b" + IN_TAG + r"*+|" + IN_TAG +
+    r"*(?:主[題题][曲歌]|挿入歌|插曲|片[頭头尾]曲|\bOST\b|\btheme\s+song\b)" + IN_TAG + r"*+)\s*+[)\]]?$", re.IGNORECASE)
+GUEST_CREDIT = re.compile(r"\s*[(\[]\s*(?:feat|ft|featuring)\b\.?\s*[^()\[\]]*[)\]]", re.IGNORECASE)
+OTHER_RECORDING = {"live", "remix", "acoustic", "demo", "instrumental", "unplugged", "karaoke", "cover", "session", "sessions"}
+
+
+def without_edition_tag(title):
+    """SongNames.withoutEditionTag: [title] without its guests and trailing edition tags, as "Live (2019 Remaster)" is "Live".
+    A tag that names another recording, "(Live Remaster)", stays, and so does a title that's only a tag."""
+    name = title
+    while True:
+        cut = GUEST_CREDIT.sub("", name)
+        tag = EDITION_TAG.search(cut)
+        if tag and set(ordered_words(tag.group())) & OTHER_RECORDING:
+            return cut
+        shorter = cut[:tag.start()] if tag else cut
+        if shorter == name or not shorter.strip():
+            return name
+        name = shorter
+
 
 def ordered_words(text):
-    """SongNames.wordList: the Latin words and numbers in order, widths folded and accents off."""
-    folded = "".join(c for c in unicodedata.normalize("NFD", unicodedata.normalize("NFKC", text)) if not unicodedata.combining(c))
+    """SongNames.wordList: the Latin words and numbers in order, accents off, widths kept as the app keeps them."""
+    folded = "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
     return [w for w in re.split(r"[^a-z0-9]+", folded.lower()) if w]
 
 
@@ -169,15 +199,16 @@ def is_live_tag(tag):
         words.pop(0)
     first = words[0] if words else None
     clear = first in LIVE_WORDS and (first != "live" or len(words) == 1 or words[1] in LIVE_NOTE_WORDS or words[1].isdigit())
-    letters = analyze.normalize(tag).lstrip("0123456789")
+    letters = normalized(tag).lstrip("0123456789")
     return clear or "".join(words[:2]) in LIVE_PAIRS or any(letters.startswith(mark) for mark in LIVE_MARKS)
 
 
 def live_at_end(title):
-    """Takes.liveAtEnd: a bare live note after a colon or in guillemets, or live before "ver" or "version"."""
-    if ":" in title and analyze.normalize(title.rpartition(":")[2]) in BARE_LIVE_LABELS:
+    """Takes.liveAtEnd: a bare live note after a colon, or between the last « and the » after it, or live before "ver" or "version"."""
+    if ":" in title and normalized(title.rpartition(":")[2]) in BARE_LIVE_LABELS:
         return True
-    if "«" in title and analyze.normalize(title.rpartition("«")[2].partition("»")[0]) in BARE_LIVE_LABELS:
+    quoted, closed, _ = title.rpartition("«")[2].partition("»")
+    if "«" in title and closed and normalized(quoted) in BARE_LIVE_LABELS:
         return True
     words = title.split()
     return len(words) > 1 and words[-1].lower() in {"ver", "ver.", "version"} and words[-2].lower() in LIVE_WORDS
@@ -189,15 +220,21 @@ def says_live(name):
     return live_at_end(title) or live_at_end(analyze.bare_title(title)) or any(is_live_tag(tag) for tag in tags_of(title))
 
 
-def album_takes(name, title):
-    """The takes an album of the song [title] says, as ExactMatcher.liveAlbum reads it: live by a live note, "Live at ...",
-    or a live word alone, as "En Vivo", unless that is the song's own name, as a single "Vivo" on "Vivo" is; karaoke by the
-    word anywhere; and another take only in a tag, so a film soundtrack named after a song with "Live" in it says none."""
+def live_album(name, title):
+    """ExactMatcher.liveAlbum: a live note, "Live at ...", or a live label alone, as "En Vivo", unless that is the song's
+    own name, widths folded, as a single "Live" on "Live" is."""
+    album = name.strip().lower()
+    own = normalized(unicodedata.normalize("NFKC", album)) == normalized(unicodedata.normalize("NFKC", analyze.bare_title(title)))
+    return says_live(album) or album.startswith(LIVE_ALBUM_STARTS) or (normalized(album) in LIVE_ALBUM_LABELS and not own)
+
+
+def album_takes(name, title, release=False):
+    """The takes an album of the song [title] says: live as ExactMatcher.liveAlbum reads it, or, for the link's own album
+    ([release]), as liveRelease does, without its edition tag too; karaoke by the word anywhere; and another take only in a
+    tag, so a film soundtrack named after a song with "Live" in it says none."""
     words = {RELEASE_ALIASES.get(word, analyze.canon(word)) for word in analyze.latin_words(name)}
     takes = {"studio", "karaoke"} & words
-    alone = analyze.normalize(name)
-    named_live = alone in BARE_LIVE_LABELS and alone != analyze.normalize(analyze.bare_title(title))
-    if says_live(name) or name.strip().lower().startswith(LIVE_ALBUM_STARTS) or named_live:
+    if live_album(name, title) or (release and live_album(without_edition_tag(name), title)):
         takes.add("live")
     return takes | {take for tag in tags_of(name) for take in release_takes(tag) - {"live", "studio"}}
 
@@ -215,7 +252,7 @@ def right_ids(song, results, videos):
     wanted = analyze.artists(song["artist"]) | {a for n in song["native"] for a in analyze.artists(n["artist"])}
     wanted |= {alias for artist in wanted for alias in ARTIST_ALIASES.get(artist, set())}
     source_title = title_takes(song["title"])
-    source_release = album_takes(song.get("album", ""), song["title"]) - ({"studio"} if source_title else set())
+    source_release = album_takes(song.get("album", ""), song["title"], release=True) - ({"studio"} if source_title else set())
     source_takes = (source_title | source_release) or {"studio"}
 
     def fits_album(row):

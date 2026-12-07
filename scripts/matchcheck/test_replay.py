@@ -36,17 +36,51 @@ class RightIdsTest(unittest.TestCase):
         # A live word in an album's name is a note only as ExactMatcher reads one: "Live at", a tag, after a colon.
         song = {"title": "Song", "artist": "Artist", "album": "Greatest Hits", "native": []}
         row = {"id": "row", "name": "Song", "details": ["Artist", "", "4:00"]}
-        for album, right in [("Live Like Comets (Original Motion Picture Soundtrack)", ["row"]), ("Vivo", []), ("En Vivo", []),
-                             ("Acoustic Hits", ["row"]), ("Live at Budokan", []), ("Hits (Live)", []), ("Hits: En Vivo", []),
-                             ("Hits (Remix)", []), ("ライブ・ベスト (ライブ)", []), ("Karaoke Hits", [])]:
+        for album, right in [("Live Like Comets (Original Motion Picture Soundtrack)", ["row"]), ("Vivo", ["row"]), ("Directo", ["row"]),
+                             ("En Vivo", []), ("Live", []), ("ライブ", []), ("现场", ["row"]), ("Acoustic Hits", ["row"]),
+                             ("Live at Budokan", []), ("Hits (Live)", []), ("Hits: En Vivo", []), ("Hits (Remix)", []),
+                             ("ライブ・ベスト (ライブ)", []), ("Karaoke Hits", [])]:
             self.assertEqual(right, replay.right_ids(song, [dict(row, details=["Artist", album, "4:00"])], []), album)
         self.assertEqual({"live"}, replay.album_takes("Live in Tokyo", "Song"))
         self.assertEqual(set(), replay.album_takes("Live Forever", "Song"))
-        # A single named after its song "Vivo" is no live album.
-        self.assertEqual(set(), replay.album_takes("Vivo", "Vivo"))
-        single = {"title": "Vivo", "artist": "Artist", "album": "Vivo", "native": []}
-        own = {"id": "own", "name": "Vivo", "details": ["Artist", "Vivo", "4:00"]}
+
+    def test_an_album_named_only_a_live_word_is_live_but_for_its_own_single(self):
+        # Main's live labels alone name a live album; "Vivo", "Directo" or "现场" alone is a name, as in Takes.namesOnlyLive.
+        for album in ("Live", "Live Ver.", "En Vivo", "Ao Vivo", "ライブ", "ライヴ", "现场版", "라이브", "라이브버전"):
+            self.assertEqual({"live"}, replay.album_takes(album, "Song"), album)
+        for album in ("Vivo", "Directo", "En Directo", "现场", "演唱会", "ライブ版", "Live Forever"):
+            self.assertEqual(set(), replay.album_takes(album, "Song"), album)
+        # The app doesn't fold width there: a wide "ＬＩＶＥ" album is no live label, nor "(ＬＩＶＥ)" a live tag.
+        self.assertEqual(set(), replay.album_takes("ＬＩＶＥ", "Song"))
+        self.assertEqual(set(), replay.album_takes("Hits (ＬＩＶＥ)", "Song"))
+        # A single named after its song, "Live" on "Live", is no live album, in wide letters too.
+        for title in ("Live", "ＬＩＶＥ", "Live (feat. Guest)"):
+            self.assertEqual(set(), replay.album_takes("Live", title), title)
+        # The row's own album is the single's, where the link names a compilation: right only as a single.
+        single = {"title": "Live", "artist": "Artist", "album": "Grandes Exitos", "native": []}
+        own = {"id": "own", "name": "Live", "details": ["Artist", "Live", "4:00"]}
         self.assertEqual(["own"], replay.right_ids(single, [own], []))
+        self.assertEqual([], replay.right_ids(dict(single, title="Song"), [dict(own, name="Song")], []))
+
+    def test_a_live_note_in_guillemets_is_closed(self):
+        # Takes.liveAtEnd reads what's between the last « and the » after it, so "Song «Vivo" says nothing.
+        self.assertTrue(replay.says_live("Song «Vivo»"))
+        self.assertFalse(replay.says_live("Song «Vivo"))
+        self.assertTrue(replay.says_live("Song: Vivo"))
+
+    def test_the_links_album_is_read_without_its_edition_tag_as_the_app_reads_it(self):
+        # ExactMatcher.liveRelease reads the link's album as it is and without a trailing edition tag, as SongNames.withoutEditionTag
+        # cuts one: a remaster, mono, stereo or "Album Version". "Deluxe Edition" is no such tag, so it stays.
+        for album in ("Live (2019 Remaster)", "En Vivo - Remastered 2012", "Live (Album Version)", "Live [Mono]", "Live (feat. Guest) (Stereo)"):
+            self.assertEqual({"live"}, replay.album_takes(album, "Song", release=True), album)
+            self.assertEqual(set(), replay.album_takes(album, "Song"), album)
+        for album in ("Live (Deluxe Edition)", "Live (Live Remaster)", "Live (Expanded Edition)"):
+            self.assertEqual(set(), replay.album_takes(album, "Song", release=True), album)
+        # A row on the live album "Live" is the song of a link whose album is "Live (2019 Remaster)", and not of "Live (Deluxe Edition)".
+        row = {"id": "row", "name": "Song", "details": ["Artist", "Live", "4:00"]}
+        song = {"title": "Song", "artist": "Artist", "native": []}
+        self.assertEqual(["row"], replay.right_ids(dict(song, album="Live (2019 Remaster)"), [row], []))
+        self.assertEqual([], replay.right_ids(dict(song, album="Live (Deluxe Edition)"), [row], []))
 
     def test_an_unmarked_compilation_does_not_prove_the_tracks_take(self):
         song = {"title": "Song", "artist": "Artist", "album": "Cover Collection", "native": []}
