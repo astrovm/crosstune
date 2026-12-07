@@ -730,7 +730,8 @@ class TvTest {
     fun onATvASongPickedOnTheScreenComeBackGivesTheRemoteToTheField() {
         val words = backToThePicker()
         composeRule.runOnIdle { model().chooseSong(MusicMetadata("Moon", "Band")) }
-        composeRule.waitUntil(5_000) { !shown(string(R.string.song_search_title)) && !model().uiState.isLoading }
+        // The field is off while the song loads or is matched, and the match can end on another thread after loading.
+        composeRule.waitUntil(5_000) { !shown(string(R.string.song_search_title)) && !model().uiState.isLoading && !model().uiState.isMatching }
         composeRule.waitForIdle()
         field().assertIsFocused()
         words.assertIsNotFocused()
