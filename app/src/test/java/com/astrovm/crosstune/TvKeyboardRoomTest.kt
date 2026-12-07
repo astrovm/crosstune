@@ -124,7 +124,10 @@ class TvKeyboardRoomTest {
         room.assertShows("Send, the keyboard gone", send, 0.dp, sendHeight)
     }
 
-    /** With the keyboard down, a text too long for the screen scrolls on its own, and the dialog's buttons stay in sight under it. */
+    /**
+     * With the keyboard down, a text too long for the screen scrolls on its own to its last line, and the dialog's title
+     * and buttons stay in sight around it.
+     */
     @Test
     fun withTheKeyboardDownALongTextScrollsOnItsOwnUnderTheButtons() {
         show {
@@ -132,14 +135,23 @@ class TvKeyboardRoomTest {
                 onDismissRequest = {},
                 confirmButton = { TextButton(onClick = {}) { Text("OK") } },
                 title = { Text("Title") },
-                text = { Text(List(80) { "A line of what the dialog says." }.joinToString("\n")) }
+                text = { Column { repeat(80) { Text("Line ${it + 1}") } } }
             )
         }
         val ok = hasText("OK") and hasClickAction()
-        room.assertShows("OK", ok, 0.dp, room.heightOf(ok))
-        // The title too: were the whole dialog to scroll, the remote on OK would take the title off the top.
+        val okHeight = room.heightOf(ok)
         val title = hasText("Title")
-        room.assertShows("the title", title, 0.dp, room.heightOf(title))
+        val titleHeight = room.heightOf(title)
+        val last = hasText("Line 80")
+        // As tall as the first: with no room left for it, it would be squashed to nothing.
+        val lastHeight = room.heightOf(hasText("Line 1"))
+        room.assertShows("OK", ok, 0.dp, okHeight)
+        // The title too: were the whole dialog to scroll, the remote on OK would take the title off the top.
+        room.assertShows("the title", title, 0.dp, titleHeight)
+        composeRule.onNode(last).performScrollTo()
+        room.assertShows("the last line", last, 0.dp, lastHeight)
+        room.assertShows("OK, at the last line", ok, 0.dp, okHeight)
+        room.assertShows("the title, at the last line", title, 0.dp, titleHeight)
     }
 
     /**
