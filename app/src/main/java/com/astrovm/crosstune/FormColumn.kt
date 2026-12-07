@@ -71,10 +71,23 @@ private class FormToItsFootNode(private var page: ScrollState?) : Modifier.Node(
                 last
             } else {
                 val asked = Rect(form.localPositionOf(childCoordinates, bounds.topLeft), bounds.size)
-                // From the top of what asked, not of its line, so a field's box is in sight whole with what's under it.
-                val foot = Rect(0f, minOf(asked.top, form.localPositionOf(childCoordinates, Offset.Zero).y), form.size.width.toFloat(), form.size.height.toFloat())
+                // From the top of the part of the form that asked, not of its line or of the box inside it that asked,
+                // so a field is in sight whole, its label over the box too, with what's under it.
+                val part = childCoordinates.partOf(form)
+                val foot = Rect(0f, minOf(asked.top, form.localPositionOf(part, Offset.Zero).y), form.size.width.toFloat(), form.size.height.toFloat())
                 (if (foot.height <= (page?.viewportSize ?: 0)) foot else asked).also { last = it }
             }
         }
     }
+}
+
+/**
+ * The part of the form [this] is in: the layout set straight in the form's column, taken from the outside of what's
+ * around it, as a field's own padding for its label is, not from what inside it asked.
+ */
+private fun LayoutCoordinates.partOf(form: LayoutCoordinates): LayoutCoordinates {
+    // What's in the column has the column's inside for a parent, and so has all that's around it in the same layout.
+    fun inColumn(coordinates: LayoutCoordinates) = coordinates.parentLayoutCoordinates?.parentLayoutCoordinates == form.parentLayoutCoordinates
+    val layout = generateSequence(this) { it.parentLayoutCoordinates }.first(::inColumn)
+    return generateSequence(layout) { it.parentCoordinates }.takeWhile(::inColumn).last()
 }

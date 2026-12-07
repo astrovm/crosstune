@@ -12,11 +12,14 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -27,8 +30,11 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -60,6 +66,8 @@ class FormColumnTest {
     private var childThere by mutableStateOf(true)
     private var askAtOnce = false
     private var pageHeight by mutableStateOf(200.dp)
+    private var labelled by mutableStateOf(false)
+    private var below by mutableStateOf(100.dp)
 
     private fun setContent() {
         composeRule.setContent {
@@ -73,8 +81,11 @@ class FormColumnTest {
                     if (formThere) {
                         FormColumn(modifier = Modifier.padding(top = padding), verticalArrangement = Arrangement.spacedBy(gap)) {
                             if (askAtOnce) LaunchedEffect(Unit) { requester.bringIntoView() }
-                            if (childThere) Box(Modifier.bringIntoViewRequester(requester).size(40.dp).testTag("child"))
-                            Spacer(Modifier.height(100.dp))
+                            if (labelled) {
+                                var text by remember { mutableStateOf("") }
+                                OutlinedTextField(text, { text = it }, label = { Text("Name") }, modifier = Modifier.testTag("child"))
+                            } else if (childThere) Box(Modifier.bringIntoViewRequester(requester).size(40.dp).testTag("child"))
+                            Spacer(Modifier.height(below))
                             Box(Modifier.size(40.dp).testTag("foot"))
                         }
                     }
@@ -159,20 +170,33 @@ class FormColumnTest {
         assertEquals("the foot shown with the page known", true, shown("foot"))
     }
 
-    @Test
-    fun aFormThatGoesWhileThePageScrollsToItEndsTheAsk() {
+    /** The page one frame into the scroll to the form, then [frames] more after the form [goes], as where the box beside the form is. */
+    private fun scrollingToTheForm(goes: Boolean, frames: Int): Pair<Dp, Dp> {
         known = true
         setContent()
         composeRule.mainClock.autoAdvance = false
-        composeRule.runOnIdle {
-            scope.launch { requester.bringIntoView() }
-            formThere = false
-        }
+        composeRule.runOnIdle { scope.launch { requester.bringIntoView() } }
         composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the foot not shown yet, the page on its way", false, shown("foot"))
+        composeRule.runOnIdle { formThere = !goes }
         composeRule.mainClock.advanceTimeByFrame()
+        val then = top("outside")
+        repeat(frames) { composeRule.mainClock.advanceTimeByFrame() }
+        val now = top("outside")
         composeRule.mainClock.autoAdvance = true
-        composeRule.waitForIdle()
-        assertEquals("the child gone", false, shown("child"))
+        return then to now
+    }
+
+    @Test
+    fun aFormThatGoesWhileThePageScrollsToItEndsTheAskAndThePageStaysWhereItIs() {
+        val (then, now) = scrollingToTheForm(goes = true, frames = 10)
+        assertEquals("the page where it was when the form went", then.value, now.value, 0.5f)
+    }
+
+    @Test
+    fun aFormThatStaysWhileThePageScrollsToItKeepsScrollingAfterTheSameFrames() {
+        val (then, now) = scrollingToTheForm(goes = false, frames = 10)
+        assertEquals("the page still on its way", true, then.value - now.value > 5f)
     }
 
     @Test
@@ -211,6 +235,23 @@ class FormColumnTest {
         composeRule.runOnIdle { scope.launch { requester.bringIntoView(Rect(0f, 20f, 10f, 30f)) } }
         composeRule.waitForIdle()
         assertEquals("the child's top at the page's", 0f, composeRule.onNodeWithTag("child").getUnclippedBoundsInRoot().top.value, 0.5f)
+    }
+
+    @Test
+    fun aFieldsLabelAboveItsBoxIsShownWithTheFieldNotLeftOverThePageTop() {
+        known = true
+        labelled = true
+        // The field, 60 dp and a foot of 40 dp under it, fit in the page together.
+        below = 60.dp
+        setContent()
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        composeRule.waitForIdle()
+        assertEquals("the field over the page", true, top("child").value < 0f)
+        composeRule.onNodeWithTag("child").requestFocus()
+        composeRule.onNodeWithTag("child").performTextInput("x")
+        composeRule.waitForIdle()
+        assertEquals("the field top ${top("child")} of the page, label and all, at the page top", true, top("child").value >= -0.5f)
+        assertEquals("the foot shown", true, shown("foot"))
     }
 
     @Test

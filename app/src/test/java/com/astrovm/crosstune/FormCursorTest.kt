@@ -201,6 +201,8 @@ class FormCursorTest {
         val top = window().bottom - keyboard
         assertTrue("the field at $field is under the keyboard, at $top", field.top < top - line())
         assertTrue("the field at $field is over the app bar, at ${page().top}", field.bottom > page().top + line())
+        // The line typed in is what's shown, at the keyboard's edge, not the field from its top: that is under the app bar, a line over it.
+        assertTrue("the field at $field has its top in sight, at ${page().top}, so the field and not the line was shown", field.top < page().top - 0.5.dp)
     }
 
     @Test
@@ -223,8 +225,8 @@ class FormCursorTest {
     @Config(qualifiers = "w360dp-h640dp", fontScale = 1f)
     fun typingInTheSecondOfTwoFieldsAsksForTheButtonsFromThereNotFromTheFormsTop() {
         addForm()
-        // Room for the second field and the buttons, not for the first field with them.
-        val keyboard = window().bottom - page().top - (bounds(R.string.add_button).bottom - template().getUnclippedBoundsInRoot().top) - 12.dp
+        // Room for the second field, with the gap over it and the label's, and the buttons, not for the first field with them.
+        val keyboard = window().bottom - page().top - (bounds(R.string.add_button).bottom - template().getUnclippedBoundsInRoot().top) - 24.dp
         template().requestFocus()
         keyboard(keyboard)
         template().performTextInput("x")
