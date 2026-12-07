@@ -22,7 +22,7 @@ internal fun ActivityController<MainActivity>.destroyAndSettle(timeoutMs: Long =
     try {
         pause().stop().destroy()
     } catch (_: IllegalStateException) {
-        // Already closed by the test is fine.
+        // Already closed by the test is fine: Android's lifecycle won't move a closed screen back to started, and says so.
     }
     val deadline = System.currentTimeMillis() + timeoutMs
     while (work?.isCompleted == false && System.currentTimeMillis() < deadline) {
