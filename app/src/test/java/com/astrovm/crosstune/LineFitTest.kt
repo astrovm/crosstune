@@ -261,6 +261,15 @@ class LineFitTest {
         // What fits at its full size, even exactly, fits at every size smaller, so it isn't measured again.
         assertEquals(listOf(20f), asked.filter { it.first == "abcde" }.map { it.second })
         assertEquals(listOf(20f), asked.filter { it.first == "ab" }.map { it.second })
+        // Its full size and the smallest, then the guess at how small it must be, and a step either way of it.
+        assertEquals(listOf(20f, 10f, 16.5f, 16.75f, 17f), asked.filter { it.first == "abcdef" }.map { it.second })
+    }
+
+    @Test
+    fun aLineOpenToStudyIsAsSmallAsItsWidestItemNeedsWhereverItIs() {
+        for (items in listOf(listOf("abcdef", "abcdefgh", "ab"), listOf("abcdefgh", "abcdef", "ab"), listOf("ab", "abcdef", "abcdefgh"))) {
+            assertEquals("$items", 12.5f, studied(items.map { listOf(Ruby(it)) }, 100).style.fontSize.value)
+        }
     }
 
     @Test
