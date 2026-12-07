@@ -732,11 +732,13 @@ internal class MediaSessionPlayback(
         val callback = object : MediaController.Callback() {
             // What it plays next.
             override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) {
-                trySend(followed?.let(::steadily))
+                val playing = followed
+                if (playing?.readable() != false) trySend(playing?.let(::steadily))
             }
         }
         fun pick(controllers: List<MediaController>) = guard.act {
-            val playing = controllerToFollow(song, controllers, app, token, session)
+            // One that can't be read any more is left out, as from the next sessions Android gives.
+            val playing = controllerToFollow(song, controllers.readable(), app, token, session)
             guard.act {
                 if (playing?.sessionToken != followed?.sessionToken) {
                     followed?.unregisterCallback(callback)
@@ -760,11 +762,14 @@ internal class MediaSessionPlayback(
             try { controllers.forEach { controller ->
                 val callback = object : MediaController.Callback() {
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
+                        // Said by a session that can't be read any more, it's let go, as Android 8 to 14 let it go.
+                        if (!controller.readable()) return
                         controller.metadataArrived()
                         pick(watched)
                         scheduleQueueRefresh(watched, refreshQueue)
                     }
                     override fun onPlaybackStateChanged(state: PlaybackState?) {
+                        if (!controller.readable()) return
                         controller.stateArrived(state)
                         clockLog.note("media_report", now) {
                             put("observer", clockObserver)
@@ -792,7 +797,7 @@ internal class MediaSessionPlayback(
             // Started while a session waits, as on an ad's end, it's told when the wait's over too.
             scheduleQueueRefresh(watched, refreshQueue)
         }
-        val changed = MediaSessionManager.OnActiveSessionsChangedListener { watch(it.orEmpty().named()) }
+        val changed = MediaSessionManager.OnActiveSessionsChangedListener { watch(it.orEmpty().readable()) }
         // Without the user's say-so, e.g. taken back meanwhile, Android shows none, and says so by throwing.
         val watching = runCatching {
             sessions.addOnActiveSessionsChangedListener(changed, listener, handler)
@@ -1169,13 +1174,23 @@ internal class MediaSessionPlayback(
 
     override fun unnamedUpdates(): Flow<Unnamed?> = changes(::playingUnnamed)
 
-    /**
-     * The sessions with an app. The system's media service answers for a session, not its app, so an app that dies doesn't
-     * stop it. A transaction that fails, or the service itself failing, does: Android 8 to 14 then give no app, and that one is gone.
-     */
-    private fun List<MediaController>.named() = filter { it.packageName != null }
+    /** The sessions that can be read now; see [readable]. */
+    private fun List<MediaController>.readable() = filter { it.readable() }
 
-    private fun activeSessions(): List<MediaController> = sessions.getActiveSessions(listener).named().also { controllers ->
+    /**
+     * Whether the session can be read now. The system's media service answers for a session, not its app, so an app that
+     * dies doesn't stop it. A transaction that fails, or the service itself failing, does: Android 8 to 14 then give no app,
+     * and Android 16 throws as its app, how it plays or what it plays is asked. That session is left out, so the others still show.
+     */
+    private fun MediaController.readable() = try {
+        val _ = playbackState
+        val _ = metadata
+        packageName != null
+    } catch (_: RuntimeException) {
+        false
+    }
+
+    private fun activeSessions(): List<MediaController> = sessions.getActiveSessions(listener).readable().also { controllers ->
         val active = controllers.map { it.sessionToken }.toSet()
         late.keys.retainAll(active)
         covers.retainSessions(active)
@@ -1322,12 +1337,15 @@ internal class MediaSessionPlayback(
                 covers.forget(controller.sessionToken)
                 val callback = object : MediaController.Callback() {
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
+                        // Said by a session that can't be read any more, it's let go, as Android 8 to 14 let it go.
+                        if (!controller.readable()) return
                         controller.metadataArrived()
                         covers.forget(controller.sessionToken)
                         update()
                         scheduleQueueRefresh(watched.map { it.first }, refreshQueue)
                     }
                     override fun onPlaybackStateChanged(state: PlaybackState?) {
+                        if (!controller.readable()) return
                         controller.stateArrived(state)
                         update()
                         scheduleQueueRefresh(watched.map { it.first }, refreshQueue)
@@ -1343,7 +1361,7 @@ internal class MediaSessionPlayback(
             update()
             scheduleQueueRefresh(watched.map { it.first }, refreshQueue)
         }
-        val changed = MediaSessionManager.OnActiveSessionsChangedListener { watch(it.orEmpty().named()) }
+        val changed = MediaSessionManager.OnActiveSessionsChangedListener { watch(it.orEmpty().readable()) }
         // Audio can fall silent before a player updates its session, or start after it says PLAYING.
         val sounding = object : AudioManager.AudioPlaybackCallback() {
             override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = update()
