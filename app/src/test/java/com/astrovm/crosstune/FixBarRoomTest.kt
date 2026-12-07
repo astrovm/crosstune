@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
+import org.robolectric.Shadows.shadowOf
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -738,12 +740,37 @@ class FixBarRoomTest {
     }
 
     @Test
-    fun withANavigationBarAtTheSideTheBarIsAsWideInBothPlacesSoItSettles() {
-        // Pinned under the full width and in the page between the window's sides, it was 122 px tall in one and 236 in
-        // the other, so neither place held: it went back and forth for good.
-        show(mutableStateOf(allBroken), navigation = 0, side = -48)
+    fun withANavigationBarAtTheLeftTheBarIsAsWideInBothPlacesSoItSettles() = settlesBesideANavigationBar(side = -48)
+
+    @Test
+    fun withANavigationBarAtTheRightTheBarIsAsWideInBothPlacesSoItSettles() = settlesBesideANavigationBar(side = 48)
+
+    /**
+     * Pinned under the full width and in the page between the window's sides, with a navigation bar at a [side], it was
+     * 122 px tall in one and 236 in the other, so neither place held: it went back and forth for good.
+     */
+    private fun settlesBesideANavigationBar(side: Int) {
+        show(mutableStateOf(allBroken), navigation = 0, side = side)
         assertEquals(1, compose.onAllNodesWithTag(FIX_BAR_TAG).fetchSemanticsNodes().size)
-        assertTrue("The bar at ${bounds(fixBar())}, under the navigation bar to 48", bounds(fixBar()).left >= 48f)
+        val bar = bounds(fixBar())
+        assertTrue("The bar at $bar, under the navigation bar", bar.left >= maxOf(-side, 0) && bar.right <= 200f - maxOf(side, 0))
+    }
+
+    @Test
+    @Config(qualifiers = "en-w560dp-h300dp", fontScale = 1f)
+    fun besideANavigationBarAtTheSideTheBarMovesOnceAsWhatsPlayingComesAndGoes() {
+        // Pinned with nothing playing; a song takes the room it leaves the page, and it goes in the page, and back.
+        val state = mutableStateOf(allBroken.copy(playingNow = null))
+        show(state, navigation = 0, side = -48)
+        assertTrue(pinned())
+        val coming = barsEachFrame { state.value = allBroken }
+        assertTrue("Bars, frame by frame, as what's playing comes: $coming", coming.all { it == 1 })
+        assertFalse(pinned())
+        assertEquals(60f, bounds(fixBar()).left, 0.5f)
+        val going = barsEachFrame { state.value = allBroken.copy(playingNow = null) }
+        assertTrue("Bars, frame by frame, as what's playing goes: $going", going.all { it == 1 })
+        assertTrue(pinned())
+        assertEquals(60f, bounds(fixBar()).left, 0.5f)
     }
 
     @Test
@@ -787,6 +814,36 @@ class FixBarRoomTest {
         there.value = false
         compose.waitForIdle()
         assertEquals(0, end.last)
+    }
+
+    @Test
+    fun untilItsPlacedThePinnedBarIsntInAndroidsAccessibilityTree() {
+        val place = FixBarPlace(scroll = ScrollState(0))
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            CrosstuneTheme {
+                Column {
+                    Text("Elsewhere")
+                    FixBar(1, {}, modifier = place.pinnedBar)
+                }
+            }
+        }
+        val manager = ApplicationProvider.getApplicationContext<Context>().getSystemService(AccessibilityManager::class.java)
+        shadowOf(manager).setEnabled(true)
+        shadowOf(manager).setTouchExplorationEnabled(true)
+        // What TalkBack finds with [text] in it, asking Android for each node by the semantics ids Compose numbers them with.
+        // Compose's own tree for tests still has the bar's nodes while it isn't placed, so Android is asked about them too.
+        fun spoken(text: String): Int {
+            compose.waitForIdle()
+            val provider = requireNotNull(view.accessibilityNodeProvider)
+            val ids = compose.onAllNodes(SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes().map { it.id }
+            return ids.mapNotNull { provider.createAccessibilityNodeInfo(it) }.count { it.text?.contains(text) == true }
+        }
+        assertEquals(1, spoken("Elsewhere"))
+        assertEquals(0, spoken(string(R.string.fix_title)))
+        compose.runOnIdle { place.move(toPage = false) }
+        assertEquals(1, spoken(string(R.string.fix_title)))
     }
 
     @Test
