@@ -23,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.relocation.bringIntoView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
@@ -68,6 +70,9 @@ class FormColumnTest {
     private var pageHeight by mutableStateOf(200.dp)
     private var labelled by mutableStateOf(false)
     private var nested by mutableStateOf(false)
+    private var formAsks by mutableStateOf(false)
+    private var answersAlways by mutableStateOf(false)
+    private var answering: AnswersAlwaysNode? = null
     private var below by mutableStateOf(100.dp)
 
     private fun setContent() {
@@ -80,13 +85,13 @@ class FormColumnTest {
                     Box(Modifier.bringIntoViewRequester(outside).size(40.dp).testTag("outside"))
                     Spacer(Modifier.height(260.dp))
                     if (formThere) {
-                        FormColumn(modifier = Modifier.padding(top = padding), verticalArrangement = Arrangement.spacedBy(gap)) {
+                        FormColumn(modifier = Modifier.padding(top = padding).then(if (formAsks) Modifier.bringIntoViewRequester(requester) else Modifier), verticalArrangement = Arrangement.spacedBy(gap)) {
                             if (askAtOnce) LaunchedEffect(Unit) { requester.bringIntoView() }
                             val asker = @Composable {
                                 if (labelled) {
                                     var text by remember { mutableStateOf("") }
                                     OutlinedTextField(text, { text = it }, label = { Text("Name") }, modifier = Modifier.testTag("child"))
-                                } else if (childThere) Box(Modifier.bringIntoViewRequester(requester).size(40.dp).testTag("child"))
+                                } else if (childThere) Box(Modifier.bringIntoViewRequester(requester).then(if (answersAlways) AnswersAlways { answering = it } else Modifier).size(40.dp).testTag("child"))
                             }
                             if (nested) Box(Modifier.padding(top = 20.dp)) { asker() } else asker()
                             Spacer(Modifier.height(below))
@@ -272,6 +277,30 @@ class FormColumnTest {
     }
 
     @Test
+    fun aFormThatAsksForItselfIsShownAsItIsNotLookedForInAPartOfItself() {
+        known = true
+        formAsks = true
+        setContent()
+        ask()
+        assertEquals("the foot shown", true, shown("foot"))
+    }
+
+    @Test
+    fun aChildThatGoesLeavesNoRectangleOfItsOwnSpaceToReadThoughItsAskerStillAnswers() {
+        known = true
+        answersAlways = true
+        pageHeight = 100.dp
+        setContent()
+        composeRule.mainClock.autoAdvance = false
+        composeRule.runOnIdle { scope.launch { checkNotNull(answering).ask() } }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.runOnIdle { childThere = false }
+        repeat(5) { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+    }
+
+    @Test
     fun theFormsFootIsShownWithWhatAskedWhereItFitsThePageToTheDp() {
         known = true
         // The child at the form's top, to its foot: 40, 100 and 40 dp.
@@ -281,4 +310,21 @@ class FormColumnTest {
         assertEquals("the foot shown", true, shown("foot"))
         assertEquals("the child shown", true, shown("child"))
     }
+}
+
+/** Something in a form that asks for the same rectangle for as long as it is asked, though it has gone itself. */
+private class AnswersAlways(private val onNode: (AnswersAlwaysNode) -> Unit) : ModifierNodeElement<AnswersAlwaysNode>() {
+    override fun create() = AnswersAlwaysNode().also(onNode)
+
+    override fun update(node: AnswersAlwaysNode) {
+        onNode(node)
+    }
+
+    override fun hashCode() = System.identityHashCode(this)
+
+    override fun equals(other: Any?) = this === other
+}
+
+private class AnswersAlwaysNode : Modifier.Node() {
+    suspend fun ask() = bringIntoView { Rect(0f, 0f, 10f, 10f) }
 }

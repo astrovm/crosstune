@@ -225,8 +225,8 @@ class FormCursorTest {
     @Config(qualifiers = "w360dp-h640dp", fontScale = 1f)
     fun typingInTheSecondOfTwoFieldsAsksForTheButtonsFromThereNotFromTheFormsTop() {
         addForm()
-        // Room for the second field, with the gap over it and the label's, and the buttons, not for the first field with them.
-        val keyboard = window().bottom - page().top - (bounds(R.string.add_button).bottom - template().getUnclippedBoundsInRoot().top) - 24.dp
+        // Room for the second field with its label and the buttons and 12 dp more, not for the gap over the field or the first field.
+        val keyboard = window().bottom - page().top - (bounds(R.string.add_button).bottom - template().getUnclippedBoundsInRoot().top) - 12.dp
         template().requestFocus()
         keyboard(keyboard)
         template().performTextInput("x")

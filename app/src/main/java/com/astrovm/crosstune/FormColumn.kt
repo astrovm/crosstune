@@ -42,10 +42,13 @@ private data class FormToItsFoot(private val page: ScrollState?) : ModifierNodeE
 }
 
 /**
- * Passes what in the form asks to be shown up to the page, made bigger, from the top of what asked to the form's foot,
- * while that fits in the page; where it doesn't, or no page is known, as it is, as without this. Asking for the
- * bigger one only where it fits matters, as the page shows an ask that's too big for it anyway when it's the only one
- * it keeps, which it is where what asked is already in sight, and that would take the field's own top out of sight.
+ * Passes what in the form asks to be shown up to the page, made bigger, from the top of the part of the form that asked
+ * to the form's foot, while that fits in the page; where it doesn't, or no page is known, as it is, as without this.
+ * The part is taken from the outside of what's around it, so a field's label over its box is in sight with it, and from
+ * the next one in where the caller's own gap over it makes the foot too tall: the gap is dropped only where it must be.
+ * Asking for the bigger one only where it fits matters, as the page shows an ask that's too big for it anyway when it's
+ * the only one it keeps, which it is where what asked is already in sight, and that would take the field's own top out
+ * of sight.
  */
 private class FormToItsFootNode(private var page: ScrollState?) : Modifier.Node(), BringIntoViewModifierNode, LayoutAwareModifierNode {
     private lateinit var form: LayoutCoordinates
@@ -66,28 +69,29 @@ private class FormToItsFootNode(private var page: ScrollState?) : Modifier.Node(
         // top. A child is laid out before it asks, so there is always a last one by then.
         var last: Rect? = null
         bringIntoView {
+            // A rectangle for a child that is gone is read in its own space, which is gone too.
             val bounds = childCoordinates.takeIf { it.isAttached }?.let { boundsProvider() }
             if (bounds == null) {
                 last
             } else {
                 val asked = Rect(form.localPositionOf(childCoordinates, bounds.topLeft), bounds.size)
-                // From the top of the part of the form that asked, not of its line or of the box inside it that asked,
-                // so a field is in sight whole, its label over the box too, with what's under it.
-                val part = childCoordinates.partOf(form)
-                val foot = Rect(0f, minOf(asked.top, form.localPositionOf(part, Offset.Zero).y), form.size.width.toFloat(), form.size.height.toFloat())
-                (if (foot.height <= (page?.viewportSize ?: 0)) foot else asked).also { last = it }
+                // The first top, from the outside in, that has the form's foot fit the page, or what asked as it is.
+                val top = childCoordinates.partsOf(form).map { minOf(asked.top, form.localPositionOf(it, Offset.Zero).y) }
+                    .firstOrNull { form.size.height - it <= (page?.viewportSize ?: 0) }
+                (if (top == null) asked else Rect(0f, top, form.size.width.toFloat(), form.size.height.toFloat())).also { last = it }
             }
         }
     }
 }
 
 /**
- * The part of the form [this] is in: the layout set straight in the form's column, taken from the outside of what's
- * around it, as a field's own padding for its label is, not from what inside it asked.
+ * The part of the form [this] is in, from the outside of what's around it in: the layout set straight in the form's
+ * column, then the padding and the rest around what's in it, as a field's own padding for its label is. None, where
+ * [this] is not in a part of the form, as when the form itself asks.
  */
-private fun LayoutCoordinates.partOf(form: LayoutCoordinates): LayoutCoordinates {
+private fun LayoutCoordinates.partsOf(form: LayoutCoordinates): List<LayoutCoordinates> {
     // What's in the column has the column's inside for a parent, and so has all that's around it in the same layout.
     fun inColumn(coordinates: LayoutCoordinates) = coordinates.parentLayoutCoordinates?.parentLayoutCoordinates == form.parentLayoutCoordinates
-    val layout = generateSequence(this) { it.parentLayoutCoordinates }.first(::inColumn)
-    return generateSequence(layout) { it.parentCoordinates }.takeWhile(::inColumn).last()
+    val layout = generateSequence(this) { it.parentLayoutCoordinates }.firstOrNull(::inColumn) ?: return emptyList()
+    return generateSequence(layout) { it.parentCoordinates }.takeWhile(::inColumn).toList().asReversed()
 }
