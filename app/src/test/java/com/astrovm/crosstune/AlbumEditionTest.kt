@@ -444,12 +444,13 @@ class AlbumEditionTest {
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(album.copy(trackCount = 1, releaseType = "single")))
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(trackCount = 1)))
         // How many songs it says or lists orders nothing, so it isn't remembered: each is the album found first, not asked again.
-        val asked = fake.requestedUrls.size
+        // Calls are counted as they're asked: one cut off once another was found can still reach the fake after the lookup.
+        val asked = fake.callsStarted
         val songs = List(35) { MusicMetadata("Song $it", "Kendrick Lamar") }
         for (same in listOf(album, album.copy(trackCount = 35), album.copy(tracks = songs))) {
             assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(same))
         }
-        assertEquals(asked, fake.requestedUrls.size)
+        assertEquals(asked, fake.callsStarted)
     }
 
     @Test
@@ -608,18 +609,18 @@ class AlbumEditionTest {
         // What was found for an album before editions counted, as Recent keeps it, is found again once it says its edition.
         val unsaid = metadata("https://www.deezer.com/album/$DEEZER_CLEAN").copy(explicit = null, upc = null)
         val onDeezer = runBlocking { matcher.lookFor(MusicService.DEEZER, unsaid) }
-        val asked = fake.requestedUrls.size
+        val asked = fake.callsStarted
         assertEquals(onDeezer, runBlocking { matcher.lookFor(MusicService.DEEZER, unsaid.copy(explicit = false, upc = UPC_CLEAN)) })
-        assertEquals(asked, fake.requestedUrls.size)
+        assertEquals(asked, fake.callsStarted)
         // But not on TIDAL, where what was found before editions counted, under the key it had then, may be the other one.
         val before = "find@$MATCH_VERSION|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${unsaid.url.orEmpty()}"
         runBlocking { cache.put(before, EXPLICIT.url) }
         assertEquals(CLEAN, runBlocking { matcher.lookFor(MusicService.TIDAL, unsaid.copy(explicit = false, upc = UPC_CLEAN)) })
         // A song is remembered as before.
         runBlocking { cache.put("find@$MATCH_VERSION|TIDAL|TRACK|DNA.|Kendrick Lamar|", "https://tidal.com/browse/track/1") }
-        val songAsked = fake.requestedUrls.size
+        val songAsked = fake.callsStarted
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), runBlocking { matcher.lookFor(MusicService.TIDAL, MusicMetadata("DNA.", "Kendrick Lamar")) })
-        assertEquals(songAsked, fake.requestedUrls.size)
+        assertEquals(songAsked, fake.callsStarted)
     }
 
     private companion object {
