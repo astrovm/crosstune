@@ -38,6 +38,7 @@ import kotlinx.coroutines.channels.Channel
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -743,8 +744,9 @@ class SingingTest {
         assertFalse(singing.missing)
     }
 
-    // A late success after leaving the words, or changing songs, clears nothing that's there and hears nothing more
-    // than main would: the words are closed, or the next song hasn't missed the model. Only a late failure could show.
+    // A late success after leaving the words, or changing songs, clears nothing that's there and starts no hearing:
+    // the words are closed, or the next song hasn't missed the model yet, so its own play is what hears it. Only a late
+    // failure could show.
     @Test
     fun leavingLyricsWinsOverALateSpeechModelFailure() = withPendingSpeechModelDownload { download ->
         assertLateDownloadLeavesTheScreenAlone(download, false, leaveLyricsForSpeechModelDownload())
@@ -785,7 +787,7 @@ class SingingTest {
         composeRule.waitForIdle()
         assertNull(model().uiState.singingModel)
         assertLateDownloadLeavesTheScreenAlone(download, true, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
-        assertTrue(model().uiState.lyricsFor != null)
+        assertNotNull(model().uiState.lyricsFor)
     }
 
     private fun changeSongWhileTheSpeechModelDownloads(): MusicMetadata {
