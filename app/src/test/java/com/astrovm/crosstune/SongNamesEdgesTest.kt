@@ -520,7 +520,7 @@ class SongNamesEdgesTest {
     @Test
     fun aSeparatorWithNoNameBeforeItIsPartOfTheFirstName() {
         val whole = listOf(
-            "X JAPAN", "x japan", "  X JAPAN", "FT Island", "Feat Club", "Featuring Band", "& Band", "&Band", "+ Band", "/ Band", ", Band",
+            "X JAPAN", "x japan", "  X JAPAN", "FT Island", "Feat Club", "Featuring Band", "& Band", "&Band", "& B", "X Y", "+ Band", "/ Band", ", Band",
             "Ｘ ＪＡＰＡＮ", "\uD835\uDC17 \uD835\uDC09\uD835\uDC00\uD835\uDC0F\uD835\uDC00\uD835\uDC0D", "Ⅹ JAPAN", "Ⓧ JAPAN",
             "ＦＴ Ｉｓｌａｎｄ", "\u3000Ｘ ＪＡＰＡＮ", "＆ Band",
             // A control character before it is no name, as trimming reads it, though the pattern reads it as no space.
