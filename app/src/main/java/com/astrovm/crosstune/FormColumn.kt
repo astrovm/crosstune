@@ -57,16 +57,21 @@ private class FormToItsFootNode(private var page: ScrollState?) : Modifier.Node(
     }
 
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
-        // Asked again as the page scrolls and the form changes, as an error shows or goes. No rectangle is what
-        // Compose reads as the form's whole while the form is there, and it ends the ask once the form is gone.
-        // That is the answer for what asked and has gone since, or isn't laid out yet; a child that is laid out
-        // has the form around it, placed before it.
+        // Asked again as the page scrolls and the form changes, as an error shows or goes. A child that has gone
+        // since is answered with what it asked last, where it was, so the page finishes that one: no rectangle is
+        // what Compose reads as the form's whole while the form is there, which would take the page to the form's
+        // top. A child is laid out before it asks, so there is always a last one by then.
+        var last: Rect? = null
         bringIntoView {
-            val bounds = childCoordinates.takeIf { it.isAttached }?.let { boundsProvider() } ?: return@bringIntoView null
-            val asked = Rect(form.localPositionOf(childCoordinates, bounds.topLeft), bounds.size)
-            // From the top of what asked, not of its line, so a field's box is in sight whole with what's under it.
-            val foot = Rect(0f, minOf(asked.top, form.localPositionOf(childCoordinates, Offset.Zero).y), form.size.width.toFloat(), form.size.height.toFloat())
-            if (foot.height <= (page?.viewportSize ?: 0)) foot else asked
+            val bounds = childCoordinates.takeIf { it.isAttached }?.let { boundsProvider() }
+            if (bounds == null) {
+                last
+            } else {
+                val asked = Rect(form.localPositionOf(childCoordinates, bounds.topLeft), bounds.size)
+                // From the top of what asked, not of its line, so a field's box is in sight whole with what's under it.
+                val foot = Rect(0f, minOf(asked.top, form.localPositionOf(childCoordinates, Offset.Zero).y), form.size.width.toFloat(), form.size.height.toFloat())
+                (if (foot.height <= (page?.viewportSize ?: 0)) foot else asked).also { last = it }
+            }
         }
     }
 }

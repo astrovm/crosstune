@@ -154,6 +154,38 @@ class FormCursorTest {
         assertEquals("the field's top, over the page's as it was", before.value, address().getUnclippedBoundsInRoot().top.value, 0.5f)
     }
 
+    /** The keyboard up over the field, room for [room] of the page under the app bar, and the first letter typed: where the field's top goes. */
+    private fun fieldTopAfterTypingWithRoom(room: (Dp) -> Dp): Pair<Float, Float> {
+        siteForm()
+        val keyboard = window().bottom - page().top - room(form())
+        address().requestFocus()
+        keyboard(keyboard)
+        val before = address().getUnclippedBoundsInRoot().top.value
+        type()
+        return before to address().getUnclippedBoundsInRoot().top.value
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h400dp")
+    fun typingLeavesTheFieldWhereItIsWhenTheRoomIsAbout100DpUnderTheAppBar() {
+        val (before, after) = fieldTopAfterTypingWithRoom { 100.dp }
+        assertEquals("the field's top, as it was", before, after, 0.5f)
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h400dp")
+    fun typingLeavesTheFieldWhereItIsWhenTheRoomIsOnly60DpUnderTheAppBar() {
+        val (before, after) = fieldTopAfterTypingWithRoom { 60.dp }
+        assertEquals("the field's top, as it was", before, after, 0.5f)
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h400dp")
+    fun typingLeavesTheFieldWholeWhenTheFormIsTenDpTooTallForTheRoomOverTheKeyboard() {
+        val (before, after) = fieldTopAfterTypingWithRoom { it - 10.dp }
+        assertEquals("the field's top, as it was", before, after, 0.5f)
+    }
+
     @Test
     @Config(qualifiers = "w200dp-h400dp")
     fun typingShowsTheCursorWhereItAndTheButtonsDontFitTogetherThoughItWasScrolledAway() {

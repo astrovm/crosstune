@@ -176,19 +176,20 @@ class FormColumnTest {
     }
 
     @Test
-    fun aChildThatGoesWhileThePageScrollsToItLeavesTheWholeFormToShow() {
+    fun aChildThatGoesWhileThePageScrollsToItLeavesThePageToFinishWhatItAskedNotTheWholeForm() {
         known = true
+        // Too short for the form's foot, so the child is what's asked for: its foot at the page's, not the form's top there.
+        pageHeight = 100.dp
         setContent()
         composeRule.mainClock.autoAdvance = false
-        composeRule.runOnIdle {
-            scope.launch { requester.bringIntoView() }
-            childThere = false
-        }
+        composeRule.runOnIdle { scope.launch { requester.bringIntoView() } }
         composeRule.mainClock.advanceTimeByFrame()
-        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.runOnIdle { childThere = false }
+        repeat(3) { composeRule.mainClock.advanceTimeByFrame() }
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
-        assertEquals("the foot shown", true, shown("foot"))
+        // The form's top 60 dp down the page, with the child's foot at its foot, so its 100 dp spacer and foot under it, the foot from 160 dp.
+        assertEquals("the foot where the child's foot at the page's puts it", 160f, top("foot").value, 0.5f)
     }
 
     @Test
