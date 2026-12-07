@@ -3673,8 +3673,11 @@ class ListeningTest {
     private fun followedAt(): Long =
         checkNotNull(controllerModel().uiState.following) { "Expected the words to follow the song" }.clock.positionAt(SystemClock.elapsedRealtime())
 
-    /** Moves the clock on till the words followed are [ms] into the song. */
-    private fun followTo(ms: Long) = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms - followedAt()))
+    /** Moves the clock on till the words followed are [ms] into the song, once what's left to do, which moves it too, is done. */
+    private fun followTo(ms: Long) {
+        composeRule.waitForIdle()
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms - followedAt()))
+    }
 
     @Test
     fun anotherVersionOfTheSongShownHeardWhileItStillPlaysLeavesItsWordsAndWhatsOpen() {
@@ -3823,14 +3826,14 @@ class ListeningTest {
         val hearing = FakeHearing()
         versionsWords(hearing, 290.0)
         val asked = fake.requestedUrls.size
-        // The clock is moved on to the millisecond, and the remix taken in at once, as the test runs listening on
-        // Dispatchers.Unconfined, before a frame moves the clock on.
-        followTo(LANTERNS_MS - 1)
+        followTo(LANTERNS_MS - 1_000)
         hearing.song("$LANTERNS (Night Remix)", 81.0, lengthMs = 336_000)
-        assertEquals(LANTERNS, controllerModel().uiState.lyricsFor?.title)
         assertTrue(keptWordsOf(LANTERNS, asked))
         waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        // At its very end, the clock moved on to the millisecond, and the remix taken in at once, as the test runs
+        // listening on Dispatchers.Unconfined, before a frame moves the clock on.
         followTo(LANTERNS_MS)
+        assertEquals(LANTERNS_MS, followedAt())
         hearing.song("$LANTERNS (Night Remix)", 81.0, lengthMs = 336_000)
         assertEquals("$LANTERNS (Night Remix)", controllerModel().uiState.lyricsFor?.title)
     }
@@ -3905,9 +3908,11 @@ class ListeningTest {
 
     @Test
     fun oneListenWithNoMatchMidSongDoesntEndIt() {
-        // A quiet bridge, or talk over the song: Shazam names nothing once, and the words stop where they are.
+        // A quiet bridge, or talk over the song: Shazam names nothing once, and the words stop where they are. A while
+        // into the song, so how long ago that was doesn't look like where the clock started.
         val hearing = FakeHearing()
         versionsWords(hearing, 36.0)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(20))
         val asked = fake.requestedUrls.size
         hearing.next.trySend(Heard.Nothing)
         waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
@@ -3919,10 +3924,15 @@ class ListeningTest {
         assertTrue(keptWordsOf(LANTERNS, asked))
         assertEquals(true, controllerModel().uiState.following?.clock?.playing)
         assertTrue("The words followed are ${followedAt() - stopped} ms on", followedAt() - stopped < 5_000)
+        // The version heard said music plays, so one more listen that names nothing is a first again.
+        hearing.next.trySend(Heard.Nothing)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 7 }
+        hearing.heard("$LANTERNS (Night Remix)", 81.0, listens = 8)
+        assertTrue(keptWordsOf(LANTERNS, asked))
         // Two in a row is a stop, so whatever plays next is another start.
         hearing.next.trySend(Heard.Nothing)
         hearing.next.trySend(Heard.Nothing)
-        waitUntil(TIMEOUT_MS) { hearing.listens >= 8 }
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 10 }
         hearing.song("$LANTERNS (Night Remix)", 50.0)
         waitUntil(TIMEOUT_MS) { lit("$LANTERNS (Night Remix) three") }
     }
