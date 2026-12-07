@@ -178,8 +178,8 @@ class ArtworkLoaderTest {
 
         /** A new loader, as after the app restarts, over the same files. */
         fun loader() = ArtworkLoader(
-            fake.client(), Dispatchers.Unconfined, cacheDir = dir, keptDir = kept, checks = checks,
-            mayCheck = { unmetered }, onRefreshed = { widgetsTold++ }, clock = { clock }
+            fake.client(), Dispatchers.Unconfined, cacheDir = dir, keptDir = kept,
+            checks = CoverChecks(checks, { unmetered }) { widgetsTold++ }, clock = { clock }
         ).also { it.refreshed.onEach(refreshed::add).launchIn(CoroutineScope(Dispatchers.Unconfined)) }
 
         /** Waits for what the loader asked about in the background. */
@@ -394,7 +394,7 @@ class ArtworkLoaderTest {
         ArtworkLoader(fake.client(), Dispatchers.Unconfined, cacheDir = dir).load(COVER)
         File(dir, name(COVER)).setLastModified(0)
         // Like a widget's, which only draws what's saved.
-        val loader = ArtworkLoader(fake.client(), Dispatchers.Unconfined, cacheDir = dir, mayCheck = { true })
+        val loader = ArtworkLoader(fake.client(), Dispatchers.Unconfined, cacheDir = dir)
         loader.load(COVER)
         loader.load(COVER)
         assertEquals(1, fake.requestedUrls.size)

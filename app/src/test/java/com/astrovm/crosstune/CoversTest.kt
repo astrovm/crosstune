@@ -82,7 +82,7 @@ class CoversTest {
         File(dir, name).setLastModified(0)
         return dir to ArtworkLoader(
             fake.client(), Dispatchers.Unconfined, cacheDir = dir,
-            checks = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), mayCheck = { true }
+            checks = CoverChecks(CoroutineScope(SupervisorJob() + Dispatchers.Unconfined), { true }) {}
         )
     }
 
@@ -114,6 +114,22 @@ class CoversTest {
         composeRule.waitUntil(5_000) { colored.lastOrNull() == 8 }
         assertEquals(4, colored.first())
         dir.deleteRecursively()
+    }
+
+    @Test
+    fun aCoverLeansToItsOwnColorBrightenedAndNotTooPale() {
+        val red = java.io.ByteArrayOutputStream().also { out ->
+            android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888)
+                .apply { eraseColor(android.graphics.Color.RED) }
+                .compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        }.toByteArray()
+        fake.handler = { request -> FakeSpotify.image(request, red) }
+        val loader = ArtworkLoader(fake.client(), Dispatchers.Unconfined)
+        var color: Color? = null
+        composeRule.setContent { CompositionLocalProvider(LocalCovers provides loader) { color = coverColor(COVER, loader::load) } }
+        composeRule.waitUntil(5_000) { color != null }
+        // Pure red, kept to the saturation and the brightness the glow wears.
+        assertEquals(Color.hsv(0f, 0.9f, 0.95f), color)
     }
 
     private companion object {

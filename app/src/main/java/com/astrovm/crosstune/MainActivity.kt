@@ -21,6 +21,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ShortcutManager
 import android.Manifest
 import androidx.glance.appwidget.updateAll
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -81,9 +82,7 @@ class MainActivity : ComponentActivity() {
                     cacheDir = File(cacheDir, ARTWORK_DIR),
                     keptDir = File(noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"),
                     // Old covers are asked about again out of sight, on Wi-Fi; one that changed is drawn in the widgets too.
-                    checks = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-                    mayCheck = applicationContext::onUnmeteredNetwork,
-                    onRefreshed = { widgetsUpdater(applicationContext) }
+                    checks = CoverChecks(CoroutineScope(SupervisorJob() + Dispatchers.IO), applicationContext::onUnmeteredNetwork) { widgetsUpdater(applicationContext) }
                 )
                 // Left out of backups, so the tokens never leave the phone.
                 val chatGpt = ChatGpt(client, File(noBackupFilesDir, "chatgpt.json"), packageName)
@@ -584,7 +583,7 @@ class MainActivity : ComponentActivity() {
         @VisibleForTesting
         internal var singingFactory: (Context, OkHttpClient) -> SingingHearing? = { context, client ->
             val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(it) }
-            val model = WhisperModel(client, File(context.noBackupFilesDir, "whisper"), mayFetch = context::onUnmeteredNetwork)
+            val model = WhisperModel(client, File(context.noBackupFilesDir, "whisper"), mayFetch = { context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false })
             SingingListener(
                 playedHearing(context),
                 model::file,
@@ -597,7 +596,7 @@ class MainActivity : ComponentActivity() {
         /** UniDic, fetched once on an unmetered network into files kept out of backups; a test may have none. */
         @VisibleForTesting
         internal var uniDicFactory: (Context, OkHttpClient) -> UniDic? = { context, client ->
-            UniDic(client, File(context.noBackupFilesDir, "unidic"), mayFetch = context::onUnmeteredNetwork)
+            UniDic(client, File(context.noBackupFilesDir, "unidic"), mayFetch = { context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false })
         }
 
         /** Draws every widget again, once a cover they show changed; a test may count. */

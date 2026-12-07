@@ -3556,6 +3556,36 @@ class MainActivityTest {
     }
 
     @Test
+    fun aCoverOnDiskAWeekOldIsNotAskedAboutOnMobileData() {
+        val cover = "https://img.example/mobile.jpg"
+        val name = java.security.MessageDigest.getInstance("SHA-256").digest(cover.toByteArray()).joinToString("") { "%02x".format(it) }
+        val before = FakeSpotify.png(size = 4)
+        val file = File(app.cacheDir, "$ARTWORK_DIR/$name").apply { parentFile?.mkdirs(); writeBytes(before); setLastModified(0) }
+        val redrawn = AtomicInteger()
+        val real = widgetsUpdaterAsShipped
+        MainActivity.widgetsUpdater = { context -> real(context); redrawn.incrementAndGet() }
+        fake.handler = { request ->
+            if (request.url.host == "img.example") {
+                FakeSpotify.image(request, FakeSpotify.png(size = 8))
+            } else {
+                FakeSpotify.html(request, FakeSpotify.trackPage("Cover Song", "Cover Artist · Song", cover))
+            }
+        }
+        launch()
+
+        // Robolectric's network is mobile data, which costs.
+        typeUrl("https://open.spotify.com/track/$TRACK_ID")
+        click(string(R.string.resolve_button))
+        waitForText("Cover Song")
+        waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(hasTestTag(ARTWORK_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitForIdle()
+        assertTrue(fake.requestedUrls.none { it == cover })
+        assertTrue(before.contentEquals(file.readBytes()))
+        assertEquals(0, redrawn.get())
+        file.delete()
+    }
+
+    @Test
     fun resultShowsTheCoverWhenItLoads() {
         fake.handler = { request ->
             if (request.url.host == "img.example") {

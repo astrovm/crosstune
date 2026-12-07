@@ -27,6 +27,15 @@ import java.security.MessageDigest
 /** Where covers are kept, in the app's cache. */
 internal const val ARTWORK_DIR = "artwork"
 
+/** Where an old cover is asked about again, out of sight, and what's done when its picture changed. */
+internal class CoverChecks(
+    val scope: CoroutineScope,
+    /** Whether it may be asked now: on a network that costs no data, as the big downloads wait for. */
+    val mayCheck: () -> Boolean,
+    /** Told once a cover's picture changed, e.g. for the widgets to draw it. */
+    val onChanged: suspend () -> Unit
+)
+
 /** A cover on disk is asked about again once it's this old: covers rarely change, and each ask costs a request. */
 internal const val MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000L
 
@@ -39,10 +48,10 @@ internal const val LOOK_EVERY_MS = 60 * 60 * 1000L
  * Artwork is decoration, so any failure just means no image.
  *
  * A cover on disk shows as it is, never held up by the network. Some addresses keep the same one
- * after the picture changes (a YouTube video's thumbnail does), so, given a [checks] scope, one
- * older than [MAX_AGE_MS] is asked about again in the background, as long as [mayCheck] says the
- * network costs no data: the server answers "not modified" in a few bytes, or sends the new picture,
- * which then replaces the old one on disk and on screen ([refreshed], [onRefreshed]). Offline, on a
+ * after the picture changes (a YouTube video's thumbnail does), so, given [checks], one older than
+ * [MAX_AGE_MS] is asked about again in the background, as long as it may be (a network that costs no
+ * data): the server answers "not modified" in a few bytes, or sends the new picture, which then
+ * replaces the old one on disk and on screen ([refreshed], and [CoverChecks.onChanged]). Offline, on a
  * metered network or on any failure, the old cover stays, without a word. Each address is looked
  * at once an hour at most, however often it's drawn.
  */
@@ -52,12 +61,8 @@ internal class ArtworkLoader(
     private val cacheDir: File? = null,
     /** Where the covers of songs kept offline go, never dropped, away from the app's cache Android may clear. */
     private val keptDir: File? = null,
-    /** Where a cover is asked about again in the background; with none, a cover on disk is never asked about. */
-    private val checks: CoroutineScope? = null,
-    /** Whether a cover may be asked about now: on a network that costs no data, as the big downloads wait for. */
-    private val mayCheck: () -> Boolean = { false },
-    /** Told once a cover's picture changed, e.g. for the widgets to draw it. */
-    private val onRefreshed: suspend () -> Unit = {},
+    /** How an old cover is asked about again; with none, a cover on disk is never asked about. */
+    private val checks: CoverChecks? = null,
     private val clock: () -> Long = System::currentTimeMillis
 ) : Covers {
     /** Sized by memory rather than count, since a playlist's covers come by the hundred. */
@@ -177,7 +182,7 @@ internal class ArtworkLoader(
      * Last-Modified), so for the same picture the answer is a 304 with no picture in it.
      */
     private fun checkAgain(url: String) {
-        val scope = checks ?: return
+        val checks = checks ?: return
         // A cover kept as a file, not fetched from anywhere, has nothing to ask.
         val httpUrl = url.toHttpUrlOrNull() ?: return
         val now = clock()
@@ -185,17 +190,17 @@ internal class ArtworkLoader(
             if (looked[url]?.let { now - it < LOOK_EVERY_MS } == true) return
             looked.put(url, now)
         }
-        scope.launch { if (askAgain(url, httpUrl, now)) onRefreshed() }
+        checks.scope.launch { askAgain(checks, url, httpUrl, now) }
     }
 
-    /** Whether the cover on disk was found changed, and replaced. */
-    private suspend fun askAgain(url: String, httpUrl: HttpUrl, now: Long): Boolean {
+    /** Asks the server about the cover on disk, if it's due; one found changed is replaced, and [CoverChecks.onChanged] says so. */
+    private suspend fun askAgain(checks: CoverChecks, url: String, httpUrl: HttpUrl, now: Long) {
         val shown = withContext(ioDispatcher) {
             val files = listOfNotNull(keptFile(url), cachedFile(url)).filter(File::isFile)
             files.takeIf { it.isNotEmpty() && now - it.first().lastModified() >= MAX_AGE_MS }
-        } ?: return false
-        if (!mayCheck()) return false
-        return try {
+        } ?: return
+        if (!checks.mayCheck()) return
+        val changed = try {
             val sent = Validators.of(validatorsFile(shown.first()))
             val request = Request.Builder().url(httpUrl).get().apply {
                 sent.etag?.let { header("If-None-Match", it) }
@@ -211,6 +216,7 @@ internal class ArtworkLoader(
         } catch (_: IOException) {
             false
         }
+        if (changed) checks.onChanged()
     }
 
     /** Puts a cover that came again over the ones on disk; whether its picture is another. */
