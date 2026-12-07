@@ -1702,6 +1702,20 @@ class ExactMatcherTest {
         assertEquals("https://music.youtube.com/watch?v=6q6GtPdVHL4", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata("I Can't Stop The Loneliness", "ANRI")) })
     }
 
+    // Apple's US store finds the song by an artist it writes in Latin letters, and Japan's store names the link's artist:
+    // the album of Apple's take then tells two rows of the song apart.
+    @Test
+    fun anArtistAnotherStoreNamesLetsApplesAlbumPickTheRow() {
+        val song = MusicMetadata("Fake Song", "偽バンド", lengthMs = 240_000)
+        val ours = youTubeMusicRow("Fake Song", "Nise Band • Real Album • 4:00", videoId = "real0000000")
+        val other = youTubeMusicRow("Fake Song", "Nise Band • Other Album • 4:00", videoId = "other000000")
+        for (rows in listOf(listOf(ours, other), listOf(other, ours))) {
+            namesAndTabs(songs = rows, apple = mapOf("US" to appleSong("Fake Song", "Nise Band", 240_000, album = "Real Album")),
+                elsewhere = mapOf("JP" to appleSong("Fake Song", "偽バンド", 240_000)))
+            assertEquals("https://music.youtube.com/watch?v=real0000000", runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, song) })
+        }
+    }
+
     @Test
     fun aSongNamedOtherwiseAtHomeIsItUpToTheSameLengthGiveOrTakeEightSeconds() {
         val song = MusicMetadata("Stay With Me", "Miki Matsubara")
