@@ -305,6 +305,20 @@ class RubyLineTest {
     }
 
     @Test
+    fun koreanIsLaidOutAsKoreanBrokenBetweenItsWords() {
+        val style = TextStyle(fontSize = 20.sp, lineBreak = LineBreak.Paragraph)
+        val korean = style.writing("사랑해 너를 정말로")
+        assertEquals(LocaleList("ko"), korean.localeList)
+        assertEquals(LineBreak.WordBreak.Phrase, korean.lineBreak.wordBreak)
+        // Only how it breaks between words changes: the style's own way of filling its rows stays.
+        assertEquals(LineBreak.Paragraph.strategy, korean.lineBreak.strategy)
+        assertEquals(LineBreak.Paragraph.strictness, korean.lineBreak.strictness)
+        // Chinese and Hebrew are laid out as they were.
+        assertEquals(style, style.writing("晴天"))
+        assertEquals(style, style.writing("שלום עולם"))
+    }
+
+    @Test
     fun aRowMayNotBreakOnlyInsideAPieceWithAReading() {
         // の東京にの都庁舎へ: inside 東京 at 2, inside 都庁舎 at 6 and 7. Before and after each piece, and inside one with no reading, it may.
         val parts = listOf(Ruby("の"), Ruby("東京", "とうきょう"), Ruby("にの"), Ruby("都庁舎", "とちょうしゃ"), Ruby("へ"))
@@ -431,6 +445,20 @@ class RubyLineTest {
         val places = readingPlaces(parts, words, cardOver, measurer)
         assertEquals(listOf("saranghaeyo"), places.map { it.reading })
         assertTrue(places.single().row in 1 until words.lineCount)
+    }
+
+    @Test
+    fun aKoreanCardBreaksOnlyBetweenWordsAndKeepsEachWordsReadingOverIt() {
+        // A Korean card as PracticeScreen lays it out, in 220 px: Android 16 breaks it at a space, not inside 정말로.
+        val text = "사랑해 너를 정말로"
+        val card = TextStyle(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold).writing(text)
+        val cardOver = readingStyle(card, CardSide().readingScale)
+        val parts = Readings.rubyOf(text, "saranghae neoreul jeongmallo")
+        val words = measurer.measure(rubyText(parts, measurer.spacing(card, cardOver, Density(1f))), card, constraints = Constraints(maxWidth = 220))
+        val rows = (0 until words.lineCount).map { text.substring(words.getLineStart(it), words.getLineEnd(it)) }
+        assertEquals(listOf("사랑해 너를 ", "정말로"), rows)
+        // "jeongmallo" over the row that holds all of 정말로.
+        assertEquals(listOf("saranghae neoreul" to 0, "jeongmallo" to 1), readingPlaces(parts, words, cardOver, measurer).map { it.reading to it.row })
     }
 
     @Test

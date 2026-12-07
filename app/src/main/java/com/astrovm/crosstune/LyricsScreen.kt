@@ -2553,9 +2553,16 @@ internal fun rowShifts(read: Set<Int>, rows: Int, room: Float): List<Float> {
 
 /**
  * This style for [text]: Japanese told to be Japanese, which Android then breaks between phrases,
- * at their spaces, rather than inside a word, and draws with Japan's shapes of kanji.
+ * at their spaces, rather than inside a word, and draws with Japan's shapes of kanji. Korean told to
+ * be Korean and broken by phrase, which keeps its spaced words whole from Android 16, where it's
+ * otherwise broken between any two syllables; before, Android breaks it as it did.
  */
-internal fun TextStyle.writing(text: String): TextStyle = if (text.any(Readings::isKana)) copy(localeList = LocaleList("ja"), lineBreak = LineBreak.Heading) else this
+internal fun TextStyle.writing(text: String): TextStyle = when {
+    text.any(Readings::isKana) -> copy(localeList = LocaleList("ja"), lineBreak = LineBreak.Heading)
+    text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HANGUL } ->
+        copy(localeList = LocaleList("ko"), lineBreak = lineBreak.copy(wordBreak = LineBreak.WordBreak.Phrase))
+    else -> this
+}
 
 /**
  * A line height for [words] that's as tall as a row of them with a row of each of [over] on top, as
