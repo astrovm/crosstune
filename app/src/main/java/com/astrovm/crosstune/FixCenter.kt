@@ -324,16 +324,15 @@ internal class FixBarPlace(private val scroll: ScrollState) {
     }
 
     /**
-     * Laid out around the page's scroll. Once the page is measured with the bar or without it, it knows its new end, so
-     * it can scroll with the bar there, before anything's placed. Scrolled before, at the end, it would stop at the old end.
+     * Laid out around the page's scroll. Where it scrolls to is worked out from where it was, before the page is measured
+     * with the bar or without it: measured shorter, it's already held to the new end. Once measured, it knows that end, so
+     * it can scroll there, before anything's placed. Scrolled before, at the end, it would stop at the old end.
      */
     val scrolling: Modifier = Modifier.layout { measurable, constraints ->
+        val to = change?.let { gets -> scrollWithBar(scroll.value, MainPageTop.roundToPx(), height, gets) }
+        change = null
         val placeable = measurable.measure(constraints)
-        change?.let { gets ->
-            change = null
-            val to = scrollWithBar(scroll.value, MainPageTop.roundToPx(), height, gets)
-            scroll.dispatchRawDelta((to - scroll.value).toFloat())
-        }
+        if (to != null) scroll.dispatchRawDelta((to - scroll.value).toFloat())
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
 

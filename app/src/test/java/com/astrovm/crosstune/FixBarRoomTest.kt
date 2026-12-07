@@ -630,6 +630,28 @@ class FixBarRoomTest {
     }
 
     @Test
+    fun aSongAtTheEndOfThePageStaysThereAsTheLastFixTakesTheBarFromIt() = songStaysAsTheLastFixGoes(short = 0f)
+
+    @Test
+    fun aSongJustShortOfTheEndOfThePageStaysThereAsTheLastFixTakesTheBarFromIt() = songStaysAsTheLastFixGoes(short = 60f)
+
+    /** Scrolled [short] of the page's end, the page, shorter by the bar, mustn't scroll on by the bar again. */
+    private fun songStaysAsTheLastFixGoes(short: Float) {
+        val allBroken = allBroken.copy(history = recent(20))
+        val state = mutableStateOf(allBroken)
+        show(state)
+        assertFalse(pinned())
+        scrollPage(100_000f)
+        scrollPage(-short)
+        val top = bounds(song(19)).top
+        val tops = eachFrame(change = { state.value = allBroken.copy(intercepted = emptySet(), canFollowApps = true, reminder = Reminder()) }) {
+            bounds(song(19)).top
+        }
+        assertTrue(compose.onAllNodesWithTag(FIX_BAR_TAG).fetchSemanticsNodes().isEmpty())
+        assertTrue("Song 19 moved, frame by frame from $top: $tops", tops.all { abs(it - top) <= 1f })
+    }
+
+    @Test
     fun aSongInSightAtTheEndOfThePageStaysThereAsSomethingToFixPutsTheBarInIt() {
         // Scrolled to the end, the page can only scroll on by the bar once it's laid out with it, so it's longer.
         val fixed = allBroken.copy(history = recent(20), intercepted = emptySet(), canFollowApps = true, reminder = Reminder())
