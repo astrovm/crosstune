@@ -1302,12 +1302,16 @@ internal object Readings {
     private const val POINTS = ".．"
 
     /**
-     * The digit at [at] as written half width, when it's a full-width one in a number of more than one digit: ２１人 reads as
-     * 21人 does. Each full-width digit is a word of its own to the dictionaries, so ２１人 would be に and １人, ひとり.
+     * The digit at [at] as written half width, when it's a full-width one in a number of more than one digit, or on either
+     * side of a point between digits: ２１人 reads as 21人 does, and ２．２人 as 2．2人. Each full-width digit is a word of
+     * its own to the dictionaries, so ２１人 would be に and １人, ひとり, and ２．２人 に． and ふたり.
      */
     private fun halfWidthInNumber(line: String, at: Int): Char? = line[at].takeIf { it in '０'..'９' }
-        ?.takeIf { line.getOrNull(at - 1)?.isDigit() == true || line.getOrNull(at + 1)?.isDigit() == true }
+        ?.takeIf { line.getOrNull(at - 1)?.isDigit() == true || line.getOrNull(at + 1)?.isDigit() == true || afterPoint(line, at) || beforePoint(line, at) }
         ?.let { '0' + (it - '０') }
+
+    /** Whether the digit at [at] comes before a point between digits, the 1 of 1.5 or 1．5. */
+    private fun beforePoint(line: String, at: Int) = line.getOrNull(at + 1)?.let { it in POINTS } == true && line.getOrNull(at + 2)?.isDigit() == true
 
     /** Digits, also as written full width, and the kanji counting with them. */
     private val KANJI_DIGITS = ("1一2二3三4四5五6六7七8八9九" + "１一２二３三４四５五６六７七８八９九").chunked(2).associate { it[0] to it[1] }

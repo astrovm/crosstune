@@ -4403,6 +4403,11 @@ class ReadingsTest {
                 assertEquals("$withUniDic", "１２３４．５円", wide.text)
                 assertEquals("$withUniDic", "1234.5円", wide.lookup)
                 assertEquals("$withUniDic", "1234．5えん", reading("１２３４．５円").reading)
+                // A lone digit after the point counts nothing on its own: 1.2人 isn't 1. and ふたり, nor ２．２人 に． and ふたり.
+                assertEquals("$withUniDic", "1.2にん", reading("1.2人").reading)
+                assertEquals("$withUniDic", "2．2にん", reading("２．２人").reading)
+                assertEquals("$withUniDic", "1.4じかん", reading("1.4時間").reading)
+                assertEquals("$withUniDic", "2.2人", Readings.words("２．２人", Script.JAPANESE).single().lookup)
                 // A point not between two digits ends a sentence or starts a number: those read as they did.
                 assertEquals("$withUniDic", "それは1234.", reading("それは1234.").reading)
                 assertEquals("$withUniDic", "5円", Readings.words(".5円", Script.JAPANESE).single().text)
