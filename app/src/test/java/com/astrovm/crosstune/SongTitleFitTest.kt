@@ -120,16 +120,24 @@ class SongTitleFitTest {
     }
 
     /**
-     * [layout] would break a word or [kept] apart as big as [style] sets it, and as made it doesn't. With readings over [parts], it's laid
-     * out at full size spaced out for them at that size, as the sheet does.
+     * [layout] would break a word or [kept] apart as big as [style] sets it, and as made it doesn't. A step bigger than it's made, it would
+     * break one too, or a reading would be wider than a row. With readings over [parts], it's laid out at each size spaced out for them
+     * at that size, as the sheet does.
      */
     private fun assertMadeToFit(layout: TextLayoutResult, style: TextStyle, kept: IntRange = IntRange.EMPTY, parts: List<Ruby>? = null) {
-        val full = if (parts == null) at(layout, style) else {
-            val spaced = rubyText(parts, measurer.spacing(style, readingStyle(style, READING_SCALE), composeRule.density))
-            measurer.measure(spaced, style, constraints = layout.layoutInput.constraints)
+        fun at(size: TextUnit) = if (parts == null) at(layout, style, size) else {
+            val sized = style.copy(fontSize = size)
+            val spaced = rubyText(parts, measurer.spacing(sized, readingStyle(sized, READING_SCALE), composeRule.density))
+            measurer.measure(spaced, sized, constraints = layout.layoutInput.constraints)
         }
+        val full = at(style.fontSize)
         assertFalse("${lines(full)}, as big as it's set, keeps its words whole: nothing to show", breaksWhereLinesMay(full, kept))
         assertTrue("${lines(layout)} breaks inside a word", breaksWhereLinesMay(layout, kept))
+        // And made no smaller than that takes: a step bigger, it breaks a word or a piece, or a reading is wider than a row.
+        val step = (layout.layoutInput.style.fontSize.value + FITTING_STEP).sp
+        val bigger = at(step)
+        val readingsFit = parts == null || measurer.readingsFit(parts.mapNotNull { it.reading }, style, READING_SCALE, layout.layoutInput.constraints.maxWidth)(step)
+        assertFalse("${lines(bigger)}, a step bigger, keeps its words whole too, its readings fitting: $readingsFit", breaksWhereLinesMay(bigger, kept) && readingsFit)
         assertWhole(layout)
     }
 
