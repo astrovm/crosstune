@@ -3490,6 +3490,47 @@ class ReadingsTest {
     }
 
     @Test
+    fun theOldKanaWiAndWeAreLatinLettersInBothRomaji() {
+        // Said い and え today, they're i and e, as said and as typed.
+        val kana = listOf("ゐ" to "i", "ヰ" to "i", "ゑ" to "e", "ヱ" to "e", "まゐる" to "mairu", "んゐ" to "n'i", "んゑ" to "n'e") +
+            // A small kana or a long mark after them reads as it does after い and え.
+            listOf("ヰィ" to "ii", "ヱェ" to "ee", "ヰー" to "ii", "ゑー" to "ee", "ゐぃ" to "ii") +
+            // Voiced, they're vi and ve, as ヴィ and ヴェ: written as one kana, or with the mark after it. ヷ and ヺ are va and vo.
+            listOf("ヸ" to "vi", "ヹ" to "ve", "ゐ\u3099" to "vi", "ゑ\u3099" to "ve", "ヰ\u3099" to "vi", "ヷ" to "va", "ヺ" to "vo", "わ\u3099" to "va", "を\u3099" to "vo")
+        val forms = listOf(false, true).flatMap { typed -> kana.map { (written, _) -> "romaji ${if (typed) "typed" else "said"} $written ${Readings.romaji(written, typed)}" } }
+        val formsExpected = listOf("said", "typed").flatMap { form -> kana.map { (written, latin) -> "romaji $form $written $latin" } }
+        // As other kana are.
+        assertEquals(listOf("ii", "ee", "ii", "ee", "ii", "vi", "ve"), listOf("イィ", "エェ", "イー", "えー", "いぃ", "ヴィ", "ヴェ").map { Readings.romaji(it) })
+        // A katakana word a dictionary knows, ニッカウヰスキー, one none does, and words in hiragana; and words whose
+        // kanji were put right, which read the kana around them as written.
+        val lines = listOf("ニッカウヰスキー" to "nikkauisukii", "ヰスキー" to "isukii", "ヱビス" to "ebisu", "ゑひもせす" to "ehimosesu")
+        val putRight = listOf(
+            Triple("住まゐ", listOf(Ruby("住", "す", Reader.CHATGPT), Ruby("まゐ")), "sumai"),
+            Triple("植ゑる", listOf(Ruby("植", "う", Reader.CHATGPT), Ruby("ゑる")), "ueru")
+        )
+        fun romaji(dictionary: String): List<String> = lines.flatMap { (text, _) ->
+            val line = Readings.of(listOf(text), Script.JAPANESE).single()
+            val words = Readings.words(text, Script.JAPANESE)
+            listOf(
+                "$dictionary $text line said ${line.romanized}", "$dictionary $text line typed ${line.typed}",
+                "$dictionary $text words said ${words.joinToString("") { it.romanized.orEmpty() }}",
+                "$dictionary $text words typed ${words.joinToString("") { it.typed.orEmpty() }}"
+            )
+        } + putRight.flatMap { (text, parts, _) ->
+            val words = Readings.asShown(Readings.words(text, Script.JAPANESE), parts)
+            listOf(
+                "$dictionary $text put right said ${words.joinToString("") { it.romanized.orEmpty() }}",
+                "$dictionary $text put right typed ${words.joinToString("") { it.typed.orEmpty() }}"
+            )
+        }
+        val expected = listOf("ipadic", "unidic").flatMap { dictionary ->
+            lines.flatMap { (text, latin) -> listOf("line said", "line typed", "words said", "words typed").map { "$dictionary $text $it $latin" } } +
+                putRight.flatMap { (text, _, latin) -> listOf("said", "typed").map { "$dictionary $text put right $it $latin" } }
+        }
+        assertEquals((formsExpected + expected).joinToString("\n"), (forms + romaji("ipadic") + TestUniDic.reading { romaji("unidic") }).joinToString("\n"))
+    }
+
+    @Test
     fun oldVerbEndingsWrittenWithABigTsuReadAsSmallTsu() {
         val historical = listOf(
             "待つて" to listOf("待つて", "待って", "待つ", "matte"),

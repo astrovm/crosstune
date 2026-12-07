@@ -3107,7 +3107,7 @@ internal object Readings {
 
     /**
      * Kana in Latin letters, the Hepburn way: しゃ is sha, っ doubles what follows, ー lengthens the
-     * vowel before; を is o, as it's said, or wo, as it's [typed].
+     * vowel before; を is o, as it's said, or wo, as it's [typed]; the old ゐ and ゑ are i and e either way.
      */
     fun romaji(kana: String, typed: Boolean = false): String {
         val hira = hiragana(kana)
@@ -3162,9 +3162,14 @@ internal object Readings {
             "やゆよ" to listOf("ya", "yu", "yo"),
             "らりるれろ" to listOf("ra", "ri", "ru", "re", "ro"),
             "わをん" to listOf("wa", "o", "n"),
+            // The old ゐ and ゑ are said い and え today, so they're i and e, typed too: wi and we type うぃ and うぇ on a
+            // phone's keyboard, not ゐ and ゑ, and i and e type the い and え they're said as.
+            "ゐゑ" to listOf("i", "e"),
             "ぁぃぅぇぉ" to listOf("a", "i", "u", "e", "o"),
             "ゃゅょゎ" to listOf("ya", "yu", "yo", "wa"),
-            "ゔ" to listOf("vu")
+            "ゔ" to listOf("vu"),
+            // The w row voiced, which hiragana has no kana for: ヸ is ゐ with ゛, said vi as ヴィ is.
+            "ヷヸヹヺ" to listOf("va", "vi", "ve", "vo")
         )
         rows.forEach { (kana, latin) -> kana.forEachIndexed { index, c -> put(c, latin[index]) } }
     }
@@ -3181,6 +3186,8 @@ internal object Readings {
         // The rest katakana writes words from other languages with: イェーガー, シェル, ジェット, チェック, ウォーク, ヴィーナス.
         put("いぇ", "ye"); put("うぉ", "wo"); put("しぇ", "she"); put("じぇ", "je"); put("ちぇ", "che"); put("とぅ", "tu"); put("どぅ", "du")
         put("つぁ", "tsa"); put("つぃ", "tsi"); put("つぇ", "tse"); put("つぉ", "tso"); put("ゔぃ", "vi"); put("ゔぇ", "ve"); put("ゔぉ", "vo")
+        // The w row voiced, written as the kana with ゛ as a mark of its own after it, as hiragana has to: ゐ゙ is vi, as ヸ is.
+        put("わ\u3099", "va"); put("ゐ\u3099", "vi"); put("ゑ\u3099", "ve"); put("を\u3099", "vo")
     }
 
     /**
