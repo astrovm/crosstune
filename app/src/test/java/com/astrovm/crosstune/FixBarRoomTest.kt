@@ -1056,9 +1056,40 @@ class FixBarRoomTest {
     @Config(qualifiers = "en-w200dp-h390dp", fontScale = 2f)
     fun withSomethingToFixAndASongPlayingInAShortWindowEachSongInRecentCanBeScrolledToWhole() = eachSongWhole(allBroken.copy(history = recent(5)))
 
+    @Test
+    @Config(qualifiers = "en-w200dp-h340dp", fontScale = 2f)
+    fun inAShortWindowTheTopBarGoesIntoThePageAsASongStartsPlaying() {
+        // With nothing playing, the page keeps 118 dp under the pinned top bar; with what's playing, 40.
+        val state = mutableStateOf(allFine)
+        show(state)
+        assertFalse(inThePage(settings()))
+        state.value = allFine.copy(playingNow = allBroken.playingNow)
+        compose.waitForIdle()
+        assertTrue(inThePage(settings()))
+        eachSongScrolledToWhole()
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h390dp", fontScale = 2f)
+    fun inAShortWindowTheTopBarGoesIntoThePageAsSomethingToFixComes() {
+        // With a song playing, the page keeps 90 dp under the pinned top bar: a third of it, and a song, but not the bar of things to fix.
+        val state = mutableStateOf(allFine.copy(playingNow = allBroken.playingNow))
+        show(state)
+        assertFalse(inThePage(settings()))
+        state.value = allBroken.copy(history = recent(5))
+        compose.waitForIdle()
+        assertTrue(inThePage(settings()))
+        eachSongScrolledToWhole()
+    }
+
     /** With [state], each of the 5 songs in Recent can be scrolled into sight whole. */
     private fun eachSongWhole(state: UiState) {
         show(state)
+        eachSongScrolledToWhole()
+    }
+
+    /** Each of the 5 songs in Recent can be scrolled into sight whole. */
+    private fun eachSongScrolledToWhole() {
         repeat(5) {
             song(it).performScrollTo()
             compose.waitForIdle()
