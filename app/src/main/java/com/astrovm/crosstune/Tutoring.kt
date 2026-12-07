@@ -284,6 +284,24 @@ internal class Tutoring(
         listOf(wordJob, explanationJob, songExplanationJob, songFactsJob, questionJob, songQuestionJob, wordsToKnowJob, artistJob, examplesJob).forEach { it?.cancel() }
     }
 
+    /**
+     * The words shown are in other lines now, line [Int] before at [moved]'s, or gone: what was asked about a line moves
+     * with it. What's still being asked is for the line where it was, so it stops, to be asked again.
+     */
+    fun linesMoved(moved: (Int) -> Int?) {
+        listOf(explanationJob, questionJob, examplesJob).forEach { it?.cancel() }
+        val learning = uiState.learning
+        val about = learning.questionsAbout?.let(moved)
+        uiState = uiState.copy(
+            learning = learning.copy(
+                explanation = learning.explanation?.takeIf { !it.writing }?.let { explained -> moved(explained.index)?.let { explained.copy(index = it) } },
+                questionsAbout = about,
+                questions = if (about == null) emptyList() else learning.questions.filterNot { it.writing },
+                examples = learning.examples?.takeIf { it.asking.value != null || it.asking.failed }?.let { found -> moved(found.index)?.let { found.copy(index = it) } }
+            )
+        )
+    }
+
     /** Stops the explanations being written, as another model is picked to write them. */
     fun stopExplaining() {
         explanationJob?.cancel()

@@ -232,6 +232,12 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val cover = song.artworkUrl ?: state.result?.takeIf { SongNames.same(it.title, song.title) && SongNames.sameArtist(it.artist, song.artist) }?.artworkUrl
     // The line open to study, over the words.
     var studying by rememberSaveable(song) { mutableStateOf<Int?>(null) }
+    // How it was written when opened, so it stays open on that line when lines before it go, e.g. a blank one, as another copy times the words.
+    var studied by rememberSaveable(song) { mutableStateOf<String?>(null) }
+    val openLine = { line: Int ->
+        studying = line
+        studied = state.wordLines.getOrNull(line)
+    }
     // The sheet about the whole song, open at what it means, its words to know, or its artist.
     var songTab by rememberSaveable(song) { mutableStateOf<SongTab?>(null) }
     // A problem with the words being reported.
@@ -432,10 +438,10 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                             )
                         }
                     } else if (shown == LyricsShown.TIMED) {
-                        TimedLyrics(state, actions, timedList, syncing, onStudy = { studying = it })
+                        TimedLyrics(state, actions, timedList, syncing, onStudy = openLine)
                     } else if (state.learning.shows || (state.chords.on && state.chords.sheet != null)) {
                         // Read line by line, each with what helps read it, or its chords.
-                        LyricLines(state, onStudy = { studying = it })
+                        LyricLines(state, onStudy = openLine)
                     } else {
                         PlainLyrics(state.lyrics, state.learning.wordsScale, state.wordsCentered)
                     }
@@ -478,7 +484,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         })
     }
     choosing?.let { practise -> ChooseLinesSheet(state, actions, practise, onDismiss = { choosing = null }) }
-    studying?.let { line ->
+    studying?.let { lineNowAt(it, studied, state.wordLines) }?.let { line ->
         LineSheet(line, state, actions) {
             studying = null
             actions.onDismissWord()

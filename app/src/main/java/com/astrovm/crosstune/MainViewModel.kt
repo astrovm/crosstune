@@ -3151,11 +3151,37 @@ internal class MainViewModel(
         // Or put in time by hand while the copies were looked for, which kept the better times meanwhile.
         if (byHand(song)) return finder.keep(song, found)
         if (!mayRetime(song)) return
+        val was = wordLines()
         useFoundTiming(song, better)
         uiState = uiState.copy(lyricLines = adjustedLines(syncPoints), lyricsSynced = syncPoints.isNotEmpty(), lyricsTimedByEar = false, lyricsOffTake = timedForAnother(song))
+        if (wordLines() != was) linesMoved(MovedLines(was, wordLines()))
         followSavedLines(song)
+        // Lines kept while the words had no timing are timed by the copy's.
+        timeSavedLines(song)
         // They may end elsewhere now, so a place heard past the end of what plays may be in them, or no longer.
         keepInTime()
+    }
+
+    /**
+     * The words shown are in other lines now, as [moved] says, e.g. timed by another copy that leaves out their blank lines:
+     * what was worked out line by line moves with its line. What's still being worked out is for the lines as they were,
+     * and what a line now never had, so both are worked out again for these (Issue #1578).
+     */
+    private fun linesMoved(moved: MovedLines) {
+        val learning = uiState.learning
+        val reading = readingsJob?.isActive == true
+        readingsJob?.cancel()
+        if (learning.translating) translationJob?.cancel()
+        uiState = uiState.copy(
+            learning = learning.copy(
+                lines = (if (reading) null else moved.carried(learning.lines)).orEmpty(),
+                translations = (if (learning.translating) null else moved.carried(learning.translations)).orEmpty(),
+                translating = false
+            )
+        )
+        uiState.repeating?.let { line -> moved.of(line)?.let { uiState = uiState.copy(repeating = it) } ?: stopRepeating() }
+        tutoring.linesMoved(moved::of)
+        learn()
     }
 
     /** Whether [song]'s words may still be timed anew: they're still shown, and no one has put them in time, by hand or by the singing. */
