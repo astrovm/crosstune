@@ -5607,14 +5607,9 @@ internal class MainViewModel(
         val chords = uiState.chords
         val lines = wordLines()
         if (!chords.on || uiState.lyrics.isEmpty() || chords.loading || chords.tried) return
-        // Kept with these very lines, but worked out otherwise, as translated into another language since, even before the
-        // app was closed: the sheet kept shows with the words, on the same frame, as it would if they'd been kept as they are.
-        kept[RecordingKey.of(song)]?.let { words ->
-            val sheet = words.chords.sheet
-            if (sheet != null && words.wordLines == lines) {
-                uiState = uiState.copy(chords = chords.copy(tried = true, sheet = sheet))
-                return
-            }
+        keptSheet(song, lines)?.let { sheet ->
+            uiState = uiState.copy(chords = chords.copy(tried = true, sheet = sheet))
+            return
         }
         viewModelScope.launchKept({ chordsJob = it }) {
             uiState = uiState.copy(chords = uiState.chords.copy(loading = true))
@@ -5636,6 +5631,16 @@ internal class MainViewModel(
             // Many songs in one have no one sheet to miss.
             if (answer == ChordFinder.Chords.None && !SongNames.manySongs(song)) problemFound(SongProblem.NO_CHORDS)
         }
+    }
+
+    /**
+     * The sheet kept with [song]'s words, when they were kept with these very [lines] but worked out otherwise, as
+     * translated into another language since, even before the app was closed: it shows with the words, on the same
+     * frame, as it would if they'd been kept as they are.
+     */
+    private fun keptSheet(song: MusicMetadata, lines: List<String>): ChordSheet? {
+        val words = kept[RecordingKey.of(song)] ?: return null
+        return words.chords.sheet.takeIf { words.wordLines == lines }
     }
 
     /** Looks the chords up again, after a site wouldn't answer. */
