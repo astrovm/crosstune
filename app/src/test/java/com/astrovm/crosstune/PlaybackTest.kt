@@ -6050,12 +6050,12 @@ class PlaybackTest {
 
     @Test
     @Config(shadows = [OddControllers::class])
-    fun eachControlLeavesAnAppAloneWhoseSessionDied() {
+    fun eachControlLeavesAnAppAloneWhoseSessionCantBeRead() {
         allow()
         val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd")
         shadowOf(sessions).addController(spotify)
         val session = playback.matching(song).single().source
-        // A session that died, or a parcel too large, is said by throwing as it's asked how it plays.
+        // A transaction to the media service that failed, as for a parcel too large, is said by throwing as it's asked how it plays.
         OddControllers.dead += spotify
         everyControl(session, "com.spotify.music")
         assertTrue(modes.told.isEmpty())
@@ -6065,7 +6065,7 @@ class PlaybackTest {
     @Config(shadows = [OddControllers::class])
     fun aSessionThatDiedBeforeNamingItsAppIsGone() {
         allow()
-        // Android 8 to 14 give no app for a session that died before its app was first asked.
+        // Android 8 to 14 give no app once a transaction to the media service fails.
         val unnamed = player("com.example.gone", "Gone", "Blinding Lights", "The Weeknd")
         OddControllers.unnamed += unnamed
         shadowOf(sessions).addController(unnamed)
@@ -6099,7 +6099,10 @@ class PlaybackTest {
         }
     }
 
-    /** Controllers as Android gives them for a session gone wrong: [dead] throw as they're asked how they play, [unnamed] name no app. */
+    /**
+     * Controllers as Android gives them once a transaction to the system's media service fails, or the service itself does:
+     * [dead] throw as they're asked how they play, [unnamed] name no app.
+     */
     @Implements(MediaController::class)
     class OddControllers : ShadowMediaController() {
         @RealObject
@@ -6107,7 +6110,7 @@ class PlaybackTest {
 
         @Implementation
         override fun getPlaybackState(): PlaybackState? =
-            if (real in dead) throw RuntimeException(RemoteException("Transaction failed: the session died")) else super.getPlaybackState()
+            if (real in dead) throw RuntimeException(RemoteException("Transaction to the media service failed")) else super.getPlaybackState()
 
         @Implementation
         fun getPackageName(): String? = if (real in unnamed) null else reflector(Unshadowed::class.java, real).getPackageName()

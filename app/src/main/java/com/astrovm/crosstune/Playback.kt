@@ -1169,7 +1169,10 @@ internal class MediaSessionPlayback(
 
     override fun unnamedUpdates(): Flow<Unnamed?> = changes(::playingUnnamed)
 
-    /** The sessions with an app: one that died before its app was first asked names none (Android 8 to 14), and is gone. */
+    /**
+     * The sessions with an app. The system's media service answers for a session, not its app, so an app that dies doesn't
+     * stop it. A transaction that fails, or the service itself failing, does: Android 8 to 14 then give no app, and that one is gone.
+     */
     private fun List<MediaController>.named() = filter { it.packageName != null }
 
     private fun activeSessions(): List<MediaController> = sessions.getActiveSessions(listener).named().also { controllers ->
@@ -1180,8 +1183,8 @@ internal class MediaSessionPlayback(
 
     /**
      * Has [control] reach the music apps. One that can't be reached is left as it is: notification access taken back
-     * meanwhile, a session that died, a parcel too large or that can't be read, as an app's own extras, or a phone's own
-     * media sessions failing. Android says each by throwing a RuntimeException of some kind.
+     * meanwhile, a transaction to the system's media service that failed, as for a parcel too large or that can't be
+     * read, as an app's own extras, or that service itself failing. Android says each by throwing a RuntimeException of some kind.
      */
     private inline fun controlling(control: () -> Unit) {
         try {
