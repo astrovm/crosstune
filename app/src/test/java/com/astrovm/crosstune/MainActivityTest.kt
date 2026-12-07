@@ -165,7 +165,7 @@ class MainActivityTest {
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.connectionFactory = ::AndroidConnection
-        MainActivity.widgetsUpdater = { context -> CrosstuneWidget.updateAllWidgets(context) }
+        MainActivity.widgetsUpdater = widgetsUpdaterAsShipped
     }
 
     // region helpers
@@ -3536,7 +3536,7 @@ class MainActivityTest {
         // Wi-Fi: the one network in use costs no data.
         shadowOf(app.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(null)
         val redrawn = AtomicInteger()
-        val real = MainActivity.widgetsUpdater
+        val real = widgetsUpdaterAsShipped
         MainActivity.widgetsUpdater = { context -> real(context); redrawn.incrementAndGet() }
         fake.handler = { request ->
             if (request.url.host == "img.example") {
@@ -9148,6 +9148,8 @@ class MainActivityTest {
     // endregion
 
     private companion object {
+        /** What redraws the widgets before any test changes it, put back after each, and run by the test that counts. */
+        val widgetsUpdaterAsShipped: suspend (Context) -> Unit = MainActivity.widgetsUpdater
         const val UPDATE_APK = "https://github.com/astrovm/crosstune/releases/download/v99.0.0/Crosstune-v99.0.0.apk"
         const val TRACK_ID = "11dFghVXANMlKmJXsNCbNl"
         const val OTHER_TRACK_ID = "0VjIjW4GlUZAMYd2vXMi3b"
