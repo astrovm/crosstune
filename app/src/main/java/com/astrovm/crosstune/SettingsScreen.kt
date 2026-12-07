@@ -1999,12 +1999,11 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
     }
 }
 
-/** Whether the keyboard leaves less room under the status bar than [tall] pixels: something that tall can't show whole over it. */
+/** Whether the keyboard, if up, leaves less room under the status bar than [tall] pixels: something that tall can't show whole over it. */
 @Composable
 private fun keyboardLeavesLessThan(tall: Int): Boolean {
     val density = LocalDensity.current
-    val keyboard = WindowInsets.ime.getBottom(density)
-    return keyboard > 0 && LocalWindowInfo.current.containerSize.height - keyboard - WindowInsets.statusBars.getTop(density) < tall
+    return LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density) - WindowInsets.statusBars.getTop(density) < tall
 }
 
 @Preview(showBackground = true)
