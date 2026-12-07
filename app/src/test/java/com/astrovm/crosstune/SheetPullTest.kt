@@ -277,6 +277,14 @@ class SheetPullTest {
     }
 
     @Test
+    fun aSheetLetGoWhereItIsAlreadyOutOfSightIsPutAwayOnce() {
+        val pull = pulled(TALL)
+        pull.letGo(0f, FAR, FLICK) { dropped() }
+        frames.toTheEnd()
+        assertEquals(1, gone)
+    }
+
+    @Test
     fun aSheetPutAwayThatIsKeptComesBackUpAndIsASheetToPutAwayAgain() {
         // What shows it doesn't drop it, or shows it again at once, as a tap on what opens it does: it comes back up.
         val pull = pulled(FAR + 4)
