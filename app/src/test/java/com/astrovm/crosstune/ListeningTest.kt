@@ -3742,9 +3742,15 @@ class ListeningTest {
         hearing.song("Smalltown Boy (1991 Remix)", 1.0, artist = "Jimmy Somerville", lengthMs = 288_520)
         waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
         assertTrue(keptWordsOf("Smalltown Boy", asked))
-        // Two seconds on, it's over, so the version heard now is the next song, as a playlist may have it.
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(2))
+        // At its very end, it's over, so the version heard now is the next song, as a playlist may have it. The clock is
+        // moved on to the end to the millisecond.
+        val main = shadowOf(android.os.Looper.getMainLooper())
+        val clock = checkNotNull(controllerModel().uiState.following) { "Expected the words to follow the song" }.clock
+        main.idleFor(java.time.Duration.ofMillis(302_413 - clock.positionAt(SystemClock.elapsedRealtime())))
+        assertEquals(302_413L, clock.positionAt(SystemClock.elapsedRealtime()))
         hearing.song("Smalltown Boy (1991 Remix)", 1.0, artist = "Jimmy Somerville", lengthMs = 288_520)
+        // Taken in at once, as the test runs listening on Dispatchers.Unconfined, before a frame moves the clock on.
+        assertEquals("Smalltown Boy (1991 Remix)", controllerModel().uiState.lyricsFor?.title)
         waitUntil(TIMEOUT_MS) { lit("Smalltown Boy (1991 Remix) one") }
     }
 
