@@ -260,9 +260,13 @@ final class ComposeShape {
         return found;
     }
 
-    /** The arguments the [bits] of the [mask]th $changed or $dirty are of: 3 bits each, after the first, 10 to a mask. */
+    /**
+     * The arguments the [bits] of the [mask]th $changed or $dirty are of: 3 bits each, after the first, 10 to a mask.
+     * A member composable's this has its bits after the arguments'.
+     */
     private List<String> ofChanged(int mask, int bits) {
         List<String> all = parameters();
+        if (!isStatic(method)) all.add("this");
         List<String> found = new ArrayList<>();
         for (int each = 0; each < CHANGED_EACH; each++) {
             int argument = mask * CHANGED_EACH + each;
