@@ -60,7 +60,7 @@ internal suspend fun <T> Flow<T>.firstHeld(
     collect { value ->
         val keepsNow = keeps(value)
         val playing = keepsNow && starts(value)
-        if (!keepsNow || holding?.let { !same(it.first, value) || !it.canPause && !playing } == true) {
+        if (!keepsNow || holding?.breaksOn(value, playing, same) == true) {
             holding?.job?.cancel()
             holding = null
         }
@@ -83,4 +83,7 @@ internal suspend fun <T> Flow<T>.firstHeld(
 
 private class SongHold<T>(val first: T, @Volatile var canPause: Boolean) {
     lateinit var job: Job
+
+    /** Another song, or one not [playing] before a pause may count, ends this hold. */
+    fun breaksOn(value: T, playing: Boolean, same: (T, T) -> Boolean): Boolean = !same(first, value) || !canPause && !playing
 }
