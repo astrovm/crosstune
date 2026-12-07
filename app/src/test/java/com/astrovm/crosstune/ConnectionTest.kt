@@ -52,12 +52,16 @@ class ConnectionTest {
     }
 
     @Test
-    fun theNetworkInUseCostsDataUnlessAndroidSaysItDoesNot() {
-        // Robolectric's default network is mobile data.
-        assertFalse(app.onUnmeteredNetwork())
-        // With none in use, the call has nothing to say it costs.
-        shadowOf(connectivity).setActiveNetworkInfo(null)
+    fun theNetworkInUseCostsNoDataOnlyWhenThereIsOneAndAndroidSaysItIsNotMetered() {
+        // Wi-Fi costs none.
+        app.useNetwork(NETWORK_WIFI)
         assertTrue(app.onUnmeteredNetwork())
+        // Mobile data does.
+        app.useNetwork(NETWORK_MOBILE)
+        assertFalse(app.onUnmeteredNetwork())
+        // With none in use, Android says it's metered, though Robolectric's own answer is not.
+        app.useNetwork(null)
+        assertFalse(app.onUnmeteredNetwork())
     }
 
     @Test

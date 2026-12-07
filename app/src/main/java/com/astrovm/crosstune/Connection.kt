@@ -18,8 +18,14 @@ internal interface Connection {
     fun unmetered(): Flow<Boolean>
 }
 
-/** Whether the network in use now costs the user no data, e.g. Wi-Fi: where the big downloads, and the checks on what's kept, wait for. */
-internal fun Context.onUnmeteredNetwork(): Boolean = getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false
+/**
+ * Whether the network in use now costs the user no data, e.g. Wi-Fi: where the checks on what's kept wait for.
+ * With none in use it doesn't: Android says such a phone is metered, though Robolectric's answer is the other.
+ */
+internal fun Context.onUnmeteredNetwork(): Boolean {
+    val connectivity = getSystemService(ConnectivityManager::class.java)
+    return connectivity != null && connectivity.activeNetwork != null && !connectivity.isActiveNetworkMetered
+}
 
 /**
  * Android's own word on it: online while it has a network meant to reach the internet. Not only once

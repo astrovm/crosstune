@@ -3533,8 +3533,7 @@ class MainActivityTest {
         val cover = "https://img.example/stale.jpg"
         val name = java.security.MessageDigest.getInstance("SHA-256").digest(cover.toByteArray()).joinToString("") { "%02x".format(it) }
         val file = File(app.cacheDir, "$ARTWORK_DIR/$name").apply { parentFile?.mkdirs(); writeBytes(FakeSpotify.png(size = 4)); setLastModified(0) }
-        // Wi-Fi: the one network in use costs no data.
-        shadowOf(app.getSystemService(ConnectivityManager::class.java)).setActiveNetworkInfo(null)
+        app.useNetwork(NETWORK_WIFI)
         val redrawn = AtomicInteger()
         val real = widgetsUpdaterAsShipped
         MainActivity.widgetsUpdater = { context -> real(context); redrawn.incrementAndGet() }
@@ -3551,7 +3550,9 @@ class MainActivityTest {
         click(string(R.string.resolve_button))
         waitForText("Cover Song")
         waitUntil(TIMEOUT_MS) { redrawn.get() == 1 }
+        runBlocking { model().artwork.checksDone() }
         assertTrue(FakeSpotify.png(size = 8).contentEquals(file.readBytes()))
+        assertEquals(1, fake.requestedUrls.count { it == cover })
         file.delete()
     }
 
@@ -3571,14 +3572,15 @@ class MainActivityTest {
                 FakeSpotify.html(request, FakeSpotify.trackPage("Cover Song", "Cover Artist · Song", cover))
             }
         }
+        app.useNetwork(NETWORK_MOBILE)
         launch()
 
-        // Robolectric's network is mobile data, which costs.
         typeUrl("https://open.spotify.com/track/$TRACK_ID")
         click(string(R.string.resolve_button))
         waitForText("Cover Song")
         waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(hasTestTag(ARTWORK_TAG)).fetchSemanticsNodes().isNotEmpty() }
-        composeRule.waitForIdle()
+        // Until the check has ended, which waitForIdle doesn't wait for: it runs on threads of its own.
+        runBlocking { model().artwork.checksDone() }
         assertTrue(fake.requestedUrls.none { it == cover })
         assertTrue(before.contentEquals(file.readBytes()))
         assertEquals(0, redrawn.get())
