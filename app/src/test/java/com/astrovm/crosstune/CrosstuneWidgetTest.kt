@@ -1,8 +1,15 @@
 package com.astrovm.crosstune
 
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Looper
+import androidx.work.Configuration
+import androidx.work.WorkManager
+import org.robolectric.Shadows.shadowOf
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -405,6 +412,49 @@ class CrosstuneWidgetTest {
         other.next().let { assertTrue(it.toString(), "Other" in it) }
         other.stop()
         broken.stop()
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aWidgetPlacedButNotDrawingIsDrawnAgainAtAnUpdate() = runBlocking {
+        // Glance draws one that isn't drawing in work it queues, from the start, so it reads all it shows afresh.
+        // That work stays queued here: the main thread, which it draws on, waits on this test.
+        val manager = shadowOf(AppWidgetManager.getInstance(app))
+        val placed = listOf(CrosstuneWidgetReceiver::class.java, RecognizeWidgetReceiver::class.java, LyricsWidgetReceiver::class.java).mapIndexed { index, receiver ->
+            val provider = ComponentName(app, receiver)
+            manager.addInstalledProvider(AppWidgetProviderInfo().apply { this.provider = provider })
+            manager.bindAppWidgetId(index + 1, provider)
+            // As the launcher tells a widget placed, so Glance learns of it.
+            app.sendBroadcast(Intent(AppWidgetManager.ACTION_APPWIDGET_UPDATE).setComponent(provider).putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, intArrayOf(index + 1)))
+            index + 1
+        }
+        val work = try {
+            WorkManager.getInstance(app)
+        } catch (_: IllegalStateException) {
+            WorkManager.initialize(app, Configuration.Builder().build())
+            WorkManager.getInstance(app)
+        }
+        fun queued() = placed.filter { id -> work.getWorkInfosForUniqueWork("appWidget-$id").get().any { !it.state.isFinished } }
+        suspend fun waitFor(ids: List<Int>) = withTimeout(20.seconds) {
+            while (queued() != ids) {
+                shadowOf(Looper.getMainLooper()).idle()
+                delay(10)
+            }
+        }
+        try {
+            waitFor(placed)
+            work.cancelAllWork().result.get()
+            waitFor(emptyList())
+            CrosstuneWidget.updateAllWidgets(app)
+            assertEquals(placed, queued())
+            work.cancelAllWork().result.get()
+            CrosstuneWidget.updateRecent(app)
+            // Just the Recent widget: the one-tap ones don't show it.
+            assertEquals(placed.take(1), queued())
+        } finally {
+            work.cancelAllWork().result.get()
+            placed.forEach { manager.removeInstalledProvider(AppWidgetManager.getInstance(app).getAppWidgetInfo(it)) }
+        }
     }
 
     @Test

@@ -260,6 +260,8 @@ dependencies {
     // Compose's tests already run on it; ComposeIdleLimit sets how long they wait for the screen to settle.
     testImplementation("androidx.test.espresso:espresso-core:3.7.0")
     testImplementation("androidx.glance:glance-appwidget-testing:1.2.0")
+    // The queue Glance draws a placed widget through, which CrosstuneWidgetTest reads. Glance brings the same version to the app.
+    testImplementation("androidx.work:work-runtime:2.7.1")
 
     pitest(project(":pitest-changed-lines"))
 
