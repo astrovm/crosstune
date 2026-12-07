@@ -101,7 +101,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
      * On a TV, the whole screen, over the app a song plays in, which stops once anything's in front of
      * it, though not under a window. It takes the remote's keys, so it can be moved around in. Opaque, as
      * a TV shows the video on a plane of its own under the window, which any see-through pixel, as the
-     * visuals have, would let through.
+     * visuals have, would let through. The keyboard is left to the screen, as in MainActivity's window.
      */
     private val coverParams = WindowManager.LayoutParams(
         WindowManager.LayoutParams.MATCH_PARENT,
@@ -109,7 +109,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
         WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
         PixelFormat.OPAQUE
-    )
+    ).apply { softInputMode = ADJUST_RESIZE }
 
     /**
      * Locked, the words let every touch through, so a small button of their own, beside them, still
@@ -570,6 +570,14 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
          * constant is deprecated, but Android still does, to Crosstune too: measured on a Samsung on Android 16.
          */
         const val CLOSE_SYSTEM_DIALOGS = "android.intent.action.CLOSE_SYSTEM_DIALOGS"
+
+        /**
+         * Android's SOFT_INPUT_ADJUST_RESIZE, the manifest's adjustResize: the keyboard left to the screen, which
+         * makes room for it itself. Its constant is deprecated for windows that make that room themselves, as this
+         * screen does, but Android still reads it, and left unset it picks sliding the whole window up as well, so
+         * the keyboard is counted twice (Issue #1530).
+         */
+        const val ADJUST_RESIZE = 0x10
 
         /** Why Android closes what shows over apps, and the reasons that leave the app in front for another. */
         const val CLOSE_REASON = "reason"

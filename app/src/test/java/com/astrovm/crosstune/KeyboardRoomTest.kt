@@ -191,10 +191,8 @@ class KeyboardRoomTest {
 
     @Test
     fun androidLeavesTheKeyboardToTheScreensRatherThanSlidingTheWindowUp() {
-        val activities = context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_ACTIVITIES.toLong())).activities.orEmpty()
-        val info = activities.single { it.name == MainActivity::class.java.name }
         // Left unset, Android picks sliding the window up, over the room the screens already make for the keyboard.
-        val adjust = info.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
+        val adjust = mainScreensKeyboard(context)
         assertTrue("adjust mode $adjust", adjust != WindowManager.LayoutParams.SOFT_INPUT_ADJUST_UNSPECIFIED && adjust != WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN)
     }
 
@@ -213,4 +211,10 @@ class KeyboardRoomTest {
         /** Over the middle of the screen, where a dialog stands. */
         val TV_KEYBOARD = 300.dp
     }
+}
+
+/** How MainActivity's window, by its manifest, has Android make room for the keyboard: its adjust mode. */
+internal fun mainScreensKeyboard(context: Context): Int {
+    val activities = context.packageManager.getPackageInfo(context.packageName, PackageManager.PackageInfoFlags.of(PackageManager.GET_ACTIVITIES.toLong())).activities.orEmpty()
+    return activities.single { it.name == MainActivity::class.java.name }.softInputMode and WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST
 }
