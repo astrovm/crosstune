@@ -2099,6 +2099,24 @@ Singing to the morning light</div>"""
     }
 
     @Test
+    fun allOfABandsNameIsSearchedForOnChordWikiWhereMusicBrainzKnowsItAsOne() {
+        // Issue #1499: MusicBrainz knows one band by all of "AC/DC", so ChordWiki is searched by it, not by "AC"; a made-up
+        // "Ann/Bea" it knows no one by, as two artists, by "Ann".
+        noOtherChordSites()
+        val queries = mutableListOf<String>()
+        val pages = ChordWikiPages { url ->
+            if ("search.html" in url) queries += java.net.URLDecoder.decode(url, "UTF-8").substringAfter("q=")
+            ""
+        }
+        val finder = ChordFinder(fake.client(), lookups, null, pages, chordWikiPauseMs = 0, artistAliases = { if (it == "AC/DC") setOf(it) else emptySet() })
+        chords(MusicMetadata("川の道", "AC/DC"), japanese, finder)
+        assertEquals(listOf("川の道 AC/DC"), queries.distinct())
+        queries.clear()
+        chords(MusicMetadata("川の道", "Ann/Bea"), japanese, finder)
+        assertEquals(listOf("川の道 Ann"), queries.distinct())
+    }
+
+    @Test
     fun aHalfwidthBangStillOpensTheFullwidthChordWikiPage() {
         // Apple writes a halfwidth "!". ChordWiki's page uses the fullwidth one, so the edit page of
         // the name Apple gives is empty. The search lists nothing for that halfwidth name either.

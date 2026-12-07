@@ -145,7 +145,8 @@ class MainActivity : ComponentActivity() {
                         cache = cache("chords.json", maxEntries = 300),
                         chordWiki = chordWikiHost,
                         debugLogging = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
-                        misses = cache("chord_misses.json", maxEntries = 300)
+                        misses = cache("chord_misses.json", maxEntries = 300),
+                        artistAliases = musicBrainz.matcherArtistAliases
                     ),
                     lyricsLanguage = lyricsLanguageFactory?.invoke() ?: AndroidLyricsLanguage(applicationContext),
                     oneTap = OneTapSetup(applicationContext, shellFactory()),

@@ -147,7 +147,9 @@ internal class ChordFinder(
     private val debugLogging: Boolean = false,
     private val now: () -> Long = System::currentTimeMillis,
     /** Songs ChordWiki had no sheet for, apart from [cache], so a long list of misses doesn't push real sheets out of it. */
-    private val misses: LookupCache? = cache
+    private val misses: LookupCache? = cache,
+    /** MusicBrainz's names for the one artist it knows by a name, see [MusicBrainz.artistAliases]; none by default. */
+    private val artistAliases: suspend (String) -> Set<String>? = { null }
 ) {
     /** A song's chords, or why there are none to show. */
     sealed interface Chords {
@@ -393,7 +395,9 @@ internal class ChordFinder(
     private suspend fun searchChordWiki(pages: ChordWikiPages, song: MusicMetadata, known: String, fits: (ChordSheet) -> Boolean): ChordSheet? {
         val more = (chordWikiSpellings(known) + chordWikiSpellings(song.title)).distinct()
         val names = listOf(known, song.title).filter { it.isNotBlank() } + more
-        for (query in names.map { chordWikiQuery(it, song.artist) }.distinct()) {
+        // All of a band's name, as "AC/DC", where MusicBrainz knows it as one; else the first name of a credit of two.
+        val artist = MusicBrainz.searchedArtist(song.artist, MusicBrainz.oneName(song.artist, artistAliases) == true).orEmpty()
+        for (query in names.map { chordWikiQuery(it, artist) }.distinct()) {
             chordWikiPause()
             val hits = chordWikiHits(pages.page(chordWikiSearchUrl(query)))
             val best = chordWikiBest(hits, known, song.artist, song.title, more)
@@ -406,12 +410,12 @@ internal class ChordFinder(
     }
 
     /**
-     * The song and its lead singer. A game recording credits every character and the actor behind
-     * each, "島村卯月 (CV: 大橋彩香), 小日向美穂 (CV: ...)", and ChordWiki's search lists nothing for
-     * all of that. The first name, up to its bracket, is the one it indexes.
+     * The song and its lead singer, [artist], as [MusicBrainz.searchedArtist] has it. A game recording credits every
+     * character and the actor behind each, "島村卯月 (CV: 大橋彩香), 小日向美穂 (CV: ...)", and ChordWiki's search lists
+     * nothing for all of that. The first name, up to its bracket, is the one it indexes.
      */
     private fun chordWikiQuery(name: String, artist: String): String {
-        val lead = SongNames.artistNames(artist).firstOrNull().orEmpty().replace(creditBracket, "").trim()
+        val lead = artist.replace(creditBracket, "").trim()
         return listOf(name, lead).filter { it.isNotBlank() }.joinToString(" ")
     }
 
