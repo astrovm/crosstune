@@ -11,6 +11,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
@@ -99,6 +103,9 @@ class LyricsLineBreaksTest {
     @Before
     fun forget() = forgetFits()
 
+    // Laid out beside the lyrics once a test asks: a line of the study sheet a step bigger than the sheet draws it.
+    private var aside by mutableStateOf<(@Composable () -> Unit)?>(null)
+
     private fun show(lines: List<String>, timed: Boolean = true, learning: Learning = Learning(), actions: ScreenActions = ScreenActions()) {
         val state = UiState(
             lyricsFor = song,
@@ -106,7 +113,14 @@ class LyricsLineBreaksTest {
             lyricLines = if (timed) lines.mapIndexed { index, text -> LyricLine(1_000L + index * 4_000L, text) } else emptyList(),
             learning = learning
         )
-        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
+        compose.setContent {
+            CrosstuneTheme {
+                Box {
+                    LyricsScreen(state, actions)
+                    aside?.invoke()
+                }
+            }
+        }
         compose.waitForIdle()
     }
 
@@ -590,6 +604,10 @@ class LyricsLineBreaksTest {
 
     private val SemanticsNode.shown get() = config[SemanticsProperties.Text].joinToString("")
 
+    private companion object {
+        const val BIGGER = "bigger"
+    }
+
     /** That [word] of a line opened to study is one piece, on one row, as wide as the sheet allows. */
     private fun keptWholeInStudy(word: String) {
         val pieces = studyPieces(listOf(Ruby("夜", "よる"), Ruby(" $word ok")))
@@ -622,36 +640,45 @@ class LyricsLineBreaksTest {
         assertEquals(listOf("yeah"), looked)
     }
 
+    /** The texts of the line opened to study, its words and the readings over them, as the sheet draws them, in order. */
+    private fun studyTexts() =
+        compose.onAllNodes(hasAnyAncestor(hasTestTag(STUDY_LINE_TAG)) and hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
+
+    /** What's wrong with how [nodes] are drawn in a [line], or null: one broken inside a word or past its row, on two rows, squeezed out, or outside the line. */
+    private fun drawnWrong(nodes: List<SemanticsNode>, line: Rect): String? = nodes.firstNotNullOfOrNull { node ->
+        val layout = layoutOf(node)
+        val bounds = node.boundsInRoot
+        problem(layout) ?: "\"${node.shown}\" on ${layout.lineCount} rows".takeIf { layout.lineCount > 1 }
+            ?: "\"${node.shown}\" at $bounds, outside $line".takeIf { bounds.width <= 0f || bounds.left < line.left || bounds.right > line.right }
+    }
+
     /**
-     * Each piece of the line of [parts] opened to study is drawn whole, on one row, inside the line: none squeezed beside a wide one. And the line
-     * is as large as that allows, a quarter sp a step: a step bigger, its widest item, with the readings over it, is wider than a row of the sheet.
+     * Each word and reading of the line of [parts] opened to study is drawn whole, on one row, inside the line: none squeezed beside a wide one. And
+     * the line is as large as that allows, a quarter sp a step: laid out as the sheet lays it out a step bigger, something isn't.
      */
-    private fun eachPieceWholeInStudy(parts: List<Ruby>) {
+    private fun eachDrawnWholeInStudy(parts: List<Ruby>) {
         val pieces = studyPieces(parts)
-        val line = compose.onNode(hasTestTag(STUDY_LINE_TAG), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
-        pieces.forEach { piece ->
-            val layout = layoutOf(piece)
-            assertNull(problem(layout))
-            assertEquals(piece.shown, 1, layout.lineCount)
-            assertTrue("${piece.shown} at ${piece.boundsInRoot} out of $line", piece.boundsInRoot.right <= line.right && piece.boundsInRoot.width > 0f)
-        }
-        val input = layoutOf(pieces.first()).layoutInput
-        val bigger = input.style.copy(fontSize = (input.style.fontSize.value + 0.25f).sp)
-        val measurer = TextMeasurer(input.fontFamilyResolver, input.defaultLocaleList, input.density, input.layoutDirection, 0)
-        fun wide(text: String, style: TextStyle) = measurer.measure(text, style).size.width
-        val widest = studyItems(parts).maxOf { item -> item.sumOf { maxOf(wide(it.text, bigger), it.reading?.let { reading -> wide(reading, readingStyle(bigger, READING_SCALE)) } ?: 0) } }
+        assertNull(drawnWrong(studyTexts(), compose.onNode(hasTestTag(STUDY_LINE_TAG), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot))
+        val drawn = layoutOf(pieces.first()).layoutInput
+        val bigger = drawn.style.copy(fontSize = (drawn.style.fontSize.value + 0.25f).sp)
         // The sheet's row: the screen, but for the sheet's sides.
-        val room = compose.onAllNodes(isRoot()).fetchSemanticsNodes().maxOf { it.size.width } - with(input.density) { 48.dp.roundToPx() }
-        assertTrue("fits at ${bigger.fontSize} too: $widest px in $room", widest > room)
+        val room = with(drawn.density) { (compose.onAllNodes(isRoot()).fetchSemanticsNodes().maxOf { it.size.width } - 48.dp.roundToPx()).toDp() }
+        aside = {
+            Box(Modifier.width(room).testTag(BIGGER)) { StudyRows(studyItems(parts), bigger, READING_SCALE, Modifier) { _, piece -> AnnotatedString(piece.text) } }
+        }
+        compose.waitForIdle()
+        val laid = compose.onAllNodes(hasAnyAncestor(hasTestTag(BIGGER)) and hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals(studyTexts().size, laid.size)
+        assertNotNull("fits at ${bigger.fontSize} too", drawnWrong(laid, compose.onNode(hasTestTag(BIGGER)).fetchSemanticsNode().boundsInRoot))
     }
 
     @Test
     fun aWordWithALongReadingAndTheFullStopAfterItFitOneRowOfTheStudySheet() =
-        eachPieceWholeInStudy(listOf(Ruby("一生懸命", "いっしょうけんめい"), Ruby("。")))
+        eachDrawnWholeInStudy(listOf(Ruby("一生懸命", "いっしょうけんめい"), Ruby("。")))
 
     @Test
     fun bracketsAroundAWordWithALongReadingFitOneRowOfTheStudySheet() =
-        eachPieceWholeInStudy(listOf(Ruby("「"), Ruby("一生懸命", "いっしょうけんめい"), Ruby("」")))
+        eachDrawnWholeInStudy(listOf(Ruby("「"), Ruby("一生懸命", "いっしょうけんめい"), Ruby("」")))
 
     @Test
     fun aLongRunOfLongMarksInTheStudySheetWrapsRatherThanMakingTheLineSmaller() {
