@@ -1,6 +1,6 @@
 # Ledger verdicts for PR #1315
 
-Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `c4153011` of `t3/fix-missed-mutants` (origin/main 0b6ba6df merged in).
+Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `7a13c1fe` of `t3/fix-missed-mutants` (origin/main 8b8850f3 merged in).
 
 1. The verdicts:
    a. Caught: a test on main catches the mutant at the head: one at the ledger commit 2f5b9ae6c, or, for 32 ExactMatcher.kt rows, one on main since PR #1335 merged. PIT stopping it with a timeout or a memory error counts too.
@@ -9,7 +9,7 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `c4153
    d. Excluded: `AppMutationExclusions` leaves it out, with a one-line reason and a test in `tools/pitest-changed-lines`.
    e. Gone: the method is not there any more.
    f. No verdict: the mutant survives at the head.
-2. CI at the head: `./gradlew :app:ci :pitest-changed-lines:test` passed at c4153011, in two parts: 6,481 unit tests and the 100 tool tests, then `:app:ci`.
+2. CI at the head: `./gradlew :app:ci :pitest-changed-lines:test` passed at 7a13c1fe, after the merge with main 8b8850f3 (6,483 unit tests with 0 failures and 4 skipped, and 100 tool tests).
 3. Row numbers below are line numbers in the `.tsv` file, counted from 1.
 4. `verdicts.json` has each row with its paired mutant: the PIT part, the line at the head, the status and the killing test. For Readings rows 29, 30, 58 and 59 it is the mutant part D01 saw survive, which the exclusions now leave out.
 
@@ -24,6 +24,8 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `c4153
   - 78a8bbcf merged origin/main at 27fb5b86 (PR #1435), with no conflict. 491c72b9 moves the Readings places.
   - 5792f2f3 merged origin/main at a469b818 (PR #1440), with no conflict. 2deb8812 moves the places in `ExactMatcher.kt`, `MetadataParsers.kt` and `MainViewModel.kt`.
   - c140e08c merged origin/main at 0b6ba6df (PR #1482, #1450). `MusicBrainz.kt` takes main's version: its new pacing replaces the clock this PR passed in. `MusicBrainzTest` keeps this PR's exact pacing test on the test's clock. c4153011 moves the places.
+  - abe2137c merged origin/main at 8b8850f3 (PR #1534, a test only), with no conflict.
+  - 7a13c1fe: main's `aMusicBrainzBusyUntilItsFourthAskStillOpensTheTidalArtistWithinTheTimeALinkHas` failed in PIT's green-suite pass. Its clock ran on while OkHttp's thread still read an answer. It now uses the inline client; a 200 ms pause after each request end made it fail before and pass after.
 - After the merges, `git diff --name-only origin/main HEAD` and `git diff --name-only origin/main...HEAD` list the same files: only this PR's own.
 - Commits on top since the first merge, oldest first:
   - `f19b767b` chore(pitest): move the exclusions that name a line to where main's merge put those lines
@@ -74,6 +76,8 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `c4153
   - `34aea58d` test(pitest): leave out the Latin credit mutants that only add a blank spelling or the whole title again
   - `3e3515c4` test(matcher): a row's length in four parts is no length
   - `c4153011` chore(pitest): move the places PR #1450's merge moved in ExactMatcher and MainActivity
+  - `e386ecc6` test(matcher): an artist another store names lets Apple's album pick the row
+  - `7a13c1fe` test(matcher): answer the busy MusicBrainz lookup on the asking thread, so a slow run keeps its clock
 
 ## Counts per verdict
 
@@ -135,7 +139,7 @@ Each row of `ledger/NAME.tsv` on this branch has one verdict, measured at `c4153
 
 ## The 38 ExactMatcher.kt rows that waited on PR #1335
 
-21. PR #1335 is on main since f06a7c30f. PIT ran at c4153011 on every line of the 21 methods these rows name: 435 mutants, 434 killed. The one left, a negated condition in `namesOf` at line 2537, is main's code and no ledger row. Lines are at the head.
+21. PR #1335 is on main since f06a7c30f. PIT ran at c4153011 on every line of the 21 methods these rows name: 435 mutants, 434 killed. The one left, a negated condition in `namesOf` at line 2537, is main's code and no ledger row. No test reached that line's route, where another store names the link's artist; `ExactMatcherTest.anArtistAnotherStoreNamesLetsApplesAlbumPickTheRow` now does and kills it (e386ecc6). PIT ran again at 7a13c1fe on lines 2504 to 2549 of `namesOf`: 60 mutants, 60 killed, both negated conditions at line 2537 by that test. Lines are at the head.
 22. Row 1: line 255, `matchForQueue`, NegateConditionalsMutator: caught. By aQueueTakesEachVideoOnceAndStaysWithinWhatYouTubeTakes, on main.
 23. Row 2: line 255, `matchForQueue`, NegateConditionalsMutator: caught. By aQueueTakesEachVideoOnceAndStaysWithinWhatYouTubeTakes, on main.
 24. Row 3: line 255, `matchForQueue`, NullReturnValsMutator: caught. By aQueuedYouTubeVideoKeepsItselfAndTheQueueIsSaved, on main.
