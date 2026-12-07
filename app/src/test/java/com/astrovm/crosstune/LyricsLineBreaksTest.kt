@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.filterToOne
@@ -40,6 +41,7 @@ import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLocaleList
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -96,14 +98,14 @@ class LyricsLineBreaksTest {
     @Before
     fun forget() = forgetFits()
 
-    private fun show(lines: List<String>, timed: Boolean = true, learning: Learning = Learning()) {
+    private fun show(lines: List<String>, timed: Boolean = true, learning: Learning = Learning(), actions: ScreenActions = ScreenActions()) {
         val state = UiState(
             lyricsFor = song,
             lyrics = lines.joinToString("\n"),
             lyricLines = if (timed) lines.mapIndexed { index, text -> LyricLine(1_000L + index * 4_000L, text) } else emptyList(),
             learning = learning
         )
-        compose.setContent { CrosstuneTheme { LyricsScreen(state, ScreenActions()) } }
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
         compose.waitForIdle()
     }
 
@@ -574,10 +576,10 @@ class LyricsLineBreaksTest {
     }
 
     /** The line of [parts] opened to study, with readings over it: the words under its readings, each as the sheet draws it, in order. */
-    private fun studyPieces(parts: List<Ruby>): List<SemanticsNode> {
+    private fun studyPieces(parts: List<Ruby>, actions: ScreenActions = ScreenActions()): List<SemanticsNode> {
         val line = parts.joinToString("") { it.text }
         val reading = LineReading(parts, parts.joinToString("") { it.reading ?: it.text }, line)
-        show(listOf(line), learning = Learning(script = Script.JAPANESE, readings = true, lines = listOf(reading)))
+        show(listOf(line), learning = Learning(script = Script.JAPANESE, readings = true, lines = listOf(reading)), actions = actions)
         compose.onAllNodesWithText(line, useUnmergedTree = true).onFirst().performTouchInput { longClick() }
         compose.waitForIdle()
         val readings = parts.mapNotNull { it.reading }.toSet()
@@ -594,6 +596,29 @@ class LyricsLineBreaksTest {
         val layout = layoutOf(pieces[2])
         assertEquals(1, layout.lineCount)
         assertNull(problem(layout))
+    }
+
+    /** Each word linked in [piece] of the study sheet, with the letters its link is over. */
+    private fun linksIn(piece: SemanticsMatcher): List<Pair<String, String>> {
+        val text = compose.onNode(piece, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].single()
+        return text.getLinkAnnotations(0, text.length).map { (it.item as LinkAnnotation.Clickable).tag to text.substring(it.start, it.end) }
+    }
+
+    @Test
+    fun eachWordInAPieceOfALineOpenToStudyIsALinkOverItsOwnLetters() {
+        val looked = mutableListOf<String>()
+        // Quotes and a bracket keep a word with what's around it in one piece, which starts at the quote, or holds two words.
+        studyPieces(listOf(Ruby("\"Hello\" Yeah(yeah) "), Ruby("君", "きみ"), Ruby("に")), ScreenActions(onLookUpWord = { word, _ -> looked += word.text }))
+        fun piece(text: String) = hasAnyAncestor(hasTestTag(STUDY_LINE_TAG)) and hasText(text)
+        compose.waitUntil(5_000L) { linksIn(piece("君")).isNotEmpty() }
+        assertEquals(listOf("Hello" to "Hello"), linksIn(piece("\"Hello\" ")))
+        assertEquals(listOf("Yeah" to "Yeah", "yeah" to "yeah"), linksIn(piece("Yeah(yeah) ")))
+        // A word that ends where a piece starts, or starts where one ends, is no link in it.
+        assertEquals(listOf("君" to "君"), linksIn(piece("君")))
+        assertEquals(listOf("に" to "に"), linksIn(piece("に")))
+        // A word that starts inside its piece looks itself up.
+        compose.onNode(piece("Yeah(yeah) "), useUnmergedTree = true).performFirstLinkClick { (it.item as LinkAnnotation.Clickable).tag == "yeah" }
+        assertEquals(listOf("yeah"), looked)
     }
 
     @Test

@@ -2865,12 +2865,12 @@ private fun wordLink(word: Word, picked: Boolean, highlight: SpanStyle, onPick: 
 @Composable
 private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?, scale: Float, onPick: (Word) -> Unit) {
     val text = parts.joinToString("") { it.text }
-    // Where in the line each word is.
+    // Where in the line each word starts and ends.
     val spans = buildList {
         var from = 0
         words.forEach { word ->
             val at = text.indexOf(word.text, from).takeIf { it >= 0 } ?: return@forEach
-            add(at until at + word.text.length to word)
+            add(Triple(at, at + word.text.length, word))
             from = at + word.text.length
         }
     }
@@ -2888,10 +2888,13 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
                 item.forEach { piece ->
                     val start = at
                     at += piece.text.length
-                    val word = spans.firstOrNull { start in it.first }?.second
+                    // Each word the piece has letters of a link to it, over just those, as a piece can hold two words, or start with a quote.
                     val shown = buildAnnotatedString {
                         append(piece.text)
-                        if (word != null) addLink(wordLink(word, word == picked, highlight, onPick), 0, piece.text.trimEnd().length)
+                        spans.forEach { (from, to, word) ->
+                            val shared = maxOf(from, start) until minOf(to, at)
+                            if (!shared.isEmpty()) addLink(wordLink(word, word == picked, highlight, onPick), shared.first - start, shared.last + 1 - start)
+                        }
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (piece.reading != null) Text(piece.reading, style = over, color = MaterialTheme.colorScheme.onSurfaceVariant)
