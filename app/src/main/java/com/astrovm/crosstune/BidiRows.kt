@@ -137,7 +137,12 @@ internal fun BidiRows(line: BidiLine, modifier: Modifier, piece: @Composable (Bi
     Layout(
         content = {
             line.pieces.forEachIndexed { index, one ->
-                Box(if (one.text.isBlank()) Modifier.clearAndSetSemantics {} else Modifier.semantics { traversalIndex = index.toFloat() }) { piece(one) }
+                // A traversal index counts only on a group, which also keeps a word's reading with it.
+                val read = Modifier.semantics {
+                    isTraversalGroup = true
+                    traversalIndex = index.toFloat()
+                }
+                Box(if (one.text.isBlank()) Modifier.clearAndSetSemantics {} else read) { piece(one) }
             }
         },
         modifier = modifier.semantics { isTraversalGroup = true }

@@ -1,6 +1,13 @@
 package com.astrovm.crosstune
 
 import android.os.SystemClock
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Application
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
+import androidx.test.core.app.ApplicationProvider
+import org.robolectric.Shadows.shadowOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -309,6 +316,56 @@ class LyricsLineSheetTest {
     }
 
     private fun focusedLeft() = compose.onNode(isFocused(), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+
+    /** With a screen reader on, as Android's accessibility tells it to. */
+    private fun screenReaderOn() {
+        val manager = ApplicationProvider.getApplicationContext<Application>().getSystemService(AccessibilityManager::class.java)
+        shadowOf(manager).setEnabled(true)
+        shadowOf(manager).setTouchExplorationEnabled(true)
+        shadowOf(manager).setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo()))
+    }
+
+    /**
+     * The words of the line open to study, readings and all, in the order a screen reader goes through them. Compose tells each node
+     * the one read after it, and hands its id to a test that asks for it as extra data.
+     */
+    private fun spokenOrder(): List<String> {
+        val global = Class.forName("android.view.WindowManagerGlobal")
+        val roots = global.getMethod("getWindowViews").invoke(global.getMethod("getInstance").invoke(null)) as List<*>
+        fun composeViews(view: View): List<View> =
+            (if (view.javaClass.name.endsWith("AndroidComposeView")) listOf(view) else emptyList()) +
+                ((view as? ViewGroup)?.let { group -> (0 until group.childCount).flatMap { composeViews(group.getChildAt(it)) } }.orEmpty())
+        val words = compose.onAllNodes(hasAnyAncestor(study), useUnmergedTree = true).fetchSemanticsNodes()
+        // The screen under the sheet has nodes of the same ids, so the sheet is the view whose node of that id is the study word.
+        val word = words.first { it.config.getOrNull(SemanticsProperties.Text) != null }
+        val sheet = roots.filterIsInstance<View>().flatMap(::composeViews).distinct().single { view ->
+            view.accessibilityNodeProvider?.createAccessibilityNodeInfo(word.id)?.text?.toString() == word.config[SemanticsProperties.Text].joinToString("")
+        }
+        val provider = requireNotNull(sheet.accessibilityNodeProvider)
+        val infos = words.mapNotNull { node -> provider.createAccessibilityNodeInfo(node.id)?.let { node.id to it } }.filter { it.second.text != null }.toMap()
+        val next = infos.mapValues { (id, info) ->
+            provider.addExtraDataToAccessibilityNodeInfo(id, info, TRAVERSAL_BEFORE, null)
+            info.extras.getInt(TRAVERSAL_BEFORE, -1)
+        }
+        var at = infos.keys.single { id -> id !in next.values }
+        return buildList {
+            while (at in infos) {
+                add(infos.getValue(at).text.toString())
+                at = next.getValue(at)
+            }
+        }
+    }
+
+    @Test
+    fun aScreenReaderReadsTheLineInItsOrderEachReadingWithItsWord() {
+        screenReaderOn()
+        openMixed("夜の المسافرون تحت 空")
+        val spoken = listOf("よる", "夜", "の", "المسافرون", "تحت", "そら", "空")
+        assertEquals(spoken, spokenOrder())
+        laidOut = LayoutDirection.Rtl
+        compose.waitForIdle()
+        assertEquals(spoken, spokenOrder())
+    }
 
     @Test
     fun anArabicWordInTheLineIsLookedUpWhereItIs() {
@@ -765,3 +822,6 @@ class LyricsLineSheetTest {
         assertEquals(1, calls.count { it.startsWith("ask") })
     }
 }
+
+/** The extra data Compose answers with the id of the node read after this one. */
+private const val TRAVERSAL_BEFORE = "android.view.accessibility.extra.EXTRA_DATA_TEST_TRAVERSALBEFORE_VAL"
