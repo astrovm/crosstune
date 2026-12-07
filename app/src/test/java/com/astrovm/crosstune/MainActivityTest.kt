@@ -88,6 +88,8 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -2816,6 +2818,40 @@ class MainActivityTest {
         assertEquals(listOf("Elsewhere", "Second"), titles())
         click(string(R.string.undo_button))
         assertEquals(listOf("Elsewhere", "Second", "Third"), titles())
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aSongOpenedShowsInARecentWidgetAlreadyDrawing() {
+        val drawing = DrawingWidget(CoroutineScope(Job()), CrosstuneWidget(), app, CrosstuneWidget.LIST)
+        runBlocking { drawing.until { string(R.string.empty_hint) in it } }
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        launch(Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "Canción de Simon & Garfunkel\nhttps://www.google.com/search?q=Canción+de+Simon+&+Garfunkel")
+        })
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        runBlocking { drawing.until { "Canción" in it } }
+        drawing.stop()
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun aSongRemovedPastTheShortcutsFewLeavesARecentWidgetAlreadyDrawing() {
+        val store = HistoryStore(prefs())
+        listOf("Fifth", "Fourth", "Third", "Second", "First").forEachIndexed { index, title ->
+            store.add(HistoryEntry(MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "id$index", "https://open.spotify.com/track/id$index"), MusicMetadata(title, "Artist")))
+        }
+        val drawing = DrawingWidget(CoroutineScope(Job()), CrosstuneWidget(), app, CrosstuneWidget.LIST)
+        runBlocking { drawing.until { "Fifth" in it } }
+        launch()
+        // The launcher's shortcuts show the first three, which stay as they were; the widget shows all of Recent.
+        val row = composeRule.onNodeWithText("Fifth").fetchSemanticsNode()
+        composeRule.runOnUiThread { row.config[SemanticsActions.CustomActions].single { it.label == string(R.string.remove_button) }.action() }
+        composeRule.waitForIdle()
+        assertEquals(listOf("First", "Second", "Third", "Fourth"), HistoryStore(prefs()).load().map { it.metadata.title })
+        runBlocking { drawing.until { "Fifth" !in it && "Fourth" in it } }
+        drawing.stop()
     }
 
     @Test

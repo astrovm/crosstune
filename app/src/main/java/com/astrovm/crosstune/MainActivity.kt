@@ -658,12 +658,17 @@ class MainActivity : ComponentActivity() {
                 }
                     .filterNotNull()
                     .distinctUntilChanged()
-                    .collectLatest { (recent, entries, app) ->
-                        shortcuts.update(recent, entries, app)
-                        // The widget shows Recent too, drawn again even once Crosstune closes, e.g.
-                        // right after opening a link shared from another app.
-                        widgetUpdates.launch { CrosstuneWidget.updateAllWidgets(applicationContext) }
-                    }
+                    .collectLatest { (recent, entries, app) -> shortcuts.update(recent, entries, app) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // The widget shows all of Recent, not just the shortcuts' few, so a song added or one gone anywhere in it
+                // draws it again, even once Crosstune closes, e.g. right after opening a link shared from another app.
+                // Converted links saved on an entry don't show in it, so they don't.
+                snapshotFlow { viewModel.uiState.history.map { it.copy(destinationLinks = emptyMap()) } }
+                    .distinctUntilChanged()
+                    .collect { widgetUpdates.launch { CrosstuneWidget.updateAllWidgets(applicationContext) } }
             }
         }
         lifecycleScope.launch {
