@@ -156,18 +156,21 @@ private suspend fun PointerInputScope.tellsTheSheets(overlays: Overlays) = await
     val held = mutableMapOf<PointerId, Long>()
     var now = 0L
     while (true) {
-        val due = held.values.minOrNull()?.plus(holding)
-        val event = if (due == null) {
+        // The finger held longest is the next whose press may be done before it's lifted.
+        val first = held.minByOrNull { it.value }
+        if (first != null && first.value + holding <= now) {
+            held -= first.key
+            overlays.pressed(first.key, lifted = false)
+            continue
+        }
+        // Waited for only while there's time left: Compose's wait for no time at all can throw as an event comes.
+        val event = if (first == null) {
             awaitPointerEvent(PointerEventPass.Initial)
         } else {
-            withTimeoutOrNull(maxOf(due - now, 0L)) { awaitPointerEvent(PointerEventPass.Initial) }
+            withTimeoutOrNull(first.value + holding - now) { awaitPointerEvent(PointerEventPass.Initial) }
         }
         if (event == null) {
-            now = due ?: now
-            held.filterValues { it + holding <= now }.keys.forEach { finger ->
-                held -= finger
-                overlays.pressed(finger, lifted = false)
-            }
+            now = first?.value?.plus(holding) ?: now
         } else {
             event.changes.fastForEach { change ->
                 now = change.uptimeMillis

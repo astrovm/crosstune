@@ -26,6 +26,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -113,7 +114,43 @@ class SlowSheetsTest {
         assertEquals(open, handle.fetchSemanticsNode().boundsInRoot.top)
     }
 
+    @Test
+    fun aPressHeldBesideASheetGoingOutPutsItAwayOnceHeldHalfAsLongAsALongPress() {
+        lines()
+        // Well into the screen's time, so the press is timed from when it came down, not from the start.
+        compose.mainClock.autoAdvance = false
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        flicked()
+        val half = android.view.ViewConfiguration.getLongPressTimeout() / 2
+        compose.onRoot().performTouchInput { down(Offset(width - 10f, 10f)) }
+        val pressed = compose.mainClock.currentTime
+        var putAway = -1L
+        repeat(HELD_FRAMES) {
+            compose.mainClock.advanceTimeByFrame()
+            if (putAway < 0 && dismissed > 0) putAway = compose.mainClock.currentTime - pressed
+        }
+        assertTrue("put away $putAway ms in, half a long press is $half", putAway in half..half + FRAME_MS)
+        compose.onRoot().performTouchInput { up() }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun twoFingersHeldOnASheetGoingOutLeaveItGoing() {
+        lines()
+        flicked()
+        val first = compose.onNodeWithText("Words 1, line 0").fetchSemanticsNode().boundsInRoot.center
+        val second = compose.onNodeWithText("Words 1, line 2").fetchSemanticsNode().boundsInRoot.center
+        // Both on it, still, as long as a long press: either may be about to catch it.
+        compose.onRoot().performTouchInput { down(0, first) }
+        compose.onRoot().performTouchInput { down(1, second) }
+        repeat(HELD_FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(0, dismissed)
+        assertTrue(compose.onAllNodesWithText("Words 1, line 0").fetchSemanticsNodes().isNotEmpty())
+    }
+
     private companion object {
+        const val FRAME_MS = 16
         const val LINES = 60
         const val FRAMES = 300
         const val STEPS = 20
