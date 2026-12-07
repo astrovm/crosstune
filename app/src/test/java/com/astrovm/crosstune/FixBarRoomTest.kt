@@ -8,9 +8,11 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -556,12 +558,25 @@ class FixBarRoomTest {
     }
 
     @Test
-    @Config(qualifiers = "en-w200dp-h280dp", fontScale = 2f)
+    @Config(qualifiers = "en-w200dp-h310dp", fontScale = 2f)
     fun inAPageShorterThanASongAndItsEndTheLastSongCanStillBeScrolledIntoSight() {
-        // Only the top bar is left out of 280 dp: the page has 82, a song 78, and the room under it would take 56.
+        // Only the top bar is left out of 310 dp: the page has 112, a song 78, and the room under it would take 32 and
+        // the 24 dp navigation bar. So it gives 22 of its 32, and the song rests whole, 10 dp over the navigation bar.
         show(allBroken.copy(history = recent(8), playingNow = null, intercepted = emptySet(), canFollowApps = true, reminder = Reminder()))
         scrollPage(100_000f)
-        assertTrue("Song 7 at ${bounds(song(7))}, the page at ${page()}", bounds(song(7)).top >= page().top && bounds(song(7)).bottom <= page().bottom)
+        assertWhole(song(7), "Song 7")
+        val bottom = compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom - 24 - 10
+        assertEquals("Song 7 at ${bounds(song(7))}, 10 dp over the navigation bar at ${bottom + 10}", bottom, bounds(song(7)).bottom, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h378dp", fontScale = 2f)
+    fun whereThePageHoldsTheLastSongAndAllTheRoomUnderItItKeepsAllOfIt() {
+        // The page has 180 dp, a song 78, the room under it 32 and a 48 dp navigation bar: 158 in all, so nothing gives.
+        show(mutableStateOf(allBroken.copy(history = recent(8), playingNow = null, intercepted = emptySet(), canFollowApps = true, reminder = Reminder())), navigation = 48)
+        scrollPage(100_000f)
+        val bottom = compose.onRoot().fetchSemanticsNode().boundsInRoot.bottom - 48 - 32
+        assertEquals("Song 7 at ${bounds(song(7))}, 32 dp over the navigation bar at ${bottom + 32}", bottom, bounds(song(7)).bottom, 1f)
     }
 
     @Test
@@ -579,12 +594,31 @@ class FixBarRoomTest {
     }
 
     @Test
-    fun theRoomUnderAPagesLastRowGivesWayWhereThePageIsShort() {
-        assertEquals(56, endRoom(full = 56, shown = 400))
-        assertEquals(56, endRoom(full = 56, shown = 168))
-        assertEquals(55, endRoom(full = 56, shown = 167))
-        assertEquals(1, endRoom(full = 56, shown = 113))
-        assertEquals(0, endRoom(full = 56, shown = 112))
-        assertEquals(0, endRoom(full = 56, shown = 82))
+    fun theRoomUnderAPagesLastRowGivesWayWhereThePageIsShortButNeverTheNavigationBar() {
+        // 32 over a 24 dp navigation bar, under a 78 dp row: the page holds all of it from 134 dp.
+        assertEquals(56, endRoom(gap = 32, nav = 24, last = 78, shown = 400))
+        assertEquals(56, endRoom(gap = 32, nav = 24, last = 78, shown = 134))
+        assertEquals(55, endRoom(gap = 32, nav = 24, last = 78, shown = 133))
+        assertEquals(25, endRoom(gap = 32, nav = 24, last = 78, shown = 103))
+        assertEquals(24, endRoom(gap = 32, nav = 24, last = 78, shown = 102))
+        assertEquals(24, endRoom(gap = 32, nav = 24, last = 78, shown = 82))
+        // A page with no row marked keeps it all.
+        assertEquals(56, endRoom(gap = 32, nav = 24, last = 0, shown = 56))
     }
+
+    @Test
+    fun aPagesLastRowTellsItsHeightUntilItsGone() {
+        val end = PageEnd()
+        val there = mutableStateOf(true)
+        compose.setContent {
+            CompositionLocalProvider(LocalPageEnd provides end) {
+                if (there.value) Box(Modifier.lastRow().height(50.dp).fillMaxWidth())
+            }
+        }
+        assertEquals(50, end.last)
+        there.value = false
+        compose.waitForIdle()
+        assertEquals(0, end.last)
+    }
+
 }

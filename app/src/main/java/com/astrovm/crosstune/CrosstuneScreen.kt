@@ -16,6 +16,7 @@ import androidx.compose.animation.core.ExperimentalTransitionApi
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -43,7 +44,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -709,8 +709,27 @@ private class Sides(private val all: PaddingValues, private val bottom: Boolean)
     override fun calculateBottomPadding() = if (bottom) all.calculateBottomPadding() else 0.dp
 }
 
-/** The room under a page's last row, [full] where the page [shown] at once has room for it, less where it hasn't. */
-internal fun endRoom(full: Int, shown: Int): Int = (shown - 2 * full).coerceIn(0, full)
+/**
+ * The room under a page's end: [nav] tall, to clear the navigation bar, and a [gap] over it, where the page, [shown] at
+ * once, holds its [last] row too. Where it can't, the gap gives way as far as that row needs, never the navigation bar.
+ */
+internal fun endRoom(gap: Int, nav: Int, last: Int, shown: Int): Int = nav + (shown - nav - last).coerceIn(0, gap)
+
+/** How tall a page's last row is, as [lastRow] says, for [endRoom]; 0 where the page marks none. */
+@Stable
+internal class PageEnd {
+    var last by mutableIntStateOf(0)
+}
+
+internal val LocalPageEnd = staticCompositionLocalOf { PageEnd() }
+
+/** Marks the page's last row, as the last song in Recent, so the room under the page leaves it room to rest in sight. */
+@Composable
+internal fun Modifier.lastRow(): Modifier {
+    val end = LocalPageEnd.current
+    DisposableEffect(end) { onDispose { end.last = 0 } }
+    return onSizeChanged { end.last = it.height }
+}
 
 /** The room each side of a [Page], between its column and the window's edges on a phone. */
 internal val PageGutter = 16.dp
@@ -732,6 +751,8 @@ internal fun Page(
     content: @Composable () -> Unit
 ) {
     var shown by remember { mutableIntStateOf(0) }
+    val end = remember { PageEnd() }
+    val nav = WindowInsets.navigationBars
     PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton, room) {
         // How much of the page is in sight at once.
         Spacer(Modifier.fillMaxHeight().onSizeChanged { shown = it.height })
@@ -742,17 +763,13 @@ internal fun Page(
                 .verticalScroll(scrollState)
                 .padding(start = PageGutter, end = PageGutter)
         ) {
-            content()
+            CompositionLocalProvider(LocalPageEnd provides end) { content() }
             // Room under the last row, clear of the navigation bar where no bar at the bottom of the screen already is.
-            // A page too short for it shows its rows instead: it gives way until the page keeps twice its full size for them.
             Spacer(
-                Modifier
-                    .layout { measurable, constraints ->
-                        val full = measurable.measure(constraints).height
-                        layout(0, endRoom(full, shown)) {}
-                    }
-                    .padding(top = 32.dp)
-                    .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                Modifier.layout { measurable, constraints ->
+                    measurable.measure(constraints)
+                    layout(0, endRoom(32.dp.roundToPx(), nav.getBottom(this), end.last, shown)) {}
+                }
             )
         }
     }
@@ -2074,7 +2091,9 @@ private fun HistorySection(history: List<HistoryEntry>, state: UiState, actions:
                 // Two versions of a song, as a single and an album take, say how long each is, to tell them apart.
                 val length = entry.metadata.lengthMs?.takeIf { history.any { other -> other !== entry && other.metadata.isNamedAs(entry.metadata) } }
                 HistoryRow(
-                    entry, state.ruleFor(entry.link)?.takeIf { it != state.defaultDestination }, state.installed, actions, Modifier.enterIn(index), length,
+                    entry, state.ruleFor(entry.link)?.takeIf { it != state.defaultDestination }, state.installed, actions,
+                    // Its height, not where it's drawn as it comes in.
+                    (if (index == shown.lastIndex) Modifier.lastRow() else Modifier).enterIn(index), length,
                     closed?.takeIf { it.url == entry.link.url }?.focused
                 )
             }
