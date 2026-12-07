@@ -4002,17 +4002,17 @@ class ReadingsTest {
     fun aDigitReadAsItsKanjiKeepsItsSoundWhenAReadingIsPutRight() {
         for (withUniDic in listOf(false, true)) {
             fun check() {
-                // The 4 of 4時 is shown with no ruby, but said よん: a fix elsewhere in the line once read it as 4, 4ji.
+                // The 4 of 4時 stays a digit, 4じ, with a fix elsewhere in the line or none.
                 val read = Readings.of(listOf("夜でも 4時14分すぎ"), Script.JAPANESE)
-                assertEquals("$withUniDic", "yoru demo yonji 14punsugi", read.single().romanized)
+                assertEquals("$withUniDic", "yoru demo 4ji 14punsugi", read.single().romanized)
                 val night = Readings.corrected(read, listOf(ReadingFix(0, "夜", "よ", Reader.SUNG))).single()
-                assertEquals("$withUniDic", "よでも よんじ14ぷんすぎ", night.reading)
-                assertEquals("$withUniDic", "yo demo yonji 14punsugi", night.romanized)
-                assertEquals("$withUniDic", "yo demo yonji 14punsugi", night.typed)
+                assertEquals("$withUniDic", "よでも 4じ14ぷんすぎ", night.reading)
+                assertEquals("$withUniDic", "yo demo 4ji 14punsugi", night.romanized)
+                assertEquals("$withUniDic", "yo demo 4ji 14punsugi", night.typed)
                 val minutes = Readings.corrected(read, listOf(ReadingFix(0, "分", "ふん", Reader.SUNG))).single()
-                assertEquals("$withUniDic", "よるでも よんじ14ふんすぎ", minutes.reading)
-                assertEquals("$withUniDic", "yoru demo yonji 14funsugi", minutes.romanized)
-                assertEquals("$withUniDic", "yoru demo yonji 14funsugi", minutes.typed)
+                assertEquals("$withUniDic", "よるでも 4じ14ふんすぎ", minutes.reading)
+                assertEquals("$withUniDic", "yoru demo 4ji 14funsugi", minutes.romanized)
+                assertEquals("$withUniDic", "yoru demo 4ji 14funsugi", minutes.typed)
                 // Old kana in a word with no kanji keep the sound the line gave them too: まゐる is said まいる, not maゐru.
                 val old = Readings.corrected(Readings.of(listOf("夜にまゐる"), Script.JAPANESE), listOf(ReadingFix(0, "夜", "よ", Reader.SUNG))).single()
                 assertEquals("$withUniDic", "よにまいる", old.reading)
@@ -4298,10 +4298,10 @@ class ReadingsTest {
             assertEquals("$withUniDic", "10にんと30ぷん", line.reading)
             assertEquals("$withUniDic", "10nin to 30pun", line.romanized)
             assertEquals("$withUniDic", listOf(Ruby("30"), Ruby("分", "ぷん")), read("30分").parts)
-            // A digit alone reads as its kanji, already: 1分 いっぷん, 5分 ごふん.
+            // A digit alone stays as written too, Issue #1548: 1分 1ぷん, 5分 5ふん.
             val said = mapOf(
-                "1分" to "いっぷん", "3分" to "さんぷん", "5分" to "ごふん", "10分" to "10ぷん", "30分" to "30ぷん",
-                "１分" to "いっぷん", "３分" to "さんぷん", "５分" to "ごふん", "１０分" to "10ぷん", "３０分" to "30ぷん",
+                "1分" to "1ぷん", "3分" to "3ぷん", "5分" to "5ふん", "10分" to "10ぷん", "30分" to "30ぷん",
+                "１分" to "1ぷん", "３分" to "3ぷん", "５分" to "5ふん", "１０分" to "10ぷん", "３０分" to "30ぷん",
                 // By the number's last word: いち, さん, よん, ろく, はち and じゅう run into it, に, ご, なな and きゅう don't.
                 "11分" to "11ぷん", "12分" to "12ふん", "13分" to "13ぷん", "14分" to "14ぷん", "15分" to "15ふん",
                 "16分" to "16ぷん", "17分" to "17ふん", "18分" to "18ぷん", "19分" to "19ふん", "24分" to "24ぷん",
@@ -4317,23 +4317,45 @@ class ReadingsTest {
                 "10分後" to "10ぷんご", "30分間" to "30ぷんかん", "30分の1" to "30ぶんの1", "30分かる" to "30わかる",
                 // Before の and a word, the dictionaries read ぶん, but it's minutes: 10分の休み is ten minutes' rest.
                 "10分の休み" to "10ぷんのやすみ", "30分の電車" to "30ぷんのでんしゃ", "12分の休み" to "12ふんのやすみ",
-                "１０分の休み" to "10ぷんのやすみ", "3分の休み" to "さんぷんのやすみ", "1分の休み" to "いっぷんのやすみ",
+                "１０分の休み" to "10ぷんのやすみ", "3分の休み" to "3ぷんのやすみ", "1分の休み" to "1ぷんのやすみ",
                 // Before の and a number it's a fraction, ぶん; so it is where the line ends after の, and after a kanji number.
-                "3分の2" to "さんぶんの2", "10分の1秒" to "10ぶんのいちびょう", "30分の三" to "30ぶんのさん",
+                "3分の2" to "3ぶんの2", "10分の1秒" to "10ぶんの1びょう", "30分の三" to "30ぶんのさん",
                 "10分の" to "10ぶんの", "十分の休み" to "じゅうぶんのやすみ",
             )
             said.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
             // 分 after a number after 割 is still a tenth, ぶ; and 数分, some minutes, has no number in digits.
             assertTrue("$withUniDic", read("5割30分").reading.endsWith("30ぶ"))
             assertEquals("$withUniDic", read("数分後").reading, read("数分後").reading.replace("ぷん", "ふん"))
-            assertEquals("$withUniDic", "gofun", read("5分").romanized)
+            assertEquals("$withUniDic", "5fun", read("5分").romanized)
             assertEquals("$withUniDic", "10pun no yasumi", read("10分の休み").romanized)
             assertEquals("$withUniDic", "15fun", read("15分").romanized)
-            assertEquals("$withUniDic", "sanji 24pun", read("3時24分").romanized)
+            assertEquals("$withUniDic", "3ji 24pun", read("3時24分").romanized)
         }
         fun word() = Readings.words("３０分", Script.JAPANESE).single()
         assertEquals("30ぷん", word().reading)
         assertEquals("30pun", TestUniDic.reading(::word).romanized)
+    }
+
+    @Test
+    fun aNumberInDigitsStaysAsWrittenAndItsCounterFollowsItsLastSound() {
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
+            // Issue #1548: 5分 was ごふん and 15分 15ふん. A digit alone stays a digit, as longer numbers do, half or full width.
+            val said = mapOf(
+                "5分" to "5ふん", "５分" to "5ふん", "1歩" to "1ぽ", "8回" to "8かい", "6月の雨" to "6がつのあめ", "3時に" to "3じに",
+                "１歩" to "1ぽ", "15分" to "15ふん", "1回" to "1かい",
+                // Where the counter makes the number another word it's said so: ひとつ, ふたり, しがつ.
+                "1つ" to "ひとつ", "2人" to "ふたり", "4月" to "しがつ",
+                // A digit with no counter after it reads as it did.
+                "２" to "に",
+            )
+            said.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
+            assertEquals("$withUniDic", "5fun", read("５分").romanized)
+            assertEquals("$withUniDic", "1po zutsu", read("1歩ずつ").romanized)
+            // The ruby is over the counter only, as over 30分.
+            assertEquals("$withUniDic", listOf(Ruby("6"), Ruby("月", "がつ")), read("6月").parts)
+            assertEquals("$withUniDic", listOf(Ruby("１"), Ruby("歩", "ぽ")), read("１歩").parts)
+        }
     }
 
     @Test
@@ -4660,7 +4682,7 @@ class ReadingsTest {
             val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
             assertEquals("$withUniDic", "いっぽずつ", read("一歩ずつ").reading)
             assertTrue("$withUniDic", read("一歩ずつ").romanized.startsWith("ippo"))
-            assertEquals("$withUniDic", "いっぽずつ", read("1歩ずつ").reading)
+            assertEquals("$withUniDic", "1ぽずつ", read("1歩ずつ").reading)
             assertEquals("$withUniDic", "いっかいだけ", read("一回だけ").reading)
             assertEquals("$withUniDic", "いっぱいの", read("一杯の").reading)
             // Before other sounds it's as it was.

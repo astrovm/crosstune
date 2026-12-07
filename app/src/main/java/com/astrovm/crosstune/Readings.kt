@@ -126,8 +126,9 @@ internal object Readings {
      * 32 to read colloquial adjectives before a noun, after an adverb and before んだ, Kansai ええ as いい, まじうざい, 頭蓋 and 一口.
      * 33 to read full-width numbers as half-width ones and look up phrase-final いい after でも as the adjective.
      * 34 for minutes after a number in digits, said as the number's last word makes them, 30分 ぷん, and before の and
-     * a word, 10分の休み; a number with a point, 1.5分 and 1234.5円, read whole; and a digit read as its kanji, 4時,
-     * keeping its sound where a reading in its line is put right.
+     * a word, 10分の休み; a number with a point, 1.5分 and 1234.5円, read whole; and a lone digit before a counter kept as
+     * written, 5分 5ふん, 6月 6がつ, but for a word of its own, 1つ ひとつ, keeping its sound where a reading in its line
+     * is put right.
      */
     const val VERSION = 34
 
@@ -2102,7 +2103,7 @@ internal object Readings {
                 else -> out += piece
             }
         }
-        return listedWords(out)
+        return digitsAsWritten(listedWords(out))
     }
 
     private fun Piece.mistakenTariVerb() = kind == "動詞" && surface.endsWith('ん') && base.last() !in "むぶぬ"
@@ -2247,6 +2248,27 @@ internal object Readings {
                 at += 3
             } else add(pieces[at++])
         }
+    }
+
+    /**
+     * [pieces] with a lone digit before a counter written as a digit again, as a longer number is, 30分 30ぷん: it's read as
+     * its kanji so the counter after it sounds right, 1分 いっぷん, but where the number is said as the digit alone is, いち,
+     * or run into the counter, いっ, the digit says it, and the counter keeps its own kana, 1分 1ぷん, 5分 5ふん, 6月 6がつ.
+     * Where the counter makes the number another word, 1つ ひとつ, 2人 ふたり, 4日 よっか, the word stays.
+     */
+    private fun digitsAsWritten(pieces: List<Piece>): List<Piece> = pieces.indices.flatMap { at ->
+        val piece = pieces[at]
+        val counter = piece.surface.drop(1).ifEmpty { pieces.getOrNull(at + 1)?.surface.orEmpty() }.firstOrNull()
+        val lone = piece.surface.getOrNull(1)?.let { it.isDigit() || it in POINTS } != true
+        val digit = digitsOf(piece.surface.take(1))?.takeIf { lone && counter != null && (isHan(counter) || counter == 'つ') }
+        val name = digit?.let { DIGIT_NAMES[it.single() - '0'] }
+        // Only いち, はち and ろく run into a counter, いっぷん, as ranInto has it: よっか, 4日, is a word of its own.
+        val runInto = name?.takeIf { it.last() in "ちく" }?.dropLast(1)?.plus("っ")
+        val said = listOfNotNull(name, runInto).firstOrNull { piece.kana.startsWith(it) }
+        if (digit == null || said == null) listOf(piece) else listOfNotNull(
+            Piece(piece.surface.take(1), digit, "名詞", "数", reader = Reader.RULES),
+            piece.surface.drop(1).ifEmpty { null }?.let { Piece(it, piece.kana.drop(said.length), "名詞", "接尾", reader = Reader.RULES) }
+        )
     }
 
     /**
