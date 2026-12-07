@@ -139,8 +139,8 @@ private val FORM_BUTTONS_GAP = 4.dp
  * A form in settings: its fields, and its [FormButtons] under them. While one of its fields is typed in,
  * the page shows that field and all under it over the keyboard, rather than the field alone, with its
  * buttons under the keyboard; again as the keyboard changes, and as the form grows, as when an error
- * shows under a field. An error shows with the buttons under it whether a field is typed in or not, as
- * it can push them off the page.
+ * shows under a field. An error that shows with nothing typed in shows too, as it can push the buttons
+ * off the page; but then the keyboard changing leaves the page where it's scrolled to.
  */
 @Composable
 internal fun Form(content: @Composable FormInView.() -> Unit) {
@@ -160,6 +160,9 @@ internal class FormInView {
     private val fields = mutableMapOf<Int, LayoutCoordinates>()
     private val problems = mutableMapOf<Int, LayoutCoordinates>()
 
+    /** How tall the form was when last shown, so an error shown with nothing typed in shows once, as it appears. */
+    private var shownAt = 0
+
     /** The field typed in, by its place in the form. */
     var typedIn by mutableStateOf<Int?>(null)
         private set
@@ -178,7 +181,7 @@ internal class FormInView {
     fun Modifier.problem(place: Int): Modifier = onGloballyPositioned { problems[place] = it }
 
     /**
-     * Shows the field typed in, or else the one with an error, and what's under it.
+     * Shows the field typed in, or else the one with an error as the error appears, and what's under it.
      * Compose shows the biggest of these that fits over the keyboard, then lines up the bigger ones by their
      * top, so at the biggest font in a narrow window, from the most room to the least:
      * - the field, its error and the buttons;
@@ -191,8 +194,10 @@ internal class FormInView {
      */
     internal suspend fun show() {
         val whole = form ?: return
+        val grew = whole.size.height != shownAt
+        shownAt = whole.size.height
         val wrong = problems.entries.firstOrNull { it.value.isAttached }
-        val field = (typedIn ?: wrong?.key)?.let(fields::get) ?: return
+        val field = (typedIn ?: wrong?.key?.takeIf { grew })?.let(fields::get) ?: return
         fun topOf(part: LayoutCoordinates) = whole.localPositionOf(part, Offset.Zero).y
         fun from(top: Float, foot: Float = whole.size.height.toFloat()) = Rect(0f, top, whole.size.width.toFloat(), foot)
         coroutineScope {

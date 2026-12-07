@@ -247,4 +247,25 @@ class FormKeyboardTest {
         assertTrue("the error at $error, under the app bar or the keyboard", error().over(204.dp))
         assertEquals("the error's top at the page's", page().top.value, error.top.value, 1f)
     }
+
+    @Test
+    @Config(qualifiers = "w400dp-h700dp")
+    fun anErrorShownWithNothingTypedInLeavesThePageWhereItsScrolledAsTheKeyboardChanges() {
+        composeRule.setContent {
+            view = LocalView.current
+            CrosstuneTheme { SettingsScreen(UiState(), ScreenActions(), onBack = {}, openSource = "sources") }
+        }
+        button(R.string.add_custom_destination_button).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        // These actions add nothing, so Add says what's wrong under the address.
+        button(R.string.add_button).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        error(R.string.custom_template_invalid).assertExists()
+        keyboard(300.dp)
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.waitForIdle()
+        assertTrue("Add still shown, scrolled to the top", !button(R.string.add_button).over(0.dp))
+        keyboard(280.dp)
+        assertTrue("Add brought back over the keyboard, with nothing typed in", !button(R.string.add_button).over(280.dp))
+    }
 }
