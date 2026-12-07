@@ -116,7 +116,7 @@
     ],
     [
       "p",
-      "Bei lokalen Musikdateien kann die Liedtextsuche Titel und Künstler aus dem Dateititel an LRCLIB senden und die Anfangsbuchstaben des Songtitels zusammen mit dem Künstlernamen an YouTube Music."
+      "Bei lokalen Musikdateien kann die Liedtextsuche Titel und Künstler aus einem Dateititel mit einem Video-Hinweis wie (Lyric Video) am Ende an LRCLIB senden und die Anfangsbuchstaben des Songtitels zusammen mit dem Künstlernamen an YouTube Music."
     ],
     [
       "h2",

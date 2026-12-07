@@ -852,7 +852,7 @@ internal class LyricsFinder(
     private class SavedLook(
         val current: Pair<Lyrics.Found, Boolean>?,
         val earlier: Pair<Lyrics.Found, Boolean>?,
-        val beforeUpgrade: Lyrics.Found? = null
+        private val beforeUpgrade: Lyrics.Found? = null
     ) {
         fun fillingMiss(answer: Lyrics): Lyrics = if (answer == Lyrics.None) beforeUpgrade ?: answer else answer
     }
@@ -865,8 +865,10 @@ internal class LyricsFinder(
         if (version != INITIALS_CACHE_VERSION) return SavedLook(null, earlier)
         val prior = keptAt(metadata, CACHE_VERSION)
         // Keep existing sheets that might have corrections. Plain words are still useful if a new search has none.
+        // NetEase's words from before its checks aren't among them: main's recheck drops them when the services have none.
+        val unchecked = earlier?.first?.source?.startsWith(NETEASE) == true
         return SavedLook(prior?.takeIf { it.first.lines.isNotEmpty() },
-            earlier?.takeIf { it.first.lines.isNotEmpty() }, (prior ?: earlier)?.first)
+            earlier?.takeIf { it.first.lines.isNotEmpty() }, prior?.first ?: earlier?.first?.takeUnless { unchecked })
     }
 
     private suspend fun keptAt(metadata: MusicMetadata, version: Int) = cache?.get(cacheKey(metadata, version))?.let(::fromCache)
@@ -1179,20 +1181,25 @@ internal class LyricsFinder(
     private suspend fun timedByInitials(metadata: MusicMetadata, plain: Lyrics.Found, timeoutMs: Long): Lyrics.Found {
         if (plain.lines.isNotEmpty() || plain.ofTheOriginal) return plain
         val title = localInitials(metadata) ?: return plain
+        // Without the recording's length, a take of another length could lend times that are off: none are borrowed.
+        val playingMs = metadata.lengthMs ?: metadata.heardLengthMs ?: return plain
         val retry = plain.copy(retryTiming = true)
         return withTimeoutOrNull(timeoutMs) {
-            answeredOr(retry) {
+            try {
                 val body = YouTubeMusicApi.body().put("query", "$title ${metadata.artist}").put("params", YouTubeMusicApi.SONGS)
                 val id = YouTubeMusicApi.initialVideo(JSONObject(post(YouTubeMusicApi.SEARCH_URL, body)), title, metadata.artist)
-                val timed = id?.let { lyricsForVideo(it) }
-                val playingMs = metadata.lengthMs ?: metadata.heardLengthMs
-                withMatchingTimes(plain, timed, playingMs)
+                withMatchingTimes(plain, id?.let { lyricsForVideo(it) }, playingMs)
+            } catch (_: IOException) {
+                retry
+            } catch (_: JSONException) {
+                // An answer that isn't what it should be won't be next time either: a miss, so the plain words are kept for good.
+                plain
             }
         } ?: retry
     }
 
-    private fun withMatchingTimes(plain: Lyrics.Found, timed: Lyrics.Found?, playingMs: Long?): Lyrics.Found {
-        if (timed == null || (playingMs != null && timed.lengthMs == null)) return plain
+    private fun withMatchingTimes(plain: Lyrics.Found, timed: Lyrics.Found?, playingMs: Long): Lyrics.Found {
+        if (timed == null || timed.lengthMs == null) return plain
         if (!timed.timedFor(playingMs) || timing(timed) < WELL_TIMED || !TimingEvidence.usable(timed.lines, timed.lengthMs)) return plain
         val lines = BorrowedTimings.matchingLines(plain.words.lines(), timed.lines) ?: return plain
         return plain.copy(lines = lines, lengthMs = timed.lengthMs, source = "${plain.source}$TIMED_BY$YOUTUBE_MUSIC", timesBorrowed = true)

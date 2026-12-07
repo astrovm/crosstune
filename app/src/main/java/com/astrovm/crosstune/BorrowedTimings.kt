@@ -126,7 +126,13 @@ internal object BorrowedTimings {
     fun lineUp(a: String, b: String): IntArray? =
         lineUp(a.length, b.length, mismatch = -1) { i, j -> a[i] == b[j] }
 
-    private inline fun lineUp(n: Int, m: Int, mismatch: Int, same: (Int, Int) -> Boolean): IntArray? {
+    /** Whether item [i] of one side is item [j] of the other; with plain ints, so a long alignment boxes none. */
+    private fun interface Same {
+        fun at(i: Int, j: Int): Boolean
+    }
+
+    // Not inline: an inline copy is never called itself, so mutation testing can't tell whether a test runs it.
+    private fun lineUp(n: Int, m: Int, mismatch: Int, same: Same): IntArray? {
         if (n.toLong() * m > MAX_CELLS) return null
         // How each cell was reached: 0 both letters, 1 a letter of [a] alone, 2 one of [b] alone.
         val from = ByteArray((n + 1) * (m + 1))
@@ -137,7 +143,7 @@ internal object BorrowedTimings {
             current[0] = -i
             from[i * (m + 1)] = 1
             for (j in 1..m) {
-                val both = previous[j - 1] + if (same(i - 1, j - 1)) 1 else mismatch
+                val both = previous[j - 1] + if (same.at(i - 1, j - 1)) 1 else mismatch
                 val skipA = previous[j] - 1
                 val skipB = current[j - 1] - 1
                 if (both >= skipA && both >= skipB) {
@@ -155,14 +161,14 @@ internal object BorrowedTimings {
         return trace(from, n, m, same)
     }
 
-    private inline fun trace(from: ByteArray, n: Int, m: Int, same: (Int, Int) -> Boolean): IntArray {
+    private fun trace(from: ByteArray, n: Int, m: Int, same: Same): IntArray {
         val matchedAt = IntArray(m) { -1 }
         var i = n
         var j = m
         while (i > 0 && j > 0) {
             when (from[i * (m + 1) + j].toInt()) {
                 0 -> {
-                    if (same(i - 1, j - 1)) matchedAt[j - 1] = i - 1
+                    if (same.at(i - 1, j - 1)) matchedAt[j - 1] = i - 1
                     i--
                     j--
                 }

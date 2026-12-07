@@ -116,7 +116,7 @@
     ],
     [
       "p",
-      "Para arquivos de música locais, a busca de letras pode enviar ao LRCLIB o título da música e o artista que constam no título do arquivo, e ao YouTube Music as iniciais do título da música e o nome do artista."
+      "Para arquivos de música locais, a busca de letras pode enviar ao LRCLIB o título da música e o artista que constam em um título de arquivo terminado em uma nota de vídeo como (Lyric Video), e ao YouTube Music as iniciais do título da música e o nome do artista."
     ],
     [
       "h2",

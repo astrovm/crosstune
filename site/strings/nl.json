@@ -116,7 +116,7 @@
     ],
     [
       "p",
-      "Bij lokale muziekbestanden kan de zoekfunctie voor songteksten de titel van het nummer en de artiest uit de titel van het bestand naar LRCLIB sturen, en de beginletters van de nummertitel en de artiest naar YouTube Music."
+      "Bij lokale muziekbestanden kan de zoekfunctie voor songteksten de titel van het nummer en de artiest uit een bestandstitel die eindigt op een videovermelding zoals (Lyric Video) naar LRCLIB sturen, en de beginletters van de nummertitel en de artiest naar YouTube Music."
     ],
     [
       "h2",

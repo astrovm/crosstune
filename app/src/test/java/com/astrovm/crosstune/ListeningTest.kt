@@ -5134,7 +5134,7 @@ class ListeningTest {
     @Test
     fun lyricsOpenedAgainRetryTheLocalTimingThatDidNotAnswer() {
         val artist = "Cloud Harbor"
-        val song = MusicMetadata("$artist - Winter X Tide", artist, url = "file:///music/fake.ogg")
+        val song = MusicMetadata("$artist - Winter X Tide", artist, lengthMs = 140_000, url = "file:///music/fake.ogg")
         val hearing = FakeHearing()
         listeningAlong(hearing)
         allowMicrophone()
@@ -5155,7 +5155,8 @@ class ListeningTest {
                     if (!initialsFailed.getAndSet(true)) {
                         FakeSpotify.html(request, "unavailable", code = 503)
                     } else FakeSpotify.html(request, row)
-                request.url.encodedPath == "/youtubei/v1/next" -> FakeSpotify.html(request, """{"browseId":"MPLY_fake"}""")
+                request.url.encodedPath == "/youtubei/v1/next" -> FakeSpotify.html(request, """{"browseId":"MPLY_fake","panel":{"playlistPanelVideoRenderer":""" +
+                    """{"videoId":"fake-initials","title":{"runs":[{"text":"W X T"}]},"longBylineText":{"runs":[{"text":"$artist"}]},"lengthText":{"runs":[{"text":"2:20"}]},"musicVideoType":"MUSIC_VIDEO_TYPE_ATV"}}}""")
                 request.url.encodedPath == "/youtubei/v1/browse" -> FakeSpotify.html(request, page)
                 request.url.host == "music.163.com" -> FakeSpotify.html(request, """{"result":{"songs":[]}}""")
                 else -> FakeSpotify.html(request, """{"results":[]}""")

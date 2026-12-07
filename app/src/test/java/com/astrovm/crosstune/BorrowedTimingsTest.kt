@@ -26,6 +26,39 @@ class BorrowedTimingsTest {
         assertNull(BorrowedTimings.matchingLines(listOf(words.joinToString(" ")), timed))
     }
 
+    /** [lines] timed a second apart from 1 s. */
+    private fun timedEachSecond(lines: List<String>) = lines.mapIndexed { i, text -> LyricLine(1_000L * (i + 1), text) }
+
+    @Test
+    fun twelveWordsInCommonAreTheFewestThatProveTheSameSong() {
+        assertEquals(listOf(1_000L, 2_000L, 3_000L, 4_000L), BorrowedTimings.matchingLines(words, timedEachSecond(words))?.map { it.timeMs })
+        val eleven = words.dropLast(1) + "ten eleven"
+        assertNull(BorrowedTimings.matchingLines(eleven, timedEachSecond(eleven)))
+    }
+
+    @Test
+    fun ninetyPercentOfTheWordsInCommonProveTheSameSong() {
+        val ours = listOf("alpha bravo charlie delta echo", "foxtrot golf hotel india juliet", "kilo lima mike november oscar", "papa quebec romeo sierra tango")
+        fun changed(count: Int) = listOf(ours[0].split(' ').mapIndexed { i, word -> if (i in 1..count) "other$i" else word }.joinToString(" ")) + ours.drop(1)
+        // 18 of 20 words alike is enough, and the changed line stays untimed; 17 isn't.
+        val alike = BorrowedTimings.matchingLines(ours, timedEachSecond(changed(2)))
+        assertEquals(listOf(LyricLine.UNMATCHED_CUE, 2_000L, 3_000L, 4_000L), alike?.map { it.timeMs })
+        assertNull(BorrowedTimings.matchingLines(ours, timedEachSecond(changed(3))))
+    }
+
+    @Test
+    fun aLineWithNoWordsStaysUntimed() {
+        val matched = BorrowedTimings.matchingLines(listOf(words[0], "", words[1], words[2], words[3]), timedEachSecond(words))
+        assertEquals(listOf(1_000L, LyricLine.UNMATCHED_CUE, 2_000L, 3_000L, 4_000L), matched?.map { it.timeMs })
+    }
+
+    @Test
+    fun aLineEndsJustBeforeTheCueAfterItsLastWord() {
+        // Cues a millisecond apart: each line ends the millisecond it starts, and the last never ends.
+        val matched = BorrowedTimings.matchingLines(words, words.mapIndexed { i, text -> LyricLine(1_000L + i, text) })
+        assertEquals(listOf(1_000L, 1_001L, 1_002L, null), matched?.map { it.endMs })
+    }
+
     @Test
     fun linesTakeTheirTimesFromTheSameLinesElsewhere() {
         val other = listOf(LyricLine(10_000, "One two three"), LyricLine(20_000, "Four five six"), LyricLine(30_000, "Seven eight nine"), LyricLine(40_000, "Ten eleven twelve"))

@@ -19,7 +19,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class LabelTitlesTest {
     @Test
-    fun localReviewAVersionTagDoesNotBecomePartOfTheArtistName() {
+    fun aTakeTagInTheTitleBlocksInitialsEvenWhenTheArtistNameHasIt() {
         assertNull(LabelTitles.initials("Live Harbor - Winter X Tide (Live)", "Live Harbor"))
     }
 
@@ -47,6 +47,22 @@ class LabelTitlesTest {
         assertEquals("Fake Song (Lyric Video) Again", LabelTitles.withoutVideoNote("Fake Song (Lyric Video) Again"))
         assertEquals("Fake Song(Official Video)", LabelTitles.withoutVideoNote("Fake Song(Official Video)"))
         assertEquals("Fake Song (Remix)", LabelTitles.withoutVideoNote("Fake Song (Remix)"))
+        // A title that is only the note, after a space, leaves nothing.
+        assertEquals("", LabelTitles.withoutVideoNote(" (Lyric Video)"))
+    }
+
+    @Test
+    fun aVideoFileNamesTheArtistAndSongOnlyWhenBothHaveLettersOrDigits() {
+        assertEquals("Cloud Harbor" to "Silver Kite", LabelTitles.videoFileNames("Cloud Harbor - Silver Kite (Lyric Video)"))
+        assertEquals("4 Seasons" to "1999", LabelTitles.videoFileNames("4 Seasons - 1999 (Official Video)"))
+        assertNull(LabelTitles.videoFileNames("!! - Silver Kite (Lyric Video)"))
+        assertNull(LabelTitles.videoFileNames("Cloud Harbor - ?! (Lyric Video)"))
+        assertNull(LabelTitles.videoFileNames("Cloud Harbor - Silver Kite"))
+    }
+
+    @Test
+    fun aOneLetterArtistBeforeTheDashCanHaveAnInitialedRelease() {
+        assertEquals("W X T", LabelTitles.initials("A - Winter X Tide", "A"))
     }
 
     @Test

@@ -116,7 +116,7 @@
     ],
     [
       "p",
-      "Per i file musicali locali, la ricerca dei testi può inviare a LRCLIB il titolo del brano e l’artista indicati nel titolo del file, e a YouTube Music le iniziali del titolo del brano e il nome dell’artista."
+      "Per i file musicali locali, la ricerca dei testi può inviare a LRCLIB il titolo del brano e l’artista indicati in un titolo di file che termina con una nota video come (Lyric Video), e a YouTube Music le iniziali del titolo del brano e il nome dell’artista."
     ],
     [
       "h2",

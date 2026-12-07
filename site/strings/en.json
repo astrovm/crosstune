@@ -116,7 +116,7 @@
     ],
     [
       "p",
-      "For local music files, lyrics lookup can send the song and artist named in the file's title to LRCLIB, and the song title's initials and artist to YouTube Music."
+      "For local music files, lyrics lookup can send the song and artist named in a file title ending in a video tag like (Lyric Video) to LRCLIB, and the song title's initials and artist to YouTube Music."
     ],
     [
       "h2",

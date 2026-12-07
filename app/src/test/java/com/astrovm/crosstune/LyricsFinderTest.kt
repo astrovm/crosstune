@@ -3,7 +3,6 @@ package com.astrovm.crosstune
 import com.astrovm.crosstune.LyricsFinder.Lyrics
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.Request
@@ -534,7 +533,7 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun localReviewVideoNoteKeepsTheBoundaryBetweenTitleAndCredit() {
+    fun aVideoTitlesNamesNeverMatchAcrossTheDashBetweenCreditAndSong() {
         val other = answer("Kite", "Cloud Harbor Silver", "Another song's words")
         fake.handler = { request ->
             val url = request.url
@@ -549,7 +548,7 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun localReviewVideoNoteRejectsAPartialCreditInTheLyricsResponse() {
+    fun aVideoTitleTakesOnlyACopyCreditingTheWholeArtist() {
         val track = "Silver Kite"
         val credit = "Mira Vale, North Radio"
         val full = answer(track, credit, "A ribbon in the sky", "[00:07.00]A ribbon in the sky")
@@ -3301,15 +3300,16 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun localReviewTimingNeverReplacesAVerseOrPutsItInTime() = reviewInitialsCache { cache ->
+    fun borrowedTimingNeverReplacesAVerseOrTimesTheLinesThatDiffer() = reviewInitialsCache { cache ->
+        val playing = reviewSong.copy(lengthMs = 80_000)
         fun words(prefix: String, from: Int, end: Int) = (from until end).joinToString(" ") { "$prefix$it" }
         val lines = (0..9).map { row -> words(if (row == 5) "original" else "shared", row * 20, (row + 1) * 20) }
         val original = lines.joinToString("\n")
         val candidate = lines.mapIndexed { i, line -> (if (i == 5) words("replacement", 100, 120) else line) to (i + 1) * 5_000L }
         everywhere("[${answer("Winter X Tide", reviewSong.artist, original)}]", youTubeMusicPage(*candidate.toTypedArray()), watching("1:20"))
         initialsSearch(reviewSong.artist)
-        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache, youTubeMusicSong = { "vid1".takeIf { _ -> it.title == "W X T" } })
-        val found = finder.lyricsOf(reviewSong) as Lyrics.Found
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
+        val found = finder.lyricsOf(playing) as Lyrics.Found
         assertEquals(original, found.words)
         assertTrue(found.timesBorrowed)
         assertEquals(lines, found.lines.map { it.text })
@@ -3318,13 +3318,13 @@ class LyricsFinderTest {
         assertEquals(-1, SyncedLyrics.indexAt(found.lines, 32_000, byEar = false))
         val adjusted = LyricsSync.adjust(found.lines, listOf(SyncPoint(20_000, 21_000)))
         assertEquals(LyricLine.UNMATCHED_CUE, adjusted[5].timeMs)
-        val kept = finder.firstLook(reviewSong)
+        val kept = finder.firstLook(playing)
         assertTrue(kept.final)
         assertEquals(found, kept.lyrics)
     }
 
     @Test
-    fun localReviewANewMissDoesNotHideWordsSavedBeforeTheUpgrade() = reviewInitialsCache { cache ->
+    fun aMissAfterTheInitialsUpgradeStillShowsWordsSavedBefore() = reviewInitialsCache { cache ->
         cache.put("${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(reviewSong)}", """{"words":${quote(reviewWords)},"lines":[]}""")
         everywhere("[]", null)
         val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
@@ -3371,25 +3371,41 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun localReviewATimedOutInitialsLookupDoesNotFinalizePlainLyrics() = reviewInitialsCache { cache ->
-        var attempts = 0
+    fun aCoversOriginalWordsAreNotTimedByTheCoversInitials() = reviewInitialsCache { cache ->
+        val playing = reviewSong.copy(lengthMs = 140_000)
         val page = youTubeMusicPage(reviewWords.lines()[0] to 2_000, reviewWords.lines()[1] to 7_000)
-        everywhere("[${answer("Winter X Tide", reviewSong.artist, reviewWords)}]", page, watching("2:20"))
-        val directAttempts = java.util.concurrent.atomic.AtomicInteger()
-        initialsSearch(reviewSong.artist) { if (directAttempts.getAndIncrement() == 0) Thread.sleep(2_000) }
-        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache, youTubeMusicSong = {
-            if (it.title != "W X T") null else {
-                if (++attempts == 1) awaitCancellation()
-                "vid1"
-            }
-        })
-        assertTrue((finder.lyricsOf(reviewSong, timeoutMs = 1_500) as Lyrics.Found).lines.isEmpty())
-        assertEquals(1, directAttempts.get())
-        assertEquals(listOf(2_000L, 7_000L), (finder.lyricsOf(reviewSong) as Lyrics.Found).lines.map { it.timeMs })
+        everywhere("[]", page, watching("2:20"))
+        initialsSearch(playing.artist)
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
+        val original = Lyrics.Found(reviewWords, source = LyricsFinder.LRCLIB + LyricsFinder.OF_THE_ORIGINAL)
+        assertEquals(Lyrics.Found(reviewWords, source = original.source), finder.retimed(playing, original))
+        assertFalse(fake.requestBodies.any { "W X T" in it })
+        // The cover's own words are.
+        val own = Lyrics.Found(reviewWords, source = LyricsFinder.LRCLIB)
+        assertEquals(listOf(2_000L, 7_000L), (finder.retimed(playing, own) as Lyrics.Found).lines.map { it.timeMs })
     }
 
     @Test
-    fun localReviewAnExactStreamingVideoDoesNotTriggerASearchForInitials() {
+    fun aTimedOutInitialsSearchLeavesThePlainWordsToBeTimedNextTime() = reviewInitialsCache { cache ->
+        val playing = reviewSong.copy(lengthMs = 140_000)
+        val page = youTubeMusicPage(reviewWords.lines()[0] to 2_000, reviewWords.lines()[1] to 7_000)
+        everywhere("[${answer("Winter X Tide", playing.artist, reviewWords)}]", page, watching("2:20"))
+        // The first search is held past the lookup's time, as a slow network holds it.
+        val searches = java.util.concurrent.atomic.AtomicInteger()
+        val held = CountDownLatch(1)
+        initialsSearch(playing.artist) { if (searches.getAndIncrement() == 0) held.await() }
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
+        try {
+            assertTrue((finder.lyricsOf(playing, timeoutMs = 1_500) as Lyrics.Found).lines.isEmpty())
+        } finally {
+            held.countDown()
+        }
+        assertEquals(1, searches.get())
+        assertEquals(listOf(2_000L, 7_000L), (finder.lyricsOf(playing) as Lyrics.Found).lines.map { it.timeMs })
+    }
+
+    @Test
+    fun anExactYouTubeMusicVideoIsAskedWithoutSearchingForInitials() {
         val page = youTubeMusicPage(reviewWords.lines()[0] to 2_000, reviewWords.lines()[1] to 7_000)
         everywhere("[${answer("Winter X Tide", reviewSong.artist, reviewWords)}]", page, watching("2:20"))
         initialsSearch(reviewSong.artist)
@@ -3413,7 +3429,7 @@ class LyricsFinderTest {
     }
 
     @Test
-    fun localReviewInitialsDoNotEnterTheGeneralLinkMatcher() {
+    fun initialsAreSearchedOnYouTubeMusicOnlyNotInTheLinkMatcher() {
         everywhere("[${answer("Winter X Tide", reviewSong.artist, reviewWords)}]", null)
         val matcher = ExactMatcher(fake.client(), country = "US")
         val asked = mutableListOf<String>()
@@ -3423,7 +3439,7 @@ class LyricsFinderTest {
                 matcher.find(MusicService.YOUTUBE_MUSIC, it)?.substringAfter("watch?v=")
             }
         })
-        assertEquals(reviewWords, (runBlocking { finder.lyricsOf(reviewSong) } as Lyrics.Found).words)
+        assertEquals(reviewWords, (runBlocking { finder.lyricsOf(reviewSong.copy(lengthMs = 140_000)) } as Lyrics.Found).words)
         assertTrue(fake.requestBodies.any { "W X T" in it })
         assertFalse(fake.requestedUrls.any { "W%20X%20T" in it && !it.startsWith("https://music.youtube.com/") })
         assertEquals(emptyList<String>(), asked)
@@ -3465,7 +3481,7 @@ class LyricsFinderTest {
     @Test
     fun aLocalTitleWithInitialsIsCheckedAgainWhenItsOldWordsHaveNoTiming() {
         val artist = "Cloud Harbor"
-        val playing = MusicMetadata("$artist - Winter X Tide", artist, recordingId = "in.krosbits.musicolet:test-track")
+        val playing = MusicMetadata("$artist - Winter X Tide", artist, lengthMs = 140_000, recordingId = "in.krosbits.musicolet:test-track")
         val file = File.createTempFile("lyrics-initials", ".json").apply { delete(); deleteOnExit() }
         val cache = LookupCache(file, Dispatchers.Unconfined)
         val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache, youTubeMusicSong = {
