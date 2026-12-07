@@ -2779,24 +2779,22 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
     val style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
     val over = readingStyle(style, scale)
     val highlight = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, color = MaterialTheme.colorScheme.onPrimaryContainer)
-    FlowRow(modifier = Modifier.testTag(STUDY_LINE_TAG)) {
-        var at = 0
-        parts.forEach { part ->
-            // A part with a reading stays whole; one without wraps as the lyrics do, a word in Arabic or Hebrew whole.
-            val pieces = if (part.reading == null) wordsWhole(WORDS.matchesIn(part.text).map { it.value }.toList()) else listOf(part.text)
-            pieces.forEach { piece ->
-                val start = at
-                at += piece.length
-                val word = spans.firstOrNull { start in it.first }?.second
-                val shown = buildAnnotatedString {
-                    append(piece)
-                    if (word != null) addLink(wordLink(word, word == picked, highlight, onPick), 0, piece.trimEnd().length)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.align(Alignment.Bottom)) {
-                    if (part.reading != null) Text(part.reading, style = over, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(shown, style = style)
-                }
-            }
+    val rightToLeftApp = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val line = remember(parts, rightToLeftApp) {
+        // A part with a reading stays whole; one without wraps as the lyrics do, a word in Arabic or Hebrew whole.
+        val units = parts.flatMap { part -> if (part.reading == null) wordsWhole(WORDS.matchesIn(part.text).map { it.value }.toList()).map(::Ruby) else listOf(part) }
+        bidiLine(units, rightToLeftApp)
+    }
+    // Arabic or Hebrew words in the line read right to left, as they would in one Text of it.
+    BidiRows(line, Modifier.testTag(STUDY_LINE_TAG)) { piece ->
+        val word = spans.firstOrNull { piece.start in it.first }?.second
+        val shown = buildAnnotatedString {
+            append(piece.text)
+            if (word != null) addLink(wordLink(word, word == picked, highlight, onPick), 0, piece.text.trimEnd().length)
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (piece.reading != null) Text(piece.reading, style = over, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(shown, style = style.copy(textDirection = piece.direction))
         }
     }
 }

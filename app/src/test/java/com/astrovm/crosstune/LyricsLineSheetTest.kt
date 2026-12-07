@@ -41,6 +41,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -178,6 +179,42 @@ class LyricsLineSheetTest {
         compose.waitForIdle()
         compose.onNodeWithText(line).performTouchInput { longClick() }
         compose.waitForIdle()
+    }
+
+    /** Where in the sheet's line the piece with [text] in it is drawn, from its left. */
+    private fun left(text: String) = compose.onNode(hasText(text, substring = true) and hasAnyAncestor(study)).fetchSemanticsNode().boundsInRoot.left
+
+    @Test
+    fun arabicWordsInALineWithReadingsReadRightToLeftInTheirOrder() {
+        openMixed("夜の المسافرون تحت 空")
+        // As one Text of the line shows them: the Japanese left to right, and the Arabic run in it right to left, each word whole.
+        assertEquals(listOf("の", "تحت", "المسافرون", "空"), listOf("の", "تحت", "المسافرون", "空").sortedBy(::left))
+        assertTrue(left("夜") < left("の"))
+    }
+
+    @Test
+    fun aNumberInAnArabicRunReadsLeftToRightInItsPlace() {
+        openMixed("夜の المسافرون 12 تحت 空")
+        assertEquals(listOf("の", "تحت", "12", "المسافرون", "空"), listOf("の", "تحت", "12", "المسافرون", "空").sortedBy(::left))
+    }
+
+    @Test
+    fun hebrewWordsInALineWithReadingsReadRightToLeftInTheirOrder() {
+        openMixed("夜の שלום עולם 空")
+        assertEquals(listOf("の", "עולם", "שלום", "空"), listOf("の", "עולם", "שלום", "空").sortedBy(::left))
+    }
+
+    @Test
+    fun inAnAppLaidOutRightToLeftALineOfJapaneseStillReadsLeftToRight() {
+        openMixed("夜の المسافرون تحت 空", LayoutDirection.Rtl)
+        assertEquals(listOf("夜", "の", "تحت", "المسافرون", "空"), listOf("夜", "の", "تحت", "المسافرون", "空").sortedBy(::left))
+    }
+
+    @Test
+    fun aLineThatStartsInArabicReadsRightToLeft() {
+        openMixed("تحت の空")
+        // Its Japanese, a run that reads left to right in it, on the left of the Arabic it comes after.
+        assertEquals(listOf("の", "空", "تحت"), listOf("の", "空", "تحت").sortedBy(::left))
     }
 
     @Test

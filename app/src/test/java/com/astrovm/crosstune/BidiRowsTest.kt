@@ -1,10 +1,32 @@
 package com.astrovm.crosstune
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /** A line's pieces put in rows, and each row in the order the bidi algorithm reads it, as one Text of the line would show them. */
+@RunWith(RobolectricTestRunner::class)
 class BidiRowsTest {
+
+    @get:Rule
+    val compose = createComposeRule()
 
     @Test
     fun aWordInArabicOrHebrewCutLetterByLetterIsPutBackTogether() {
@@ -17,5 +39,118 @@ class BidiRowsTest {
         // An accent too, with any letter, but not on its own after a space.
         assertEquals(listOf("é", " ", "́"), wordsWhole(listOf("e", "́", " ", "́")))
         assertEquals(emptyList<String>(), wordsWhole(emptyList()))
+    }
+
+    @Test
+    fun aLineIsCutWhereItsLettersChangeLevel() {
+        val line = bidiLine(listOf(Ruby("夜", "よる"), Ruby("の "), Ruby("المسافرون "), Ruby("12 "), Ruby("تحت "), Ruby("空", "そら")), rightToLeftApp = false)
+        assertEquals(0, line.base)
+        assertEquals(
+            listOf(
+                BidiPiece("夜", "よる", 0, 0, 0),
+                BidiPiece("の ", null, 1, 0, 1),
+                BidiPiece("المسافرون ", null, 3, 1, 2),
+                // A number in the run reads left to right, and the space after it is in the run.
+                BidiPiece("12", null, 13, 2, 3),
+                BidiPiece(" ", null, 15, 1, 3),
+                // The space between the run and Japanese is the line's own.
+                BidiPiece("تحت", null, 16, 1, 4),
+                BidiPiece(" ", null, 19, 0, 4),
+                BidiPiece("空", "そら", 20, 0, 5)
+            ),
+            line.pieces
+        )
+    }
+
+    @Test
+    fun aPieceWithAReadingIsNeverCut() {
+        val line = bidiLine(listOf(Ruby("夜 تحت", "よる")), rightToLeftApp = false)
+        assertEquals(listOf(BidiPiece("夜 تحت", "よる", 0, 0, 0)), line.pieces)
+    }
+
+    @Test
+    fun aLineReadsTheWayItsFirstLetterWithAWayDoesOrTheAppsWay() {
+        assertEquals(1, bidiLine(listOf(Ruby("12 تحت 夜")), rightToLeftApp = false).base)
+        assertEquals(0, bidiLine(listOf(Ruby("12 夜 تحت")), rightToLeftApp = true).base)
+        assertEquals(0, bidiLine(listOf(Ruby("12 ♪")), rightToLeftApp = false).base)
+        assertEquals(1, bidiLine(listOf(Ruby("12 ♪")), rightToLeftApp = true).base)
+    }
+
+    @Test
+    fun aPieceIsDrawnTheWayItsLevelReads() {
+        assertEquals(TextDirection.Ltr, BidiPiece("夜", null, 0, 0, 0).direction)
+        assertEquals(TextDirection.Rtl, BidiPiece("تحت", null, 0, 1, 0).direction)
+        assertEquals(TextDirection.Ltr, BidiPiece("12", null, 0, 2, 0).direction)
+    }
+
+    @Test
+    fun eachUnitGoesOntoTheNextRowWholeWhenItDoesNotFit() {
+        // The first unit is two pieces.
+        val units = listOf(0, 0, 1, 2)
+        val widths = listOf(30, 30, 40, 20)
+        assertEquals(listOf(listOf(0, 1, 2), listOf(3)), bidiRows(units, widths, 100))
+        assertEquals(listOf(listOf(0, 1), listOf(2, 3)), bidiRows(units, widths, 99))
+        // Wider than a row: alone on its own.
+        assertEquals(listOf(listOf(0, 1), listOf(2), listOf(3)), bidiRows(units, widths, 10))
+        assertEquals(emptyList<List<Int>>(), bidiRows(emptyList(), emptyList(), 100))
+    }
+
+    @Test
+    fun aRowIsOrderedAsTheBidiAlgorithmReadsIt() {
+        fun line(vararg levels: Int, blank: Int = -1) = BidiLine(levels.mapIndexed { at, level -> BidiPiece(if (at == blank) " " else "w", null, at, level, at) }, 0)
+        // A run of right-to-left words turned around, and a number in it turned back.
+        assertEquals(listOf(0, 4, 3, 2, 1, 5), visualOrder(listOf(0, 1, 2, 3, 4, 5), line(0, 1, 1, 2, 1, 0)))
+        assertEquals(listOf(0, 3, 4, 2, 1, 5), visualOrder(listOf(0, 1, 2, 3, 4, 5), line(0, 1, 1, 2, 2, 0)))
+        // Spaces ending a row are at the line's level; anywhere else, at their own.
+        assertEquals(listOf(1, 0, 2), visualOrder(listOf(0, 1, 2), line(1, 1, 1, blank = 2)))
+        assertEquals(listOf(2, 1, 0), visualOrder(listOf(0, 1, 2), line(1, 1, 1, blank = 1)))
+        assertEquals(listOf(2, 1, 0), visualOrder(listOf(0, 1, 2), line(1, 1, 1)))
+        // Only the row's own pieces.
+        assertEquals(listOf(4, 3), visualOrder(listOf(3, 4), line(0, 0, 0, 1, 1)))
+    }
+
+    /** Each piece drawn as a box 10 wide a letter, and as tall as its reading says, with its text as its tag. */
+    private fun rows(line: BidiLine, width: Int = 100) {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                Box(Modifier.width(width.dp)) {
+                    BidiRows(line, Modifier.testTag("rows")) { piece ->
+                        Box(Modifier.size((piece.text.length * 10).dp, (piece.reading?.toInt() ?: 10).dp).testTag(piece.text))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun at(tag: String): Rect = compose.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+
+    @Test
+    fun rowsOfALineReadLeftToRightStartOnTheLeftWithEachPieceOnTheBottom() {
+        rows(BidiLine(listOf(BidiPiece("aaaa", "20", 0, 0, 0), BidiPiece("bbbb", null, 4, 1, 1), BidiPiece("cc", null, 8, 1, 2), BidiPiece("ddddd", "30", 10, 0, 3)), 0))
+        // The right-to-left run turned around on the first row, the last piece alone on the next.
+        assertEquals(Rect(0f, 0f, 40f, 20f), at("aaaa"))
+        assertEquals(Rect(40f, 10f, 60f, 20f), at("cc"))
+        assertEquals(Rect(60f, 10f, 100f, 20f), at("bbbb"))
+        assertEquals(Rect(0f, 20f, 50f, 50f), at("ddddd"))
+        assertEquals(Rect(0f, 0f, 100f, 50f), at("rows"))
+    }
+
+    @Test
+    fun rowsOfALineReadRightToLeftEndOnTheRight() {
+        rows(BidiLine(listOf(BidiPiece("aaaa", null, 0, 1, 0), BidiPiece("bbbbbbbb", null, 4, 1, 1)), 1))
+        // As wide as its widest row, the shorter one on its right.
+        assertEquals(Rect(0f, 0f, 80f, 20f), at("rows"))
+        assertEquals(Rect(40f, 0f, 80f, 10f), at("aaaa"))
+        assertEquals(Rect(0f, 10f, 80f, 20f), at("bbbbbbbb"))
+    }
+
+    @Test
+    fun screenReadersReadThePiecesInTheLinesOrder() {
+        rows(BidiLine(listOf(BidiPiece("a", null, 0, 1, 0), BidiPiece("b", null, 1, 1, 1)), 0))
+        // b is drawn first, on the left, and read second.
+        assertEquals(0f, at("b").left)
+        assertEquals(0f, compose.onNodeWithTag("a").fetchSemanticsNode().parent?.config?.getOrNull(SemanticsProperties.TraversalIndex))
+        assertEquals(1f, compose.onNodeWithTag("b").fetchSemanticsNode().parent?.config?.getOrNull(SemanticsProperties.TraversalIndex))
+        assertEquals(true, compose.onNodeWithTag("rows").fetchSemanticsNode().config.getOrNull(SemanticsProperties.IsTraversalGroup))
     }
 }

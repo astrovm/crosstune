@@ -1,5 +1,49 @@
 package com.astrovm.crosstune
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
+import java.text.Bidi
+
+/**
+ * A piece of a line drawn on its own: its [text], from [start] in the line, with the [reading] over it, if any. Its letters are all
+ * at one bidi [level], so a Text of it in [direction] draws it as a Text of the whole line would. It's part of the [unit] no row ends inside.
+ */
+internal data class BidiPiece(val text: String, val reading: String?, val start: Int, val level: Int, val unit: Int) {
+    val direction: TextDirection get() = if (level % 2 == 1) TextDirection.Rtl else TextDirection.Ltr
+}
+
+/** A line's [pieces], and the [base] level of the line: 0 when it reads left to right, 1 when right to left. */
+internal data class BidiLine(val pieces: List<BidiPiece>, val base: Int)
+
+/**
+ * [units] of a line, cut where their letters change bidi level, as the Unicode bidi algorithm reads the whole line: a word in Arabic
+ * or Hebrew is right to left, and a number in it left to right. A unit with a reading over it stays whole. The line reads the way its
+ * first letter that has a way does, as a Text of it would, or the app's way when none has.
+ */
+internal fun bidiLine(units: List<Ruby>, rightToLeftApp: Boolean): BidiLine {
+    val line = units.joinToString("") { it.text }
+    val bidi = Bidi(line, if (rightToLeftApp) Bidi.DIRECTION_DEFAULT_RIGHT_TO_LEFT else Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT)
+    val pieces = mutableListOf<BidiPiece>()
+    var start = 0
+    units.forEachIndexed { unit, part ->
+        val end = start + part.text.length
+        val cuts = if (part.reading != null) emptyList() else (start + 1 until end).filter { bidi.getLevelAt(it) != bidi.getLevelAt(it - 1) }
+        (listOf(start) + cuts).zip(cuts + end).forEach { (from, to) ->
+            pieces += BidiPiece(line.substring(from, to), part.reading, from, bidi.getLevelAt(from), unit)
+        }
+        start = end
+    }
+    return BidiLine(pieces, bidi.baseLevel)
+}
+
 /**
  * [pieces] of a line, with a word in Arabic or Hebrew put back together where they cut it, letter by letter, so its letters join
  * up as they're written; and a mark, like an accent or a vowel sign, kept with the letter before it.
@@ -20,3 +64,70 @@ private val RIGHT_TO_LEFT = setOf(Character.DIRECTIONALITY_RIGHT_TO_LEFT, Charac
 
 /** What a right-to-left letter joins onto: one too, or the vowel sign over one. */
 private val JOINED_AFTER = RIGHT_TO_LEFT + Character.DIRECTIONALITY_NONSPACING_MARK
+
+/**
+ * The pieces each row holds, by their index: [units] of [widths] side by side, in the line's order, each onto the next row
+ * whole when it doesn't fit [room] beside the ones before.
+ */
+internal fun bidiRows(units: List<Int>, widths: List<Int>, room: Int): List<List<Int>> {
+    val rows = mutableListOf<MutableList<Int>>()
+    var used = 0
+    units.indices.groupBy { units[it] }.values.forEach { unit ->
+        val width = unit.sumOf { widths[it] }
+        if (rows.isEmpty() || used + width > room) {
+            rows += mutableListOf<Int>()
+            used = 0
+        }
+        rows.last() += unit
+        used += width
+    }
+    return rows
+}
+
+/**
+ * The pieces of a [row] from left to right, as the bidi algorithm orders a row of a line: each run at a higher level turned
+ * around. Spaces at the row's end are at the line's own level, so the row's last word stays beside the one before it.
+ */
+internal fun visualOrder(row: List<Int>, line: BidiLine): List<Int> {
+    val levels = ByteArray(row.size) { at ->
+        val piece = line.pieces[row[at]]
+        (if (at == row.lastIndex && piece.text.isBlank()) line.base else piece.level).toByte()
+    }
+    val order = row.toTypedArray()
+    Bidi.reorderVisually(levels, 0, order, 0, order.size)
+    return order.toList()
+}
+
+/**
+ * A [line]'s pieces, drawn by [piece], in rows as one Text of the line would lay them out: each row filled in the line's order, then
+ * its pieces put in the order they read, so a run of Arabic or Hebrew words goes right to left in a line of Japanese. A line that
+ * reads right to left has its rows on the right. Each piece sits on the row's bottom, and screen readers read them in the line's order.
+ */
+@Composable
+internal fun BidiRows(line: BidiLine, modifier: Modifier, piece: @Composable (BidiPiece) -> Unit) {
+    Layout(
+        content = {
+            line.pieces.forEachIndexed { index, one ->
+                Box(Modifier.semantics { traversalIndex = index.toFloat() }) { piece(one) }
+            }
+        },
+        modifier = modifier.semantics { isTraversalGroup = true }
+    ) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val rows = bidiRows(line.pieces.map { it.unit }, placeables.map { it.width }, constraints.maxWidth)
+        val widths = rows.map { row -> row.sumOf { placeables[it].width } }
+        val heights = rows.map { row -> row.maxOf { placeables[it].height } }
+        val width = constraints.constrainWidth(widths.maxOrNull() ?: 0)
+        layout(width, constraints.constrainHeight(heights.sum())) {
+            var top = 0
+            rows.forEachIndexed { at, row ->
+                var x = if (line.base == 1) width - widths[at] else 0
+                visualOrder(row, line).forEach {
+                    placeables[it].place(x, top + heights[at] - placeables[it].height)
+                    x += placeables[it].width
+                }
+                top += heights[at]
+            }
+        }
+    }
+}
