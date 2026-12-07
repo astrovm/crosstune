@@ -45,16 +45,16 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.math.ceil
 
 /**
- * How wide a song's lines are laid out, in pixels, as [LineRoom] gives it, or null outside one: read through [lineRoom]. Not a default, as Compose
- * works a default out once and keeps it, so a test after the first would never see it worked out.
+ * How wide [LineRoom] lays a song's lines out, its width alone, so a change of height doesn't compose them again, or null outside one: read
+ * through [lineRoom]. Not a default, as Compose works a default out once and keeps it, so a test after the first would never see it worked out.
  */
-private val LocalLineRoom = staticCompositionLocalOf<Int?> { null }
+private val LocalLineRoom = staticCompositionLocalOf<Constraints?> { null }
 
 /** How wide a song's lines are laid out here, in pixels, as [LineRoom] gives it: no narrower than that outside one. */
 internal val lineRoom: Int
     @Composable
     @ReadOnlyComposable
-    get() = LocalLineRoom.current ?: Constraints.Infinity
+    get() = LocalLineRoom.current?.maxWidth ?: Constraints.Infinity
 
 /** Where a test fits lines away from the screen, holding them to see a line before it's fitted, or null: read through [awayFromScreen]. */
 internal val LocalFitAway = staticCompositionLocalOf<CoroutineContext?> { null }
@@ -72,7 +72,7 @@ internal val awayFromScreen: CoroutineContext
 @Composable
 @NonRestartableComposable
 internal fun LineRoom(modifier: Modifier, contentAlignment: Alignment, content: @Composable () -> Unit) {
-    BoxWithConstraints(modifier, contentAlignment) { CompositionLocalProvider(LocalLineRoom provides constraints.maxWidth, content = content) }
+    BoxWithConstraints(modifier, contentAlignment) { CompositionLocalProvider(LocalLineRoom provides Constraints(maxWidth = constraints.maxWidth), content = content) }
 }
 
 /** [rememberFittingStyle] for a line of plain [text]. */
