@@ -839,6 +839,103 @@ class SingingTest {
     }
 
     @Test
+    fun anAutomaticDownloadThatLandsAfterEveryTryTakesTheOfferAwayAndHearsTheSong() {
+        singing.missing = true
+        singing.answer = { sung(SHIFT_MS) }
+        val gate = CompletableDeferred<Boolean>()
+        // The first fetch finds the network metered, so the model's offered; the next gets through once it isn't.
+        singing.autoFetched = { if (singing.autoFetches == 1) false else gate.await().also { if (it) singing.missing = false } }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { shown(R.string.singing_model_offer) }
+        // Missed on every try there is while the second fetch runs: each waits on it, none starts another.
+        repeat(MainViewModel.SINGING_TRIES - 1) {
+            val heard = singing.hears
+            plays(positionMs = 100)
+            waitUntil { singing.hears > heard }
+        }
+        assertEquals(2, singing.autoFetches)
+        assertTrue(shown(R.string.singing_model_offer))
+        assertFalse(model().uiState.lyricsSynced)
+        gate.complete(true)
+        // Here now, the offer goes and the song's heard again, its tries counted afresh.
+        waitUntil { model().uiState.lyricsSynced }
+        assertEquals(SHIFT_MS, firstLineMs())
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_offer))
+        assertEquals(2, singing.autoFetches)
+    }
+
+    @Test
+    fun aDownloadByHandTakesOverFromAnAutomaticOne() {
+        singing.missing = true
+        singing.answer = { sung(SHIFT_MS) }
+        var autoCancelled = false
+        singing.autoFetched = {
+            if (singing.autoFetches == 1) {
+                false
+            } else {
+                try {
+                    awaitCancellation()
+                } catch (e: CancellationException) {
+                    autoCancelled = true
+                    throw e
+                }
+            }
+        }
+        val gate = CompletableDeferred<Boolean>()
+        singing.fetched = { gate.await().also { if (it) singing.missing = false } }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { shown(R.string.singing_model_offer) }
+        val heard = singing.hears
+        plays(positionMs = 100)
+        waitUntil { singing.hears > heard && singing.autoFetches == 2 }
+        // Asked for by hand, the automatic fetch stops: one download at a time.
+        composeRule.onNodeWithText(app.getString(R.string.singing_model_download)).performClick()
+        waitUntil { autoCancelled }
+        assertEquals(1, singing.fetches)
+        // Missed again while it comes by hand, no automatic fetch starts beside it.
+        val again = singing.hears
+        plays(positionMs = 100)
+        waitUntil { singing.hears > again }
+        assertEquals(2, singing.autoFetches)
+        assertEquals(ModelOffer.FETCHING, model().uiState.singingModel)
+        gate.complete(true)
+        waitUntil { model().uiState.lyricsSynced }
+        assertNull(model().uiState.singingModel)
+        assertEquals(1, singing.fetches)
+        assertEquals(2, singing.autoFetches)
+    }
+
+    @Test
+    fun aVoiceCheckThatCantGetTheModelDoesntOfferItAgain() {
+        prefs().edit().putBoolean("auto_reports", true).commit()
+        singing.missing = true
+        openLyrics()
+        plays(positionMs = 1_000)
+        // Metered: the words' hearing offers the model.
+        waitUntil { shown(R.string.singing_model_offer) }
+        // On to a song no words are found for, where a try by hand fails.
+        val next = MusicMetadata("Next", "Other band")
+        val words = fake.handler
+        fake.handler = { request -> if (request.url.host == "lrclib.net" && "Next" in request.url.toString()) FakeSpotify.html(request, "[]") else words(request) }
+        composeRule.runOnIdle {
+            playback.onThePhone = Heard.Song(next, null)
+            playback.playing.value = null
+        }
+        waitUntil { model().uiState.lyricsFor == next && !model().findingWords }
+        composeRule.runOnIdle { model().fetchSingingModel() }
+        waitUntil { model().uiState.singingModel == ModelOffer.FAILED }
+        // Its check for a voice can't get the model either, and asked for no offer: the failure still shows.
+        val fetched = singing.autoFetches
+        plays(positionMs = 1_000)
+        waitUntil { singing.autoFetches > fetched }
+        composeRule.waitForIdle()
+        assertEquals(ModelOffer.FAILED, model().uiState.singingModel)
+    }
+
+    @Test
     fun staleDownloadTempsAreSweptAtAppStartWithoutOpeningLyrics() {
         val unidicDir = File(app.noBackupFilesDir, "unidic").apply { deleteRecursively(); mkdirs() }
         val whisperDir = File(app.noBackupFilesDir, "whisper").apply { deleteRecursively(); mkdirs() }

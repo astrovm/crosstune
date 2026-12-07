@@ -257,6 +257,35 @@ class UnsungTest {
     }
 
     @Test
+    fun aVoiceCheckStartedAgainWaitsOnTheSpeechModelDownloadAlreadyRunning() {
+        singing.missing = true
+        val landed = CompletableDeferred<Boolean>()
+        var fetches = 0
+        singing.fetchedIfAllowed = {
+            fetches++
+            landed.await().also { if (it) singing.missing = false }
+        }
+        singing.answers = listOf(null, null, music)
+        openLyrics()
+        waitUntil { singing.hears == 1 }
+        // Out of sight and back while it downloads: the check starts again, and waits on the same download.
+        composeRule.runOnIdle {
+            model().pauseFollowingNext()
+            model().resumeFollowingNext()
+        }
+        waitUntil { singing.hears == 2 }
+        passes(MainViewModel.VOICE_PAUSE_MS * 2)
+        assertEquals(emptyList<String>(), problems())
+        assertEquals(1, fetches)
+        landed.complete(true)
+        waitUntil { singing.hears == 3 }
+        repeat(MainViewModel.VOICE_TRIES) { passes(MainViewModel.VOICE_PAUSE_MS) }
+        waitUntil { singing.hears == 2 + MainViewModel.VOICE_TRIES }
+        assertEquals(emptyList<String>(), problems())
+        assertEquals(1, fetches)
+    }
+
+    @Test
     fun withNoSoundToHearItIsReportedAsItAlwaysWas() {
         // The phone turned all the way down gives no sound: neither a voice nor music without one.
         singing.noSound = true

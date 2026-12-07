@@ -321,6 +321,16 @@ class HttpTest {
     }
 
     @Test
+    fun aFinishedDownloadReturnsAtOnce() = runBlocking {
+        // Done, nothing's left waiting on it: the hook that stops the call if it's cancelled goes too.
+        val body = "quick-bytes".toByteArray()
+        val file = File(folder.root, "quick.bin")
+        val client = FakeSpotify().apply { handler = { FakeSpotify.image(it, body) } }.client()
+        assertTrue(withTimeout(5_000) { client.fetchChecked("https://files.test/quick.bin", sha256(body), file, body.size.toLong(), { true }) })
+        assertArrayEquals(body, file.readBytes())
+    }
+
+    @Test
     fun fetchCheckedSyncsThePartFileBeforeRenamingIt() = runBlocking {
         val body = "durable-bytes".toByteArray()
         val dir = File(folder.root, "sync").apply { mkdirs() }

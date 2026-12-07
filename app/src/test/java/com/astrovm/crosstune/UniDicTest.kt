@@ -9,6 +9,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -134,6 +135,16 @@ class UniDicTest {
         // Storage error creating the temp unpack dir after fetching the jar returns false and cleans up the jar.
         assertFalse(uniDic(serving()).fetched { throw IOException("No space left on device") })
         assertEquals(emptyList<String>(), checkNotNull(dir.list()).toList())
+    }
+
+    @Test
+    fun filesThatCantTakeTheirPlaceAreNoUse() = runBlocking {
+        // Something that isn't the dictionary's folder is where its files go: they can't move there, so none are kept.
+        dir.mkdirs()
+        val inTheWay = File(dir, "files").apply { writeText("not a folder") }
+        assertFalse(uniDic(serving()).fetched { createTempDirTracked("files.", it) })
+        assertTrue(inTheWay.isFile)
+        assertEquals(listOf("files"), checkNotNull(dir.list()).toList())
     }
 
     @Test
