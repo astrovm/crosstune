@@ -5,7 +5,6 @@ import android.os.SystemClock
 import androidx.core.content.edit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -142,7 +141,12 @@ internal class SingingListener(
                         record(recording, again) { startedAt, part ->
                             // Told back where it was asked, while the rest is still heard.
                             // Nothing heard in them tells nothing.
-                            if (first != null) this@coroutineScope.launch { tell(file, startedAt to part, language, first, again) }
+                            if (first != null) this@coroutineScope.launch {
+                                if (tell(file, startedAt to part, language, first) == true) {
+                                    // Heard again only once: what's said to the seconds again would ask for nothing more.
+                                    val _ = tell(file, again.await(), language, first)
+                                }
+                            }
                         }
                     }
                     // Sound that ended before them has none to hear again.
@@ -160,13 +164,9 @@ internal class SingingListener(
         return Sung(heard.first, words)
     }
 
-    /**
-     * The sound in [part], from when it started, heard with [model] and told [first]; then, when [first] says to, the
-     * seconds [again] brings heard and told it too. Those are heard again only once, so what it says to them is no.
-     */
-    private suspend fun tell(model: File, part: Pair<Long, ShortArray>, language: String?, first: suspend (Sung) -> Boolean, again: Deferred<Pair<Long, ShortArray>>?) {
-        words(model, part.second, language)?.ifEmpty { null }?.let { if (first(Sung(part.first, it)) && again != null) tell(model, again.await(), language, first, null) }
-    }
+    /** The sound in [part], from when it started, heard with [model] and told [first]: whether it says to hear the first seconds again; null when nothing's heard in it. */
+    private suspend fun tell(model: File, part: Pair<Long, ShortArray>, language: String?, first: suspend (Sung) -> Boolean): Boolean? =
+        words(model, part.second, language)?.ifEmpty { null }?.let { first(Sung(part.first, it)) }
 
     /** The words sung in [audio], heard with [model], in [language] when it's known: none when none are sung; null when it can't be loaded or fails on them. */
     private suspend fun words(model: File, audio: ShortArray, language: String?): List<HeardWord>? = withContext(computeDispatcher) {
