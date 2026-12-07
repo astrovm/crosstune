@@ -27,6 +27,7 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Looper
+import android.os.RemoteException
 import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
@@ -69,6 +70,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.util.reflector.Direct
+import org.robolectric.util.reflector.ForType
+import org.robolectric.util.reflector.Reflector.reflector
 import org.robolectric.shadows.PlaybackInfoBuilder
 import org.robolectric.shadows.ShadowMediaSessionManager
 import org.robolectric.shadows.ShadowSettings
@@ -100,6 +105,8 @@ class PlaybackTest {
     fun tearDown() {
         collecting.forEach(Job::cancel)
         ShadowMediaSessionManager.reset()
+        OddControllers.dead.clear()
+        OddControllers.unnamed.clear()
         // AndroidX keeps the allowed listeners until the setting changes, which a cleared one doesn't
         // count as, so the access would carry over into the tests after.
         Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
@@ -6004,6 +6011,106 @@ class PlaybackTest {
         playback.like(song)
         assertTrue(modes.told.isEmpty())
         assertTrue(modes.toldRepeat.isEmpty())
+    }
+
+    /** Each control asked of the app playing [song], and of [session]'s own app. */
+    private fun everyControl(session: PlaybackSource, app: String) {
+        playback.seekTo(song, 30_000)
+        playback.playPause(song, play = true)
+        playback.playPause(song, play = false)
+        playback.pauseApp(app)
+        playback.playApp(app)
+        playback.skip(song, next = true)
+        playback.playQueued(song, 7)
+        playback.shuffle(song, on = true)
+        playback.repeat(song, Repeat.ALL)
+        playback.like(song)
+        session.pauseApp(app)
+    }
+
+    @Test
+    @Config(shadows = [FailingSessions::class])
+    fun eachControlLeavesTheAppsAloneOnceAndroidCantReachThem() {
+        allow()
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd")
+        shadowOf(sessions).addController(spotify)
+        val session = playback.matching(song).single().source
+        // Access taken back, and Android's own media sessions failing, as a phone's may.
+        for (failure in listOf(SecurityException("Notification access was revoked"), RuntimeException(RemoteException("Media session service died")))) {
+            FailingSessions.failure = failure
+            try {
+                everyControl(session, "com.spotify.music")
+            } finally {
+                FailingSessions.failure = null
+            }
+        }
+        assertTrue(modes.told.isEmpty())
+        assertEquals(PlaybackState.STATE_PLAYING, spotify.playbackState?.state)
+    }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun eachControlLeavesAnAppAloneWhoseSessionDied() {
+        allow()
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd")
+        shadowOf(sessions).addController(spotify)
+        val session = playback.matching(song).single().source
+        // A session that died, or a parcel too large, is said by throwing as it's asked how it plays.
+        OddControllers.dead += spotify
+        everyControl(session, "com.spotify.music")
+        assertTrue(modes.told.isEmpty())
+    }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun aSessionThatDiedBeforeNamingItsAppIsGone() {
+        allow()
+        // Android 8 to 14 give no app for a session that died before its app was first asked.
+        val unnamed = player("com.example.gone", "Gone", "Blinding Lights", "The Weeknd")
+        OddControllers.unnamed += unnamed
+        shadowOf(sessions).addController(unnamed)
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd"))
+        val matches = playback.matching(song)
+        assertEquals(listOf("com.spotify.music"), matches.map { it.app })
+        everyControl(matches.single().source, "com.spotify.music")
+        assertEquals(listOf("com.spotify.music" to true), modes.told)
+    }
+
+    /** Android's media sessions, failing as [failure] says while it's set. */
+    @Implements(MediaSessionManager::class)
+    class FailingSessions : ShadowMediaSessionManager() {
+        @Implementation
+        override fun getActiveSessions(component: ComponentName?): List<MediaController> = failure?.let { throw it } ?: super.getActiveSessions(component)
+
+        companion object {
+            @Volatile
+            var failure: RuntimeException? = null
+        }
+    }
+
+    /** Controllers as Android gives them for a session gone wrong: [dead] throw as they're asked how they play, [unnamed] name no app. */
+    @Implements(MediaController::class)
+    class OddControllers : ShadowMediaController() {
+        @RealObject
+        private lateinit var real: MediaController
+
+        @Implementation
+        override fun getPlaybackState(): PlaybackState? =
+            if (real in dead) throw RuntimeException(RemoteException("Transaction failed: the session died")) else super.getPlaybackState()
+
+        @Implementation
+        fun getPackageName(): String? = if (real in unnamed) null else reflector(Unshadowed::class.java, real).getPackageName()
+
+        @ForType(MediaController::class)
+        interface Unshadowed {
+            @Direct
+            fun getPackageName(): String?
+        }
+
+        companion object {
+            val dead: MutableSet<MediaController> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+            val unnamed: MutableSet<MediaController> = java.util.Collections.newSetFromMap(java.util.IdentityHashMap())
+        }
     }
 
     @Implements(MediaSessionManager::class)
