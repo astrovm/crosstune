@@ -661,6 +661,9 @@ class TvTest {
         // The form was filled by touch; the remote takes over again.
         composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
         assertEquals(names.size, removes().fetchSemanticsNodes().size)
+        // Each row shows its icon, its first letter, like every other app and site.
+        val icons = SemanticsMatcher("an app or site's icon") { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }.orEmpty().startsWith("destination-icon:custom:") }
+        assertEquals(names.size, composeRule.onAllNodes(icons, useUnmergedTree = true).fetchSemanticsNodes().size)
     }
 
     private fun removes() = composeRule.onAllNodes(hasContentDescription(string(R.string.remove_button)) and hasClickAction())
