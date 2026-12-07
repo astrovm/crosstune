@@ -2,8 +2,6 @@ package com.astrovm.crosstune
 
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import kotlinx.coroutines.launch
-import androidx.compose.ui.unit.toSize
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.FocusEventModifierNode
@@ -279,22 +277,21 @@ private fun InlineAlert(
 }
 
 /**
- * Keeps in sight what in an [InlineAlert]'s text has the remote, as the field it moved to or its cursor, as the keyboard
+ * Keeps in sight what in an [InlineAlert]'s text has the remote, as the field it moved to, as the keyboard
  * comes or goes, [typing]. As it comes, the text stops scrolling on its own and the whole dialog scrolls from its top,
  * which put a field under a long text out of sight, and Compose only keeps in sight what was in sight before the room
  * shrank (Issue #1530).
  */
-private data class KeepsInSight(val typing: Boolean) : ModifierNodeElement<KeepsInSightNode>() {
+private data class KeepsInSight(private val typing: Boolean) : ModifierNodeElement<KeepsInSightNode>() {
     override fun create() = KeepsInSightNode()
 
     override fun update(node: KeepsInSightNode) = node.again()
 }
 
 private class KeepsInSightNode : Modifier.Node(), BringIntoViewModifierNode, FocusEventModifierNode, LayoutAwareModifierNode {
-    // Where what was brought into view is, in the text's own terms, asked for as it's needed, as a field grows as it takes
-    // the remote: the first since the remote moved, the field, and the last, as its cursor, which is in it.
+    // Where the first thing brought into view since the remote moved in is, the field, in the text's own terms, asked
+    // for as it's needed, as a field grows as it takes the remote. Its cursor, brought into view after, is in it.
     private var first: (() -> Rect?)? = null
-    private var last: (() -> Rect?)? = null
     private var focused = false
     // Whether to show it again once the text is placed anew, for the keyboard come or gone, with what scrolls it.
     private var again = false
@@ -307,12 +304,11 @@ private class KeepsInSightNode : Modifier.Node(), BringIntoViewModifierNode, Foc
 
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
         val here = here@{
-            if (!childCoordinates.isAttached) return@here null
-            val rect = boundsProvider() ?: Rect(Offset.Zero, childCoordinates.size.toSize())
+            // None once it's gone.
+            val rect = boundsProvider() ?: return@here null
             Rect(requireLayoutCoordinates().localPositionOf(childCoordinates, rect.topLeft), rect.size)
         }
         if (first == null) first = here
-        last = here
         bringIntoView(here)
     }
 
@@ -325,13 +321,9 @@ private class KeepsInSightNode : Modifier.Node(), BringIntoViewModifierNode, Foc
         if (!again) return
         again = false
         val field = first ?: return
-        val cursor = last ?: return
-        if (focused) coroutineScope.launch { bringIntoView { field()?.around(cursor()) } }
+        if (focused) coroutineScope.launch { bringIntoView(field) }
     }
 }
-
-/** This and [other] in one, as a field and its cursor, which is in it. */
-private fun Rect.around(other: Rect?) = other?.let { Rect(minOf(left, it.left), minOf(top, it.top), maxOf(right, it.right), maxOf(bottom, it.bottom)) } ?: this
 
 /**
  * A sheet rising from the bottom over what's under it, which a tap beside it, or Back, puts away. The
