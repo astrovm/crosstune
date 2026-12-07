@@ -366,7 +366,7 @@ internal fun ReadingFields(line: SavedLine, onSave: (List<String>) -> Unit, onCa
         parts.map { it.reading.orEmpty() }.toMutableStateList()
     }
     val kana = readings.all { reading -> reading.isNotBlank() && reading.trim().all(Readings::isKana) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    FormColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEachIndexed { index, part ->
             OutlinedTextField(
                 value = readings[index],
