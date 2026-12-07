@@ -648,4 +648,7 @@ internal enum class ReportStatus { SENDING, SENT, FAILED, RATE_LIMITED }
 internal enum class ModelOffer { MISSING, FETCHING, FAILED }
 
 /** The words shown, line by line: the timed ones, or else the plain ones. */
-internal val UiState.wordLines: List<String> get() = lyricLines.map { it.text }.ifEmpty { lyrics.lines() }
+internal val UiState.wordLines: List<String> get() = linesShown(lyricLines, lyrics)
+
+/** The words of [lines], or of [lyrics] line by line while they have none, as when they aren't timed. */
+internal fun linesShown(lines: List<LyricLine>, lyrics: String): List<String> = lines.map { it.text }.ifEmpty { lyrics.lines() }

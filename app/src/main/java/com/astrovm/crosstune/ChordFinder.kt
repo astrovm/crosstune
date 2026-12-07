@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -169,11 +170,11 @@ internal class ChordFinder(
 
     /**
      * The sheet each song's lines last took, by song, with the few lists of lines it was asked with lately: the screen's,
-     * and the words as found when the song's kept offline, which can be other lines, as when they're timed by ear. The
-     * same lines asked again, e.g. once they're translated into another language, get it at once, on the caller's own
-     * thread, so their chords are there on the same frame as the words, which come from what's kept the same way
-     * (Issue #1564). Only lines it was asked with count: placing it on others can mean reading them in Latin letters,
-     * which waits for no screen.
+     * and the words as found when the song's kept offline, which can be other lines, as when they're timed by ear, so
+     * one doesn't push the other out. The same lines asked again, e.g. once they're translated into another language,
+     * get it at once, on the caller's own thread, so their chords are there on the same frame as the words, which come
+     * from what's kept the same way (Issue #1564). Only lines it was asked with count: placing it on others can mean
+     * reading them in Latin letters, which waits for no screen.
      */
     private val lastSheets = LruCache<String, LastSheet>(LAST_SHEETS)
 
@@ -182,7 +183,8 @@ internal class ChordFinder(
     /** [song]'s chords, from a sheet whose words line up with [texts], the lines shown. */
     suspend fun chordsOf(song: MusicMetadata, texts: List<String>, timeoutMs: Long = TIMEOUT_MS): Chords {
         val key = "$CACHE_VERSION\u0000${SongNames.normalize(song.title)}\u0000${SongNames.normalize(song.artist)}"
-        lastSheets[key]?.takeIf { texts in it.lines }?.let { return Chords.Found(it.sheet) }
+        // Asked for a song kept offline, the sheet comes from the disk, which pins it for that song: memory pins nothing.
+        if (currentCoroutineContext()[Pinning] == null) lastSheets[key]?.takeIf { texts in it.lines }?.let { return Chords.Found(it.sheet) }
         // The lines are read away from whoever asked: placing a sheet on them can take reading them in Latin letters.
         return withContext(ioDispatcher) {
             lookUp(song, key, texts, timeoutMs).also { if (it is Chords.Found) lastSheet(key, it.sheet, texts.toList()) }

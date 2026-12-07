@@ -89,6 +89,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -1996,7 +1997,8 @@ private fun <T> WordsList(lines: List<T>, list: LazyListState, look: WordsLook, 
 }
 
 /** Chords already placed over the lines they were for, so words opened again have theirs on the first frame. */
-private val placedChords = LruCache<Pair<ChordSheet, List<String>>, List<LineChords>>(PLACED_CHORD_SHEETS)
+@VisibleForTesting
+internal val placedChords = LruCache<Pair<ChordSheet, List<String>>, List<LineChords>>(PLACED_CHORD_SHEETS)
 
 private const val PLACED_CHORD_SHEETS = 8
 

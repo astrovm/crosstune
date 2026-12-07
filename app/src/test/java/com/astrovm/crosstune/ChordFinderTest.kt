@@ -7,6 +7,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -16,6 +17,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Test
@@ -1156,6 +1158,39 @@ Singing to the morning light</div>"""
         readFrom.clear()
         assertEquals(first, chords(river, readOn(asFound, readFrom), finder))
         assertEquals(setOf(Thread.currentThread().name), readFrom)
+    }
+
+    @Test
+    fun aSheetShownFirstIsStillPinnedWhenTheSongsKeptOffline() {
+        riverOnUltimateGuitar()
+        val cache = LookupCache(File.createTempFile("chords", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined)
+        val finder = finder(cache)
+        val shown = chords(river, english, finder)
+        // Kept offline with the very lines the screen asked with: the sheet's pinned, so Android clearing the cache leaves it.
+        assertEquals(shown, runBlocking { withContext(Pinning("liked")) { finder.chordsOf(river, english) } })
+        assertTrue(runBlocking { cache.pinnedSize() } > 0)
+    }
+
+    @Test
+    fun linesASheetDidntFitArentAnsweredWithTheNextSheetFound() {
+        riverOnUltimateGuitar()
+        val finder = keeping()
+        assertTrue(chords(river, english, finder) is ChordFinder.Chords.Found)
+        // Other words of the same song, which the first sheet doesn't fit, have a sheet of their own.
+        val other = listOf("Dancing under silver rain", "Falling into yesterday")
+        fake.handler = { request ->
+            answer(
+                request,
+                mapOf(
+                    "https://www.ultimate-guitar.com/search.php" to ugSearch(ugResult("https://tabs.ultimate-guitar.com/tab/other-1", "River Road", "The Walkers", 3)),
+                    "https://tabs.ultimate-guitar.com/tab/other-1" to ugTab("[tab][ch]Am[/ch]\nDancing under silver rain[/tab]\n[tab][ch]F[/ch]\nFalling into yesterday[/tab]")
+                )
+            )
+        }
+        val second = chords(river, other, finder) as ChordFinder.Chords.Found
+        // The first lines, asked again, never get the second sheet, which doesn't fit them.
+        fake.handler = { throw IOException("offline") }
+        assertNotEquals(second, chords(river, english, finder))
     }
 
     @Test

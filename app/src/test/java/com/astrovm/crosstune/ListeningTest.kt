@@ -8179,6 +8179,8 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { File(app.cacheDir, "kept_words.json").let { it.isFile && "river road" in it.readText() } }
         composeRule.settle(checkNotNull(controller) { "Expected controller to be non-null" }.get())
         checkNotNull(controller) { "Expected controller to be non-null" }.destroy()
+        // Closed for real, the app forgets where it placed the chords over the lines too.
+        placedChords.evictAll()
     }
 
     @Test
@@ -8235,6 +8237,34 @@ class ListeningTest {
         val again = fake.requestedUrls.drop(asked)
         assertTrue(again.toString(), again.none { "ultimate-guitar" in it || "lrclib" in it })
         assertEquals(listOf("G", "C"), chordsOver("Walking down the river road"))
+    }
+
+    @Test
+    fun wordsKeptWithOtherLinesDontLendTheirChordsWhenWorkedOutAgain() {
+        wordsKeptAndTheAppClosed()
+        // Kept with lines other than those found now, as words written back in their own script are: their sheet may not fit these.
+        val kept = File(app.cacheDir, "kept_words.json")
+        kept.writeText(kept.readText().replace("Singing to the morning light", "Singing to the evening light"))
+        File(app.cacheDir, "chords.json").delete()
+        // Translated into another language since, so the words are worked out again, and the chords looked up for the lines found.
+        prefs().edit().putString("translate_into", "de").commit()
+        val answers = fake.handler
+        val page = { content: String ->
+            val store = org.json.JSONObject().put("store", org.json.JSONObject().put("page", org.json.JSONObject().put("data", org.json.JSONObject(content)))).toString()
+            """<div class="js-store" data-content="${store.replace("&", "&amp;").replace("\"", "&quot;")}"></div>"""
+        }
+        fake.handler = { request ->
+            if (request.url.host == "tabs.ultimate-guitar.com") {
+                FakeSpotify.html(request, page("""{"tab_view":{"meta":{"capo":0},"wiki_tab":{"content":"[ch]Em[/ch]\nWalking down the river road\n[ch]D[/ch]\nSinging to the morning light"}}}"""))
+            } else {
+                answers(request)
+            }
+        }
+        launch()
+        recognize()
+        waitForSongCardLyrics()
+        composeRule.runOnIdle { controllerModel().showLyrics() }
+        waitUntil(TIMEOUT_MS) { chordsOver("Walking down the river road") == listOf("Em") }
     }
 
     @Test
