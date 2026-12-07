@@ -208,7 +208,7 @@ private fun InlineAlert(
 ) {
     BackHandler(onBack = onDismiss)
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-        Scrim(onDismiss)
+        Scrim(onDismiss, closeLabel = null)
         Surface(
             shape = AlertDialogDefaults.shape,
             color = AlertDialogDefaults.containerColor,
@@ -275,7 +275,7 @@ internal fun InlineSheet(onDismiss: () -> Unit, content: @Composable ColumnScope
  * [closeLabel], TalkBack reads it and can click it to put the thing away: semantics only, so it is still no stop for the remote.
  */
 @Composable
-private fun Scrim(onDismiss: () -> Unit, closeLabel: String? = null) {
+private fun Scrim(onDismiss: () -> Unit, closeLabel: String?) {
     Spacer(
         Modifier
             .fillMaxSize()

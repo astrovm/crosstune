@@ -32,6 +32,12 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.click
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import android.content.res.Configuration
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -142,7 +148,45 @@ class ScreenOverlaysTest {
         val close = compose.onNode(hasContentDescription("Close sheet"))
         close.assert(isNotFocusable())
         // TalkBack is told the click was handled.
-        assertEquals(true, close.fetchSemanticsNode().config[SemanticsActions.OnClick].action?.invoke())
+        assertEquals(true, clickLabelled("Close sheet"))
+        assertEquals(1, dismissed)
+    }
+
+    /** What the scrim's label does when TalkBack clicks it, as the framework would: the result says whether it was handled. */
+    private fun clickLabelled(label: String) = compose.onNode(hasContentDescription(label)).fetchSemanticsNode().config[SemanticsActions.OnClick].action?.invoke()
+
+    @Test
+    fun aSheetInsideTheScreenPutsAwayWithTheLatestDismissItWasGivenBothByTheLabelAndByATapBesideIt() {
+        var dismiss by mutableStateOf<() -> Unit>({ dismissed++ })
+        screen(inside = true) { ScreenSheet(dismiss) { Text("Sheet words") } }
+        // Only what it puts away with changes, not the words of its label.
+        dismiss = { confirmed++ }
+        compose.waitForIdle()
+        assertEquals(true, clickLabelled("Close sheet"))
+        assertEquals(1, confirmed)
+        compose.onRoot().performTouchInput { click(Offset(2f, 2f)) }
+        assertEquals(2, confirmed)
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun aSheetInsideTheScreenReadsTheLabelOfALanguageItIsChangedTo() {
+        var language by mutableStateOf(Locale.US)
+        compose.setContent {
+            val base = LocalContext.current
+            val resources = remember(language) {
+                base.createConfigurationContext(Configuration(base.resources.configuration).apply { setLocale(language) }).resources
+            }
+            CompositionLocalProvider(LocalConfiguration provides resources.configuration, LocalResources provides resources) {
+                CrosstuneTheme { WithOverlays(true, rememberOverlays { false }) { Box { ScreenSheet({ dismissed++ }) { Text("Sheet words") } } } }
+            }
+        }
+        compose.onNode(hasContentDescription("Close sheet")).assertExists()
+        // The same dismiss, so only the label has changed, and the scrim has to say the new one.
+        language = Locale.GERMAN
+        compose.waitForIdle()
+        compose.onAllNodes(hasContentDescription("Close sheet")).assertCountEquals(0)
+        assertEquals(true, clickLabelled("Ansicht am unteren Rand schließen"))
         assertEquals(1, dismissed)
     }
 
