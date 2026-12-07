@@ -113,6 +113,83 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun albumsKeptBeforeEditionsCountedAreAskedTheirsAndFoundOnTidalAgain() {
+        val tidal = MusicService.TIDAL.name
+        val album = entry(1, ItemType.ALBUM).copy(destinationLinks = mapOf(tidal to PreparedLink("https://tidal.com/browse/album/1", true, true)))
+        val song = entry(2).copy(destinationLinks = mapOf(tidal to PreparedLink("https://tidal.com/browse/track/2", true, true)))
+        // An album whose service doesn't say its edition, as YouTube Music's.
+        val unsaid = entry(3, ItemType.ALBUM, MusicService.YOUTUBE_MUSIC)
+        store.replace(listOf(album, song, unsaid))
+        assertEquals(listOf(album, song, unsaid), HistoryStore(preferences).load())
+        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        fun matcher(index: Int) = stored.getJSONObject(index).getJSONObject("destinations").getJSONObject(tidal).getInt("matcher")
+        assertEquals(HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION to MATCH_VERSION, matcher(0) to matcher(1))
+        // Past every album's version, as one kept at that version, by its link, didn't count its edition yet.
+        assertTrue(HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION > maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION))
+
+        // As the version before kept them: no edition, and TIDAL's album found by its older matching.
+        stored.getJSONObject(0).apply { remove("explicit") }.getJSONObject("destinations").getJSONObject(tidal).put("matcher", 18)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+        // The album is asked its edition and looked for on TIDAL again, its old answer kept as an older matcher's; the song stays.
+        val older = album.destinationLinks.mapValues { it.value.copy(olderMatcher = 18) }
+        assertEquals(
+            listOf(album.copy(metadata = album.metadata.copy(editionUnread = true), destinationLinks = older, albumChecked = false), song, unsaid),
+            HistoryStore(preferences).load()
+        )
+        // Kept again before it was asked, it's still to be asked.
+        store.replace(HistoryStore(preferences).load())
+        assertEquals(false, HistoryStore(preferences).load().first().albumChecked)
+    }
+
+    @Test
+    fun tidalAlbumsKeptByTheirLinkBeforeEditionsCountedAreFoundAgain() {
+        // Kept by the link, at an album's version, but before TIDAL looked for its edition: looked up again there only.
+        val found = PreparedLink("https://example.com/album/1", true, true)
+        val album = entry(1, ItemType.ALBUM).copy(destinationLinks = mapOf("TIDAL" to found, "DEEZER" to found))
+        store.replace(listOf(album))
+        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        val destinations = stored.getJSONObject(0).getJSONObject("destinations")
+        destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION) }
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+        assertEquals(
+            mapOf("TIDAL" to HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, "DEEZER" to null),
+            HistoryStore(preferences).load().single().destinationLinks.mapValues { it.value.olderMatcher }
+        )
+    }
+
+    @Test
+    fun aTidalBuildsAlbumsKeptBeforeEditionsCountedAreFoundAgain() {
+        // A TIDAL build found by the links it opens is kept as TIDAL@ its package, and finds an album's edition as TIDAL does.
+        val build = "${MusicService.TIDAL.name}${Destination.BUILD_SEPARATOR}com.example.tidal"
+        val found = PreparedLink("https://tidal.com/browse/album/1", true, true)
+        val album = entry(1, ItemType.ALBUM).copy(destinationLinks = mapOf(build to found))
+        store.replace(listOf(album))
+        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        stored.getJSONObject(0).getJSONObject("destinations").getJSONObject(build).put("matcher", HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+        // Kept at an album's version, before editions counted: old, so it's looked up again.
+        val old = HistoryStore(preferences).load().single().destinationLinks.getValue(build)
+        assertEquals(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, old.olderMatcher)
+        // What that lookup finds is kept at a TIDAL album's version, and is current from then on.
+        val again = PreparedLink("https://tidal.com/browse/album/2", true, true)
+        HistoryStore(preferences).remember(album.link.url, build, again)
+        val kept = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0).getJSONObject("destinations").getJSONObject(build)
+        assertEquals(HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, kept.getInt("matcher"))
+        assertEquals(again, HistoryStore(preferences).load().single().destinationLinks.getValue(build))
+    }
+
+    @Test
+    fun tidalPlaylistsKeptAtAnAlbumsVersionStay() {
+        // A playlist is looked up as an album, by name, but TIDAL looks for no edition of it: an album's version is current.
+        val found = PreparedLink("https://tidal.com/browse/album/1", true, true)
+        val playlist = entry(1, ItemType.PLAYLIST, MusicService.SOUNDCLOUD).copy(destinationLinks = mapOf(MusicService.TIDAL.name to found))
+        store.replace(listOf(playlist))
+        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        assertEquals(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, stored.getJSONObject(0).getJSONObject("destinations").getJSONObject(MusicService.TIDAL.name).getInt("matcher"))
+        assertEquals(playlist, HistoryStore(preferences).load().single())
+    }
+
+    @Test
     fun whatsReadIsKeptUntilAnotherWritesInstead() {
         store.add(entry(1))
         val first = store.load()
@@ -353,7 +430,8 @@ class HistoryStoreTest {
             MusicService.SPOTIFY, ItemType.ALBUM, "4yP0hdKOZPNshxUOjY0cZj",
             "https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj"
         )
-        assertEquals(listOf(HistoryEntry(link, MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM))), store.load())
+        // Kept before editions counted, it's asked its edition once.
+        assertEquals(listOf(HistoryEntry(link, MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM, editionUnread = true), albumChecked = false)), store.load())
     }
 
     @Test
@@ -432,6 +510,40 @@ class HistoryStoreTest {
         val reopened = HistoryStore(preferences).load().single()
         assertTrue(reopened.albumChecked)
         assertEquals(recovered.copy(artworkUrl = cover), reopened.metadata.tracks.first())
+    }
+
+    @Test
+    fun anAlbumKeepsItsEditionSoRecentOpensTheSameOne() {
+        val damn = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM)
+        val clean = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://www.deezer.com/album/39941941")), damn.copy(explicit = false, upc = "602557608724", releaseType = "album"))
+        val explicit = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/damn/1440881047")), damn.copy(explicit = true))
+        val unsaid = entry(3, ItemType.ALBUM)
+        listOf(clean, explicit, unsaid).forEach(store::add)
+        assertEquals(listOf(unsaid, explicit, clean).map { it.metadata }, HistoryStore(preferences).load().map { it.metadata })
+        // One kept while an album's stated song count was saved too still reads as it was.
+        val saved = checkNotNull(preferences.getString("history", null))
+        assertTrue("\"releaseType\":\"album\"" in saved)
+        preferences.edit { putString("history", saved.replace("\"releaseType\":\"album\"", "\"releaseType\":\"album\",\"statedSongs\":14")) }
+        assertEquals(listOf(unsaid, explicit, clean).map { it.metadata }, HistoryStore(preferences).load().map { it.metadata })
+
+        // A cover found with what was read before the edition was known keeps the edition.
+        val cover = "https://example.com/damn.jpg"
+        store.update(clean.link.url, damn.copy(artworkUrl = cover))
+        assertEquals(clean.metadata.copy(artworkUrl = cover), HistoryStore(preferences).load().last().metadata)
+        // And one read before the edition was saved takes it from the catalogue.
+        assertEquals(explicit.metadata, HistoryEntry(explicit.link, damn, albumChecked = false).afterAlbumLookup(explicit.metadata).metadata)
+
+        // An edition its service failed to give, as Spotify's embed page failing, is asked again, here and once kept.
+        val spotify = checkNotNull(MusicLinks.linkFor("https://open.spotify.com/album/4eLPsYPBmXABThSJ821sqY"))
+        val failed = HistoryEntry(spotify, damn.copy(editionUnread = true), albumChecked = false).afterAlbumLookup(damn.copy(editionUnread = true))
+        assertEquals(false, failed.albumChecked)
+        store.add(failed.copy(albumChecked = true))
+        assertEquals(false, HistoryStore(preferences).load().first().albumChecked)
+        // Read at last, it's read, here and once kept, though it says no edition.
+        val read = failed.afterAlbumLookup(damn)
+        assertEquals(true to false, read.albumChecked to read.metadata.editionUnread)
+        store.add(read)
+        assertEquals(true, HistoryStore(preferences).load().first().albumChecked)
     }
 
     @Test

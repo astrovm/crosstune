@@ -123,12 +123,23 @@ internal class LinkResolver(
      */
     private suspend fun withTracks(link: MusicLink, metadata: MusicMetadata, page: String): MusicMetadata {
         if (link.type != ItemType.PLAYLIST && link.type != ItemType.ALBUM) return metadata
+        // A Spotify album's edition, which only its songs say: unread until its embed page is.
+        var explicit: Boolean? = null
+        var editionUnread = false
         val tracks = answeredOr(emptyList()) {
             when (link.service) {
                 MusicService.SPOTIFY -> {
+                    editionUnread = link.type == ItemType.ALBUM
                     val (response, body) = fetch("https://open.spotify.com/embed/${link.type.name.lowercase()}/${link.id}")
                     val covers = if (link.type == ItemType.PLAYLIST) MetadataParsers.spotifyCovers(page) else emptyMap()
-                    if (response.isSuccessful) MetadataParsers.spotifyEmbedTracks(body).map { track -> covers[track.url]?.let { track.copy(artworkUrl = it) } ?: track } else emptyList()
+                    if (response.isSuccessful) {
+                        // Against how many songs its page says it has, as a cut list of only clean ones isn't a clean album.
+                        if (link.type == ItemType.ALBUM) explicit = MetadataParsers.spotifyEmbedExplicit(body, MetadataParsers.spotifyAlbumSongs(page))
+                        editionUnread = false
+                        MetadataParsers.spotifyEmbedTracks(body).map { track -> covers[track.url]?.let { track.copy(artworkUrl = it) } ?: track }
+                    } else {
+                        emptyList()
+                    }
                 }
                 MusicService.TIDAL -> apis.tidalTracks(link.type, link.id)
                 MusicService.SOUNDCLOUD -> apis.soundCloudTracks(link.url)
@@ -137,7 +148,9 @@ internal class LinkResolver(
                 else -> return metadata
             }
         }
-        return metadata.copy(tracks = tracks, trackCount = metadata.trackCount?.takeIf { it > tracks.size })
+        return metadata.copy(
+            tracks = tracks, trackCount = metadata.trackCount?.takeIf { it > tracks.size }, explicit = explicit, editionUnread = editionUnread
+        )
     }
 
     /** The iTunes Lookup API reports missing items as an empty result inside a successful response. */

@@ -285,6 +285,45 @@ class LinkResolverTest {
     }
 
     @Test
+    fun aSpotifyAlbumsEditionIsReadFromItsSongs() {
+        // DAMN. as Spotify answered on 2026-12-06, trimmed: the album page names it, its embed page lists its songs.
+        val page = requireNotNull(javaClass.getResource("/tidal/spotify-album-damn.html")).readText()
+        val embed = requireNotNull(javaClass.getResource("/tidal/spotify-embed-album-damn.html")).readText()
+        var embedCode = 200
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.encodedPath.startsWith("/embed/")) embed else page, code = if (request.url.encodedPath.startsWith("/embed/")) embedCode else 200) }
+        val album = (resolve("https://open.spotify.com/album/4eLPsYPBmXABThSJ821sqY") as Resolution.Resolved).metadata
+        assertEquals(MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, releaseType = "album"), album.copy(artworkUrl = null, tracks = emptyList(), explicit = null))
+        assertEquals(Triple(true, 14, false), Triple(album.explicit, album.tracks.size, album.editionUnread))
+        // A playlist's songs say nothing of an edition.
+        val playlist = (resolve("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M") as Resolution.Resolved).metadata
+        assertEquals(null to false, playlist.explicit to playlist.editionUnread)
+        // Without its songs, the album still opens, with its edition unread: not one that says none, so it's asked again.
+        fun edition() = (resolve("https://open.spotify.com/album/4eLPsYPBmXABThSJ821sqY") as Resolution.Resolved).metadata.let { it.explicit to it.editionUnread }
+        embedCode = 404
+        assertEquals(null to true, edition())
+        fake.handler = { request -> if (request.url.encodedPath.startsWith("/embed/")) throw java.io.IOException("offline") else FakeSpotify.html(request, page) }
+        assertEquals(null to true, edition())
+    }
+
+    @Test
+    fun aSpotifyAlbumIsCleanOnlyWhenItsEmbedPageListsAllItsSongs() {
+        // DAMN.'s clean edition as Spotify answered on 2026-12-06, trimmed: none of its 14 songs is explicit.
+        val embed = requireNotNull(javaClass.getResource("/tidal/spotify-embed-album-damn-clean.html")).readText()
+        var count = 14
+        fake.handler = { request ->
+            val page = requireNotNull(javaClass.getResource("/tidal/spotify-album-damn-clean.html")).readText()
+                .replace("</head>", """<meta name="music:song_count" content="$count"></head>""")
+            FakeSpotify.html(request, if (request.url.encodedPath.startsWith("/embed/")) embed else page)
+        }
+        fun album() = (resolve("https://open.spotify.com/album/0bLXUfNT34mna9aXq8ex68") as Resolution.Resolved).metadata
+        // All 14 listed: it's clean, and there are no more songs to say.
+        assertEquals(Triple(false, 14, null), album().let { Triple(it.explicit, it.tracks.size, it.trackCount) })
+        // One more than listed may be the explicit one, and the album page's count is kept.
+        count = 15
+        assertEquals(Triple(null, 14, 15), album().let { Triple(it.explicit, it.tracks.size, it.trackCount) })
+    }
+
+    @Test
     fun spotifyPlaylistsReadTheirSongsFromTheEmbedPageWhenItCanBeRead() {
         val page = """<meta property="og:title" content="Mix | Spotify"><meta name="music:song_count" content="1">"""
         val embed = """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[{"title":"One","subtitle":"Band"}]}}}}}}</script>"""
@@ -314,7 +353,7 @@ class LinkResolverTest {
         assertResolved(
             "https://music.apple.com/us/album/after-hours/1499378108",
             "https://itunes.apple.com/lookup?id=1499378108&country=us&entity=song",
-            MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM)
+            MusicMetadata("After Hours", "The Weeknd", ItemType.ALBUM, releaseType = "album")
         )
         respond("""<meta property="og:title" content="Road Trip">""")
         assertResolved(
