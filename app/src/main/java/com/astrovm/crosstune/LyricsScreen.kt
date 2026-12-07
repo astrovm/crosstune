@@ -2595,11 +2595,11 @@ internal fun rubyText(parts: List<Ruby>, spacing: (piece: String, reading: Strin
  */
 internal fun TextMeasurer.spacing(style: TextStyle, over: TextStyle, density: Density): (String, String) -> Float {
     val size = with(density) { style.fontSize.toPx() }
-    return { piece, reading -> (measure(reading, over).size.width - measure(piece, style).size.width).toFloat() / letters(piece) / size }
+    return { piece, reading -> (measure(reading, over).size.width - measure(piece, style).size.width).toFloat() / spacedLetters(piece) / size }
 }
 
 /** How many letters [text] has as Android spaces them out: a kanji outside the first plane, or with a variant chosen, is one. */
-internal fun letters(text: String): Int {
+internal fun spacedLetters(text: String): Int {
     val each = BreakIterator.getCharacterInstance().apply { setText(text) }
     var count = 0
     while (each.next() != BreakIterator.DONE) count++
@@ -2678,14 +2678,14 @@ private fun TextMeasurer.pieceRows(piece: String, reading: String, from: Int, wo
     val style = words.layoutInput.style
     val end = from + piece.length
     // The room its spacing makes for each letter, as rubyText spaces it.
-    val each = (measure(reading, over).size.width - measure(piece, style).size.width).coerceAtLeast(0) / letters(piece).toFloat()
+    val each = (measure(reading, over).size.width - measure(piece, style).size.width).coerceAtLeast(0) / spacedLetters(piece).toFloat()
     val last = words.getLineForOffset(end - 1)
     var rest = reading
     return (words.getLineForOffset(from)..last).mapNotNull { row ->
         val on = maxOf(from, words.getLineStart(row)) until minOf(end, words.getLineEnd(row))
         if (on.isEmpty() || rest.isEmpty()) return@mapNotNull null
-        val letters = piece.substring(on.first - from, on.last + 1 - from)
-        val (left, right) = extent(words, on, row, if (each > 0f) measure(letters, style).size.width + each * letters(letters) else 0f)
+        val written = piece.substring(on.first - from, on.last + 1 - from)
+        val (left, right) = extent(words, on, row, if (each > 0f) measure(written, style).size.width + each * spacedLetters(written) else 0f)
         val shown = if (row == last) rest else rest.take(fitting(rest, over, right - left))
         rest = rest.drop(shown.length)
         ReadingPlace(shown, left, right, words.getLineTop(row), row)

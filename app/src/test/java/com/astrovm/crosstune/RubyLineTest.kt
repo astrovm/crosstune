@@ -97,7 +97,7 @@ class RubyLineTest {
     @Test
     fun aLetterOutsideTheFirstPlaneOrWithAVariantIsSpacedAsOne() {
         // 𠮷 is two UTF-16 units, and 葛 with a variant chosen is 葛 and a selector; Android spaces each as one letter.
-        assertEquals(listOf(1, 1, 2), listOf("𠮷", "葛󠄀", "東京").map(::letters))
+        assertEquals(listOf(1, 1, 2), listOf("𠮷", "葛󠄀", "東京").map(::spacedLetters))
         assertEquals(readingWidth("よし", MAX_READING_SCALE), midLineWidth(Ruby("𠮷", "よし"), MAX_READING_SCALE), 1.5f)
         assertEquals(readingWidth("くず", MAX_READING_SCALE), midLineWidth(Ruby("葛󠄀", "くず"), MAX_READING_SCALE), 1.5f)
     }
