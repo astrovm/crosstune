@@ -103,14 +103,14 @@ final class AppMutationExclusions {
         place("CrosstuneWidget.kt", "CrosstuneWidgetKt", "WidgetContent$lambda$0$1$0", 204, 212, "Spacer(GlanceModifier.width(6.dp))", "Spacer(GlanceModifier.width(6.dp))", "56364e69ce0d"),
         place("CrosstuneWidget.kt", "CrosstuneWidgetKt", "WidgetContent$lambda$0$1$0$0", 187, "Spacer(GlanceModifier.width(10.dp))", "7327ce4842a0"),
         place("Destinations.kt", "DestinationStore", "_init_$lambda$1", 89, "private val isInstalled: (String) -> Boolean = { true }", "b9debf6c6cf1"),
-        place("ExactMatcher.kt", "ExactMatcher", "beforeTrailingWord", 2278, "if (start < 1 || !isPatternSpace(this[start - 1]) || !endsWi", "7644b9f900ca"),
-        place("ExactMatcher.kt", "ExactMatcher", "deezerNames", 2532, "val artistId = deezerArtistId(first) ?: return emptyList()", "8459e35a3ae5"),
-        place("ExactMatcher.kt", "ExactMatcher", "equivalentAlbumReleases", 1845, 1848, "if (live || !names.appleFound) return emptySet()", "if (primary != null && group.size > 1) {", "0def2fb07959"),
-        place("ExactMatcher.kt", "ExactMatcher", "isTheSongInAnotherScript", 2714, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
-        place("ExactMatcher.kt", "ExactMatcher", "knownVideoFitsSource", 1418, "if (videoNamesDifferentEdition(row.name, names)) return fals", "3decf0d8e206"),
-        place("ExactMatcher.kt", "ExactMatcher", "pickedFrom", 2212, "val off = row.lengthMs?.let { length -> search.names.lengths", "12178e5a0917"),
-        place("ExactMatcher.kt", "ExactMatcher", "titleIn", 2906, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
-        place("ExactMatcher.kt", "ExactMatcher", "withoutLatinCredit", 2755, 2758, "if (open < 1 || !title.endsWith(')')) return title", "if (')' in credit) return title", "d1fb5e6de38c"),
+        place("ExactMatcher.kt", "ExactMatcher", "beforeTrailingWord", 2394, "if (start < 1 || !isPatternSpace(this[start - 1]) || !endsWi", "7644b9f900ca"),
+        place("ExactMatcher.kt", "ExactMatcher", "deezerNames", 2648, "val artistId = deezerArtistId(first) ?: return emptyList()", "8459e35a3ae5"),
+        place("ExactMatcher.kt", "ExactMatcher", "equivalentAlbumReleases", 1961, 1964, "if (live || !names.appleFound) return emptySet()", "if (primary != null && group.size > 1) {", "0def2fb07959"),
+        place("ExactMatcher.kt", "ExactMatcher", "isTheSongInAnotherScript", 2830, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
+        place("ExactMatcher.kt", "ExactMatcher", "knownVideoFitsSource", 1534, "if (videoNamesDifferentEdition(row.name, names)) return fals", "3decf0d8e206"),
+        place("ExactMatcher.kt", "ExactMatcher", "pickedFrom", 2328, "val off = row.lengthMs?.let { length -> search.names.lengths", "12178e5a0917"),
+        place("ExactMatcher.kt", "ExactMatcher", "titleIn", 3022, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
+        place("ExactMatcher.kt", "ExactMatcher", "withoutLatinCredit", 2871, 2874, "if (open < 1 || !title.endsWith(')')) return title", "if (')' in credit) return title", "d1fb5e6de38c"),
         place("Feedback.kt", "ComposableSingletons$FeedbackKt", "lambda__799765584$lambda$0", 409, "icon = { AppIcon(R.drawable.ic_feedback, contentDescription ", "272452b6a07a"),
         place("Feedback.kt", "FeedbackKt", "SendDialog$lambda$2$1", 529, 530, "else AppIcon(R.drawable.ic_send, contentDescription = null, ", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "6c4be8956ddf"),
         place("Feedback.kt", "Report", "getComment", 80, "val comment: String = \"\",", "836aaa691467"),
@@ -198,21 +198,21 @@ final class AppMutationExclusions {
         place("LyricsScreen.kt", "LyricsScreenKt$LyricsScreen$10$1$1$1$1", "invokeSuspend", 339, "if (awaitPointerEvent(PointerEventPass.Initial).changes.any ", "450f37caec30"),
         place("LyricsScreen.kt", "LyricsScreenKt$LyricsScreen$10$1$2$1", "invoke-ZmokQxo", 345, "touches++", "ab105ecdb502"),
         place("LyricsTileService.kt", "LyricsTileService", "onClick", 12, "super.onClick()", "0cb1f1d49072"),
-        place("MainActivity.kt", "MainActivity", "onCreate", 619, "enableEdgeToEdge()", "38726d145d08"),
-        place("MainActivity.kt", "MainActivity", "onDestroy", 1145, "super.onDestroy()", "6d1be117b1b4"),
-        place("MainActivity.kt", "MainActivity", "onNewIntent", 1187, "super.onNewIntent(intent)", "72079d03ba24"),
-        place("MainActivity.kt", "MainActivity", "onUserInteraction", 1339, "super.onUserInteraction()", "b8c822525bac"),
-        place("MainActivity.kt", "MainActivity", "onWindowFocusChanged", 1235, "super.onWindowFocusChanged(hasFocus)", "71b156f9299a"),
-        place("MainActivity.kt", "MainActivity$Companion", "getHearingFactory$app", 542, "internal var hearingFactory: (() -> SongHearing)? = null", "b50ef50cddbf"),
-        place("MainActivity.kt", "MainActivity$Companion", "getListenAlongPauseMs$app", 526, "internal var listenAlongPauseMs: Long = MainViewModel.LISTEN", "be26870641f6"),
-        place("MainActivity.kt", "MainActivity$Companion", "getLookAheadLyrics$app", 510, "internal var lookAheadLyrics: Boolean = true", "1d71d7b0074f"),
-        place("MainActivity.kt", "MainActivity$Companion", "getLyricsBusyPauseMs$app", 518, "internal var lyricsBusyPauseMs: Long = LYRICS_BUSY_PAUSE_MS", "b5266f46ab10"),
-        place("MainActivity.kt", "MainActivity$Companion", "getLyricsLanguageFactory$app", 599, "internal var lyricsLanguageFactory: (() -> LyricsLanguage)? ", "01123d4f9101"),
-        place("MainActivity.kt", "MainActivity$Companion", "getLyricsMatchingDispatcher$app", 412, "internal var lyricsMatchingDispatcher: CoroutineDispatcher? ", "edc6466a6948"),
-        place("MainActivity.kt", "MainActivity$Companion", "getMusicBrainzGapMs$app", 514, "internal var musicBrainzGapMs: Long = MusicBrainz.ASK_GAP_MS", "0825f237e0ad"),
-        place("MainActivity.kt", "MainActivity$Companion", "getQuietPauseMs$app", 530, "internal var quietPauseMs: Long = MainViewModel.LISTEN_ALONG", "33c37af0efd9"),
-        place("MainActivity.kt", "MainActivity$Companion", "getReportPaceMs$app", 522, "internal var reportPaceMs: Long = MainViewModel.REPORT_PACE_", "0e5f0e42b502"),
-        place("MainActivity.kt", "MainActivity$Companion", "setLyricsBusyPauseMs$app", 518, "internal var lyricsBusyPauseMs: Long = LYRICS_BUSY_PAUSE_MS", "b5266f46ab10"),
+        place("MainActivity.kt", "MainActivity", "onCreate", 620, "enableEdgeToEdge()", "38726d145d08"),
+        place("MainActivity.kt", "MainActivity", "onDestroy", 1146, "super.onDestroy()", "6d1be117b1b4"),
+        place("MainActivity.kt", "MainActivity", "onNewIntent", 1188, "super.onNewIntent(intent)", "72079d03ba24"),
+        place("MainActivity.kt", "MainActivity", "onUserInteraction", 1340, "super.onUserInteraction()", "b8c822525bac"),
+        place("MainActivity.kt", "MainActivity", "onWindowFocusChanged", 1236, "super.onWindowFocusChanged(hasFocus)", "71b156f9299a"),
+        place("MainActivity.kt", "MainActivity$Companion", "getHearingFactory$app", 543, "internal var hearingFactory: (() -> SongHearing)? = null", "b50ef50cddbf"),
+        place("MainActivity.kt", "MainActivity$Companion", "getListenAlongPauseMs$app", 527, "internal var listenAlongPauseMs: Long = MainViewModel.LISTEN", "be26870641f6"),
+        place("MainActivity.kt", "MainActivity$Companion", "getLookAheadLyrics$app", 511, "internal var lookAheadLyrics: Boolean = true", "1d71d7b0074f"),
+        place("MainActivity.kt", "MainActivity$Companion", "getLyricsBusyPauseMs$app", 519, "internal var lyricsBusyPauseMs: Long = LYRICS_BUSY_PAUSE_MS", "b5266f46ab10"),
+        place("MainActivity.kt", "MainActivity$Companion", "getLyricsLanguageFactory$app", 600, "internal var lyricsLanguageFactory: (() -> LyricsLanguage)? ", "01123d4f9101"),
+        place("MainActivity.kt", "MainActivity$Companion", "getLyricsMatchingDispatcher$app", 413, "internal var lyricsMatchingDispatcher: CoroutineDispatcher? ", "edc6466a6948"),
+        place("MainActivity.kt", "MainActivity$Companion", "getMusicBrainzGapMs$app", 515, "internal var musicBrainzGapMs: Long = MusicBrainz.ASK_GAP_MS", "0825f237e0ad"),
+        place("MainActivity.kt", "MainActivity$Companion", "getQuietPauseMs$app", 531, "internal var quietPauseMs: Long = MainViewModel.LISTEN_ALONG", "33c37af0efd9"),
+        place("MainActivity.kt", "MainActivity$Companion", "getReportPaceMs$app", 523, "internal var reportPaceMs: Long = MainViewModel.REPORT_PACE_", "0e5f0e42b502"),
+        place("MainActivity.kt", "MainActivity$Companion", "setLyricsBusyPauseMs$app", 519, "internal var lyricsBusyPauseMs: Long = LYRICS_BUSY_PAUSE_MS", "b5266f46ab10"),
         place("MainViewModel.kt", "MainViewModel", "clearHistory", 5953, "historyUndoId = uiState.historyUndoId + 1", "a96119987b17"),
         place("MainViewModel.kt", "MainViewModel", "getUiState$delegate", 386, "var uiState by screen", "8520981b0128"),
         place("MainViewModel.kt", "MainViewModel", "removeHistoryEntry", 5964, "historyUndoId = uiState.historyUndoId + 1", "a96119987b17"),
@@ -542,26 +542,26 @@ final class AppMutationExclusions {
         String boundary = "changed conditional boundary";
         return switch (method) {
             // U+007F is no letter, so a letter past 0x7f and one at 0x7f or past are the same letters.
-            case "isTheSongInAnotherScript" -> change.equals(boundary) && line == 2714;
+            case "isTheSongInAnotherScript" -> change.equals(boundary) && line == 2830;
             // SongNames.normalize keeps only letters and digits, so U+007F is never among them.
-            case "titleIn" -> change.equals(boundary) && line == 2906;
+            case "titleIn" -> change.equals(boundary) && line == 3022;
             // Of two equal offsets, either is the smallest.
-            case "pickedFrom" -> change.equals(boundary) && line == 2212;
+            case "pickedFrom" -> change.equals(boundary) && line == 2328;
             // Java's empty set and Kotlin's are the same empty set to every caller.
             // A lone row at the primary edition is as live as it, as every row read here has a length: anotherScriptRows
             // only reads rows with one, and appleSongRow's chooseNamedRecording has already picked a lone row.
-            case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && line == 1845 ||
-                change.equals(boundary) && line == 1848;
+            case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && line == 1961 ||
+                change.equals(boundary) && line == 1964;
             // Java's empty list and Kotlin's are the same empty list to every caller.
-            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && line == 2532;
+            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && line == 2648;
             // The title is trimmed by SongNames.bareTitle first, so the word starts at 1 only after a space that isn't there.
-            case "beforeTrailingWord" -> change.equals(boundary) && line == 2278;
+            case "beforeTrailingWord" -> change.equals(boundary) && line == 2394;
             // Each reader of the videos this lets through checks videoNamesDifferentEdition again with the same titles.
-            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && line == 1418;
+            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && line == 1534;
             // Each spelling is listed whole beside its cut, and blank ones are dropped. So the title left whole, a blank cut in
             // its place, and the lone space before a credit at 1 add nothing.
             case "withoutLatinCredit" -> (change.equals(boundary) || change.equals("replaced return value with \"\" for " + MATCHER + method)) &&
-                line == 2755 || change.equals("replaced return value with \"\" for " + MATCHER + method) && (line == 2756 || line == 2758);
+                line == 2871 || change.equals("replaced return value with \"\" for " + MATCHER + method) && (line == 2872 || line == 2874);
             default -> false;
         };
     }
