@@ -293,6 +293,23 @@ class LineFitTest {
     }
 
     @Test
+    fun anItemExactlyAsWideAsARowAtTheSmallestSizeIsNotCutWhereItMayBreak() {
+        // Two Korean words read wider than they're written, each half a row at the smallest size: together they fit it, so they stay one item.
+        val word = Ruby("사랑해", "abcdefghij")
+        val fit = studied(listOf(listOf(word, word)), 100)
+        assertEquals(listOf(listOf(word, word)), fit.items)
+        assertEquals(10f, fit.style.fontSize.value)
+    }
+
+    @Test
+    fun aPartOfACutItemExactlyAsWideAsARowAtTheSmallestSizeStaysWhole() {
+        // Cut where a row may start, after the space: what's before it fits a row exactly at the smallest size, so it isn't cut a piece at a time.
+        val fit = studied(listOf(listOf(Ruby("abcd"), Ruby("abcde "), Ruby("xyz"))), 100)
+        assertEquals(listOf(listOf(Ruby("abcd"), Ruby("abcde ")), listOf(Ruby("xyz"))), fit.items)
+        assertEquals(10f, fit.style.fontSize.value)
+    }
+
+    @Test
     fun anItemCutAroundAPieceTooWideForAnyRowKeepsTheMarksAfterItTogether() {
         val word = Ruby("abcdefghijklm", "えいご")
         val fit = studied(listOf(listOf(Ruby("「"), word, Ruby("」"), Ruby("。"))), 100)
