@@ -3351,6 +3351,25 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aRecordingNetEaseSaysIsInstrumentalKeepsNoneOfItsOldPlainWordsAfterTheInitialsUpgrade() = reviewInitialsCache { cache ->
+        fake.handler = { request ->
+            FakeSpotify.html(request, when {
+                request.url.host == "lrclib.net" -> "[]"
+                request.url.encodedPath == "/api/search/get" ->
+                    """{"result":{"songs":[{"id":2,"name":${quote(reviewSong.title)},"artists":[{"name":${quote(reviewSong.artist)}}]}]}}"""
+                request.url.host == "music.163.com" -> """{"pureMusic":true,"lrc":{"lyric":""}}"""
+                else -> """{"results":[]}"""
+            })
+        }
+        // NetEase's untimed words, kept before its checks, for a title the initials lookup reads.
+        cache.put("18\u0000${RecordingKey.of(reviewSong)}", """{"words":"Old words","lines":[],"source":"netease"}""")
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
+        assertEquals(Lyrics.Instrumental, finder.lyricsOf(reviewSong))
+        fake.handler = { throw IOException("offline") }
+        assertEquals(Lyrics.Unavailable, finder.lyricsOf(reviewSong))
+    }
+
+    @Test
     fun initialsTimingSkipsBorrowingWhenPlayerGivesNoLength() {
         val page = youTubeMusicPage(reviewWords.lines()[0] to 2_000, reviewWords.lines()[1] to 7_000)
         everywhere("[${answer("Winter X Tide", reviewSong.artist, reviewWords)}]", page, watching("2:20"))

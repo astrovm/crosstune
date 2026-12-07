@@ -116,7 +116,7 @@
     ],
     [
       "p",
-      "Pour les fichiers musicaux locaux, la recherche de paroles peut envoyer à LRCLIB le titre du morceau et l’artiste indiqués dans un titre de fichier qui se termine par une mention vidéo comme (Lyric Video), et à YouTube Music les initiales du titre du morceau et l’artiste."
+      "Pour les fichiers musicaux locaux, la recherche de paroles peut envoyer à LRCLIB le titre du morceau et l’artiste indiqués dans un titre de fichier qui se termine par une mention vidéo comme (Lyric Video). Pour un titre de fichier comme « Artiste - Mot X Mot », elle peut envoyer à YouTube Music les initiales du titre du morceau et l’artiste."
     ],
     [
       "h2",

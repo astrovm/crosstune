@@ -116,7 +116,7 @@
     ],
     [
       "p",
-      "Untuk file musik lokal, pencarian lirik dapat mengirim judul lagu dan artis yang tercantum dalam judul file yang diakhiri catatan video seperti (Lyric Video) ke LRCLIB, serta inisial judul lagu dan nama artis ke YouTube Music."
+      "Untuk file musik lokal, pencarian lirik dapat mengirim judul lagu dan artis yang tercantum dalam judul file yang diakhiri catatan video seperti (Lyric Video) ke LRCLIB. Untuk judul file seperti \"Artis - Kata X Kata\", pencarian lirik dapat mengirim inisial judul lagu dan nama artis ke YouTube Music."
     ],
     [
       "h2",

@@ -116,7 +116,7 @@
     ],
     [
       "p",
-      "Podczas szukania tekstu do lokalnego pliku muzycznego aplikacja może wysłać do LRCLIB tytuł utworu i wykonawcę podanych w tytule pliku, który kończy się dopiskiem o wideo, takim jak (Lyric Video), a do YouTube Music pierwsze litery słów tytułu utworu i nazwę wykonawcy."
+      "Podczas szukania tekstu do lokalnego pliku muzycznego aplikacja może wysłać do LRCLIB tytuł utworu i wykonawcę podanych w tytule pliku, który kończy się dopiskiem o wideo, takim jak (Lyric Video). Przy tytule pliku w rodzaju „Wykonawca - Słowo X Słowo” może wysłać do YouTube Music pierwsze litery słów tytułu utworu i nazwę wykonawcy."
     ],
     [
       "h2",

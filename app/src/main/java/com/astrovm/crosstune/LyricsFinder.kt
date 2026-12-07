@@ -831,7 +831,7 @@ internal class LyricsFinder(
     private suspend fun lookForNewWords(metadata: MusicMetadata, timeoutMs: Long, saved: SavedLook): FirstLook {
         // Kept under a version before, NetEase's words are checked again: for its credits, and for letters it lost. Others still do.
         val previous = saved.earlier
-        val checkCredit = previous?.first?.source?.startsWith(NETEASE) == true
+        val checkCredit = saved.netEaseEarlier
         previous?.takeUnless { checkCredit }?.let { (words, provisional) -> return FirstLook(asKept(words, metadata), final = !provisional) }
         val lookup = Answers()
         // Look up the names in the title with whatever time is left. If that runs out of time, keep what was found before it.
@@ -849,9 +849,11 @@ internal class LyricsFinder(
         return settled(metadata, found, own, lookup)
     }
 
+    /** [netEaseEarlier]: whether NetEase's words were kept under a version before, shown or not, so they go once the recording is instrumental. */
     private class SavedLook(
         val current: Pair<Lyrics.Found, Boolean>?,
         val earlier: Pair<Lyrics.Found, Boolean>?,
+        val netEaseEarlier: Boolean = earlier?.first?.source?.startsWith(NETEASE) == true,
         private val beforeUpgrade: Lyrics.Found? = null
     ) {
         fun fillingMiss(answer: Lyrics): Lyrics = if (answer == Lyrics.None) beforeUpgrade ?: answer else answer
@@ -868,7 +870,7 @@ internal class LyricsFinder(
         // NetEase's words from before its checks aren't among them: main's recheck drops them when the services have none.
         val unchecked = earlier?.first?.source?.startsWith(NETEASE) == true
         return SavedLook(prior?.takeIf { it.first.lines.isNotEmpty() },
-            earlier?.takeIf { it.first.lines.isNotEmpty() }, prior?.first ?: earlier?.first?.takeUnless { unchecked })
+            earlier?.takeIf { it.first.lines.isNotEmpty() }, unchecked, prior?.first ?: earlier?.first?.takeUnless { unchecked })
     }
 
     private suspend fun keptAt(metadata: MusicMetadata, version: Int) = cache?.get(cacheKey(metadata, version))?.let(::fromCache)

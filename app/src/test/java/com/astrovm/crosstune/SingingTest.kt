@@ -31,6 +31,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -324,6 +325,38 @@ class SingingTest {
         assertEquals(SHIFT_MS, firstLineMs())
         assertEquals(100L, followedAt() - (SystemClock.elapsedRealtime() - startedAt))
         assertEquals(3, singing.hears)
+    }
+
+    @Test
+    fun pickedUpPartwayALineTheTimingSheetCouldNotPlaceIsntWhereTheSingingStarts() {
+        lines = lines + "Over the hills"
+        val times = listOf(0, 3, 6, 9, 12, 15, 18)
+        lyricsTimedFor(null, times)
+        openLyrics()
+        // Kept as a sheet timed by another one that couldn't place the second line, as the initials lookup keeps them.
+        val cache = LookupCache(File(app.cacheDir, "lyrics.json"), Dispatchers.Unconfined)
+        runBlocking {
+            val (key, kept) = cache.entries().single { (_, json) -> "syncedLyrics" !in json && "\"lines\"" in json }
+            val sheet = org.json.JSONObject(kept)
+            sheet.getJSONArray("lines").getJSONArray(1).put(0, LyricLine.UNMATCHED_CUE)
+            cache.put(key, sheet.put("borrowed", true).toString())
+        }
+        cache.save()
+        checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
+        File(app.cacheDir, "kept_words.json").delete()
+        // Heard from 3 s, one word of each line after it: how far off is told, though no one line is placed.
+        singing.answer = {
+            Sung(startedAt, (2 until lines.size).map { index -> HeardWord(lines[index].substringBefore(' '), times[index] * 1_000L + SungAlignment.HEARD_LATE_MS - 3_000) })
+        }
+        openLyrics()
+        assertEquals(LyricLine.UNMATCHED_CUE, model().uiState.lyricLines[1].timeMs)
+        plays(positionMs = 3_000)
+        // Heard once the next line placed is sung.
+        passes(3_000)
+        waitUntil { singing.hears == 1 }
+        composeRule.waitForIdle()
+        // The singing starts at the first line placed after it, so the lines after the one with no time stay where they're sung.
+        assertEquals(listOf(0L, LyricLine.UNMATCHED_CUE) + times.drop(2).map { it * 1_000L }, model().uiState.lyricLines.map { it.timeMs })
     }
 
     /** Picked up partway, words timed for another take heard [offMs] off in each while: the first, then the next once the song plays on to it. */
