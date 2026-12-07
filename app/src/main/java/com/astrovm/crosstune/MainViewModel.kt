@@ -4919,16 +4919,21 @@ internal class MainViewModel(
             // Finish the 32 MB download the user asked for. The offer can go away while it runs.
             val fetched = try { hearing.fetchModel() } finally { modelFetch = null }
             if (uiState.singingModel != ModelOffer.FETCHING) {
-                // The old offer is gone. If this song missed the model, give it its own offer, not the old error.
+                // The old offer is gone. A song that missed the model meanwhile is heard with it now, or gets its own
+                // offer, not the old error. A steady song gives no other cue to be heard again.
+                if (fetched && fetch.offerNeeded) hearWithModel()
                 if (!fetched && fetch.offerNeeded && !modelClosed) uiState = uiState.copy(singingModel = ModelOffer.MISSING)
                 return@launch
             }
             uiState = uiState.copy(singingModel = if (fetched) null else ModelOffer.FAILED)
-            if (fetched) {
-                singingTries = 0
-                hearSinging()
-            }
+            if (fetched) hearWithModel()
         }
+    }
+
+    /** The misses were for want of the speech model, which is here now. */
+    private fun hearWithModel() {
+        singingTries = 0
+        hearSinging()
     }
 
     /** The speech model isn't wanted for now. */

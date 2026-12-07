@@ -809,10 +809,23 @@ class SingingTest {
     }
 
     @Test
-    fun aNewSongDoesNotOfferTheSpeechModelAfterTheOldDownloadSucceeds() = withPendingSpeechModelDownload { download ->
+    fun aNewSongThatMissedTheSpeechModelIsHeardWithItOnceTheOldDownloadSucceeds() = withPendingSpeechModelDownload { download ->
         val next = hearTheNextSongBeforeTheSpeechModelFinishes(download)
-        assertLateDownloadLeavesTheScreenAlone(download, true, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
+        val stays = composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button))
+        stays.requestFocus()
+        val hears = singing.hears
+        composeRule.runOnIdle { download.result.complete(true) }
+        waitUntil { download.finished.isCompleted }
+        // The song plays on steadily, with nothing else to start a hearing: it's heard because the model came.
+        // A hearing can wait until the next lyric line before opening the microphone.
+        passes(3_500)
+        waitUntil { singing.hears > hears }
+        waitUntil { model().uiState.lyricsSynced }
+        assertEquals(SHIFT_MS, firstLineMs())
         assertEquals(next, model().uiState.lyricsFor)
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_offer))
+        stays.assertIsFocused()
     }
 
     @Test
