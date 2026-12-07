@@ -2200,14 +2200,14 @@ internal object Readings {
         if (number.subkind !in NUMBERS || !piece.counts() || before?.subkind in NUMBERS) return null
         if (before?.surface?.lastOrNull()?.let { it in ".．" } == true) return null
         val said = saidNumber(number.kana) ?: number.kana
-        if (piece.surface.first() == '日') return days(said, before, piece.kana)
+        // 日 read otherwise, ひ or か, is no day counted, and nothing changes it.
+        if (piece.surface.first() == '日' && piece.kana.startsWith("にち")) return days(said, before, piece.kana)
         val change = SAID_BEFORE[piece.surface.first()]?.entries?.firstOrNull { said.endsWith(it.key) } ?: return null
         return said.dropLast(change.key.length) + change.value + piece.kana
     }
 
-    /** How a number said [said], after [before], and days, 日 read [kana], sound together, as [saidBefore] says. Null where it's not にち or nothing changes. */
+    /** How a number said [said], after [before], and days, 日 read [kana], にち, sound together, as [saidBefore] says. Null where nothing changes. */
     private fun days(said: String, before: Piece?, kana: String): String? {
-        if (!kana.startsWith("にち")) return null
         val day = DAYS[said] ?: said.takeIf { it.endsWith("よん") }?.let { it.dropLast(2) + "よっか" }
             ?: "ついたち".takeIf { said == "いち" && monthBefore(before) }
         return day?.let { it + kana.drop(2) }
@@ -2223,7 +2223,7 @@ internal object Readings {
      * anything else, a number starting with 0 or one of five places or more, which stays as written.
      */
     private fun saidNumber(digits: String): String? {
-        if (digits.length !in 2..4 || digits.any { it !in '0'..'9' } || digits.first() == '0') return null
+        if (digits.length !in 2..4 || digits.any { it !in "0123456789" } || digits.first() == '0') return null
         return digits.mapIndexed { at, digit -> placeSaid(digit - '0', digits.length - 1 - at) }.joinToString("")
     }
 
