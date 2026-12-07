@@ -6908,6 +6908,30 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [AppAsked::class])
+    fun aSkipEndsTheAskAsItsTappedThoughItGoesOutAfter() {
+        // Its error already waiting as the user skips: the skip ended the ask, so the error is no refusal.
+        val source = toldInTurn()
+        val skipped = music("skipped.before.its.error")
+        source.repeat(song, Repeat.ONE, "skipped.before.its.error")
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(skipped).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_ERROR, 1_000, 1f, PLAYED_AT).setActions(MODES).build())
+        source.skip(song, next = true, app = "skipped.before.its.error")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("repeat ONE", "skipToNext", "play"), asked())
+    }
+
+    @Test
+    fun anAppsModesDoWhatComesAfterOnceWhatItWasToldWentOut() {
+        // SessionModes tells apps on the main thread, in turn, so what comes after waits there too.
+        var done = false
+        SessionModes(app).afterTold { done = true }
+        assertFalse(done)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(done)
+    }
+
+    @Test
     fun anAskMadeAsTheLastFollowOfItsAppLeavesStaysWatched() {
         // The old follow leaves, and before it's done a new one comes and asks: the new ask is the new follow's.
         val shared = music("asked.as.it.left")
