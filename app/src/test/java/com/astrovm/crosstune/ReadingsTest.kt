@@ -3531,6 +3531,40 @@ class ReadingsTest {
     }
 
     @Test
+    fun aVoicedMarkWrittenOnItsOwnReadsWithItsKana() {
+        // ゛ and ゜ can be written as marks of their own after a kana, as some lyrics have them. か + ゛ is が, ga.
+        val kana = listOf("か\u3099" to "ga", "は\u309a" to "pa", "ウ\u3099" to "vu", "ヰ\u3099" to "vi", "ゐ\u3099" to "vi", "あ\u3099" to "a", "ん\u3099" to "n")
+        val forms = listOf(false, true).flatMap { typed -> kana.map { (written, _) -> "romaji ${if (typed) "typed" else "said"} $written ${Readings.romaji(written, typed)}" } }
+        val formsExpected = listOf("said", "typed").flatMap { form -> kana.map { (written, latin) -> "romaji $form $written $latin" } }
+        // A line read with them reads as it does written with the kana they make, and its parts are as the line writes
+        // it. ゐ゛ has no kana of its own, and is vi. A mark that makes no kana, as on あ, is no letter, and starts no word.
+        val composed = listOf("君か\u3099好き", "は\u309aん", "ウ\u3099ァイオリン", "そうか\u3099", "ワ\u3099ーカー")
+        val lines = composed.map { it to java.text.Normalizer.normalize(it, java.text.Normalizer.Form.NFC) } +
+            listOf("ゐ\u3099たい" to "ヸたい")
+        fun read(dictionary: String): List<String> = lines.flatMap { (text, _) ->
+            val line = Readings.of(listOf(text), Script.JAPANESE).single()
+            listOf("$dictionary $text ${line.romanized} / ${line.typed} ${line.parts.joinToString("") { it.text } == text}")
+        }
+        fun expected(dictionary: String): List<String> = lines.map { (text, same) ->
+            val line = Readings.of(listOf(same), Script.JAPANESE).single()
+            "$dictionary $text ${line.romanized} / ${line.typed} true"
+        }
+        assertEquals(
+            (formsExpected + expected("ipadic") + TestUniDic.reading { expected("unidic") }).joinToString("\n"),
+            (forms + read("ipadic") + TestUniDic.reading { read("unidic") }).joinToString("\n")
+        )
+        assertEquals("vitai / vitai", Readings.of(listOf("ヸたい"), Script.JAPANESE).single().let { "${it.romanized} / ${it.typed}" })
+        fun scream() = Readings.of(listOf("あ\u3099あ\u3099あ\u3099"), Script.JAPANESE).single().let { "${it.romanized} / ${it.typed}" }
+        assertEquals("aaa / aaa", scream())
+        assertEquals("aaa / aaa", TestUniDic.reading(::scream))
+        // The word over the kana is written as the line has it, and reads as written.
+        fun words() = listOf("君か\u3099好き", "は\u309aん", "ほ\u309a").flatMap { line -> Readings.words(line, Script.JAPANESE).map { "${it.text}=${it.reading}=${it.romanized}" } }
+        val words = listOf("君=きみ=kimi", "か\u3099=null=ga", "好き=すき=suki", "は\u309aん=null=pan", "ほ\u309a=null=po")
+        assertEquals(words, words())
+        assertEquals(words, TestUniDic.reading(::words))
+    }
+
+    @Test
     fun aSmallKeOrKaOnItsOwnIsKa() {
         // ヶ and ヵ write the counter 箇 short: 一ヶ月 is ikkagetsu. On their own, with no word to read them, they're ka.
         assertEquals(listOf("ka", "ka", "ka", "ka"), listOf("ヶ", "ヵ", "ゖ", "ゕ").map { Readings.romaji(it) })

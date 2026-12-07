@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.icu.text.Transliterator
 import android.os.Build
 import androidx.annotation.RequiresApi
+import java.text.Normalizer
 import kotlin.math.abs
 
 /**
@@ -198,9 +199,59 @@ internal object Readings {
     @Volatile
     var uniDic: com.atilika.kuromoji.unidic.Tokenizer? = null
 
+    /**
+     * [line] in pieces, with ゛ or ゜ written as a mark of its own after a kana read with it: the dictionaries read only
+     * the kana they make, and otherwise split the mark off or start the next word with it, 君か゛好き as 君, か, ゛ and 好き.
+     * Each piece is written as the line has it.
+     */
+    private fun pieces(line: String): List<Piece> {
+        val joined = joinedMarks(line)
+        var at = 0
+        return piecesOf(joined.text).map { piece ->
+            val start = joined.inLine[at].also { at += piece.surface.length }
+            piece.writtenAs(line.substring(start, joined.inLine[at]))
+        }
+    }
+
+    /** A line's [text] with each kana and the mark after it as one, and where each of its letters starts [inLine], the line's end last. */
+    private class JoinedMarks(val text: String, val inLine: IntArray)
+
+    /**
+     * [line] with each kana and the ゛ or ゜ written after it as the one kana they make, か゛ as が; ゐ, ゑ, わ and を voiced
+     * as the katakana, ヸ, as hiragana has none. A mark that makes no kana, as on あ, stays, and a line with no mark is as it was.
+     */
+    private fun joinedMarks(line: String): JoinedMarks {
+        val text = StringBuilder(line.length)
+        val inLine = ArrayList<Int>(line.length + 1)
+        var at = 0
+        while (at < line.length) {
+            val one = line.getOrNull(at + 1)?.takeIf { it == VOICED_MARK || it == SEMI_VOICED_MARK }?.let { mark ->
+                val pair = "${line[at]}$mark"
+                VOICED_W[pair] ?: Normalizer.normalize(pair, Normalizer.Form.NFC).singleOrNull()
+            }
+            text.append(one ?: line[at])
+            inLine += at
+            at += if (one == null) 1 else 2
+        }
+        inLine += line.length
+        return JoinedMarks(text.toString(), inLine.toIntArray())
+    }
+
+    /** Whether [c] is part of a word, not a mark around it: a letter, a digit, or ゛ or ゜ written after a kana. */
+    private fun inWord(c: Char) = c.isLetterOrDigit() || c == VOICED_MARK || c == SEMI_VOICED_MARK
+
+    /** ゛ written as a mark of its own, which joins the kana before it: か゛ is が. */
+    private const val VOICED_MARK = '\u3099'
+
+    /** ゜ written as a mark of its own: は゜ is ぱ. */
+    private const val SEMI_VOICED_MARK = '\u309a'
+
+    /** The w row voiced, as one kana: hiragana has none, so the katakana. */
+    private val VOICED_W = mapOf("ゐ\u3099" to 'ヸ', "ゑ\u3099" to 'ヹ', "わ\u3099" to 'ヷ', "を\u3099" to 'ヺ')
+
     // Kanji in their old forms, as 燈 for 灯, read as the new ones the dictionary knows, and a digit
     // counting something, as 2 in 2人, as its kanji, 二人 ふたり, not a number on its own: they stay as written.
-    private fun pieces(line: String): List<Piece> {
+    private fun piecesOf(line: String): List<Piece> {
         val text = line.mapIndexed { at, c -> NEW_FORMS[c] ?: KANJI_DIGITS[c]?.takeIf { counts(line, at) } ?: halfWidthInNumber(line, at) ?: c }.joinToString("")
         val known = okurigana(line, text, whichOne(ipadicPieces(line, text)))
         val other = uniDic
@@ -1402,6 +1453,15 @@ internal object Readings {
             val drawn = if ("${kana.last()}${small.kana.first()}" in YOUON) small.kana.map { it + 1 }.joinToString("") else small.kana
             return Piece(surface + small.surface, kana + drawn, kind, subkind, base, spoken?.plus(drawn), small.end, unread, reader, today, startsCopula)
         }
+
+        /**
+         * It as the line writes it, [written], where the dictionary read a kana and its mark as one, が for か゛. Kana read
+         * as written still are: か゛ reads か゛, which [romaji] reads ga.
+         */
+        fun writtenAs(written: String) = Piece(
+            written, if (kana == hiragana(surface)) hiragana(written) else kana, kind, subkind, base, spoken, end, unread, reader, today,
+            startsCopula, conjugation, baseKana
+        )
 
         /** It written [surface], as the line has it, for what the dictionary or a rule read in its place. */
         fun spelled(surface: String) = Piece(surface, kana, kind, subkind, base, spoken, end, unread, reader, today, startsCopula)
@@ -2647,7 +2707,9 @@ internal object Readings {
             // A word that ends on っ doubles the consonant that starts the next, so they're one: いっ and しゅん are isshun.
             // Not across a space the line has, あっ あっ, nor before a vowel, あっあっ: there it only cuts the word short.
             val touching = before != null && index[before] == index[word.first()]?.minus(1)
-            if (touching && words.last().lastOrNull()?.let { it in "っッ" } == true && text.firstOrNull()?.let(::isConsonant) == true) {
+            // A mark that makes no kana starts no word: the dictionaries split あ゛あ゛ as あ and ゛あ゛, and it's one.
+            val marked = text.firstOrNull()?.let { it == VOICED_MARK || it == SEMI_VOICED_MARK } == true
+            if (touching && (marked || words.last().lastOrNull()?.let { it in "っッ" } == true && text.firstOrNull()?.let(::isConsonant) == true)) {
                 words[words.lastIndex] += text
             } else {
                 words += text
@@ -2812,11 +2874,11 @@ internal object Readings {
 
     /** The [Word] a [word] of pieces is, at [place] in the [line] it's in. */
     private fun japaneseWord(word: List<Piece>, line: String, place: IntRange): Word {
-        val text = word.joinToString("") { it.surface }.trim { !it.isLetterOrDigit() }
-        val kana = word.joinToString("") { it.kana }.trim { !it.isLetterOrDigit() }
+        val text = word.joinToString("") { it.surface }.trim { !inWord(it) }
+        val kana = word.joinToString("") { it.kana }.trim { !inWord(it) }
         // Kana reads as written; the reading's only worth showing for kanji.
-        val said = word.joinToString("") { it.said }.trim { !it.isLetterOrDigit() }
-        val typed = word.joinToString("") { it.typed }.trim { !it.isLetterOrDigit() }
+        val said = word.joinToString("") { it.said }.trim { !inWord(it) }
+        val typed = word.joinToString("") { it.typed }.trim { !inWord(it) }
         // What read its kanji, or, for kana, what split it, which says how its particles read.
         val by = (word.filter { piece -> piece.surface.any(::isHan) }.ifEmpty { word }).map { it.reader }.distinct()
         // Letters the dictionary takes for marks, as Hangul in a Japanese line, are a word of marks: it looks itself up.
@@ -2828,7 +2890,7 @@ internal object Readings {
         // IPADIC says a few words in old kana alone as they're said today, きのふ as きのー: it names them so. Not an old
         // verb that ends in ひ, as that's a verb and 日 as well: ふるひ is 降る日 more than 振るひ.
         val ipadicSaid = word.singleOrNull()?.takeIf { it.reader == Reader.IPADIC && !(it.kind == "動詞" && it.surface.endsWith('ひ')) }?.said
-        val ruled = word.joinToString("") { it.today ?: it.surface }.trim { !it.isLetterOrDigit() }.takeIf { it != text }
+        val ruled = word.joinToString("") { it.today ?: it.surface }.trim { !inWord(it) }.takeIf { it != text }
         val modern = (if (inWordWrittenToday(text, line, place, sameSpan = true)) null else spelledToday(text, kana, said, ipadicSaid)) ?: ruled
         return Word(text, kana.takeIf { it != text }, romaji(said), lookup = base, typed = romaji(typed, typed = true), by = by, modern = modern,
             lookupKana = baseKana(head))
@@ -3111,7 +3173,8 @@ internal object Readings {
      * vowel before; を is o, as it's said, or wo, as it's [typed]; the old ゐ and ゑ are i and e either way.
      */
     fun romaji(kana: String, typed: Boolean = false): String {
-        val hira = hiragana(kana)
+        // A kana and the ゛ or ゜ written after it as a mark of its own are the kana they make: か゛ is が.
+        val hira = hiragana(Normalizer.normalize(kana, Normalizer.Form.NFC))
         val out = StringBuilder()
         var double = false
         var afterN = false
@@ -3128,6 +3191,8 @@ internal object Readings {
                         i = end - 1
                     }
                     'ー' -> out.lastOrNull { it in "aeiou" }?.let(out::append)
+                    // A mark that makes no kana, as on あ in a scream, has no letter.
+                    VOICED_MARK, SEMI_VOICED_MARK -> Unit
                     else -> out.append(LATIN_MARKS[c] ?: c)
                 }
                 afterN = false
