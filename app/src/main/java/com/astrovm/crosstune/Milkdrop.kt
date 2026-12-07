@@ -989,7 +989,7 @@ internal class FrameSizes(private val renderer: MilkdropRenderer, private val se
  * The thread [renderer] draws on, into [target], with an OpenGL ES 3 context of its own, then [release]s it.
  * With [frames], it sets the size of the frames it draws itself, from the size it's given.
  */
-private class GlThread(
+internal class GlThread(
     private val target: Any,
     private val renderer: MilkdropRenderer,
     private val release: () -> Unit = {},
