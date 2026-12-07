@@ -110,6 +110,17 @@ class TvKeyboardRoomTest {
         room.assertShows("the comment, the keyboard gone", comment, 0.dp, unfocused)
     }
 
+    /** What has the remote outside the text, as Send, stays in sight as the room shrinks, as a field in it does. */
+    @Test
+    fun theButtonWithTheRemoteStaysInSightAsTheKeyboardComes() {
+        reportDialog()
+        composeRule.onNode(send).requestFocus()
+        val height = room.heightOf(send)
+        room.keyboard(KEYBOARD)
+        composeRule.onNode(send).assertIsFocused()
+        room.assertShows("Send", send, KEYBOARD, height)
+    }
+
     @Test
     fun theFieldTypedInKeepsTheRemoteAsTheKeyboardComesAndGoes() {
         reportDialog()
