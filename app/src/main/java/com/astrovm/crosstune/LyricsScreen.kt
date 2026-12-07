@@ -2761,7 +2761,7 @@ private fun wordLink(word: Word, picked: Boolean, highlight: SpanStyle, onPick: 
     LinkAnnotation.Clickable(word.text, TextLinkStyles(if (picked) highlight else SpanStyle(textDecoration = TextDecoration.Underline))) { onPick(word) }
 
 /**
- * [parts] of a line with their readings over them, wrapping as the lyrics do, each piece of one of
+ * [parts] of a line with their readings over them, wrapping as the lyrics do, the letters of each of
  * [words] a link to it. The word looked up stands out.
  */
 @Composable
@@ -2787,10 +2787,15 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
     }
     // Arabic or Hebrew words in the line read right to left, as they would in one Text of it.
     BidiRows(line, Modifier.testTag(STUDY_LINE_TAG)) { piece ->
-        val word = spans.firstOrNull { piece.start in it.first }?.second
+        val end = piece.start + piece.text.length
+        // Each word the piece has letters of a link over just those, so a comma or question mark after a word isn't part of it.
         val shown = buildAnnotatedString {
             append(piece.text)
-            if (word != null) addLink(wordLink(word, word == picked, highlight, onPick), 0, piece.text.trimEnd().length)
+            spans.forEach { (range, word) ->
+                val from = maxOf(range.first, piece.start)
+                val to = minOf(range.last + 1, end)
+                if (from < to) addLink(wordLink(word, word == picked, highlight, onPick), from - piece.start, to - piece.start)
+            }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (piece.reading != null) Text(piece.reading, style = over, color = MaterialTheme.colorScheme.onSurfaceVariant)

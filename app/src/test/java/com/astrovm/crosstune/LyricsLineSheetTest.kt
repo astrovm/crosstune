@@ -12,6 +12,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -202,6 +203,14 @@ class LyricsLineSheetTest {
     fun aPersianWordWithANonJoinerInItIsOnePiece() {
         openMixed("夜の می\u200Cخواهم 空")
         compose.onNode(hasText("می\u200Cخواهم") and hasAnyAncestor(study)).assertExists()
+    }
+
+    @Test
+    fun aQuestionMarkAfterAnArabicWordIsKeptWithItButIsNotPartOfItsLink() {
+        openMixed("夜の المسافرون تحت؟ 空")
+        val asked = compose.onNode(hasText("تحت؟") and hasAnyAncestor(study))
+        compose.waitUntil(5_000) { asked.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 4).isNotEmpty() }
+        assertEquals(listOf(0 until 3), asked.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 4).map { it.start until it.end })
     }
 
     @Test
