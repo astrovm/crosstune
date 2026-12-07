@@ -93,12 +93,14 @@ private val JOINED_AFTER = RIGHT_TO_LEFT + Character.DIRECTIONALITY_NONSPACING_M
 
 /**
  * The pieces each row holds, by their index: [units] of [widths] side by side, in the line's order, each onto the next row
- * whole when it doesn't fit [room] beside the ones before.
+ * whole when it doesn't fit [room] beside the ones before, and a piece at a time when it's wider than a row.
  */
 internal fun bidiRows(units: List<Int>, widths: List<Int>, room: Int): List<List<Int>> {
     val rows = mutableListOf<MutableList<Int>>()
     var used = 0
-    units.indices.groupBy { units[it] }.values.forEach { unit ->
+    // A unit wider than a row flows a piece at a time instead, as a Text breaks a word too long for its line.
+    val whole = units.indices.groupBy { units[it] }.values.flatMap { unit -> if (unit.sumOf { widths[it] } > room) unit.map(::listOf) else listOf(unit) }
+    whole.forEach { unit ->
         val width = unit.sumOf { widths[it] }
         if (rows.isEmpty() || used + width > room) {
             rows += mutableListOf<Int>()

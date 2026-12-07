@@ -130,8 +130,11 @@ class BidiRowsTest {
         val widths = listOf(30, 30, 40, 20)
         assertEquals(listOf(listOf(0, 1, 2), listOf(3)), bidiRows(units, widths, 100))
         assertEquals(listOf(listOf(0, 1), listOf(2, 3)), bidiRows(units, widths, 99))
-        // Wider than a row: alone on its own.
-        assertEquals(listOf(listOf(0, 1), listOf(2), listOf(3)), bidiRows(units, widths, 10))
+        // Wider than a row: a piece at a time, each alone when it's wider too.
+        assertEquals(listOf(listOf(0), listOf(1), listOf(2), listOf(3)), bidiRows(units, widths, 10))
+        assertEquals(listOf(listOf(0, 1), listOf(2)), bidiRows(listOf(0, 0, 0), listOf(10, 90, 10), 100))
+        // As wide as a row, a unit is still whole, on a row of its own.
+        assertEquals(listOf(listOf(0), listOf(1, 2)), bidiRows(listOf(0, 1, 1), listOf(10, 50, 50), 100))
         assertEquals(emptyList<List<Int>>(), bidiRows(emptyList(), emptyList(), 100))
     }
 
@@ -182,6 +185,16 @@ class BidiRowsTest {
         assertEquals(Rect(0f, 0f, 80f, 20f), at("rows"))
         assertEquals(Rect(40f, 0f, 80f, 10f), at("aaaa"))
         assertEquals(Rect(0f, 10f, 80f, 20f), at("bbbbbbbb"))
+    }
+
+    @Test
+    fun aUnitWiderThanItsRowStaysInsideIt() {
+        // A word in brackets, wider than the row, in a line that reads right to left.
+        rows(BidiLine(listOf(BidiPiece("(", null, 0, 1, 0), BidiPiece("wwwwwwwww", null, 1, 2, 0), BidiPiece(")", null, 10, 2, 0)), 1))
+        // Its opening bracket first, on the right; the closing one on the next row, on its right too, rather than off the left edge.
+        assertEquals(Rect(90f, 0f, 100f, 10f), at("("))
+        assertEquals(Rect(0f, 0f, 90f, 10f), at("wwwwwwwww"))
+        assertEquals(Rect(90f, 10f, 100f, 20f), at(")"))
     }
 
     @Test
