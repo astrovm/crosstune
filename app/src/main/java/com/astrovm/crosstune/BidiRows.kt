@@ -116,7 +116,7 @@ internal fun BidiRows(line: BidiLine, modifier: Modifier, piece: @Composable (Bi
         val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
         val rows = bidiRows(line.pieces.map { it.unit }, placeables.map { it.width }, constraints.maxWidth)
         val widths = rows.map { row -> row.sumOf { placeables[it].width } }
-        val heights = rows.map { row -> row.maxOf { placeables[it].height } }
+        val heights = rows.map { row -> row.map { placeables[it].height }.max() }
         val width = constraints.constrainWidth(widths.maxOrNull() ?: 0)
         layout(width, constraints.constrainHeight(heights.sum())) {
             var top = 0

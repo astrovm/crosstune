@@ -170,10 +170,10 @@ class LyricsLineSheetTest {
         compose.onAllNodesWithText("yoru no sora").assertCountEquals(2)
     }
 
-    /** [line] with readings over its 夜 and 空 and words of other scripts around them, open to study as the app lays out [direction]. */
-    private fun openMixed(line: String, direction: LayoutDirection = LayoutDirection.Ltr) {
-        val readings = mapOf("夜" to "よる", "空" to "そら")
-        val reading = LineReading(Regex("[夜空]|[^夜空]+").findAll(line).map { Ruby(it.value, readings[it.value]) }.toList(), "", "")
+    /** [line] with [readings] over their words, and words of other scripts around them, open to study as the app lays out [direction]. */
+    private fun openMixed(line: String, direction: LayoutDirection = LayoutDirection.Ltr, readings: Map<String, String> = mapOf("夜" to "よる", "空" to "そら")) {
+        val read = readings.keys.joinToString("|")
+        val reading = LineReading(Regex("$read|(?:(?!$read).)+").findAll(line).map { Ruby(it.value, readings[it.value]) }.toList(), "", "")
         state = base(Learning(readings = true, lines = listOf(reading), script = Script.JAPANESE), lyrics = "$line\nStars")
         compose.setContent { CompositionLocalProvider(LocalLayoutDirection provides direction) { CrosstuneTheme { LyricsScreen(state, actions) } } }
         compose.waitForIdle()
@@ -218,10 +218,25 @@ class LyricsLineSheetTest {
     }
 
     @Test
+    fun aLineWithNoLetterThatHasAWayReadsTheAppsWay() {
+        openMixed("12 ♪", readings = mapOf("12" to "じゅうに"))
+        assertTrue(left("12") < left("♪"))
+    }
+
+    @Test
+    fun aLineWithNoLetterThatHasAWayReadsRightToLeftInAnAppLaidOutSo() {
+        openMixed("12 ♪", LayoutDirection.Rtl, mapOf("12" to "じゅうに"))
+        assertTrue(left("♪") < left("12"))
+    }
+
+    @Test
     fun anArabicWordInTheLineIsLookedUpWhereItIs() {
         openMixed("夜の المسافرون تحت 空")
         compose.waitUntil(5_000) { runCatching { compose.onNode(hasText("تحت", substring = true) and hasAnyAncestor(study)).performFirstLinkClick() }.isSuccess }
         assertEquals("look تحت 0", calls.last())
+        // A word of one letter, with its reading over it, too.
+        compose.onNode(hasText("夜") and hasAnyAncestor(study)).performFirstLinkClick()
+        assertEquals("look 夜 0", calls.last())
     }
 
     @Test
