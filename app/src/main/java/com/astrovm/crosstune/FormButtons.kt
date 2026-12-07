@@ -188,11 +188,10 @@ internal class FormInView {
      * - the error and the buttons, under as much of the field as fits;
      * - the error at the page's top, and as much of the buttons as fits under it: the main action first,
      *   as it's on top when they're one over the other;
-     * - with less room than the error's own line, part of the error: Compose moves even that line only
-     *   by its nearer edge, and not at all once it covers what shows, so the rest of the error and the
-     *   buttons stay under the keyboard.
-     * Without the error's own, a part bigger than the page that already covers it isn't moved, and an
-     * error over the page's top stayed cut off. With no error, typing keeps the field's cursor in sight,
+     * - with less room than the error's line, the error's top at the page's top, and the rest of it and
+     *   the buttons under the keyboard, so it reads from its start.
+     * Without the error's top asked for on its own, a part bigger than the page that already covers it
+     * isn't moved, and an error over the page's top stayed cut off. With no error, typing keeps the field's cursor in sight,
      * as the field itself asks.
      */
     internal suspend fun show() {
@@ -207,11 +206,11 @@ internal class FormInView {
         coroutineScope {
             launch { requester.bringIntoView(from(topOf(field))) }
             if (wrong != null) {
-                val error = wrong.value
-                val top = topOf(error)
-                // Each inside the one before, so Compose keeps them all and shows the biggest that fits.
+                val top = topOf(wrong.value)
+                // Each inside the one before, so Compose keeps them all and shows the biggest that fits. The
+                // last, the error's top edge, always fits, so the error reads from its start, however little shows.
                 launch { requester.bringIntoView(from(top)) }
-                launch { requester.bringIntoView(from(top, top + error.size.height)) }
+                launch { requester.bringIntoView(from(top, top)) }
             }
         }
         // Only once shown: a show stopped by the next keyboard frame is tried again, as the form still grew.

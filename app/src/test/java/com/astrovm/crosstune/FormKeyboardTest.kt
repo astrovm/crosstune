@@ -252,6 +252,33 @@ class FormKeyboardTest {
     }
 
     @Test
+    @Config(qualifiers = "w200dp-h330dp", fontScale = 2f)
+    fun anErrorWithLessRoomThanItsLineShowsFromItsStart() {
+        frontendSiteForm()
+        val address = composeRule.onNode(hasSetTextAction())
+        address.requestFocus()
+        keyboard(240.dp)
+        val save = button(R.string.save_button)
+        // Where the error shows in its field, then gone again as the address changes.
+        save.performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        val inField = error().getUnclippedBoundsInRoot().top - address.getUnclippedBoundsInRoot().top
+        val line = error().getUnclippedBoundsInRoot().let { it.bottom - it.top }
+        address.performTextInput("x")
+        composeRule.waitForIdle()
+        // The page scrolled so the error, once it shows again, starts just over the page's top.
+        val by = address.getUnclippedBoundsInRoot().top + inField - (page().top - 5.dp)
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, with(composeRule.density) { by.toPx() }) }
+        composeRule.waitForIdle()
+        save.performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        val room = keyboardTop(240.dp) - page().top
+        assertTrue("the error's line, $line, fits in $room", line > room)
+        // Read from its start: the error's top at the page's, the rest under the keyboard.
+        assertEquals("the error's top at the page's", page().top.value, error().getUnclippedBoundsInRoot().top.value, 1f)
+    }
+
+    @Test
     @Config(qualifiers = "w200dp-h300dp", fontScale = 2f)
     fun anErrorShownAsTheKeyboardComesUpStillBringsTheButtonsBack() {
         frontendSiteForm()
