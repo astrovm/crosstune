@@ -90,7 +90,7 @@ def main():
     ran = gradle([*shlex.split(args.gradle), ":app:pitestDebug", f"-PmutateLines={LINES}", "-PmutateVerbose=true"])
 
     # A change only these tests catch would read as one no test covers, so no tally is better than that one.
-    unrun = [name for name in parameterized() if name not in ran]
+    unrun = [name for name in parameterized(TESTS) if name not in ran]
     if unrun:
         print(f"PIT ran none of the tests of {', '.join(unrun)}: the plugin that finds them is NestedTestsPlugin, in tools/pitest-changed-lines.", file=sys.stderr)
         return 2
