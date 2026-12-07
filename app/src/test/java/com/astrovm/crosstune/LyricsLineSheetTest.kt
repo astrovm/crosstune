@@ -170,12 +170,16 @@ class LyricsLineSheetTest {
         compose.onAllNodesWithText("yoru no sora").assertCountEquals(2)
     }
 
+    /** How the app is laid out, to change while a line is open. */
+    private var laidOut by mutableStateOf(LayoutDirection.Ltr)
+
     /** [line] with [readings] over their words, and words of other scripts around them, open to study as the app lays out [direction]. */
     private fun openMixed(line: String, direction: LayoutDirection = LayoutDirection.Ltr, readings: Map<String, String> = mapOf("夜" to "よる", "空" to "そら")) {
         val read = readings.keys.joinToString("|")
         val reading = LineReading(Regex("$read|(?:(?!$read).)+").findAll(line).map { Ruby(it.value, readings[it.value]) }.toList(), "", "")
         state = base(Learning(readings = true, lines = listOf(reading), script = Script.JAPANESE), lyrics = "$line\nStars")
-        compose.setContent { CompositionLocalProvider(LocalLayoutDirection provides direction) { CrosstuneTheme { LyricsScreen(state, actions) } } }
+        laidOut = direction
+        compose.setContent { CompositionLocalProvider(LocalLayoutDirection provides laidOut) { CrosstuneTheme { LyricsScreen(state, actions) } } }
         compose.waitForIdle()
         compose.onNodeWithText(line).performTouchInput { longClick() }
         compose.waitForIdle()
@@ -227,6 +231,26 @@ class LyricsLineSheetTest {
     fun aLineWithNoLetterThatHasAWayReadsRightToLeftInAnAppLaidOutSo() {
         openMixed("12 ♪", LayoutDirection.Rtl, mapOf("12" to "じゅうに"))
         assertTrue(left("♪") < left("12"))
+    }
+
+    @Test
+    fun aLineOpenWhileTheAppTurnsToRightToLeftIsLaidOutAgain() {
+        openMixed("12 ♪", readings = mapOf("12" to "じゅうに"))
+        assertTrue(left("12") < left("♪"))
+        // The same pieces, laid out the other way.
+        laidOut = LayoutDirection.Rtl
+        compose.waitForIdle()
+        assertTrue(left("♪") < left("12"))
+    }
+
+    @Test
+    fun aLineWrittenAgainWhileOpenIsOrderedAsItsNewPieces() {
+        openMixed("夜の المسافرون تحت 空")
+        // Written again with the app laid out as it was: the new words, in their own order.
+        val line = "夜の שלום עולם 空"
+        state = state.copy(lyrics = "$line\nStars", learning = state.learning.copy(lines = listOf(LineReading(listOf(Ruby("夜", "よる"), Ruby("の שלום עולם "), Ruby("空", "そら")), "", ""))))
+        compose.waitForIdle()
+        assertEquals(listOf("の", "עולם", "שלום", "空"), listOf("の", "עולם", "שלום", "空").sortedBy(::left))
     }
 
     @Test
