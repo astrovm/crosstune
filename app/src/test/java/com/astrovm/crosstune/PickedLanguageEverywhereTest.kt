@@ -179,6 +179,25 @@ class PickedLanguageEverywhereTest {
         session.cancel()
     }
 
+    @OptIn(ExperimentalGlanceApi::class)
+    @Test
+    @Config(sdk = [34])
+    fun aRecentWidgetAlreadyDrawingShowsASongAddedSince() = runBlocking {
+        val store = HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+        store.add(HistoryEntry(MusicLink(MusicService.DEEZER, ItemType.TRACK, "1", "https://www.deezer.com/track/1"), MusicMetadata("First Song", "Band")))
+        val drawn = Channel<RemoteViews>(Channel.UNLIMITED)
+        val session = launch(Dispatchers.Default) { CrosstuneWidget().runComposition(app, sizes = listOf(CrosstuneWidget.LIST)).collect { drawn.send(it) } }
+        suspend fun next() = said(withTimeout(20.seconds) { drawn.receive() })
+        next().let { assertTrue(it.toString(), "First Song" in it) }
+        store.add(HistoryEntry(MusicLink(MusicService.DEEZER, ItemType.TRACK, "2", "https://www.deezer.com/track/2"), MusicMetadata("Second Song", "Band")))
+        CrosstuneWidget.updateAllWidgets(app)
+        // Drawn again once for the update itself, then with Recent read again.
+        do {
+            val shown = next()
+        } while ("Second Song" !in shown)
+        session.cancel()
+    }
+
     @Test
     fun theShareSheetsShortcutsAreInThePickedLanguage() = runBlocking {
         AppShortcuts(app) { null }.update(emptyList(), shareSheet = true, app = MusicService.DEEZER)

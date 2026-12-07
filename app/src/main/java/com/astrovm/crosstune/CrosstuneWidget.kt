@@ -3,6 +3,14 @@ package com.astrovm.crosstune
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import com.astrovm.crosstune.ui.theme.withAccent
@@ -15,9 +23,10 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -87,16 +96,18 @@ class CrosstuneWidgetReceiver : GlanceAppWidgetReceiver() {
  * with its cover, opening in the user's app with ▶ or shown in Crosstune with a tap. One row tall,
  * it's just the button; two columns wide, the name and ▶ make way for the songs. Colors follow the app's: the wallpaper's from Android 12, its own before.
  */
-/** Changed when the language or color picked may have, so the widgets drawing read them again, see [CrosstuneWidget.AsPicked]. */
-private val picked = mutableIntStateOf(0)
-
 class CrosstuneWidget : GlanceAppWidget() {
 
     override val sizeMode = SizeMode.Responsive(setOf(PILL, NARROW_LIST, LIST))
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val seen = redraws.value
         val songs = widgetSongs(context)
-        provideContent { AsPicked(context) { WidgetContent(songs) } }
+        provideContent {
+            // Made once: a flow made again on each drawing would read Recent again each time.
+            val shown by remember { songsFollowingCovers(context, seen) }.collectAsState(songs)
+            AsPicked(context) { WidgetContent(shown) }
+        }
     }
 
     internal companion object {
@@ -126,9 +137,25 @@ class CrosstuneWidget : GlanceAppWidget() {
          * and an update doesn't start it over, so what it read at first would stay.
          */
         @Composable
-        fun AsPicked(context: Context, content: @Composable () -> Unit) = key(picked.intValue) {
-            CompositionLocalProvider(LocalContext provides AppLanguage.words(context)) { WidgetTheme(widgetPalette(context), content) }
+        fun AsPicked(context: Context, content: @Composable () -> Unit) {
+            val drawn by redraws.collectAsState()
+            key(drawn) {
+                CompositionLocalProvider(LocalContext provides AppLanguage.words(context)) { WidgetTheme(widgetPalette(context), content) }
+            }
         }
+
+        /**
+         * How many times [updateAllWidgets] has run. Glance doesn't start [provideGlance] again while a widget's content
+         * runs (about 45 s after each update), so what that content reads again, it reads when this changes.
+         */
+        val redraws = MutableStateFlow(0)
+
+        /**
+         * Recent, read again, off the main thread, each time [updateAllWidgets] runs after [seen]: a song added since shows,
+         * or a cover that changed. Each song's words are put in the picked language as it's drawn, see [WidgetSong.subtitle].
+         */
+        fun songsFollowingCovers(context: Context, seen: Int, changes: StateFlow<Int> = redraws): Flow<List<WidgetSong>> =
+            changes.filter { it != seen }.map { widgetSongs(context) }.flowOn(Dispatchers.IO)
 
         /** The app's colors on the home screen: the wallpaper's where it's picked and Android shares it, or else [palette]'s. */
         @Composable
@@ -142,10 +169,10 @@ class CrosstuneWidget : GlanceAppWidget() {
                 content = content
             )
 
-        /** Every Crosstune widget, drawn again, e.g. in another color or language. */
+        /** Every Crosstune widget, drawn again, e.g. in another color or language, or with a song added to Recent. */
         suspend fun updateAllWidgets(context: Context) {
             // One drawing already reads them again; one that isn't starts with them.
-            Snapshot.withMutableSnapshot { picked.intValue++ }
+            redraws.update { it + 1 }
             CrosstuneWidget().updateAll(context)
             RecognizeWidget().updateAll(context)
             LyricsWidget().updateAll(context)

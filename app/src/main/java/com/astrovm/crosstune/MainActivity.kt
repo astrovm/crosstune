@@ -657,7 +657,7 @@ class MainActivity : ComponentActivity() {
                         shortcuts.update(recent, entries, app)
                         // The widget shows Recent too, drawn again even once Crosstune closes, e.g.
                         // right after opening a link shared from another app.
-                        widgetUpdates.launch { CrosstuneWidget().updateAll(applicationContext) }
+                        widgetUpdates.launch { CrosstuneWidget.updateAllWidgets(applicationContext) }
                     }
             }
         }
