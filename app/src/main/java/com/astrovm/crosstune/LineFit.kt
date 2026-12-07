@@ -20,9 +20,11 @@ import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalLocaleList
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphIntrinsics
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.resolveDefaults
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontSynthesis
@@ -39,6 +41,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
+import kotlin.math.ceil
 
 /** How wide a song's lines are laid out, in pixels, as [LineRoom] gives it: no narrower than that by default. */
 internal val LocalLineRoom = staticCompositionLocalOf { Constraints.Infinity }
@@ -147,8 +150,12 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
     /** [items] of a line open to study, each piece with its reading over it, [scale] times its size, laid out in a [room] in pixels: see [studyFit]. */
     fun fit(items: List<List<Ruby>>, style: TextStyle, scale: Float, room: Int): StudyFit {
         val key = keyOf(items, style, room) + scale
-        return studied[key] ?: studyFit(items, style, smallestOf(style), room, ::drawn, scale) { text, tried -> measurer.measure(text, tried).size.width }.also { studied.put(key, it) }
+        return studied[key] ?: studyFit(items, style, smallestOf(style), room, ::drawn, scale, ::wideAsDrawn).also { studied.put(key, it) }
     }
+
+    /** How wide [text] on its own is drawn in [style], to the pixel, as a text with room to spare lays it out, without laying it out. */
+    private fun wideAsDrawn(text: String, style: TextStyle) =
+        ceil(ParagraphIntrinsics(text, resolveDefaults(style, direction), listOf(), density, fonts, listOf(), true, locales).maxIntrinsicWidth).toInt()
 
     // Half its size at the usual font, the smallest it gets, is still read with ease from a phone held close.
     private fun smallestOf(style: TextStyle) = with(density) { (style.fontSize.value * SMALLEST_SHARE).dp.toSp() }
@@ -270,13 +277,17 @@ internal fun studyFit(
     scale: Float,
     wide: (String, TextStyle) -> Int
 ): StudyFit {
+    // Each text measured once a size: a line repeats its kana and marks, and each size is asked about more than once.
+    val widths = HashMap<Pair<String, TextStyle>, Int>()
+    fun width(text: String, tried: TextStyle) = widths.getOrPut(text to tried) { wide(text, tried) }
     fun widthOf(item: List<Ruby>, tried: TextStyle) =
-        item.sumOf { piece -> maxOf(wide(piece.text, tried), piece.reading?.let { wide(it, readingStyle(tried, scale)) } ?: 0) }
+        item.sumOf { piece -> maxOf(width(piece.text, tried), piece.reading?.let { width(it, readingStyle(tried, scale)) } ?: 0) }
     fun widest(laid: List<List<Ruby>>, tried: TextStyle) = laid.maxOfOrNull { widthOf(it, tried) } ?: 0
-    if (widest(items, style) <= room) return StudyFit(style, items)
     val least = stepped(style, lastStep(style, smallest))
-    val laid = items.flatMap { item -> if (widthOf(item, least) > room) item.map(::listOf) else listOf(item) }
-    val fitted = fittingStyle(style, smallest, room, drawn, { widest(laid, it).toFloat() }, { widest(laid, it) <= room }) { it.copy(hyphens = Hyphens.Auto) }
+    // What fits at a size fits at every size smaller, so only what doesn't is measured again.
+    val laid = items.flatMap { item -> if (widthOf(item, style) > room && widthOf(item, least) > room) item.map(::listOf) else listOf(item) }
+    val tight = laid.filter { widthOf(it, style) > room }
+    val fitted = fittingStyle(style, smallest, room, drawn, { widest(tight, it).toFloat() }, { widest(tight, it) <= room }) { it.copy(hyphens = Hyphens.Auto) }
     return StudyFit(fitted, laid)
 }
 

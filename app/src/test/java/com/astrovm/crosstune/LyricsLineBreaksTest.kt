@@ -704,6 +704,28 @@ class LyricsLineBreaksTest {
     }
 
     @Test
+    fun aLineOpenToStudyIsMeasuredAsWideAsItsWordsAreDrawnToThePixel() {
+        lateinit var fitter: LineFitter
+        lateinit var measurer: TextMeasurer
+        lateinit var style: TextStyle
+        compose.setContent {
+            CrosstuneTheme {
+                fitter = LineFitter(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current)
+                measurer = TextMeasurer(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current, 0)
+                // The sheet's style, at a size its letters aren't a whole number of pixels wide.
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            }
+        }
+        compose.waitForIdle()
+        val drawn = measurer.measure("Moonlit ", style)
+        assertNotEquals(0f, drawn.multiParagraph.maxIntrinsicWidth % 1f)
+        // As wide as a text drawn on its own lays it out, to the pixel: in a row that wide it keeps its size, and a pixel narrower it doesn't.
+        val items = listOf(listOf(Ruby("Moonlit ")))
+        assertEquals(style, fitter.fit(items, style, READING_SCALE, drawn.size.width).style)
+        assertTrue(fitter.fit(items, style, READING_SCALE, drawn.size.width - 1).style.fontSize < style.fontSize)
+    }
+
+    @Test
     fun anItemTooWideForARowAtAnySizeIsLaidOutAPieceAtATimeWithItsReadings() {
         // Korean with no spaces is one item, too wide for a row even at half size: its pieces wrap, each whole, with its reading over it.
         studyPieces(List(7) { Ruby("사랑해", "saranghae") })

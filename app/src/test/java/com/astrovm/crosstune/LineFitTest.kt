@@ -241,4 +241,58 @@ class LineFitTest {
         assertTrue(surelyBreaks("夜空", 1))
         assertTrue(surelyBreaks("かな", 1))
     }
+
+    /** How a line open to study of [items] is laid out in a [room], each text as wide as its letters times its size, every one asked for kept in [asked]. */
+    private fun studied(items: List<List<Ruby>>, room: Int, asked: MutableList<Pair<String, Float>> = mutableListOf()) =
+        studyFit(items, style.copy(fontSize = 20.sp, lineHeight = 24.sp), 10.sp, room, asIs, 0.5f) { text, tried ->
+            asked += text to tried.fontSize.value
+            (text.length * tried.fontSize.value).toInt()
+        }
+
+    @Test
+    fun aLineOpenToStudyMeasuresEachTextOnceASizeAndAgainOnlyWhatsTooWide() {
+        val asked = mutableListOf<Pair<String, Float>>()
+        val items = listOf(listOf(Ruby("abcdef")), listOf(Ruby("abcde")), listOf(Ruby("ab")), listOf(Ruby("ab")))
+        val fit = studied(items, 100, asked)
+        // The largest size the widest fits at: 6 letters at 16.75 sp is 100 px.
+        assertEquals(16.75f, fit.style.fontSize.value)
+        assertEquals(items, fit.items)
+        assertEquals(asked.distinct(), asked)
+        // What fits at its full size, even exactly, fits at every size smaller, so it isn't measured again.
+        assertEquals(listOf(20f), asked.filter { it.first == "abcde" }.map { it.second })
+        assertEquals(listOf(20f), asked.filter { it.first == "ab" }.map { it.second })
+    }
+
+    @Test
+    fun anItemTooWideForARowAtTheSmallestSizeIsLaidOutAPieceAtATime() {
+        val fit = studied(listOf(listOf(Ruby("abcdefgh", "xy"), Ruby("abcdefgh")), listOf(Ruby("ab"))), 100)
+        assertEquals(listOf(listOf(Ruby("abcdefgh", "xy")), listOf(Ruby("abcdefgh")), listOf(Ruby("ab"))), fit.items)
+        // No smaller than its widest piece needs.
+        assertEquals(12.5f, fit.style.fontSize.value)
+    }
+
+    @Test
+    fun anItemExactlyAsWideAsARowAtTheSmallestSizeStaysWhole() {
+        val items = listOf(listOf(Ruby("abcde"), Ruby("abcde")))
+        val fit = studied(items, 100)
+        assertEquals(items, fit.items)
+        assertEquals(10f, fit.style.fontSize.value)
+        assertEquals(Hyphens.Unspecified, fit.style.hyphens)
+    }
+
+    @Test
+    fun aReadingWiderThanItsWordTakesItsRoom() {
+        // Eight letters read over one, at half its size: as wide as four.
+        assertEquals(15f, studied(listOf(listOf(Ruby("a", "abcdefgh"))), 60).style.fontSize.value)
+    }
+
+    @Test
+    fun aPieceTooWideForARowAtAnySizeIsHyphenatedAtTheSmallest() {
+        val fit = studied(listOf(listOf(Ruby("abcdefghijklm"))), 100)
+        assertEquals(10f, fit.style.fontSize.value)
+        assertEquals(Hyphens.Auto, fit.style.hyphens)
+    }
+
+    @Test
+    fun aLineWithNothingToLayOutKeepsItsSize() = assertEquals(20f, studied(emptyList(), 100).style.fontSize.value)
 }
