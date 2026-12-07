@@ -3375,13 +3375,17 @@ internal class MainViewModel(
     private fun startOf(hearing: Heard.Song): Long = hearing.clock?.let { it.atMs - (it.positionMs / it.speed).toLong() } ?: now()
 
     /**
-     * Whether the song shown still played when a version of it [started]: neither [clock], where it is, nor a far hearing
-     * not yet believed ([unconfirmed]), as after a seek, which may be right, says it was over by then, for any length it was
-     * heard to have. A place and a length are each a moment off, so a version that started a few seconds before an end
-     * started once it was over.
+     * Whether the song shown still plays, for a version of it that [started] then. [clock], where it is, and a far hearing
+     * not yet believed ([unconfirmed]), as after a seek, which may be right, are each a place it may be. One of them has to
+     * be inside the longest length it was heard to have, and neither may say it was over, by any of those lengths, when
+     * the version started. A place and a length are each a moment off, so a version that started a few seconds before an
+     * end started once it was over.
      */
-    private fun stillPlays(clock: PlaybackClock, started: Long): Boolean =
-        heardLengths.isNotEmpty() && listOfNotNull(clock, unconfirmed).none { at -> heardLengths.any { at.positionAt(started) >= it - END_SLACK_MS } }
+    private fun stillPlays(clock: PlaybackClock, started: Long): Boolean {
+        val length = heardLengths.maxOrNull() ?: return false
+        val places = listOfNotNull(clock, unconfirmed)
+        return places.any { it.positionAt(now()) < length } && places.none { at -> heardLengths.any { at.positionAt(started) >= it - END_SLACK_MS } }
+    }
 
     /**
      * Whether [song] is a version of [shown]: one name once what each adds after it goes, "Song (Night Remix)" for

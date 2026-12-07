@@ -3818,6 +3818,24 @@ class ListeningTest {
     }
 
     @Test
+    fun aVersionHeardOnceTheSongShownIsOverTakesOver() {
+        // A remix heard 81 seconds in started while the song shown played, but once that's over, the remix is what plays.
+        val hearing = FakeHearing()
+        versionsWords(hearing, 290.0)
+        val asked = fake.requestedUrls.size
+        // The clock is moved on to the millisecond, and the remix taken in at once, as the test runs listening on
+        // Dispatchers.Unconfined, before a frame moves the clock on.
+        followTo(LANTERNS_MS - 1)
+        hearing.song("$LANTERNS (Night Remix)", 81.0, lengthMs = 336_000)
+        assertEquals(LANTERNS, controllerModel().uiState.lyricsFor?.title)
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        followTo(LANTERNS_MS)
+        hearing.song("$LANTERNS (Night Remix)", 81.0, lengthMs = 336_000)
+        assertEquals("$LANTERNS (Night Remix)", controllerModel().uiState.lyricsFor?.title)
+    }
+
+    @Test
     fun oneFarHearingNearTheEndDoesntEndTheSongForAVersionThatStartedBeforeThat() {
         // Heard 36 seconds in, then once at 295 of its 302, not believed yet. 10 seconds on, a remix is heard 81 seconds
         // into it: it started well before the song would be over even by that far hearing, so it's the song shown.
