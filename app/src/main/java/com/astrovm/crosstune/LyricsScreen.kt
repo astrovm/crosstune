@@ -53,7 +53,6 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineBreak
-import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.onFocusChanged
@@ -2694,12 +2693,12 @@ private fun TextMeasurer.pieceRows(piece: String, reading: String, from: Int, wo
 
 /**
  * Where the letters [on] a [row] of [words] are drawn across, [spaced] wide with their spacing. It's measured, not taken from where
- * Android says each letter is, as Android 15 on leaves a spaced letter's room after it out of its box.
+ * Android says each letter is, as Android 15 on leaves a spaced letter's room after it out of its box. A piece with a reading is kanji,
+ * always laid out left to right.
  */
 private fun extent(words: TextLayoutResult, on: IntRange, row: Int, spaced: Float): Pair<Float, Float> {
     val first = words.getBoundingBox(on.first)
     val last = words.getBoundingBox(on.last)
-    if (words.getBidiRunDirection(on.first) == ResolvedTextDirection.Rtl) return minOf(first.left, last.left) to maxOf(first.right, last.right)
     return first.left to minOf(maxOf(last.right, first.left + spaced), words.getLineRight(row))
 }
 
