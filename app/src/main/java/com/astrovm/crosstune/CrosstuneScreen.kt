@@ -713,7 +713,7 @@ internal fun Page(
                 .verticalScroll(scrollState)
                 .padding(start = 16.dp, end = 16.dp, bottom = 32.dp)
         ) {
-            content()
+            CompositionLocalProvider(LocalFormPage provides scrollState) { content() }
         }
     }
 }

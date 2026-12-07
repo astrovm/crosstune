@@ -1,60 +1,68 @@
 package com.astrovm.crosstune
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.relocation.bringIntoView
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.launch
+
+/** The scrolling page a form is on, for how much room it shows the form in; null where no page is known to scroll it. */
+internal val LocalFormPage = staticCompositionLocalOf<ScrollState?> { null }
 
 /**
  * A [Column] for a form with fields and buttons under them. Whenever something in it asks the page to show it,
  * as a field does for its cursor with each letter typed, the page is asked to show the form under it too: the
  * cursor's line, an error under the field and the buttons, so none of them end up under the keyboard where
- * they fit over it together. The page shows the most that fits, and the cursor first: where they don't all fit,
- * as at the biggest font in a short window, what's typed stays in sight.
+ * they fit over it together. Where they don't all fit in the page, only what asked is shown, as without this.
  */
 @Composable
-internal fun FormColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+internal fun FormColumn(modifier: Modifier = Modifier, verticalArrangement: Arrangement.Vertical = Arrangement.Top, content: @Composable ColumnScope.() -> Unit) {
     // Outside the caller's modifier, so what's asked for is in the form's own space, with its padding.
-    Column(modifier = Modifier.then(FormToItsFoot).then(modifier), content = content)
+    Column(modifier = Modifier.then(FormToItsFoot(LocalFormPage.current)).then(modifier), verticalArrangement = verticalArrangement, content = content)
 }
 
-private data object FormToItsFoot : ModifierNodeElement<FormToItsFootNode>() {
-    // Always equal to itself, so Compose keeps the node and never updates it, and no test can run an update with nothing in it.
-    override fun create() = FormToItsFootNode(); override fun update(node: FormToItsFootNode) = Unit
+private data class FormToItsFoot(val page: ScrollState?) : ModifierNodeElement<FormToItsFootNode>() {
+    override fun create() = FormToItsFootNode(page)
+
+    override fun update(node: FormToItsFootNode) {
+        node.page = page
+    }
 }
 
 /**
- * Passes what in the form asks to be shown up to the page as it is, and beside it a bigger ask, from where that
- * starts to the form's foot. The page keeps the asks that hold the first one, from the smallest to the biggest,
- * and shows the biggest of them that fits.
+ * Passes what in the form asks to be shown up to the page, made bigger, from the top of what asked to the form's foot,
+ * while that fits in the page; where it doesn't, or no page is known, as it is, as without this. Asking for the
+ * bigger one only where it fits matters, as the page shows an ask that's too big for it anyway when it's the only one
+ * it keeps, which it is where what asked is already in sight, and that would take the field's own top out of sight.
  */
-private class FormToItsFootNode : Modifier.Node(), BringIntoViewModifierNode, LayoutAwareModifierNode {
-    private var form: LayoutCoordinates? = null
+private class FormToItsFootNode(var page: ScrollState?) : Modifier.Node(), BringIntoViewModifierNode, LayoutAwareModifierNode {
+    private lateinit var form: LayoutCoordinates
 
     override fun onPlaced(coordinates: LayoutCoordinates) {
         form = coordinates
     }
 
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
-        // Asked again as the form changes, as an error shows or goes, and either end can be gone by then.
-        fun part(toFoot: Boolean): Rect? {
-            val whole = form?.takeIf { it.isAttached } ?: return null
-            val child = childCoordinates.takeIf { it.isAttached } ?: return null
-            val bounds = boundsProvider() ?: return null
-            val start = whole.localPositionOf(child, bounds.topLeft)
-            return if (toFoot) Rect(0f, start.y, whole.size.width.toFloat(), whole.size.height.toFloat()) else Rect(start, bounds.size)
-        }
-        coroutineScope {
-            launch { bringIntoView { part(toFoot = false) } }
-            launch { bringIntoView { part(toFoot = true) } }
+        // Asked again as the page scrolls and the form changes, as an error shows or goes. No rectangle is what
+        // Compose reads as the form's whole while the form is there, and it ends the ask once the form is gone.
+        // That is the answer for what asked and has gone since, or isn't laid out yet; a child that is laid out
+        // has the form around it, placed before it.
+        bringIntoView {
+            if (!childCoordinates.isAttached) return@bringIntoView null
+            val bounds = boundsProvider() ?: return@bringIntoView null
+            val asked = Rect(form.localPositionOf(childCoordinates, bounds.topLeft), bounds.size)
+            // From the top of what asked, not of its line, so a field's box is in sight whole with what's under it.
+            val foot = Rect(0f, minOf(asked.top, form.localPositionOf(childCoordinates, Offset.Zero).y), form.size.width.toFloat(), form.size.height.toFloat())
+            if (foot.height <= (page?.viewportSize ?: 0)) foot else asked
         }
     }
 }

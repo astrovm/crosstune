@@ -5,6 +5,7 @@ import android.view.View
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -24,6 +25,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -86,13 +88,24 @@ class FormCursorTest {
         composeRule.waitForIdle()
     }
 
-    /** The line the cursor is on, after a letter typed in front of the address: [CURSOR_LINE] tall, [UNDER_CURSOR] over the field's foot, as the outlined field pads it. */
-    private fun cursor() = address().getUnclippedBoundsInRoot().let { DpRect(it.left, it.bottom - UNDER_CURSOR - CURSOR_LINE, it.right, it.bottom - UNDER_CURSOR) }
-
     private fun type() {
         address().performTextInput("x")
         composeRule.waitForIdle()
     }
+
+    /** As tall as the line typed in, from the text itself. */
+    private fun line(): Dp {
+        val layout = mutableListOf<TextLayoutResult>()
+        composeRule.onNode(hasSetTextAction(), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+        return with(composeRule.density) { layout.single().getCursorRect(0).let { it.bottom - it.top }.toDp() }
+    }
+
+    private fun scrollToTop() {
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.waitForIdle()
+    }
+
+    private fun DpRect.tall() = bottom - top
 
     @Test
     @Config(qualifiers = "w200dp-h400dp")
@@ -127,25 +140,41 @@ class FormCursorTest {
 
     @Test
     @Config(qualifiers = "w200dp-h400dp")
-    fun typingKeepsTheCursorInSightWhereItAndTheButtonsDontFitTogether() {
+    fun typingLeavesTheFieldWhereItIsWhereItFitsOverTheKeyboardButTheButtonsDont() {
         siteForm()
-        // Room for the line typed in and little more.
-        val keyboard = window().bottom - page().top - CURSOR_LINE - UNDER_CURSOR - 4.dp
+        val field = address().getUnclippedBoundsInRoot().tall()
+        // Room for the whole field and 14 dp more, not for the buttons.
+        val keyboard = window().bottom - page().top - field - 14.dp
+        assertTrue("the buttons fit with the field", form() > field + 14.dp)
         address().requestFocus()
         keyboard(keyboard)
+        assertTrue("the field under the keyboard or the app bar", address().getUnclippedBoundsInRoot().over(keyboard))
+        val before = address().getUnclippedBoundsInRoot().top
         type()
-        assertTrue("the cursor at ${cursor()} under the keyboard or the app bar", cursor().over(keyboard))
+        assertEquals("the field's top, over the page's as it was", before.value, address().getUnclippedBoundsInRoot().top.value, 0.5f)
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h400dp")
+    fun typingShowsTheCursorWhereItAndTheButtonsDontFitTogetherThoughItWasScrolledAway() {
+        siteForm()
+        // Room for the line typed in, not for the field or the buttons.
+        val keyboard = window().bottom - page().top - line() - 30.dp
+        address().requestFocus()
+        keyboard(keyboard)
+        scrollToTop()
+        assertTrue("the field in sight, with nothing to show", !address().getUnclippedBoundsInRoot().over(keyboard))
+        type()
+        val field = address().getUnclippedBoundsInRoot()
+        val top = window().bottom - keyboard
+        assertTrue("the field at $field is under the keyboard, at $top", field.top < top - line())
+        assertTrue("the field at $field is over the app bar, at ${page().top}", field.bottom > page().top + line())
     }
 
     @Test
     @Config(qualifiers = "w360dp-h640dp", fontScale = 1f)
     fun typingInTheFirstOfTwoFieldsKeepsTheSecondAndTheButtonsOverTheKeyboardToo() {
-        composeRule.setContent {
-            view = LocalView.current
-            CrosstuneTheme { SettingsScreen(UiState(), ScreenActions(), onBack = {}, openSource = "sources") }
-        }
-        button(R.string.add_custom_destination_button).performScrollTo().performClick()
-        composeRule.waitForIdle()
+        addForm()
         val name = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label)))
         val keyboard = window().bottom - page().top - (bounds(R.string.add_button).bottom - name.getUnclippedBoundsInRoot().top) - 20.dp
         name.requestFocus()
@@ -153,16 +182,35 @@ class FormCursorTest {
         name.performTextInput("x")
         composeRule.waitForIdle()
         assertTrue("the name under the keyboard", name.getUnclippedBoundsInRoot().over(keyboard))
-        assertTrue("the address under the keyboard", composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label))).getUnclippedBoundsInRoot().over(keyboard))
+        assertTrue("the address under the keyboard", template().getUnclippedBoundsInRoot().over(keyboard))
         assertTrue("Add under the keyboard", bounds(R.string.add_button).over(keyboard))
         assertTrue("Cancel under the keyboard", bounds(R.string.cancel_button).over(keyboard))
     }
 
-    private companion object {
-        /** As tall as the line typed in, in the field's own padding. */
-        val CURSOR_LINE = 42.dp
-
-        /** What's under the typed line, in the field, at this font. */
-        val UNDER_CURSOR = 33.dp
+    @Test
+    @Config(qualifiers = "w360dp-h640dp", fontScale = 1f)
+    fun typingInTheSecondOfTwoFieldsAsksForTheButtonsFromThereNotFromTheFormsTop() {
+        addForm()
+        // Room for the second field and the buttons, not for the first field with them.
+        val keyboard = window().bottom - page().top - (bounds(R.string.add_button).bottom - template().getUnclippedBoundsInRoot().top) - 12.dp
+        template().requestFocus()
+        keyboard(keyboard)
+        template().performTextInput("x")
+        composeRule.waitForIdle()
+        assertTrue("the address under the keyboard", template().getUnclippedBoundsInRoot().over(keyboard))
+        assertTrue("Add under the keyboard", bounds(R.string.add_button).over(keyboard))
+        assertTrue("Cancel under the keyboard", bounds(R.string.cancel_button).over(keyboard))
     }
+
+    /** The Add app or site form, open. */
+    private fun addForm() {
+        composeRule.setContent {
+            view = LocalView.current
+            CrosstuneTheme { SettingsScreen(UiState(), ScreenActions(), onBack = {}, openSource = "sources") }
+        }
+        button(R.string.add_custom_destination_button).performScrollTo().performClick()
+        composeRule.waitForIdle()
+    }
+
+    private fun template() = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
 }
