@@ -98,6 +98,13 @@ import kotlin.math.roundToInt
 /** What's drawn over the screen, the last on top; null where dialogs and sheets are windows. */
 private val LocalOverlays = staticCompositionLocalOf<Overlays?> { null }
 
+/** How the sheet drawn inside the screen that this is in is put away, once, however many ways it is; null in a sheet that's a window. */
+private val LocalSheetPutAway = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/** What puts away the [ScreenSheet] this is in, given as [onDismiss], for a button in it that ends it, like a Save. */
+@Composable
+internal fun sheetPutAway(onDismiss: () -> Unit): () -> Unit = LocalSheetPutAway.current ?: onDismiss
+
 /** Whether a sheet drawn inside the screen is dragged as Material's own is: by touch, rather than on a TV's remote. */
 private val LocalSheetsDrag = staticCompositionLocalOf { false }
 
@@ -109,7 +116,7 @@ internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
     val screen = FocusRequester()
     val shown = mutableStateListOf<Overlay>()
 
-    /** What each sheet that drags does with a touch that lands anywhere, seen after all under it has: one going out is put away at once. */
+    /** What each sheet that drags does with a finger lifted anywhere, seen before all under it: one going out is put away at once. */
     val touched = mutableListOf<() -> Unit>()
 
     /** Whether a dialog or sheet is shown now, rather than as of the last recomposition. */
@@ -128,13 +135,16 @@ internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
 internal fun rememberOverlays(putAway: (own: Boolean) -> Boolean) = remember { Overlays(putAway) }
 
 /**
- * Each touch that comes down on the screen, told to the sheets once all under it has seen it. A sheet going out is put
- * away then, before the touch's tap ends on what's under it: a tap on what opens a sheet opens it, and isn't undone by a
- * put away that comes once the sheet is out of sight.
+ * Each finger lifted from the screen, any finger of a gesture, told to the sheets before anything under it sees the lift.
+ * A sheet going out is put away then, before that finger's tap ends on what it's on: a tap on what opens a sheet opens
+ * it, and isn't undone by a put away that comes once the sheet is out of sight. It's the lift, not the touch down, as a
+ * touch Android takes back, the edge swipe of a Back gesture, ends already marked consumed: that Back is then the sheet's.
  */
-private suspend fun PointerInputScope.tellsTheSheets(overlays: Overlays) = awaitEachGesture {
-    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
-    overlays.touched.toList().forEach { it() }
+private suspend fun PointerInputScope.tellsTheSheets(overlays: Overlays) = awaitPointerEventScope {
+    while (true) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        if (event.changes.fastAny { it.previousPressed && !it.pressed && !it.isConsumed }) overlays.touched.toList().forEach { it() }
+    }
 }
 
 /** One dialog or sheet shown, and what to give the remote back to when it's put away. */
@@ -312,7 +322,7 @@ private fun InlineSheet(onDismiss: () -> Unit, overlays: Overlays, drags: Boolea
     BackHandler(onBack = putAway)
     if (drags) {
         DisposableEffect(pull) {
-            val touched = { pull.touchedAnywhere { dismiss() } }
+            val touched = { pull.liftedAnywhere { dismiss() } }
             overlays.touched += touched
             onDispose { overlays.touched -= touched }
         }
@@ -349,7 +359,7 @@ private fun InlineSheet(onDismiss: () -> Unit, overlays: Overlays, drags: Boolea
                             .semantics(mergeDescendants = true) { dismiss { putAway(); true } }
                     )
                 }
-                content()
+                CompositionLocalProvider(LocalSheetPutAway provides putAway) { content() }
             }
         }
     }
@@ -440,8 +450,7 @@ internal class SheetPull(private val scope: CoroutineScope) {
     private var moved = false
 
     /** A finger is on the sheet, which only a finger pulls: a scroll that isn't one leaves it where it is. */
-    var touching = false
-        private set
+    private var touching = false
 
     /** Put away, and not yet dropped by what shows it. */
     private var away = false
@@ -507,9 +516,12 @@ internal class SheetPull(private val scope: CoroutineScope) {
         }
     }
 
-    /** A touch came down somewhere: beside a sheet going out, it is put away now, before that touch's tap ends on what's under it. */
-    fun touchedAnywhere(gone: () -> Unit) {
-        if (goingOut && !touching) putAway(gone)
+    /**
+     * A finger was lifted somewhere: a sheet still going out is put away now, before that finger's tap ends on what it's on.
+     * A finger that caught the sheet stopped it going out before it was lifted, so that sheet stays.
+     */
+    fun liftedAnywhere(gone: () -> Unit) {
+        if (goingOut) putAway(gone)
     }
 
     /**

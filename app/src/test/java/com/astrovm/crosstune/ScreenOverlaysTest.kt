@@ -763,6 +763,133 @@ class ScreenOverlaysTest {
     }
 
     @Test
+    fun inTheCoverATapOnWhatOpensASheetWhileItGoesOutOpensItAgainWithAnotherFingerAlreadyDown() {
+        val opened = tabbedSheet()
+        val open = top("Words 1, line 0")
+        val handleAt = handle.fetchSemanticsNode().boundsInRoot.center
+        val tabAt = compose.onNodeWithText("Tab 1").fetchSemanticsNode().boundsInRoot.center
+        compose.mainClock.autoAdvance = false
+        compose.onRoot().performTouchInput {
+            // One finger rests beside the sheet, on its scrim, right of the tabs, as another flicks the sheet down 150 px in 60 ms.
+            down(0, Offset(width - 10f, 10f))
+            down(1, handleAt)
+            repeat(6) { moveBy(1, Offset(0f, 25f), delayMillis = 10) }
+            up(1)
+        }
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        // A third taps what opens the sheet, the first still down.
+        compose.onRoot().performTouchInput {
+            down(2, tabAt)
+            advanceEventTime(50)
+            up(2)
+        }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        compose.onRoot().performTouchInput { up(0) }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(listOf(1), opened)
+        assertEquals(1, dismissed)
+        assertEquals(open, top("Words 1, line 0"))
+    }
+
+    @Test
+    fun inTheCoverAFingerThatLandsOnASheetGoingOutAndPullsItUpCatchesIt() {
+        screen(inside = true, touch = true) {
+            if (alert) ScreenSheet({ dismissed++; alert = false }) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } }
+            }
+        }
+        val open = handle.fetchSemanticsNode().boundsInRoot.top
+        compose.mainClock.autoAdvance = false
+        flick()
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNodeWithText("Line 0").performTouchInput {
+            down(center)
+            repeat(STEPS) { moveBy(Offset(0f, -60f), delayMillis = 20) }
+            up()
+        }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(0, dismissed)
+        // Up where it opened, the rest of the pull scrolling its lines.
+        assertEquals(open, handle.fetchSemanticsNode().boundsInRoot.top)
+    }
+
+    @Test
+    fun inTheCoverABackGestureThatStartsWithATouchBesideASheetGoingOutIsTheSheetsBack() {
+        var screenBacks = 0
+        screen(inside = true, touch = true) {
+            androidx.activity.compose.BackHandler { screenBacks++ }
+            if (alert) ScreenSheet({ dismissed++; alert = false }) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        flick()
+        repeat(3) { compose.mainClock.advanceTimeByFrame() }
+        // The edge swipe's touch comes to the screen first, then Android takes it back for its gesture, and the Back comes.
+        compose.onRoot().performTouchInput {
+            down(Offset(1f, 10f))
+            moveBy(Offset(20f, 0f), delayMillis = 20)
+            cancel()
+        }
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(0, dismissed)
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(1, dismissed)
+        assertEquals(0, screenBacks)
+        compose.onAllNodesWithText("Line 0").assertCountEquals(0)
+    }
+
+    @Test
+    fun aSheetInsideTheScreenPutAwayByBackAndATapBesideItInOneFrameIsPutAwayOnce() {
+        screen(inside = true, touch = true) {
+            ScreenSheet({ dismissed++ }) { Text("Sheet words") }
+        }
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onRoot().performTouchInput { click(Offset(2f, 2f)) }
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun inTheCoverAButtonThatEndsASheetPressedAsItGoesOutPutsItAwayOnce() {
+        var saved = 0
+        screen(inside = true, touch = true) {
+            ScreenSheet({ dismissed++ }) {
+                val putAway = sheetPutAway { dismissed++ }
+                Button(onClick = {
+                    saved++
+                    putAway()
+                }) { Text("Save") }
+                Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        flick()
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        // A finger's tap: down, then up a moment after.
+        compose.onNodeWithText("Save").performTouchInput { down(center) }
+        compose.onNodeWithText("Save").performTouchInput { up() }
+        assertEquals(1, saved)
+        assertEquals(1, dismissed)
+        // Out of sight later, it's not put away again.
+        repeat(STEPS) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun whereASheetIsAWindowAButtonThatEndsItPutsItAwayAsItsCallerDoes() {
+        screen(inside = false) {
+            ScreenSheet({ dismissed++ }) {
+                val putAway = sheetPutAway { dismissed += 10 }
+                Button(onClick = putAway) { Text("Save") }
+            }
+        }
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(10, dismissed)
+    }
+
+    @Test
     fun inTheCoverATapOnAnotherTabWhileASheetGoesOutOpensThatTab() {
         val opened = tabbedSheet()
         val open = top("Words 1, line 0")

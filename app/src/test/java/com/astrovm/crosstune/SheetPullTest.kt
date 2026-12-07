@@ -354,25 +354,28 @@ class SheetPullTest {
     }
 
     @Test
-    fun aTouchBesideASheetGoingOutPutsItAwayAtOnceAndOneOnItOrBesideOneStayingDoesNot() {
+    fun aFingerLiftedWhileASheetGoesOutPutsItAwayAtOnceAndOneLiftedFromASheetItCaughtDoesNot() {
         // Staying, it's left alone.
         val staying = pulled(FAR - 4)
-        staying.touchedAnywhere { gone++ }
+        staying.liftedAnywhere { gone++ }
         staying.letGo(0f, FAR, FLICK) { gone++ }
-        staying.touchedAnywhere { gone++ }
+        staying.liftedAnywhere { gone++ }
         assertEquals(0, gone)
-        // Going out, a touch on it is a finger catching it.
+        // Going out, a finger that catches it stops it going out, so its lift leaves it.
+        val caught = pulled(FAR + 4)
+        caught.letGo(0f, FAR, FLICK) { gone++ }
+        frames.frame()
+        caught.touchStarted()
+        caught.by(-10f)
+        caught.liftedAnywhere { gone++ }
+        assertEquals(0, gone)
+        // Any other lift puts it away now, and not again once out of sight.
         val out = pulled(FAR + 4)
         out.letGo(0f, FAR, FLICK) { gone++ }
         frames.frame()
-        out.touchStarted()
-        out.touchedAnywhere { gone++ }
-        assertEquals(0, gone)
-        out.touchEnded()
-        // Beside it, it's put away now, and not again once out of sight.
-        out.touchedAnywhere { gone++ }
+        out.liftedAnywhere { gone++ }
         assertEquals(1, gone)
-        out.touchedAnywhere { gone++ }
+        out.liftedAnywhere { gone++ }
         repeat(HELD_FRAMES) { frames.frame() }
         assertEquals(1, gone)
     }
