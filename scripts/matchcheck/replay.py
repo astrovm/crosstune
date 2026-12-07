@@ -91,12 +91,14 @@ def normalized(text):
 
 
 # A letter in a circle or a box, as "ⓘ" or "🄸": Java's isAlphabetic counts these as letters, where Python's isalpha doesn't.
-LETTER_IN_A_SHAPE = re.compile(r"(?:NEGATIVE )?(?:CIRCLED|SQUARED) LATIN (?:CAPITAL|SMALL) LETTER ")
+# The letters in a circle or a square that Java calls alphabetic and Python does not, as "ⓘ": Ⓐ to ⓩ, 🄰 to 🅉, 🅐 to 🅩 and
+# 🅰 to 🆉. A letter in brackets, as "⒜" or "🄐", is none of these, so it is a sign in both.
+LETTERS_IN_A_SHAPE = ((0x24B6, 0x24E9), (0x1F130, 0x1F149), (0x1F150, 0x1F169), (0x1F170, 0x1F189))
 
 
 def is_sign(c):
     """SongNames.isSign: a character normalized drops that NFKC reads as letters or digits, as "™" or "℃"."""
-    if ord(c) < 0x80 or c.isspace() or c.isalpha() or c.isdigit() or LETTER_IN_A_SHAPE.match(unicodedata.name(c, "")):
+    if ord(c) < 0x80 or c.isspace() or c.isalpha() or c.isdigit() or any(low <= ord(c) <= high for low, high in LETTERS_IN_A_SHAPE):
         return False
     return not normalized(c) and bool(normalized(unicodedata.normalize("NFKC", c)))
 

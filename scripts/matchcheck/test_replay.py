@@ -67,6 +67,16 @@ class RightIdsTest(unittest.TestCase):
         for text, read in [("Live™", "live"), ("Live ℠", "live"), ("ⓘLive", "ilive"), ("ＬＩＶＥ", "live"), ("Live", "live")]:
             self.assertEqual(read, replay.normalized(replay.narrow_name(text)), text)
 
+    def test_a_letter_in_brackets_is_a_sign_as_in_the_app(self):
+        # Java calls the letters in a circle or a square alphabetic, and a letter in brackets ("⒜", "🄐", "🄪", "🄫", "🄬") a sign,
+        # so the app reads "Live🄬" as the album "Live" and the judge must too.
+        for code in [*range(0x249C, 0x24B6), *range(0x1F110, 0x1F12D)]:
+            self.assertTrue(replay.is_sign(chr(code)), hex(code))
+        for code in [0x24B6, 0x24D8, 0x24E9, 0x1F130, 0x1F149, 0x1F150, 0x1F169, 0x1F170, 0x1F189]:
+            self.assertFalse(replay.is_sign(chr(code)), hex(code))
+        self.assertEqual(set(), replay.album_takes("Live", "Live🄬"))
+        self.assertEqual(set(), replay.album_takes("Live", "Live⒜"))
+
     def test_without_edition_tag_cuts_as_the_app_cuts(self):
         # SongNames.withoutEditionTag's guests, written out or in brackets, its "(M/V)" and its edition tags.
         for title, cut in [("Live ft. Guest (2019 Remaster)", "Live"), ("Live feat. Guest - Remastered", "Live"), ("Live (M/V)", "Live"),
