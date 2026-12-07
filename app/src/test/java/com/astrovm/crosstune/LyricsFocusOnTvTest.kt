@@ -98,7 +98,8 @@ class LyricsFocusOnTvTest {
         val actions = ScreenActions(
             onVisualsChange = { on -> screen.value = screen.value.copy(visuals = on) },
             onFetchSingingModel = { screen.value = screen.value.copy(singingModel = ModelOffer.FETCHING) },
-            onCloseAutoReportOffer = { screen.value = screen.value.copy(reportOfferFor = emptySet()) }
+            onCloseAutoReportOffer = { screen.value = screen.value.copy(reportOfferFor = emptySet()) },
+            onDismissWord = { wordsPutAway++ }
         )
         val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         controller = started
@@ -111,6 +112,9 @@ class LyricsFocusOnTvTest {
         }
         rule.waitForIdle()
     }
+
+    /** How many times the word looked up in a line was put away, as the line's card went. */
+    private var wordsPutAway = 0
 
     private fun passes(ms: Long) {
         rule.mainClock.advanceTimeBy(ms)
@@ -646,11 +650,37 @@ class LyricsFocusOnTvTest {
     }
 
     @Test
+    fun anotherSongWhileALineIsOpenToStudySendsTheRemoteToItsWordsNotToDismiss() {
+        show(following = null)
+        studyAWordOf("The third made up line")
+        change { it.copy(lyricsFor = MusicMetadata("Day Song", "Band")) }
+        assertFalse("The card stayed for another song", cardOpen())
+        // Not knowing where the new song is, the first of its lines.
+        assertOnlyFocused(line("The first made up line"))
+        assertEquals("The word looked up stayed", 1, wordsPutAway)
+    }
+
+    @Test
+    fun backFromALineScrolledOutOfSightLandsOnTheLineBeingSung() {
+        // A long song, its third line open, then sung on past the middle while the card was open.
+        val long = (1..40).map { LyricLine(it * 4_000L, "Line %02d of the long song".format(it)) }
+        show(following = playing().copy(clock = PlaybackClock(9_000, SystemClock.elapsedRealtime()))) {
+            it.copy(lyrics = long.joinToString("\n") { one -> one.text }, lyricLines = long)
+        }
+        studyAWordOf("Line 02 of the long song")
+        change { it.copy(following = playing().copy(clock = PlaybackClock(141_000, SystemClock.elapsedRealtime()))) }
+        assertTrue("The line open is still drawn under the card", rule.onAllNodes(hasTestTag(LYRIC_LINE_TAG) and hasText("Line 02 of the long song")).fetchSemanticsNodes().isEmpty())
+        back()
+        assertOnlyFocused(line("Line 35 of the long song"))
+    }
+
+    @Test
     fun backFromALineOpenToStudyLandsOnThatLineNotOnDismiss() {
         show(following = null)
         studyAWordOf("The third made up line")
         back()
         assertFalse("The card stayed", cardOpen())
+        assertEquals("The word looked up stayed", 1, wordsPutAway)
         assertOnlyFocused(line("The third made up line"))
     }
 
@@ -689,6 +719,7 @@ class LyricsFocusOnTvTest {
         studyAWordOf("The sixth made up line")
         change { shorter(it, kept = 5) }
         assertFalse("The card stayed", cardOpen())
+        assertEquals("The word looked up stayed", 1, wordsPutAway)
         assertOnlyFocused(line("The fifth made up line"))
         // Gone, it's closed for good: the words coming back long again don't open it again.
         change { words(it) }

@@ -319,28 +319,28 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // The line being sung, which the remote is handed to as the tools go, and the words, for when that line takes no key.
     val sungLine = remember { FocusRequester() }
     val wordsList = remember { FocusRequester() }
-    // The line last open to study. As its card goes, the screen hands the remote to the first thing on it, Dismiss, which the next
-    // Select would press, so once the card's gone it goes back to that line; else to the line being sung, or the words, where that
-    // line's gone or out of sight; else to the bar.
-    var lastStudied by remember(song) { mutableStateOf<Int?>(null) }
+    // The line last open to study, which the remote goes back to as its card goes.
+    var lastStudied by rememberSaveable(song) { mutableStateOf<Int?>(null) }
     val studiedLine = remember { FocusRequester() }
-    var backFromLine by remember { mutableStateOf(false) }
     val study = { line: Int ->
         studying = line
         lastStudied = line
     }
-    val closeLine = {
+    // However the card goes, put away, its line gone from the words, or another song come, the word looked up in it goes with it.
+    // The screen hands the remote to the first thing on it, Dismiss, which the next Select would press, so it goes back to that
+    // line; else to the line being sung, or the words, where that line's gone or out of sight; else to the bar.
+    val cardOpen = studying.let { it != null && studiedText(state, it) != null }
+    // Whether a card has been open here, so the effect's first run, with none open yet, closes nothing.
+    var cardOpened by remember { mutableStateOf(false) }
+    val handBack = { if (!studiedLine.requestFocus() && !sungLine.requestFocus() && !wordsList.requestFocus()) bar.requestFocus() }
+    LaunchedEffect(cardOpen) {
+        if (cardOpen) cardOpened = true
+        if (cardOpen || !cardOpened) return@LaunchedEffect
+        // A line the words no longer have, as when they're written again shorter, closes for good.
         studying = null
-        backFromLine = tv
+        actions.onDismissWord()
+        if (tv) handBack()
     }
-    LaunchedEffect(backFromLine) {
-        if (!backFromLine) return@LaunchedEffect
-        if (!studiedLine.requestFocus() && !sungLine.requestFocus() && !wordsList.requestFocus()) bar.requestFocus()
-        backFromLine = false
-    }
-    // A line open to study that the words no longer have, as when they're written again shorter, closes for good.
-    val lineGone = studying.let { it != null && studiedText(state, it) == null }
-    LaunchedEffect(lineGone) { if (lineGone) closeLine() }
     // They only go while timed words follow a song that's playing, where the words move on by themselves; paused, or read at
     // one's own pace, the tools stay. They also stay while there's something to do with them: a menu open, the words being put
     // in time, a sheet opened from them, which gives the remote back to the tool that opened it as it goes, or a screen reader
@@ -559,10 +559,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         }
     }
     studying?.let { line ->
-        LineSheet(line, state, actions) {
-            closeLine()
-            actions.onDismissWord()
-        }
+        LineSheet(line, state, actions) { studying = null }
     }
 }
 
