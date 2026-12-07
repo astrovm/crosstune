@@ -2303,7 +2303,6 @@ internal class MainViewModel(
     /** The first song seen playing after this open, shared by the wait before and the wait after any ads. */
     private class HoldStart {
         lateinit var song: Watched
-            private set
 
         fun remember(value: Watched) {
             if (!::song.isInitialized) song = value
