@@ -2,7 +2,6 @@ package com.astrovm.crosstune
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.service.quicksettings.TileService
@@ -10,10 +9,6 @@ import androidx.annotation.StringRes
 
 /** Quick Settings tile that opens whatever music link is on the clipboard. */
 class ClipboardTileService : TileService() {
-
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(AppLanguage.wrap(newBase))
-    }
 
     // Android's own does nothing, and doesn't ask to be called.
     override fun onStartListening() {
@@ -28,11 +23,12 @@ class ClipboardTileService : TileService() {
 
 /**
  * Names the tile in Crosstune's language. Android draws it with the label in the manifest, in the
- * phone's language, which below Android 13 isn't the one picked in Crosstune.
+ * phone's language, which below Android 13 isn't the one picked in Crosstune. Read on each listen
+ * from [AppLanguage.words] so a reused tile instance follows language changes and system default.
  */
 internal fun TileService.labelInPickedLanguage(@StringRes label: Int) {
     val tile = qsTile ?: return
-    tile.label = getString(label)
+    tile.label = AppLanguage.words(this).getString(label)
     tile.updateTile()
 }
 

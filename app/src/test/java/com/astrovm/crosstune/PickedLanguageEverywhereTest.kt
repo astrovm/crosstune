@@ -64,6 +64,7 @@ class PickedLanguageEverywhereTest {
 
     @After
     fun forgetLanguage() {
+        ShownTiles.reset()
         app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
@@ -122,6 +123,33 @@ class PickedLanguageEverywhereTest {
         Robolectric.buildService(LyricsTileService::class.java).create().get().onStartListening()
         // What Android was told to show, not just what the tile holds.
         assertEquals(listOf("Kopierten Musik-Link öffnen", "Text zum laufenden Song"), ShownTiles.shown)
+    }
+
+    @Test
+    @Config(shadows = [ShownTiles::class])
+    fun reusedQuickSettingsTilesFollowLanguageChangesAndSystemDefault() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val clipboard = Robolectric.buildService(ClipboardTileService::class.java).create().get()
+        val lyrics = Robolectric.buildService(LyricsTileService::class.java).create().get()
+
+        // Bound while German is picked.
+        clipboard.onStartListening()
+        lyrics.onStartListening()
+        assertEquals(listOf("Kopierten Musik-Link öffnen", "Text zum laufenden Song"), ShownTiles.shown)
+
+        // SystemUI keeps the same tile service instances bound across a language pick.
+        ShownTiles.shown.clear()
+        AppLanguage.set(activity, "fr")
+        clipboard.onStartListening()
+        lyrics.onStartListening()
+        assertEquals(listOf("Ouvrir le lien musical copié", "Paroles de ce qui joue"), ShownTiles.shown)
+
+        // Back to system default: the reused instances must not stay wrapped in German.
+        ShownTiles.shown.clear()
+        AppLanguage.set(activity, null)
+        clipboard.onStartListening()
+        lyrics.onStartListening()
+        assertEquals(listOf("Open copied music link", "Lyrics of what's playing"), ShownTiles.shown)
     }
 
     @Test

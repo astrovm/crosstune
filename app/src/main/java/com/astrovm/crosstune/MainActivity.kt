@@ -20,7 +20,6 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutManager
 import android.Manifest
-import androidx.glance.appwidget.updateAll
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
@@ -72,6 +71,9 @@ class MainActivity : ComponentActivity() {
 
     /** The launcher's and share sheet's shortcuts, set as Recent changes and again in a language picked since. */
     private lateinit var shortcuts: AppShortcuts
+
+    /** The language this screen was made in, so returning to it after picking another inside a cover makes it again. */
+    private var language: String? = null
 
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
@@ -628,6 +630,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        language = AppLanguage.current(this)
         chordWikiHost.attach(this, chordWikiFactory)
         enableEdgeToEdge()
         pendingClipboardRead = savedInstanceState?.getBoolean(STATE_PENDING_CLIPBOARD_READ) == true
@@ -890,13 +893,16 @@ class MainActivity : ComponentActivity() {
         onWakesForNextSongChange = viewModel::setWakesForNextSong,
         onOnlyMusicVideosChange = viewModel::setOnlyMusicVideos,
         onLanguageChange = { tag ->
-            AppLanguage.set(this, tag)
+            // Covering another app, recreating this stopped screen would run onStart and drop the cover; redraw the cover now and recreate once back.
+            val covering = FloatingLyricsService.covering
+            AppLanguage.set(this, tag, recreate = !covering)
             // The shortcuts and widgets speak it too. Not this screen's scope: the screen's made again in the new language.
             val shown = shortcutsOf(viewModel.uiState)
             viewModel.viewModelScope.launch {
                 shown?.let { (recent, entries, app) -> shortcuts.update(recent, entries, app) }
                 CrosstuneWidget.updateAllWidgets(applicationContext)
             }
+            FloatingLyricsService.refreshCover(this)
         },
         onCopySearch = ::copySearch,
         onCopyLink = ::copyLink,
@@ -1146,6 +1152,7 @@ class MainActivity : ComponentActivity() {
             listenAlongWhenBack = false
             withMicrophone(MicrophoneFor.LISTEN_ALONG)
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && AppLanguage.current(this) != language) recreate()
     }
 
     /**

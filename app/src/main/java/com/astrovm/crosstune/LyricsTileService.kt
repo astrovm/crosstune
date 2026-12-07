@@ -1,6 +1,5 @@
 package com.astrovm.crosstune
 
-import android.content.Context
 import android.service.quicksettings.TileService
 
 /**
@@ -8,10 +7,6 @@ import android.service.quicksettings.TileService
  * wherever the phone is; leaving Crosstune then floats them over the other app.
  */
 class LyricsTileService : TileService() {
-
-    override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(AppLanguage.wrap(newBase))
-    }
 
     // Android's own does nothing, and doesn't ask to be called.
     override fun onStartListening() {
