@@ -109,6 +109,19 @@ class TakesTest {
             assertFalse(word, Takes.saysLive(word))
             for (noted in listOf("Song: $word", "Song ($word)", "Song «$word»")) assertTrue(noted, Takes.saysLive(noted))
         }
+        // An album named only a live word is a live album for main's words alone; "Vivo" or "Directo" alone is a name.
+        for (album in listOf("Live", "Live Ver.", "Live Version", "En Vivo", "Ao Vivo", "ライブ", "ライヴ", "ライブバージョン", "ライヴバージョン",
+            "现场版", "現場版", "라이브", "라이브버전")) assertTrue(album, Takes.namesOnlyLive(album))
+        for (album in listOf("Vivo", "Directo", "En Directo", "现场", "現場", "演唱会", "演唱會", "ライブ版", "라이브 버전 2", "Live Forever")) {
+            assertFalse(album, Takes.namesOnlyLive(album))
+        }
+        // Whether the album says how a live take was played, as "(Unplugged)" does.
+        for (album in listOf("Album (Live)", "Album (Unplugged)", "Album - Live at Home", "Album (MTV Unplugged) (Live)")) {
+            assertTrue(album, Takes.saysLiveOnAlbum(album))
+        }
+        for (album in listOf("Album", "Album (Remix)", "Album (Karaoke)", "Album (Acoustic)", "Album (MTV Unplugged)", "Unplugged")) {
+            assertFalse(album, Takes.saysLiveOnAlbum(album))
+        }
         assertFalse(Takes.saysAnotherVersionThanLive("偽の歌 (ライブ)"))
         assertFalse(Takes.saysAnotherVersionThanLive("Fake Song (Live)"))
         assertTrue(Takes.saysAnotherVersionThanLive("Fake Song (Live Remix)"))

@@ -42,8 +42,20 @@ internal object Takes {
     /** A bare note rather than an arbitrary name that starts with a live word. */
     private fun bareLiveLabel(note: String): Boolean = SongNames.normalize(note) in bareLiveLabels
 
-    /** [name] is a live word and nothing else, as "Live", "En Vivo" or "ライブ" is: a note, or a name such as an album's. */
-    fun namesOnlyLive(name: String): Boolean = bareLiveLabel(name)
+    /**
+     * [name] is a live label and nothing else, as "Live", "En Vivo" or "ライブ" is: almost always a live album's name. Only
+     * these labels, as main reads them: "Vivo", "Directo" or "现场" alone is a name.
+     */
+    fun namesOnlyLive(name: String): Boolean = SongNames.normalize(name) in LIVE_ALBUM_LABELS
+
+    /**
+     * [album]'s tags say a live take, or how one was played, as "(Live)" and "(Unplugged)" do: an album of either is the live
+     * take's. "(MTV Unplugged)" says no take at all.
+     */
+    fun saysLiveOnAlbum(album: String): Boolean = tagsOf(album).any { tag ->
+        isLiveTag(tag, includeUnclearLive = true) ||
+            isOtherTag(tag) && SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }.firstOrNull() in LIVE_PRESENTATIONS
+    }
 
     /** Live after a colon, in guillemets, or before "ver" or "version" in a link's own title. */
     fun liveAtEnd(title: String): Boolean {
@@ -161,6 +173,9 @@ internal object Takes {
     private val LIVE_PAIRS = setOf("envivo", "aovivo", "endirecto")
     private val bareLiveLabels = SongNames.liveWords + LIVE_PAIRS + setOf("livever", "liveversion") +
         SongNames.liveMarks.flatMap { mark -> listOf("", "版", "バージョン", "버전").map { suffix -> mark + SongNames.normalize(suffix) } }
+    private val LIVE_ALBUM_LABELS = listOf(
+        "live", "live ver", "live version", "en vivo", "ao vivo", "ライブ", "ライヴ", "ライブバージョン", "ライヴバージョン", "现场版", "現場版", "라이브", "라이브버전"
+    ).map(SongNames::normalize).toSet()
     private val LIVE_NOTE_WORDS = setOf(
         "at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session", "sessions", "concert", "tour"
     )
@@ -170,6 +185,7 @@ internal object Takes {
     ).map(SongNames::normalize).toSet()
     /** How or where the live take was played is not another arrangement. */
     private const val LIVE_PRESENTATION_WORDS = "ver unplugged mtv session sessions concert tour"
+    private val LIVE_PRESENTATIONS = LIVE_PRESENTATION_WORDS.split(' ').toSet()
     private val OTHER_FIRST_WORDS = setOf(
         "karaoke", "instrumental", "inst", "acoustic", "unplugged", "demo", "cover", "piano", "guitar", "remix", "orgel", "musicbox",
         "ktv", "acapella", "acappella", "cappella", "short"

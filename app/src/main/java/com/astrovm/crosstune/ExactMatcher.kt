@@ -1532,7 +1532,9 @@ internal class ExactMatcher(
         if (karaokeAlbum(album) && names.titles.none { karaokeAlbum(it) }) return true
         val takes = pickedVideoTakes(row.name, names) + setOfNotNull(Takes.Take.LIVE.takeIf { liveAlbum(album, row.name) })
         return takes.any { take ->
-            val catalogNamesThisTake = Takes.Take.LIVE in names.takesOnAlbum && names.corroboratingAlbum == SongNames.normalize(album)
+            // "Quiet Rooms (Unplugged)" names a live take too: Takes reads "Unplugged" as another take, and as how a live one was played.
+            val catalogNamesThisTake = (Takes.Take.LIVE in names.takesOnAlbum || Takes.saysLiveOnAlbum(album)) &&
+                names.corroboratingAlbum == SongNames.normalize(album)
             names.titles.none { namesTake(it, take) } && (take != Takes.Take.LIVE || names.linkedEdition?.live != true && !catalogNamesThisTake)
         }
     }
@@ -2116,13 +2118,13 @@ internal class ExactMatcher(
 
     /**
      * [text] names a live album, one of [title]'s: by a live note, "Live at ...", or a live word and nothing else, as "Live"
-     * and "En Vivo" are, which is almost always a live album. But not when that word is [title]'s own name too: "Vivo" on
-     * "Vivo" is a single named after its song.
+     * and "En Vivo" are, which is almost always a live album. But not when that word is [title]'s own name too: "Live" on
+     * "Live" is a single named after its song, in wide letters, "ＬＩＶＥ", too.
      */
     private fun liveAlbum(text: String, title: String): Boolean {
         val album = text.trim().lowercase(Locale.ROOT)
         return saysLive(album) || liveAlbumStarts.any(album::startsWith) ||
-            Takes.namesOnlyLive(album) && SongNames.normalize(album) != SongNames.normalize(SongNames.bareTitle(title))
+            Takes.namesOnlyLive(album) && SongNames.normalize(SongNames.narrow(album)) != SongNames.normalize(SongNames.narrow(SongNames.bareTitle(title)))
     }
 
     /** A live album as a link names it, with its edition: "Hits (Live) (2019 Remaster)". */
