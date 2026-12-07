@@ -48,6 +48,7 @@ import argparse
 import contextlib
 import datetime
 import fcntl
+import functools
 import hashlib
 import http.client
 import io
@@ -940,43 +941,72 @@ def is_kana_letter(c):
 SPELLED_AS = {"お": "うお", "え": "いえ"}
 
 
-def spell_out(kana, every_way):
-    """The ways [kana] is spelled out, as the app's ReadingMeanings.spellings does, then as [norm] keeps it. A long mark
-    takes its vowel from the character right before it, whatever [norm] drops: after ん, a space, ・ or what has no vowel row it
-    stays ー, and after っ it is nothing. [every_way] gives each way a long o or e is spelled; else the row's vowel alone."""
-    spelled = [[]]
-    last = ""
+def long_marked(kana):
+    """[kana] as hiragana, づ and ぢ as ず and じ, and each other long mark as ー where it follows a kana or a long mark."""
+    out = []
     for c in hiragana(kana).replace("づ", "ず").replace("ぢ", "じ"):
-        if c in LONG_MARK_LOOKALIKES and is_kana_letter(last):
-            c = "ー"
-        if c == "ー":
-            drawn = []
-            for before in spelled:
-                prev = before[-1] if before else ""
-                vowel = next((v for v, row in VOWEL_ROWS.items() if prev in row), None)
-                if prev == "っ":
-                    drawn.append(before)
-                elif vowel is None:
-                    drawn.append(before + ["ー"])
-                else:
-                    drawn += [before + [v] for v in (SPELLED_AS.get(vowel, vowel) if every_way else vowel)]
-        else:
-            drawn = [before + [c] for before in spelled]
-        spelled = drawn
-        last = c
-    return {"".join(c for c in word if c.isalnum() or c in "ゝゞ") for word in spelled}
+        out.append("ー" if c in LONG_MARK_LOOKALIKES and out and is_kana_letter(out[-1]) else c)
+    return "".join(out)
+
+
+def spelled(text, at, last, every_way):
+    """What the character of [text] at [at] is spelled as after [last], the character spelled before it, as the app's
+    ReadingMeanings.spellings does. A long mark takes its vowel from [last], whatever [norm] drops: after ん, a space, ・ or what
+    has no vowel row it stays ー, and after っ it is nothing, "". [every_way] gives each way a long o or e is spelled; else the
+    row's vowel alone."""
+    c = text[at]
+    if c != "ー":
+        return [c]
+    if last == "っ":
+        return [""]
+    vowel = next((v for v, row in VOWEL_ROWS.items() if last in row), None)
+    if vowel is None:
+        return ["ー"]
+    return list(SPELLED_AS.get(vowel, vowel)) if every_way else [vowel]
 
 
 def norm(kana):
     """Kana as compared: hiragana, a long-vowel mark as the vowel it draws out (after っ, nothing; after ん or nothing,
     itself; as in the app's ReadingMeanings), the other long marks 〜 ～ ~ ‐ − － ― ｰ as ー when they follow a kana or a long
     mark, づ and ぢ as ず and じ, no spaces or other marks."""
-    return spell_out(kana, False).pop()
+    text, last, out = long_marked(kana), "", []
+    for at in range(len(text)):
+        (said,) = spelled(text, at, last, False)
+        last = said or last
+        if said.isalnum():
+            out.append(said)
+    return "".join(out)
+
+
+@functools.lru_cache(maxsize=4096)
+def following(text, at, last):
+    """The next kept character [text] can spell from [at], each way, as (where it ends, what was spelled last, the character);
+    "" for none left. Characters [norm] drops, and a long mark after っ, are walked over."""
+    if at == len(text):
+        return [(at, last, "")]
+    found = []
+    for said in spelled(text, at, last, True):
+        if said.isalnum():
+            found.append((at + 1, said, said))
+        else:
+            found += following(text, at + 1, said or last)
+    return found
 
 
 def same_kana(a, b):
-    """Whether the app would find one for the other: some way of spelling out the long marks in each is the same."""
-    return bool(spell_out(a, True) & spell_out(b, True))
+    """Whether the app would find one for the other: some way of spelling out the long marks in each is the same. The two are
+    walked together, each position with what was spelled last, so a reading with many marks costs no more than its length."""
+    ta, tb = long_marked(a), long_marked(b)
+
+    @functools.lru_cache(maxsize=None)
+    def same(i, la, j, lb):
+        for ni, nla, ca in following(ta, i, la):
+            for nj, nlb, cb in following(tb, j, lb):
+                if ca == cb and (ca == "" or same(ni, nla, nj, nlb)):
+                    return True
+        return False
+
+    return same(0, "", 0, "")
 
 
 def is_han(c):

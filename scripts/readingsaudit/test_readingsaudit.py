@@ -1691,6 +1691,11 @@ class Norm(unittest.TestCase):
         # After っ, then a space: っ is no longer the character before it.
         self.assertEqual("あっー", readingsaudit.norm("あっ ー"))
 
+    def test_the_iteration_marks_are_kept(self):
+        # ゝ and ゞ are letters, so norm keeps them, and a long mark after one has no vowel row to draw out.
+        self.assertEqual("すゝ", readingsaudit.norm("すゝ"))
+        self.assertEqual("すゞー", readingsaudit.norm("すゞー"))
+
     def test_the_ends_of_the_kana_ranges_are_kana(self):
         # ぁ is the first of the hiragana block, ゟ its last, ヿ the last of the katakana's.
         self.assertEqual("ぁあ", readingsaudit.norm("ぁ〜"))
@@ -1760,6 +1765,17 @@ class CompareLine(unittest.TestCase):
     def test_the_cause_counts_a_long_mark_as_the_dictionary_spells_it(self):
         self.assertEqual("another reading of the same word", readingsaudit.cause("方", "ほ〜", "ほう", {"方": ["ほう", "かた"]}, "x"))
         self.assertEqual("wrong reading, dictionary knows the right one", readingsaudit.cause("先生", "せんせ", "せんせー", {"先生": ["せんせい"]}, "x"))
+        # お方 is no entry, so its kanji's 方 is looked up: ほー is its ほう, and ひ is another word's sound, so it is no "sung as another word".
+        self.assertEqual("other", readingsaudit.cause("お方", "ひ", "ほー", {"方": ["ほう", "かた"]}, "x"))
+        self.assertEqual("sung as another word (ruby only)", readingsaudit.cause("お方", "ひ", "ひな", {"方": ["ほう", "かた"]}, "x"))
+
+    def test_many_long_marks_cost_no_more_than_the_reading_is_long(self):
+        # Each ー after an o or e kana is two spellings; the walk keeps one state per place, not one string per spelling.
+        held = "おー" * 60
+        self.assertTrue(readingsaudit.same_kana(held, held))
+        self.assertTrue(readingsaudit.same_kana(held, "おう" * 60))
+        self.assertTrue(readingsaudit.same_kana(held, "おお" * 59 + "おう"))
+        self.assertFalse(readingsaudit.same_kana(held, "おう" * 59 + "おい"))
 
 
 class Run(unittest.TestCase):
