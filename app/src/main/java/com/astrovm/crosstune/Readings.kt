@@ -1305,8 +1305,8 @@ internal object Readings {
     }
 
     /**
-     * Where [line] has a number with its digits grouped by threes, 1,234 or １，２３４: one to five digits are only ever
-     * written so, so its commas are part of it, not marks between two numbers. Not 1,2 or 12,34, and not a list, 1，2，3.
+     * Where [line] has a number with its digits grouped by threes, 1,234 or １，２３４, as prices and counts are written:
+     * its commas are part of it, not marks between two numbers. Not 1,2 or 12,34, and not a list, 1，2，3.
      * The ideographic comma, 、, is a pause, never a group's mark, so １、２３４ is a count, one, then 234.
      */
     private fun groupedNumbers(line: String): List<IntRange> {
@@ -1314,14 +1314,16 @@ internal object Readings {
         var at = 0
         while (at < line.length) {
             val start = at
-            // Digits, half or full width, and each comma with a digit on both sides.
-            while (at < line.length && (isPlainDigit(line[at]) || at > start && line[at] in ",，" && line.getOrNull(at + 1)?.let(::isPlainDigit) == true)) at++
+            while (at < line.length && (isPlainDigit(line[at]) || groupsDigits(line, at, start))) at++
             val groups = line.substring(start, at).split(',', '，')
             if (groups.size > 1 && groups.first().length <= 3 && groups.drop(1).all { it.length == 3 }) numbers += start until at
             at = maxOf(at, start + 1)
         }
         return numbers
     }
+
+    /** Whether the letter at [at], in digits from [start] on, is a comma with a digit after it too: one that may group them. */
+    private fun groupsDigits(line: String, at: Int, start: Int) = at > start && line[at] in ",，" && line.getOrNull(at + 1)?.let(::isPlainDigit) == true
 
     /** A digit as numbers are written, half or full width: not another script's, as Arabic or Devanagari ones. */
     private fun isPlainDigit(c: Char) = c in '0'..'9' || c in '０'..'９'
