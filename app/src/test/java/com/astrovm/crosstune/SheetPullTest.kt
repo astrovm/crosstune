@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -91,9 +92,9 @@ class SheetPullTest {
     }
 
     @Test
-    fun aSheetLetGoIsBackWhereItWasToBeShownAgain() {
+    fun aSheetLetGoOutStaysOutOfSightAndOneLetGoShortOfItIsBackUp() {
         gone = 0
-        assertEquals(0f, letGo(FAR, 0f).down, 0f)
+        assertEquals(TALL, letGo(FAR, 0f).down, 0f)
         assertEquals(1, gone)
         assertEquals(0f, letGo(FAR - 1, 0f).down, 0f)
     }
@@ -203,7 +204,11 @@ class SheetPullTest {
     @Test
     fun aFlingOnTheContentWhileASheetSettlesFromAnEarlierPullIsLeftToTheContent() = runBlocking {
         val letGoAt = mutableListOf<Float>()
-        val pull = pulled(30f)
+        // A touch that pulled it, let go slowly: it settles back up.
+        val pull = pulled(0f)
+        pull.touchStarted()
+        pull.by(30f)
+        pull.touchEnded()
         pull.letGo(0f, FAR, FLICK) { gone++ }
         frames.frame()
         assertTrue(pull.down > 0f)
@@ -243,18 +248,52 @@ class SheetPullTest {
     }
 
     @Test
-    fun aSheetPutAwayStaysOutOfSightTillItIsShownAgainThreeFramesAfter() {
+    fun aSheetPutAwayStaysOutOfSightForGoodNotOpenAgainWhileWhatShowsItIsDroppingIt() {
         val pull = pulled(FAR + 4)
         pull.letGo(FLICK, FAR, FLICK) { gone++ }
-        while (gone == 0) frames.frame()
-        // The sheet is taken out of what's shown a frame later, and must not be seen open again before.
-        assertEquals(TALL, pull.down, 0f)
-        repeat(2) {
+        var lowest = Float.MAX_VALUE
+        frames.toTheEnd { if (gone > 0) lowest = minOf(lowest, pull.down) }
+        assertEquals(1, gone)
+        assertTrue("came back to $lowest", lowest >= TALL)
+    }
+
+    @Test
+    fun aSheetIsPutAwayAsSoonAsItIsDownToWhereItIsOutOfSightNotWhenItsSpringHasSettledThere() {
+        val pull = pulled(FAR + 4)
+        pull.letGo(FLICK * 8, FAR, FLICK) { gone++ }
+        var reached = -1
+        var putAway = -1
+        repeat(60) { frame ->
             frames.frame()
-            assertEquals(TALL, pull.down, 0f)
+            if (reached < 0 && pull.down >= TALL) reached = frame
+            if (putAway < 0 && gone > 0) putAway = frame
         }
+        assertTrue("never reached", reached >= 0)
+        assertEquals(reached, putAway)
+        assertEquals(1, gone)
+    }
+
+    @Test
+    fun aSheetGoesOutOfSightOnlyFromAGoOutAndItsScrimIsLeftAsSoonAsAFingerIsOnItAgain() {
+        // Let go short of far, it goes back up, and its scrim stays.
+        val back = pulled(FAR - 4)
+        back.letGo(0f, FAR, FLICK) { gone++ }
+        assertFalse(back.goingOut)
+        // Let go out, it is going out, and so it is while it still is.
+        val out = pulled(FAR + 4)
+        out.letGo(0f, FAR, FLICK) { gone++ }
+        assertTrue(out.goingOut)
         frames.frame()
-        assertEquals(0f, pull.down, 0f)
+        assertTrue(out.goingOut)
+        // A finger on it again brings the scrim back.
+        out.by(-10f)
+        assertFalse(out.goingOut)
+        // And so does a touch Android takes back, as it sends the sheet up.
+        val taken = pulled(FAR + 4)
+        taken.letGo(0f, FAR, FLICK) { gone++ }
+        taken.touchStarted()
+        taken.touchTaken()
+        assertFalse(taken.goingOut)
     }
 
     @Test
@@ -268,7 +307,7 @@ class SheetPullTest {
         pull.tallAs(TALL + 500f)
         frames.toTheEnd()
         assertEquals(TALL + 500f, downWhenGone, 0.5f)
-        assertEquals(0f, pull.down, 0f)
+        assertEquals(TALL + 500f, pull.down, 0f)
     }
 
     @Test
@@ -289,17 +328,6 @@ class SheetPullTest {
         pull.by(1f)
         runBlocking { connection.onPreFling(Velocity(0f, 5f)) }
         assertEquals(1, gone)
-    }
-
-    @Test
-    fun theScrimIsAllThereWhereASheetIsOpenAndFadesAsItGoesDownTillItIsNoneWhereItIsOut() {
-        // Before it's measured, there is nothing to take it from.
-        assertEquals(1f, SheetPull(CoroutineScope(Dispatchers.Unconfined + frames)).shown, 0f)
-        assertEquals(1f, pulled(0f).shown, 0f)
-        assertEquals(0.75f, pulled(TALL / 4).shown, 0.001f)
-        assertEquals(0f, pulled(TALL).shown, 0f)
-        // Past its height, as a taller sheet that is still going out is, it is none, not less.
-        assertEquals(0f, pulled(TALL).apply { tallAs(TALL / 2) }.shown, 0f)
     }
 
     @Test
@@ -342,7 +370,7 @@ class SheetPullTest {
         frames.toTheEnd()
         // Still out, all the way, and not stopped part way with nothing to settle it.
         assertEquals(1, gone)
-        assertEquals(0f, out.down, 0f)
+        assertEquals(TALL, out.down, 0f)
         val back = pulled(FAR - 4)
         back.letGo(0f, FAR, FLICK) { gone += 10 }
         frames.frame()
@@ -364,7 +392,7 @@ class SheetPullTest {
         assertEquals(Offset.Zero, connection.onPreScroll(Offset(0f, -5f), NestedScrollSource.SideEffect))
         frames.toTheEnd()
         assertEquals(1, gone)
-        assertEquals(0f, pull.down, 0f)
+        assertEquals(TALL, pull.down, 0f)
     }
 
     private companion object {

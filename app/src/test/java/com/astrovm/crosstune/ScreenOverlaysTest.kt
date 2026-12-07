@@ -637,7 +637,7 @@ class ScreenOverlaysTest {
     }
 
     @Test
-    fun inTheCoverTheScrimFadesAsTheSheetIsPulledDownAndIsBackWhenItGoesBackUp() {
+    fun inTheCoverTheScrimStaysWhileASheetIsDraggedAndFadesOnceItIsLetGoOut() {
         coverSheet()
         // The corner is the scrim's, beside the sheet: the more of it there is, the darker it is over the screen's own color.
         fun scrim() = compose.onRoot().captureToImage().asAndroidBitmap().getPixel(2, 2) and 0xFF
@@ -647,15 +647,42 @@ class ScreenOverlaysTest {
             repeat(STEPS) { moveBy(Offset(0f, 20f), delayMillis = 100) }
         }
         compose.waitForIdle()
-        assertTrue("scrim $open then ${scrim()}", scrim() > open)
+        // Dragged, held, as Material's is: at full strength.
+        assertTrue(top("Line 0") > open)
+        assertEquals(open, scrim())
         handle.performTouchInput { cancel() }
         compose.waitForIdle()
         assertEquals(open, scrim())
+        // Let go out, it fades as the sheet leaves.
+        compose.mainClock.autoAdvance = false
+        handle.performTouchInput { swipeDown(startY = centerY, endY = centerY + 600f, durationMillis = 200) }
+        repeat(FADE_FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertTrue("scrim $open then ${scrim()}", scrim() > open)
+    }
+
+    @Test
+    fun inTheCoverATapOnWhatIsBehindASheetFlickedAwayGoesToItAndPutsNothingAwayTwice() {
+        var behind = 0
+        screen(inside = true, touch = true) {
+            Button(onClick = { behind++ }) { Text("Behind") }
+            if (alert) ScreenSheet({ dismissed++; alert = false }) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { repeat(LINES) { Text("Line $it") } }
+            }
+        }
+        compose.mainClock.autoAdvance = false
+        handle.performTouchInput { swipeDown(startY = centerY, endY = centerY + 600f, durationMillis = 200) }
+        // The sheet's spring takes a good many frames to settle where it is out of sight: a tap in them is what's behind's.
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNodeWithText("Behind").performTouchInput { click() }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(1, behind)
+        assertEquals(1, dismissed)
     }
 
     private companion object {
         const val LINES = 60
         const val FRAMES = 150
+        const val FADE_FRAMES = 4
         const val STEPS = 10
         /** Material's own words for its handle. */
         const val DRAG_HANDLE = "Drag handle"

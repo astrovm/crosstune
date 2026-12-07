@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
@@ -241,7 +242,7 @@ private fun InlineAlert(
 ) {
     BackHandler(onBack = onDismiss)
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-        Scrim(onDismiss) { 1f }
+        Scrim(onDismiss, taps = true) { 1f }
         Surface(
             shape = AlertDialogDefaults.shape,
             color = AlertDialogDefaults.containerColor,
@@ -287,15 +288,20 @@ private fun InlineAlert(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun InlineSheet(onDismiss: () -> Unit, drags: Boolean, content: @Composable ColumnScope.() -> Unit) {
-    BackHandler(onBack = onDismiss)
     val scope = rememberCoroutineScope()
     val pull = remember(scope) { SheetPull(scope) }
     val putAway by rememberUpdatedState(onDismiss)
+    // A sheet already going out is put away: a Back or a tap on the scrim then is not a second put away.
+    val putAwayIfStaying = remember(pull) { { if (!pull.goingOut) putAway() } }
+    BackHandler(onBack = putAwayIfStaying)
+    // Material's own scrim stays at full strength while its sheet is dragged, and fades once the drag's target is out of sight.
+    val scrim by animateFloatAsState(if (pull.goingOut) 0f else 1f, label = "scrim")
     val (far, flick) = with(LocalDensity.current) { SHEET_FAR.toPx() to SHEET_FLICK.toPx() }
     // Read as it is when a finger lets go, so a change of density, which moves far and flick, is taken in what's already on the screen.
     val letGo by rememberUpdatedState { velocity: Float -> pull.letGo(velocity, far, flick) { putAway() } }
     Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize()) {
-        Scrim(onDismiss) { pull.shown }
+        // Once going out, a tap goes through to what's under, which the scrim would take with nothing in sight of it.
+        Scrim(putAwayIfStaying, taps = !pull.goingOut) { scrim }
         Surface(
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -403,8 +409,9 @@ internal class SheetPull(private val scope: CoroutineScope) {
 
     private var settling: Job? = null
 
-    /** How much of the scrim is left, as Material's sheet fades it: all of it where the sheet is open, none where it's out. */
-    val shown: Float get() = if (tall <= 0f) 1f else 1f - (down / tall).coerceIn(0f, 1f)
+    /** Let go to go out: from there it is on its way out of sight, and stays out of sight, as what shows it drops it. */
+    var goingOut by mutableStateOf(false)
+        private set
 
     /** This touch moved the sheet: a fling is the sheet's to let go only then, not one of the content's while an earlier pull settles. */
     private var moved = false
@@ -435,9 +442,10 @@ internal class SheetPull(private val scope: CoroutineScope) {
     /** Pulls it [px] further down, or back up, no higher than open, and returns how much of that it took. */
     fun by(px: Float): Float {
         settling?.cancel()
+        goingOut = false
         val from = down
         down = (from + px).coerceIn(0f, maxOf(tall, from))
-        if (touching && down != from) moved = true
+        moved = true
         return down - from
     }
 
@@ -445,6 +453,7 @@ internal class SheetPull(private val scope: CoroutineScope) {
     fun back() {
         if (down <= 0f) return
         settling?.cancel()
+        goingOut = false
         scope.launchKept({ settling = it }) { animate(down, 0f) { value, _ -> fall(value) } }
     }
 
@@ -455,20 +464,32 @@ internal class SheetPull(private val scope: CoroutineScope) {
 
     /**
      * Let go at [velocity], down positive: past [far], or flicked down faster than [flick], it goes down and out of sight,
-     * then [gone]; else back up. Back where it was after, in case it's still to be shown. The sheet may be taller by the
-     * time it's out of sight, as a long answer arriving makes it, so it goes on till it is.
+     * then [gone], as soon as it is there; else back up. Once out it stays out of sight, as what shows it drops it.
      */
     fun letGo(velocity: Float, far: Float, flick: Float, gone: () -> Unit) {
         val out = velocity >= flick || (velocity > -flick && down >= far)
         settling?.cancel()
+        goingOut = out
         scope.launchKept({ settling = it }) {
-            animate(down, if (out) tall else 0f, velocity) { value, _ -> fall(value) }
-            if (out) {
-                while (down < tall) animate(down, tall) { value, _ -> fall(value) }
-                gone()
-                // What's shown drops it a frame or so later: till then it's out of sight, not open again.
-                repeat(FRAMES_TILL_DROPPED) { withFrameNanos { } }
-                down = 0f
+            var away = false
+            // Gone as soon as it's down to where it's out of sight, not once its spring has settled there, so nothing that
+            // can't be seen is left catching a tap. It stays there: what shows it drops it.
+            fun arrive() {
+                if (out && !away && down >= tall) {
+                    away = true
+                    gone()
+                }
+            }
+            val follow = { value: Float, _: Float ->
+                fall(value)
+                arrive()
+            }
+            animate(down, if (out) tall else 0f, velocity, block = follow)
+            arrive()
+            // The sheet may be taller by the time it's down there, as a long answer arriving makes it: on to its height now.
+            while (out && !away) {
+                animate(down, tall, block = follow)
+                arrive()
             }
         }
     }
@@ -500,17 +521,14 @@ internal class SheetPull(private val scope: CoroutineScope) {
 private val SHEET_FAR = 56.dp
 private val SHEET_FLICK = 125.dp
 
-/** Frames a sheet put away waits, out of sight, for what's shown to drop it, before it's open again in case it isn't. */
-private const val FRAMES_TILL_DROPPED = 3
-
 /** A tap beside what's over the screen puts it away; the remote has Back for that, so it takes no focus. */
 @Composable
-private fun Scrim(onDismiss: () -> Unit, shown: () -> Float) {
+private fun Scrim(onDismiss: () -> Unit, taps: Boolean, fade: () -> Float) {
     Spacer(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = shown() }
+            .graphicsLayer { alpha = fade() }
             .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
-            .pointerInput(onDismiss) { detectTapGestures { onDismiss() } }
+            .then(if (taps) Modifier.pointerInput(onDismiss) { detectTapGestures { onDismiss() } } else Modifier)
     )
 }
