@@ -696,25 +696,38 @@ class LyricsLineBreaksTest {
         val style = TextStyle(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold)
         val items = studyItems(listOf(Ruby("一生懸命", "いっしょうけんめい"), Ruby("。")))
         val fitted = fitter.fit(items, style, READING_SCALE, 456)
-        assertTrue("${fitted.fontSize}", fitted.fontSize < style.fontSize)
+        assertTrue("${fitted.style.fontSize}", fitted.style.fontSize < style.fontSize)
         assertSame(fitted, fitter.fit(items, style, READING_SCALE, 456))
         // A bigger reading takes more room, so the line is smaller; with room to spare, it keeps its size.
-        assertTrue(fitter.fit(items, style, MAX_READING_SCALE, 456).fontSize < fitted.fontSize)
-        assertSame(style, fitter.fit(items, style, MAX_READING_SCALE, Constraints.Infinity))
+        assertTrue(fitter.fit(items, style, MAX_READING_SCALE, 456).style.fontSize < fitted.style.fontSize)
+        assertEquals(StudyFit(style, items), fitter.fit(items, style, MAX_READING_SCALE, Constraints.Infinity))
     }
 
     @Test
-    fun aWordTooLongForAnySizeInTheStudySheetIsHyphenatedAtHalfItsUsualSize() {
-        val pieces = studyPieces(listOf(Ruby("夜", "よる"), Ruby(" Moonlitwanderersforevermoreandeveragain")))
-        val word = layoutOf(pieces.single { "Moonlit" in it.shown })
+    fun anItemTooWideForARowAtAnySizeIsLaidOutAPieceAtATimeWithItsReadings() {
+        // Korean with no spaces is one item, too wide for a row even at half size: its pieces wrap, each whole, with its reading over it.
+        studyPieces(List(7) { Ruby("사랑해", "saranghae") })
+        val texts = studyTexts()
+        assertEquals(14, texts.size)
+        assertNull(drawnWrong(texts, compose.onNode(hasTestTag(STUDY_LINE_TAG), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot))
+        // Laid out a piece at a time, the line needn't be any smaller.
+        assertEquals(24f, layoutOf(texts[1]).layoutInput.style.fontSize.value, 0.01f)
+    }
+
+    @Test
+    fun aPieceTooWideForARowAtAnySizeIsTheOnlyOneBrokenWithHyphensAtHalfItsUsualSize() {
+        // The bracket closing a word read over it stays with it, but the word is too long for a row at any size: the bracket goes to the next row.
+        studyPieces(listOf(Ruby("Moonlitwanderersforevermoreandeveragain", "えいご"), Ruby("」")))
+        val texts = studyTexts()
+        val (long, rest) = texts.partition { "Moonlit" in it.shown }
+        val word = layoutOf(long.single())
         assertNull(problem(word, wideMayBreak = true))
         assertTrue(word.lineCount > 1)
         assertEquals(Hyphens.Auto, word.layoutInput.style.hyphens)
         // Half the 24 sp the sheet's line has at the usual font, as drawn at this one.
         val input = word.layoutInput
         assertEquals(12f, with(input.density) { input.style.fontSize.toDp().value }, 0.3f)
-        // A piece that fits isn't broken.
-        assertEquals(1, layoutOf(pieces.first()).lineCount)
+        assertNull(drawnWrong(rest, compose.onNode(hasTestTag(STUDY_LINE_TAG), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot))
     }
 
     @Test

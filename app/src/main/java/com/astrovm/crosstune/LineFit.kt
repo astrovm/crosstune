@@ -76,11 +76,11 @@ internal fun rememberFittingStyle(text: AnnotatedString, style: TextStyle): Text
 }
 
 /**
- * The style a line open to study is drawn in, in the room [LocalLineRoom] gives it, as its [items] lay it out: side by side, each flowing onto the
- * next row whole, each piece of one with its reading over it, [scale] times its size. [style], or smaller, so the widest item fits a row.
+ * How a line open to study is drawn, in the room [LocalLineRoom] gives it, as its [items] lay it out: side by side, each flowing onto the next row
+ * whole, each piece of one with its reading over it, [scale] times its size. See [studyFit].
  */
 @Composable
-internal fun rememberFittingStyle(items: List<List<Ruby>>, style: TextStyle, scale: Float): TextStyle {
+internal fun rememberStudyFit(items: List<List<Ruby>>, style: TextStyle, scale: Float): StudyFit {
     val room = LocalLineRoom.current
     val fitter = rememberLineFitter()
     val typeface = fitter.typefaceOf(style)
@@ -144,27 +144,10 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
         return kept[key] ?: fitting(text, style, room).also { kept.put(key, it) }
     }
 
-    /**
-     * [items] of a line laid out side by side, each flowing onto the next row whole, each piece of one with its reading over it, [scale] times its
-     * size, in [style], or smaller, so the widest fits a [room]. Each is measured as it's drawn, as wide as its pieces or, where wider, their
-     * readings: at a big font Android grows a reading's small size more than the line's. One too wide even at the smallest size breaks where it runs
-     * out of room, with a hyphen where Android finds one, as only a piece too wide for its row breaks.
-     */
-    fun fit(items: List<List<Ruby>>, style: TextStyle, scale: Float, room: Int): TextStyle {
+    /** [items] of a line open to study, each piece with its reading over it, [scale] times its size, laid out in a [room] in pixels: see [studyFit]. */
+    fun fit(items: List<List<Ruby>>, style: TextStyle, scale: Float, room: Int): StudyFit {
         val key = keyOf(items, style, room) + scale
-        return kept[key] ?: fittingItems(items, style, scale, room).also { kept.put(key, it) }
-    }
-
-    private fun fittingItems(items: List<List<Ruby>>, style: TextStyle, scale: Float, room: Int): TextStyle {
-        fun wide(text: String, tried: TextStyle) = measurer.measure(text, tried).size.width
-        fun widest(tried: TextStyle) =
-            items.maxOfOrNull { item -> item.sumOf { piece -> maxOf(wide(piece.text, tried), piece.reading?.let { wide(it, readingStyle(tried, scale)) } ?: 0) } }?.toFloat() ?: 0f
-        return fittingStyle(
-            style, smallestOf(style), room, ::drawn,
-            widest = ::widest,
-            fits = { tried -> widest(tried) <= room },
-            hopeless = { least -> least.copy(hyphens = Hyphens.Auto) }
-        )
+        return studied[key] ?: studyFit(items, style, smallestOf(style), room, ::drawn, scale) { text, tried -> measurer.measure(text, tried).size.width }.also { studied.put(key, it) }
     }
 
     // Half its size at the usual font, the smallest it gets, is still read with ease from a phone held close.
@@ -203,12 +186,21 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
 /** Each line fitted, kept past the list items and screens showing it, so a line scrolled to again, or a song opened again, isn't measured again. */
 private val kept = LruCache<List<Any>, TextStyle>(FITS_KEPT)
 
+/** Each line open to study, laid out, kept while it's open and for the lines opened before it. */
+private val studied = LruCache<List<Any>, StudyFit>(STUDIED_KEPT)
+
 /** Every fit forgotten, so a test sees lines fitted as they would be the first time. */
 @VisibleForTesting
-internal fun forgetFits() = kept.evictAll()
+internal fun forgetFits() {
+    kept.evictAll()
+    studied.evictAll()
+}
 
 /** A few songs' lines, with their translations and Latin letters, in a style or two. */
 private const val FITS_KEPT = 2048
+
+/** A song's lines open to study, one at a time. */
+private const val STUDIED_KEPT = 64
 
 /** The smallest a line is made, beside its size at the usual font. */
 private const val SMALLEST_SHARE = 0.5f
@@ -231,8 +223,8 @@ internal fun fittingStyle(
 ): TextStyle {
     if (fits(style)) return style
     val largest = style.fontSize.value
-    fun sized(step: Int) = (largest - step * SIZE_STEP).let { size -> style.copy(fontSize = size.sp, lineHeight = style.lineHeight * (size / largest)) }
-    val last = ((largest - smallest.value) / SIZE_STEP).toInt()
+    fun sized(step: Int) = stepped(style, step)
+    val last = lastStep(style, smallest)
     // Where the widest run would fit if it shrank in step with how big its letters are drawn, which it nearly does.
     val narrow = drawn(largest) * room / widest(style)
     val guess = (0..last).firstOrNull { drawn(largest - it * SIZE_STEP) <= narrow } ?: last
@@ -247,6 +239,46 @@ internal fun fittingStyle(
  */
 internal fun hopelessStyle(least: TextStyle, wide: List<Float>, room: Int, broken: (TextStyle) -> List<Int>): TextStyle =
     least.copy(hyphens = Hyphens.Auto).takeIf { hyphened -> broken(hyphened).all { wide[it] > room } } ?: least.copy(hyphens = Hyphens.None)
+
+/** [style] a [step] of sizes smaller, with its rows as far apart for that size. */
+private fun stepped(style: TextStyle, step: Int): TextStyle {
+    val largest = style.fontSize.value
+    val size = largest - step * SIZE_STEP
+    return style.copy(fontSize = size.sp, lineHeight = style.lineHeight * (size / largest))
+}
+
+/** How many steps smaller than [style] its [smallest] size is. */
+private fun lastStep(style: TextStyle, smallest: TextUnit) = ((style.fontSize.value - smallest.value) / SIZE_STEP).toInt()
+
+/** How a line open to study is drawn: its words' [style], and the [items] it's laid out as, each flowing onto the next row whole. */
+internal data class StudyFit(val style: TextStyle, val items: List<List<Ruby>>)
+
+/**
+ * [items] of a line laid out side by side, each flowing onto the next row whole, each piece of one with its reading over it, [scale] times its
+ * size: in [style], or smaller, down to [smallest], so the widest fits a [room]. Each is as wide as its pieces, as [wide] measures them, or, where
+ * wider, their readings in their own size: at a big font Android grows a reading's small size more than the line's. An item too wide even at the
+ * smallest size is laid out a piece at a time instead, readings and all, so the line needn't be as small, and none of its pieces is squeezed; a
+ * piece too wide even then breaks where it runs out of room, with a hyphen where Android finds one, the only one that breaks. [drawn] is how big
+ * a size in sp is drawn.
+ */
+internal fun studyFit(
+    items: List<List<Ruby>>,
+    style: TextStyle,
+    smallest: TextUnit,
+    room: Int,
+    drawn: (Float) -> Float,
+    scale: Float,
+    wide: (String, TextStyle) -> Int
+): StudyFit {
+    fun widthOf(item: List<Ruby>, tried: TextStyle) =
+        item.sumOf { piece -> maxOf(wide(piece.text, tried), piece.reading?.let { wide(it, readingStyle(tried, scale)) } ?: 0) }
+    fun widest(laid: List<List<Ruby>>, tried: TextStyle) = laid.maxOfOrNull { widthOf(it, tried) } ?: 0
+    if (widest(items, style) <= room) return StudyFit(style, items)
+    val least = stepped(style, lastStep(style, smallest))
+    val laid = items.flatMap { item -> if (widthOf(item, least) > room) item.map(::listOf) else listOf(item) }
+    val fitted = fittingStyle(style, smallest, room, drawn, { widest(laid, it).toFloat() }, { widest(laid, it) <= room }) { it.copy(hyphens = Hyphens.Auto) }
+    return StudyFit(fitted, laid)
+}
 
 /** How much smaller each size tried is, in sp. */
 private const val SIZE_STEP = 0.25f

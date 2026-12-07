@@ -2893,8 +2893,8 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
     val highlight = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, color = MaterialTheme.colorScheme.onPrimaryContainer)
     val items = remember(parts) { studyItems(parts) }
     // Sized so the widest item, which is never cut, fits a row of the sheet with its readings, rather than being squeezed.
-    val style = rememberFittingStyle(items, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), scale)
-    StudyRows(items, style, scale, Modifier.testTag(STUDY_LINE_TAG)) { start, piece ->
+    val fit = rememberStudyFit(items, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), scale)
+    StudyRows(fit.items, fit.style, scale, Modifier.testTag(STUDY_LINE_TAG)) { start, piece ->
         val end = start + piece.text.length
         // Each word the piece has letters of a link to it, over just those, as a piece can hold two words, or start with a quote.
         buildAnnotatedString {
