@@ -27,8 +27,8 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * A text field's floating label sits on its top edge, half above it. In a narrow window at the biggest
- * font it needs more than one line, and the half above grew over the row over the field. The label
- * stays on one line, which Material makes room for above the field.
+ * font it needs more than one line, and the half above grew over the row over the field. The label is
+ * whole: in the field where it fits on one line, and where it doesn't, over the field.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
