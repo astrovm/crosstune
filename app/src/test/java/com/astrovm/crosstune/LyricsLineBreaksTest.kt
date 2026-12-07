@@ -704,6 +704,23 @@ class LyricsLineBreaksTest {
     }
 
     @Test
+    fun aForgottenFitIsWorkedOutAgain() {
+        lateinit var fitter: LineFitter
+        compose.setContent { CrosstuneTheme { fitter = LineFitter(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current) } }
+        compose.waitForIdle()
+        val style = TextStyle(fontSize = 24.sp, lineHeight = 32.sp)
+        val line = AnnotatedString("Moonlitwanderers tonight")
+        val items = studyItems(listOf(Ruby("夜", "よる"), Ruby("に")))
+        fitter.fit(line, style, 300)
+        val studied = fitter.fit(items, style, READING_SCALE, 300)
+        assertNotNull(fitter.fitted(line, style, 300))
+        assertSame(studied, fitter.fit(items, style, READING_SCALE, 300))
+        forgetFits()
+        assertNull(fitter.fitted(line, style, 300))
+        assertNotSame(studied, fitter.fit(items, style, READING_SCALE, 300))
+    }
+
+    @Test
     fun aLineOpenToStudyIsMeasuredAsWideAsItsWordsAreDrawnToThePixel() {
         lateinit var fitter: LineFitter
         lateinit var measurer: TextMeasurer
