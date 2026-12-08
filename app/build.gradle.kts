@@ -123,12 +123,6 @@ android {
         }
     }
 
-    androidResources {
-        // Lists the languages under res/values-* in the app's locale config, so each shows up in
-        // Android 13+'s per-app language setting without another file to keep in sync.
-        generateLocaleConfig = true
-    }
-
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -175,12 +169,12 @@ kover {
         filters {
             excludes {
                 // The MilkDrop visuals' native library and GL thread need a GPU, which unit tests
-                // don't have; they're checked on a phone. What they're told to do is tested.
+                // don't have; they're checked on a phone. What they're told to do is tested, and that the
+                // GL thread stops them however it ends, under Robolectric's stand-in for EGL.
                 classes("com.astrovm.crosstune.NativeMilkdrop*", "com.astrovm.crosstune.GlThread", "com.astrovm.crosstune.MilkdropView*", "com.astrovm.crosstune.MilkdropBehind*")
-                // Shizuku runs on a phone, where it's checked; what it's told to run is tested.
+                // Shizuku runs on a phone, where it's checked; what it's told to run is tested, and that
+                // each command's output is read to its end, through a fake process.
                 classes("com.astrovm.crosstune.ShizukuShell*")
-                // Root runs su, which only a rooted phone has, and none at hand is; what it's told to run is tested.
-                classes("com.astrovm.crosstune.RootShell*")
                 // Waking another music app binds to it, which needs a phone, where it's checked.
                 classes("com.astrovm.crosstune.MediaBrowserWaker*")
                 // A music app's shuffle and repeat are told through its own session, which needs a phone, where it's checked.
@@ -208,7 +202,7 @@ kover {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     testImplementation(composeBom)
     androidTestImplementation(composeBom)

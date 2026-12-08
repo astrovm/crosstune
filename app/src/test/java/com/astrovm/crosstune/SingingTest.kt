@@ -494,6 +494,25 @@ class SingingTest {
     }
 
     @Test
+    fun musicAloneInTheFirstSecondsHeardAgainIsBelievedRatherThanHeardAThirdTime() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        lyricsTimedFor(null, times)
+        val rest = CompletableDeferred<Sung?>()
+        singing.early = { musicAlone() }
+        singing.again = { musicAlone() }
+        singing.answer = { rest.await() }
+        openLyrics()
+        plays()
+        passes(500)
+        // Heard again once, as music alone too, the lines are doubted, and the listener isn't asked again.
+        waitUntil { singing.answers.size == 2 }
+        assertEquals(listOf(true, false), singing.answers.toList())
+        waitUntil { model().uiState.following?.timingKnown == false }
+        assertEquals(1, singing.agains)
+        rest.complete(null)
+    }
+
+    @Test
     fun musicAloneInTheFirstSecondsIsHeardAgainALittleLaterBeforeTheLinesAreDoubted() {
         // Sung where the words are timed, but the speech model hears the first seconds as music alone.
         val times = listOf(2, 5, 8, 30, 33, 36)
@@ -3007,11 +3026,16 @@ class SingingTest {
         @Volatile
         var agains = 0
 
+        /** What the view model said to each telling of the first seconds, and of them heard again: whether to hear them again. */
+        val answers = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+
         override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung? {
             languages += language
-            if (first != null && early?.invoke()?.let { first(it) } == true) {
+            val told: (suspend (Sung) -> Boolean)? = first?.let { { sung -> it(sung).also { said -> answers += said } } }
+            if (told != null && early?.invoke()?.let { told(it) } == true) {
                 agains++
-                (again ?: early)?.invoke()?.let { first(it) }
+                // Asked to hear them yet again is asked too, which the real listener never does.
+                if ((again ?: early)?.invoke()?.let { told(it) } == true) agains++
             }
             if (missing) return null
             return try {

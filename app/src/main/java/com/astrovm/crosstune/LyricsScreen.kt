@@ -1,6 +1,5 @@
 package com.astrovm.crosstune
 
-import androidx.annotation.VisibleForTesting
 import android.icu.lang.UCharacter
 import android.icu.lang.UCharacterCategory
 import androidx.compose.ui.layout.Layout
@@ -51,8 +50,10 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.onFocusChanged
@@ -74,7 +75,13 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRowScope
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Tab
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
+import android.icu.text.BreakIterator
+import androidx.compose.foundation.systemGestureExclusion
 import android.os.SystemClock
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.items
@@ -93,6 +100,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -2441,7 +2449,8 @@ private fun <T> WordsList(lines: List<T>, list: LazyListState, look: WordsLook, 
 }
 
 /** Chords already placed over the lines they were for, so words opened again have theirs on the first frame. */
-private val placedChords = LruCache<Pair<ChordSheet, List<String>>, List<LineChords>>(PLACED_CHORD_SHEETS)
+@VisibleForTesting
+internal val placedChords = LruCache<Pair<ChordSheet, List<String>>, List<LineChords>>(PLACED_CHORD_SHEETS)
 
 private const val PLACED_CHORD_SHEETS = 8
 
@@ -2802,9 +2811,10 @@ internal fun ChordedLine(line: LyricLine, nextMs: Long?, chords: LineChords, fol
     val playing = remember { mutableIntStateOf(-1) }
     playing.intValue = now?.first ?: -1
     val over = readingStyle(style, readingScale).copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-    val written = remember(ruby, readingScale, text) { ruby?.let { rubyText(it, readingScale) } ?: AnnotatedString(text) }
-    val shown = chordedWords(line, text, written, ruby, now?.second)
     val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val written = remember(ruby, style, over, measurer, density, text) { ruby?.let { rubyText(it, measurer.spacing(style, over, density)) } ?: AnnotatedString(text) }
+    val shown = chordedWords(line, text, written, ruby, now?.second)
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
@@ -2824,18 +2834,13 @@ internal fun ChordedLine(line: LyricLine, nextMs: Long?, chords: LineChords, fol
             .drawWithCache {
                 val labels = chords.over.map { measurer.measure(it.name, chordStyle) }
                 val places = layout?.let { chordPlaces(chords.over, labels.map { label -> label.size.width.toFloat() }, it, size.width, chordStyle.fontSize.toPx() / 3) }.orEmpty()
-                val readings = if (ruby != null) layout?.let { readingPlaces(ruby, it) }.orEmpty() else emptyList()
-                val readingLabels = readings.map { measurer.measure(it.reading, over) }
+                val readings = readingsOver(ruby, layout, over, measurer, readingFloor(style, readingScale))
                 // The readings sit just over the words, under the chords.
                 val below = rowHeight(chordStyle)
                 onDrawBehind {
                     val now = playing.intValue
                     places.forEachIndexed { index, place -> drawText(labels[index], color = if (now >= 0 && index != now) dim else chordStyle.color, topLeft = place) }
-                    readings.forEachIndexed { index, place ->
-                        val width = readingLabels[index].size.width.toFloat()
-                        val x = (place.center - width / 2).coerceIn(0f, (size.width - width).coerceAtLeast(0f))
-                        drawText(readingLabels[index], topLeft = Offset(x, place.top + below))
-                    }
+                    readings.forEach { drawText(it.label, topLeft = Offset(it.left, it.top + below + it.drop)) }
                 }
             }
     )
@@ -2896,6 +2901,17 @@ private const val CHORD_SCALE = 0.55f
 /** The readings drawn over a line's kanji, for tests to see; screen readers read the words as written. */
 internal val ReadingsShown = SemanticsPropertyKey<List<String>>("ReadingsShown")
 
+/** Each reading as it's drawn over a line, for tests to see where. */
+internal val ReadingsDrawn = SemanticsPropertyKey<List<DrawnReading>>("ReadingsDrawn")
+
+/**
+ * A reading as drawn: its [label], from [left] across, over [row] of the words, whose top is [top]; and [drop] down from the top of the
+ * band over the row, as a reading made smaller sits at the band's bottom, by its letters.
+ */
+internal data class DrawnReading(val label: TextLayoutResult, val left: Float, val top: Float, val row: Int, val drop: Float = 0f) {
+    val right: Float get() = left + label.size.width
+}
+
 /**
  * A line with each piece's reading over it, in small type, the way furigana sit over kanji. The
  * line is laid out once, as a whole, rather than a piece at a time, so a screen of them shows at
@@ -2911,11 +2927,13 @@ internal fun RubyLine(
     readingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
     val over = readingStyle(style, scale).copy(color = readingColor)
-    val text = remember(parts, scale) { rubyText(parts, scale) }
     val measurer = rememberTextMeasurer()
-    val room = LocalDensity.current.rowHeight(over)
+    val density = LocalDensity.current
+    val text = remember(parts, style, over, measurer, density) { rubyText(parts, measurer.spacing(style, over, density)) }
+    val room = density.rowHeight(over)
+    val placer = remember(parts, over, style, scale, measurer) { ReadingsPlacer(parts, over, readingFloor(style, scale), measurer) }
+    // The words as laid out: read only as they're laid out, drawn and told to tests, so a line laid out again isn't composed again.
     var words by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val shifts = words?.let { rowShifts(parts, it, room) }
     Text(
         text,
         style = style,
@@ -2923,39 +2941,58 @@ internal fun RubyLine(
         onTextLayout = { words = it },
         modifier = Modifier
             .fillMaxWidth()
-            .semantics { this[ReadingsShown] = parts.mapNotNull { it.reading } }
+            .semantics {
+                this[ReadingsShown] = parts.mapNotNull { it.reading }
+                words?.let { this[ReadingsDrawn] = placer.over(it) }
+            }
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
+                val shifts = words?.let { rowShifts(placer.over(it).rows(), it.lineCount, room) }
                 layout(placeable.width, placeable.height + (shifts?.lastOrNull() ?: room).roundToInt()) { placeable.place(0, 0) }
             }
             .drawWithCache {
-                val laidOut = words
-                val places = laidOut?.let { readingPlaces(parts, it) }.orEmpty()
-                val labels = places.map { measurer.measure(it.reading, over) }
+                val now = words
+                val readings = now?.let(placer::over).orEmpty()
+                val shifts = now?.let { rowShifts(readings.rows(), it.lineCount, room) }
                 onDrawWithContent {
-                    if (laidOut == null || shifts == null || shifts.size != laidOut.lineCount) return@onDrawWithContent drawContent()
+                    if (now == null || shifts == null) return@onDrawWithContent drawContent()
                     // Each row of the words where it's moved to, under its readings.
-                    for (row in 0 until laidOut.lineCount) {
-                        translate(top = shifts[row]) { clipRect(top = laidOut.getLineTop(row), bottom = laidOut.getLineBottom(row)) { this@onDrawWithContent.drawContent() } }
+                    for (row in 0 until now.lineCount) {
+                        translate(top = shifts[row]) { clipRect(top = now.getLineTop(row), bottom = now.getLineBottom(row)) { this@onDrawWithContent.drawContent() } }
                     }
-                    places.forEachIndexed { index, place ->
-                        val width = labels[index].size.width.toFloat()
-                        val x = (place.center - width / 2).coerceIn(0f, (size.width - width).coerceAtLeast(0f))
-                        drawText(labels[index], topLeft = Offset(x, place.top + shifts[place.row] - room))
-                    }
+                    readings.forEach { drawText(it.label, topLeft = Offset(it.left, it.top + shifts[it.row] - room + it.drop)) }
                 }
             }
     )
 }
 
+/** Where the readings of [parts] go over their words, worked out once for each time the words are laid out, and kept for drawing them. */
+private class ReadingsPlacer(private val parts: List<Ruby>, private val over: TextStyle, private val floor: TextUnit, private val measurer: TextMeasurer) {
+    private var words: TextLayoutResult? = null
+    private var placed: List<DrawnReading> = emptyList()
+
+    fun over(words: TextLayoutResult): List<DrawnReading> {
+        if (words !== this.words) {
+            placed = drawnReadings(parts, words, over, measurer, floor)
+            this.words = words
+        }
+        return placed
+    }
+}
+
+/** The rows these readings are over. */
+private fun List<DrawnReading>.rows(): Set<Int> = mapTo(mutableSetOf()) { it.row }
+
+/** The smallest readings over words in [style] are made: as big as they are over the words at the smallest the words are made, 8 sp. */
+internal fun readingFloor(style: TextStyle, scale: Float): TextUnit = (minOf(style.fontSize.value, SMALLEST_FITTED.value) * scale).sp
+
 /**
- * How far down each row of [words] is moved, [room] over each for its readings: always over the
- * first, so a line stays where it is as its readings come; over any other only when it has some.
+ * How far down each of [rows] is moved, [room] over each for its readings: always over the first, so a line stays where it is as its
+ * readings come; over any other only when it's one of those [read].
  */
-internal fun rowShifts(parts: List<Ruby>, words: TextLayoutResult, room: Float): List<Float> {
-    val read = readingPlaces(parts, words).mapTo(mutableSetOf()) { it.row }
+internal fun rowShifts(read: Set<Int>, rows: Int, room: Float): List<Float> {
     var shift = 0f
-    return List(words.lineCount) { row ->
+    return List(rows) { row ->
         if (row == 0 || row in read) shift += room
         shift
     }
@@ -2963,9 +3000,16 @@ internal fun rowShifts(parts: List<Ruby>, words: TextLayoutResult, room: Float):
 
 /**
  * This style for [text]: Japanese told to be Japanese, which Android then breaks between phrases,
- * at their spaces, rather than inside a word, and draws with Japan's shapes of kanji.
+ * at their spaces, rather than inside a word, and draws with Japan's shapes of kanji. Korean told to
+ * be Korean and broken by phrase, which keeps its spaced words whole from Android 16, where it's
+ * otherwise broken between any two syllables; before, Android breaks it as it did.
  */
-internal fun TextStyle.writing(text: String): TextStyle = if (text.any(Readings::isKana)) copy(localeList = LocaleList("ja"), lineBreak = LineBreak.Heading) else this
+internal fun TextStyle.writing(text: String): TextStyle = when {
+    text.any(Readings::isKana) -> copy(localeList = LocaleList("ja"), lineBreak = LineBreak.Heading)
+    text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HANGUL } ->
+        copy(localeList = LocaleList("ko"), lineBreak = lineBreak.copy(wordBreak = LineBreak.WordBreak.Phrase))
+    else -> this
+}
 
 /**
  * A line height for [words] that's as tall as a row of them with a row of each of [over] on top, as
@@ -2983,39 +3027,165 @@ internal fun Density.stacked(words: TextStyle, over: List<TextStyle>): TextUnit 
 internal fun Density.rowHeight(style: TextStyle): Float = style.lineHeight.value / style.fontSize.value * style.fontSize.toPx()
 
 /** The small type of readings over words in [style], [scale] times as big. */
-private fun readingStyle(style: TextStyle, scale: Float) =
+internal fun readingStyle(style: TextStyle, scale: Float) =
     style.copy(fontSize = style.fontSize * scale, lineHeight = style.fontSize * (scale + READING_GAP), fontWeight = FontWeight.Medium)
 
 /**
- * [parts] as one line, a piece whose reading is wider than it spaced out to make room for it. Kana
- * and kanji are about as wide as they're tall, so their widths are told by how many there are.
+ * [parts] as one line, a piece whose reading is wider than it spaced out to make room for it, by the [spacing] between its letters, in
+ * ems, that makes it as wide as its reading.
  */
-internal fun rubyText(parts: List<Ruby>, scale: Float = READING_SCALE): AnnotatedString = buildAnnotatedString {
+internal fun rubyText(parts: List<Ruby>, spacing: (piece: String, reading: String) -> Float): AnnotatedString = buildAnnotatedString {
     parts.forEach { part ->
-        val reading = part.reading
-        val spare = if (reading == null) 0f else reading.length * scale - part.text.length
-        if (spare > 0f) withStyle(SpanStyle(letterSpacing = (spare / part.text.length).em)) { append(part.text) } else append(part.text)
+        val each = part.reading?.takeIf { part.text.isNotEmpty() }?.let { spacing(part.text, it) } ?: 0f
+        if (each > 0f) withStyle(SpanStyle(letterSpacing = each.em)) { append(part.text) } else append(part.text)
     }
 }
 
-/** A [reading] to draw centred on [center], at [top], the top of its piece's [row]. */
-internal data class ReadingPlace(val reading: String, val center: Float, val top: Float, val row: Int = 0)
+/**
+ * The spacing between a piece's letters in [style], in ems, that makes it as wide as its reading in [over], each as drawn. Measured, not
+ * told by how many letters each has: at a big font, Android grows small type more than big, so a reading comes out wider beside its
+ * piece than its size alone says, and would run into the next piece's.
+ */
+internal fun TextMeasurer.spacing(style: TextStyle, over: TextStyle, density: Density): (String, String) -> Float {
+    val size = with(density) { style.fontSize.toPx() }
+    return { piece, reading -> (measure(reading, over).size.width - measure(piece, style).size.width).toFloat() / spacedLetters(piece) / size }
+}
 
-/** Where each reading goes over [words]: over its piece, or over what of it fits on the row it starts on. */
-internal fun readingPlaces(parts: List<Ruby>, words: TextLayoutResult): List<ReadingPlace> {
+/** How many letters [text] has as Android spaces them out: a kanji outside the first plane, or with a variant chosen, is one. */
+internal fun spacedLetters(text: String): Int {
+    val each = BreakIterator.getCharacterInstance().apply { setText(text) }
+    var count = 0
+    while (each.next() != BreakIterator.DONE) count++
+    return count
+}
+
+/** The readings of [parts] over [words] as [drawnReadings] draws them; none for a line without readings, or before it's laid out. */
+private fun readingsOver(parts: List<Ruby>?, words: TextLayoutResult?, over: TextStyle, measurer: TextMeasurer, floor: TextUnit): List<DrawnReading> =
+    if (parts == null || words == null) emptyList() else drawnReadings(parts, words, over, measurer, floor)
+
+/**
+ * Each reading over [words], as it's drawn: centred over its own piece, which is spaced out to be as wide. Each has its room on its row:
+ * its piece, and halfway over what's between it and the pieces with readings beside it; it's moved within that to stay in the line, and
+ * so still covers the middle of its piece; and it's made smaller, alone, where it's wider than that, down to [floor]. Android 15 on leaves
+ * a piece's spacing off at a row's start and end, so there a piece is a little narrower than its reading; and a row can break inside a
+ * piece at the smallest the words get. Only where that leaves less room than the reading at [floor] is it made smaller still. One made smaller
+ * sits on the line a full one's letters would, just over its own.
+ */
+internal fun drawnReadings(parts: List<Ruby>, words: TextLayoutResult, over: TextStyle, measurer: TextMeasurer, floor: TextUnit): List<DrawnReading> {
+    val width = words.size.width.toFloat()
+    return readingPlaces(parts, words, over, measurer).groupBy { it.row }.values.flatMap { measurer.rowOfReadings(it.sortedBy { place -> place.left }, over, floor, width) }
+}
+
+/** [places], one row's readings from left to right, each fitted into its room on the row and placed in it. */
+internal fun TextMeasurer.rowOfReadings(places: List<ReadingPlace>, over: TextStyle, floor: TextUnit, width: Float): List<DrawnReading> {
+    // A piece ends where the next starts, at the latest: Android 15 on draws a row's first piece narrower than it's spaced.
+    val ends = places.indices.map { if (it == places.lastIndex) places[it].right else minOf(places[it].right, places[it + 1].left) }
+    return places.mapIndexed { i, place ->
+        val from = if (i == 0) 0f else (ends[i - 1] + place.left) / 2
+        val to = if (i == places.lastIndex) width else (ends[i] + places[i + 1].left) / 2
+        val full = measure(place.reading, over)
+        val label = fitted(place.reading, over, to - from, floor.value).let { if (it.size.width > to - from) fitted(place.reading, over, to - from, SMALLEST_READING) else it }
+        val wide = label.size.width.toFloat()
+        val left = ((place.left + ends[i]) / 2 - wide / 2).coerceIn(from, maxOf(from, to - wide))
+        // On the line a full one's letters sit on, just over its own.
+        DrawnReading(label, left, place.top, place.row, full.firstBaseline - label.firstBaseline)
+    }
+}
+
+/** [text] in [style], made smaller until it's no wider than [room], down to [smallest] sp, its line height with it. */
+private fun TextMeasurer.fitted(text: String, style: TextStyle, room: Float, smallest: Float): TextLayoutResult {
+    var label = measure(text, style)
+    var size = style.fontSize.value
+    while (label.size.width > room && size > smallest) {
+        size = maxOf(smallest, size * room / label.size.width)
+        label = measure(text, style.copy(fontSize = size.sp, lineHeight = style.lineHeight * (size / style.fontSize.value)))
+    }
+    return label
+}
+
+/** The smallest a reading is made, in sp, where even at the smallest it's meant to be it's wider than its room. */
+private const val SMALLEST_READING = 1f
+
+/** A [reading] to draw over its piece, which spans [left] to [right] on its [row], whose top is [top]. */
+internal data class ReadingPlace(val reading: String, val left: Float, val right: Float, val top: Float, val row: Int = 0) {
+    val center: Float get() = (left + right) / 2
+}
+
+/**
+ * Where each reading goes over [words], with readings in [over]: over its piece. A piece a row breaks inside has its reading broken too:
+ * a reading in kana as much as fits over the piece on each row, one in Latin letters in whole words by each row's share of the piece; the
+ * rest over the piece on its last row.
+ */
+internal fun readingPlaces(parts: List<Ruby>, words: TextLayoutResult, over: TextStyle, measurer: TextMeasurer): List<ReadingPlace> {
     val length = words.layoutInput.text.length
     var start = 0
-    return parts.mapNotNull { part ->
+    return parts.flatMap { part ->
         val from = start
         start += part.text.length
-        val reading = part.reading ?: return@mapNotNull null
-        if (part.text.isEmpty() || start > length) return@mapNotNull null
-        val row = words.getLineForOffset(from)
-        val left = words.getBoundingBox(from).left
-        val right = if (words.getLineForOffset(start - 1) == row) words.getBoundingBox(start - 1).right else words.getLineRight(row)
-        ReadingPlace(reading, (left + right) / 2, words.getLineTop(row), row)
+        val reading = part.reading
+        if (reading == null || part.text.isEmpty() || start > length) emptyList() else measurer.pieceRows(part.text, reading, from, words, over)
     }
 }
+
+/** [piece], from [from] in [words], read as [reading]: a place for its reading on each row it's on. */
+private fun TextMeasurer.pieceRows(piece: String, reading: String, from: Int, words: TextLayoutResult, over: TextStyle): List<ReadingPlace> {
+    val style = words.layoutInput.style
+    val end = from + piece.length
+    // The room its spacing makes for each letter, as rubyText spaces it.
+    val each = (measure(reading, over).size.width - measure(piece, style).size.width).coerceAtLeast(0) / spacedLetters(piece).toFloat()
+    val last = words.getLineForOffset(end - 1)
+    var rest = reading
+    return (words.getLineForOffset(from)..last).mapNotNull { row ->
+        val on = maxOf(from, words.getLineStart(row)) until minOf(end, words.getLineEnd(row))
+        if (on.isEmpty() || rest.isEmpty()) return@mapNotNull null
+        val written = piece.substring(on.first - from, on.last + 1 - from)
+        val (left, right) = extent(words, on, row, if (each > 0f) measure(written, style).size.width + each * spacedLetters(written) else 0f)
+        val shown = when {
+            row == last -> rest
+            reading.any(Readings::isKana) -> rest.take(fitting(rest, over, right - left))
+            // In Latin letters a line's reading is mostly narrower than it, and would all fit its first row: each row gets its share.
+            else -> rest.take(wordsTo(rest, reading.length * (on.last + 1 - from) / piece.length.toFloat() - (reading.length - rest.length)))
+        }
+        // The space a reading in Latin letters breaks at starts no row.
+        rest = rest.drop(shown.length).trimStart()
+        ReadingPlace(shown, left, right, words.getLineTop(row), row).takeIf { shown.isNotEmpty() }
+    }
+}
+
+/**
+ * How much of [reading], in Latin letters, goes over a row: up to the end of its word that ends nearest [at] letters in, so no word is cut
+ * in two; or none of it, where that's nearer. A word goes over the row with more of the line under it.
+ */
+internal fun wordsTo(reading: String, at: Float): Int =
+    ((1 until reading.length).filter { reading[it].isWhitespace() && !reading[it - 1].isWhitespace() } + reading.length + 0).minBy { abs(it - at) }
+
+/**
+ * Where the letters [on] a [row] of [words] are drawn across, [spaced] wide with their spacing. Left to right it's measured, not taken
+ * from where Android says each letter is, as Android 15 on leaves a spaced letter's room after it out of its box. With any right to left,
+ * as a Hebrew or Arabic card's whole line read in Latin letters is, its first letter isn't at its left, and each letter's box holds its
+ * spacing on every Android: the piece is its letters' boxes, from the leftmost to the rightmost.
+ */
+private fun extent(words: TextLayoutResult, on: IntRange, row: Int, spaced: Float): Pair<Float, Float> {
+    if (on.any { words.getBidiRunDirection(it) == ResolvedTextDirection.Rtl }) {
+        val boxes = on.map(words::getBoundingBox)
+        return boxes.minOf { it.left } to boxes.maxOf { it.right }
+    }
+    val first = words.getBoundingBox(on.first)
+    val last = words.getBoundingBox(on.last)
+    return first.left to minOf(maxOf(last.right, first.left + spaced), words.getLineRight(row))
+}
+
+/** How much of [reading], from its start, fits [room] in [style]: at least its first letter, and never leaving a small kana to start the rest. */
+internal fun TextMeasurer.fitting(reading: String, style: TextStyle, room: Float): Int {
+    val each = BreakIterator.getCharacterInstance().apply { setText(reading) }
+    val ends = generateSequence { each.next().takeIf { it != BreakIterator.DONE } }.toList()
+    var at = ends.indexOfLast { measure(reading.substring(0, it), style).size.width <= room }.coerceAtLeast(0)
+    while (at > 0 && ends[at] < reading.length && reading[ends[at]] in CLINGING) at--
+    return ends[at]
+}
+
+/** Kana that go with the one before them, never starting a row's reading: small ones and the long mark. */
+private const val CLINGING = "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶー"
 
 /** How big readings are beside the words they're over, to start with; and as big as they can be made. */
 internal const val READING_SCALE = 0.45f
@@ -3049,7 +3219,7 @@ private val TRANSLATION_SIZE = 14.sp
 private val TRANSLATION_LINE = 20.sp
 
 /** The room between a row's readings and the words under them, beside the words' size. */
-private const val READING_GAP = 0.05f
+internal const val READING_GAP = 0.05f
 
 /**
  * What a line can wrap between: a word in Latin letters with the space after it, or, since
@@ -3373,21 +3543,18 @@ private fun Examples(asking: Asking<List<Example>>) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTab: (SongTab) -> Unit, onReport: () -> Unit, onDismiss: () -> Unit, opener: FocusRequester, reportButton: FocusRequester) {
+    val margin = 24.dp
     ScreenSheet(onDismiss, opener) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = margin, end = margin, bottom = margin)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SongNames(state, Modifier.weight(1f))
                 // Wrong words, or out of time, said where they can be put right.
                 IconButton(onClick = onReport, modifier = Modifier.focusRequester(reportButton)) { AppIcon(R.drawable.ic_feedback, contentDescription = stringResource(R.string.report_problem)) }
             }
-            PrimaryTabRow(selectedTabIndex = tab.ordinal, containerColor = Color.Transparent) {
-                SongTab.entries.forEach { shown ->
-                    Tab(selected = shown == tab, onClick = { onTab(shown) }, text = { Text(stringResource(shown.label)) })
-                }
-            }
+            SongTabs(tab, onTab, margin)
             if (state.chatGpt.email == null) {
                 ContinueWithChatGpt(state.chatGpt, actions, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp))
                 return@Column
@@ -3404,6 +3571,85 @@ private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTa
 }
 
 /**
+ * The sheet's tabs, each a third of the row between the [margin]s, as fixed tabs are, where every word fits its third with the room Material
+ * leaves around it. At a big font in a narrow window, where one doesn't, they scroll instead ([ScrollingTabs]), rather than break a word a
+ * letter a line. Fixed tabs also let the remote go from what's under them straight up to the tab at either side, which a row that scrolls
+ * doesn't: it's one group to the remote, as wide as the sheet.
+ */
+@Composable
+private fun SongTabs(tab: SongTab, onTab: (SongTab) -> Unit, margin: Dp) {
+    val labels = SongTab.entries.map { stringResource(it.label) }
+    // As Material draws a tab's word.
+    val style = MaterialTheme.typography.titleSmall
+    val measurer = rememberTextMeasurer()
+    val words = remember(labels, style, measurer) { labels.map { measurer.measure(it, style).size.width } }
+    BoxWithConstraints(Modifier.overMargins(margin)) {
+        val density = LocalDensity.current
+        val around = with(density) { TAB_WORD_PADDING.roundToPx() } * 2
+        val third = (constraints.maxWidth - with(density) { margin.roundToPx() } * 2) / labels.size
+        if (words.all { it + around <= third }) {
+            PrimaryTabRow(selectedTabIndex = tab.ordinal, containerColor = Color.Transparent, modifier = Modifier.padding(horizontal = margin)) {
+                labels.forEachIndexed { index, label -> Tab(selected = index == tab.ordinal, onClick = { onTab(SongTab.entries[index]) }, text = { Text(label) }) }
+            }
+        } else {
+            ScrollingTabs(tab, onTab, labels, words, around, margin, row = constraints.maxWidth)
+        }
+    }
+}
+
+/**
+ * Tabs in a [row] that scrolls, out to the sheet's edges, each as wide as its word and the room [around] it, so the next word starts right
+ * after; but none wider than leaves [TAB_PEEK] of the row at each side, for part of the words beside the tab shown to be in sight, so it
+ * shows the row goes on. A word wider than that is made smaller to fit. The tab shown is in the middle of the row.
+ */
+@Composable
+private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<String>, words: List<Int>, around: Int, margin: Dp, row: Int) {
+    val density = LocalDensity.current
+    val scroll = rememberScrollState()
+    val widest = (row - with(density) { TAB_PEEK.roundToPx() } * 2).coerceAtLeast(0)
+    val widths = words.map { minOf(it + around, widest) }
+    val middle = with(density) { margin.roundToPx() } + widths.take(tab.ordinal).sum() + widths[tab.ordinal] / 2
+    // In the middle as Material puts it when it's chosen; and again whenever the row or the tabs change width under it, as the window does
+    // in split screen, which Material doesn't follow.
+    LaunchedEffect(middle, scroll.viewportSize) { scroll.animateScrollTo(middle - scroll.viewportSize / 2) }
+    PrimaryScrollableTabRow(
+        selectedTabIndex = tab.ordinal,
+        scrollState = scroll,
+        containerColor = Color.Transparent,
+        edgePadding = margin,
+        divider = { HorizontalDivider(Modifier.padding(horizontal = margin)) },
+        minTabWidth = 0.dp,
+        // It reaches the screen's edges, where Android's back swipe starts: a swipe along it scrolls it, rather than closing the sheet.
+        modifier = Modifier.systemGestureExclusion()
+    ) {
+        labels.forEachIndexed { index, label ->
+            Tab(
+                selected = index == tab.ordinal,
+                onClick = { onTab(SongTab.entries[index]) },
+                text = { Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = SMALLEST_FITTED, maxFontSize = LocalTextStyle.current.fontSize)) },
+                modifier = Modifier.width(with(density) { widths[index].toDp() })
+            )
+        }
+    }
+}
+
+/** The room Material leaves at each side of a tab's word. */
+private val TAB_WORD_PADDING = 16.dp
+
+/** How much of the row is left at each side of the widest tab, for the words of the tabs beside it, which start [TAB_WORD_PADDING] in. */
+private val TAB_PEEK = 40.dp
+
+/** The smallest words are made to fit, as the card's main button's. */
+private val SMALLEST_FITTED = 8.sp
+
+/** Out over the [margin] on each side of what holds it, to its edges, as a row that scrolls goes. */
+private fun Modifier.overMargins(margin: Dp): Modifier = layout { measurable, constraints ->
+    val both = margin.roundToPx() * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = constraints.minWidth + both, maxWidth = constraints.maxWidth + both))
+    layout(placeable.width - both, placeable.height) { placeable.placeRelative(-both / 2, 0) }
+}
+
+/**
  * The song's title and its artist, read as its words are: with readings over their kanji, and in
  * Latin letters, as those are switched on, to know how to say them; and what the title means,
  * translated as the words are.
@@ -3414,7 +3660,10 @@ private fun SongNames(state: UiState, modifier: Modifier) {
     val learning = state.learning
     Column(modifier) {
         SongName(song?.title.orEmpty(), learning.names.getOrNull(0), learning, MaterialTheme.typography.titleLarge)
-        learning.titleMeaning?.takeIf { learning.translation }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+        learning.titleMeaning?.takeIf { learning.translation }?.let {
+            val style = MaterialTheme.typography.bodyMedium
+            Text(it, style = style, color = MaterialTheme.colorScheme.primary, autoSize = WholeWords(style.fontSize))
+        }
         song?.artist?.takeIf { it.isNotBlank() }?.let { SongName(it, learning.names.getOrNull(1), learning, MaterialTheme.typography.bodyLarge) }
     }
 }
@@ -3422,11 +3671,80 @@ private fun SongNames(state: UiState, modifier: Modifier) {
 @Composable
 private fun SongName(name: String, reading: LineReading?, learning: Learning, style: TextStyle) {
     val parts = reading?.parts?.takeIf { learning.readings && it.any { part -> part.reading != null } && it.joinToString("") { part -> part.text } == name }
-    if (parts != null) RubyLine(parts, style, learning.readingScale) else Text(name, style = style)
+    if (parts != null) WholeWordsRuby(parts, style, learning.readingScale) else Text(name, style = style, autoSize = WholeWords(style.fontSize))
     reading?.latin(learning.romajiTyped)?.takeIf { learning.romanized && it.isNotBlank() && it != name }?.let {
-        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val latin = MaterialTheme.typography.bodyMedium
+        Text(it, style = latin, color = MaterialTheme.colorScheme.onSurfaceVariant, autoSize = WholeWords(latin.fontSize))
     }
 }
+
+/**
+ * [parts] with their readings over them, as [RubyLine] draws them, at the size [wholeWordsSize] picks in the width there is; the readings
+ * with it. A row never breaks inside a piece with a reading, which would leave its whole reading over the part on the first row; and no
+ * reading is wider than a row, past which it would run over what's beside it. At the smallest size either can still happen: then the
+ * piece breaks, its reading with it, and [RubyLine] draws a reading too wide for its room smaller; see [drawnReadings].
+ */
+@Composable
+private fun WholeWordsRuby(parts: List<Ruby>, style: TextStyle, scale: Float) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints {
+        val width = constraints.maxWidth
+        val size = remember(parts, style, scale, width, measurer, density) {
+            wholeWordsSize(
+                parts.joinToString("") { it.text },
+                style.fontSize,
+                insideReadPieces(parts),
+                fits = measurer.readingsFit(parts.mapNotNull { it.reading }, style, scale, width)
+            ) {
+                // Spaced out for its readings at this size, as RubyLine spaces it.
+                val sized = style.copy(fontSize = it)
+                measurer.measure(rubyText(parts, measurer.spacing(sized, readingStyle(sized, scale), density)), sized, constraints = Constraints(maxWidth = width))
+            }
+        }
+        RubyLine(parts, style.copy(fontSize = size), scale)
+    }
+}
+
+/** Text as big as it's set, [largest], or as [wholeWordsSize] makes it smaller. */
+private data class WholeWords(private val largest: TextUnit) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        wholeWordsSize(text.text, largest, kept = emptySet(), fits = { true }) { performLayout(constraints, text, it) }
+}
+
+/** Whether each of [readings], over words in [style] made a given size and [scale] times as big as them, is no wider than [width]. */
+internal fun TextMeasurer.readingsFit(readings: List<String>, style: TextStyle, scale: Float, width: Int): (TextUnit) -> Boolean =
+    { size -> readings.all { measure(it, readingStyle(style.copy(fontSize = size), scale)).size.width <= width } }
+
+/** Where in the line [parts] make a row can't break: inside a piece with a reading, between its first character and its last. */
+internal fun insideReadPieces(parts: List<Ruby>): Set<Int> {
+    var start = 0
+    return buildSet {
+        for (part in parts) {
+            if (part.reading != null) addAll(start + 1 until start + part.text.length)
+            start += part.text.length
+        }
+    }
+}
+
+/**
+ * The size for [text], as big as it's set, [largest], but smaller, down to [SMALLEST_FITTED], where its lines break inside a word at that
+ * size as [layout] lays it out, as Android's text does only with a word too wide for a line on its own, or at a place [kept] whole; or
+ * where what else is drawn with it [fits] only at a smaller size. At the smallest, a word still too wide wraps.
+ */
+internal fun wholeWordsSize(text: String, largest: TextUnit, kept: Set<Int>, fits: (TextUnit) -> Boolean, layout: (TextUnit) -> TextLayoutResult): TextUnit {
+    val breaks = BreakIterator.getLineInstance().apply { setText(text) }
+    var size = largest.value
+    while (size > SMALLEST_FITTED.value) {
+        val laidOut = layout(size.sp)
+        if ((0 until laidOut.lineCount - 1).map(laidOut::getLineEnd).all { breaks.isBoundary(it) && it !in kept } && fits(size.sp)) return size.sp
+        size -= FITTING_STEP
+    }
+    return SMALLEST_FITTED
+}
+
+/** How much smaller, in sp, each size [WholeWords] tries is than the last. */
+internal const val FITTING_STEP = 0.5f
 
 /**
  * What ChatGPT says the whole song is about, as it writes it; or that the plan's used up, or it
