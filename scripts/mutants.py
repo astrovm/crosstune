@@ -56,18 +56,44 @@ def parameterized(tests=TESTS):
     return names
 
 
+def mutate_test_globs(command):
+    """The PIT targetTests globs passed via -PmutateTests=..., matching PIT's Glob (* and ?); None when unfiltered."""
+    raw = None
+    i = 0
+    while i < len(command):
+        arg = command[i]
+        if arg.startswith("-PmutateTests="):
+            raw = arg.split("=", 1)[1]
+        elif arg == "-P" and i + 1 < len(command) and command[i + 1].startswith("mutateTests="):
+            raw = command[i + 1].split("=", 1)[1]
+            i += 1
+        i += 1
+    if raw is None:
+        return None
+    return [re.compile("".join(".*" if ch == "*" else "." if ch == "?" else re.escape(ch) for ch in part)) for part in raw.split(",")]
+
+
+def expected_parameterized(command, names):
+    """The parameterized test classes that [command] is expected to run."""
+    globs = mutate_test_globs(command)
+    return names if globs is None else [name for name in names if any(glob.fullmatch(name) for glob in globs)]
+
+
 def gradle(command):
     """Runs Gradle, its output passed on as it comes, and gives the test classes PIT gathered coverage for, which
-    its verbose output names one test at a time."""
+    its verbose output names one test at a time; None when Gradle reused a cached or up-to-date :app:pitestDebug."""
     ran = set()
+    cached = False
     # A byte that isn't UTF-8, like a time PIT writes in the system's own encoding, is shown as "�" rather than ending the run.
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace") as process:
         for line in process.stdout:
             print(line, end="", flush=True)
+            if re.match(r"^> Task :app:pitestDebug (?:FROM-CACHE|UP-TO-DATE)\s*$", line):
+                cached = True
             ran.update(re.findall(r"Gathering coverage for test Description \[testClass=([\w.$]+),", line))
     if process.returncode:
         raise subprocess.CalledProcessError(process.returncode, command)
-    return ran
+    return None if cached else ran
 
 
 def main():
@@ -88,13 +114,15 @@ def main():
     # Verbose, as only then does PIT say why a test failed before any change: quiet, it names the
     # test and nothing else, and a test that fails once in a while can't be looked into. Verbose, it
     # names each test it runs, too.
-    ran = gradle([*shlex.split(args.gradle), ":app:pitestDebug", f"-PmutateLines={LINES}", "-PmutateVerbose=true"])
+    command = [*shlex.split(args.gradle), ":app:pitestDebug", f"-PmutateLines={LINES}", "-PmutateVerbose=true"]
+    ran = gradle(command)
 
     # A change only these tests catch would read as one no test covers, so no tally is better than that one.
-    unrun = [name for name in parameterized(TESTS) if name not in ran]
-    if unrun:
-        print(f"PIT ran none of the tests of {', '.join(unrun)}: the plugin that finds them is NestedTestsPlugin, in tools/pitest-changed-lines.", file=sys.stderr)
-        return 2
+    if ran is not None:
+        unrun = [name for name in expected_parameterized(command, parameterized(TESTS)) if name not in ran]
+        if unrun:
+            print(f"PIT ran none of the tests of {', '.join(unrun)}: the plugin that finds them is NestedTestsPlugin, in tools/pitest-changed-lines.", file=sys.stderr)
+            return 2
 
     rows, total = lived(REPORT)
     for row in rows:

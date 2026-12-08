@@ -58,9 +58,17 @@ class Gradle(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(subprocess.CalledProcessError):
             mutants.gradle([sys.executable, "-c", "import sys; print('BUILD FAILED'); sys.exit(3)"])
 
+    def test_a_cached_or_up_to_date_pit_task_is_reported_as_cached(self):
+        for outcome in ("FROM-CACHE", "UP-TO-DATE"):
+            lines = [f"> Task :app:pitestDebug {outcome}"]
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                ran = mutants.gradle([sys.executable, "-c", f"print({lines[0]!r})"])
+            self.assertIsNone(ran, outcome)
+
 
 class Main(unittest.TestCase):
-    def run_main(self, ran):
+    def run_main(self, ran, gradle_arg="./gradlew"):
         with tempfile.TemporaryDirectory() as root:
             report = Path(root) / "mutations.xml"
 
@@ -79,7 +87,7 @@ class Main(unittest.TestCase):
                 mock.patch.object(mutants, "gradle", side_effect=pit),
                 mock.patch.object(mutants, "LINES", Path(root) / "changed-lines.txt"),
                 mock.patch.object(mutants, "REPORT", report),
-                mock.patch.object(sys, "argv", ["mutants.py"]),
+                mock.patch.object(sys, "argv", ["mutants.py", "--gradle", gradle_arg]),
                 contextlib.redirect_stdout(out),
                 contextlib.redirect_stderr(err),
             ):
@@ -97,6 +105,28 @@ class Main(unittest.TestCase):
         self.assertEqual(status, 2)
         self.assertNotIn("caught by a test", out)
         self.assertIn("PIT ran none of the tests of com.astrovm.crosstune.SyncTest:", err)
+
+    def test_when_mutate_tests_filters_the_run_only_matching_parameterized_classes_are_required(self):
+        status, out, err = self.run_main({"com.astrovm.crosstune.FitTest"}, gradle_arg="./gradlew -PmutateTests=*FitTest*")
+        self.assertEqual(status, 0)
+        self.assertIn("1 of 1 changes caught by a test.", out)
+        self.assertEqual(err, "")
+
+        status, out, err = self.run_main(set(), gradle_arg="./gradlew -P mutateTests=*FitTest*,com.astrovm.crosstune.Other*")
+        self.assertEqual(status, 2)
+        self.assertNotIn("caught by a test", out)
+        self.assertIn("PIT ran none of the tests of com.astrovm.crosstune.FitTest:", err)
+        self.assertNotIn("SyncTest", err)
+
+        status, out, err = self.run_main(set(), gradle_arg="./gradlew -PmutateTests=*PlainTest*")
+        self.assertEqual(status, 0)
+        self.assertIn("1 of 1 changes caught by a test.", out)
+
+    def test_when_gradle_reuses_a_cached_pit_task_the_tally_still_counts(self):
+        status, out, err = self.run_main(None)
+        self.assertEqual(status, 0)
+        self.assertIn("1 of 1 changes caught by a test.", out)
+        self.assertEqual(err, "")
 
 
 if __name__ == "__main__":
