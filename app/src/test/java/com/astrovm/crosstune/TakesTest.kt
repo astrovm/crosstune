@@ -145,4 +145,12 @@ class TakesTest {
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌 - Z - Live"))
         assertEquals(Takes.Take.SHORT, Takes.saysAnotherTake("偽の歌 - Short"))
     }
+
+    @Test
+    fun eachWayOfWritingADiscoNoteLeavesTheSameAlbum() {
+        for (album in listOf("Album (ディスコ版)", "Album - Ｄｉｓｃｏ　Ｖｅｒ．", "Album [Disco Mix]", "Album (プロモーション用ディスコ版)")) {
+            assertEquals(album, "album", Takes.withoutDiscoNote(album))
+        }
+        assertEquals("discoalbum", Takes.withoutDiscoNote("Disco Album"))
+    }
 }
