@@ -5,6 +5,7 @@ import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -23,7 +24,7 @@ class BusyTest {
         val inside = Busy.during { Busy.during { Busy.now } to Busy.now }
         assertEquals(true to true, inside)
         assertFalse(Busy.now)
-        runCatching { Busy.during { error("failed") } }
+        assertThrows(IllegalStateException::class.java) { Busy.during { error("failed") } }
         assertFalse(Busy.now)
     }
 

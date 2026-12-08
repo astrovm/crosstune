@@ -61,7 +61,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -81,9 +83,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** Crosstune on a TV: nowhere to allow links in, and a remote rather than a finger. */
 @RunWith(RobolectricTestRunner::class)
@@ -99,12 +98,18 @@ class TvTest {
     private var controller: ActivityController<MainActivity>? = null
     private var phone = Phone.TV
 
+    /** Lookups a test holds, let go before the screen closes; see [HeldAnswers]. */
+    private var held: HeldAnswers? = null
+
     /** Put back after, so other tests still tell the phone as the app does. */
     private val realPhone = MainActivity.phoneFactory
 
     @Before
     fun setUp() {
-        MainActivity.httpClientFactory = { fake.client() }
+        // Answered at once on the thread that asks, and asked in step with the screen, so a song looked up has its
+        // answer before a test looks: no thread of its own that a busy machine can hold past a wait.
+        MainActivity.httpClientFactory = { fake.inlineClient() }
+        MainActivity.networkDispatcher = Dispatchers.Unconfined
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
         MainActivity.phoneFactory = { phone }
@@ -115,8 +120,11 @@ class TvTest {
 
     @After
     fun tearDown() {
+        // What the screen asks or gives up as it closes is answered at once, so its work can end.
+        held?.letGo()
         controller?.destroyAndSettle()
         MainActivity.httpClientFactory = ::httpClient
+        MainActivity.networkDispatcher = Dispatchers.IO
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
         MainActivity.phoneFactory = realPhone
@@ -312,24 +320,18 @@ class TvTest {
 
     @Test
     fun onATvTheSongsANameTurnsUpOpenOnTheFirstSoOkPicksIt() {
-        // They come in after the picker opens, as they do over a real network, with Dismiss all there is meanwhile.
-        val found = CountDownLatch(1)
-        // The song picked is looked up after the picker's gone, and the field's busy till then.
-        val looked = CountDownLatch(1)
+        // Each answer is held until the test lets it go, on its own thread: they come in after the picker opens, as
+        // they do over a real network, with Dismiss all there is meanwhile.
+        val answers = HeldAnswers().also { held = it; MainActivity.networkDispatcher = it }
         fake.handler = { request ->
             when {
-                request.url.encodedPath.startsWith("/search") -> {
-                    found.await(5, TimeUnit.SECONDS)
-                    FakeSpotify.html(
-                        request,
-                        """{"data":[{"id":1,"title":"Machi No Dorufin","link":"https://www.deezer.com/track/1","artist":{"name":"Kingo Hamada"}},""" +
-                            """{"id":2,"title":"Machi No Dorufin (Live)","link":"https://www.deezer.com/track/2","artist":{"name":"Kingo Hamada"}}]}"""
-                    )
-                }
-                request.url.encodedPath.startsWith("/track/") -> {
-                    looked.await(5, TimeUnit.SECONDS)
+                request.url.encodedPath.startsWith("/search") -> FakeSpotify.html(
+                    request,
+                    """{"data":[{"id":1,"title":"Machi No Dorufin","link":"https://www.deezer.com/track/1","artist":{"name":"Kingo Hamada"}},""" +
+                        """{"id":2,"title":"Machi No Dorufin (Live)","link":"https://www.deezer.com/track/2","artist":{"name":"Kingo Hamada"}}]}"""
+                )
+                request.url.encodedPath.startsWith("/track/") ->
                     FakeSpotify.html(request, """{"id":1,"title":"Machi No Dorufin","link":"https://www.deezer.com/track/1","artist":{"name":"Kingo Hamada"}}""")
-                }
                 else -> FakeSpotify.html(request, """{"data":[],"contents":[]}""")
             }
         }
@@ -340,43 +342,70 @@ class TvTest {
         field().performImeAction()
         composeRule.waitUntil(5_000) { shown(string(R.string.song_search_title)) }
         assertTrue(!shown("Machi No Dorufin (Live)"))
-        found.countDown()
+        answers.answer()
         composeRule.waitUntil(5_000) { shown("Machi No Dorufin (Live)") }
         composeRule.waitForIdle()
         val first = composeRule.onNode(hasText("Machi No Dorufin") and hasClickAction() and hasAnyAncestor(isDialog()))
         first.assertIsFocused()
         first.performKeyInput { pressKey(Key.DirectionCenter) }
-        composeRule.waitUntil(5_000) { !shown("Machi No Dorufin (Live)") && fake.requestedUrls.any { it.contains("/track/1") } }
-        looked.countDown()
+        // The song picked is looked up after the picker's gone, and the field's busy till then.
+        composeRule.waitUntil(5_000) { !shown("Machi No Dorufin (Live)") }
+        field().assert(!isEnabled())
+        answers.answer()
+        assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.any { it.contains("/track/1") })
         // Back on the field once the song's looked up, as after a link typed.
         composeRule.waitUntil(5_000) { composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         composeRule.waitForIdle()
         field().assertIsFocused()
 
         // Only the once: a song looked up later from elsewhere leaves the remote where it is.
-        val down = AtomicBoolean(true)
-        // Looked up again, it takes a moment, as over a real network, so the screen sees it busy.
-        val again = CountDownLatch(1)
+        var down = true
         val searched = fake.handler
-        fake.handler = { request ->
-            if (down.get()) FakeSpotify.html(request, "", code = 503) else searched(request.also { again.await(5, TimeUnit.SECONDS) })
-        }
+        fake.handler = { request -> if (down) FakeSpotify.html(request, "", code = 503) else searched(request) }
         composeRule.onNode(hasContentDescription(string(R.string.clear_button))).performClick()
         field().requestFocus()
         press(Key.DirectionCenter)
         field().performTextInput("https://www.deezer.com/track/3")
         field().performImeAction()
+        answers.answer()
         val retry = composeRule.onNode(hasContentDescription(string(R.string.retry_button)))
         composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasContentDescription(string(R.string.retry_button))).fetchSemanticsNodes().isNotEmpty() }
-        down.set(false)
+        down = false
         // The remote on something that stays, rather than Try again, which goes, and with it the remote, anywhere.
         settings().requestFocus()
         retry.performClick()
+        // Looked up again, it takes a moment, as over a real network, so the screen sees it busy.
         composeRule.waitUntil(5_000) { shown(string(R.string.loading_text)) }
-        again.countDown()
+        answers.answer()
         composeRule.waitUntil(5_000) { shown("Kingo Hamada") }
         composeRule.waitForIdle()
         settings().assertIsFocused()
+    }
+
+    /**
+     * Lookups held, rather than answered at once, until the test answers them with [answer], on its own thread: so the
+     * screen can be seen waiting, and nothing they do runs on a thread of its own. Once let go with [letGo], what's
+     * asked is answered in place, as on [Dispatchers.Unconfined], so a lookup given up as the screen closes ends too.
+     */
+    private class HeldAnswers : CoroutineDispatcher() {
+        private val asked = ArrayDeque<Runnable>()
+        private var holding = true
+
+        override fun isDispatchNeeded(context: CoroutineContext) = holding
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            asked.addLast(block)
+        }
+
+        /** What's been asked, and what that asks in turn. */
+        fun answer() {
+            while (asked.isNotEmpty()) asked.removeFirst().run()
+        }
+
+        fun letGo() {
+            holding = false
+            answer()
+        }
     }
 
     @Test
@@ -980,6 +1009,8 @@ class TvTest {
     @Test
     fun aRecentRowGivenTheRemoteDoesNotTakeItAgainWhenSearchBringsTheRowBack() {
         HistoryStore(prefs()).add(recentSong(1))
+        // Answered later than the screen goes idle, as on a busy machine: the song is still found before the test looks.
+        fake.delayMillis = 100
         launch()
         val row = composeRule.onNode(hasText("Song 1") and hasClickAction())
         row.performScrollTo().requestFocus()

@@ -435,7 +435,7 @@ class FixStepsTest {
         val texts = composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
         val shrinks = texts.fetchSemanticsNodes().indices.map { index ->
             val layouts = mutableListOf<TextLayoutResult>()
-            texts[index].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            texts[index].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
             val laid = layouts.single().size
             val drawn = texts[index].fetchSemanticsNode().boundsInRoot
             assertTrue("${layouts.single().layoutInput.text} isn't drawn: $drawn", drawn.width > 0f && drawn.height > 0f)

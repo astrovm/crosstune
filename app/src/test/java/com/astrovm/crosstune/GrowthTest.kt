@@ -214,8 +214,8 @@ class GrowthTest {
         var more = emptyList<Long>()
         thread {
             // Once first, for the classes they load and set up the first time.
-            made(FRAMES)
-            read(FRAMES)
+            Growth.kept = made(FRAMES)
+            Growth.kept = read(FRAMES)
             more = listOf(made, read).map { it(FRAMES + FRAMES / 10) - it(FRAMES / 10) }
         }.join()
         assertEquals(listOf(2L * FRAMES, 2L * FRAMES), more)
@@ -226,7 +226,7 @@ class GrowthTest {
         val text = "ab".repeat(LENGTH / 2)
         val read = { page: String -> LyricsFinder.geniusBoxes(page).count() + Regex("b+").findAll(page).count() }
         // Once first, as Growth does, for the classes it loads and sets up the first time.
-        read(text.drop(1))
+        Growth.kept = read(text.drop(1))
         val counts = List(3) { Growth.stepsOf(text, read) }
         assertEquals("$counts", 1, counts.toSet().size)
         assertTrue("$counts", counts.first() > LENGTH)
