@@ -71,11 +71,13 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * the two never merge into one version and leave what the first kept at it unlooked-up by the second.
  * Version 25 takes no guest's name, nor a later name joined by "with", "vs." or "con", as proof of an artist whose name
  * holds it, in Deezer's and Apple's names too (Issues #1388 and #1390).
+ * Version 26 reads an album named for an unplugged concert, "(MTV Unplugged)" or "MTV Unplugged in New York", as the live
+ * take's, so a studio link no longer keeps that concert's row, nor a live link the studio's (Issue #1582, Issue #1609).
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
 // at those stay: it keeps each kind's at the higher of this and its own.
-internal const val MATCH_VERSION = 25
+internal const val MATCH_VERSION = 26
 
 /**
  * TIDAL's artists from 22, when the fans rule ran on Deezer's song search too: before, a less known artist's song first
@@ -358,13 +360,16 @@ internal class ExactMatcher(
     }
 
     /**
-     * By the song's length too, when it's known, as an edit of a song is often named just like it; and by how songs are matched,
-     * so what was found before is looked for again. By the [link] it came from too, when it came from one, see [linkKey].
+     * The [link] separates items named alike. The length and YouTube's album separate recordings as they're learned.
+     * TIDAL's [tidalAlbumEdition] separates albums whose editions and barcodes differ.
      */
     private fun cacheKey(kind: String, target: String, metadata: MusicMetadata, link: MusicLink? = null): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
+        val album = metadata.album?.takeIf { target == MusicService.YOUTUBE_MUSIC.name || target == MusicService.YOUTUBE.name }
+            // A disco request already says so above, so each way of writing the album's disco note shares one answer.
+            ?.let { "album=${if (edition.isEmpty()) SongNames.normalize(it) else Takes.withoutDiscoNote(it)}" }
         return (listOf("$kind@${matchVersion(target, metadata.type)}$edition", target, metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
-            listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey)) + tidalAlbumEdition(target, metadata)).joinToString("|")
+            listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey), album) + tidalAlbumEdition(target, metadata)).joinToString("|")
     }
 
     /**
@@ -1368,7 +1373,7 @@ internal class ExactMatcher(
             val artist = if (isSong) details.firstOrNull().orEmpty() else details.getOrNull(1).orEmpty()
             // A song's album may say what version it is, "Song" on "… Remix".
             val album = if (isSong) details.getOrNull(1).orEmpty() else ""
-            if (isSong && !keepsRequestedRecording(recording, name, album)) return null
+            if (isSong && !keepsRequestedRecording(recording, name, album, artist)) return null
             if (isSong && addsVersionToLiveLink(name, metadata)) return null
             val named = if (isSong && metadata.linkLengthMs != null) keepNotesAfterGuests(name) else name
             val same = if (loose) looselyMatches(metadata, named, artist) else matches(metadata, named, artist.ifEmpty { named }, album)
@@ -1495,7 +1500,7 @@ internal class ExactMatcher(
 
     /** [group] without the takes the link doesn't say: the live rows of a studio link, the studio rows of a live one. */
     private fun withoutOtherTakes(group: List<Row>, metadata: MusicMetadata, names: Names): List<Row> {
-        val live = saysLive(metadata.title) || names.linkedEdition?.live == true || liveRelease(metadata.album.orEmpty())
+        val live = saysLive(metadata.title) || names.linkedEdition?.live == true || liveRelease(metadata.album.orEmpty(), metadata.artist)
         fun another(row: Row) = if (live) anotherVersionThanLiveLink(row.name, metadata) else pickerNamesDifferentSongTake(row, names)
         return group.filter { rowIsLive(it) == live && !another(it) }
     }
@@ -1572,7 +1577,7 @@ internal class ExactMatcher(
         val album = row.details.getOrNull(1).orEmpty()
         if (videoNamesDifferentEdition(row.name, names) || unexpectedPart(listOf(row.name), names)) return true
         if (karaokeAlbum(album) && names.titles.none { karaokeAlbum(it) }) return true
-        val take = pickedVideoTake(row.name, names) ?: Takes.Take.LIVE.takeIf { liveAlbum(album) }
+        val take = pickedVideoTake(row.name, names) ?: Takes.Take.LIVE.takeIf { liveAlbum(album, row.details.first()) }
         if (take != null && names.titles.none { namesTake(it, take) }) {
             val catalogNamesThisTake = names.takeOnAlbum && names.corroboratingAlbum == SongNames.normalize(album)
             return take != Takes.Take.LIVE || names.linkedEdition?.live != true && !catalogNamesThisTake
@@ -2151,7 +2156,7 @@ internal class ExactMatcher(
         return playable(items).singleOrNull {
             keepsRerecording(recording, it.name, it.details.getOrNull(1).orEmpty()) && sameRecordingLength(it.lengthMs, link) &&
                 sameArtist(metadata, it.details.first()) && SongNames.same(metadata.title, SongNames.bareTitle(it.name)) &&
-                takeSaysLive(it.name) == true && liveAlbum(it.details.getOrNull(1).orEmpty())
+                takeSaysLive(it.name) == true && liveAlbum(it.details.getOrNull(1).orEmpty(), it.details.first())
         }
     }
 
@@ -2163,13 +2168,14 @@ internal class ExactMatcher(
         return quoted.equals("live", ignoreCase = true) || liveAtEnd(title) || liveAtEnd(base) || note in liveLabels
     }
 
-    private fun liveAlbum(text: String): Boolean {
+    /** [text], an album of [artist]'s, says it's a live one: by a live note, "Live at ...", or an unplugged concert's name. */
+    private fun liveAlbum(text: String, artist: String): Boolean {
         val album = text.trim().lowercase(Locale.ROOT)
-        return saysLive(album) || liveAlbumStarts.any(album::startsWith)
+        return saysLive(album) || liveAlbumStarts.any(album::startsWith) || Takes.namesUnpluggedShow(album, artist)
     }
 
     /** A live album as a link names it, with its edition: "Hits (Live) (2019 Remaster)". */
-    private fun liveRelease(album: String): Boolean = liveAlbum(album) || liveAlbum(SongNames.withoutEditionTag(album))
+    private fun liveRelease(album: String, artist: String): Boolean = liveAlbum(album, artist) || liveAlbum(SongNames.withoutEditionTag(album), artist)
 
     private val liveLabels = setOf(
         "live", "live ver", "live version", "en vivo", "ao vivo", "ライブ", "ライヴ", "ライブバージョン", "ライヴバージョン",
@@ -2262,11 +2268,11 @@ internal class ExactMatcher(
         return RequestedRecording(liveAtEnd(text), numberedPart(text), SongNames.normalize(text))
     }
 
-    private fun keepsRequestedRecording(wanted: RequestedRecording, name: String, album: String, fullName: String = name): Boolean {
+    private fun keepsRequestedRecording(wanted: RequestedRecording, name: String, album: String, artist: String, fullName: String = name): Boolean {
         val part = wanted.part?.number
         val keepsPart = part == null || part == (numberedPartBeforeNotes(name) ?: partOnAlbum(name, album))?.number
         if (!keepsRerecording(wanted, fullName, album)) return false
-        return keepsPart && (!wanted.live || saysLive(name) || liveAlbum(album))
+        return keepsPart && (!wanted.live || saysLive(name) || liveAlbum(album, artist))
     }
 
     private fun keepsRerecording(wanted: RequestedRecording, name: String, album: String): Boolean {
@@ -2278,8 +2284,8 @@ internal class ExactMatcher(
         numberedPartBeforeNotes(album)?.takeIf { SongNames.same(it.title, SongNames.bareTitle(name)) }
 
     private fun keepsRequestedRecording(wanted: RequestedRecording, row: Row, video: Boolean = false): Boolean =
-        if (video) SongNames.titleNames(row.name).any { keepsRequestedRecording(wanted, it, "", fullName = row.name) }
-        else keepsRequestedRecording(wanted, row.name, row.details.getOrNull(1).orEmpty())
+        if (video) SongNames.titleNames(row.name).any { keepsRequestedRecording(wanted, it, "", row.details.first(), fullName = row.name) }
+        else keepsRequestedRecording(wanted, row.name, row.details.getOrNull(1).orEmpty(), row.details.first())
 
     private fun anotherScriptRecording(rows: List<Row>, recording: RequestedRecording, names: Names): Row? {
         // A numbered song needs a known name with that part. A candidate can add a recording note after its number.
@@ -2324,7 +2330,7 @@ internal class ExactMatcher(
         val other = rows.singleOrNull { it !== first && SongNames.same(SongNames.bareTitle(it.name), base) } ?: return null
         if (!sameRecordingLength(other.lengthMs, edition.lengthMs)) return null
         val titleSaysLive = takeSaysLive(other.name) ?: return null
-        if ((titleSaysLive || liveAlbum(other.details.getOrNull(1).orEmpty())) != edition.live) return null
+        if ((titleSaysLive || liveAlbum(other.details.getOrNull(1).orEmpty(), other.details.first())) != edition.live) return null
         val firstMarked = rowIsLive(first) || SongNames.saysAnotherVersion(SongNames.withoutFeaturing(first.name), base, "")
         return other.takeIf { firstMarked != edition.live }
     }
@@ -2375,7 +2381,7 @@ internal class ExactMatcher(
     private val neutralTakeLabels = setOf("mono", "stereo", "original", "album version")
     private val remasterLabels = setOf("remaster", "remastered", "remasterizado", "remasterizada")
 
-    private fun rowIsLive(row: Row): Boolean = saysLive(row.name) || liveAlbum(row.details.getOrNull(1).orEmpty())
+    private fun rowIsLive(row: Row): Boolean = saysLive(row.name) || liveAlbum(row.details.getOrNull(1).orEmpty(), row.details.first())
 
     /**
      * The one among [rows] that [pick] says the song is, each shown as "title | details". Their titles
@@ -2612,8 +2618,9 @@ internal class ExactMatcher(
                 metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false
         }?.optString("collectionName")?.let(SongNames::normalize)?.takeIf(String::isNotEmpty)
         // The link's own album says so too: a song on "Live at Budokan (Deluxe Edition)" is the live take.
-        val takeOnAlbum = liveRelease(metadata.album.orEmpty()) || (found?.editions.orEmpty().map { it.optString("collectionName") } + metadata.album.orEmpty())
-            .any { collection -> liveAlbum(collection) || Takes.saysAnotherTake(collection) != null }
+        val albums = found?.editions.orEmpty().map { it.optString("collectionName") to it.optString("artistName") } + (metadata.album.orEmpty() to metadata.artist)
+        val takeOnAlbum = liveRelease(metadata.album.orEmpty(), metadata.artist) ||
+            albums.any { (collection, artist) -> liveAlbum(collection, artist) || Takes.saysAnotherTake(collection) != null }
         val searchFailed = found == null && searching.failed
         val complete = !searchFailed && unanswered.none { it == "US" || it in homes }
         val ids = appleRecordingIds(metadata, found)
@@ -2629,7 +2636,7 @@ internal class ExactMatcher(
         val title = song.optString("trackName")
         if (!matches(metadata, title, song.optString("artistName"))) return null
         val length = song.optLong("trackTimeMillis").takeIf { it > 0 } ?: return null
-        return LinkedEdition(length, saysLive(title) || liveAlbum(song.optString("collectionName")))
+        return LinkedEdition(length, saysLive(title) || liveAlbum(song.optString("collectionName"), song.optString("artistName")))
     }
 
     private fun hasAmbiguousSourceEdition(metadata: MusicMetadata, found: AppleSong?): Boolean {
@@ -2775,7 +2782,7 @@ internal class ExactMatcher(
         val title = chosen.optString("trackName")
         val album = chosen.optString("collectionName")
         if (!keepsRerecording(requestedRecording(metadata.title), title, album)) return null
-        return LinkedEdition(chosen.optLong("trackTimeMillis"), saysLive(title) || liveAlbum(album))
+        return LinkedEdition(chosen.optLong("trackTimeMillis"), saysLive(title) || liveAlbum(album, chosen.optString("artistName")))
     }
 
     /**
@@ -2929,7 +2936,7 @@ internal class ExactMatcher(
      */
     private fun isAnotherTake(row: Row, names: Names): Boolean {
         val album = row.details.getOrNull(1).orEmpty()
-        val take = Takes.saysAnotherTake(row.name, names.artists + row.details.first()) ?: Takes.Take.LIVE.takeIf { liveAlbum(album) } ?: return false
+        val take = Takes.saysAnotherTake(row.name, names.artists + row.details.first()) ?: Takes.Take.LIVE.takeIf { liveAlbum(album, row.details.first()) } ?: return false
         if (names.takeOnAlbum || names.titles.any(::saysTake)) return false
         return take == Takes.Take.OTHER || !names.severalRecordings
     }

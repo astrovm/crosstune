@@ -16,6 +16,9 @@ import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import java.time.Duration
 import androidx.lifecycle.viewModelScope
@@ -121,12 +124,14 @@ class MainViewModelTest {
         mayCalibrate: () -> Boolean = { false },
         mayCapture: () -> Boolean = { false },
         coverSound: CoverSound? = null,
-        systemDispatcher: CoroutineDispatcher = Dispatchers.Unconfined
+        systemDispatcher: CoroutineDispatcher = Dispatchers.Unconfined,
+        resolverClient: OkHttpClient? = null,
+        matchCache: LookupCache? = null
     ): MainViewModel {
         val client = fake.client()
         return MainViewModel(
-            LinkResolver(client, Dispatchers.Unconfined),
-            ExactMatcher(client, ioDispatcher = Dispatchers.Unconfined),
+            LinkResolver(resolverClient ?: client, Dispatchers.Unconfined),
+            ExactMatcher(client, ioDispatcher = Dispatchers.Unconfined, cache = matchCache),
             lyricsFinder = lyricsFinder,
             chordFinder = chordFinder,
             playback = playback,
@@ -5656,6 +5661,24 @@ class MainViewModelTest {
         playback.playing.value = Following(PlaybackClock(0, android.os.SystemClock.elapsedRealtime(), playing = playing), "Music", canSeek = true, appPackage = packageName)
     }
 
+    @Test
+    fun oneTapAllowsTvPlaybackBeforeAndroidReportsTheOverlayPermissionAgain() {
+        val grants = java.util.concurrent.atomic.AtomicInteger()
+        val shell = FakeShell(does = { "SYSTEM_ALERT_WINDOW" !in it || grants.incrementAndGet() == 1 })
+        shell.answer = CompletableDeferred()
+        val playback = FakePlayback()
+        val model = ytMusicModel(playback, phone = Phone.TV, oneTap = OneTapSetup(app, listOf(shell)))
+        val song = checkNotNull(model.uiState.result)
+        model.playResult()
+        assertEquals(OneTapFix.FLOAT, model.uiState.fixingInOneTap)
+        assertTrue(playback.songsAsked.isEmpty())
+        shell.answer.complete(Unit)
+        until("the grant was handled") { playback.songsAsked.isNotEmpty() || model.uiState.fixes?.failed == true }
+        assertTrue(model.uiState.canFloatOverApps)
+        assertEquals(1, grants.get())
+        assertEquals(listOf(song to ytMusic), playback.songsAsked)
+    }
+
     /** Holds the app's answer while an open is waiting to see if the song is already playing. */
     private fun pendingOpen(action: (MainViewModel, MutableSharedFlow<Following?>, List<Effect>, FakePlayback) -> Unit) {
         val playback = FakePlayback().apply { access = true }
@@ -5713,6 +5736,143 @@ class MainViewModelTest {
     }
 
     @Test
+    fun searchingCancelsTheOpenWaitingOnTheAppWhenTheLinkIsAlreadyMade() = recentCardWaitingOnTheApp({ it.openResult() }) { _, _ -> }
+
+    @Test
+    fun searchingCancelsThePlayWaitingOnTheAppWhenTheLinkIsAlreadyMade() = recentCardWaitingOnTheApp({ it.playResult() }) { _, playback ->
+        assertTrue(playback.songsAsked.isEmpty())
+    }
+
+    /** A Recent card whose link is made, with [start]'s Open or Play waiting on the app when Search is pressed. */
+    private fun recentCardWaitingOnTheApp(start: (MainViewModel) -> Unit, check: (MainViewModel, FakePlayback) -> Unit) {
+        val playback = FakePlayback().apply { access = true }
+        val answers = MutableSharedFlow<Following?>(extraBufferCapacity = 1)
+        val source = object : PlaybackSource by playback {
+            override fun follow(song: MusicMetadata, app: String?, session: Int?): Flow<Following?> = answers
+        }
+        shadowOf(app.packageManager).installPackage(installedApp(ytMusic, "YouTube Music"))
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        fake.handler = { FakeSpotify.html(it, "{}", code = 503) }
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band"), mapOf("YOUTUBE_MUSIC" to PreparedLink(ytLink, exact = true, matchingEnabled = true)))
+        HistoryStore(prefs()).add(entry)
+        val model = model(playback = source)
+        model.refreshSystemState()
+        idle()
+        val effects = mutableListOf<Effect>()
+        model.viewModelScope.launch { model.effects.collect { effects += it } }
+        model.showHistoryEntry(entry)
+        until("the card ready") { !model.lookingUp }
+        assertEquals(ytLink, model.destinationUrl())
+        start(model)
+        until("waiting on the app") { answers.subscriptionCount.value == 1 }
+        model.searchResult()
+        until("the wait stopped") { answers.subscriptionCount.value == 0 }
+        assertTrue(answers.tryEmit(null))
+        idle()
+        // Only the search opens, and the link made before stays without another lookup.
+        assertTrue(effects.filterIsInstance<Effect.Open>().single().url.contains("/search"))
+        assertFalse(model.lookingUp)
+        assertEquals(ytLink, model.destinationUrl())
+        assertTrue(fake.requestedUrls.none { "music.youtube.com" in it })
+        check(model, playback)
+    }
+
+    @Test
+    fun searchingDuringAnOpensOwnLookupLeavesTheCardReady() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "music.youtube.com") check(release.await(10, TimeUnit.SECONDS))
+            FakeSpotify.html(request, "{}", code = 503)
+        }
+        // An older matcher found this, so the card and Open each look it up again.
+        val older = PreparedLink(ytLink, exact = true, matchingEnabled = true, olderMatcher = 1)
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band"), mapOf("YOUTUBE_MUSIC" to older))
+        HistoryStore(prefs()).add(entry)
+        val model = model()
+        try {
+            model.showHistoryEntry(entry)
+            until("the card's lookup started") { model.uiState.isMatching }
+            model.openResult()
+            until("Open's lookup started") { model.uiState.isMatching }
+            model.searchResult()
+            // The Open stopped with its lookup, and the card has its link, so nothing is left matching.
+            assertFalse(model.lookingUp)
+            assertFalse(model.uiState.isMatching)
+            assertEquals(older, model.uiState.destinationUrls[model.uiState.resultDestination])
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun searchingDuringTheMatchAfterAPlayThatCannotStartLeavesTheMatchRunning() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val asked = java.util.concurrent.atomic.AtomicInteger()
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "music.youtube.com") {
+                asked.incrementAndGet()
+                check(release.await(10, TimeUnit.SECONDS))
+                FakeSpotify.html(request, recentRecordings("live0000000" to "The Album"))
+            } else FakeSpotify.html(request, "{}", code = 503)
+        }
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band", album = "The Album"))
+        HistoryStore(prefs()).add(entry)
+        val model = model()
+        model.refreshSystemState()
+        idle()
+        try {
+            // YouTube Music isn't on the phone, so Play can't start here, and the card matches instead.
+            model.showHistoryEntry(entry, play = true)
+            until("the match asked YouTube Music") { asked.get() == 1 }
+            model.searchResult()
+            assertTrue(model.lookingUp)
+            release.countDown()
+            until("the match ended") { !model.lookingUp }
+            // Asked once: Search didn't start the match over.
+            assertEquals(1, asked.get())
+            assertEquals("https://music.youtube.com/watch?v=live0000000", model.destinationUrl())
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun searchingACardLeftWithoutALinkMakesItsLink() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "music.youtube.com") {
+                check(release.await(10, TimeUnit.SECONDS))
+                FakeSpotify.html(request, recentRecordings("live0000000" to "The Album"))
+            } else FakeSpotify.html(request, "{}", code = 503)
+        }
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band", album = "The Album"))
+        HistoryStore(prefs()).add(entry)
+        val model = model()
+        try {
+            model.showHistoryEntry(entry)
+            until("the match started") { model.uiState.isMatching }
+            // Opening the original stops the match, so the card has no link and nothing is making one.
+            model.openOriginal()
+            idle()
+            assertFalse(model.lookingUp)
+            assertNull(model.destinationUrl())
+            model.searchResult()
+            assertTrue(model.lookingUp)
+            release.countDown()
+            until("the link made for Copy and Share") { model.destinationUrl() == "https://music.youtube.com/watch?v=live0000000" }
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun searchingBeforeAndroidSaysWhatsOnThePhoneStillMakesTheLinkToShare() {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
         // Android's look at apps held, so a song from Recent waits on it to know whether it can play.
@@ -5730,6 +5890,357 @@ class MainViewModelTest {
         assertTrue(effects.filterIsInstance<Effect.Open>().single().url.contains("search"))
         // Copy and Share still have the song's link, though the wait that was to make it is over.
         until("the link made") { model.destinationUrl() != null }
+    }
+
+    @Test
+    fun anUncheckedRecentCardShowsBeforeTheAlbumAnswers() = withHeldRecentAlbum { model, entry, release, _ ->
+        assertEquals(entry.metadata, model.uiState.result)
+        assertFalse(model.uiState.isLoading)
+        assertFalse(model.uiState.isMatching)
+        release.countDown()
+        until("the album on the card and in Recent") { !model.lookingUp }
+        assertEquals(entry.metadata.copy(album = "The Album"), model.uiState.result)
+        assertEquals(model.uiState.result, model.uiState.history.single().metadata)
+        assertTrue(HistoryStore(prefs()).load().single().albumChecked)
+    }
+
+    @Test
+    fun searchingAnUncheckedRecentCardStillPreparesItsLinkAfterTheAlbumChanges() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val freshId = "live0000000"
+        withHeldRecentAlbum(other = { request ->
+            if (request.url.host == "music.youtube.com") FakeSpotify.html(request, recentRecordings(freshId to "The Album"))
+            else FakeSpotify.html(request, "{}", code = 503)
+        }) { model, _, release, _ ->
+            val effects = mutableListOf<Effect>()
+            model.viewModelScope.launch { model.effects.collect { effects += it } }
+            model.searchResult()
+            idle()
+            assertEquals(1, effects.size)
+            assertTrue(effects.filterIsInstance<Effect.Open>().single().url.contains("/search"))
+            assertNull(model.uiState.result?.album)
+            release.countDown()
+            until("the album answered and destination preparation finished") { model.uiState.result?.album == "The Album" && !model.lookingUp }
+            val fresh = "https://music.youtube.com/watch?v=$freshId"
+            assertEquals(fresh, model.destinationUrl())
+            assertEquals(fresh, HistoryStore(prefs()).load().single().destinationLinks["YOUTUBE_MUSIC"]?.url)
+            assertEquals(1, effects.size)
+        }
+    }
+
+    @Test
+    fun searchingACardWhoseLinkIsAlreadyMadeDoesNotLookItUpAgain() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        // An older matcher found this. YouTube Music doesn't answer now, so the card keeps it, to be looked up again next time.
+        fake.handler = { FakeSpotify.html(it, "{}", code = 503) }
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val older = PreparedLink(ytLink, exact = true, matchingEnabled = true, olderMatcher = 1)
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band", album = "The Album"), mapOf("YOUTUBE_MUSIC" to older))
+        HistoryStore(prefs()).add(entry)
+        val model = model()
+        val effects = mutableListOf<Effect>()
+        model.viewModelScope.launch { model.effects.collect { effects += it } }
+        model.showHistoryEntry(entry)
+        until("the card's link was made") { !model.lookingUp && model.uiState.resultDestination in model.uiState.destinationUrls }
+        val made = model.uiState.destinationUrls.getValue(model.uiState.resultDestination)
+        assertEquals(older, made)
+        val asked = fake.requestedUrls.count { "music.youtube.com" in it }
+        assertTrue(asked > 0)
+        model.searchResult()
+        assertFalse(model.uiState.isMatching)
+        assertFalse(model.lookingUp)
+        idle()
+        assertTrue(effects.filterIsInstance<Effect.Open>().single().url.contains("/search"))
+        assertEquals(asked, fake.requestedUrls.count { "music.youtube.com" in it })
+        assertEquals(made, model.uiState.destinationUrls[model.uiState.resultDestination])
+    }
+
+    @Test
+    fun anUncheckedRecentCardCanShareTheOriginalLinkWhileItsAlbumIsHeld() {
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        withHeldRecentAlbum { model, entry, _, _ ->
+            assertEquals(entry.link.url, model.destinationUrl())
+        }
+    }
+
+    @Test
+    fun anUncheckedRecentCardCanUseItsSavedMatchWhileOffline() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val saved = PreparedLink(ytLink, exact = true, matchingEnabled = true)
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band"), mapOf("YOUTUBE_MUSIC" to saved), albumChecked = false)
+        HistoryStore(prefs()).add(entry)
+        val model = model()
+        model.connectionChanged(online = false)
+        model.showHistoryEntry(entry)
+        idle()
+        assertEquals(entry.metadata, model.uiState.result)
+        assertEquals(ytLink, model.destinationUrl())
+        assertFalse(model.lookingUp)
+        assertTrue(fake.requestedUrls.none { it == "https://api.deezer.com/track/123" })
+    }
+
+    @Test
+    fun aLateRecentAlbumDoesNotReplaceTheNewerCard() = withHeldRecentAlbum { model, entry, release, finished ->
+        val next = HistoryEntry(checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/456")), MusicMetadata("Next", "Band"))
+        model.showHistoryEntry(next)
+        release.countDown()
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+        idle()
+        assertEquals(next.link, model.uiState.link)
+        assertEquals(next.metadata, model.uiState.result)
+        assertEquals(entry, HistoryStore(prefs()).load().single())
+    }
+
+    @Test
+    fun aFailedRecentAlbumCheckLeavesTheCardAndCanBeTriedAgain() = withHeldRecentAlbum(code = 503) { model, entry, release, _ ->
+        assertEquals(entry.metadata, model.uiState.result)
+        assertFalse(model.uiState.isLoading)
+        release.countDown()
+        until("the failed album check finished") { !model.lookingUp }
+        assertEquals(entry.metadata, model.uiState.result)
+        assertFalse(model.uiState.isLoading)
+        assertNull(model.uiState.error)
+        assertEquals(entry, HistoryStore(prefs()).load().single())
+        assertEquals(ytLink, model.destinationUrl())
+        model.clear()
+        assertNull(model.uiState.result)
+        model.showHistoryEntry(model.uiState.history.single())
+        until("the reopened card checked its album again") { !model.lookingUp }
+        assertEquals(2, fake.requestedUrls.count { it == "https://api.deezer.com/track/123" })
+        assertEquals(entry.metadata, model.uiState.result)
+        assertNull(model.uiState.error)
+        assertFalse(HistoryStore(prefs()).load().single().albumChecked)
+    }
+
+    @Test
+    fun aRecentAlbumCheckThatFindsNoAlbumKeepsTheSavedMatch() = withHeldRecentAlbum(album = "") { model, entry, release, _ ->
+        release.countDown()
+        until("the album check finished") { !model.lookingUp }
+        assertNull(model.uiState.result?.album)
+        assertEquals(entry.copy(albumChecked = true), HistoryStore(prefs()).load().single())
+    }
+
+    @Test
+    fun aRecentAlbumCheckRestoresTheLatestMatchForItsOwnLinkNotTheNewestEntry() {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        withHeldRecentAlbum(album = "") { model, entry, release, _ ->
+            val anotherUrl = "https://music.youtube.com/watch?v=other000000"
+            val another = HistoryEntry(
+                checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/456")),
+                MusicMetadata("Another", "Band"),
+                mapOf("YOUTUBE_MUSIC" to PreparedLink(anotherUrl, exact = true, matchingEnabled = true))
+            )
+            val recent = HistoryStore(prefs())
+            val latest = "https://music.youtube.com/watch?v=latest00000"
+            recent.remember(entry.link.url, "YOUTUBE_MUSIC", PreparedLink(latest, exact = true, matchingEnabled = true))
+            recent.add(another)
+            release.countDown()
+            until("the album check finished") { !model.lookingUp }
+            assertEquals(another, model.uiState.history.first())
+            assertEquals(entry.metadata, model.uiState.result)
+            assertEquals(latest, model.destinationUrl())
+        }
+    }
+
+    @Test
+    fun aRecentAlbumCheckCanFinishTheCardAfterRecentWasCleared() = withHeldRecentAlbum { model, _, release, _ ->
+        model.clearHistory()
+        release.countDown()
+        until("the album check finished") { !model.lookingUp }
+        assertEquals("The Album", model.uiState.result?.album)
+        assertTrue(model.uiState.history.isEmpty())
+        assertTrue(HistoryStore(prefs()).load().isEmpty())
+    }
+
+    @Test
+    fun aRecentSongSetToPlayRightAwayPlaysOnceWhenItsAlbumAnswers() = playRecentAlbum(tapPlay = false)
+
+    @Test
+    fun tappingPlayOnTheSavedCardDoesNotPlayAgainWhenTheAlbumAnswers() = playRecentAlbum(tapPlay = true)
+
+    @Test
+    fun aFreshRecentMatchPlaysTheRecordingOnTheAlbumThatJustArrived() = playRecentRecording(savedStudio = false, tapOpen = false)
+
+    @Test
+    fun playingARecentSongMatchesAgainWhenItsSavedLinkPredatesTheAlbum() = playRecentRecording(savedStudio = true, tapOpen = false)
+
+    @Test
+    fun openingARecentSongMatchesAgainWhenItsSavedLinkPredatesTheAlbum() = playRecentRecording(savedStudio = true, tapOpen = true)
+
+    @Test
+    fun aRecentAlbumDoesNotReuseAnAlbumlessLookupFromTheMatcherCache() {
+        val oldSearch = FakeSpotify().apply {
+            handler = { FakeSpotify.html(it, recentRecordings(ytLink.substringAfter("v=") to "Studio")) }
+        }
+        val cache = LookupCache(File(app.cacheDir, "lookups.json"), Dispatchers.Unconfined)
+        val matcher = ExactMatcher(oldSearch.client(), ioDispatcher = Dispatchers.Unconfined, cache = cache)
+        // The same source link was matched before it had an album.
+        val source = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val saved = runBlocking { matcher.lookup(MusicService.YOUTUBE_MUSIC, MusicMetadata("Remember", "Band"), link = source) }
+        assertEquals(ExactMatcher.Match.Found(ytLink), saved.match)
+        playRecentRecording(savedStudio = false, tapOpen = false, matchCache = cache)
+    }
+
+    private fun playRecentRecording(savedStudio: Boolean, tapOpen: Boolean, matchCache: LookupCache? = null) {
+        shadowOf(app.packageManager).installPackage(installedApp(ytMusic, "YouTube Music"))
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val playback = FakePlayback()
+        val studio = PreparedLink(ytLink, exact = true, matchingEnabled = true)
+        val links = if (savedStudio) mapOf("YOUTUBE_MUSIC" to studio, "YOUTUBE" to studio) else emptyMap()
+        val liveAlbum = "Live at the Hall"
+        val liveId = "live0000000"
+        val liveUrl = "https://music.youtube.com/watch?v=$liveId"
+        withHeldRecentAlbum(playback = playback, play = false, links = links, album = liveAlbum, matchCache = matchCache, other = { request ->
+            val body = when (request.url.host) {
+                "music.youtube.com" -> recentRecordings(ytLink.substringAfter("v=") to "Studio", liveId to liveAlbum)
+                "itunes.apple.com" -> """{"results":[]}"""
+                "api.deezer.com" -> """{"data":[]}"""
+                else -> "{}"
+            }
+            FakeSpotify.html(request, body)
+        }) { model, entry, release, _ ->
+            val effects = mutableListOf<Effect>()
+            model.viewModelScope.launch { model.effects.collect { effects += it } }
+            if (tapOpen) model.openResult() else model.playResult()
+            assertTrue(playback.songsAsked.isEmpty())
+            assertTrue(effects.isEmpty())
+            assertTrue(fake.requestedUrls.none { "youtubei/v1/search" in it })
+            release.countDown()
+            until("the destination action finished") {
+                !model.lookingUp && if (tapOpen) effects.isNotEmpty() else playback.songsAsked.isNotEmpty()
+            }
+            if (tapOpen) {
+                assertEquals(listOf(liveUrl), effects.filterIsInstance<Effect.Open>().map { it.url })
+                assertTrue(playback.songsAsked.isEmpty())
+            } else {
+                assertEquals(listOf(entry.metadata.copy(album = liveAlbum) to ytMusic), playback.songsAsked)
+                assertEquals(listOf(liveUrl), playback.linksAsked)
+            }
+            assertEquals(mapOf("YOUTUBE_MUSIC" to studio.copy(url = liveUrl)), HistoryStore(prefs()).load().single().destinationLinks)
+        }
+    }
+
+    @Test
+    fun tappingPlayWhileTheRecentAlbumIsHeldOpensSpotifySearchWhenThereIsNoMatch() = playRecentWithNoSpotifyMatch(tapPlay = true)
+
+    @Test
+    fun autoPlayingARecentSongAfterTheAlbumAnswersWithoutASpotifyMatchLeavesSearchOnTheCard() = playRecentWithNoSpotifyMatch(tapPlay = false)
+
+    private fun playRecentWithNoSpotifyMatch(tapPlay: Boolean) {
+        val spotify = MusicService.SPOTIFY
+        shadowOf(app.packageManager).installPackage(installedApp(spotify.packageName, "Spotify"))
+        prefs().edit().putString("default_target", "SPOTIFY").commit()
+        val playback = FakePlayback()
+        withHeldRecentAlbum(playback = playback, play = !tapPlay, links = emptyMap(), other = { request ->
+            val body = if (request.url.host == "labs.api.listenbrainz.org") "[]" else """{"results":[]}"""
+            FakeSpotify.html(request, body)
+        }) { model, _, release, _ ->
+            val effects = mutableListOf<Effect>()
+            model.viewModelScope.launch { model.effects.collect { effects += it } }
+            assertTrue(model.uiState.canPlayResult)
+            if (tapPlay) model.playResult()
+            assertTrue(effects.isEmpty())
+            release.countDown()
+            until("Play finished finding the link") { !model.uiState.playingResult && !model.lookingUp }
+            assertFalse(model.uiState.canPlayResult)
+            assertNull(model.uiState.player)
+            assertTrue(playback.songsAsked.isEmpty())
+            val expected = if (tapPlay) listOf("https://open.spotify.com/search/Remember%20Band") else emptyList()
+            assertEquals(expected, effects.filterIsInstance<Effect.Open>().map { it.url })
+        }
+    }
+
+    @Test
+    fun openingTheSavedCardsOriginalLinkDoesNotAlsoPlayItInTheDefaultApp() {
+        shadowOf(app.packageManager).installPackage(installedApp(ytMusic, "YouTube Music"))
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val playback = FakePlayback()
+        withHeldRecentAlbum(playback = playback) { model, entry, release, _ ->
+            val effects = mutableListOf<Effect>()
+            model.viewModelScope.launch { model.effects.collect { effects += it } }
+            model.openOriginal()
+            // Android can report the destination again after the original app opens.
+            model.selectResultDestination(Destination.Service(MusicService.YOUTUBE_MUSIC))
+            release.countDown()
+            until("the original opened and the saved card filled in") { effects.isNotEmpty() && !model.lookingUp }
+            assertEquals(listOf(entry.link.url), effects.filterIsInstance<Effect.Open>().map { it.url })
+            assertEquals("The Album", model.uiState.result?.album)
+            assertTrue(playback.songsAsked.isEmpty())
+        }
+    }
+
+    private fun playRecentAlbum(tapPlay: Boolean) {
+        shadowOf(app.packageManager).installPackage(installedApp(ytMusic, "YouTube Music"))
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
+        val playback = FakePlayback()
+        withHeldRecentAlbum(playback = playback, links = emptyMap()) { model, entry, release, _ ->
+            if (tapPlay) {
+                assertTrue(model.uiState.canPlayResult)
+                model.playResult()
+            }
+            assertTrue(playback.songsAsked.isEmpty())
+            release.countDown()
+            until("the saved song asked for") { playback.songsAsked.isNotEmpty() && !model.lookingUp }
+            // Preparing the link again must not pick up an autoplay request left behind by the tap.
+            model.selectResultDestination(Destination.Service(MusicService.YOUTUBE_MUSIC))
+            idle()
+            val enriched = entry.metadata.copy(album = "The Album")
+            assertEquals(listOf(enriched to ytMusic), playback.songsAsked)
+            assertEquals(listOf(ytLink), playback.linksAsked)
+            assertEquals(enriched, model.uiState.result)
+        }
+    }
+
+    private fun withHeldRecentAlbum(
+        code: Int = 200,
+        playback: FakePlayback? = null,
+        play: Boolean = playback != null,
+        links: Map<String, PreparedLink> = mapOf("YOUTUBE_MUSIC" to PreparedLink(ytLink, exact = true, matchingEnabled = true)),
+        album: String = "The Album",
+        matchCache: LookupCache? = null,
+        other: (Request) -> Response = { request ->
+            if (request.url.host == "music.youtube.com") FakeSpotify.html(request, recentRecordings(ytLink.substringAfter("v=") to "The Album"))
+            else FakeSpotify.html(request, "{}", code = 503)
+        },
+        verify: (MainViewModel, HistoryEntry, CountDownLatch, CountDownLatch) -> Unit
+    ) {
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val entry = HistoryEntry(link, MusicMetadata("Remember", "Band"), links, albumChecked = false)
+        HistoryStore(prefs()).add(entry)
+        fake.handler = { request ->
+            if (request.url.host == "api.deezer.com" && request.url.encodedPath == "/track/123") {
+                arrived.countDown()
+                check(release.await(10, TimeUnit.SECONDS))
+                FakeSpotify.html(request, """{"title":"Remember","artist":{"name":"Band"},"album":{"title":"$album"}}""", code = code)
+            } else {
+                other(request)
+            }
+        }
+        val resolverClient = fake.client().apply { dispatcher.idleCallback = Runnable { finished.countDown() } }
+        val model = model(playback = playback, resolverClient = resolverClient, matchCache = matchCache)
+        try {
+            model.refreshSystemState()
+            until("the system and Recent loaded") { model.uiState.systemStateKnown && model.uiState.history.isNotEmpty() }
+            model.showHistoryEntry(model.uiState.history.single(), play = play)
+            idle()
+            assertTrue(arrived.await(5, TimeUnit.SECONDS))
+            verify(model, entry, release, finished)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    private fun recentRecordings(vararg recordings: Pair<String, String>): String = recordings.joinToString(",", "{\"contents\":[", "]}") { (id, album) ->
+        """{"musicResponsiveListItemRenderer":{
+            "flexColumns":[
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Remember"}]}}},
+                {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Band • $album • 3:00"}]}}}
+            ],"playlistItemData":{"videoId":"$id"}
+        }}"""
     }
 
     @Test

@@ -44,7 +44,14 @@ internal data class HistoryEntry(
     val playedBy: String? get() = if (playedByUnknown) PLAYED_BY_UNKNOWN else metadata.playedBy
 
     /** With what the catalogue answered: an edition its service failed to give is asked again. */
-    fun afterAlbumLookup(latest: MusicMetadata) = metadata.withMissingCatalogueDetails(latest).let { copy(metadata = it, albumChecked = !it.editionUnread) }
+    fun afterAlbumLookup(latest: MusicMetadata): HistoryEntry {
+        val filled = metadata.withMissingCatalogueDetails(latest)
+        // The album can rule out a saved recording. A name hold is only a search while waiting to match it.
+        val links = if (filled.album == metadata.album) destinationLinks else destinationLinks.filterValues {
+            !it.exact && it.retry?.heldAtMs != null
+        }
+        return copy(metadata = filled, destinationLinks = links, albumChecked = !filled.editionUnread)
+    }
 }
 
 /** Keeps the most recent resolved items, newest first, in SharedPreferences. */
@@ -110,15 +117,17 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
     /** Updates what's known about an item, e.g. covers found for its songs, without changing recency. */
     fun update(sourceUrl: String, metadata: MusicMetadata, albumChecked: Boolean = false): List<HistoryEntry> {
         val updated = load().map { entry ->
-            if (entry.link.url == sourceUrl) {
-                // A cover lookup may finish with a snapshot taken before the album lookup, or before Spotify's words came
-                // off the artist: the artist stays as it was cut, as the words may be forgotten by then.
-                val latest = metadata.withMissingCatalogueDetails(entry.metadata)
-                val artist = if (entry.spotifyWordsOff) entry.metadata.artist else latest.artist
-                // The catalogue's answer doesn't say which app played it; the song kept says.
-                entry.copy(metadata = latest.copy(artist = artist, playedBy = entry.metadata.playedBy), albumChecked = entry.albumChecked || albumChecked)
-            } else {
-                entry
+            when {
+                entry.link.url != sourceUrl -> entry
+                albumChecked -> entry.afterAlbumLookup(metadata)
+                else -> {
+                    // A cover lookup may finish with a snapshot taken before the album lookup, or before Spotify's words came
+                    // off the artist: the artist stays as it was cut, as the words may be forgotten by then.
+                    val latest = metadata.withMissingCatalogueDetails(entry.metadata)
+                    val artist = if (entry.spotifyWordsOff) entry.metadata.artist else latest.artist
+                    // The catalogue's answer doesn't say which app played it; the song kept says.
+                    entry.copy(metadata = latest.copy(artist = artist, playedBy = entry.metadata.playedBy))
+                }
             }
         }
         return save(updated)
