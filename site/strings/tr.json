@@ -115,6 +115,10 @@
       "Bir şarkının başlığı ve sanatçısı sözler için LRCLIB, YouTube Music, NetEase Cloud Music, Letras ve Genius'a, akorlar için Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total ve ChordWiki'ye, bir cover'ın orijinalini bulmak için Apple'a, Japonca bir şarkının okunuşları için UtaTen'e gider. Çevirdiğiniz satırlar Google Translate'e veya MyMemory'ye, baktığınız kelime onlara veya Wiktionary'ye gider. ChatGPT'ye giriş yaptıysanız, baktığınız kelime satırıyla birlikte OpenAI'a gider. ChatGPT olmadan ya da yanıtı boş geldiğinde veya başarısız olduğunda, uygulamanın sözlüğünde gösterilen okunuşuyla bulunan Japonca bir kelime, onun yerine o okunuşun İngilizce anlamı olarak çevirmene gider; diğer kelimeler eskisi gibi gider. Bu, uygulamanın diline değil, çevirdiğiniz dile bağlıdır: İngilizceye çeviride o kelime için çevirmene hiçbir şey gitmez, Japoncaya çeviride ise eskisi gibi gider. Zaten sizin dilinizde olan sözler gönderilmez. Okunuşlar telefonunuzda hesaplanır. ChordWiki gizli bir tarayıcı sayfasında açılır; bu sayfa kendi betiklerini çalıştırır, uygulamanın tarayıcı depolamasında çerez tutabilir ve Cloudflare ile Google'a bağlanabilir. Maven Central'dan bir Japonca sözlük ve Hugging Face'ten bir konuşma modeli, Wi-Fi'da bir kez indirilir."
     ],
     [
+      "p",
+      "Yerel müzik dosyalarının sözlerini ararken (Lyric Video) gibi bir video notuyla biten dosya başlığında belirtilen şarkı adı ve sanatçı LRCLIB’e gönderilebilir. “Sanatçı - Kelime X Kelime” gibi bir dosya başlığında şarkı adındaki kelimelerin baş harfleri ve sanatçı adı YouTube Music’e gönderilebilir."
+    ],
+    [
       "h2",
       "Müziğinizi takip etme"
     ],
