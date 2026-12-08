@@ -252,6 +252,8 @@ class ListeningTest {
     val composeRule = createEmptyComposeRule()
 
     private val app: Application = ApplicationProvider.getApplicationContext()
+    /** The widget drawn as the app draws it, which a test that counts redraws puts back, so later ones draw it so too. */
+    private val redrawBefore = MainActivity.redrawRecentWidget
     private val fake = FakeSpotify()
     private var microphone = FakeMicrophone()
     private var controller: ActivityController<MainActivity>? = null
@@ -305,6 +307,7 @@ class ListeningTest {
         MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.lookAheadLyrics = true
+        MainActivity.redrawRecentWidget = redrawBefore
         MainActivity.milkdropFactory = ::NativeMilkdrop
         MainActivity.soundTapFactory = MainActivity.phoneSound::open
         MainActivity.lyricsLanguageFactory = null
@@ -1579,6 +1582,129 @@ class ListeningTest {
     }
 
     @Test
+    fun aSongSpotifyPickedSavedWithItsWordsIsLookedUpByItsArtistAloneOnceSpotifyPicksAgain() {
+        // As a build before PR #1406 saved a song Spotify picked by itself (Issue #1415): Spotify's words after the
+        // artist, and a YouTube Music link found by that name. Songs saved since sit above it.
+        val url = "https://www.google.com/search?q=Technologic%20by%20Daft%20Punk%20%E2%80%A2%20Recommended%20for%20you#length=284000"
+        val newer = (1..3).joinToString(",") { n ->
+            val song = "https://www.google.com/search?q=Song%20$n%20by%20Band%20$n"
+            """{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$song","url":"$song","title":"Song $n","artist":"Band $n"}"""
+        }
+        prefs().edit().putString(
+            HistoryStore.KEY_HISTORY,
+            """[$newer,{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic",
+              "artist":"Daft Punk • Recommended for you","tracks":[],"length":284000,"destinations":{"YOUTUBE_MUSIC":
+              {"url":"https://music.youtube.com/watch?v=wrongsong00","exact":true,"matchingEnabled":true,"matcher":$MATCH_VERSION}}}]"""
+        ).commit()
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") FakeSpotify.html(request, """[{"trackName":"Technologic","artistName":"Daft Punk","plainLyrics":"Buy it, use it"}]""")
+            else FakeSpotify.html(request, "{}")
+        }
+        // Spotify 9.2.4, free, as the Samsung had it: a song it picked by itself after a song from a search ended.
+        val spotify = appSession(MusicService.SPOTIFY.packageName, "Spotify", "spotify")
+        fun picks(title: String, artist: String) {
+            shadowOf(spotify).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, "$artist • Recommended for you")
+                .putString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST, artist).putLong(MediaMetadata.METADATA_KEY_DURATION, 240_000).build())
+            shadowOf(spotify).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f, SystemClock.elapsedRealtime())
+                .setExtras(android.os.Bundle().apply { putBoolean("com.spotify.music.extra.IS_RECOMMENDATION", true) }).build())
+        }
+        picks("D.A.N.C.E.", "Justice")
+        shadowOf(app.getSystemService(MediaSessionManager::class.java)).addController(spotify)
+        MainActivity.playbackFactory = { MediaSessionPlayback(it) }
+        val redraws = java.util.concurrent.atomic.AtomicInteger()
+        MainActivity.redrawRecentWidget = { redraws.incrementAndGet() }
+        MainActivity.lookAheadLyrics = true
+        launch()
+        val model = controllerModel()
+        fun saved() = model.uiState.history.first { it.metadata.title == "Technologic" }.metadata.artist
+        waitUntil(TIMEOUT_MS) { barShown() && redraws.get() > 0 }
+        // After one artist, Spotify's words could be a name's second half.
+        assertEquals("Daft Punk • Recommended for you", saved())
+        val drawn = redraws.get()
+        // Spotify picks a song by another artist.
+        picks("Nightcall", "Kavinsky")
+        shadowOf(spotify).executeOnMetadataChanged(spotify.metadata)
+        shadowOf(spotify).executeOnPlaybackStateChanged(spotify.playbackState)
+        waitUntil(TIMEOUT_MS) { saved() == "Daft Punk" }
+        // Saved so, and drawn again in the widget, though it's below the songs the launcher shows. A phone tells what
+        // watches Recent from outside the screen of a change each frame; here the test does.
+        assertEquals("Daft Punk", HistoryStore(prefs()).load().first { it.metadata.title == "Technologic" }.metadata.artist)
+        waitUntil(TIMEOUT_MS) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); redraws.get() > drawn }
+        assertTrue(composeRule.onAllNodes(hasText("Recommended for you", substring = true)).fetchSemanticsNodes().isEmpty())
+        composeRule.onNode(hasText("Technologic") and hasClickAction()).performScrollTo().performClick()
+        fun lyricsAsked() = fake.requestedUrls.filter { it.startsWith(LyricsFinder.SEARCH_URL) }.map { it.toHttpUrl() }
+            .filter { it.queryParameter("track_name") == "Technologic" }
+        waitUntil(TIMEOUT_MS) { lyricsAsked().isNotEmpty() && model.uiState.result?.title == "Technologic" }
+        assertEquals(listOf("Daft Punk"), lyricsAsked().map { it.queryParameter("artist_name") }.distinct())
+        assertEquals(MusicMetadata("Technologic", "Daft Punk", lengthMs = 284_000), model.uiState.result)
+        // Nothing is asked for by the name with the words, by link or YouTube Music's search, and the link found by it
+        // isn't opened.
+        waitUntil(TIMEOUT_MS) { fake.requestBodies.any { "Technologic" in it } }
+        // And nothing late either: the lookups the tap started have all ended.
+        quietNetwork()
+        val asked = fake.requestedUrls + fake.requestBodies
+        assertTrue(asked.toString(), asked.none { "Recommended" in it || "%E2%80%A2" in it || "•" in it })
+        assertTrue(model.uiState.destinationUrls.values.none { "wrongsong00" in it.url })
+    }
+
+    /**
+     * What Recent saves of a song [packageName] plays, opened from the bar, once Spotify's words are believed: its
+     * artist with them, as Spotify 9.2.4 names some songs it picks (Issue #1405), and no media ID or length.
+     */
+    private fun savedFromTheBar(packageName: String, label: String): String {
+        RecommendedWords(prefs()).run {
+            seen("Recommended for you", "Daft Punk")
+            seen("Recommended for you", "Justice")
+        }
+        val playing = appSession(packageName, label, label)
+        shadowOf(playing).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Let It Happen")
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Tame Impala • Recommended for you").build())
+        shadowOf(playing).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f, SystemClock.elapsedRealtime()).build())
+        shadowOf(app.getSystemService(MediaSessionManager::class.java)).addController(playing)
+        MainActivity.playbackFactory = { MediaSessionPlayback(it) }
+        launch()
+        waitUntil(TIMEOUT_MS) { barShown() }
+        composeRule.onNodeWithTag(NOW_PLAYING_TAG).performClick()
+        val model = controllerModel()
+        waitUntil(TIMEOUT_MS) { model.uiState.history.any { it.metadata.title == "Let It Happen" } }
+        val saved = model.uiState.history.single().metadata.artist
+        assertEquals(saved, HistoryStore(prefs()).load().single().metadata.artist)
+        return saved
+    }
+
+    @Test
+    fun aSongSpotifyPlaysWithItsWordsAndNoIdIsSavedByItsArtistAlone() {
+        assertEquals("Tame Impala", savedFromTheBar(MusicService.SPOTIFY.packageName, "Spotify"))
+    }
+
+    @Test
+    fun aSongAnotherAppPlaysWithSpotifysWordsAndNoIdIsSavedAsItsAppNamesIt() {
+        assertEquals("Tame Impala • Recommended for you", savedFromTheBar(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music"))
+    }
+
+    @Test
+    fun spotifysWordsLearnedOnceTheScreenIsGoneAreLeftForTheNextOne() {
+        // A song Spotify picked, saved before PR #1406, and a screen that came and went.
+        val url = "https://www.google.com/search?q=Technologic%20by%20Daft%20Punk%20%E2%80%A2%20Recommended%20for%20you"
+        val saved = """[{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic","artist":"Daft Punk • Recommended for you"}]"""
+        prefs().edit().putString(HistoryStore.KEY_HISTORY, saved).commit()
+        launch()
+        val model = controllerModel()
+        checkNotNull(controller).destroyAndSettle()
+        controller = null
+        // Spotify's words are learned with no screen up: the screen that's gone doesn't save Recent again, or keep a
+        // copy of it; the next screen reads it without them.
+        RecommendedWords(prefs()).seen("Recommended for you", "Justice")
+        RecommendedWords(prefs()).seen("Recommended for you", "Kavinsky")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(saved, prefs().getString(HistoryStore.KEY_HISTORY, null))
+        assertEquals("Daft Punk • Recommended for you", model.uiState.history.single().metadata.artist)
+        launch()
+        assertEquals("Daft Punk", controllerModel().uiState.history.single().metadata.artist)
+    }
+
+    @Test
     fun whenAnAdEndsTheBarAndThePlayerShowTheSongAtItsStartAsLongAsItIs() {
         // Free YouTube Music as a phone had it (the Samsung, 2026-11-26): a song's first play there, behind two ads under
         // its name, 15 and 20 s long, with nothing to tell them from the song by until each ends.
@@ -2306,8 +2432,9 @@ class ListeningTest {
         val saved = HistoryStore(prefs()).load().first()
         assertEquals(MusicMetadata("Demo", "Band", artworkUrl = "https://example.com/demo.jpg"), saved.metadata)
         assertEquals(null, saved.link.service)
-        // Shazam's cover is enough; nothing else is looked up. The cover loads on its own, after the title shows: on a
-        // busy machine its request came after the title was seen.
+        // Shazam's cover is enough; nothing else is looked up. The cover loads on its own, after the title shows, by the
+        // card or by the launcher's shortcut to Recent (`AppShortcuts`): on a busy machine its request came after the
+        // title was seen, and the wait is for either.
         fun hosts() = fake.requestedUrls.map { it.toHttpUrl().host }.distinct()
         waitUntil(TIMEOUT_MS) { "example.com" in hosts() }
         assertEquals(listOf("amp.shazam.com", "example.com"), hosts())
@@ -6083,6 +6210,11 @@ class ListeningTest {
         click(string(R.string.floating_next_line))
         assertTrue(prefs().getBoolean("floating_previous_line", false))
         assertFalse(prefs().getBoolean("floating_next_line", true))
+        // The visuals behind them are switched on and off the same way.
+        click(string(R.string.floating_visuals))
+        assertTrue(prefs().getBoolean("floating_visuals", false))
+        click(string(R.string.floating_visuals))
+        assertFalse(prefs().getBoolean("floating_visuals", true))
         hearing.song("Demo", 12.5)
         hearing.song("Demo", 12.6)
         waitUntil(TIMEOUT_MS) { shown("Demo two") && shown("Demo one") && !shown("Demo three") }

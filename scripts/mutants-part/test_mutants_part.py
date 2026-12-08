@@ -58,6 +58,108 @@ class Lived(unittest.TestCase):
         self.assertEqual(total, 2)
         self.assertEqual(len(set(rows)), 2)
 
+    def test_a_compose_shape_says_what_kills_it(self):
+        report = """<mutations>
+          <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Math</mutator><lineNumber>3</lineNumber><indexes><index>7</index></indexes><description>Replaced bitwise AND with OR</description></mutation>
+          <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Math</mutator><lineNumber>4</lineNumber><indexes><index>9</index></indexes><description>Replaced bitwise OR with AND</description></mutation>
+          <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Negate</mutator><lineNumber>5</lineNumber><indexes><index>11</index></indexes><description>negated conditional</description></mutation>
+          <mutation status="KILLED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Negate</mutator><lineNumber>6</lineNumber><indexes><index>12</index></indexes><description>negated conditional</description></mutation>
+          <mutation status="NO_COVERAGE"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Void</mutator><lineNumber>6</lineNumber><indexes><index>13</index></indexes><description>removed call to updateScope</description></mutation>
+          <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Void</mutator><lineNumber>7</lineNumber><indexes><index>15</index></indexes><description>removed call to updateScope</description></mutation>
+          <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Negate</mutator><lineNumber>8</lineNumber><indexes><index>17</index></indexes><description>negated conditional</description></mutation>
+          <mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Row</mutatedMethod><methodDescription>(ILandroidx/compose/runtime/Composer;II)V</methodDescription><mutator>Negate</mutator><lineNumber>9</lineNumber><indexes><index>19</index></indexes><description>negated conditional</description></mutation>
+        </mutations>"""
+        desc = "(ILandroidx/compose/runtime/Composer;II)V"
+        shapes = "".join(
+            f"pkg.AKt\tRow\t{desc}\t{mutator}\t{index}\t{shape}\t{names}\n"
+            for mutator, index, shape, names in [
+                ("Math", 7, "DEFAULT", "count"),
+                ("Math", 9, "REMEMBER", "text,count"),
+                ("Negate", 11, "BITS", "text"),
+                ("Negate", 12, "RESTART", ""),
+                ("Void", 13, "RESTART", ""),
+                ("Void", 15, "RESTART", ""),
+                ("Negate", 17, "BITS", ""),
+            ]
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "mutations.xml").write_text(report)
+            (Path(folder) / "shapes.tsv").write_text(shapes)
+            rows, total = mutants_part.lived(Path(folder) / "mutations.xml", Path(folder) / "shapes.tsv")
+        self.assertEqual(total, 8)
+        self.assertEqual(
+            [row.split(" [class=")[0] for row in rows],
+            [
+                "A.kt:3  survived: Replaced bitwise AND with OR (Compose $default mask of count: test a call that passes it and one that leaves the default)",
+                "A.kt:4  survived: Replaced bitwise OR with AND (Compose remember keys text, count: change one key alone and check the result is worked out again)",
+                "A.kt:5  survived: negated conditional (Compose $dirty/$changed bits of text: change it alone and check the screen follows)",
+                "A.kt:6  no coverage: removed call to updateScope (Compose restart bookkeeping: the composable reads no state, so the call never runs)",
+                "A.kt:7  survived: removed call to updateScope (Compose restart: change a state it reads alone and check the screen follows)",
+                "A.kt:8  survived: negated conditional (Compose $dirty/$changed bits of its parameters: change it alone and check the screen follows)",
+                "A.kt:9  survived: negated conditional",
+            ],
+        )
+
+    def test_a_restart_no_test_reached_is_not_said_to_read_no_state(self):
+        # Row's check of its scope ran (and was killed), so its updateScope not running means Row reads no state.
+        # No test composed Column: its restart says nothing of what Column reads.
+        def mutation(method, line, status, index, description):
+            return f"<mutation status=\"{status}\"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>{method}</mutatedMethod><methodDescription>{desc}</methodDescription><mutator>M{index}</mutator><lineNumber>{line}</lineNumber><indexes><index>{index}</index></indexes><description>{description}</description></mutation>"
+
+        desc = "(Landroidx/compose/runtime/Composer;I)V"
+        report = "<mutations>" + "".join([
+            mutation("Row", 2, "KILLED", 1, "negated conditional"),
+            mutation("Row", 2, "NO_COVERAGE", 2, "removed call to updateScope"),
+            mutation("Column", 3, "NO_COVERAGE", 3, "negated conditional"),
+            mutation("Column", 3, "NO_COVERAGE", 4, "removed call to updateScope"),
+        ]) + "</mutations>"
+        shapes = "".join(f"pkg.AKt\t{method}\t{desc}\tM{index}\t{index}\tRESTART\t\n" for method, index in [("Row", 1), ("Row", 2), ("Column", 3), ("Column", 4)])
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "mutations.xml").write_text(report)
+            (Path(folder) / "shapes.tsv").write_text(shapes)
+            rows, _ = mutants_part.lived(Path(folder) / "mutations.xml", Path(folder) / "shapes.tsv")
+        self.assertEqual(
+            [row.split(" [class=")[0] for row in rows],
+            [
+                "A.kt:2  no coverage: removed call to updateScope (Compose restart bookkeeping: the composable reads no state, so the call never runs)",
+                "A.kt:3  no coverage: negated conditional (Compose restart: no test reaches this path, so compose it in one first)",
+                "A.kt:3  no coverage: removed call to updateScope (Compose restart: no test reaches this path, so compose it in one first)",
+            ],
+        )
+
+    def test_an_early_return_reached_does_not_mark_another_restart_composed(self):
+        # Reaching an early return's restart at line 10 does not mean any test reached the closing brace at line 25.
+        def mutation(line, status, index, description):
+            return f"<mutation status=\"{status}\"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.AKt</mutatedClass><mutatedMethod>Banner</mutatedMethod><methodDescription>{desc}</methodDescription><mutator>M{index}</mutator><lineNumber>{line}</lineNumber><indexes><index>{index}</index></indexes><description>{description}</description></mutation>"
+
+        desc = "(ZLandroidx/compose/runtime/Composer;I)V"
+        report = "<mutations>" + "".join([
+            mutation(10, "KILLED", 1, "negated conditional"),
+            mutation(10, "NO_COVERAGE", 2, "removed call to updateScope"),
+            mutation(25, "NO_COVERAGE", 3, "negated conditional"),
+            mutation(25, "NO_COVERAGE", 4, "removed call to updateScope"),
+        ]) + "</mutations>"
+        shapes = "".join(f"pkg.AKt\tBanner\t{desc}\tM{index}\t{index}\tRESTART\t\n" for index in (1, 2, 3, 4))
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "mutations.xml").write_text(report)
+            (Path(folder) / "shapes.tsv").write_text(shapes)
+            rows, _ = mutants_part.lived(Path(folder) / "mutations.xml", Path(folder) / "shapes.tsv")
+        self.assertEqual(
+            [row.split(" [class=")[0] for row in rows],
+            [
+                "A.kt:10  no coverage: removed call to updateScope (Compose restart bookkeeping: the composable reads no state, so the call never runs)",
+                "A.kt:25  no coverage: negated conditional (Compose restart: no test reaches this path, so compose it in one first)",
+                "A.kt:25  no coverage: removed call to updateScope (Compose restart: no test reaches this path, so compose it in one first)",
+            ],
+        )
+
+    def test_names_left_out_are_said_plainly(self):
+        self.assertEqual(mutants_part.label("DEFAULT", [], "SURVIVED"), "$default mask of a parameter: test a call that passes it and one that leaves the default")
+        self.assertEqual(mutants_part.label("REMEMBER", [], "SURVIVED"), "remember keys unnamed: change one key alone and check the result is worked out again")
+
+    def test_with_no_shapes_written_rows_are_as_before(self):
+        self.assertEqual(mutants_part.shapes(Path("/nonexistent/shapes.tsv")), {})
+
     def test_what_no_test_caught_is_listed_by_file_and_line(self):
         report = """<mutations>
           <mutation status='KILLED'><sourceFile>A.kt</sourceFile><lineNumber>3</lineNumber><description>killed</description></mutation>
