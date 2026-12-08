@@ -19,15 +19,10 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.Implementation
-import org.robolectric.annotation.Implements
-import org.robolectric.shadows.ShadowConnectivityManager
 import org.robolectric.shadows.ShadowLog
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(shadows = [ActivityFactoriesTest.NetworkCost::class])
 class ActivityFactoriesTest {
     @get:Rule
     val files = TemporaryFolder()
@@ -58,49 +53,41 @@ class ActivityFactoriesTest {
         memory(3L * 1024 * 1024 * 1024)
         withSound(samples = 1) {
             fun listener(context: Context) = checkNotNull(MainActivity.singingFactory(context, fake.inlineClient()))
-            try {
-                assertNull(listener(noNetwork).hear(null, null))
-                val active = listener(app)
-                NetworkCost.metered = true
-                assertNull(active.hear(null, null))
-                assertEquals(emptyList<String>(), fake.requestedUrls)
+            assertNull(listener(noNetwork).hear(null, null))
+            val active = listener(app)
+            app.useNetwork(NETWORK_MOBILE)
+            assertNull(active.hear(null, null))
+            assertEquals(emptyList<String>(), fake.requestedUrls)
 
-                assertFalse(active.fetchModel())
-                assertEquals(listOf(WhisperModel.URL), fake.requestedUrls)
+            assertFalse(active.fetchModel())
+            assertEquals(listOf(WhisperModel.URL), fake.requestedUrls)
 
-                NetworkCost.metered = false
-                assertNull(active.hear(null, null))
-                assertEquals(listOf(WhisperModel.URL, WhisperModel.URL), fake.requestedUrls)
+            app.useNetwork(NETWORK_WIFI)
+            assertNull(active.hear(null, null))
+            assertEquals(listOf(WhisperModel.URL, WhisperModel.URL), fake.requestedUrls)
 
-                val saved = savedModel()
-                val offline = listener(object : ContextWrapper(noNetwork) {
-                    override fun getNoBackupFilesDir() = saved
-                })
-                assertNull(offline.hear(null, null))
-                assertFalse(offline.missesModel)
-                assertEquals(listOf(WhisperModel.URL, WhisperModel.URL), fake.requestedUrls)
-            } finally {
-                NetworkCost.metered = true
-            }
+            val saved = savedModel()
+            val offline = listener(object : ContextWrapper(noNetwork) {
+                override fun getNoBackupFilesDir() = saved
+            })
+            assertNull(offline.hear(null, null))
+            assertFalse(offline.missesModel)
+            assertEquals(listOf(WhisperModel.URL, WhisperModel.URL), fake.requestedUrls)
         }
     }
 
     @Test
     fun theJapaneseDictionaryOnlyDownloadsOnUnmeteredData() = runBlocking {
-        try {
-            fun dictionary(context: Context) = checkNotNull(MainActivity.uniDicFactory(context, fake.inlineClient()))
-            assertNull(dictionary(noNetwork).tokenizer(fetch = true))
-            val active = dictionary(app)
-            NetworkCost.metered = true
-            assertNull(active.tokenizer(fetch = true))
-            assertEquals(emptyList<String>(), fake.requestedUrls)
+        fun dictionary(context: Context) = checkNotNull(MainActivity.uniDicFactory(context, fake.inlineClient()))
+        assertNull(dictionary(noNetwork).tokenizer(fetch = true))
+        val active = dictionary(app)
+        app.useNetwork(NETWORK_MOBILE)
+        assertNull(active.tokenizer(fetch = true))
+        assertEquals(emptyList<String>(), fake.requestedUrls)
 
-            NetworkCost.metered = false
-            assertNull(active.tokenizer(fetch = true))
-            assertEquals(listOf(UniDic.URL), fake.requestedUrls)
-        } finally {
-            NetworkCost.metered = true
-        }
+        app.useNetwork(NETWORK_WIFI)
+        assertNull(active.tokenizer(fetch = true))
+        assertEquals(listOf(UniDic.URL), fake.requestedUrls)
     }
 
     @Test
@@ -201,15 +188,5 @@ class ActivityFactoriesTest {
     private fun memory(bytes: Long) {
         val memory = ActivityManager.MemoryInfo().apply { totalMem = bytes }
         shadowOf(app.getSystemService(ActivityManager::class.java)).setMemoryInfo(memory)
-    }
-
-    @Implements(ConnectivityManager::class)
-    class NetworkCost : ShadowConnectivityManager() {
-        @Implementation
-        override fun isActiveNetworkMetered() = metered
-
-        companion object {
-            var metered = true
-        }
     }
 }

@@ -4993,7 +4993,7 @@ class MainViewModelTest {
         val recording = song.copy(recordingId = "video-release", artworkUrl = "https://example.net/video-cover.jpg")
         LeadStore(prefs()).save(recording, 4_000)
         val playback = FakePlayback()
-        val video = following(app = "com.example.video").copy(video = true, durationMs = 65_000)
+        val video = following(app = "com.example.video").copy(video = true, durationMs = 65_000, recording = recording.recordingId)
         val model = lyricsModel(playback, app = video, song = recording)
         model.toggleSavedLine(0)
         val first = model.uiState.savedLines.single()

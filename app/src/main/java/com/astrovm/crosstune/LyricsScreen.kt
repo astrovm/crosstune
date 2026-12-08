@@ -79,7 +79,6 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import android.icu.text.BreakIterator
 import androidx.compose.foundation.systemGestureExclusion
 import android.os.SystemClock
@@ -3508,12 +3507,6 @@ private fun WholeWordsRuby(parts: List<Ruby>, style: TextStyle, scale: Float) {
     }
 }
 
-/** Text as big as it's set, [largest], or as [wholeWordsSize] makes it smaller. */
-private data class WholeWords(private val largest: TextUnit) : TextAutoSize {
-    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
-        wholeWordsSize(text.text, largest, kept = emptySet(), fits = { true }) { performLayout(constraints, text, it) }
-}
-
 /** Whether each of [readings], over words in [style] made a given size and [scale] times as big as them, is no wider than [width]. */
 internal fun TextMeasurer.readingsFit(readings: List<String>, style: TextStyle, scale: Float, width: Int): (TextUnit) -> Boolean =
     { size -> readings.all { measure(it, readingStyle(style.copy(fontSize = size), scale)).size.width <= width } }
@@ -3536,17 +3529,11 @@ internal fun insideReadPieces(parts: List<Ruby>): Set<Int> {
  */
 internal fun wholeWordsSize(text: String, largest: TextUnit, kept: Set<Int>, fits: (TextUnit) -> Boolean, layout: (TextUnit) -> TextLayoutResult): TextUnit {
     val breaks = BreakIterator.getLineInstance().apply { setText(text) }
-    var size = largest.value
-    while (size > SMALLEST_FITTED.value) {
+    return wholeWordsSize(largest.value, SMALLEST_FITTED.value) { size ->
         val laidOut = layout(size.sp)
-        if ((0 until laidOut.lineCount - 1).map(laidOut::getLineEnd).all { breaks.isBoundary(it) && it !in kept } && fits(size.sp)) return size.sp
-        size -= FITTING_STEP
-    }
-    return SMALLEST_FITTED
+        (0 until laidOut.lineCount - 1).map(laidOut::getLineEnd).any { !breaks.isBoundary(it) || it in kept } || !fits(size.sp)
+    }.sp
 }
-
-/** How much smaller, in sp, each size [WholeWords] tries is than the last. */
-internal const val FITTING_STEP = 0.5f
 
 /**
  * What ChatGPT says the whole song is about, as it writes it; or that the plan's used up, or it

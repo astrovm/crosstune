@@ -2471,6 +2471,15 @@ class MainActivityTest {
     fun aRecentAlbumFoundBeforeLinksCountedIsLookedUpAgain() =
         assertRecentAlbumOpens(storedAt = beforeLinksCounted, opened = "https://tidal.com/browse/album/8", searches = 1)
 
+    /**
+     * PR #1473: what was found before a credit's guests and separators were read in wide and styled letters, and before a
+     * separator that starts a credit was read as part of its name, as "X JAPAN", is found again, even at the last version
+     * main kept anything at.
+     */
+    @Test
+    fun aRecentAlbumFoundBeforeWideCreditsWereReadIsLookedUpAgain() =
+        assertRecentAlbumOpens(storedAt = HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, opened = "https://tidal.com/browse/album/8", searches = 1)
+
     @Test
     fun aRecentAlbumFoundSinceLinksCountedOpensWhatItKept() =
         assertRecentAlbumOpens(storedAt = null, opened = "https://tidal.com/browse/album/7", searches = 0)

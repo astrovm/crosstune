@@ -1504,6 +1504,7 @@ class PlaybackTest {
         assertNull(checkNotNull(playback.nowPlaying()) { "Expected playback.nowPlaying() to be non-null" }.offsetMs)
         assertTrue(checkNotNull(playback.nowPlaying()) { "Expected playback.nowPlaying() to be non-null" }.ad)
         assertEquals("com.google.android.apps.youtube.music:duration:325474", playback.recording(raining)?.recordingId)
+        assertEquals("com.google.android.apps.youtube.music:duration:325474", seen.last()?.recording)
         assertEquals(listOf(325_474L), lengths.known("It's Raining Men", "The Weather Girls"))
         // Then the song itself starts over from 0, and plays.
         val song = MediaMetadata.Builder(music.metadata).putLong(MediaMetadata.METADATA_KEY_DURATION, 325_474).build()
@@ -4018,6 +4019,8 @@ class PlaybackTest {
         shadowOf(sessions).addController(controller)
         assertEquals("com.google.android.apps.youtube.music:video-one", playback.nowPlaying()?.named?.recordingId)
         assertEquals(link, playback.nowPlaying()?.named?.url)
+        // Followed, it names the same recording, so how far it's ahead is kept for it, and another one is told apart.
+        assertEquals("com.google.android.apps.youtube.music:video-one", followed(checkNotNull(playback.nowPlaying()).metadata).last()?.recording)
         val other = checkNotNull(playback.nowPlaying()) { "Expected playback.nowPlaying() to be non-null" }.metadata.copy(recordingId = "com.google.android.apps.youtube.music:video-two")
         assertNull(followed(other).last())
         val uriId = player("com.spotify.music", "Spotify", "Demo", "Band", art = mapOf(MediaMetadata.METADATA_KEY_MEDIA_ID to "spotify:track:4Z8W4fKeB5YxbusRsdQVPb"))
@@ -9030,7 +9033,7 @@ class PlaybackTest {
     @Config(shadows = [AskThrows::class])
     fun anAppThatThrowsWhenAskedIsNotTakenToPlay() = runBlocking {
         allow()
-        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Other", "Band"))
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Other", "Band", state = PlaybackState.STATE_PAUSED))
         // An ask that goes through afterTold catches a transport error without crashing, and never plays when it must start.
         assertTrue(playback.playSong(song, "com.spotify.music"))
         assertFalse(playback.playSong(song, "com.spotify.music", mustStart = true))

@@ -103,14 +103,14 @@ final class AppMutationExclusions {
         place("CrosstuneWidget.kt", "CrosstuneWidgetKt", "WidgetContent$lambda$0$1$0", 327, 335, "Spacer(GlanceModifier.width(6.dp))", "Spacer(GlanceModifier.width(6.dp))", "56364e69ce0d"),
         place("CrosstuneWidget.kt", "CrosstuneWidgetKt", "WidgetContent$lambda$0$1$0$0", 310, "Spacer(GlanceModifier.width(10.dp))", "7327ce4842a0"),
         place("Destinations.kt", "DestinationStore", "_init_$lambda$1", 89, "private val isInstalled: (String) -> Boolean = { true }", "b9debf6c6cf1"),
-        place("ExactMatcher.kt", "ExactMatcher", "beforeTrailingWord", 2471, "if (start < 1 || !isPatternSpace(this[start - 1]) || !endsWi", "7644b9f900ca"),
-        place("ExactMatcher.kt", "ExactMatcher", "deezerNames", 2729, "val artistId = deezerArtistId(first) ?: return emptyList()", "8459e35a3ae5"),
-        place("ExactMatcher.kt", "ExactMatcher", "equivalentAlbumReleases", 2037, 2040, "if (live || !names.appleFound) return emptySet()", "if (primary != null && group.size > 1) {", "0def2fb07959"),
-        place("ExactMatcher.kt", "ExactMatcher", "isTheSongInAnotherScript", 2925, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
-        place("ExactMatcher.kt", "ExactMatcher", "knownVideoFitsSource", 1610, "if (videoNamesDifferentEdition(row.name, names)) return fals", "3decf0d8e206"),
-        place("ExactMatcher.kt", "ExactMatcher", "pickedFrom", 2405, "val off = row.lengthMs?.let { length -> search.names.lengths", "12178e5a0917"),
-        place("ExactMatcher.kt", "ExactMatcher", "titleIn", 3117, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
-        place("ExactMatcher.kt", "ExactMatcher", "withoutLatinCredit", 2966, 2969, "if (open < 1 || !title.endsWith(')')) return title", "if (')' in credit) return title", "d1fb5e6de38c"),
+        place("ExactMatcher.kt", "ExactMatcher", "beforeTrailingWord", 2473, "if (start < 1 || !isPatternSpace(this[start - 1]) || !endsWi", "7644b9f900ca"),
+        place("ExactMatcher.kt", "ExactMatcher", "deezerNames", 2731, "val artistId = deezerArtistId(first) ?: return emptyList()", "8459e35a3ae5"),
+        place("ExactMatcher.kt", "ExactMatcher", "equivalentAlbumReleases", 2039, 2042, "if (live || !names.appleFound) return emptySet()", "if (primary != null && group.size > 1) {", "0def2fb07959"),
+        place("ExactMatcher.kt", "ExactMatcher", "isTheSongInAnotherScript", 2927, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
+        place("ExactMatcher.kt", "ExactMatcher", "knownVideoFitsSource", 1612, "if (videoNamesDifferentEdition(row.name, names)) return fals", "3decf0d8e206"),
+        place("ExactMatcher.kt", "ExactMatcher", "pickedFrom", 2407, "val off = row.lengthMs?.let { length -> search.names.lengths", "12178e5a0917"),
+        place("ExactMatcher.kt", "ExactMatcher", "titleIn", 3119, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
+        place("ExactMatcher.kt", "ExactMatcher", "withoutLatinCredit", 2968, 2971, "if (open < 1 || !title.endsWith(')')) return title", "if (')' in credit) return title", "d1fb5e6de38c"),
         place("Feedback.kt", "ComposableSingletons$FeedbackKt", "lambda__799765584$lambda$0", 410, "icon = { AppIcon(R.drawable.ic_feedback, contentDescription ", "272452b6a07a"),
         place("Feedback.kt", "FeedbackKt", "SendDialog$lambda$2$1", 534, 535, "else AppIcon(R.drawable.ic_send, contentDescription = null, ", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "6c4be8956ddf"),
         place("Feedback.kt", "Report", "getComment", 81, "val comment: String = \"\",", "836aaa691467"),
@@ -156,46 +156,46 @@ final class AppMutationExclusions {
         place("ListeningScreen.kt", "ListeningScreenKt", "Waves$lambda$1$0", 77, 79, "drawCircle(color.copy(alpha = 0.3f * (1 - grown)), radius = ", "},", "a2dcc0e73ae1"),
         place("LyricsFinder.kt", "LyricsFinderKt", "inCaseOf", 552, "written.first().isUpperCase() -> replaceFirstChar(Char::uppe", "a5bc277de6ff"),
         place("LyricsFinder.kt", "LyricsFinderKt", "isLostLetter", 537, "letter.code > 0x7F && letter.isLetter() && Character.Unicode", "5728dc484129"),
-        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__2020745791$lambda$0", 1310, "AppIcon(R.drawable.ic_translate, contentDescription = null, ", "070d44032e96"),
-        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__157414285$lambda$0", 1140, 1141, "AppIcon(R.drawable.ic_download, contentDescription = null, m", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "dc39e185ba16"),
-        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__2089500128$lambda$0", 442, "LyricsMessage(Modifier.semantics { contentDescription = load", "ac16c7d9ea57"),
-        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__2130154271$lambda$0", 1094, 1095, "AppIcon(R.drawable.ic_check, contentDescription = null, modi", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "919b973ddae5"),
-        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__688929502$lambda$0", 3368, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "729a5b909474"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "BreathingButton$lambda$0", 1948, "val breath by transition.animateFloat(1f, 0.35f, infiniteRep", "c3ef9e2795db"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "BreathingButton$lambda$2$0$0$0", 1951, "Icon(painterResource(icon), contentDescription = stringResou", "d3be53198c32"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$13", 1602, "CoverArt(song.artworkUrl, loadArtwork, size = 40.dp)", "422a622f2df6"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$13$0$1$0$0", 1609, "items(lines, key = { \"line|${it.index}\" }) { line ->", "8cd46c2b0dca"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$13$0$1$0$2", 1633, "items(others, key = { \"kept|${it.text}|${it.line}\" }) { save", "9d179e8c41a5"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "ChordedLine$lambda$14$0", 2667, 2675, "val places = layout?.let { chordPlaces(chords.over, labels.m", "}", "87c68657a311"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "LineAction$lambda$1", 3182, "leadingIcon = { AppIcon(icon, contentDescription = null, mod", "faa9939688da"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "ListenAlongButton$lambda$1", 1923, "val background by animateColorAsState(if (listening) Materia", "87c936f58f4b"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "ListenAlongButton$lambda$3$0", 1928, 1931, "val beat = if (listening) pulse else 1f", "}", "3e2c95fdc139"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "LitButton$lambda$0", 1972, "val background by animateColorAsState(if (on) MaterialTheme.", "a6b3318ec55d"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "LitButton$lambda$1", 1973, "val tint by animateColorAsState(if (on) MaterialTheme.colorS", "cfb9654fee95"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "LoadingLines", 2105, 2119, "private fun LoadingLines() {", "}", "7e5bfa404441"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "LoadingLines$lambda$0", 2107, "val breath by transition.animateFloat(0.25f, 0.6f, infiniteR", "f65edd216754"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "LyricLineText$lambda$3$0", 2424, 2427, "scaleY = scale", "compositingStrategy = CompositingStrategy.ModulateAlpha", "4f51afa36615"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "LyricsHeader$lambda$2", 628, "var skippedNext by remember { mutableStateOf<Boolean?>(null)", "c86b40d75b2d"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "LyricsHeader$lambda$8$0", 642, "skippedNext = next", "ed1c48309354"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "LyricsHeader$lambda$9$2$0", 704, "alpha = 1f - (abs(swiped.value) / size.width).coerceIn(0f, 1", "c9193817e17d"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "MenuAction", 2067, "AppIcon(icon, contentDescription = null, modifier = Modifier", "66b97905e439"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "MenuSwitch", 2089, "if (icon != null) AppIcon(icon, contentDescription = null, m", "cd5af5e86248"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "RubyLine_jA1GFJw$lambda$7$0", 2795, "}", "0bf0a088a649"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "SingingModelOffer$lambda$6", 1128, "Spacer(Modifier.width(12.dp))", "385c240ebdc8"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "SizeSlider", 1507, "AppIcon(icon, contentDescription = null, modifier = Modifier", "8e91be6ebc3d"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "SongsNamed", 3638, "AppIcon(R.drawable.ic_music_note, contentDescription = null,", "4c6d7d7f0573"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "StudyMenu$lambda$1", 1555, "HorizontalDivider(Modifier.padding(vertical = 4.dp))", "95e3581ce781"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "VisualsMenu$lambda$1", 1995, 2024, "HorizontalDivider(Modifier.padding(vertical = 4.dp))", "HorizontalDivider(Modifier.padding(vertical = 4.dp))", "6d656a2bbbd7"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "fadedAtEdges", 1190, "}", "d10b36aa74a5"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "fadedAtEdges$lambda$0", 1185, 1190, "val item = info.visibleItemsInfo.firstOrNull { it.index == i", "}", "7cbcb4735010"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "fadedEdges", 1170, "}", "d10b36aa74a5"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "fadedEdges$lambda$0", 1165, "private fun Modifier.fadedEdges(): Modifier = graphicsLayer ", "b19b3a605293"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "fadedEdges$lambda$1", 1166, 1170, "drawContent()", "}", "b0ad8c80d8b6"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "lineAlpha", 2453, "place < 0 -> 0.4f", "801caa5f4ac1"),
-        place("LyricsScreen.kt", "LyricsScreenKt$LyricsHeader$1$1", "invokeSuspend", 632, "skippedNext = null", "ad3acaa67fd5"),
-        place("LyricsScreen.kt", "LyricsScreenKt$LyricsHeader$2$2$1", "invoke$lambda$3", 694, "change.consume()", "69b4ec2b4702"),
-        place("LyricsScreen.kt", "LyricsScreenKt$LyricsScreen$9$1$1$1$1", "invokeSuspend", 365, "if (awaitPointerEvent(PointerEventPass.Initial).changes.any ", "450f37caec30"),
-        place("LyricsScreen.kt", "LyricsScreenKt$LyricsScreen$9$1$2$1", "invoke-ZmokQxo", 371, "touches++", "ab105ecdb502"),
+        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__2020745791$lambda$0", 1309, "AppIcon(R.drawable.ic_translate, contentDescription = null, ", "070d44032e96"),
+        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__157414285$lambda$0", 1139, 1140, "AppIcon(R.drawable.ic_download, contentDescription = null, m", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "dc39e185ba16"),
+        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__2089500128$lambda$0", 441, "LyricsMessage(Modifier.semantics { contentDescription = load", "ac16c7d9ea57"),
+        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__2130154271$lambda$0", 1093, 1094, "AppIcon(R.drawable.ic_check, contentDescription = null, modi", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "919b973ddae5"),
+        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__688929502$lambda$0", 3367, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "729a5b909474"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "BreathingButton$lambda$0", 1947, "val breath by transition.animateFloat(1f, 0.35f, infiniteRep", "c3ef9e2795db"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "BreathingButton$lambda$2$0$0$0", 1950, "Icon(painterResource(icon), contentDescription = stringResou", "d3be53198c32"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$13", 1601, "CoverArt(song.artworkUrl, loadArtwork, size = 40.dp)", "422a622f2df6"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$13$0$1$0$0", 1608, "items(lines, key = { \"line|${it.index}\" }) { line ->", "8cd46c2b0dca"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$13$0$1$0$2", 1632, "items(others, key = { \"kept|${it.text}|${it.line}\" }) { save", "9d179e8c41a5"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "ChordedLine$lambda$14$0", 2666, 2674, "val places = layout?.let { chordPlaces(chords.over, labels.m", "}", "87c68657a311"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "LineAction$lambda$1", 3181, "leadingIcon = { AppIcon(icon, contentDescription = null, mod", "faa9939688da"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "ListenAlongButton$lambda$1", 1922, "val background by animateColorAsState(if (listening) Materia", "87c936f58f4b"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "ListenAlongButton$lambda$3$0", 1927, 1930, "val beat = if (listening) pulse else 1f", "}", "3e2c95fdc139"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "LitButton$lambda$0", 1971, "val background by animateColorAsState(if (on) MaterialTheme.", "a6b3318ec55d"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "LitButton$lambda$1", 1972, "val tint by animateColorAsState(if (on) MaterialTheme.colorS", "cfb9654fee95"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "LoadingLines", 2104, 2118, "private fun LoadingLines() {", "}", "7e5bfa404441"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "LoadingLines$lambda$0", 2106, "val breath by transition.animateFloat(0.25f, 0.6f, infiniteR", "f65edd216754"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "LyricLineText$lambda$3$0", 2423, 2426, "scaleY = scale", "compositingStrategy = CompositingStrategy.ModulateAlpha", "4f51afa36615"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "LyricsHeader$lambda$2", 627, "var skippedNext by remember { mutableStateOf<Boolean?>(null)", "c86b40d75b2d"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "LyricsHeader$lambda$8$0", 641, "skippedNext = next", "ed1c48309354"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "LyricsHeader$lambda$9$2$0", 703, "alpha = 1f - (abs(swiped.value) / size.width).coerceIn(0f, 1", "c9193817e17d"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "MenuAction", 2066, "AppIcon(icon, contentDescription = null, modifier = Modifier", "66b97905e439"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "MenuSwitch", 2088, "if (icon != null) AppIcon(icon, contentDescription = null, m", "cd5af5e86248"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "RubyLine_jA1GFJw$lambda$7$0", 2794, "}", "0bf0a088a649"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "SingingModelOffer$lambda$6", 1127, "Spacer(Modifier.width(12.dp))", "385c240ebdc8"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "SizeSlider", 1506, "AppIcon(icon, contentDescription = null, modifier = Modifier", "8e91be6ebc3d"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "SongsNamed", 3625, "AppIcon(R.drawable.ic_music_note, contentDescription = null,", "4c6d7d7f0573"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "StudyMenu$lambda$1", 1554, "HorizontalDivider(Modifier.padding(vertical = 4.dp))", "95e3581ce781"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "VisualsMenu$lambda$1", 1994, 2023, "HorizontalDivider(Modifier.padding(vertical = 4.dp))", "HorizontalDivider(Modifier.padding(vertical = 4.dp))", "6d656a2bbbd7"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "fadedAtEdges", 1189, "}", "d10b36aa74a5"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "fadedAtEdges$lambda$0", 1184, 1189, "val item = info.visibleItemsInfo.firstOrNull { it.index == i", "}", "7cbcb4735010"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "fadedEdges", 1169, "}", "d10b36aa74a5"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "fadedEdges$lambda$0", 1164, "private fun Modifier.fadedEdges(): Modifier = graphicsLayer ", "b19b3a605293"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "fadedEdges$lambda$1", 1165, 1169, "drawContent()", "}", "b0ad8c80d8b6"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "lineAlpha", 2452, "place < 0 -> 0.4f", "801caa5f4ac1"),
+        place("LyricsScreen.kt", "LyricsScreenKt$LyricsHeader$1$1", "invokeSuspend", 631, "skippedNext = null", "ad3acaa67fd5"),
+        place("LyricsScreen.kt", "LyricsScreenKt$LyricsHeader$2$2$1", "invoke$lambda$3", 693, "change.consume()", "69b4ec2b4702"),
+        place("LyricsScreen.kt", "LyricsScreenKt$LyricsScreen$9$1$1$1$1", "invokeSuspend", 364, "if (awaitPointerEvent(PointerEventPass.Initial).changes.any ", "450f37caec30"),
+        place("LyricsScreen.kt", "LyricsScreenKt$LyricsScreen$9$1$2$1", "invoke-ZmokQxo", 370, "touches++", "ab105ecdb502"),
         place("LyricsTileService.kt", "LyricsTileService", "onClick", 12, "super.onClick()", "0cb1f1d49072"),
         place("MainActivity.kt", "MainActivity", "onCreate", 688, "enableEdgeToEdge()", "38726d145d08"),
         place("MainActivity.kt", "MainActivity", "onDestroy", 1219, "super.onDestroy()", "6d1be117b1b4"),
@@ -212,9 +212,9 @@ final class AppMutationExclusions {
         place("MainActivity.kt", "MainActivity$Companion", "getQuietPauseMs$app", 570, "internal var quietPauseMs: Long = MainViewModel.LISTEN_ALONG", "33c37af0efd9"),
         place("MainActivity.kt", "MainActivity$Companion", "getReportPaceMs$app", 562, "internal var reportPaceMs: Long = MainViewModel.REPORT_PACE_", "0e5f0e42b502"),
         place("MainActivity.kt", "MainActivity$Companion", "setLyricsBusyPauseMs$app", 558, "internal var lyricsBusyPauseMs: Long = LYRICS_BUSY_PAUSE_MS", "b5266f46ab10"),
-        place("MainViewModel.kt", "MainViewModel", "clearHistory", 6304, "historyUndoId = uiState.historyUndoId + 1", "a96119987b17"),
+        place("MainViewModel.kt", "MainViewModel", "clearHistory", 6381, "historyUndoId = uiState.historyUndoId + 1", "a96119987b17"),
         place("MainViewModel.kt", "MainViewModel", "getUiState$delegate", 391, "var uiState by screen", "8520981b0128"),
-        place("MainViewModel.kt", "MainViewModel", "removeHistoryEntry", 6315, "historyUndoId = uiState.historyUndoId + 1", "a96119987b17"),
+        place("MainViewModel.kt", "MainViewModel", "removeHistoryEntry", 6392, "historyUndoId = uiState.historyUndoId + 1", "a96119987b17"),
         place("MainViewModel.kt", "MainViewModel$watchPlayingNow$2", "invokeSuspend", 1220, "launch { followUnnamed(source, previousUnnamed) }", "ef5dd26ba560"),
         place("MetadataParsers.kt", "MetadataParsers", "beforeDescription", 491, "val at = spotifyPageSeparators.maxOf { page.lastIndexOf(it) ", "7deb40d22b42"),
         place("MetadataParsers.kt", "MetadataParsers", "beforeItInJapanese", 713, 715, "val dash = artistSeparator(title).takeIf { it > 0 } ?: retur", "val artist = first.indexOfFirst(::japanese).takeIf { it > 0 ", "c2567293ade3"),
@@ -257,7 +257,7 @@ final class AppMutationExclusions {
         place("NativeWhisper.kt", "NativeWhisper$Jni", "open", 30, "override fun open(path: String) = nativeOpen(path)", "d6dc0296d2b8"),
         place("NativeWhisper.kt", "NativeWhisper$Jni", "words", 32, "whisper.nativeWords(handle, samples, language, threads)", "f3aaa0559cdd"),
         place("OpenSongActivity.kt", "OpenSongActivity", "onCreate", 16, "super.onCreate(savedInstanceState)", "eb4f52b99eca"),
-        place("Playback.kt", "MediaSessionPlayback", "scheduleQueueRefresh", 639, "}.filter { it > after }.minOrNull()", "afec12a433a5"),
+        place("Playback.kt", "MediaSessionPlayback", "scheduleQueueRefresh", 644, "}.filter { it > after }.minOrNull()", "afec12a433a5"),
         place("PlayerScreen.kt", "PlayerScreenKt", "PlayerScreen$lambda$28", 212, "val tint by animateColorAsState(", "507741bda656"),
         place("PracticeList.kt", "ComposableSingletons$PracticeListKt", "lambda_1062934023$lambda$0", 83, "AppIcon(R.drawable.ic_school, contentDescription = null, tin", "2f8375c7aac7"),
         place("PracticeList.kt", "PracticeListKt", "PracticeList$lambda$19", 85, "HorizontalDivider(modifier = Modifier.padding(vertical = 4.d", "73c8b1f535c0"),
@@ -304,7 +304,7 @@ final class AppMutationExclusions {
         place("ShazamSignature.kt", "ShazamSignature", "peaks", 76, "if (processed >= DELAY) pickPeaks(spectra, spread, position,", "46c6e79137cf"),
         place("ShazamSignature.kt", "ShazamSignature", "pickPeaks", 90, "for (k in 10..1014) {", "4febc4ea2542"),
         place("ShizukuShell.kt", "ShizukuShell", "getRoot", 18, "override val root = false", "9ceff5833344"),
-        place("SongNames.kt", "SongNames", "titleWordsMatch", 962, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
+        place("SongNames.kt", "SongNames", "titleWordsMatch", 1048, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
         place("SongRecognizers.kt", "RecognizeSongActivity", "onCreate", 60, "super.onCreate(savedInstanceState)", "eb4f52b99eca"),
         place("SongRecognizers.kt", "SongRecognizer", "getPackageName", 13, "internal data class SongRecognizer(val packageName: String, ", "37be369d7295"),
         place("SungTiming.kt", "SungTiming", "backed", 368, "val beside = listOfNotNull(chain.getOrNull(k - 1), chain.get", "ebe059baa0e8"),
@@ -454,7 +454,7 @@ final class AppMutationExclusions {
                 (method.equals("PackageIcon-rAjV9yQ") || method.equals("appsToStop") && change.equals("changed conditional boundary"));
             // Word sets of one size that hold each other are equal, so which is called the shorter changes nothing.
             case "SongNames.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SongNames") &&
-                method.equals("titleWordsMatch") && change.equals("changed conditional boundary") && mutation.getLineNumber() == 962;
+                method.equals("titleWordsMatch") && change.equals("changed conditional boundary") && mutation.getLineNumber() == 1048;
             // A chain has each line once, so two beside are never one line. With one word heard or written no two pairs line
             // up, and a line needs two, so found's loops may skip it. Words likeness compares have two letters at least.
             case "SungTiming.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SungTiming") &&
@@ -539,26 +539,26 @@ final class AppMutationExclusions {
         String boundary = "changed conditional boundary";
         return switch (method) {
             // U+007F is no letter, so a letter past 0x7f and one at 0x7f or past are the same letters.
-            case "isTheSongInAnotherScript" -> change.equals(boundary) && line == 2925;
+            case "isTheSongInAnotherScript" -> change.equals(boundary) && line == 2927;
             // SongNames.normalize keeps only letters and digits, so U+007F is never among them.
-            case "titleIn" -> change.equals(boundary) && line == 3117;
+            case "titleIn" -> change.equals(boundary) && line == 3119;
             // Of two equal offsets, either is the smallest.
-            case "pickedFrom" -> change.equals(boundary) && line == 2405;
+            case "pickedFrom" -> change.equals(boundary) && line == 2407;
             // Java's empty set and Kotlin's are the same empty set to every caller.
             // A lone row at the primary edition is as live as it, as every row read here has a length: anotherScriptRows
             // only reads rows with one, and appleSongRow's chooseNamedRecording has already picked a lone row.
-            case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && line == 2037 ||
-                change.equals(boundary) && line == 2040;
+            case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && line == 2039 ||
+                change.equals(boundary) && line == 2042;
             // Java's empty list and Kotlin's are the same empty list to every caller.
-            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && line == 2729;
+            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && line == 2731;
             // The title is trimmed by SongNames.bareTitle first, so the word starts at 1 only after a space that isn't there.
-            case "beforeTrailingWord" -> change.equals(boundary) && line == 2471;
+            case "beforeTrailingWord" -> change.equals(boundary) && line == 2473;
             // Each reader of the videos this lets through checks videoNamesDifferentEdition again with the same titles.
-            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && line == 1610;
+            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && line == 1612;
             // Each spelling is listed whole beside its cut, and blank ones are dropped. So the title left whole, a blank cut in
             // its place, and the lone space before a credit at 1 add nothing.
             case "withoutLatinCredit" -> (change.equals(boundary) || change.equals("replaced return value with \"\" for " + MATCHER + method)) &&
-                line == 2966 || change.equals("replaced return value with \"\" for " + MATCHER + method) && (line == 2967 || line == 2969);
+                line == 2968 || change.equals("replaced return value with \"\" for " + MATCHER + method) && (line == 2969 || line == 2971);
             default -> false;
         };
     }

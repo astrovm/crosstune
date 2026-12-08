@@ -213,7 +213,8 @@ class HistoryStoreTest {
 
     @Test
     fun tidalAlbumsKeptByTheirLinkBeforeEditionsCountedAreFoundAgain() {
-        // Kept by the link, at an album's version, but before TIDAL looked for its edition: looked up again there only.
+        // Kept by the link, at an album's version, but before TIDAL looked for its edition: looked up again there, and on
+        // Deezer too while the matcher's own version is past the albums'.
         val found = PreparedLink("https://example.com/album/1", true, true)
         val album = entry(1, ItemType.ALBUM).copy(destinationLinks = mapOf("TIDAL" to found, "DEEZER" to found))
         store.replace(listOf(album))

@@ -593,7 +593,7 @@ internal fun ContinueWithChatGpt(chatGpt: ChatGptState, actions: ScreenActions, 
             ) {
                 // OpenAI's logo starts its button, or goes over its words where a word wouldn't fit beside it.
                 LeadAndWords(lead = { AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = null, modifier = Modifier.size(20.dp)) }, gap = 10.dp) {
-                    Text(stringResource(R.string.chatgpt_continue))
+                    Text(stringResource(R.string.chatgpt_continue), autoSize = wholeWords(MaterialTheme.typography.labelLarge.fontSize))
                 }
             }
         }
