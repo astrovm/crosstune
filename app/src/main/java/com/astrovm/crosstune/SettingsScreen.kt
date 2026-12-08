@@ -115,6 +115,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -124,6 +125,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.em
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import androidx.compose.runtime.NonRestartableComposable
 
 @Composable
 internal fun SettingsScreen(
@@ -641,11 +643,7 @@ private fun VisualsListRow(settings: VisualsSettings, modifier: Modifier, onOpen
         label = { LabelText(stringResource(R.string.settings_visuals_title), style = MaterialTheme.typography.bodyLarge) },
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
-        Text(
-            stringResource(R.string.visuals_list_summary, names.count(settings::shows), names.size),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
+        SummaryValue(stringResource(R.string.visuals_list_summary, names.count(settings::shows), names.size), mark = null)
     }
 }
 
@@ -677,9 +675,9 @@ internal fun VisualsChangeRow(changeMs: Long, onChange: (Long) -> Unit, modifier
  * before, with what it's set to beside it.
  */
 @Composable
-internal fun LinesEarlyRow(earlyMs: Long, onChange: (Long) -> Unit) {
+internal fun LinesEarlyRow(earlyMs: Long, onChange: (Long) -> Unit, modifier: Modifier) {
     val format = android.icu.text.MeasureFormat.getInstance(LocalConfiguration.current.locales[0], android.icu.text.MeasureFormat.FormatWidth.SHORT)
-    StepsRow(stringResource(R.string.setting_lines_early), format.format(Measure(earlyMs / 1000.0, MeasureUnit.SECOND)), LINES_EARLY_STEPS, earlyMs, onChange, inset = 0.dp)
+    StepsRow(stringResource(R.string.setting_lines_early), format.format(Measure(earlyMs / 1000.0, MeasureUnit.SECOND)), LINES_EARLY_STEPS, earlyMs, onChange, modifier, inset = 0.dp)
 }
 
 /** A setting picked from [steps] on a slider, labeled, with what it's set to, [shown], beside it. */
@@ -744,26 +742,33 @@ private const val SOURCES_PAGE = "sources"
 
 /** How many sources' links Crosstune opens, opening the list of them; marked when one's links can't reach it yet. */
 @Composable
-private fun SourcesRow(sources: List<SourceSettings>, modifier: Modifier, onOpen: () -> Unit) {
+@VisibleForTesting
+internal fun SourcesRow(sources: List<SourceSettings>, modifier: Modifier, onOpen: () -> Unit) {
     val trouble = sources.firstNotNullOfOrNull { it.trouble() }
     LabelAndValue(
         label = { LabelText(stringResource(R.string.settings_links_title), style = MaterialTheme.typography.bodyLarge) },
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (trouble != null) {
-                AppIcon(
-                    R.drawable.ic_error, contentDescription = trouble,
-                    tint = MaterialTheme.colorScheme.error, modifier = Modifier.padding(end = 8.dp).size(18.dp)
-                )
+        SummaryValue(
+            // Web frontends' sites have no switch, so they're not counted as off.
+            sources.filter { it.onToggle != null }.let { switches -> stringResource(R.string.visuals_list_summary, switches.count { it.on }, switches.size) },
+            mark = trouble?.let { problem ->
+                { AppIcon(R.drawable.ic_error, contentDescription = problem, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) }
             }
-            Text(
-                // Web frontends' sites have no switch, so they're not counted as off.
-                sources.filter { it.onToggle != null }.let { switches -> stringResource(R.string.visuals_list_summary, switches.count { it.on }, switches.size) },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
+        )
+    }
+}
+
+/**
+ * A row value without a chevron, such as a count or the name of the picked color. It fits its words as [MenuRow] does.
+ */
+@Composable
+private fun SummaryValue(shown: String, mark: (@Composable () -> Unit)?) {
+    val usual = MaterialTheme.typography.bodyMedium
+    val widthOf = rememberTextWidth()
+    val oneLine = remember(widthOf, shown, usual) { widthOf(shown, usual) }
+    MarkedValue(oneLine = oneLine, mark = mark?.let { mark -> { ValueMark(mark) } }, chevron = { Spacer(Modifier) }) { room ->
+        FittedValueText(shown, usual, room)
     }
 }
 
@@ -1532,28 +1537,50 @@ private fun MenuRow(
     menu: @Composable (close: () -> Unit) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    LabelAndValue(
-        label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button) { expanded = true }
-            .then(modifier)
-            .padding(horizontal = inset, vertical = 16.dp)
-    ) {
-        Box {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                shownMark?.let { Box(Modifier.padding(end = 6.dp)) { it() } }
-                Text(
-                    text = shown,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 2.dp).size(16.dp).flipWhen(expanded))
+    val usual = MaterialTheme.typography.bodyMedium
+    val widthOf = rememberTextWidth()
+    val oneLine = remember(widthOf, shown, usual) { widthOf(shown, usual) }
+    // Where the row's content starts closer to its edge than its focus ring reaches, the row reaches out by the rest, as the card around it allows.
+    val room = (FOCUS_RING_ROOM - inset).coerceAtLeast(0.dp)
+    Box(Modifier.fillMaxWidth().ringRoom(room) { clickable(role = Role.Button) { expanded = true }.then(modifier) }) {
+        LabelAndValue(
+            label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
+            modifier = Modifier.padding(horizontal = inset, vertical = 16.dp)
+        ) {
+            Box {
+                MarkedValue(
+                    oneLine = oneLine,
+                    mark = shownMark?.let { mark -> { ValueMark(mark) } },
+                    chevron = { ValueChevron(expanded) }
+                ) { room ->
+                    // At the row's width, under the name, where the value is longest; beside it, it fits in one line.
+                    // A word is never broken, but at a hyphen it has: in a size where the longest of them fits, its lines as close as that size has them.
+                    // Android hyphenates a word of its own only where not even the smallest size fits it, which is better than a letter cut off.
+                    FittedValueText(shown, usual, room)
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
         }
     }
 }
+
+/** A value's mark, with the gap before its words. It reads only what it's handed, so it's never recomposed alone. */
+@NonRestartableComposable
+@Composable
+private fun ValueMark(mark: @Composable () -> Unit) = Box(Modifier.padding(end = VALUE_MARK_GAP)) { mark() }
+
+/** A value's chevron, with the room before it. It reads only what it's handed, so it's never recomposed alone. */
+@NonRestartableComposable
+@Composable
+private fun ValueChevron(expanded: Boolean) =
+    AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = VALUE_CHEVRON_GAP).size(VALUE_CHEVRON).flipWhen(expanded))
+
+/** A value's chevron, and the room before it. */
+private val VALUE_CHEVRON = 16.dp
+private val VALUE_CHEVRON_GAP = 2.dp
+
+/** Between a value's mark and its words. */
+private val VALUE_MARK_GAP = 6.dp
 
 /**
  * The app's color, picked from swatches in the look it has now, dark or light. The wallpaper's is
@@ -1567,7 +1594,7 @@ private fun PaletteRow(selected: Palette, onSelect: (Palette) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
         // The picked one by name, as the other rows say theirs, since a swatch alone doesn't say it.
         LabelAndValue(label = { LabelText(stringResource(R.string.setting_color), style = MaterialTheme.typography.bodyLarge) }) {
-            Text(text = stringResource(selected.labelRes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            SummaryValue(stringResource(selected.labelRes), mark = null)
         }
         // All in sight, spread across the row, onto another only on a screen too narrow for them.
         FlowRow(
@@ -1648,8 +1675,7 @@ internal fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) 
         label = { LabelText(stringResource(R.string.setting_untranslated), style = MaterialTheme.typography.bodyLarge) },
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button) { expanded = true }
-            .padding(vertical = 16.dp)
+            .ringRoom { clickable(role = Role.Button) { expanded = true }.padding(vertical = 16.dp) }
     ) {
         val none = stringResource(R.string.untranslated_none)
         Box {
@@ -1699,7 +1725,7 @@ internal fun appVersion(): String {
 }
 
 /** Everything Settings offers for one source of links: a service, or a web frontend's sites. */
-private class SourceSettings(
+internal class SourceSettings(
     val key: String,
     /** Whose icon it shows. */
     val icon: Destination,

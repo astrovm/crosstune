@@ -6060,6 +6060,11 @@ class ListeningTest {
         click(string(R.string.floating_next_line))
         assertTrue(prefs().getBoolean("floating_previous_line", false))
         assertFalse(prefs().getBoolean("floating_next_line", true))
+        // The visuals behind them are switched on and off the same way.
+        click(string(R.string.floating_visuals))
+        assertTrue(prefs().getBoolean("floating_visuals", false))
+        click(string(R.string.floating_visuals))
+        assertFalse(prefs().getBoolean("floating_visuals", true))
         hearing.song("Demo", 12.5)
         hearing.song("Demo", 12.6)
         waitUntil(TIMEOUT_MS) { shown("Demo two") && shown("Demo one") && !shown("Demo three") }

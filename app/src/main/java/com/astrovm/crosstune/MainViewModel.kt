@@ -2881,6 +2881,9 @@ internal class MainViewModel(
     private var liningUp = false
     /** Whether the speech model, offered to be fetched by hand, was turned down; it isn't offered again till Crosstune opens again. */
     private var modelClosed = false
+    /** A new song can find the model missing while an earlier offer's download finishes. */
+    private class ModelFetch(var offerNeeded: Boolean = false)
+    private var modelFetch: ModelFetch? = null
 
     /** Set once the song shown was playing while its words were open, so the next song an app plays takes over. */
     private var shownPlayed = false
@@ -3913,9 +3916,15 @@ internal class MainViewModel(
     /** What's heard sung, in the words' language, its [first] seconds told as they're heard; null when it can't be heard, as for want of the speech model, which is offered then. */
     private suspend fun hearOnce(hearing: SingingHearing, lines: List<String>, first: (suspend (Sung) -> Boolean)?): Sung? {
         val sung = hearing.hear(lyricsLanguage?.of(lines)?.substringBefore('-'), first)
-        // The model isn't fetched on mobile data by itself: it's offered by hand.
-        if (sung == null && hearing.missesModel && !modelClosed) uiState = uiState.copy(singingModel = ModelOffer.MISSING)
+        if (sung == null && hearing.missesModel) offerSingingModel()
         return sung
+    }
+
+    private fun offerSingingModel() {
+        // Don't replace a download or its error with another offer from a hearing.
+        if (modelClosed || uiState.singingModel != null) return
+        val fetch = modelFetch
+        if (fetch == null) uiState = uiState.copy(singingModel = ModelOffer.MISSING) else fetch.offerNeeded = true
     }
 
     /** Whether [song] still plays as it did by [clock], with the same words: moved, paused or gone on, what was heard can't be placed. */
@@ -4858,7 +4867,8 @@ internal class MainViewModel(
             uiState.lyricsFor?.let { reportProblem(it, SongProblem.TIMED_BY_HAND) }
         }
         timedByHand = false
-        uiState = uiState.copy(reportOfferFor = emptySet())
+        modelFetch?.offerNeeded = false
+        uiState = uiState.copy(reportOfferFor = emptySet(), singingModel = null)
         return sendAfterLeaving
     }
 
@@ -4923,15 +4933,29 @@ internal class MainViewModel(
     /** Fetches the speech model offered, on any network, then hears the singing again with it. */
     fun fetchSingingModel() {
         val hearing = singing ?: return
+        if (modelFetch != null) return
+        val fetch = ModelFetch()
+        modelFetch = fetch
         uiState = uiState.copy(singingModel = ModelOffer.FETCHING)
         viewModelScope.launch {
-            val fetched = hearing.fetchModel()
-            uiState = uiState.copy(singingModel = if (fetched) null else ModelOffer.FAILED)
-            if (fetched) {
-                singingTries = 0
-                hearSinging()
+            // Finish the 32 MB download the user asked for. The offer can go away while it runs.
+            val fetched = try { hearing.fetchModel() } finally { modelFetch = null }
+            if (uiState.singingModel != ModelOffer.FETCHING) {
+                // The old offer is gone. A song that missed the model meanwhile is heard with it now, or gets its own
+                // offer, not the old error. A steady song gives no other cue to be heard again.
+                if (fetched && fetch.offerNeeded) hearWithModel()
+                if (!fetched && fetch.offerNeeded && !modelClosed) uiState = uiState.copy(singingModel = ModelOffer.MISSING)
+                return@launch
             }
+            uiState = uiState.copy(singingModel = if (fetched) null else ModelOffer.FAILED)
+            if (fetched) hearWithModel()
         }
+    }
+
+    /** The misses were for want of the speech model, which is here now. */
+    private fun hearWithModel() {
+        singingTries = 0
+        hearSinging()
     }
 
     /** The speech model isn't wanted for now. */
