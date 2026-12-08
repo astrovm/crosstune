@@ -89,6 +89,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /** Crosstune on a TV: nowhere to allow links in, and a remote rather than a finger. */
 @RunWith(RobolectricTestRunner::class)
