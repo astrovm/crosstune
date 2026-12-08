@@ -186,19 +186,31 @@ private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean) 
 }
 
 /**
- * For a [Text]'s `autoSize`: its [largest] size, or the biggest one below it, down to [smallest], at which
- * the text breaks only between words. [smallest] is in dp so a large font scale does not raise the floor
- * above what fits a narrow button, as "Продолжить" in Settings at 200 dp and the largest font.
- * Words are what spaces separate, as in Korean's "ChatGPT로", and in Chinese and Japanese, written with
- * none, what the [language]'s dictionary says they are.
+ * For a [Text]'s `autoSize`: its [largest] size, or the biggest one below it at which the text breaks
+ * only between words.
+ *
+ * With a [language] (a label whose language is known), it steps down to [smallest] in dp so a large
+ * font scale does not raise the floor above what fits a narrow button, as "Продолжить" in Settings at
+ * 200 dp and the largest font. Words are what spaces separate, as in Korean's "ChatGPT로", and in
+ * Chinese and Japanese, written with none, what the [language]'s dictionary says they are.
+ *
+ * With no [language] (text in any language, such as a song's title), it uses Android's line breaks
+ * down to 8 sp, so a title without spaces breaks between its characters at full size.
  */
-internal data class WholeWords(private val largest: TextUnit, val language: Locale, private val smallest: Dp = 8.dp) : TextAutoSize {
-    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
-        val words = BreakIterator.getWordInstance(language)
-        words.setText(text.text)
-        val floor = minOf(largest.value, smallest.toSp().value)
-        return wholeWordsSize(largest.value, floor) { performLayout(constraints, text, it.sp).breaksInsideAWord(words) }.sp
-    }
+internal data class WholeWords(
+    private val largest: TextUnit,
+    val language: Locale? = null,
+    private val smallest: Dp = 8.dp
+) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        if (language == null) {
+            wholeWordsSize(text.text, largest, kept = emptySet(), fits = { true }) { performLayout(constraints, text, it) }
+        } else {
+            val words = BreakIterator.getWordInstance(language)
+            words.setText(text.text)
+            val floor = minOf(largest.value, smallest.toSp().value)
+            wholeWordsSize(largest.value, floor) { performLayout(constraints, text, it.sp).breaksInsideAWord(words) }.sp
+        }
 }
 
 /**
@@ -214,12 +226,12 @@ internal fun wholeWords(largest: TextUnit): WholeWords = WholeWords(largest, Loc
  */
 internal fun wholeWordsSize(largest: Float, smallest: Float, breaks: (Float) -> Boolean): Float {
     var size = largest
-    while (size > smallest && breaks(size)) size -= SIZE_STEP
+    while (size > smallest && breaks(size)) size -= FITTING_STEP
     return size.coerceAtLeast(smallest)
 }
 
-/** How much smaller each try is. */
-private const val SIZE_STEP = 0.5f
+/** How much smaller, in sp, each size [WholeWords] tries is than the last. */
+internal const val FITTING_STEP = 0.5f
 
 /** Whether a line ends where no word does. */
 private fun TextLayoutResult.breaksInsideAWord(words: BreakIterator): Boolean {

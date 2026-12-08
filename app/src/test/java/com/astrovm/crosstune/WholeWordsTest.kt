@@ -300,6 +300,8 @@ class WholeWordsTest {
         assertNotEquals(one, WholeWords(15.sp, russian, 8.dp))
         assertNotEquals(one, WholeWords(14.sp, Locale.ENGLISH, 8.dp))
         assertNotEquals(one, WholeWords(14.sp, russian, 9.dp))
+        assertNotEquals(one, WholeWords(14.sp))
+        assertEquals(WholeWords(14.sp), WholeWords(14.sp))
         assertNotEquals(one, Any())
     }
 }
