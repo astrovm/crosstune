@@ -415,6 +415,7 @@ internal class MainViewModel(
 
     override fun onCleared() {
         cards.release()
+        playback?.close()
         coverSound?.letGo()
         stopWatchingOneTap?.invoke()
         preferences.unregisterOnSharedPreferenceChangeListener(visualsChanged)
@@ -2980,7 +2981,7 @@ internal class MainViewModel(
                 // No words found, and whether it's taken for an instrumental: worked out once that shows, as it may wait on the app.
                 var noWords: Boolean? = null
                 uiState = uiState.copy(
-                    lyricsFor = song, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = true, learning = uiState.learning.fresh(), chords = uiState.chords.fresh(),
+                    lyricsFor = song, lyricsPlaybackCover = null, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = true, learning = uiState.learning.fresh(), chords = uiState.chords.fresh(),
                     canFollowApps = playback?.hasAccess() == true
                 )
                 try {
@@ -3116,7 +3117,7 @@ internal class MainViewModel(
         wordsPace = kept.pace
         keptByHand = syncStore.byHand(song, foundLines, ownTimes)
         uiState = uiState.copy(
-            lyricsFor = song, lyrics = kept.lyrics, lyricLines = kept.lines, lyricsSynced = kept.synced, lyricsTimedByEar = kept.timedByEar, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
+            lyricsFor = song, lyricsPlaybackCover = null, lyrics = kept.lyrics, lyricLines = kept.lines, lyricsSynced = kept.synced, lyricsTimedByEar = kept.timedByEar, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
             learning = uiState.learning.fresh(kept.learning.script).copy(
                 lines = kept.learning.lines, names = kept.learning.names, readingsUnfinished = kept.learning.readingsUnfinished, translations = kept.learning.translations,
                 titleMeaning = kept.learning.titleMeaning, fromRomaji = kept.learning.fromRomaji
@@ -4371,7 +4372,11 @@ internal class MainViewModel(
                 val skips = (app?.canSkipNext == true) to (app?.canSkipPrevious == true)
                 if (skips != (uiState.canSkipNext to uiState.canSkipPrevious)) uiState = uiState.copy(canSkipNext = skips.first, canSkipPrevious = skips.second)
                 // An app still on the song shown, by another name, e.g. "Song - Remastered", or paused there, plays no other.
-                if (!shownPlayed || app != null) return@collectLatest
+                if (app != null) {
+                    showLyricsPlaybackCover(song, app, next.playing)
+                    return@collectLatest
+                }
+                if (!shownPlayed) return@collectLatest
                 // Gone on to what names no song, e.g. a video by its title alone, the app plays the song shown no more. Both
                 // packages are of sessions seen playing, so the app is installed and is the same one only by its package. A
                 // station whose queue the words follow is no app's song, so there's none to go on from; nor is there while
@@ -4382,6 +4387,15 @@ internal class MainViewModel(
                 waitToLeaveWordsFor(nameless, song)
             }
         }
+    }
+
+    /** The picture can finish saving after the title takes over. It isn't a change to which words are open. */
+    private fun showLyricsPlaybackCover(song: MusicMetadata, app: Following, playing: Heard.Song?) {
+        val shown = uiState.lyricsFor ?: return
+        val cover = playing?.metadata?.artworkUrl ?: return
+        if (shown.artworkUrl != null || uiState.lyricsPlaybackCover == cover) return
+        if (!sameSong(shown, song) || !sameSong(playing.metadata, song) || !sameApp(app.appPackage, playing.app, interception::isInstalled)) return
+        uiState = uiState.copy(lyricsPlaybackCover = cover)
     }
 
     /** An app may say the next song's title alone for a moment. Anything new it says cancels this wait. */
@@ -5133,7 +5147,7 @@ internal class MainViewModel(
         stopFollowing()
         stopListeningAlong()
         uiState = uiState.copy(
-            lyricsFor = null, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
+            lyricsFor = null, lyricsPlaybackCover = null, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
             learning = uiState.learning.fresh(), chords = uiState.chords.fresh()
         )
         if (sendAfterLeaving) sendOwed()

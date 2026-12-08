@@ -320,14 +320,16 @@ tasks.register<JavaExec>("detekt") {
 }
 
 // No null assertion in the app's code or its tests. NoUnsafeCallsTest reads every source folder as text, so it
-// needs no types resolved to find one, as detekt's rule for it did.
+// needs no types resolved to find one, as detekt's rule for it did. Nor a media session read but through
+// SessionReads: SessionReadsOnlyTest reads the compiled app, where the compiler resolved each call's type.
 val noUnsafeCalls = tasks.register<Test>("noUnsafeCalls") {
     group = "verification"
-    description = "Checks source for null assertions even where detekt cannot resolve the type."
+    description = "Checks source for null assertions, and the app for media sessions read outside SessionReads, where detekt cannot resolve the type."
     val unitTests = tasks.named<Test>("testDebugUnitTest").get()
     testClassesDirs = unitTests.testClassesDirs
     classpath = unitTests.classpath
     filter.includeTestsMatching("com.astrovm.crosstune.NoUnsafeCallsTest")
+    filter.includeTestsMatching("com.astrovm.crosstune.SessionReadsOnlyTest")
     inputs.files(fileTree("src") { include("**/*.kt", "**/*.java") }).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 tasks.named("detekt") { dependsOn(noUnsafeCalls) }
