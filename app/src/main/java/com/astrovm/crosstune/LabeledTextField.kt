@@ -22,6 +22,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.focus.FocusProperties
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -132,7 +134,12 @@ internal fun LabeledTextField(
         supportingText = supportingText,
         keyboardOptions = keyboardOptions,
         shape = shape,
-        modifier = modifier.onSizeChanged { width = it.width }.onPreviewKeyEvent { it.remoteMove(focus) }
+        modifier = modifier
+            .onSizeChanged { width = it.width }
+            .onPreviewKeyEvent { it.remoteMove(focus) }
+            // Keep the whole field, its foot and hint included, in sight as the keyboard rises: TextFieldState's
+            // field narrows focusRect to the cursor line alone, leaving its bottom edge and hint under the keyboard.
+            .focusProperties { focusRect = FocusProperties.UnsetFocusRect }
     )
 }
 

@@ -115,6 +115,10 @@
       "Tytuł i wykonawca utworu trafiają do LRCLIB, YouTube Music, NetEase Cloud Music, Letras i Genius po tekst, do Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total i ChordWiki po akordy, do Apple, by znaleźć oryginał coveru, oraz do UtaTen po odczyty japońskiego utworu. Wiersze, które tłumaczysz, trafiają do Google Translate lub MyMemory, a wyszukiwane słowo do nich albo do Wiktionary. Gdy jesteś zalogowany w ChatGPT, wyszukiwane słowo trafia do OpenAI razem ze swoim wierszem. Bez ChatGPT albo gdy jego odpowiedź jest pusta lub zawiedzie, japońskie słowo, które słownik aplikacji ma z pokazanym odczytem, trafia do tłumacza zamiast tego jako angielskie znaczenie tego odczytu, a inne słowa trafiają jak dotąd. Zależy to od języka, na który tłumaczysz, a nie od języka aplikacji: przy tłumaczeniu na angielski za to słowo nic nie trafia do tłumacza, a na japoński trafia jak dotąd. Teksty, które są już w Twoim języku, nie są wysyłane. Odczyty są liczone na Twoim telefonie. ChordWiki otwiera się w ukrytej stronie przeglądarki, która uruchamia swoje skrypty, może zapisywać pliki cookie w pamięci przeglądarki aplikacji i może łączyć się z Cloudflare i Google. Japoński słownik z Maven Central pobiera się raz, w sieci bez limitu danych, a model mowy z Hugging Face pobiera się raz, w sieci bez limitu danych albo w sieci taryfowej, jeśli o to poprosisz."
     ],
     [
+      "p",
+      "Podczas szukania tekstu do lokalnego pliku muzycznego aplikacja może wysłać do LRCLIB tytuł utworu i wykonawcę podanych w tytule pliku, który kończy się dopiskiem o wideo, takim jak (Lyric Video). Przy tytule pliku w rodzaju „Wykonawca - Słowo X Słowo” może wysłać do YouTube Music pierwsze litery słów tytułu utworu i nazwę wykonawcy."
+    ],
+    [
       "h2",
       "Śledzenie Twojej muzyki"
     ],

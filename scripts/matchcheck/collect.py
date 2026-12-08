@@ -84,8 +84,12 @@ def apple_search(out, term, store):
     return (fetch(out, "https://itunes.apple.com/search?" + query, pause=3.5) or {}).get("results", [])
 
 
-def ytm(out, query, params):
-    return fetch(out, YTM_SEARCH, {"context": {"client": YTM_CLIENT}, "query": query, "params": params}, pause=0.5)
+def ytm_body(query, params, language="en"):
+    return {"context": {"client": YTM_CLIENT | {"hl": language}}, "query": query, "params": params}
+
+
+def ytm(out, query, params, language="en"):
+    return fetch(out, YTM_SEARCH, ytm_body(query, params, language), pause=0.5)
 
 
 def song_rows(answer):
