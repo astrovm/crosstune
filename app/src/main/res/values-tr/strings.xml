@@ -55,7 +55,7 @@
     <string name="chatgpt_channel">ChatGPT ile giriş</string>
     <string name="chatgpt_signing_in_notification">ChatGPT ile giriş yapılıyor</string>
     <string name="back_button">Geri</string>
-    <string name="setup_step">Adım %1$d / %2$d</string>
+    <string name="setup_step">Adım %1$d\u00A0/\u00A0%2$d</string>
     <string name="setup_sources_listening_note">%1$s uygulamasında dinliyorsun, bu yüzden bağlantıları zaten orada açılıyor.</string>
     <string name="settings_listening_locked">%1$s uygulamasında dinliyorsun, bu yüzden bağlantıları zaten orada açılıyor. Açmak için aşağıdan başka bir uygulama seç.</string>
     <string name="setup_check_app">%1$s içinde bağlantıları kapat</string>
@@ -105,6 +105,7 @@
     <string name="history_title">Son kullanılanlar</string>
     <string name="search_recent">Son kullanılanlarda ara</string>
     <string name="close_recent_search">Aramayı kapat</string>
+    <string name="close_sheet">Alt sayfayı kapat</string>
     <string name="playlist_songs_title">Şarkılar</string>
     <string name="play_all_button">Tümünü çal</string>
     <string name="play_all_progress">Şarkılar aranıyor… %2$d şarkıdan %1$d</string>
@@ -402,7 +403,7 @@
         <item quantity="other">%1$d pratik yapıldı</item>
     </plurals>
     <string name="practice_back_to">%1$s şarkısına dön</string>
-    <string name="practice_progress">%1$d / %2$d</string>
+    <string name="practice_progress">%1$d\u00A0/\u00A0%2$d</string>
     <string name="practice_reminders">Pratik hatırlatıcıları</string>
     <string name="practice_remind_me">Hatırlat</string>
     <string name="practice_reminder_at">%1$s için hatırlatıcı</string>

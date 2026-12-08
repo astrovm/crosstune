@@ -78,13 +78,13 @@ class FloatingMenuTest {
         // Floating words have no side to start on: the option is for the lyrics screen.
         compose.onAllNodesWithContentDescription(app.getString(R.string.lyrics_align_center)).assertCountEquals(0)
         compose.onAllNodesWithContentDescription(app.getString(R.string.lyrics_align_start)).assertCountEquals(0)
-        compose.onNodeWithContentDescription(app.getString(R.string.lyrics_words_size)).performSemanticsAction(SemanticsActions.SetProgress) { it(1.5f) }
+        compose.onNodeWithContentDescription(app.getString(R.string.lyrics_words_size)).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(1.5f)) }
         assertEquals(1.5f, learning.value.wordsScale, 0f)
         assertTrue(compose.onNodeWithText("夜").getUnclippedBoundsInRoot().let { it.bottom - it.top } > before)
         compose.onNodeWithText(app.getString(R.string.lyrics_translation)).performScrollTo().performClick()
         assertTrue(!learning.value.translation)
         compose.onNodeWithContentDescription(app.getString(R.string.lyrics_reading_size)).performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(1f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(1f)) }
         assertEquals(MAX_READING_SCALE, learning.value.readingScale, 0f)
         compose.onNodeWithContentDescription(app.getString(R.string.back_button)).performScrollTo().performClick()
         compose.onNodeWithText(app.getString(R.string.floating_overlay_size)).assertExists()

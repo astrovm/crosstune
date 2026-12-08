@@ -61,8 +61,13 @@ import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dialog
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
@@ -134,7 +139,7 @@ internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
     fun gone(overlay: Overlay) {
         val own = overlay.opener !== screen
         if (shown.isEmpty() && putAway(own)) return
-        runCatching { overlay.opener.requestFocus() }
+        overlay.opener.requestFocus()
     }
 }
 
@@ -304,7 +309,7 @@ private fun InlineAlert(
 ) {
     BackHandler(onBack = onDismiss)
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-        Scrim(onDismiss, taps = true) { 1f }
+        Scrim(onDismiss, closeLabel = null, taps = true) { 1f }
         Surface(
             shape = AlertDialogDefaults.shape,
             color = AlertDialogDefaults.containerColor,
@@ -369,9 +374,11 @@ private fun InlineSheet(onDismiss: () -> Unit, overlays: Overlays, drags: Boolea
     val (far, flick) = with(LocalDensity.current) { SHEET_FAR.toPx() to SHEET_FLICK.toPx() }
     // Read as it is when a finger lets go, so a change of density, which moves far and flick, is taken in what's already on the screen.
     val letGo by rememberUpdatedState { velocity: Float -> pull.letGo(velocity, far, flick) { dismiss() } }
-    Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize()) {
+    // A group read in the order of its parts' indexes, so the scrim, which fills the screen from the top, is read after the sheet.
+    Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
+        // The label Material's own sheet gives its scrim, which says what Compose UI's does in a language of its own.
         // Once going out, a tap goes through to what's under, which the scrim would take with nothing in sight of it.
-        Scrim(putAway, taps = !pull.goingOut) { scrim }
+        Scrim(putAway, closeLabel = stringResource(R.string.close_sheet), taps = !pull.goingOut) { scrim }
         Surface(
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -630,14 +637,18 @@ private const val KEPT_NANOS = 150_000_000L
 private val SHEET_FAR = 56.dp
 private val SHEET_FLICK = 125.dp
 
-/** A tap beside what's over the screen puts it away; the remote has Back for that, so it takes no focus. */
+/**
+ * A tap beside what's over the screen puts it away; the remote has Back for that, so it takes no focus. With a
+ * [closeLabel], TalkBack reads it and can click it to put the thing away: semantics only, so it is still no stop for the remote.
+ */
 @Composable
-private fun Scrim(onDismiss: () -> Unit, taps: Boolean, fade: () -> Float) {
+private fun Scrim(onDismiss: () -> Unit, closeLabel: String?, taps: Boolean, fade: () -> Float) {
     Spacer(
         Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = fade() }
             .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
             .then(if (taps) Modifier.pointerInput(onDismiss) { detectTapGestures { onDismiss() } } else Modifier)
+            .then(if (closeLabel == null) Modifier else Modifier.semantics { contentDescription = closeLabel; traversalIndex = 1f; onClick { onDismiss(); true } })
     )
 }

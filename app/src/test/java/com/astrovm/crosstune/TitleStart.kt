@@ -11,7 +11,7 @@ import org.junit.Assert.assertTrue
 /** How [node]'s text is laid out on the screen. */
 internal fun SemanticsNodeInteraction.laidOutText(): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()
-    performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+    performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
     return layouts.single()
 }
 
