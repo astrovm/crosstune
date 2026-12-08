@@ -3,11 +3,13 @@ package com.astrovm.crosstune
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -15,6 +17,9 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * An album link opens its own edition on TIDAL, explicit or clean, from each link that says which (Issue #1368). What
@@ -438,18 +443,71 @@ class AlbumEditionTest {
         // Made up: links alike but for their kind of release or how many songs they have, as an Apple album and its single
         // of one name are. Deezer lists a 14-song album, a 35-song album and a 1-song single of the name.
         eachOnTidal("""{"id":1}""", """{"id":3,"nb_tracks":35}""", """{"id":2,"record_type":"single","nb_tracks":1}""")
-        val matcher = ExactMatcher(fake.client(), "US", cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
+        val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
+        val matcher = ExactMatcher(fake.client(), "US", cache = cache)
         val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, releaseType = "album")
-        fun onTidal(album: MusicMetadata) = runBlocking { matcher.lookFor(MusicService.TIDAL, album) }
+        fun onTidal(album: MusicMetadata, through: ExactMatcher = matcher) = runBlocking { through.lookFor(MusicService.TIDAL, album) }
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/2"), onTidal(album.copy(trackCount = 1, releaseType = "single")))
         assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(album.copy(trackCount = 1)))
         // How many songs it says or lists orders nothing, so it isn't remembered: each is the album found first, not asked again.
-        val asked = fake.requestedUrls.size
+        // Asked through a fake of their own, as what the lookups above cut off can still reach [fake] late.
+        val again = answeringAsFake()
+        val remembered = ExactMatcher(again.client(), "US", cache = cache)
         val songs = List(35) { MusicMetadata("Song $it", "Kendrick Lamar") }
         for (same in listOf(album, album.copy(trackCount = 35), album.copy(tracks = songs))) {
-            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(same))
+            assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), onTidal(same, remembered))
         }
-        assertEquals(asked, fake.requestedUrls.size)
+        assertTrue(again.requestedUrls.isEmpty())
+    }
+
+    @Test
+    fun aLookupCutOffAfterTheFirstFoundStillAsksLateButNothingOfItIsKept() {
+        // Issue #1533: album 1 answers first, so the single's lookup is cut off, though its request to TIDAL is on its way.
+        // Held here until the lookup is over, it reaches the fake late, as it can on a slow thread.
+        eachOnTidal("""{"id":1}""", """{"id":3,"nb_tracks":35}""", """{"id":2,"record_type":"single","nb_tracks":1}""")
+        val singleSent = CountDownLatch(1)
+        val lookupOver = CountDownLatch(1)
+        // Whether each hold worked, read on the test's thread: a failure on OkHttp's thread would only fail the call.
+        val albumWaitedForSingle = AtomicBoolean()
+        val singleHeldUntilOver = AtomicBoolean()
+        val held = fake.client().newBuilder().apply {
+            interceptors().add(0, Interceptor { chain ->
+                when (chain.request().url.queryParameter("upc")) {
+                    "1" -> albumWaitedForSingle.set(singleSent.await(5, TimeUnit.SECONDS))
+                    "2" -> singleSent.countDown().also { singleHeldUntilOver.set(lookupOver.await(5, TimeUnit.SECONDS)) }
+                }
+                chain.proceed(chain.request())
+            })
+        }.build()
+        val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
+        val album = MusicMetadata("DAMN.", "Kendrick Lamar", ItemType.ALBUM, trackCount = 1, releaseType = "album")
+        fun singleAsked() = fake.requestedUrls.any { it.toHttpUrl().queryParameter("upc") == "2" }
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), runBlocking { ExactMatcher(held, "US", cache = cache).lookFor(MusicService.TIDAL, album) })
+        assertTrue("album 1 answered only once the single was asked", albumWaitedForSingle.get())
+        assertFalse(singleAsked())
+        lookupOver.countDown()
+        // Until the single's call has ended, its answer included, so anything it could keep is kept by now.
+        waitFor("the single's call to end") { held.dispatcher.run { runningCallsCount() + queuedCallsCount() } == 0 }
+        assertTrue("the single was held until the lookup was over", singleHeldUntilOver.get())
+        assertTrue(singleAsked())
+        // The cut-off lookup's late answer reaches nothing, so album 2 is neither opened nor remembered, and asking again asks nothing.
+        val again = answeringAsFake()
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/album/1"), runBlocking { ExactMatcher(again.client(), "US", cache = cache).lookFor(MusicService.TIDAL, album) })
+        assertTrue(again.requestedUrls.isEmpty())
+    }
+
+    /**
+     * A fake that answers as [fake] does, for lookups that should ask nothing: a lookup before them that cut off a slower one
+     * can still have that one's request on its way to [fake], so [fake]'s count can grow after it's over (Issue #1533).
+     */
+    private fun answeringAsFake() = FakeSpotify().also { it.handler = fake.handler }
+
+    private fun waitFor(what: String, done: () -> Boolean) {
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (!done()) {
+            check(System.nanoTime() < until) { "Waited 5 s for $what" }
+            Thread.sleep(5)
+        }
     }
 
     @Test

@@ -81,7 +81,7 @@ jobs:
           \`\`\`
 
           $truncated
-          Each one is a change to the code no test noticed. Not a blocker: real gaps get their own PR. [Full report]($RUN)"
+          Each one is a change to the code no test noticed. One marked (Compose ...) is in what Compose works out from the code, and says which test catches it. Not a blocker: real gaps get their own PR. [Full report]($RUN)"
           printf '%s\n' "$body" >> "$GITHUB_STEP_SUMMARY"
           if [ -n "$old" ]; then
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$old" -f body="$body" > /dev/null
