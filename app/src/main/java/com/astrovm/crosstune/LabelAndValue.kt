@@ -1,7 +1,11 @@
 package com.astrovm.crosstune
 
+import android.icu.lang.UScript
+import android.icu.text.BreakIterator
 import android.os.Build
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,15 +20,20 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.MultiContentMeasurePolicy
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
 
 /**
  * A setting's [label] with what it's set to, [value], beside it on the right, or under it once the
@@ -175,3 +184,74 @@ private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean) 
     override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<List<IntrinsicMeasurable>>, height: Int): Int =
         measurables[0].single().maxIntrinsicWidth(height) + gap.roundToPx() + measurables[1].single().maxIntrinsicWidth(height)
 }
+
+/**
+ * For a [Text]'s `autoSize`: its [largest] size, or the biggest one below it at which the text breaks
+ * only between words.
+ *
+ * With a [language] (a label whose language is known), it steps down to [smallest] in dp so a large
+ * font scale does not raise the floor above what fits a narrow button, as "Продолжить" in Settings at
+ * 200 dp and the largest font. Words are what spaces separate, as in Korean's "ChatGPT로", and in
+ * Chinese and Japanese, written with none, what the [language]'s dictionary says they are.
+ *
+ * With no [language] (text in any language, such as a song's title), it uses Android's line breaks
+ * down to 8 sp, so a title without spaces breaks between its characters at full size.
+ */
+internal data class WholeWords(
+    private val largest: TextUnit,
+    val language: Locale? = null,
+    private val smallest: Dp = 8.dp
+) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        if (language == null) {
+            wholeWordsSize(text.text, largest, kept = emptySet(), fits = { true }) { performLayout(constraints, text, it) }
+        } else {
+            val words = BreakIterator.getWordInstance(language)
+            words.setText(text.text)
+            val floor = minOf(largest.value, smallest.toSp().value)
+            wholeWordsSize(largest.value, floor) { performLayout(constraints, text, it.sp).breaksInsideAWord(words) }.sp
+        }
+}
+
+/**
+ * [WholeWords] for a label in the language of the screen's own resources, the one its words are read in:
+ * the app's language, which on Android 12 and older is not the phone's `Locale.getDefault()`.
+ */
+@Composable
+internal fun wholeWords(largest: TextUnit): WholeWords = WholeWords(largest, LocalResources.current.configuration.locales[0])
+
+/**
+ * The size [WholeWords] takes: [largest], or half a step less at a time, until [breaks] is false at it. [smallest]
+ * is the answer where it never is, with no need to try it.
+ */
+internal fun wholeWordsSize(largest: Float, smallest: Float, breaks: (Float) -> Boolean): Float {
+    var size = largest
+    while (size > smallest && breaks(size)) size -= FITTING_STEP
+    return size.coerceAtLeast(smallest)
+}
+
+/** How much smaller, in sp, each size [WholeWords] tries is than the last. */
+internal const val FITTING_STEP = 0.5f
+
+/** Whether a line ends where no word does. */
+private fun TextLayoutResult.breaksInsideAWord(words: BreakIterator): Boolean {
+    val text = layoutInput.text.text
+    return (0 until lineCount - 1).any { !endsAWord(text, getLineEnd(it, visibleEnd = true), words) }
+}
+
+/** At a space, or between words of a language written with none, as its dictionary finds them. */
+internal fun endsAWord(text: String, end: Int, words: BreakIterator): Boolean =
+    text[end].isWhitespace() || text[end - 1].isWhitespace() ||
+        (words.isBoundary(end) && unspaced(text.codePointBefore(end)) && unspaced(text.codePointAt(end)))
+
+/**
+ * Han, kana, and the marks written between them: written with no spaces between words. Kana and Han by script
+ * extensions, as "ー", "。" and "「" are in no script of their own but in these, and so end or start a word beside them.
+ * "，" is in none at all, so a mark in the block of fullwidth forms is taken as theirs; a Latin letter, a digit, one in
+ * fullwidth, or ASCII punctuation is not.
+ */
+private fun unspaced(codePoint: Int): Boolean = UNSPACED.any { UScript.hasScript(codePoint, it) } || (Character.UnicodeBlock.of(codePoint) == FULLWIDTH && !Character.isLetterOrDigit(codePoint))
+
+private val UNSPACED = intArrayOf(UScript.HAN, UScript.HIRAGANA, UScript.KATAKANA)
+
+private val FULLWIDTH = Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS

@@ -281,6 +281,46 @@ class MatcherEditionsTest {
     }
 
     /**
+     * Issue #1430: a guest marked in wide letters is cut as the plain one is, so another band that features it is no lead
+     * either, and a wide bracket after the marker is the guest's own name, alias and all.
+     */
+    @Test
+    fun aSharedGuestMarkedInWideLettersIsNoLeadArtist() {
+        val link = MusicMetadata("Song", "Fake Band ｆｅａｔ． Guest", lengthMs = 447_000)
+        val other = row("Song", "Other Band ｆｅａｔ． Guest • Album • 7:27", "other000000")
+        assertEquals(null, opens(link, listOf(other), emptyList(), ""))
+        val bracketed = row("Song", "Other Band （ｆｅａｔ． Guest） • Album • 7:27", "other000000")
+        assertEquals(null, opens(link.copy(artist = "Fake Band （ｆｅａｔ． Guest）"), listOf(bracketed), emptyList(), ""))
+        val alias = row("Song", "Other Band feat. Corvo［Alias／Guest］ • Album • 7:27", "other000000")
+        assertEquals(null, opens(link.copy(artist = "Fake Band feat. Guest"), listOf(alias), emptyList(), ""))
+        // The band's own row, and a link by the guest alone, still open.
+        assertEquals("own00000000", opens(link, listOf(row("Song", "Fake Band ｆｅａｔ． Guest • Album • 7:27", "own00000000")), emptyList(), ""))
+        assertEquals("other000000", opens(link.copy(artist = "Guest"), listOf(other), emptyList(), ""))
+    }
+
+    /**
+     * Issues #1471 and #1472: a row's guest written out in wide or styled letters before its note, "Song ｆｔ． Corvo
+     * (Live)", is cut as the plain one is, so the live link opens that row. Main opened none.
+     */
+    @Test
+    fun aLiveRowWithAGuestInWideOrStyledLettersOpensAsWithAPlainOne() {
+        val link = MusicMetadata("Song (Live)", "Fake Band", lengthMs = 240_000)
+        for (guest in listOf("ft. Corvo", "ｆｔ． Corvo", "ｆｅａｔ． Corvo", "\uD835\uDC1F\uD835\uDC2D. Corvo", "\uD835\uDC1F\uD835\uDC1E\uD835\uDC1A\uD835\uDC2D. Corvo")) {
+            for (note in listOf("(Live)", "- Live")) {
+                val rows = listOf(row("Song", "Fake Band • Album • 4:00", "studio00000"), row("Song $guest $note", "Fake Band • Album • 4:00", "live0000000"))
+                assertEquals("$guest $note", "live0000000", opens(link, rows, emptyList(), ""))
+            }
+        }
+    }
+
+    /** PR #1473's review: a credit that starts with a separator's word is one name, so "X JAPAN" opens X JAPAN's row, not JAPAN's. */
+    @Test
+    fun aCreditThatStartsWithASeparatorsWordOpensItsOwnRow() {
+        val rows = listOf(row("Song", "JAPAN • Album • 4:00", "other000000"), row("Song", "X JAPAN • Album • 4:00", "own00000000"))
+        assertEquals("own00000000", opens(MusicMetadata("Song", "X JAPAN", lengthMs = 240_000), rows, emptyList(), ""))
+    }
+
+    /**
      * PR #1335's review: the link's lead written in another script, "米津玄師" for "Kenshi Yonezu", can't be told from another
      * artist, so the guest both credits share still matches, as on main, on YouTube Music, Apple Music and Deezer.
      */
