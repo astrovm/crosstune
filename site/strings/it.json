@@ -92,7 +92,7 @@
     ],
     [
       "p",
-      "Le tue impostazioni, i brani recenti, le righe salvate e le schede di esercizio restano sul tuo telefono e sono escluse dai backup di Android. I brani che tieni offline conservano sul telefono testi, traduzioni, accordi e copertine, scaricati con il Wi-Fi. Crosstune legge un link solo quando lo apri, lo condividi o lo incolli, e gli appunti solo quando usi una scorciatoia per incollare. Controlla quali app musicali sono installate per proporle."
+      "Le tue impostazioni, i brani recenti, le righe salvate e le schede di esercizio restano sul tuo telefono e sono escluse dai backup di Android. I brani che tieni offline conservano sul telefono testi, traduzioni, accordi e copertine, scaricati con il Wi-Fi. Le copertine conservate sul telefono vengono richieste di nuovo, circa una volta a settimana, al servizio da cui vengono, solo con il Wi-Fi, nel caso l'immagine sia cambiata. La richiesta porta solo la data che il server ha dato alla copertina, mai un ETag, che un server può rendere diverso per ogni telefono. Un server che non dà data, come per le miniature di YouTube, manda di nuovo la copertina intera, da 10 a 30 KB, e Crosstune la confronta con quella che ha. Anche il widget chiede, quando si aggiorna, così una copertina cambiata si vede lì senza aprire l'app. Crosstune legge un link solo quando lo apri, lo condividi o lo incolli, e gli appunti solo quando usi una scorciatoia per incollare. Controlla quali app musicali sono installate per proporle."
     ],
     [
       "h2",
