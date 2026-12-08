@@ -334,6 +334,17 @@ internal data class UiState(
     val resultDestination: Destination
         get() = selectedDestination ?: link?.let(::ruleFor) ?: defaultDestination
 
+    /** What Copy and Share can give, once this result has a link for the destination. */
+    fun destinationUrl(): String? {
+        val destination = resultDestination
+        link?.takeIf { it.service != null && destination.matchService == it.service }?.let { return destination.adapt(it.url) }
+        // YouTube and YouTube Music play the same videos, so one is shared as itself in the other.
+        link?.takeIf { result?.type == ItemType.TRACK }?.youtubeVideoOn(destination.matchService)?.let { return destination.adapt(it) }
+        // A missing song is shared where it is, unless searching anyway was picked.
+        link?.takeIf { resultMissing && notFoundAction != NotFoundAction.SEARCH && it.service != null }?.let { return it.url }
+        return destinationUrls[destination]?.url?.let(TrackingLinks::clean)
+    }
+
     /** Whether Crosstune is asking to report problems by itself. */
     val reportOffer: Boolean get() = reportOfferFor.isNotEmpty()
 

@@ -42,12 +42,59 @@ internal object Takes {
      */
     fun saysAnotherVersionThanLive(title: String): Boolean = SongNames.saysAnotherVersion(title, LIVE_TAKE_WORDS, "")
 
+    /**
+     * [album] is named for an unplugged concert, so it's the live take's. By a tag, whatever show's name comes before the word,
+     * and a place after it: "(MTV Unplugged)", "(Unplugged in New York)", "(Live & Unplugged)", "- Unplugged (Deluxe)". Or by
+     * its whole name, with [artist]'s taken off either end, as one store names the album another tags: "Unplugged", one led by
+     * the show's own name, "MTV Unplugged" or "Band: MTV Unplugged in New York", or "Unplugged in Tokyo". With more of a name
+     * after it, the word is a name:
+     * "Unplugged Hearts", "(Unplugged Hearts Edition)", and "(Unplugged Version)", as often a studio take. A tag of another
+     * take, "(Karaoke Unplugged)" or the "[Remix]" of "(MTV Unplugged) [Remix]", makes the album that take's. Read on a
+     * compatibility copy, as a store may write it wide: "（ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ）".
+     */
+    fun namesUnpluggedShow(album: String, artist: String): Boolean {
+        val written = Normalizer.normalize(album, Normalizer.Form.NFKC)
+        val tags = tagsOf(written)
+        if (tags.any(::saysAnotherVersionThanLive)) return false
+        return tags.any(::tagNamesUnpluggedShow) || namedForUnpluggedShow(SongNames.wordList(SongNames.bareTitle(written)), artist)
+    }
+
+    /** A tag's own words end in "Unplugged", or go on with where the show was. A tag inside it, "(Deluxe)", is read on its own. */
+    private fun tagNamesUnpluggedShow(tag: String): Boolean {
+        val words = SongNames.wordList(tag.takeWhile { it !in TAG_BRACKET_OPENS })
+        val at = words.indexOf("unplugged")
+        return at >= 0 && words.getOrNull(at + 1).let { it == null || it in SHOW_PLACES }
+    }
+
+    /** [words], the album's name before its tags, are the show's once [artist]'s own words are off either end. */
+    private fun namedForUnpluggedShow(words: List<String>, artist: String): Boolean {
+        val credits = (listOf(artist) + SongNames.artistNames(artist)).map(SongNames::wordList)
+        val name = credits.fold(words) { left, credit -> left.withoutEnd(credit) }
+        return name == listOf("unplugged") || name.take(2) == MTV_UNPLUGGED || name.take(2) == UNPLUGGED_IN && name.size > 2
+    }
+
+    private fun List<String>.withoutEnd(credit: List<String>): List<String> = when {
+        take(credit.size) == credit -> drop(credit.size)
+        takeLast(credit.size) == credit -> dropLast(credit.size)
+        else -> this
+    }
+
+    private val SHOW_PLACES = setOf("in", "at", "from", "live")
+    private val MTV_UNPLUGGED = listOf("mtv", "unplugged")
+    private val UNPLUGGED_IN = listOf("unplugged", "in")
+
     /** Read only a disco note on a normalized copy. The matcher still needs the original title or album. */
     fun namesDisco(name: String): Boolean =
         tagsOf(Normalizer.normalize(name, Normalizer.Form.NFKC)).any { tag ->
             // A dash note or an outer bracket can hold a second tag, such as a remaster note.
             SongNames.normalize(tag.takeWhile { it !in TAG_BRACKET_OPENS }) in DISCO_LABELS
         }
+
+    /** [name]'s letters, [SongNames.normalize]d, without the disco note they end in: "Album (ディスコ版)" and "Album - Ｄｉｓｃｏ　Ｖｅｒ．" are both "album". */
+    fun withoutDiscoNote(name: String): String {
+        val letters = SongNames.normalize(SongNames.narrow(name))
+        return letters.removeSuffix(DISCO_LABELS.filter(letters::endsWith).maxByOrNull(String::length).orEmpty())
+    }
 
     /** A link can name a disco recording without using the same note delimiters as a search result. */
     fun requestsDisco(name: String): Boolean {
