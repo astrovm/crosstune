@@ -42,7 +42,7 @@ class WidgetCoverChecksTest {
     private val fake = FakeSpotify()
 
     /** What ships, before a test stands in for it. */
-    private val shippedFactory = CrosstuneWidget.clientFactory
+    private val shippedClient = CrosstuneWidget.coverClient
     private val shippedRedraw = CrosstuneWidget.redrawWidgets
 
     private fun png(color: Int): ByteArray = ByteArrayOutputStream().also {
@@ -61,18 +61,18 @@ class WidgetCoverChecksTest {
             .add(HistoryEntry(MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1"), MusicMetadata("Track", "Band", artworkUrl = cover)))
         val blue = png(Color.BLUE)
         fake.handler = { FakeSpotify.image(it, blue) }
-        CrosstuneWidget.clientFactory = { fake.client() }
+        CrosstuneWidget.coverClient = lazyOf(fake.client())
         CrosstuneWidget.redrawWidgets = { redrawn.incrementAndGet(); redraw.complete(Unit) }
     }
 
     @After
     fun backToWhatShips() {
-        CrosstuneWidget.clientFactory = shippedFactory
+        CrosstuneWidget.coverClient = shippedClient
         CrosstuneWidget.redrawWidgets = shippedRedraw
         CheckLimits.process = CheckLimits()
     }
 
-    private fun shown() = checkNotNull(runBlocking { CrosstuneWidget.widgetSongs(app) }.single().cover) { "Expected a cover" }.getPixel(0, 0)
+    private fun shown() = checkNotNull(runBlocking { CrosstuneWidget.widgetSongs(app) }.single().cover) { "Expected a cover" }.bitmap.getPixel(0, 0)
 
     @Test
     fun aCoverThatChangedUpstreamShowsAfterTheWidgetsOwnUpdateWithoutTheAppEverRunning() {
@@ -105,10 +105,9 @@ class WidgetCoverChecksTest {
 
     @Test
     fun theCoversAreAskedForWithTheOneClientTheAppShipsWith() {
-        val client: Any? = shippedFactory()
+        val client: Any? = shippedClient.value
         assertNotNull(client)
-        assertSame(client, shippedFactory())
-        assertSame(client, CrosstuneWidget.shippedClient)
+        assertSame(client, shippedClient.value)
     }
 
     @Test

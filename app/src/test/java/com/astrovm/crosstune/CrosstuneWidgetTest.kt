@@ -25,15 +25,11 @@ import androidx.glance.unit.ResourceColorProvider
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.LightColorScheme
 import com.astrovm.crosstune.ui.theme.Palette
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -53,7 +49,7 @@ class CrosstuneWidgetTest {
     private val app: Context = ApplicationProvider.getApplicationContext()
     private val song = WidgetSong("Song", "Artist, Spotify", "https://open.spotify.com/track/1", null)
     private val paste = Intent(MainActivity.ACTION_PASTE_FROM_CLIPBOARD).setClassName(app, MainActivity.PASTE_ALIAS)
-    private val withCover = song.copy(title = "Covered", subtitle = "Band, Deezer", url = "https://open.spotify.com/track/2", cover = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888))
+    private val withCover = song.copy(title = "Covered", subtitle = "Band, Deezer", url = "https://open.spotify.com/track/2", cover = WidgetCover("https://example.com/covered.png", Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)))
 
     @get:Rule
     val composeRule = createComposeRule()
@@ -184,7 +180,7 @@ class CrosstuneWidgetTest {
         assertEquals(listOf("Track", "Album"), songs.map { it.title })
         assertEquals("Band, Spotify", songs[0].subtitle)
         assertEquals("${app.getString(R.string.type_album)}, Deezer", songs[1].subtitle)
-        assertEquals(CrosstuneWidget.COVER_PIXELS, checkNotNull(songs[0].cover) { "Expected songs[0].cover to be non-null" }.width)
+        assertEquals(CrosstuneWidget.COVER_PIXELS, checkNotNull(songs[0].cover) { "Expected songs[0].cover to be non-null" }.bitmap.width)
         assertNull(songs[1].cover)
     }
 
@@ -214,20 +210,6 @@ class CrosstuneWidgetTest {
     }
 
     @Test
-    fun aWidgetSessionThatReadItsSongsBeforeACoverChangedReadsThemAgain() = runBlocking {
-        val first = HistoryEntry(MusicLink(null, ItemType.TRACK, "https://example.com/a", "https://example.com/a"), MusicMetadata("First", "Band"))
-        val preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
-        HistoryStore(preferences).add(first)
-        // A session that read the songs when 3 covers had changed, as Glance doesn't start another while it runs.
-        val changes = MutableStateFlow(3)
-        val read = async(start = CoroutineStart.UNDISPATCHED) { CrosstuneWidget.songsFollowingCovers(app, 3, changes).first() }
-        // Nothing's changed since, so nothing's read: the song added now is what the next read finds.
-        HistoryStore(preferences).add(HistoryEntry(MusicLink(null, ItemType.TRACK, "https://example.com/b", "https://example.com/b"), MusicMetadata("Second", "Band")))
-        changes.value = 4
-        assertEquals(listOf("Second", "First"), withTimeout(WIDGET_TIMEOUT) { read.await() }.map { it.title })
-    }
-
-    @Test
     fun aCoverChangingCountsForTheSessionsRunningAndRedrawsTheRest() = runBlocking {
         val before = CrosstuneWidget.coverChanges.value
         CrosstuneWidget.updateAllWidgets(app)
@@ -250,35 +232,51 @@ class CrosstuneWidgetTest {
     @Test
     @Config(sdk = [34])
     fun aWidgetRunningDrawsTheSongsItReadsAgainOnceACoverChanged() = runBlocking {
+        val cover = "https://i.ytimg.com/vi/running/mqdefault.jpg"
+        fun pictured(color: Int) = File(app.cacheDir, "artwork").apply { mkdirs() }.resolve(sha256(cover)).outputStream().use {
+            Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
         val preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
-        fun entry(title: String) = HistoryEntry(MusicLink(null, ItemType.TRACK, "https://example.com/$title", "https://example.com/$title"), MusicMetadata(title, "Band"))
-        HistoryStore(preferences).add(entry("First"))
-        val drawings = mutableListOf<List<String>>()
-        // A session, as a launcher keeps one running: it draws, and draws again only for what it's told of.
+        HistoryStore(preferences).add(
+            HistoryEntry(
+                MusicLink(MusicService.YOUTUBE_MUSIC, ItemType.TRACK, "running", "https://music.youtube.com/watch?v=running"),
+                MusicMetadata("First", "Band", artworkUrl = cover)
+            )
+        )
+        pictured(android.graphics.Color.RED)
+        val drawings = mutableListOf<List<Int>>()
+        // A session, as a launcher keeps one running: it draws, and draws again when a cover changes on disk without Recent changing.
         withTimeout(WIDGET_TIMEOUT) {
             CrosstuneWidget().runComposition(app, sizes = listOf(CrosstuneWidget.LIST)).take(2).collect { views ->
-                drawings += texts(views.apply(app, android.widget.FrameLayout(app))) + rows(views)
+                drawings += rowCoverColors(views)
                 if (drawings.size == 1) {
-                    // A cover changed, and the song that's newest now has the new one.
-                    HistoryStore(preferences).add(entry("Second"))
+                    pictured(android.graphics.Color.BLUE)
                     CrosstuneWidget.updateAllWidgets(app)
                 }
             }
         }
-        assertTrue(drawings[0].toString(), "First" in drawings[0])
-        assertFalse(drawings[0].toString(), "Second" in drawings[0])
-        assertTrue(drawings[1].toString(), "Second" in drawings[1])
+        assertEquals(listOf(android.graphics.Color.RED), drawings[0])
+        assertEquals(listOf(android.graphics.Color.BLUE), drawings[1])
     }
 
     /**
-     * What the rows of a list in [views] say. Robolectric doesn't hand them to the list view when it applies the views, so
-     * they're read from what Glance set for it (from Android 12 a list's rows are in the views, not asked for).
+     * The cover colors in the rows of a list in [views]. Robolectric doesn't hand them to the list view when it applies
+     * the views, so they're read from what Glance set for it (from Android 12 a list's rows are in the views, not asked for).
      */
-    private fun rows(views: android.widget.RemoteViews): List<String> =
+    private fun rowCoverColors(views: android.widget.RemoteViews): List<Int> =
         ReflectionHelpers.getField<List<Any>>(views, "mActions").filter { it.javaClass.simpleName == "SetRemoteCollectionItemListAdapterAction" }.flatMap { action ->
             val items = ReflectionHelpers.getField<android.widget.RemoteViews.RemoteCollectionItems>(action, "mItems")
-            (0 until items.itemCount).flatMap { texts(items.getItemView(it).apply(app, android.widget.FrameLayout(app))) }
+            (0 until items.itemCount).flatMap { coverColors(items.getItemView(it).apply(app, android.widget.FrameLayout(app))) }
         }
+
+    private fun coverColors(view: android.view.View): List<Int> = when (view) {
+        is android.view.ViewGroup -> (0 until view.childCount).flatMap { coverColors(view.getChildAt(it)) }
+        is android.widget.ImageView -> (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            ?.takeIf { it.width == CrosstuneWidget.COVER_PIXELS && it.height == CrosstuneWidget.COVER_PIXELS }
+            ?.let { listOf(it.getPixel(0, 0)) }
+            .orEmpty()
+        else -> emptyList()
+    }
 
     private fun texts(view: android.view.View): List<String> = when (view) {
         // A list's rows are made as it asks for them.
@@ -302,6 +300,44 @@ class CrosstuneWidgetTest {
     private companion object {
         /** Glance gives up after 2 seconds, which a busy CI machine can take just to start. */
         val WIDGET_TIMEOUT = 10.seconds
+    }
+
+    @Test
+    fun aCoverReadAgainIsTheSameCover() = runBlocking {
+        // So the widget's session, reading Recent again after a change elsewhere, finds nothing new to draw.
+        val cover = "https://example.com/cover.png"
+        File(app.cacheDir, "artwork").apply { mkdirs() }.resolve(sha256(cover)).outputStream().use {
+            Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+            .add(HistoryEntry(MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1"), MusicMetadata("Track", "Band", artworkUrl = cover)))
+
+        val first = CrosstuneWidget.widgetSongs(app)
+        val again = CrosstuneWidget.widgetSongs(app)
+
+        assertNotNull(first.single().cover)
+        assertEquals(first, again)
+        assertEquals(first.hashCode(), again.hashCode())
+    }
+
+    @Test
+    fun aNewPictureAtTheSameAddressIsANewCover() = runBlocking {
+        // A YouTube video's thumbnail keeps its address when it changes.
+        val cover = "https://i.ytimg.com/vi/video/mqdefault.jpg"
+        fun pictured(color: Int) = File(app.cacheDir, "artwork").apply { mkdirs() }.resolve(sha256(cover)).outputStream().use {
+            Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+            .add(HistoryEntry(MusicLink(MusicService.YOUTUBE_MUSIC, ItemType.TRACK, "video", "https://music.youtube.com/watch?v=video"), MusicMetadata("Track", "Band", artworkUrl = cover)))
+        pictured(android.graphics.Color.RED)
+        val first = CrosstuneWidget.widgetSongs(app)
+        pictured(android.graphics.Color.BLUE)
+        val changed = CrosstuneWidget.widgetSongs(app)
+
+        assertNotEquals(first, changed)
+        // Covers are known by address first, as their hash is, so the same picture elsewhere is another.
+        val picture = checkNotNull(changed.single().cover).bitmap
+        assertNotEquals(WidgetCover(cover, picture), WidgetCover("https://i.ytimg.com/vi/other/mqdefault.jpg", picture))
     }
 
     @Test

@@ -171,7 +171,7 @@ jobs:
               echo 'No findings were recovered from the completed parts.'
             else
               echo "### Lived ($(wc -l <<< "$lived"))"
-              echo 'No test noticed these changes. Real gaps get their own PR; changes that keep the same behavior can be ignored.'
+              echo 'No test noticed these changes. One marked (Compose ...) is in what Compose works out from the code, and says which test catches it. Real gaps get their own PR; changes that keep the same behavior can be ignored.'
               echo '```'
               echo "$lived"
               echo '```'
