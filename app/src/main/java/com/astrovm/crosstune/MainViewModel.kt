@@ -52,6 +52,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
+import java.text.Normalizer
 
 internal sealed interface Effect {
     /**
@@ -1796,7 +1797,7 @@ internal class MainViewModel(
         // Once it's shown, as showing it forgets what was heard for whatever was shown before.
         heardSong = heard.metadata
         // Its words aren't found yet, so the gap for them moves it once they are.
-        hear(heard.clock, heard.matchId)
+        hear(heard.clock, heard.matchId, lengths = setOfNotNull(heard.metadata.lengthMs))
         heardAtMs = now()
         // Asked for its words, they open straight away, and keep listening along, song after song.
         if (lyrics) showLyricsFor(heard.metadata)
@@ -2902,6 +2903,21 @@ internal class MainViewModel(
     private var heardMatch: String? = null
     private var heardGapMs = 0L
 
+    /**
+     * How long the recording [heardClock] follows may be, as each hearing of the song since it was first heard said: Shazam
+     * may name a short edit and then the album take, and either may be what plays.
+     */
+    private var heardLengths: Set<Long> = emptySet()
+
+    /**
+     * How many listens in a row named nothing, since the song shown was last heard, or listening along started. One, as a
+     * quiet bridge or talk over the song gives, stops [heardClock], but the song may still be playing; two say it stopped.
+     */
+    private var emptyListens = 0
+
+    /** What put [heardClock] where it is, which says how far to trust it. */
+    private var heardBy = HeardBy.HEARING
+
     /** A place heard far from where the words are, held until a second hearing agrees with it. */
     private var unconfirmed: PlaybackClock? = null
 
@@ -3367,6 +3383,9 @@ internal class MainViewModel(
 
     private fun listeningAlong() = viewModelScope.launchKept({ alongJob = it }) {
         byEarLetsGo()
+        // One listen that named nothing before it rested, out of sight, isn't in a row with the ones now. Two said the
+        // music stopped, and still do.
+        if (emptyListens < 2) emptyListens = 0
         var quiet = 0
         var calibrationTries = 0
         while (isActive) {
@@ -3393,16 +3412,16 @@ internal class MainViewModel(
                 // Nothing heard, the music has most likely stopped, so the words stop where they are,
                 // and the microphone rests, longer each time, until the app playing it plays again.
                 Heard.Nothing -> {
-                    heardClock?.takeIf { it.playing }?.let { clock ->
-                        heardClock = clock.copy(positionMs = clock.positionAt(now()), atMs = now(), playing = false)
-                        keepInTime()
-                    }
+                    heardNothingAlong()
                     val rest = quietPauseMs * (1L shl minOf(quiet, QUIET_PAUSE_DOUBLINGS))
                     quiet++
                     withTimeoutOrNull(rest) { appPlaysAgain.first() }
                 }
                 // What played a while ago is no use to keep in time with now, so it isn't sent later.
-                is Heard.Unsent -> delay(listenAlongPauseMs * 2)
+                is Heard.Unsent -> {
+                    missedAlong()
+                    delay(listenAlongPauseMs * 2)
+                }
                 is Heard.Failed -> {
                     // Without the microphone there's nothing to listen with; anything else, e.g. the
                     // network or Shazam being busy, is tried again in a while.
@@ -3411,10 +3430,31 @@ internal class MainViewModel(
                         if (!quietly) uiState = uiState.copy(error = AppError.MICROPHONE, canRetry = false)
                         return@launchKept
                     }
+                    missedAlong()
                     delay(listenAlongPauseMs * 2)
                 }
             }
         }
+    }
+
+    /**
+     * Nothing heard: the words stop where they are. Only a second listen in a row that names nothing says the song
+     * stopped, as far as another version of it heard next goes ([emptyListens]).
+     */
+    private fun heardNothingAlong() {
+        emptyListens = if (heardClock?.playing == true) 1 else emptyListens + 1
+        heardClock?.takeIf { it.playing }?.let { clock ->
+            putHeard(clock.copy(positionMs = clock.positionAt(now()), atMs = now(), playing = false), HeardBy.EMPTY_LISTEN)
+            keepInTime()
+        }
+    }
+
+    /**
+     * A listen that heard nothing of the song, as it failed or couldn't be sent: what played meanwhile isn't known, so
+     * after one that named nothing, it's as good as a second.
+     */
+    private fun missedAlong() {
+        emptyListens++
     }
 
     private fun checkRadioQueueFromLyrics(radio: QueueCheck?, heard: Heard) {
@@ -3430,6 +3470,14 @@ internal class MainViewModel(
         val song = hearing.metadata
         val shown = uiState.lyricsFor ?: return
         if (!hearingFits(song, shown)) return
+        // Heard at all, even with no place in it, the song shown plays: a listen that named nothing before was no stop.
+        if (sameSong(song, shown)) emptyListens = 0
+        heldFor(hearing, shown)?.let { held ->
+            // Another version heard says the song shown still plays. Stopped by a listen that named nothing, it went on
+            // from there by a guess, which the next place heard puts right.
+            putHeard(held, if (held !== heardClock) HeardBy.GUESS else heardBy)
+            return keepInTime()
+        }
         noteHeardSpeed(hearing, playerSpeed)
         appFollowing?.takeIf(::learnsGap)?.let { learnGap(it, shown, hearing) }
         appFollowing?.let { learnPace(it, shown, hearing, playerSpeed) }
@@ -3447,6 +3495,77 @@ internal class MainViewModel(
         if (sameSong(song, shown)) return true
         if (followingRadioLyrics && uiState.playingUnnamed?.confirmedQueueSong != null) return false
         return heardSong?.let { sameSong(it, shown) } == true && appFollowing?.clock?.playing != true
+    }
+
+    /**
+     * Where [shown] still plays, when [hearing] names another version of it, a remix or a live take, while [shown] should
+     * still be playing, so it changes nothing else (Issue #1525). Shazam names whichever version it matches best, and one
+     * that shares the song's singing can match well into it; taken as the next song, the words would load again and an
+     * open menu close. [shown] should still be playing unless the version started once it was over ([stillPlays]), or two
+     * listens in a row named nothing ([playingOn]). Without its length, nothing says it still plays, so the version takes
+     * over, as before. One heard right where [shown] is is the same recording, which [keepsHeardRecording] keeps in time
+     * with.
+     */
+    private fun heldFor(hearing: Heard.Song, shown: MusicMetadata): PlaybackClock? {
+        val song = hearing.metadata
+        val clock = playingOn() ?: return null
+        if (sameSong(song, shown) || !versionOf(song, shown) || !stillPlays(clock, startOf(hearing))) return null
+        return clock.takeUnless { hearing.clock?.let { at -> sameRecordingThere(song, shown, at, clock) } == true }
+    }
+
+    /**
+     * Where the song last heard is now, playing: where it was heard to be. Stopped by one listen that named nothing, it may
+     * have played on through it, so it's put on from there by one listen at most. Paused after it, it didn't play on, and
+     * putting it on by all that time would light lines before they're sung. Two such listens in a row say it stopped, as
+     * does the music app stopping it.
+     */
+    private fun playingOn(): PlaybackClock? {
+        val heard = heardClock ?: return null
+        if (heard.playing) return heard
+        if (heardBy != HeardBy.EMPTY_LISTEN || emptyListens > 1) return null
+        val ranOn = heard.copy(playing = true).positionAt(heard.atMs + minOf(now() - heard.atMs, ONE_LISTEN_MS))
+        return PlaybackClock(ranOn, now(), heard.speed)
+    }
+
+    /** When what [hearing] heard started playing, by where in it it was heard, or now, with no place heard. */
+    private fun startOf(hearing: Heard.Song): Long = hearing.clock?.let { it.atMs - (it.positionMs / it.speed).toLong() } ?: now()
+
+    /**
+     * Whether the song shown still plays, for a version of it that [started] then. [clock], where it is, and a far hearing
+     * not yet believed ([unconfirmed]), as after a seek, which may be right, are each a place it may be. One of them has to
+     * be inside the longest length it was heard to have, and neither may say it was over, by any of those lengths, when
+     * the version started. A place and a length are each a moment off, so a version that started a few seconds before an
+     * end started once it was over.
+     */
+    private fun stillPlays(clock: PlaybackClock, started: Long): Boolean {
+        val length = heardLengths.maxOrNull() ?: return false
+        val places = listOfNotNull(clock, unconfirmed)
+        return places.any { it.positionAt(now()) < length } && places.none { at -> heardLengths.any { at.positionAt(started) >= it - END_SLACK_MS } }
+    }
+
+    /**
+     * Whether [song] is a version of [shown]: one name once what each adds after it goes, "Song (Night Remix)" for
+     * "Song", by one of its artists. One of the same name by someone else may be another song, as one playing in the
+     * room, whatever version it says it is. Two parts of a song are two songs. Two recordings the music app itself tells
+     * apart, as a single and its album take, aren't: the app says it went on to the other.
+     */
+    private fun versionOf(song: MusicMetadata, shown: MusicMetadata): Boolean {
+        if (song.recordingId != null && shown.recordingId != null) return false
+        return partsOf(song.title) == partsOf(shown.title) && SongNames.releasesOfOneSong(song, shown)
+    }
+
+    /**
+     * The parts of a song that [title]'s tags name, by number, in any language: "2" in "Song (Part 2)", "Song (Parte 2)" or
+     * "Song (パート２)". A year, as in "Song (2019 Remaster)", is no part. After "part" or "pt", any word names one, "two" in
+     * "Song (Part Two)" or "ii" in "Song (Pt. II)". Only tags are read, so "Spare Part (Night Remix)" names none.
+     */
+    private fun partsOf(title: String): Set<String> {
+        // Full-width digits, as Japanese titles write them, are the digits.
+        val name = Normalizer.normalize(title, Normalizer.Form.NFKC)
+        val tags = SongNames.wordList(name).drop(SongNames.wordList(SongNames.bareTitle(name)).size)
+        val numbers = tags.filter { word -> word.length < YEAR_DIGITS && word.all(Char::isDigit) }
+        val named = tags.zipWithNext().filter { (word, _) -> word in PART_WORDS }.map { it.second }
+        return (numbers + named).toSet()
     }
 
     private fun noteHeardSpeed(hearing: Heard.Song, playerSpeed: Float) {
@@ -3481,10 +3600,13 @@ internal class MainViewModel(
      * Another song heard there is still another song, e.g. one the phone plays, the room's named first.
      */
     private fun keepsHeardRecording(heard: Heard.Song, shown: MusicMetadata): Boolean {
-        val clock = heardClock
+        val clock = playingOn()
         val at = heard.clock
         if (at == null || clock == null || !sameRecordingThere(heard.metadata, shown, at, clock)) return false
-        heardClock = steadied(clock, at)
+        // Stopped by a listen that named nothing, it's put where it's heard.
+        putHeard(steadied(heardClock, at))
+        // The clock may follow this release now, so the song may be over once this release is.
+        heardLengths = heardLengths + listOfNotNull(heard.metadata.lengthMs)
         keepInTime()
         return true
     }
@@ -3498,7 +3620,7 @@ internal class MainViewModel(
     private fun followHeardSong(heard: Heard.Song, hearing: Heard.Song, song: MusicMetadata, shown: MusicMetadata, gap: Long): Boolean {
         if (heardSong?.let { sameSong(it, song) } != true || !sameSong(song, shown)) {
             heardSong = song
-            hear(heard.clock, hearing.matchId, gap)
+            hear(heard.clock, hearing.matchId, gap, setOfNotNull(song.lengthMs))
             unconfirmed = null
             if (!sameSong(song, shown)) {
                 remember(heard)
@@ -3507,7 +3629,7 @@ internal class MainViewModel(
             }
         } else {
             // Heard with no place in it, it stays where it was, and goes on as a first hearing with no place does.
-            heard.clock?.let { hear(steadied(heardClock, it), hearing.matchId, gap) }
+            heard.clock?.let { hear(steadied(heardClock, it), hearing.matchId, gap, heardLengths + listOfNotNull(song.lengthMs)) }
         }
         return false
     }
@@ -3576,10 +3698,17 @@ internal class MainViewModel(
     private fun gapOf(heard: Heard.Song): Long = heard.matchId?.let { match -> wordsMs?.let { gapStore.load(it, match) } } ?: 0L
 
     /** Where the song is heard to be, by Shazam's place in the recording it matched, [match], moved by [gapMs]. */
-    private fun hear(clock: PlaybackClock?, match: String? = null, gapMs: Long = 0L) {
-        heardClock = clock
+    private fun hear(clock: PlaybackClock?, match: String? = null, gapMs: Long = 0L, lengths: Set<Long> = emptySet()) {
+        putHeard(clock)
         heardMatch = match
         heardGapMs = gapMs
+        heardLengths = lengths
+    }
+
+    /** [heardClock] put at [clock], by what [by] says. */
+    private fun putHeard(clock: PlaybackClock?, by: HeardBy = HeardBy.HEARING) {
+        heardClock = clock
+        heardBy = by
     }
 
     /**
@@ -3603,7 +3732,8 @@ internal class MainViewModel(
         val words = wordsMs ?: return
         val gap = gapStore.load(words, match) ?: 0L
         if (gap == heardGapMs) return
-        heardClock = heardClock?.let { it.copy(positionMs = it.positionMs + gap - heardGapMs) }
+        // Moved, it's still what put it there, a guess too.
+        putHeard(heardClock?.let { it.copy(positionMs = it.positionMs + gap - heardGapMs) }, heardBy)
         heardGapMs = gap
         unconfirmed = null
     }
@@ -3637,7 +3767,7 @@ internal class MainViewModel(
      * isn't followed there, so there's nothing to hold a hearing to (report 162).
      */
     private fun steadied(current: PlaybackClock?, heard: PlaybackClock): PlaybackClock {
-        if (current == null || !current.playing || pastWhatPlays(current)) return heard.also { unconfirmed = null }
+        if (current == null || !holdsAgainst(current)) return heard.also { unconfirmed = null }
         val at = now()
         if (abs(heard.positionAt(at) - current.positionAt(at)) <= STEADY_MS) return current.also { unconfirmed = null }
         val earlier = unconfirmed
@@ -3645,6 +3775,9 @@ internal class MainViewModel(
         unconfirmed = heard
         return current
     }
+
+    /** Whether [current] is a place to hold a far hearing against: it plays, as heard, not by guess, and not past what plays. */
+    private fun holdsAgainst(current: PlaybackClock) = current.playing && heardBy != HeardBy.GUESS && !pastWhatPlays(current)
 
     /**
      * The words shown keep to where the song was heard, unless a music app playing it says, more
@@ -6505,6 +6638,15 @@ internal class MainViewModel(
         /** The last timestamp starts the line, so leave room for singing and a short outro. In the replay cache, 4 of 5 durationless sheets ended within 30 s of it. */
         private const val WORDS_OUTRO_MS = 30_000L
 
+        /** Words a title names a part of a song by, before its number: "Part Two", "Pt. II". */
+        private val PART_WORDS = setOf("part", "pt")
+        /** A number this long in a title's tag is a year, not a part. */
+        private const val YEAR_DIGITS = 4
+        /** How long one listen is, at most as long as a song plays on through one that names nothing. */
+        private const val ONE_LISTEN_MS = ShazamSignature.SAMPLES * 1000L / ShazamSignature.SAMPLE_RATE
+        /** How far before the song shown is over a version can start and still be the next song: a place and a length are each a moment off. */
+        private const val END_SLACK_MS = 5_000L
+
         /** How close a song heard by another name must be to where the one shown is to be the same recording. */
         const val SAME_RECORDING_MS = 10_000L
 
@@ -6678,4 +6820,16 @@ internal class MainViewModel(
             KEY_LINK_SETTINGS_HELPER_DISMISSED, "default_target", "history", KEY_ASK_EACH_TIME, KEY_EXACT_MATCH
         )
     }
+}
+
+/** What put where the song is heard to be where it is. */
+private enum class HeardBy {
+    /** Shazam heard it there, or the music app stopped it there. */
+    HEARING,
+
+    /** A listen that named nothing stopped it there: the song may still be playing. */
+    EMPTY_LISTEN,
+
+    /** It went on from such a stop by a guess, which the next place heard puts right. */
+    GUESS
 }
