@@ -81,7 +81,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -500,10 +499,10 @@ private fun FrontendSiteRow(web: Destination.Alternative, onChange: (String) -> 
     var address by rememberSaveable { mutableStateOf(web.instance.orEmpty()) }
     var invalid by rememberSaveable { mutableStateOf(false) }
     Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
-        OutlinedTextField(
+        LabeledTextField(
             value = address,
             onValueChange = { address = it; invalid = false },
-            label = { Text(stringResource(R.string.frontend_address_title, web.frontend.label)) },
+            label = stringResource(R.string.frontend_address_title, web.frontend.label),
             supportingText = { if (invalid) Text(stringResource(R.string.frontend_address_invalid)) },
             isError = invalid,
             singleLine = true,
@@ -1996,18 +1995,19 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
     var template by rememberSaveable { mutableStateOf("https://") }
     var invalid by rememberSaveable { mutableStateOf(false) }
     Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
-        OutlinedTextField(
+        LabeledTextField(
             value = name,
             onValueChange = { name = it; invalid = false },
-            label = { Text(stringResource(R.string.custom_name_label)) },
+            label = stringResource(R.string.custom_name_label),
             singleLine = true,
+            keyboardOptions = KeyboardOptions.Default,
             shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth()
         )
-        OutlinedTextField(
+        LabeledTextField(
             value = template,
             onValueChange = { template = it; invalid = false },
-            label = { Text(stringResource(R.string.custom_template_label)) },
+            label = stringResource(R.string.custom_template_label),
             supportingText = {
                 Text(stringResource(if (invalid) R.string.custom_template_invalid else R.string.custom_template_hint))
             },
