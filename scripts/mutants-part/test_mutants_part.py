@@ -200,16 +200,22 @@ class Branch(unittest.TestCase):
     def test_a_memory_error_is_listed_and_fails_the_run(self):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        # A parameterized test, and PIT saying it ran it, as mutants.py checks it did (Issue #1560).
+        (root / "tests").mkdir()
+        (root / "tests/FitTest.kt").write_text("package com.astrovm.crosstune\n\n@RunWith(ParameterizedRobolectricTestRunner::class)\nclass FitTest(val n: Int)\n")
         (root / "gradle.sh").write_text(
+            "echo 'PIT >> FINE : Gathering coverage for test Description [testClass=com.astrovm.crosstune.FitTest, name=fits[1](x)]'\n"
             f"mkdir -p {root}/r && cat > {root}/r/mutations.xml <<'EOF'\n"
             "<mutations><mutation status='MEMORY_ERROR'><sourceFile>M.kt</sourceFile><lineNumber>741</lineNumber><description>oom</description></mutation></mutations>\nEOF\n"
         )
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         import mutants
 
-        saved = (mutants.LINES, mutants.REPORT, mutants.changed_lines)
-        self.addCleanup(lambda: [setattr(mutants, name, value) for name, value in zip(("LINES", "REPORT", "changed_lines"), saved)])
-        mutants.LINES, mutants.REPORT, mutants.changed_lines = root / "lines.txt", root / "r/mutations.xml", lambda base: ["M.kt:741"]
+        names = ("LINES", "REPORT", "TESTS", "changed_lines")
+        saved = tuple(getattr(mutants, name) for name in names)
+        self.addCleanup(lambda: [setattr(mutants, name, value) for name, value in zip(names, saved)])
+        mutants.LINES, mutants.REPORT, mutants.TESTS = root / "lines.txt", root / "r/mutations.xml", root / "tests"
+        mutants.changed_lines = lambda base: ["M.kt:741"]
         out = io.StringIO()
         sys.argv = ["mutants.py", "--gradle", f"sh {root}/gradle.sh"]
         with contextlib.redirect_stdout(out):

@@ -27,7 +27,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -40,7 +39,9 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
@@ -189,19 +190,21 @@ internal class MainViewModel(
                 qobuzNumbers?.off()
                 leftJob?.cancel()
                 if (!play) return source.playPause(song, false, app, session)
-                viewModelScope.launch {
-                    if (source.resume(song, app, session)) return@launch
-                    if (uiState.canFloatOverApps) {
-                        hearUnderCover()
-                        uiState = uiState.copy(coveringApp = true)
-                    }
-                    if (!source.bringToFront(song, app, session)) uncover()
-                }
+                viewModelScope.launch { playOn(source, song, app, session) }
             }
 
             // Already in front of it, the words of the song just played show there.
             override fun comesBack() = if (!uiState.coveringApp) source.comesBack() else if (uiState.lyricsFor == null) playerLyrics() else Unit
         }
+    }
+
+    private suspend fun playOn(source: PlaybackSource, song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean = { true }) {
+        if (!mayPlay() || source.resume(song, app, session) || !mayPlay()) return
+        if (uiState.canFloatOverApps) {
+            hearUnderCover()
+            uiState = uiState.copy(coveringApp = true)
+        }
+        if (!source.bringToFront(song, app, session, mayPlay)) uncover()
     }
 
 
@@ -2237,23 +2240,29 @@ internal class MainViewModel(
         adJob?.cancel()
         val source = playback?.takeIf { it.hasAccess() }
         if (asked && (source == null || playsAsAsked(source, song, app, link, exact))) return true
-        val back = source?.takeIf { exact && app != null && openWatched(it, song, app, link) } ?: return false.also { closePlayer() }
-        val (seen, busy) = seenPlayingOrBusy(back, song, app, link)
-        if (!busy) return true.also { leftOrNot(back, seen, song, list) }
+        if (source == null || !exact || app == null) return false.also { closePlayer() }
+        val mayComeBack = source.unlockGuard()
+        if (!openWatched(source, song, app, link)) return false.also { closePlayer() }
+        val holdStart = HoldStart(now)
+        // Kept as the wait after the ads is, so closing the player meanwhile, with Back or another link, ends this one too.
+        val (seen, busy) = coroutineScope { asyncKept({ adJob = it }) { seenPlayingOrBusy(source, song, app, link, holdStart) }.await() }
+        if (!busy) return true.also { leftOrNot(source, seen, song, app, list, mayComeBack) }
         // Still on something else, as the ads YouTube without Premium plays first, it's left there, or covered, until the
         // song's on: left during an ad, it might stop, and that's no song to see stop and bring it back for.
-        viewModelScope.launchKept({ adJob = it }) { leftOrNot(back, seenPlaying(back, song, app, link, mustPlay = true, withinMs = ADS_MS), song, list) }
+        viewModelScope.launchKept({ adJob = it }) {
+            leftOrNot(source, seenPlaying(source, song, app, link, holdStart, withinMs = ADS_MS), song, app, list, mayComeBack)
+        }
         return true
     }
 
-    /** Waiting for the song an app plays ads before, to come back to it then. */
+    /** Waiting for the song an app was opened on, and any ads it plays first, to come back to it then. */
     private var adJob: Job? = null
 
     /**
      * Left once it plays [song], not once it shows it: YouTube Music, left before it starts, never does. Never [seen]
      * playing, as Apple Music signed out, it stays in front, where it says why, and the player and a [list] to play on go.
      */
-    private fun leftOrNot(back: PlaybackSource, seen: Seen?, song: MusicMetadata, list: Boolean) {
+    private fun leftOrNot(back: PlaybackSource, seen: Seen?, song: MusicMetadata, app: String, list: Boolean, mayComeBack: () -> Boolean) {
         if (seen == null) {
             // Out from under the cover, which would hide why.
             uncover()
@@ -2261,14 +2270,31 @@ internal class MainViewModel(
             if (list) playQueue?.stop()
             return
         }
+        // Locked meanwhile, nobody's looking any more, as for a list's later song.
+        if (!mayComeBack()) return
+        val following = seen.following
+        // The hold gives the state that started it. Read the app now, before our return can stop it.
+        val before = following?.let { lastLookIn(back, song, app, it.session) }
+        val hadStarted = before?.playing == true
+        if (!mayComeBack()) return
         back.comesBack()
-        watchLeft(song)
+        if (before?.paused != true) {
+            following?.let { watchLeft(song, it.appPackage, it.session, hadStarted, mayComeBack) }
+        }
     }
 
-    /** Whether [app], asked for [song], was seen to play it. Someone else's song it stopped when there's no [exact] link to take over. */
+    private fun lastLookIn(source: PlaybackSource, song: MusicMetadata, app: String, session: Int): PlaybackMatch? =
+        source.matching(song).firstOrNull {
+            it.session == session && sameApp(app, it.app, interception::isInstalled) && it.following?.ad == false
+        }
+
+    /**
+     * Whether [app], asked for [song], was seen to play it. Someone else's song it stopped when there's no [exact] link to take over.
+     * An ad under the song's name counts: the app has the song, and nothing leaves it.
+     */
     private suspend fun playsAsAsked(source: PlaybackSource, song: MusicMetadata, app: String?, link: String, exact: Boolean): Boolean {
         // Played in that app, not another that has it too.
-        val seen = seenPlaying(source, song, app, link, mustPlay = false) ?: return false
+        val seen = seenPlaying(source, song, app, link, holdStart = null) ?: return false
         val cover = coverIn(seen, song, app) ?: return true
         if (!exact) source.playPause(cover, false)
         return false
@@ -2295,44 +2321,109 @@ internal class MainViewModel(
     /**
      * What [app], opened on [song], is seen to do with it, see [seenPlaying], and, not seen to play it, whether it played
      * anything else meanwhile. Playing an ad first, YouTube without Premium names it the ad's way, or nothing, and gets
-     * to the song once it's over, even with nothing to say for a moment in between. Paused, or still on the song it was
-     * on before, it isn't getting anywhere.
+     * to the song once it's over, even with nothing to say for a moment in between. Spotify's free plan marks its ad as one,
+     * and names nothing it plays meanwhile. Paused, or still on the song it was on before, it isn't getting anywhere.
      */
-    private suspend fun seenPlayingOrBusy(source: PlaybackSource, song: MusicMetadata, app: String?, link: String): Pair<Seen?, Boolean> = coroutineScope {
+    private suspend fun seenPlayingOrBusy(source: PlaybackSource, song: MusicMetadata, app: String?, link: String, holdStart: HoldStart): Pair<Seen?, Boolean> {
         val over = uiState.player?.over
-        val anything = async {
-            app != null && withTimeoutOrNull(LOAD_SONG_MS) {
-                combine(source.plays(app), source.unnamedUpdates()) { plays, unnamed ->
-                    plays?.takeIf { it.playing }?.song?.let { over == null || !sameSong(it, over) } == true ||
-                        unnamed != null && sameApp(app, unnamed.app, interception::isInstalled)
-                }.first { it }
-            } != null
+        val busy = app?.let {
+            combine(source.plays(it), source.unnamedUpdates(), source.adUpdates(it)) { plays, unnamed, ad ->
+                ad || plays?.takeIf { now -> now.playing }?.song?.let { played -> over == null || !sameSong(played, over) } == true ||
+                    unnamed != null && sameApp(it, unnamed.app, interception::isInstalled)
+            }
         }
-        val seen = seenPlaying(source, song, app, link, mustPlay = true)
-        (seen to (seen == null && anything.await())).also { anything.cancel() }
+        return seenOrBusy(busy, app?.let(source::adUpdates), holdStart.play) { seenPlaying(source, song, app, link, holdStart, withinMs = START_SONG_MS) }
     }
 
     /** What an app was seen doing with a song it was asked for: playing it as that song, or something it calls otherwise. */
-    private data class Seen(val following: Following?, val playing: Heard.Song?)
+    private data class Seen(val following: Following?, val playing: Heard.Song?, val canLearn: Boolean = true)
+
+    /** The first song seen playing after this open, shared by the wait before and the wait after any ads. */
+    private class HoldStart(now: () -> Long) {
+        lateinit var song: Watched
+
+        /** How long the song's played across both waits, and whether it was paused too early to count, see [HeldPlay]. */
+        val play = HeldPlay<Watched>(now)
+
+        fun remember(value: Watched) {
+            if (!::song.isInitialized) song = value
+        }
+    }
 
     /**
-     * What [app] is seen, [withinMs], to do: to have [song], [mustPlay] it or not, or, whatever the app names it,
-     * to have gone on to play something other than what it played when asked. Null if neither.
+     * What [app] is seen, [withinMs], to do: to have [song], or, whatever the app names it, to have gone on to play
+     * something other than what it played when asked. Null if neither. With a [holdStart], the song has to play, and either
+     * has to stay so for [SONG_HELD_MS], with no ad and no break: the song itself playing or paused, the other one
+     * playing, or paused with the app's own session still on it, see [stillIn]. Without one, being seen is enough.
      */
-    private suspend fun seenPlaying(source: PlaybackSource, song: MusicMetadata, app: String?, link: String, mustPlay: Boolean, withinMs: Long = LOAD_SONG_MS): Seen? {
+    private suspend fun seenPlaying(
+        source: PlaybackSource, song: MusicMetadata, app: String?, link: String, holdStart: HoldStart?, withinMs: Long = LOAD_SONG_MS
+    ): Seen? {
         val over = uiState.player?.over
-        val (following, playing) = withTimeoutOrNull(withinMs) {
-            combine(source.follow(song), source.nowPlayingUpdates(), ::Pair).first { (following, playing) ->
-                following != null && (!mustPlay || following.clock.playing) && sameApp(app, following.appPackage, interception::isInstalled) ||
-                    following == null && playing != null && startedAsked(playing, app, over, link)
+        val seen = { following: Following?, playing: Heard.Song? ->
+            following != null && sameApp(app, following.appPackage, interception::isInstalled) ||
+                following == null && playing != null && startedAsked(playing, app, over, link)
+        }
+        val held = withTimeoutOrNull(withinMs) {
+            val both = combine(source.follow(song), source.nowPlayingUpdates(), ::Pair)
+            // Played, then on it for a moment, paused or not: Spotify says an ad's playing state under the next song's name a
+            // moment before it marks the ad. A pause too early in Spotify won't let that mark arrive, see [playBeforePauseMs].
+            if (holdStart != null) {
+                both.firstHeldSong(app?.let(source::plays) ?: flowOf(null), seen, holdStart, MusicService.ofPackage(app).playBeforePauseMs())
+            } else {
+                both.first { (following, playing) -> seen(following, playing) }.let { (following, playing) -> Seen(following, playing) }
             }
         } ?: return null
         // Seen to go on to it from another song, that's what the app calls the song at that link. Not from nothing, as an
-        // app may show what it played last a moment first.
-        val wentOn = playing?.takeIf { following == null && over != null && !sameSong(it.metadata, over) }
+        // app may show what it played last a moment first. Nor a later song that replaced the first song in the hold.
+        val wentOn = held.playing?.takeIf { held.canLearn && held.following == null && over != null && !sameSong(it.metadata, over) }
         if (app != null && wentOn != null) playedAs[app to link] = wentOn.metadata
-        return Seen(following, playing)
+        return held
     }
+
+    /**
+     * The first of these [seen] to play and stay on for [SONG_HELD_MS], with no ad and no break, see [seenPlaying]; a song
+     * named only the app's way also stays on while paused, as long as the app's session [plays] it, see [stillIn].
+     */
+    private suspend fun Flow<Pair<Following?, Heard.Song?>>.firstHeldSong(
+        plays: Flow<AppPlays?>, seen: (Following?, Heard.Song?) -> Boolean, holdStart: HoldStart, playBeforePauseMs: Long
+    ): Seen {
+        val held = stillIn(plays).firstHeld(
+            SONG_HELD_MS,
+            keeps = { seen(it.following, it.named) && it.following?.ad != true },
+            starts = { value -> value.following?.let { it.clock.playing } ?: (value.playing != null) },
+            same = ::sameHeldSong,
+            playBeforePauseMs = playBeforePauseMs,
+            onStarted = holdStart::remember,
+            play = holdStart.play
+        )
+        return Seen(held.following, held.playing, canLearn = sameHeldSong(holdStart.song, held))
+    }
+
+    /** The song [following] by its own name, what [playing] plays, and the song still [named] when paused. */
+    private data class Watched(val following: Following?, val playing: Heard.Song?, val named: Heard.Song?)
+
+    private fun sameHeldSong(start: Watched, now: Watched): Boolean {
+        val followed = start.following
+        if (followed != null) return now.following?.let { it.appPackage == followed.appPackage && it.session == followed.session } == true
+        return now.following == null && start.playing?.let { old ->
+            now.named?.let { it.app == old.app && it.session == old.session && sameSong(it.metadata, old.metadata) }
+        } == true
+    }
+
+    /**
+     * Each of these, with the song last seen playing that the app's own session, as [plays] gives it, is still on. A song
+     * the app names its own way is named only while it plays, so paused, only the app's session still has it (Issue #1395).
+     * Not one that ended, nor another song it went on to.
+     */
+    private fun Flow<Pair<Following?, Heard.Song?>>.stillIn(plays: Flow<AppPlays?>): Flow<Watched> =
+        combine(this, plays, ::Pair).runningFold(null) { before: Watched?, (now, inApp) ->
+            val still = before?.named?.takeIf { inApp?.keeps(it) == true }
+            Watched(now.first, now.second, now.second ?: still)
+        }.filterNotNull()
+
+    private fun AppPlays.keeps(named: Heard.Song): Boolean =
+        !ended && !ad && session != null && session == named.session && sameSong(song, named.metadata)
 
     /**
      * What each app was seen to go on to play for a link, by the name it gives it. Asked for that link again while still
@@ -2343,18 +2434,33 @@ internal class MainViewModel(
     private var leftJob: Job? = null
 
     /**
-     * An app that stops, or lets go of the song, as soon as Crosstune comes back over it only plays in front, as YouTube and YouTube Music without Premium,
-     * which Crosstune can't learn by asking it from behind when it isn't running: asked to play on, it's brought back
-     * there, covered. Paused from Crosstune meanwhile, it's left paused.
+     * An app that stops as Crosstune comes back over it may only play in front. Play it on once, covered if
+     * needed, but only in the same app and session that had the song. A pause from Crosstune ends the watch.
+     *
+     * A song still loading has [LOAD_SONG_MS] to play, then [START_MS] to stop. If it was already playing just before
+     * the return, count a stop on the first look too. A stopped session must still have the song to play on.
      */
-    private fun watchLeft(song: MusicMetadata) {
+    private fun watchLeft(song: MusicMetadata, app: String?, session: Int, hadStarted: Boolean, mayPlay: () -> Boolean) {
         leftJob?.cancel()
         val source = playback ?: return
         if (uiState.coveringApp) return
         viewModelScope.launchKept({ leftJob = it }) {
-            // Stopped, or let go of altogether, as YouTube does, and not waiting under an ad, which YouTube Music plays on as if it were the song.
-            val stopped = withTimeoutOrNull(START_MS) { source.follow(song).dropWhile { it == null }.first { it == null || !it.clock.playing && !it.ad }; true }
-            if (stopped == true) source.playPause(song, true)
+            // The player can follow the song elsewhere after a session goes away. This watch cannot.
+            val states = source.follow(song, app, session)
+                .map { it?.takeIf { it.appPackage == app && it.session == session } }.produceIn(this)
+            val updates = states.receiveAsFlow()
+            val playing = hadStarted || withTimeoutOrNull(LOAD_SONG_MS) { updates.first { it == null || it.clock.playing } } != null
+            val stopped = playing && withTimeoutOrNull(START_MS) {
+                // YouTube can report STOPPED with the song still in its session. A session that actually
+                // lost the song can't play it on. An ad under the song's name isn't a stop.
+                updates.first { it == null || !it.clock.playing && !it.ad && !it.loading } != null ||
+                    source.matching(song).any { it.app == app && it.session == session }
+            } == true
+            states.cancel()
+            if (stopped) {
+                qobuzNumbers?.off()
+                playOn(source, song, app, session, mayPlay)
+            }
         }
     }
 
@@ -2534,6 +2640,8 @@ internal class MainViewModel(
         // Nor brought back to it, or Crosstune to the app, once an ad's over.
         leftJob?.cancel()
         adJob?.cancel()
+        // A list plays on, but isn't come back to either.
+        playQueue?.leaveBe()
         playerJob?.cancel()
         playerJob = null
         peekJob?.cancel()
@@ -5497,7 +5605,8 @@ internal class MainViewModel(
             ?: when (val first = playback?.whatPlays()) {
                 is WhatPlays.Named -> first.song.clock?.let { Before(first.song.metadata, it.positionAt(now()), app = first.song.app) }
                 is WhatPlays.Nameless -> first.playing.takeIf { it.reportsState }?.let { Before(it.played, 0, it.app, songless = true) }
-                null -> null
+                // An ad is nothing to go back to: the song after it is the app's to play.
+                is WhatPlays.Ad, null -> null
             }
         cards.start(song, before)
     }

@@ -5537,7 +5537,7 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { visualsShown().isNotEmpty() }
         // How bright they are, kept once let go: turned down, they're shaded more.
         click(string(R.string.visuals_options))
-        composeRule.onNode(hasContentDescription(string(R.string.visuals_brightness))).performSemanticsAction(SemanticsActions.SetProgress) { it(0.2f) }
+        composeRule.onNode(hasContentDescription(string(R.string.visuals_brightness))).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(0.2f)) }
         composeRule.waitForIdle()
         assertEquals(0.7f, prefs().getFloat("visuals_shade", 0f), 0.01f)
         // On to the next, with the menu closing.
@@ -5571,7 +5571,7 @@ class ListeningTest {
         assertFalse(shown(string(R.string.setting_skip_heavy_visuals)))
         // Swapping every few seconds.
         composeRule.onNode(hasContentDescription(string(R.string.setting_visuals_change)))
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(0f)) }
         composeRule.waitForIdle()
         assertEquals(5_000L, prefs().getLong("visuals_change_ms", 0))
         assertEquals(5_000L, controllerModel().uiState.visualsSettings.changeMs)
@@ -5731,7 +5731,7 @@ class ListeningTest {
         assertTrue(shown("Band"))
         // Never cut short: every line it takes is shown.
         val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
-        composeRule.onNode(floating, useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        composeRule.onNode(floating, useUnmergedTree = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         assertTrue(layouts.single().lineCount > 2)
         assertFalse(layouts.single().hasVisualOverflow)
     }
@@ -6161,8 +6161,8 @@ class ListeningTest {
         assertTrue(shown(percent.format(sizeShare(0f, 0f..FloatingOptions.MAX_BACKGROUND))))
 
         // Their size, and the band behind them, slid, are kept once let go; each slider named for TalkBack.
-        composeRule.onNode(sliders and hasContentDescription(string(R.string.floating_overlay_size))).performSemanticsAction(SemanticsActions.SetProgress) { it(1.4f) }
-        composeRule.onNode(sliders and hasContentDescription(string(R.string.floating_background))).performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
+        composeRule.onNode(sliders and hasContentDescription(string(R.string.floating_overlay_size))).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(1.4f)) }
+        composeRule.onNode(sliders and hasContentDescription(string(R.string.floating_background))).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(0.5f)) }
         composeRule.waitForIdle()
         assertEquals(0.5f, controllerModel().uiState.floating.background, 0.01f)
         assertEquals(0.5f, prefs().getFloat("floating_background", 0f), 0.01f)
@@ -6667,7 +6667,7 @@ class ListeningTest {
         // With no translation showing, nothing about one to set.
         assertFalse(shown(string(R.string.setting_translate_into)))
         composeRule.onNode(hasContentDescription(string(R.string.setting_lines_early))).performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(LINES_EARLY_STEPS.indexOf(1_000L).toFloat()) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(LINES_EARLY_STEPS.indexOf(1_000L).toFloat())) }
         composeRule.waitForIdle()
         assertEquals(1_000L, prefs().getLong("lines_early_ms", 0))
         assertTrue(shown("1 sec"))
@@ -7679,7 +7679,11 @@ class ListeningTest {
         // that finds them is loaded; the line may show a moment without its readings meanwhile.
         waitUntil(TIMEOUT_MS) {
             if (composeRule.onAllNodes(hasText("よぞら") and inSheet).fetchSemanticsNodes().isNotEmpty()) {
-                runCatching { composeRule.onAllNodes(hasText("夜空") and inSheet).onFirst().performFirstLinkClick() }
+                try {
+                    composeRule.onAllNodes(hasText("夜空") and inSheet).onFirst().performFirstLinkClick()
+                } catch (_: AssertionError) {
+                    // Gone, or not a link yet, it's tapped on the next try.
+                }
             }
             composeRule.waitForIdle()
             shown("yozora")
@@ -7732,7 +7736,7 @@ class ListeningTest {
         assertEquals(MAX_WORDS_SCALE, controllerModel().uiState.learning.wordsScale)
         val big = composeRule.onNodeWithText("Sky full of stars").getBoundsInRoot().let { it.bottom - it.top }
         sizesMenu()
-        composeRule.onNode(hasContentDescription(string(R.string.lyrics_words_size))).performSemanticsAction(SemanticsActions.SetProgress) { it(MIN_WORDS_SCALE) }
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_words_size))).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(MIN_WORDS_SCALE)) }
         composeRule.waitForIdle()
         assertEquals(MIN_WORDS_SCALE, prefs().getFloat("words_scale", 0f), 0.01f)
         assertTrue(shown(NumberFormat.getPercentInstance().format(sizeShare(MIN_WORDS_SCALE, MIN_WORDS_SCALE..MAX_WORDS_SCALE))))
@@ -7746,7 +7750,7 @@ class ListeningTest {
         waitForText("Sky full of stars")
         assertEquals(1.5f, controllerModel().uiState.learning.translationScale, 0f)
         sizesMenu()
-        composeRule.onNode(hasContentDescription(string(R.string.lyrics_translation_size))).performSemanticsAction(SemanticsActions.SetProgress) { it(MAX_WORDS_SCALE) }
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_translation_size))).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(MAX_WORDS_SCALE)) }
         composeRule.waitForIdle()
         assertEquals(MAX_WORDS_SCALE, prefs().getFloat("translation_scale", 0f), 0.01f)
         assertEquals(1.5f, controllerModel().uiState.learning.wordsScale, 0f)
@@ -7841,11 +7845,11 @@ class ListeningTest {
         assertTrue(shown(percent.format(sizeShare(DEFAULT_VISUALS_SHADE, 0f..MAX_VISUALS_SHADE))))
         // All the way down is the darkest they get, counted as phones count brightness, from 100%.
         val brightness = hasContentDescription(string(R.string.visuals_brightness))
-        composeRule.onNode(brightness).performSemanticsAction(SemanticsActions.SetProgress) { it(0f) }
+        composeRule.onNode(brightness).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(0f)) }
         composeRule.waitForIdle()
         assertEquals(MAX_VISUALS_SHADE, prefs().getFloat("visuals_shade", 0f), 0.01f)
         assertTrue(shown(percent.format(sizeShare(0f, 0f..MAX_VISUALS_SHADE))))
-        composeRule.onNode(brightness).performSemanticsAction(SemanticsActions.SetProgress) { it(MAX_VISUALS_SHADE) }
+        composeRule.onNode(brightness).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(MAX_VISUALS_SHADE)) }
         composeRule.waitForIdle()
         assertEquals(0f, prefs().getFloat("visuals_shade", 1f), 0.01f)
         assertTrue(shown(percent.format(1f)))
@@ -7869,12 +7873,12 @@ class ListeningTest {
         assertEquals(MAX_READING_SCALE, controllerModel().uiState.learning.readingScale)
         sizesMenu()
         val size = hasContentDescription(string(R.string.lyrics_reading_size))
-        composeRule.onNode(size).performSemanticsAction(SemanticsActions.SetProgress) { it(0.6f) }
+        composeRule.onNode(size).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(0.6f)) }
         composeRule.waitForIdle()
         assertEquals(0.6f, controllerModel().uiState.learning.readingScale, 0.01f)
         assertEquals(0.6f, prefs().getFloat("reading_scale", 0f), 0.01f)
         // The small end reads 1% while keeping readings at a readable size.
-        composeRule.onNode(size).performSemanticsAction(SemanticsActions.SetProgress) { it(MIN_READING_SCALE) }
+        composeRule.onNode(size).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(MIN_READING_SCALE)) }
         composeRule.waitForIdle()
         assertEquals(MIN_READING_SCALE, controllerModel().uiState.learning.readingScale, 0.0001f)
         assertEquals(MIN_READING_SCALE, prefs().getFloat("reading_scale", 0f), 0.0001f)

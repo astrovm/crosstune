@@ -38,6 +38,7 @@ class PlayGoldenTest {
     private fun plays(what: WhatPlays?): String = when (what) {
         is WhatPlays.Named -> PlayScenes.named(what.song)
         is WhatPlays.Nameless -> what.playing.let { "nameless ${it.app} ${it.name.orEmpty()} ${it.where}${if (it.said) " said" else ""}" }
+        is WhatPlays.Ad -> "ad ${what.app}"
         null -> "none"
     }
 
@@ -70,11 +71,16 @@ class PlayGoldenTest {
      * 3. Without an artist, follows need a whole title. The file and unknown-artist fixture name Fake Song only;
      *    the station names Fake FM only. The dashed fixture also credits Fake Band, so it can name Fake Song.
      *    Other sessions keep their individual main-baseline matches. Their ranking is unchanged.
+     * 4. An ad an app marks as one names no song (Issue #1323), where `main` named the ad by the advertiser: what plays
+     *    first is what would without it, when that names a song or once was taken for one; else the ad itself, ranked
+     *    among what says nothing a song could be read from as that is, by place, then the one that said so last.
      */
     private fun meant(key: String, was: String, scene: Scene): String {
         val asked = key.split("\t")
         if (asked[0] == "plays") {
             val playing = scene.sessions.filter { it.playing && (scene.sounding || it.remote) }
+            // 4. Main's song, from an ad.
+            playing.firstOrNull { it.kind.ad && was == "named ${it.kind.app} ${it.kind.title}|${it.kind.artist}" }?.let { ad -> return withoutAd(ad, scene, playing) }
             val first = was.removePrefix("named ").substringBefore(" ")
             // 1. Main's song, from an app that names no artist.
             playing.firstOrNull { it.kind.app == first && namesNoSong(it.kind) }?.let { return nameless(it, said = true) }
@@ -98,6 +104,15 @@ class PlayGoldenTest {
         }
         val chosen = candidates.maxByOrNull { if (it.playing) 1 else 0 } ?: return "none"
         return "${chosen.kind.app} ${if (chosen.playing) "playing" else "paused"}"
+    }
+
+    /** What plays first in [scene] as rule 4 has it, where `main` named [ad] as a song: see [meant]. */
+    private fun withoutAd(ad: Played, scene: Scene, playing: List<Played>): String {
+        val rest = Scene(scene.sessions - ad, scene.sounding)
+        val without = if (rest.sessions.isEmpty()) "none" else meant("plays\t$rest", checkNotNull(main["plays\t$rest"]), rest)
+        if (without.startsWith("named ") || without.endsWith(" said")) return without
+        val other = playing.filter { it != ad && it.kind.name in READ_NO_SONG }
+        return if ((other + ad).sortedWith(onThePhoneFirst(scene)).first() == ad) "ad ${ad.kind.app}" else without
     }
 
     /** Kinds `main` read no song from: a video not said to be music, and a session with no title. */

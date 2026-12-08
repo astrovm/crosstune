@@ -345,7 +345,10 @@ class SyncReplayTest(private val name: String, private val index: Int) {
             val from = position()
             if (first != null) launch {
                 val again = SingingListener.AGAIN_SECONDS * 1000L
-                if (first(heard(SingingListener.FIRST_SECONDS, at, from))) first(heard(SingingListener.FIRST_SECONDS, at + again, from + (again * playerSpeed).toLong()))
+                if (first(heard(SingingListener.FIRST_SECONDS, at, from))) {
+                    // As on the phone, the seconds are heard again once only.
+                    check(!first(heard(SingingListener.FIRST_SECONDS, at + again, from + (again * playerSpeed).toLong()))) { "Asked to hear the first seconds a third time" }
+                }
             }
             // A while waits for what's still being worked out from before it, so the phone took 3.8 s over one and 27 s over the next.
             heard(SingingListener.SECONDS, at, from, workedOut.getOrElse(whiles++) { workMs })
