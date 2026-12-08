@@ -1,6 +1,5 @@
 package com.astrovm.crosstune
 
-import androidx.annotation.VisibleForTesting
 import android.icu.lang.UCharacter
 import android.icu.lang.UCharacterCategory
 import androidx.compose.ui.layout.Layout
