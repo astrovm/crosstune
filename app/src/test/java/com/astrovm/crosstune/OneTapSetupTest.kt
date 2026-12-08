@@ -12,12 +12,24 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
+import java.io.ByteArrayInputStream
 
 /** What one tap sets up through Shizuku or root, and what it leaves alone. */
 @RunWith(RobolectricTestRunner::class)
 class OneTapSetupTest {
 
     private val app: Application = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun aCommandsOutputIsReadToItsEnd() {
+        // Longer than one read takes, so it's read more than once.
+        val output = ByteArrayInputStream(ByteArray(DEFAULT_BUFFER_SIZE * 3 + 5))
+        output.drain()
+        assertEquals(-1, output.read())
+        val none = ByteArrayInputStream(ByteArray(0))
+        none.drain()
+        assertEquals(-1, none.read())
+    }
 
     @Test
     @Config(sdk = [28, 30])
