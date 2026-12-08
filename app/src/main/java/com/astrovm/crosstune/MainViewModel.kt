@@ -413,11 +413,23 @@ internal class MainViewModel(
         if (key in VisualsStore.KEYS) uiState = uiState.copy(visualsSettings = visualsStore.load())
     }.also(preferences::registerOnSharedPreferenceChangeListener)
 
+    /**
+     * Spotify's words for a song it picked, learned as one plays, come off the songs Recent saved with them at once,
+     * there and in the widget and the launcher (Issue #1415).
+     */
+    private val recommendedWordsLearned = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != RecommendedWords.KEY) return@OnSharedPreferenceChangeListener
+        historyStore.tidy()
+        uiState = uiState.copy(history = historyStore.load())
+    }.also(preferences::registerOnSharedPreferenceChangeListener)
+
     override fun onCleared() {
         cards.release()
+        playback?.close()
         coverSound?.letGo()
         stopWatchingOneTap?.invoke()
         preferences.unregisterOnSharedPreferenceChangeListener(visualsChanged)
+        preferences.unregisterOnSharedPreferenceChangeListener(recommendedWordsLearned)
         // Gone, Crosstune no longer undoes what it asked of an app.
         playback?.forgetAsks()
     }
@@ -894,9 +906,16 @@ internal class MainViewModel(
     private fun parse(text: String): LinkInput? {
         MusicLinks.parse(text)?.let { return it }
         val typed = text.trim()
-        (lastRequest?.input as? LinkInput.RecognizedSong)?.takeIf { it.text == typed }?.let { return it }
+        (lastRequest?.input as? LinkInput.RecognizedSong)?.takeIf { it.text == typed }?.let { asked ->
+            val saved = asked.saved ?: return asked
+            // Opened again from Recent, it's its entry as Recent has it now, all of it, as if opened from there again.
+            // Once gone from there, it's the name typed and nothing more.
+            return uiState.history.firstOrNull { it.link.url == saved.link.url }
+                ?.let { LinkInput.RecognizedSong(it.link.url, it.metadata, saved = it) }
+                ?: LinkInput.RecognizedSong(asked.url, MusicMetadata(asked.metadata.title, asked.metadata.artist))
+        }
         return uiState.history.asSequence().filter { it.link.service == null }
-            .map { LinkInput.RecognizedSong(it.link.url, it.metadata) }
+            .map { LinkInput.RecognizedSong(it.link.url, it.metadata, saved = it) }
             .firstOrNull { it.url == typed || it.text == typed }
     }
 
@@ -1829,7 +1848,8 @@ internal class MainViewModel(
             val lookup = async {
                 val entry = saved?.let { refreshSavedAlbum(it) }
                 val resolution = entry?.let { Resolution.Resolved(it.link, it.metadata) } ?: withCover(resolver.resolve(input))
-                resolution to entry
+                // A song opened again from Recent by its name is that entry still, as it was saved.
+                resolution to (entry ?: (input as? LinkInput.RecognizedSong)?.saved)
             }
             if (!lookupGoesOn(video, copied, lookup, ::showLoading)) return@launchKept
             val (resolution, entry) = lookup.await()
@@ -1912,7 +1932,10 @@ internal class MainViewModel(
             it.destination to preparedLink(it.destination, resolution.metadata, it.lookup)
         }
         val links = if (namedLink == null) prepared else prepared + (namedLink.first.key to namedLink.second)
-        val entry = HistoryEntry(resolution.link, resolution.metadata, links, albumChecked = (saved?.albumChecked ?: true) && !resolution.metadata.editionUnread)
+        val entry = HistoryEntry(
+            resolution.link, resolution.metadata, links, albumChecked = (saved?.albumChecked ?: true) && !resolution.metadata.editionUnread,
+            spotifyWordsOff = saved?.spotifyWordsOff == true, playedByUnknown = saved?.playedByUnknown == true
+        )
         val history = historyStore.add(entry)
         // The box shows the clean link Crosstune works with, e.g. without "?si=" or a short link's redirect.
         uiState = uiState.copy(
@@ -2880,6 +2903,9 @@ internal class MainViewModel(
     private var liningUp = false
     /** Whether the speech model, offered to be fetched by hand, was turned down; it isn't offered again till Crosstune opens again. */
     private var modelClosed = false
+    /** A new song can find the model missing while an earlier offer's download finishes. */
+    private class ModelFetch(var offerNeeded: Boolean = false)
+    private var modelFetch: ModelFetch? = null
 
     /** Set once the song shown was playing while its words were open, so the next song an app plays takes over. */
     private var shownPlayed = false
@@ -2980,7 +3006,7 @@ internal class MainViewModel(
                 // No words found, and whether it's taken for an instrumental: worked out once that shows, as it may wait on the app.
                 var noWords: Boolean? = null
                 uiState = uiState.copy(
-                    lyricsFor = song, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = true, learning = uiState.learning.fresh(), chords = uiState.chords.fresh(),
+                    lyricsFor = song, lyricsPlaybackCover = null, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = true, learning = uiState.learning.fresh(), chords = uiState.chords.fresh(),
                     canFollowApps = playback?.hasAccess() == true
                 )
                 try {
@@ -3116,7 +3142,7 @@ internal class MainViewModel(
         wordsPace = kept.pace
         keptByHand = syncStore.byHand(song, foundLines, ownTimes)
         uiState = uiState.copy(
-            lyricsFor = song, lyrics = kept.lyrics, lyricLines = kept.lines, lyricsSynced = kept.synced, lyricsTimedByEar = kept.timedByEar, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
+            lyricsFor = song, lyricsPlaybackCover = null, lyrics = kept.lyrics, lyricLines = kept.lines, lyricsSynced = kept.synced, lyricsTimedByEar = kept.timedByEar, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
             learning = uiState.learning.fresh(kept.learning.script).copy(
                 lines = kept.learning.lines, names = kept.learning.names, readingsUnfinished = kept.learning.readingsUnfinished, translations = kept.learning.translations,
                 titleMeaning = kept.learning.titleMeaning, fromRomaji = kept.learning.fromRomaji
@@ -3912,9 +3938,15 @@ internal class MainViewModel(
     /** What's heard sung, in the words' language, its [first] seconds told as they're heard; null when it can't be heard, as for want of the speech model, which is offered then. */
     private suspend fun hearOnce(hearing: SingingHearing, lines: List<String>, first: (suspend (Sung) -> Boolean)?): Sung? {
         val sung = hearing.hear(lyricsLanguage?.of(lines)?.substringBefore('-'), first)
-        // The model isn't fetched on mobile data by itself: it's offered by hand.
-        if (sung == null && hearing.missesModel && !modelClosed) uiState = uiState.copy(singingModel = ModelOffer.MISSING)
+        if (sung == null && hearing.missesModel) offerSingingModel()
         return sung
+    }
+
+    private fun offerSingingModel() {
+        // Don't replace a download or its error with another offer from a hearing.
+        if (modelClosed || uiState.singingModel != null) return
+        val fetch = modelFetch
+        if (fetch == null) uiState = uiState.copy(singingModel = ModelOffer.MISSING) else fetch.offerNeeded = true
     }
 
     /** Whether [song] still plays as it did by [clock], with the same words: moved, paused or gone on, what was heard can't be placed. */
@@ -4371,7 +4403,11 @@ internal class MainViewModel(
                 val skips = (app?.canSkipNext == true) to (app?.canSkipPrevious == true)
                 if (skips != (uiState.canSkipNext to uiState.canSkipPrevious)) uiState = uiState.copy(canSkipNext = skips.first, canSkipPrevious = skips.second)
                 // An app still on the song shown, by another name, e.g. "Song - Remastered", or paused there, plays no other.
-                if (!shownPlayed || app != null) return@collectLatest
+                if (app != null) {
+                    showLyricsPlaybackCover(song, app, next.playing)
+                    return@collectLatest
+                }
+                if (!shownPlayed) return@collectLatest
                 // Gone on to what names no song, e.g. a video by its title alone, the app plays the song shown no more. Both
                 // packages are of sessions seen playing, so the app is installed and is the same one only by its package. A
                 // station whose queue the words follow is no app's song, so there's none to go on from; nor is there while
@@ -4382,6 +4418,15 @@ internal class MainViewModel(
                 waitToLeaveWordsFor(nameless, song)
             }
         }
+    }
+
+    /** The picture can finish saving after the title takes over. It isn't a change to which words are open. */
+    private fun showLyricsPlaybackCover(song: MusicMetadata, app: Following, playing: Heard.Song?) {
+        val shown = uiState.lyricsFor ?: return
+        val cover = playing?.metadata?.artworkUrl ?: return
+        if (shown.artworkUrl != null || uiState.lyricsPlaybackCover == cover) return
+        if (!sameSong(shown, song) || !sameSong(playing.metadata, song) || !sameApp(app.appPackage, playing.app, interception::isInstalled)) return
+        uiState = uiState.copy(lyricsPlaybackCover = cover)
     }
 
     /** An app may say the next song's title alone for a moment. Anything new it says cancels this wait. */
@@ -4844,7 +4889,8 @@ internal class MainViewModel(
             uiState.lyricsFor?.let { reportProblem(it, SongProblem.TIMED_BY_HAND) }
         }
         timedByHand = false
-        uiState = uiState.copy(reportOfferFor = emptySet())
+        modelFetch?.offerNeeded = false
+        uiState = uiState.copy(reportOfferFor = emptySet(), singingModel = null)
         return sendAfterLeaving
     }
 
@@ -4909,15 +4955,29 @@ internal class MainViewModel(
     /** Fetches the speech model offered, on any network, then hears the singing again with it. */
     fun fetchSingingModel() {
         val hearing = singing ?: return
+        if (modelFetch != null) return
+        val fetch = ModelFetch()
+        modelFetch = fetch
         uiState = uiState.copy(singingModel = ModelOffer.FETCHING)
         viewModelScope.launch {
-            val fetched = hearing.fetchModel()
-            uiState = uiState.copy(singingModel = if (fetched) null else ModelOffer.FAILED)
-            if (fetched) {
-                singingTries = 0
-                hearSinging()
+            // Finish the 32 MB download the user asked for. The offer can go away while it runs.
+            val fetched = try { hearing.fetchModel() } finally { modelFetch = null }
+            if (uiState.singingModel != ModelOffer.FETCHING) {
+                // The old offer is gone. A song that missed the model meanwhile is heard with it now, or gets its own
+                // offer, not the old error. A steady song gives no other cue to be heard again.
+                if (fetched && fetch.offerNeeded) hearWithModel()
+                if (!fetched && fetch.offerNeeded && !modelClosed) uiState = uiState.copy(singingModel = ModelOffer.MISSING)
+                return@launch
             }
+            uiState = uiState.copy(singingModel = if (fetched) null else ModelOffer.FAILED)
+            if (fetched) hearWithModel()
         }
+    }
+
+    /** The misses were for want of the speech model, which is here now. */
+    private fun hearWithModel() {
+        singingTries = 0
+        hearSinging()
     }
 
     /** The speech model isn't wanted for now. */
@@ -5133,7 +5193,7 @@ internal class MainViewModel(
         stopFollowing()
         stopListeningAlong()
         uiState = uiState.copy(
-            lyricsFor = null, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
+            lyricsFor = null, lyricsPlaybackCover = null, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
             learning = uiState.learning.fresh(), chords = uiState.chords.fresh()
         )
         if (sendAfterLeaving) sendOwed()
