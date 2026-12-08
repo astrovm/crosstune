@@ -82,6 +82,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Crosstune on a TV: nowhere to allow links in, and a remote rather than a finger. */
 @RunWith(RobolectricTestRunner::class)
@@ -129,7 +130,7 @@ class TvTest {
         MainActivity.phoneFactory = realPhone
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.hearingFactory = null
     }
 
@@ -674,6 +675,135 @@ class TvTest {
             composeRule.waitForIdle()
             row.assertIsFocused()
         }
+    }
+
+    /** The apps and sites page by remote, with [names] added through its form, as a remote's user would. */
+    private fun customByRemote(vararg names: String) {
+        settingsByRemote(R.string.settings_custom_title)
+        for (name in names) {
+            composeRule.onNode(hasText(string(R.string.add_custom_destination_button)) and hasClickAction()).performScrollTo().performClick()
+            composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label))).performTextReplacement(name)
+            composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
+                .performTextReplacement("https://${name.lowercase()}.example/search?q={query}")
+            composeRule.onNode(hasText(string(R.string.add_button)) and hasClickAction()).performClick()
+            composeRule.waitForIdle()
+        }
+        // The form was filled by touch; the remote takes over again.
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        assertEquals(names.size, removes().fetchSemanticsNodes().size)
+        // Each row shows its icon, its first letter, like every other app and site.
+        val icons = SemanticsMatcher("an app or site's icon") { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }.orEmpty().startsWith("destination-icon:custom:") }
+        assertEquals(names.size, composeRule.onAllNodes(icons, useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    private fun removes() = composeRule.onAllNodes(hasContentDescription(string(R.string.remove_button)) and hasClickAction())
+
+    /** Center on the [at]th row's Remove, as the remote presses it. */
+    private fun removeByRemote(at: Int) {
+        removes()[at].performScrollTo().requestFocus()
+        composeRule.waitForIdle()
+        pressOnFocused(Key.DirectionCenter)
+    }
+
+    /** What the remote is on, by its words, so a failure names where it went. */
+    private fun focusedWords(): String = composeRule.onAllNodes(isFocused()).fetchSemanticsNodes().joinToString { node ->
+        val config = node.config
+        (config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }.orEmpty() +
+            config.getOrElseNullable(SemanticsProperties.Text) { null }.orEmpty().map { it.text }).joinToString(" ")
+    }
+
+    /** The [at]th row's Remove has the remote, and, when not, what does. */
+    private fun assertOnRemove(at: Int) {
+        val remove = removes()[at].fetchSemanticsNode()
+        assertEquals("on ${focusedWords()}", true, remove.config.getOrElseNullable(SemanticsProperties.Focused) { null })
+    }
+
+    @Test
+    fun onATvRemovingTheFirstAppOrSiteLandsOnTheRowThatTakesItsPlace() {
+        customByRemote("Alpha", "Beta", "Gamma")
+        removeByRemote(0)
+        assertFalse(shown("Alpha"))
+        assertEquals(2, removes().fetchSemanticsNodes().size)
+        // Beta's Remove, now first, so Center again goes on down the list.
+        assertOnRemove(0)
+        removeByRemote(0)
+        assertTrue(!shown("Beta") && shown("Gamma"))
+        assertOnRemove(0)
+    }
+
+    @Test
+    fun onATvRemovingOneOfAppsOrSitesWithTheSameNameLandsOnTheNextNotOneFurther() {
+        // Rows are told apart by what they are, not by their names, which can be the same.
+        customByRemote("Alpha", "Alpha", "Alpha")
+        removeByRemote(0)
+        assertEquals(2, removes().fetchSemanticsNodes().size)
+        assertOnRemove(0)
+    }
+
+    @Test
+    fun onATvRemovingAMiddleAppOrSiteLandsOnTheOneAfterIt() {
+        customByRemote("Alpha", "Beta", "Gamma")
+        removeByRemote(1)
+        assertTrue(shown("Alpha") && !shown("Beta") && shown("Gamma"))
+        assertOnRemove(1)
+    }
+
+    @Test
+    fun onATvRemovingTheLastAppOrSiteLandsOnTheOneBeforeIt() {
+        customByRemote("Alpha", "Beta", "Gamma")
+        removeByRemote(2)
+        assertTrue(shown("Beta") && !shown("Gamma"))
+        assertOnRemove(1)
+    }
+
+    @Test
+    fun onATvRemovingTheOnlyAppOrSiteLandsOnAddAppOrSite() {
+        customByRemote("Alpha")
+        removeByRemote(0)
+        assertFalse(shown("Alpha"))
+        assertEquals(string(R.string.add_custom_destination_button), focusedWords())
+    }
+
+    @Test
+    fun aRemoveTappedWhileTypingAnotherLeavesTheTypingWhereItIs() {
+        customByRemote("Alpha", "Beta")
+        // By touch, part way through naming another: the Remove tapped never had focus, so the name keeps it.
+        composeRule.onNode(hasText(string(R.string.add_custom_destination_button)) and hasClickAction()).performScrollTo().performClick()
+        val name = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label)))
+        name.performClick()
+        name.performTextInput("Del")
+        composeRule.waitForIdle()
+        name.assertIsFocused()
+        removes()[0].performClick()
+        composeRule.waitForIdle()
+        assertFalse(shown("Alpha"))
+        name.assertIsFocused()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onATvAtTheLargestFontRemoveStillLandsOnARowOrOnAdd() {
+        // Text is measured for real only in native graphics; elsewhere a bigger font changes no size.
+        val heights = listOf(1f, 2f).map { scale ->
+            RuntimeEnvironment.setFontScale(scale)
+            try {
+                customByRemote("Alpha", "Beta", "Gamma")
+                val height = composeRule.onNode(hasText("Alpha"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
+                removeByRemote(2)
+                assertOnRemove(1)
+                removeByRemote(0)
+                assertOnRemove(0)
+                removeByRemote(0)
+                assertEquals(string(R.string.add_custom_destination_button), focusedWords())
+                height
+            } finally {
+                RuntimeEnvironment.setFontScale(1f)
+                controller?.destroyAndSettle()
+                controller = null
+                prefs().edit().clear().commit()
+            }
+        }
+        assertTrue("$heights", heights[1] > heights[0] * 1.5f)
     }
 
     /** The rows of things to fix, each opening its steps; their click is labelled Fix. */
