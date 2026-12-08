@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -8,7 +9,11 @@ import java.io.File
  * Root, on a phone that has it, through su: Magisk, KernelSU and the like ask the user the first
  * time. Not checked on a phone: none at hand is rooted.
  */
-internal class RootShell : Shell {
+internal class RootShell(
+    /** Starts a command, its errors in its output. */
+    @get:VisibleForTesting
+    internal val start: (List<String>) -> Process = { ProcessBuilder(it).redirectErrorStream(true).start() }
+) : Shell {
     override val root = true
 
     // Magisk shows su to every app; KernelSU only to apps already let in, in its own app.
@@ -22,16 +27,15 @@ internal class RootShell : Shell {
         try {
             // Quoted, so su's shell runs it as given.
             val line = command.joinToString(" ") { "'" + it.replace("'", "'\\''") + "'" }
-            val process = ProcessBuilder("su", "-c", line).redirectErrorStream(true).start()
+            val process = start(listOf("su", "-c", line))
             // Read to the end, so the command never waits on a full pipe.
-            process.inputStream.use { it.readBytes() }
+            process.inputStream.use { it.drain() }
             process.waitFor() == 0
         } catch (_: Exception) {
             false
         }
     }
-
-    private companion object {
-        val SU = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/debug_ramdisk/su", "/su/bin/su")
-    }
 }
+
+/** Where su is, on a rooted phone. */
+private val SU = listOf("/system/bin/su", "/system/xbin/su", "/sbin/su", "/debug_ramdisk/su", "/su/bin/su")

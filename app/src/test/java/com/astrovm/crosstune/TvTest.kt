@@ -61,7 +61,9 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -80,9 +82,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+import org.robolectric.annotation.GraphicsMode
 
 /** Crosstune on a TV: nowhere to allow links in, and a remote rather than a finger. */
 @RunWith(RobolectricTestRunner::class)
@@ -98,12 +98,18 @@ class TvTest {
     private var controller: ActivityController<MainActivity>? = null
     private var phone = Phone.TV
 
+    /** Lookups a test holds, let go before the screen closes; see [HeldAnswers]. */
+    private var held: HeldAnswers? = null
+
     /** Put back after, so other tests still tell the phone as the app does. */
     private val realPhone = MainActivity.phoneFactory
 
     @Before
     fun setUp() {
-        MainActivity.httpClientFactory = { fake.client() }
+        // Answered at once on the thread that asks, and asked in step with the screen, so a song looked up has its
+        // answer before a test looks: no thread of its own that a busy machine can hold past a wait.
+        MainActivity.httpClientFactory = { fake.inlineClient() }
+        MainActivity.networkDispatcher = Dispatchers.Unconfined
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
         MainActivity.phoneFactory = { phone }
@@ -114,8 +120,11 @@ class TvTest {
 
     @After
     fun tearDown() {
+        // What the screen asks or gives up as it closes is answered at once, so its work can end.
+        held?.letGo()
         controller?.destroyAndSettle()
         MainActivity.httpClientFactory = ::httpClient
+        MainActivity.networkDispatcher = Dispatchers.IO
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
         MainActivity.phoneFactory = realPhone
@@ -311,24 +320,18 @@ class TvTest {
 
     @Test
     fun onATvTheSongsANameTurnsUpOpenOnTheFirstSoOkPicksIt() {
-        // They come in after the picker opens, as they do over a real network, with Dismiss all there is meanwhile.
-        val found = CountDownLatch(1)
-        // The song picked is looked up after the picker's gone, and the field's busy till then.
-        val looked = CountDownLatch(1)
+        // Each answer is held until the test lets it go, on its own thread: they come in after the picker opens, as
+        // they do over a real network, with Dismiss all there is meanwhile.
+        val answers = HeldAnswers().also { held = it; MainActivity.networkDispatcher = it }
         fake.handler = { request ->
             when {
-                request.url.encodedPath.startsWith("/search") -> {
-                    found.await(5, TimeUnit.SECONDS)
-                    FakeSpotify.html(
-                        request,
-                        """{"data":[{"id":1,"title":"Machi No Dorufin","link":"https://www.deezer.com/track/1","artist":{"name":"Kingo Hamada"}},""" +
-                            """{"id":2,"title":"Machi No Dorufin (Live)","link":"https://www.deezer.com/track/2","artist":{"name":"Kingo Hamada"}}]}"""
-                    )
-                }
-                request.url.encodedPath.startsWith("/track/") -> {
-                    looked.await(5, TimeUnit.SECONDS)
+                request.url.encodedPath.startsWith("/search") -> FakeSpotify.html(
+                    request,
+                    """{"data":[{"id":1,"title":"Machi No Dorufin","link":"https://www.deezer.com/track/1","artist":{"name":"Kingo Hamada"}},""" +
+                        """{"id":2,"title":"Machi No Dorufin (Live)","link":"https://www.deezer.com/track/2","artist":{"name":"Kingo Hamada"}}]}"""
+                )
+                request.url.encodedPath.startsWith("/track/") ->
                     FakeSpotify.html(request, """{"id":1,"title":"Machi No Dorufin","link":"https://www.deezer.com/track/1","artist":{"name":"Kingo Hamada"}}""")
-                }
                 else -> FakeSpotify.html(request, """{"data":[],"contents":[]}""")
             }
         }
@@ -339,43 +342,70 @@ class TvTest {
         field().performImeAction()
         composeRule.waitUntil(5_000) { shown(string(R.string.song_search_title)) }
         assertTrue(!shown("Machi No Dorufin (Live)"))
-        found.countDown()
+        answers.answer()
         composeRule.waitUntil(5_000) { shown("Machi No Dorufin (Live)") }
         composeRule.waitForIdle()
         val first = composeRule.onNode(hasText("Machi No Dorufin") and hasClickAction() and hasAnyAncestor(isDialog()))
         first.assertIsFocused()
         first.performKeyInput { pressKey(Key.DirectionCenter) }
-        composeRule.waitUntil(5_000) { !shown("Machi No Dorufin (Live)") && fake.requestedUrls.any { it.contains("/track/1") } }
-        looked.countDown()
+        // The song picked is looked up after the picker's gone, and the field's busy till then.
+        composeRule.waitUntil(5_000) { !shown("Machi No Dorufin (Live)") }
+        field().assert(!isEnabled())
+        answers.answer()
+        assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.any { it.contains("/track/1") })
         // Back on the field once the song's looked up, as after a link typed.
         composeRule.waitUntil(5_000) { composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         composeRule.waitForIdle()
         field().assertIsFocused()
 
         // Only the once: a song looked up later from elsewhere leaves the remote where it is.
-        val down = AtomicBoolean(true)
-        // Looked up again, it takes a moment, as over a real network, so the screen sees it busy.
-        val again = CountDownLatch(1)
+        var down = true
         val searched = fake.handler
-        fake.handler = { request ->
-            if (down.get()) FakeSpotify.html(request, "", code = 503) else searched(request.also { again.await(5, TimeUnit.SECONDS) })
-        }
+        fake.handler = { request -> if (down) FakeSpotify.html(request, "", code = 503) else searched(request) }
         composeRule.onNode(hasContentDescription(string(R.string.clear_button))).performClick()
         field().requestFocus()
         press(Key.DirectionCenter)
         field().performTextInput("https://www.deezer.com/track/3")
         field().performImeAction()
+        answers.answer()
         val retry = composeRule.onNode(hasContentDescription(string(R.string.retry_button)))
         composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasContentDescription(string(R.string.retry_button))).fetchSemanticsNodes().isNotEmpty() }
-        down.set(false)
+        down = false
         // The remote on something that stays, rather than Try again, which goes, and with it the remote, anywhere.
         settings().requestFocus()
         retry.performClick()
+        // Looked up again, it takes a moment, as over a real network, so the screen sees it busy.
         composeRule.waitUntil(5_000) { shown(string(R.string.loading_text)) }
-        again.countDown()
+        answers.answer()
         composeRule.waitUntil(5_000) { shown("Kingo Hamada") }
         composeRule.waitForIdle()
         settings().assertIsFocused()
+    }
+
+    /**
+     * Lookups held, rather than answered at once, until the test answers them with [answer], on its own thread: so the
+     * screen can be seen waiting, and nothing they do runs on a thread of its own. Once let go with [letGo], what's
+     * asked is answered in place, as on [Dispatchers.Unconfined], so a lookup given up as the screen closes ends too.
+     */
+    private class HeldAnswers : CoroutineDispatcher() {
+        private val asked = ArrayDeque<Runnable>()
+        private var holding = true
+
+        override fun isDispatchNeeded(context: CoroutineContext) = holding
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            asked.addLast(block)
+        }
+
+        /** What's been asked, and what that asks in turn. */
+        fun answer() {
+            while (asked.isNotEmpty()) asked.removeFirst().run()
+        }
+
+        fun letGo() {
+            holding = false
+            answer()
+        }
     }
 
     @Test
@@ -647,6 +677,135 @@ class TvTest {
         }
     }
 
+    /** The apps and sites page by remote, with [names] added through its form, as a remote's user would. */
+    private fun customByRemote(vararg names: String) {
+        settingsByRemote(R.string.settings_custom_title)
+        for (name in names) {
+            composeRule.onNode(hasText(string(R.string.add_custom_destination_button)) and hasClickAction()).performScrollTo().performClick()
+            composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label))).performTextReplacement(name)
+            composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
+                .performTextReplacement("https://${name.lowercase()}.example/search?q={query}")
+            composeRule.onNode(hasText(string(R.string.add_button)) and hasClickAction()).performClick()
+            composeRule.waitForIdle()
+        }
+        // The form was filled by touch; the remote takes over again.
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        assertEquals(names.size, removes().fetchSemanticsNodes().size)
+        // Each row shows its icon, its first letter, like every other app and site.
+        val icons = SemanticsMatcher("an app or site's icon") { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }.orEmpty().startsWith("destination-icon:custom:") }
+        assertEquals(names.size, composeRule.onAllNodes(icons, useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    private fun removes() = composeRule.onAllNodes(hasContentDescription(string(R.string.remove_button)) and hasClickAction())
+
+    /** Center on the [at]th row's Remove, as the remote presses it. */
+    private fun removeByRemote(at: Int) {
+        removes()[at].performScrollTo().requestFocus()
+        composeRule.waitForIdle()
+        pressOnFocused(Key.DirectionCenter)
+    }
+
+    /** What the remote is on, by its words, so a failure names where it went. */
+    private fun focusedWords(): String = composeRule.onAllNodes(isFocused()).fetchSemanticsNodes().joinToString { node ->
+        val config = node.config
+        (config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }.orEmpty() +
+            config.getOrElseNullable(SemanticsProperties.Text) { null }.orEmpty().map { it.text }).joinToString(" ")
+    }
+
+    /** The [at]th row's Remove has the remote, and, when not, what does. */
+    private fun assertOnRemove(at: Int) {
+        val remove = removes()[at].fetchSemanticsNode()
+        assertEquals("on ${focusedWords()}", true, remove.config.getOrElseNullable(SemanticsProperties.Focused) { null })
+    }
+
+    @Test
+    fun onATvRemovingTheFirstAppOrSiteLandsOnTheRowThatTakesItsPlace() {
+        customByRemote("Alpha", "Beta", "Gamma")
+        removeByRemote(0)
+        assertFalse(shown("Alpha"))
+        assertEquals(2, removes().fetchSemanticsNodes().size)
+        // Beta's Remove, now first, so Center again goes on down the list.
+        assertOnRemove(0)
+        removeByRemote(0)
+        assertTrue(!shown("Beta") && shown("Gamma"))
+        assertOnRemove(0)
+    }
+
+    @Test
+    fun onATvRemovingOneOfAppsOrSitesWithTheSameNameLandsOnTheNextNotOneFurther() {
+        // Rows are told apart by what they are, not by their names, which can be the same.
+        customByRemote("Alpha", "Alpha", "Alpha")
+        removeByRemote(0)
+        assertEquals(2, removes().fetchSemanticsNodes().size)
+        assertOnRemove(0)
+    }
+
+    @Test
+    fun onATvRemovingAMiddleAppOrSiteLandsOnTheOneAfterIt() {
+        customByRemote("Alpha", "Beta", "Gamma")
+        removeByRemote(1)
+        assertTrue(shown("Alpha") && !shown("Beta") && shown("Gamma"))
+        assertOnRemove(1)
+    }
+
+    @Test
+    fun onATvRemovingTheLastAppOrSiteLandsOnTheOneBeforeIt() {
+        customByRemote("Alpha", "Beta", "Gamma")
+        removeByRemote(2)
+        assertTrue(shown("Beta") && !shown("Gamma"))
+        assertOnRemove(1)
+    }
+
+    @Test
+    fun onATvRemovingTheOnlyAppOrSiteLandsOnAddAppOrSite() {
+        customByRemote("Alpha")
+        removeByRemote(0)
+        assertFalse(shown("Alpha"))
+        assertEquals(string(R.string.add_custom_destination_button), focusedWords())
+    }
+
+    @Test
+    fun aRemoveTappedWhileTypingAnotherLeavesTheTypingWhereItIs() {
+        customByRemote("Alpha", "Beta")
+        // By touch, part way through naming another: the Remove tapped never had focus, so the name keeps it.
+        composeRule.onNode(hasText(string(R.string.add_custom_destination_button)) and hasClickAction()).performScrollTo().performClick()
+        val name = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label)))
+        name.performClick()
+        name.performTextInput("Del")
+        composeRule.waitForIdle()
+        name.assertIsFocused()
+        removes()[0].performClick()
+        composeRule.waitForIdle()
+        assertFalse(shown("Alpha"))
+        name.assertIsFocused()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onATvAtTheLargestFontRemoveStillLandsOnARowOrOnAdd() {
+        // Text is measured for real only in native graphics; elsewhere a bigger font changes no size.
+        val heights = listOf(1f, 2f).map { scale ->
+            RuntimeEnvironment.setFontScale(scale)
+            try {
+                customByRemote("Alpha", "Beta", "Gamma")
+                val height = composeRule.onNode(hasText("Alpha"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
+                removeByRemote(2)
+                assertOnRemove(1)
+                removeByRemote(0)
+                assertOnRemove(0)
+                removeByRemote(0)
+                assertEquals(string(R.string.add_custom_destination_button), focusedWords())
+                height
+            } finally {
+                RuntimeEnvironment.setFontScale(1f)
+                controller?.destroyAndSettle()
+                controller = null
+                prefs().edit().clear().commit()
+            }
+        }
+        assertTrue("$heights", heights[1] > heights[0] * 1.5f)
+    }
+
     /** The rows of things to fix, each opening its steps; their click is labelled Fix. */
     private fun fixRows() = composeRule.onAllNodes(SemanticsMatcher("opens its steps") { it.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == string(R.string.fix_button) })
 
@@ -850,6 +1009,8 @@ class TvTest {
     @Test
     fun aRecentRowGivenTheRemoteDoesNotTakeItAgainWhenSearchBringsTheRowBack() {
         HistoryStore(prefs()).add(recentSong(1))
+        // Answered later than the screen goes idle, as on a busy machine: the song is still found before the test looks.
+        fake.delayMillis = 100
         launch()
         val row = composeRule.onNode(hasText("Song 1") and hasClickAction())
         row.performScrollTo().requestFocus()
