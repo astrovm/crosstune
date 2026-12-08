@@ -4,12 +4,15 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.glance.ExperimentalGlanceApi
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
 import androidx.glance.appwidget.compose
+import androidx.glance.appwidget.runComposition
 import androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest
 import androidx.glance.appwidget.testing.unit.hasStartActivityClickAction
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
@@ -22,6 +25,8 @@ import androidx.glance.unit.ResourceColorProvider
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.LightColorScheme
 import com.astrovm.crosstune.ui.theme.Palette
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -29,10 +34,12 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 import java.security.MessageDigest
 
@@ -43,6 +50,9 @@ class CrosstuneWidgetTest {
     private val song = WidgetSong("Song", "Artist, Spotify", "https://open.spotify.com/track/1", null)
     private val paste = Intent(MainActivity.ACTION_PASTE_FROM_CLIPBOARD).setClassName(app, MainActivity.PASTE_ALIAS)
     private val withCover = song.copy(title = "Covered", subtitle = "Band, Deezer", url = "https://open.spotify.com/track/2", cover = WidgetCover("https://example.com/covered.png", Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)))
+
+    @get:Rule
+    val composeRule = createComposeRule()
 
     @Before
     fun clearHistory() {
@@ -197,6 +207,83 @@ class CrosstuneWidgetTest {
                 onNode(hasText(app.getString(label))).assertDoesNotExist()
             }
         }
+    }
+
+    @Test
+    fun aCoverChangingCountsForTheSessionsRunningAndRedrawsTheRest() = runBlocking {
+        val before = CrosstuneWidget.coverChanges.value
+        CrosstuneWidget.updateAllWidgets(app)
+        assertEquals(before + 1, CrosstuneWidget.coverChanges.value)
+    }
+
+    @Test
+    fun theWidgetIsDrawnFromTheSongsItFinds() {
+        fun drawn() = texts(runBlocking { CrosstuneWidget().compose(app, size = CrosstuneWidget.LIST) }.apply(app, android.widget.FrameLayout(app)))
+        // Its name is in what's drawn: with the theme or the content missing, nothing would be.
+        assertTrue(drawn().toString(), app.getString(R.string.app_name) in drawn())
+        // With no songs it says so, and with one, in a list that isn't drawn here, it doesn't.
+        assertTrue(drawn().toString(), app.getString(R.string.empty_hint) in drawn())
+        val link = MusicLink(null, ItemType.TRACK, "https://example.com/a", "https://example.com/a")
+        HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).add(HistoryEntry(link, MusicMetadata("Drawn Song", "Band")))
+        assertTrue(drawn().toString(), app.getString(R.string.empty_hint) !in drawn())
+    }
+
+    @OptIn(ExperimentalGlanceApi::class)
+    @Test
+    @Config(sdk = [34])
+    fun aWidgetRunningDrawsTheSongsItReadsAgainOnceACoverChanged() = runBlocking {
+        val cover = "https://i.ytimg.com/vi/running/mqdefault.jpg"
+        fun pictured(color: Int) = File(app.cacheDir, "artwork").apply { mkdirs() }.resolve(sha256(cover)).outputStream().use {
+            Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        val preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        HistoryStore(preferences).add(
+            HistoryEntry(
+                MusicLink(MusicService.YOUTUBE_MUSIC, ItemType.TRACK, "running", "https://music.youtube.com/watch?v=running"),
+                MusicMetadata("First", "Band", artworkUrl = cover)
+            )
+        )
+        pictured(android.graphics.Color.RED)
+        val drawings = mutableListOf<List<Int>>()
+        // A session, as a launcher keeps one running: it draws, and draws again when a cover changes on disk without Recent changing.
+        withTimeout(WIDGET_TIMEOUT) {
+            CrosstuneWidget().runComposition(app, sizes = listOf(CrosstuneWidget.LIST)).take(2).collect { views ->
+                drawings += rowCoverColors(views)
+                if (drawings.size == 1) {
+                    pictured(android.graphics.Color.BLUE)
+                    CrosstuneWidget.updateAllWidgets(app)
+                }
+            }
+        }
+        assertEquals(listOf(android.graphics.Color.RED), drawings[0])
+        assertEquals(listOf(android.graphics.Color.BLUE), drawings[1])
+    }
+
+    /**
+     * The cover colors in the rows of a list in [views]. Robolectric doesn't hand them to the list view when it applies
+     * the views, so they're read from what Glance set for it (from Android 12 a list's rows are in the views, not asked for).
+     */
+    private fun rowCoverColors(views: android.widget.RemoteViews): List<Int> =
+        ReflectionHelpers.getField<List<Any>>(views, "mActions").filter { it.javaClass.simpleName == "SetRemoteCollectionItemListAdapterAction" }.flatMap { action ->
+            val items = ReflectionHelpers.getField<android.widget.RemoteViews.RemoteCollectionItems>(action, "mItems")
+            (0 until items.itemCount).flatMap { coverColors(items.getItemView(it).apply(app, android.widget.FrameLayout(app))) }
+        }
+
+    private fun coverColors(view: android.view.View): List<Int> = when (view) {
+        is android.view.ViewGroup -> (0 until view.childCount).flatMap { coverColors(view.getChildAt(it)) }
+        is android.widget.ImageView -> (view.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+            ?.takeIf { it.width == CrosstuneWidget.COVER_PIXELS && it.height == CrosstuneWidget.COVER_PIXELS }
+            ?.let { listOf(it.getPixel(0, 0)) }
+            .orEmpty()
+        else -> emptyList()
+    }
+
+    private fun texts(view: android.view.View): List<String> = when (view) {
+        // A list's rows are made as it asks for them.
+        is android.widget.AdapterView<*> -> (0 until (view.adapter?.count ?: 0)).flatMap { texts(view.adapter.getView(it, null, view)) }
+        is android.view.ViewGroup -> (0 until view.childCount).flatMap { texts(view.getChildAt(it)) }
+        is android.widget.TextView -> listOf(view.text.toString())
+        else -> emptyList()
     }
 
     @Test
