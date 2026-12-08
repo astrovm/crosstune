@@ -51,8 +51,13 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dialog
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.ProvideTextStyle
@@ -205,7 +210,7 @@ private fun InlineAlert(
 ) {
     BackHandler(onBack = onDismiss)
     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-        Scrim(onDismiss)
+        Scrim(onDismiss, closeLabel = null)
         Surface(
             shape = AlertDialogDefaults.shape,
             color = AlertDialogDefaults.containerColor,
@@ -249,8 +254,10 @@ private fun InlineAlert(
 @Composable
 internal fun InlineSheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     BackHandler(onBack = onDismiss)
-    Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize()) {
-        Scrim(onDismiss)
+    // A group read in the order of its parts' indexes, so the scrim, which fills the screen from the top, is read after the sheet.
+    Box(contentAlignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
+        // The label Material's own sheet gives its scrim, which says what Compose UI's does in a language of its own.
+        Scrim(onDismiss, stringResource(R.string.close_sheet))
         Surface(
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -266,13 +273,17 @@ internal fun InlineSheet(onDismiss: () -> Unit, content: @Composable ColumnScope
     }
 }
 
-/** A tap beside what's over the screen puts it away; the remote has Back for that, so it takes no focus. */
+/**
+ * A tap beside what's over the screen puts it away; the remote has Back for that, so it takes no focus. With a
+ * [closeLabel], TalkBack reads it and can click it to put the thing away: semantics only, so it is still no stop for the remote.
+ */
 @Composable
-private fun Scrim(onDismiss: () -> Unit) {
+private fun Scrim(onDismiss: () -> Unit, closeLabel: String?) {
     Spacer(
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
             .pointerInput(onDismiss) { detectTapGestures { onDismiss() } }
+            .then(if (closeLabel == null) Modifier else Modifier.semantics { contentDescription = closeLabel; traversalIndex = 1f; onClick { onDismiss(); true } })
     )
 }
