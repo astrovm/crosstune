@@ -536,6 +536,23 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun learningTheAlbumKeepsANameHoldButDropsMatchesForAnUnknownAlbum() {
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        val song = MusicMetadata("Remember", "Band")
+        val hold = PreparedLink("https://music.youtube.com/search?q=Remember%20Band", false, false, ExactMatcher.Retry(1_000L))
+        val provisional = PreparedLink("https://www.youtube.com/watch?v=old00000000", true, true, hold.retry)
+        val lasting = PreparedLink("https://music.apple.com/us/song/321", true, true)
+        val retry = PreparedLink("https://open.spotify.com/search/Remember%20Band", false, false, ExactMatcher.Retry())
+        val entry = HistoryEntry(link, song, mapOf(
+            "YOUTUBE_MUSIC" to hold, "YOUTUBE" to provisional, "APPLE_MUSIC" to lasting, "SPOTIFY" to retry
+        ), albumChecked = false)
+
+        val updated = entry.afterAlbumLookup(song.copy(album = "The Album"))
+
+        assertEquals(mapOf("YOUTUBE_MUSIC" to hold), updated.destinationLinks)
+    }
+
+    @Test
     fun aCatalogueRefreshMatchesIdsAndSkipsAmbiguousOrDifferentTracks() {
         val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/playlist/123"))
         val track = MusicMetadata("Saved title", "Band", url = "https://www.deezer.com/track/1")

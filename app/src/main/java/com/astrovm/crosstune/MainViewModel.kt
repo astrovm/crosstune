@@ -656,6 +656,10 @@ internal class MainViewModel(
     }
 
     private var job: Job? = null
+    // Opening or playing the card can replace job, but it doesn't stop filling in the saved song.
+    private var recentDetailsJob: Job? = null
+    // The job that's opening or playing the result, past matching it. A search stops it, as it opens something else.
+    private var handingOver: Job? = null
     private var lastRequest: Request? = null
     private var pendingOpen = false
     /** A link opened in Crosstune plays as soon as it's found, once. */
@@ -1889,10 +1893,12 @@ internal class MainViewModel(
 
     /** Checks the catalogue once after an upgrade. If it can't answer, keep the old entry for another try. */
     private suspend fun refreshSavedAlbum(entry: HistoryEntry): HistoryEntry {
-        if (entry.albumChecked || uiState.offline) return entry
+        if (!needsSavedAlbum(entry)) return entry
         val refreshed = resolver.resolve(LinkInput.Link(entry.link)) as? Resolution.Resolved ?: return entry
         return entry.afterAlbumLookup(refreshed.metadata)
     }
+
+    private fun needsSavedAlbum(entry: HistoryEntry) = !entry.albumChecked && !uiState.offline
 
     /** What a link's lookup found, or why it failed; [saved] is how Recent had it. */
     private suspend fun lookedUp(resolution: Resolution, saved: HistoryEntry?, checked: CheckedPlayerSong?) {
@@ -2002,6 +2008,7 @@ internal class MainViewModel(
     }
 
     private suspend fun prepareResult() {
+        recentDetailsJob?.join()
         // Where a link goes on its own may be a build only found by the links it opens, which Android says once asked.
         if (pendingOpen) snapshotFlow { uiState.systemStateKnown }.first { it }
         // A link shared from the app the user listens in would only open back in that app, so ask
@@ -2037,8 +2044,11 @@ internal class MainViewModel(
         if (pendingPlay) {
             pendingPlay = false
             // Whether its app is on the phone is only known once Android says, which a song from Recent can beat.
+            // Meanwhile it's a Play on its way, which a search stops.
+            handingOver = currentCoroutineContext()[Job]
             snapshotFlow { uiState.systemStateKnown }.first { it }
-            if (uiState.canPlayResult) return playResult()
+            if (uiState.canPlayResult) return playResult(tapped = false)
+            handingOver = null
         }
         val destination = uiState.resultDestination
         val preparedUrl = prepareDestination(destination)
@@ -2178,33 +2188,37 @@ internal class MainViewModel(
 
     /**
      * Has the song's app play it in the background, in Crosstune's player; opened on the song and left again
-     * when it can't be asked, as Spotify. With only a search for it, an app that can be asked is opened there,
-     * and Spotify, which would play nothing from one, isn't.
+     * when it can't be asked, as Spotify. A tap can open a search if that's the only link. Autoplay stays on the card
+     * when the app wouldn't play anything from the search.
      */
-    fun playResult() {
+    fun playResult() = playResult(tapped = true)
+
+    private fun playResult(tapped: Boolean) {
         qobuzNumbers?.off()
         val destination = uiState.resultDestination as? Destination.Service ?: return
         adoptDefault(destination)
-        val song = uiState.result ?: return
+        if (uiState.result == null) return
+        pendingPlay = false
         // On a TV the song's words cover the app it plays in, which Android has to let them first.
         if (uiState.phone == Phone.TV && !uiState.canFloatOverApps) {
             // Allowed now, which only the activity looks up again when it resumes, so play goes on knowing it.
-            if (!fixInOneTap(OneTapFix.FLOAT) { setCanFloatOverApps(true); playResult() }) fixSteps(listOf(Need.Float))
+            if (!fixInOneTap(OneTapFix.FLOAT) { setCanFloatOverApps(true); playResult(tapped) }) fixSteps(listOf(Need.Float))
             return
         }
         job?.cancel()
-        viewModelScope.launchKept({ job = it }) {
+        viewModelScope.launchKept({ job = it; handingOver = it }) {
             uiState = uiState.copy(playingResult = true)
             try {
                 val link = prepareDestination(destination) ?: return@launchKept
-                playPreparedSong(song, destination, link)
+                val song = uiState.result ?: return@launchKept
+                playPreparedSong(song, destination, link, tapped)
             } finally {
                 uiState = uiState.copy(playingResult = false)
             }
         }
     }
 
-    private suspend fun playPreparedSong(song: MusicMetadata, destination: Destination.Service, link: String) {
+    private suspend fun playPreparedSong(song: MusicMetadata, destination: Destination.Service, link: String, tapped: Boolean) {
         val source = playback
         val app = destination.packageName
         // Already in that app, playing or paused, it carries on from where it is.
@@ -2216,8 +2230,11 @@ internal class MainViewModel(
         }
         val exact = uiState.destinationUrls[destination]?.exact != false
         val service = destination.service
-        // Spotify, which plays none asked for, has only a search for it, which it would play nothing from: the card says Search.
-        if (!service.playsAskedSongs && !exact) return
+        // Spotify can't play a search. Leave the Search button on the card unless the user already pressed Play.
+        if (!service.playsAskedSongs && !exact) {
+            if (tapped) effectChannel.send(opening(link, app, finishAfterOpen = false, song = song))
+            return
+        }
         openPlayer(song, app, link)
         // Other apps can be asked by name. YouTube Music needs its own exact link, and Spotify is opened on it.
         val asked = service.playsAskedSongs && (exact || service != MusicService.YOUTUBE_MUSIC) &&
@@ -2802,6 +2819,7 @@ internal class MainViewModel(
 
     /** [tapped] is a tap on its button or in the picker, rather than a link that came in opening on its own. */
     private suspend fun open(destination: Destination, finishAfterOpen: Boolean, tapped: Boolean = false, preparedUrl: String? = null) {
+        handingOver = currentCoroutineContext()[Job]
         val url = preparedUrl ?: prepareDestination(destination) ?: return
         val original = uiState.link?.takeIf { it.service != null }
         if (uiState.resultMissing) {
@@ -2840,9 +2858,14 @@ internal class MainViewModel(
         // Whatever was on its way to open or play, the search is what was asked for now.
         pendingOpen = false
         pendingPlay = false
-        job?.cancel()
-        // The link Copy and Share give is still made, where it waited for Android to say whether the song can play.
-        if (destination !in uiState.destinationUrls) viewModelScope.launchKept({ job = it }) { prepareDestination(destination) }
+        // An Open or Play on its way would follow the search into the app.
+        handingOver?.cancel()
+        // A match still running, as while a Recent song's album is asked, ends with the details that come back. With none,
+        // any match the Open was making is over too, a link already made stays, and only a missing one is made now.
+        if (!lookingUp) {
+            uiState = uiState.copy(isMatching = false)
+            if (destination !in uiState.destinationUrls) prepareResultDestination()
+        }
         effectChannel.trySend(opening(destination.searchUrl(searchQuery(result)).forSharing(), destination.packageName, finishAfterOpen = false))
     }
 
@@ -5994,6 +6017,10 @@ internal class MainViewModel(
         val chords = uiState.chords
         val lines = wordLines()
         if (!chords.on || uiState.lyrics.isEmpty() || chords.loading || chords.tried) return
+        keptSheet(song, lines)?.let { sheet ->
+            uiState = uiState.copy(chords = chords.copy(tried = true, sheet = sheet))
+            return
+        }
         viewModelScope.launchKept({ chordsJob = it }) {
             uiState = uiState.copy(chords = uiState.chords.copy(loading = true))
             val answer = finder.chordsOf(song, lines)
@@ -6014,6 +6041,16 @@ internal class MainViewModel(
             // Many songs in one have no one sheet to miss.
             if (answer == ChordFinder.Chords.None && !SongNames.manySongs(song)) problemFound(SongProblem.NO_CHORDS)
         }
+    }
+
+    /**
+     * The sheet kept with [song]'s words, when they were kept with these very [lines] but worked out otherwise, as
+     * translated into another language since, even before the app was closed: it shows with the words, on the same
+     * frame, as it would if they'd been kept as they are.
+     */
+    private fun keptSheet(song: MusicMetadata, lines: List<String>): ChordSheet? {
+        val words = kept[RecordingKey.of(song)] ?: return null
+        return words.chords.sheet.takeIf { words.wordLines == lines }
     }
 
     /** Looks the chords up again, after a site wouldn't answer. */
@@ -6144,6 +6181,7 @@ internal class MainViewModel(
     }
 
     private suspend fun prepareDestination(destination: Destination): String? {
+        recentDetailsJob?.join()
         val metadata = uiState.result ?: return null
         val service = destination.matchService
         // The link already belongs to the destination's service: open it as is instead of searching.
@@ -6200,6 +6238,7 @@ internal class MainViewModel(
         job?.cancel()
         cancelTrackWork()
         pendingOpen = false
+        pendingPlay = false
         uiState = uiState.copy(showDestinationPicker = false, isMatching = false)
         val finishAfterOpen = lastRequest?.openWhenReady == true
         effectChannel.trySend(opening(link.url, link.service?.packageName, finishAfterOpen))
@@ -6211,7 +6250,7 @@ internal class MainViewModel(
         prepareResultDestination()
     }
 
-    private fun selectHistoryEntry(entry: HistoryEntry) {
+    private fun selectHistoryEntry(entry: HistoryEntry, checkingAlbum: Boolean) {
         cancelContentWork()
         // The entry replaces whatever was being looked up, including a link from another app.
         lastRequest = null
@@ -6221,7 +6260,8 @@ internal class MainViewModel(
             isLoading = false,
             isMatching = false,
             result = entry.metadata,
-            destinationUrls = savedDestinations(entry),
+            // An album still being checked can rule out a saved match. The original link is already known.
+            destinationUrls = if (checkingAlbum) emptyMap() else savedDestinations(entry),
             selectedDestination = null,
             link = entry.link,
             error = null,
@@ -6234,20 +6274,20 @@ internal class MainViewModel(
 
     /** Shows [entry]'s card; [play], it plays from there, as a link shown here first does. */
     fun showHistoryEntry(entry: HistoryEntry, play: Boolean = false) {
-        selectHistoryEntry(entry)
+        val checkingAlbum = needsSavedAlbum(entry)
+        selectHistoryEntry(entry, checkingAlbum)
         pendingPlay = play
-        val refresh = !entry.albumChecked && !uiState.offline
-        if (refresh) uiState = uiState.copy(result = null, isLoading = true)
-        viewModelScope.launchKept({ job = it }) {
-            if (refresh) {
+        viewModelScope.launchKept({ recentDetailsJob = it }) {
+            if (checkingAlbum) {
                 val updated = refreshSavedAlbum(entry)
-                val history = if (updated.albumChecked) historyStore.update(entry.link.url, updated.metadata, albumChecked = true) else uiState.history
-                uiState = uiState.copy(result = updated.metadata, history = history, isLoading = false)
+                val history = if (updated === entry) uiState.history else historyStore.update(entry.link.url, updated.metadata, albumChecked = true)
+                val saved = history.firstOrNull { it.link.url == entry.link.url } ?: updated
+                uiState = uiState.copy(result = updated.metadata, history = history, destinationUrls = savedDestinations(saved))
             }
             lookAhead()
             loadTrackCovers()
-            prepareResult()
         }
+        viewModelScope.launchKept({ job = it }) { prepareResult() }
     }
 
     /**
@@ -6376,18 +6416,7 @@ internal class MainViewModel(
         if (track.artist.isBlank()) track.title else "${track.artist} - ${track.title}"
     }
 
-    fun destinationUrl(): String? {
-        val destination = uiState.resultDestination
-        uiState.link?.takeIf { it.service != null && destination.matchService == it.service }?.let { return destination.adapt(it.url) }
-        // YouTube and YouTube Music play the same videos, so one is shared as itself in the other.
-        uiState.link?.takeIf { uiState.result?.type == ItemType.TRACK }?.youtubeVideoOn(destination.matchService)
-            ?.let { return destination.adapt(it) }
-        // Not there, the song is shared where it is, rather than as a search that won't find it, unless
-        // searching anyway was picked.
-        uiState.link?.takeIf { uiState.resultMissing && uiState.notFoundAction != NotFoundAction.SEARCH && it.service != null }?.let { return it.url }
-        // Every shown result has its link prepared before Copy and Share are enabled.
-        return uiState.destinationUrls[destination]?.url?.forSharing()
-    }
+    fun destinationUrl(): String? = uiState.destinationUrl()
 
     fun clear() {
         cancelContentWork()
@@ -6410,6 +6439,8 @@ internal class MainViewModel(
     private fun cancelContentWork(closesPlayer: Boolean = true, keepsWords: Boolean = false) {
         job?.cancel()
         job = null
+        recentDetailsJob?.cancel()
+        recentDetailsJob = null
         forgetHeld()
         lastRequest = null
         pendingOpen = false
