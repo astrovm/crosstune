@@ -63,9 +63,10 @@ def ytm_path(out, query, params, language="en"):
 CHANNEL_SUFFIXES = {"topic", "vevo", "official", "music", "tv"}
 # Qobuz names the same artist both ways on this album: https://www.qobuz.com/us-en/album/kifak-inta-fairuz/mx9y215fx1z8a
 ARTIST_ALIASES = {"fairouz": {"fairuz"}, "fairuz": {"fairouz"}}
-# SongNames' leadingArticle, artistSeparator and conjunction, which split a credit into its artists.
+# SongNames' leadingArticle, artistSeparator and conjunction, which split a credit into its artists. "feat", "ft" and
+# "featuring" are whole words, so "FTISLAND" is no "ft" and "featuring" no "feat".
 LEADING_ARTICLE = re.compile(r"^the\s+", re.IGNORECASE)
-CREDIT_SEPARATOR = re.compile(r"\s*(?:,|&|\+|/|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*", re.IGNORECASE)
+CREDIT_SEPARATOR = re.compile(r"\s*(?:,|&|\+|/|\bx\b|\b(?:featuring|feat|ft)(?=[.\s()\[\]]|$)\.?)\s*", re.IGNORECASE)
 CONJUNCTION = re.compile(r"\s+(?:and|y|und|et)\s+", re.IGNORECASE)
 
 
@@ -74,6 +75,47 @@ def normalized(text):
     makes a fullwidth ＹＯＡＳＯＢＩ YOASOBI, where the app keeps them apart."""
     folded = "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.category(c).startswith("M"))
     return "".join(c for c in folded.lower() if unicodedata.category(c)[0] in "LN")
+
+
+# Unicode's grapheme rules (UAX #29) where a separator meets its neighbours, as NarrowText.breaksAt asks Java: a mark, a
+# joiner, a tag or a skin tone joins the character before it, and a Prepend character, as the Arabic number sign, the one
+# after it. Separators are ASCII, so the rules for Hangul, flags and emoji sequences never meet them.
+SKIN_TONES = range(0x1F3FB, 0x1F400)
+TAGS = range(0xE0020, 0xE0080)
+PREPEND = {*range(0x0600, 0x0606), 0x06DD, 0x070F, 0x0890, 0x0891, 0x08E2, 0x0D4E, 0x110BD, 0x110CD, 0x111C2, 0x111C3,
+           0x1193F, 0x11941, 0x11A3A, *range(0x11A84, 0x11A8A), 0x11D46, 0x11F02}
+
+
+def breaks_at(text, place):
+    """Whether place in text is between two characters as a person sees them."""
+    if place in (0, len(text)):
+        return True
+    after = text[place]
+    joins = unicodedata.category(after).startswith("M") or after in "\u200c\u200d" or ord(after) in SKIN_TONES or ord(after) in TAGS
+    return not joins and ord(text[place - 1]) not in PREPEND
+
+
+def separator_spans(credit):
+    """Where SongNames.separatorsIn finds each separator between a credit's names: only between characters as a person
+    sees them. An "x" or a sign with no name before it is part of the first name, "X JAPAN", where a guest's "feat",
+    "ft" or "featuring" says a guest, "feat Corvo", and one with nothing after it, "&", names no one."""
+    named = len(credit) - len(credit.lstrip())
+    ended = len(credit.rstrip())
+    spans = []
+    for found in CREDIT_SEPARATOR.finditer(credit):
+        if not (breaks_at(credit, found.start()) and breaks_at(credit, found.end())):
+            continue
+        if named < found.start() or sum(c.isalpha() for c in found.group()) > 1 or ended <= found.end():
+            spans.append(found.span())
+    return spans
+
+
+def artist_names(credit):
+    """SongNames.artistNames: each name in a credit, split at separator_spans."""
+    spans = separator_spans(credit)
+    starts = [0] + [end for _, end in spans]
+    ends = [start for start, _ in spans] + [len(credit)]
+    return [credit[start:end].strip() for start, end in zip(starts, ends) if credit[start:end].strip()]
 
 
 # A letter in a circle or a box, as "ⓘ" or "🄸": Java's isAlphabetic counts these as letters, where Python's isalpha doesn't.
@@ -109,9 +151,9 @@ def credited(credit, whole=None):
     name = whole_name(whole or "")
     narrow = narrow_name(credit)
     if not name:
-        names = [part for piece in CREDIT_SEPARATOR.split(narrow) if piece.strip() for part in CONJUNCTION.split(piece.strip())]
+        names = [part for piece in artist_names(narrow) for part in CONJUNCTION.split(piece)]
         return {artist_name(n) for n in [*names, narrow]} - {""}
-    cuts = [m.span() for m in CREDIT_SEPARATOR.finditer(narrow)]
+    cuts = separator_spans(narrow)
     starts = [0] + [end for _, end in cuts]
     ends = [start for start, _ in cuts] + [len(narrow)]
     names, at = [], 0

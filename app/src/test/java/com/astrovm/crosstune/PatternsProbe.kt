@@ -1,16 +1,19 @@
 package com.astrovm.crosstune
 
 import java.io.File
+import java.io.Writer
 import java.security.MessageDigest
 
 /**
  * Each of the app's patterns read over [TitleFuzz]'s first titles, as a digest of where it finds what. On an emulator
  * `Regex` is ICU, as on a phone; on the JVM it's the JVM's, or [phoneRegex] writes it out in what ICU reads.
  * `scripts/regextable/regextable.py patterns` keeps the emulator's in `app/src/test/regextable/`, lists the patterns the
- * JVM reads otherwise, and [PatternsOnThePhoneTest] holds [phoneRegex] to the emulator's.
+ * JVM's [phoneRegex] reads otherwise. [PatternsOnThePhoneTest] holds [phoneRegex] to the kept tables.
  *
  * - `list SOURCES OUT`: the patterns in the Kotlin files under SOURCES, a line each: where, options, the pattern.
- * - `digest PATTERNS OUT`: each pattern's key and digest, on the engine it runs on, the engine first.
+ * - `digest PATTERNS OUT`, `written-digest PATTERNS OUT`: each pattern's key and digest, the engine first.
+ * - `matches PATTERNS OUT KEY`, `written-matches PATTERNS OUT KEY`: one pattern's spans and title, for each title.
+ * The written commands use the JVM's [phoneRegex]. The others use the engine's own [Regex].
  */
 object PatternsProbe {
     /** Titles read: enough for each kind of letter and line end, and quick on the JVM for every pattern. */
@@ -30,12 +33,19 @@ object PatternsProbe {
     fun digest(regex: Regex, titles: List<String>): String {
         val sha = MessageDigest.getInstance("SHA-1")
         for (title in titles) {
-            val found = regex.toPattern().matcher(title)
-            while (found.find()) sha.update("${found.start()},${found.end()};".toByteArray())
+            sha.update(spans(regex, title).toByteArray())
             sha.update('|'.code.toByte())
         }
         return hex(sha.digest()).take(KEY)
     }
+
+    fun spans(regex: Regex, title: String): String = buildString {
+        val found = regex.toPattern().matcher(title)
+        while (found.find()) append(found.start()).append(',').append(found.end()).append(';')
+    }
+
+    fun matchRows(regex: Regex, titles: List<String>): List<String> =
+        titles.map { "${spans(regex, it)}\t${escaped(it)}" }
 
     /** The options a [java.util.regex.Pattern]'s flags name, as Kotlin's [Regex] takes them. */
     fun options(flags: Int): Set<RegexOption> = RegexOption.entries.filter { it.value and flags != 0 && it.value != java.util.regex.Pattern.UNICODE_CASE }.toSet()
@@ -70,19 +80,33 @@ object PatternsProbe {
     fun main(args: Array<String>) {
         val (command, from, to) = args
         File(to).bufferedWriter().use { out ->
-            if (command == "list") {
-                val files = AppPatterns.sources(from).map { it.name to it.readText() }
-                AppPatterns(files).found.forEach { out.write(line(it.where, it.pattern.pattern(), options(it.pattern.flags())) + "\n") }
-            } else {
-                val titles = titles()
-                out.write("# engine\t${RegexTableProbe.engine()}\n")
-                File(from).readLines().forEach { line ->
-                    val (pattern, options) = read(line)
-                    // A pattern an engine can't read is kept as one, as Android 8's ICU reads no "\p{IsHan}".
-                    val read = runCatching { digest(Regex(pattern, options), titles) }.getOrElse { THROWS }
-                    out.write("${key(pattern, options)}\t$read\n")
+            when (command) {
+                "list" -> {
+                    val files = AppPatterns.sources(from).map { it.name to it.readText() }
+                    AppPatterns(files).found.forEach { out.write(line(it.where, it.pattern.pattern(), options(it.pattern.flags())) + "\n") }
                 }
+                "digest", "written-digest" -> writeDigests(File(from).readLines(), out, command == "written-digest")
+                "matches", "written-matches" -> {
+                    val (pattern, options) = File(from).readLines().map(::read).first { (pattern, options) -> key(pattern, options) == args[3] }
+                    val regex = regex(pattern, options, command == "written-matches")
+                    matchRows(regex, titles()).forEach { out.write("$it\n") }
+                }
+                else -> error("Unknown command: $command")
             }
         }
     }
+
+    private fun writeDigests(lines: List<String>, out: Writer, written: Boolean) {
+        val titles = titles()
+        out.write("# engine\t${RegexTableProbe.engine()}\n")
+        for (line in lines) {
+            val (pattern, options) = read(line)
+            // A pattern an engine can't read is kept as one, as Android 8's ICU reads no "\p{IsHan}".
+            val read = runCatching { digest(regex(pattern, options, written), titles) }.getOrElse { THROWS }
+            out.write("${key(pattern, options)}\t$read\n")
+        }
+    }
+
+    private fun regex(pattern: String, options: Set<RegexOption>, written: Boolean): Regex =
+        if (written) phoneRegex(pattern, options, onIcu = false) else Regex(pattern, options)
 }

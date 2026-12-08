@@ -73,11 +73,13 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * holds it, in Deezer's and Apple's names too (Issues #1388 and #1390).
  * Version 26 reads an album named for an unplugged concert, "(MTV Unplugged)" or "MTV Unplugged in New York", as the live
  * take's, so a studio link no longer keeps that concert's row, nor a live link the studio's (Issue #1582, Issue #1609).
+ * Version 27 reads a credit's guests and separators written in wide or styled letters, "ｆｅａｔ．" or "＆", and an "x" or
+ * a sign that starts a credit as part of its first name, "X JAPAN" or "&TEAM".
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
 // at those stay: it keeps each kind's at the higher of this and its own.
-internal const val MATCH_VERSION = 26
+internal const val MATCH_VERSION = 27
 
 /**
  * TIDAL's artists from 22, when the fans rule ran on Deezer's song search too: before, a less known artist's song first
