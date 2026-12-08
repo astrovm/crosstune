@@ -88,7 +88,11 @@ class TvPlayTest {
 
     @Before
     fun setUp() {
-        MainActivity.httpClientFactory = { fake.client() }
+        // Answered at once on the thread that asks, and asked and matched in step with the screen, so the song and its
+        // words are in before a test looks: no thread of their own that a busy machine can hold past a wait.
+        MainActivity.httpClientFactory = { fake.inlineClient() }
+        MainActivity.networkDispatcher = Dispatchers.Unconfined
+        MainActivity.lyricsMatchingDispatcher = Dispatchers.Unconfined
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
         MainActivity.phoneFactory = { phone }
@@ -112,6 +116,8 @@ class TvPlayTest {
     fun tearDown() {
         controller?.destroyAndSettle()
         MainActivity.httpClientFactory = ::httpClient
+        MainActivity.networkDispatcher = Dispatchers.IO
+        MainActivity.lyricsMatchingDispatcher = null
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
         MainActivity.phoneFactory = realPhone
