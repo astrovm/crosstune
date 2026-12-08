@@ -53,13 +53,18 @@ class Text(html.parser.HTMLParser):
     def __init__(self, base):
         super().__init__(convert_charrefs=True)
         self.base = base
-        self.blocks, self.words, self.links, self.skip = [], [], [], 0
+        self.blocks, self.words, self.links, self.skip, self.bold = [], [], [], 0, 0
+        self.heading = False
+        self.split = None
 
     def flush(self):
         line = re.sub(r"\s+", " ", "".join(self.words)).strip()
         if line:
             self.blocks.append(line)
         self.words = []
+        self.bold = 0
+        self.heading = False
+        self.split = None
 
     def handle_starttag(self, tag, attrs):
         if tag in ("script", "style", "head", "form"):
@@ -71,6 +76,11 @@ class Text(html.parser.HTMLParser):
         elif tag == "a":
             href = dict(attrs).get("href") or ""
             self.links.append((urllib.parse.urljoin(self.base, href) if href and not href.startswith("#") else "", len(self.words)))
+        elif tag in ("b", "strong") and not self.skip:
+            # A bold numbered heading that opens a paragraph stays a block of its own even without a </p><p> after it.
+            if not self.bold and not "".join(self.words).strip():
+                self.heading = True
+            self.bold += 1
 
     def handle_endtag(self, tag):
         if tag in ("script", "style", "head", "form"):
@@ -82,10 +92,32 @@ class Text(html.parser.HTMLParser):
             label = re.sub(r"\s+", " ", "".join(self.words[start:])).strip()
             if label and href.startswith(("http://", "https://")) and href != label:
                 self.words.append(f" <{href}>")
+        elif tag in ("b", "strong") and not self.skip and self.bold:
+            self.bold -= 1
+            if not self.bold and self.heading:
+                self.heading = False
+                # A heading is a number and a title that ends on a letter or digit, outside a link, and a new
+                # sentence follows it. "2. Note:" and "2. Grant of Licence" before ". Subject" are lead-ins of
+                # their paragraph, and a link's words can't be split from its address.
+                if not self.links and re.fullmatch(r"\d+\. \S.*\w", re.sub(r"\s+", " ", "".join(self.words)).strip()):
+                    self.split = len(self.words)
 
     def handle_data(self, data):
-        if not self.skip:
-            self.words.append(data)
+        if self.skip:
+            return
+        if self.split is not None and data.strip():
+            split, self.split = self.split, None
+            text = data.lstrip()
+            # A new sentence, or the next numbered heading in bold, starts the block after the heading.
+            if text[0].isupper() or (self.bold and re.match(r"\d+\. \S", text)):
+                rest, bold, links = self.words[split:], self.bold, self.links
+                self.words = self.words[:split]
+                self.flush()
+                # Only blanks came before this text, so a bold open here opens the new block, and a link open
+                # here started after the heading: its start moves with the words.
+                self.words, self.bold, self.heading = rest, bold, bold > 0
+                self.links = [(href, start - split) for href, start in links]
+        self.words.append(data)
 
 
 def page_text(data: bytes, charset: str, base: str) -> bytes:
