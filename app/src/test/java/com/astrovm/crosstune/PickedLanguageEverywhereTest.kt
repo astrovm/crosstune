@@ -140,6 +140,8 @@ class PickedLanguageEverywhereTest {
         // SystemUI keeps the same tile service instances bound across a language pick.
         ShownTiles.shown.clear()
         AppLanguage.set(activity, "fr")
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(activity.isDestroyed)
         clipboard.onStartListening()
         lyrics.onStartListening()
         assertEquals(listOf("Ouvrir le lien musical copié", "Paroles de ce qui joue"), ShownTiles.shown)

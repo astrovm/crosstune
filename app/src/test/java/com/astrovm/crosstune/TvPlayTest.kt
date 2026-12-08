@@ -1299,8 +1299,10 @@ class TvPlayTest {
         deliverCover(2)
         assertEquals("de", coverLanguage())
         waitUntil { shown("Einstellungen") }
-        val notices = shadowOf(app.getSystemService(NotificationManager::class.java))
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val notices = shadowOf(manager)
         assertEquals("Songtext schwebt über deinen Apps", shadowOf(notices.allNotifications.last()).contentTitle)
+        assertEquals("Schwebender Songtext", manager.getNotificationChannel("floating_lyrics").name)
 
         // A second cover start with the same screen and language keeps the cover window as it is.
         val coverIntent = Intent(app, FloatingLyricsService::class.java).putExtra(FloatingLyricsService.EXTRA_COVER, true)
