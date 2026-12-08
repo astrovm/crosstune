@@ -106,6 +106,8 @@ Every effort has been made in the compilation of these files to ensure that the 
 
 Any individual or organization in possession of copies of the files, upon becoming aware that a possible copyright infringement may be present in the files, must undertake to contact the Group immediately with details of the possible infringement.
 
+As noted above, the translational equivalents in other languages, e.g. German, French, Dutch, etc. are covered by separate copyright held by the compilers of that material. This means that the distribution conditions stated in this document do not apply to that material. Anyone distributing apps, etc. using that material should obtain approval from the holders of the copyright for the individual language translations.
+
 7. Prior Permission
 
 All permissions for use of the files granted by James William Breen prior to March 2000 will be honoured and maintained, however the placing of the KANJD212 and EDICTH files under the GNU GPL has been withdrawn as of 25 March 2000.

@@ -62,7 +62,7 @@
   "privacy_link": "개인정보처리방침",
   "language_label": "언어",
   "privacy_title": "Crosstune 개인정보처리방침",
-  "updated": "최종 업데이트: 2026년 11월 30일",
+  "updated": "최종 업데이트: 2026년 12월 6일",
   "short_h2": "요약",
   "short_items": [
     "계정, 광고, 분석이 없어요.",
@@ -92,7 +92,7 @@
     ],
     [
       "p",
-      "설정, 최근 노래, 저장한 줄, 연습 카드는 휴대폰에만 남고 Android 백업에서 제외돼요. 오프라인용으로 저장한 노래는 가사, 번역, 코드, 커버를 휴대폰에 보관해요. 다운로드는 Wi-Fi에서만 해요. Crosstune은 링크를 열거나 공유하거나 붙여넣을 때만 링크를 읽고, 붙여넣기 바로가기를 쓸 때만 클립보드를 읽어요. 어떤 음악 앱이 설치되어 있는지 확인해서 선택지로 보여 줘요."
+      "설정, 최근 노래, 저장한 줄, 연습 카드는 휴대폰에만 남고 Android 백업에서 제외돼요. 오프라인용으로 저장한 노래는 가사, 번역, 코드, 커버를 휴대폰에 보관해요. 다운로드는 Wi-Fi에서만 해요. 휴대폰에 보관한 커버는 받아 온 서비스에서 일주일에 한 번쯤, Wi-Fi에서만 다시 받아와요. 이미지가 바뀌었는지 확인하려는 거예요. 요청에는 서버가 커버에 준 날짜만 실리고, 서버가 휴대폰마다 다르게 만들 수 있는 ETag는 싣지 않아요. YouTube 썸네일처럼 날짜를 주지 않는 서버는 커버 전체를 다시 보내요. 10~30 KB이고, Crosstune이 가진 것과 비교해요. 위젯도 업데이트될 때 직접 요청해서, 바뀐 커버가 앱을 열지 않아도 위젯에 보여요. Crosstune은 링크를 열거나 공유하거나 붙여넣을 때만 링크를 읽고, 붙여넣기 바로가기를 쓸 때만 클립보드를 읽어요. 어떤 음악 앱이 설치되어 있는지 확인해서 선택지로 보여 줘요."
     ],
     [
       "h2",
@@ -100,7 +100,7 @@
     ],
     [
       "p",
-      "링크의 노래를 알아내기 위해 Crosstune은 그 링크의 서비스(Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam, Google)의 공개 페이지나 API를 읽고 커버 이미지를 불러와요. 다른 앱에서 열려면 제목과 아티스트를 그 앱의 검색으로 보내요. 그 검색이 확실하지 않으면 Apple과 Deezer의 검색에도 보내요. 아티스트를 확인하려고 Deezer에 아티스트 이름만 보낼 수도 있어요. TIDAL의 경우에는 대신 Deezer의 검색으로 보내고, TIDAL에는 노래의 ISRC나 앨범의 바코드를 보내요. Spotify의 경우 ListenBrainz로 보내고, 아티스트 이름은 MusicBrainz로 보내고, Spotify의 공개 페이지를 읽어요. ‘모두 재생’과 ‘셔플’은 각 노래마다 이렇게 하고, YouTube는 찾은 동영상으로 플레이리스트를 만들어요. 입력한 노래 이름은 Deezer와 Apple의 검색으로 가요. 직접 추가한 대상은 사용자가 설정한 주소에 검색어를 받아요. Presto Music에서 앨범을 찾을 때 Android 앱은 앨범 제목과 아티스트를 Presto Music의 검색 API로 보내요. 같은 녹음인지 확인하려고 검색 결과의 제목과 아티스트를 Apple에 보낼 수도 있어요. 아티스트의 다른 이름을 확인하려고 MusicBrainz에 아티스트 이름을 보낼 수 있어요."
+      "링크의 노래를 알아내기 위해 Crosstune은 그 링크의 서비스(Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam, Google)의 공개 페이지나 API를 읽고 커버 이미지를 불러와요. 다른 앱에서 열려면 제목과 아티스트를 그 앱의 검색으로 보내요. 그 검색이 확실하지 않으면 Apple과 Deezer의 검색에도 보내요. 아티스트를 확인하려고 Deezer에 아티스트 이름만 보낼 수도 있어요. TIDAL의 경우에는 대신 Deezer의 검색으로 보내고, TIDAL에는 노래의 ISRC나 앨범의 바코드를 보내요. Deezer로 정해지지 않는 TIDAL 아티스트는 MusicBrainz에 아티스트 링크의 주소를 보내고, 이어서 녹음을 찾으려고 그 아티스트의 MusicBrainz ID를 보내요. TIDAL에는 그 녹음의 ISRC를 최대 세 개 보내요. Spotify의 경우 ListenBrainz로 보내고, 아티스트 이름은 MusicBrainz로 보내고, Spotify의 공개 페이지를 읽어요. ‘모두 재생’과 ‘셔플’은 각 노래마다 이렇게 하고, YouTube는 찾은 동영상으로 플레이리스트를 만들어요. 입력한 노래 이름은 Deezer와 Apple의 검색으로 가요. 직접 추가한 대상은 사용자가 설정한 주소에 검색어를 받아요. Presto Music에서 앨범을 찾을 때 Android 앱은 앨범 제목과 아티스트를 Presto Music의 검색 API로 보내요. 같은 녹음인지 확인하려고 검색 결과의 제목과 아티스트를 Apple에 보낼 수도 있어요. 아티스트의 다른 이름을 확인하려고 MusicBrainz에 아티스트 이름을 보낼 수 있어요."
     ],
     [
       "p",
@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "Chrome, Edge, Brave, Firefox용 확장 프로그램은 지원하는 음악 사이트에서만 작동해요. 링크의 제목과 아티스트를 앱과 같은 곳으로 보내고, 가사 패널이 열려 있는 동안에만 LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius로도 보내요. 패널에서 번역을 켜면 줄이 Google Translate나 MyMemory로 가요. 브라우저가 사용자의 언어라고 확실히 알아보는 줄은 보내지 않아요. 알아보지 못하는 줄은 사용자의 언어라도 보내요. 라틴 문자는 브라우저에서 만들어져요. 설정은 브라우저에 남고, 개발자에게 아무것도 보내지 않아요."
+      "Chrome, Edge, Brave, Firefox용 확장 프로그램은 지원하는 음악 사이트에서만 작동해요. 링크의 제목과 아티스트를 앱과 같은 곳으로 보내고, 가사 패널이 열려 있는 동안에만 LRCLIB, YouTube Music, NetEase Cloud Music, Letras, Genius로도 보내요. 앱과 같이, Deezer로 정해지지 않는 TIDAL 아티스트는 아티스트 링크의 주소와 아티스트의 MusicBrainz ID를 MusicBrainz로, 녹음의 ISRC를 최대 세 개 TIDAL로 보내요. 패널에서 번역을 켜면 줄이 Google Translate나 MyMemory로 가요. 브라우저가 사용자의 언어라고 확실히 알아보는 줄은 보내지 않아요. 알아보지 못하는 줄은 사용자의 언어라도 보내요. 라틴 문자는 브라우저에서 만들어져요. 설정은 브라우저에 남고, 개발자에게 아무것도 보내지 않아요."
     ],
     [
       "h2",

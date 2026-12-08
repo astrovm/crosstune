@@ -1,0 +1,100 @@
+{
+  "created": "2026-12-06T05:39:33.978Z",
+  "count": 895,
+  "offset": 0,
+  "recordings": [
+    {
+      "id": "a961aee2-a35e-44b9-9803-af46c31ce53c",
+      "score": 100,
+      "title": "God Save the Queen",
+      "length": 78000,
+      "artist-credit": [
+        {
+          "name": "Queen",
+          "artist": {
+            "id": "0383dadf-2a4e-4d10-a46a-e9e041da8eb3",
+            "name": "Queen"
+          }
+        }
+      ],
+      "isrcs": [
+        "GBCEE8600032"
+      ]
+    },
+    {
+      "id": "09f14cc9-d417-4505-ad96-b7b7a7e67820",
+      "score": 100,
+      "title": "Death on Two Legs",
+      "length": 213773,
+      "artist-credit": [
+        {
+          "name": "Queen",
+          "artist": {
+            "id": "0383dadf-2a4e-4d10-a46a-e9e041da8eb3",
+            "name": "Queen"
+          }
+        }
+      ],
+      "isrcs": [
+        "GBCEG7900005",
+        "GBCEG0100023"
+      ]
+    },
+    {
+      "id": "095e7792-b293-4a05-bbf4-a4cb77900539",
+      "score": 100,
+      "title": "Spread Your Wings",
+      "length": 315533,
+      "artist-credit": [
+        {
+          "name": "Queen",
+          "artist": {
+            "id": "0383dadf-2a4e-4d10-a46a-e9e041da8eb3",
+            "name": "Queen"
+          }
+        }
+      ],
+      "isrcs": [
+        "GBCEG7900016",
+        "GBCEG0100034"
+      ]
+    },
+    {
+      "id": "aa10b2b3-8a62-456b-a9b9-75548e68006e",
+      "score": 100,
+      "title": "Was It All Worth It",
+      "length": 345866,
+      "artist-credit": [
+        {
+          "name": "Queen",
+          "artist": {
+            "id": "0383dadf-2a4e-4d10-a46a-e9e041da8eb3",
+            "name": "Queen"
+          }
+        }
+      ],
+      "isrcs": [
+        "GBCEE8900004",
+        "GBUM71106211"
+      ]
+    },
+    {
+      "id": "45fe2fef-279e-4af7-8311-b99767f313e1",
+      "score": 100,
+      "title": "Ay‐Oh (Live Aid)",
+      "length": 41455,
+      "artist-credit": [
+        {
+          "name": "Queen",
+          "artist": {
+            "id": "0383dadf-2a4e-4d10-a46a-e9e041da8eb3",
+            "name": "Queen"
+          }
+        }
+      ],
+      "isrcs": [
+        "GBUM71805981"
+      ]
+    }
+  ]
+}

@@ -108,12 +108,12 @@ class FixCenterTest {
 
     @After
     fun tearDown() {
-        runCatching { guide?.pause()?.stop()?.destroy() }
+        guide?.pause()?.stop()?.destroy()
         controller?.destroyAndSettle()
         MainActivity.httpClientFactory = ::httpClient
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.phoneFactory = realPhone
         MainActivity.checksForUpdates = ::looksForUpdates

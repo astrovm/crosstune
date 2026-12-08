@@ -22,6 +22,7 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -46,6 +47,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -452,6 +454,36 @@ class PlayerScreenTest {
         drag(1, row * 1.5f)
         assertEquals(listOf(0 to 1, 0 to 1), moved)
         assertEquals(listOf("Next Song", "Third Song", "Later Song"), order())
+    }
+
+    @Test
+    fun anAppThatErrsAndTakesNoSeekLeavesTheRemoteOffTheSliderAndItsLikeGone() {
+        val like = AppAction("ADD_TO", "Add to collection", 0, liked = false)
+        player { it.copy(like = like) }
+        val progress = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
+        fun focusedProgress() = compose.onAllNodes(progress and SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes().isNotEmpty()
+        val play = compose.onNodeWithContentDescription(context.getString(R.string.lyrics_play))
+        compose.runOnIdle { inputModes.requestInputMode(InputMode.Keyboard) }
+        // Taking seeks, up from Play is the slider.
+        play.requestFocus()
+        play.performKeyInput { pressKey(Key.DirectionUp) }
+        compose.waitForIdle()
+        assertTrue(focusedProgress())
+        // Erring with no seek and no like, the slider shows where it is but takes no input, and the like goes, as the
+        // remote was on it: it lands on neither.
+        compose.onNodeWithContentDescription(like.name).requestFocus()
+        showing { it.copy(player = checkNotNull(it.player) { "Expected a player" }.copy(following = checkNotNull(it.player.following) { "Expected it followed" }.copy(canSeek = false, like = null))) }
+        compose.onNode(progress).assertIsNotEnabled()
+        none(hasContentDescription(like.name))
+        assertFalse(focusedProgress())
+        play.requestFocus()
+        play.performKeyInput { pressKey(Key.DirectionUp) }
+        compose.waitForIdle()
+        // It goes on up to what still works.
+        val focused = compose.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes()
+        assertEquals(1, focused.size)
+        assertFalse(SemanticsProperties.Disabled in focused.single().config)
+        assertFalse(focusedProgress())
     }
 
     @Test

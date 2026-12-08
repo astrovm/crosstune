@@ -182,6 +182,7 @@ internal const val RESULT_TAG = "result"
 internal const val PRACTICE_BADGE_TAG = "practice-badge"
 internal const val RESULT_TEXT_TAG = "result-text"
 internal const val DEFAULT_MENU_TAG = "default_destination"
+internal const val MENU_VALUE_TAG = "menu-value"
 internal const val NOW_PLAYING_TAG = "now_playing"
 
 /** What the main screen keeps of where the remote goes back to there, for a player that closes to hand it to the bar. */
@@ -949,6 +950,10 @@ internal fun Modifier.asWideAs(width: () -> Int): Modifier = layout { measurable
     layout(constraints.maxWidth, placeable.height) { placeable.place((constraints.maxWidth - wide) / 2, 0) }
 }
 
+/** Filling in a linked card's details doesn't replace the card or the control the remote is on. */
+private val UiState.resultCardKey: Any?
+    get() = result?.let { link?.url ?: it.copy(tracks = emptyList()) }
+
 @Composable
 private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: () -> Unit, onOpenPractice: () -> Unit) {
     // The picker lists installed apps first, so it waits for Android to say which those are rather
@@ -1050,9 +1055,8 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         // A column, as the field and its button below it are laid out one under the other, as in the page.
         Column(Modifier.focusRequester(linkFocus)) { LinkField(state, actions) }
         StatusSection(state, actions)
-        // A new result grows in where the last one was; the space for it opens and closes smoothly.
-        // Covers found for a playlist's songs fill in where they are rather than bring a new result.
-        AnimatedContent(targetState = state.result, contentKey = { it?.copy(tracks = emptyList()) }, transitionSpec = { swap() }, label = "result") { result ->
+        // A new result grows in where the last one was. Details found meanwhile fill in where they are.
+        AnimatedContent(targetState = state.resultCardKey to state.result, contentKey = { it.first }, transitionSpec = { swap() }, label = "result") { (_, result) ->
             result?.let {
                 Column {
                     ResultCard(it, state, actions, onMainButtonShown = { shown -> mainButtonShown = shown })
@@ -1107,7 +1111,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
 
 /**
  * The song a music app plays right now, or has paused: its buttons, where it is, and a tap opens its player. It reads
- * only what it's handed, so it's never redrawn alone; [PlayingBar] is, as what it shows moves on.
+ * only what it's handed, so it's never recomposed alone; [PlayingBar] is, as what it shows moves on.
  */
 @Composable
 @NonRestartableComposable
@@ -1123,7 +1127,7 @@ private fun NowPlayingBar(now: NowPlaying, actions: ScreenActions) {
 /**
  * What an app plays while it names no song, e.g. a radio station: the song heard in it, which a tap
  * shows like a link when that's safe, or until one is, what the app calls it, e.g. the station, never
- * as a song. Its buttons and where it is are the app's, as for a song. Never redrawn alone, as [NowPlayingBar] isn't.
+ * as a song. Its buttons and where it is are the app's, as for a song. Never recomposed alone, as [NowPlayingBar] isn't.
  */
 @Composable
 @NonRestartableComposable
@@ -1351,7 +1355,7 @@ private fun LinkField(state: UiState, actions: ScreenActions) {
         if (picking) picked = true
         else if (picked && !busy && tv) {
             picked = false
-            runCatching { fieldFocus.requestFocus() }
+            fieldFocus.requestFocus()
         }
     }
     val buttons = remember { FocusRequester() }
@@ -1462,7 +1466,7 @@ private fun LinkField(state: UiState, actions: ScreenActions) {
     val convertLabel = @Composable { Text(stringResource(label), style = MaterialTheme.typography.labelLarge) }
     // The text the result or error on screen came from: converting it again would change nothing,
     // and an error that's worth retrying has its own Try again.
-    val shownText = rememberSaveable(state.result, state.error) { state.linkText }
+    val shownText = rememberSaveable(state.resultCardKey, state.error) { state.linkText }
     val shown = (state.result != null || state.error != null) && state.linkText == shownText
     val press = rememberPress()
     // Only once there's something to convert: an empty field needs no button under it.
@@ -1619,7 +1623,7 @@ private fun ErrorCard(error: AppError, state: UiState, actions: ScreenActions) {
 private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenActions, onMainButtonShown: (Boolean) -> Unit = {}) {
     val link = state.link
     val destination = state.resultDestination
-    val destinationReady = !state.isMatching
+    val destinationReady = !state.isMatching && state.destinationUrl() != null
     // The cover lights the space behind it in its own color, which eases in once it's known.
     val glow by animateColorAsState(
         coverColor(result.artworkUrl, actions.loadArtwork) ?: MaterialTheme.colorScheme.primary,
@@ -1736,6 +1740,14 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
         }
         // The song, or a search for it, as Play right away puts first; with only one way in, that's all there is.
         val buttons = cardActions(result, state, actions)
+        val focus = LocalScreenFocus.current
+        // If the match removes the action the remote is on, hand the remote to the action that's left.
+        val losesTool = state.phone == Phone.TV && focus != null &&
+            listOf(OPEN_FOCUS, ARROW_FOCUS).drop(buttons.lastIndex).any(focus::isFocused)
+        LaunchedEffect(buttons.size) {
+            if (losesTool) focus.focusOn(MAIN_FOCUS)
+        }
+        RemoteBackAfterMatch(state, buttons, focus)
         MainButton(buttons.first(), state, actions, onMainButtonShown)
         QueueProgress(state.queueProgress)
         if (destination != state.defaultDestination) {
@@ -1978,30 +1990,11 @@ private fun cardActions(result: MusicMetadata, state: UiState, actions: ScreenAc
     val destination = state.resultDestination
     val app = destination.label()
     val enabled = !state.isMatching && state.queueProgress == null
-    // A playlist's songs play, since a search for its name elsewhere rarely finds it.
-    if (state.isSongList) {
-        if (!state.canPlayAll) {
-            return listOf(
-                MainAction(stringResource(R.string.play_first_button), stringResource(R.string.play_first_in, app), enabled, drawable = R.drawable.ic_play) {
-                    actions.onOpenTrack(result.tracks.first())
-                }
-            )
-        }
-        return listOf(MainAction(stringResource(R.string.play_all_button), stringResource(R.string.play_all_in, app), enabled, drawable = R.drawable.ic_play, onClick = actions.onPlayAll))
-    }
+    if (state.isSongList) return listOf(playListedSongs(result, state, actions, app, enabled))
     // Not there, the song plays where it is instead, unless searching anyway was picked.
     state.link?.service?.takeIf { state.resultMissing && state.notFoundAction != NotFoundAction.SEARCH }?.let { original ->
         return listOf(MainAction(stringResource(R.string.open_button), stringResource(original.openLabelRes), enabled, Destination.Service(original), onClick = actions.onOpenOriginal))
     }
-    // The main button's end says which app, so one word says what each does. A search needs no match, but waits for it with
-    // the rest: until then, which buttons there are isn't known, and a remote coming back waits for the main one.
-    val search = MainAction(
-        stringResource(R.string.search_button),
-        stringResource(R.string.search_in_destination, app),
-        enabled,
-        drawable = R.drawable.ic_search,
-        onClick = actions.onSearchResult
-    )
     val song = when {
         state.canPlayResult -> MainAction(
             stringResource(R.string.lyrics_play),
@@ -2012,10 +2005,63 @@ private fun cardActions(result: MusicMetadata, state: UiState, actions: ScreenAc
         )
         state.destinationUrls[destination]?.exact == false -> null
         else -> MainAction(stringResource(R.string.open_button), destination.openLabel(), enabled, onClick = actions.onOpen)
-    } ?: return listOf(search)
+    }
+    val search = searchByNameOnCard(state, actions, app, hasSongAction = song != null)
+    if (song == null) return listOf(search)
     // Where the song plays from here, it can also just open there, last, where it stays put.
     val open = MainAction(stringResource(R.string.open_button), destination.openLabel(), enabled, onClick = actions.onOpen).takeIf { state.opensApart }
     return (if (state.playRightAway) listOf(song, search) else listOf(search, song)) + listOfNotNull(open)
+}
+
+/**
+ * A match can't be pressed while it runs, so it takes the remote off the card's button it was on, and Android puts it
+ * anywhere, as on Settings: a song from Recent, whose card shows before its album answers, matches only then. Once the
+ * match ends, the remote goes back to that button, or to the main one where that one went.
+ */
+@Composable
+private fun RemoteBackAfterMatch(state: UiState, buttons: List<MainAction>, focus: ScreenFocus?) {
+    // Read as the match starts, before the button it disables or removes lets the remote go.
+    // A button the match leaves enabled keeps the remote itself.
+    val onCard = focus?.takeIf { state.phone == Phone.TV }?.let { screen ->
+        listOf(MAIN_FOCUS, OPEN_FOCUS, ARROW_FOCUS)
+            .withIndex()
+            .firstOrNull { (index, key) -> buttons.getOrNull(index)?.enabled != true && screen.isFocused(key) }
+            ?.value
+    }
+    var back by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.isMatching) {
+        if (state.isMatching) {
+            back = onCard
+            return@LaunchedEffect
+        }
+        // Each match sets it as it starts, so nothing else has to clear it.
+        val key = back ?: return@LaunchedEffect
+        listOf(key, MAIN_FOCUS).any { focus?.focusOn(it) == true }
+    }
+}
+
+/** A playlist's songs play, since a search for its name elsewhere rarely finds it. */
+@Composable
+private fun playListedSongs(result: MusicMetadata, state: UiState, actions: ScreenActions, app: String, enabled: Boolean): MainAction =
+    if (state.canPlayAll) {
+        MainAction(stringResource(R.string.play_all_button), stringResource(R.string.play_all_in, app), enabled, drawable = R.drawable.ic_play, onClick = actions.onPlayAll)
+    } else {
+        MainAction(stringResource(R.string.play_first_button), stringResource(R.string.play_first_in, app), enabled, drawable = R.drawable.ic_play) {
+            actions.onOpenTrack(result.tracks.first())
+        }
+    }
+
+/** A secondary Search doesn't need a match. Keep it available while the TV remote can be on it. */
+@Composable
+private fun searchByNameOnCard(state: UiState, actions: ScreenActions, app: String, hasSongAction: Boolean): MainAction {
+    val holdsSearchFocus = state.phone == Phone.TV && state.playRightAway && hasSongAction
+    return MainAction(
+        stringResource(R.string.search_button),
+        stringResource(R.string.search_in_destination, app),
+        state.queueProgress == null && (!state.isMatching || holdsSearchFocus),
+        drawable = R.drawable.ic_search,
+        onClick = actions.onSearchResult
+    )
 }
 
 /** The main button, floating at the bottom once the card it's on has scrolled away. */

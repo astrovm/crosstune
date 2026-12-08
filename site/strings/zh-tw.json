@@ -62,7 +62,7 @@
   "privacy_link": "隱私政策",
   "language_label": "語言",
   "privacy_title": "Crosstune 隱私政策",
-  "updated": "最後更新：2026年11月30日",
+  "updated": "最後更新：2026年12月6日",
   "short_h2": "簡要說明",
   "short_items": [
     "沒有帳號、廣告或資料分析。",
@@ -92,7 +92,7 @@
     ],
     [
       "p",
-      "你的設定、最近的歌曲、儲存的行和練習卡留在你的手機上，不納入 Android 的備份。你儲存以便離線使用的歌曲，會把歌詞、翻譯、和弦和封面留在手機上，只在 Wi-Fi 下下載。Crosstune 只在你開啟、分享或貼上連結時讀取連結，只在你使用貼上捷徑時讀取剪貼簿。它會檢查安裝了哪些音樂應用程式，以便提供給你選擇。"
+      "你的設定、最近的歌曲、儲存的行和練習卡留在你的手機上，不納入 Android 的備份。你儲存以便離線使用的歌曲，會把歌詞、翻譯、和弦和封面留在手機上，只在 Wi-Fi 下下載。 儲存在手機上的封面，約每週會向它們的來源服務重新請求一次，僅限 Wi-Fi，以防圖片有變。請求只帶伺服器給封面的日期，從不帶 ETag，因為伺服器可以讓它在每部手機上都不一樣。像 YouTube 縮圖那樣不給日期的伺服器，會把整張封面再傳一次，10 到 30 KB，Crosstune 再與手上的那張比較。小工具更新時也會自己請求，所以換掉的封面不用開啟應用程式就會顯示在那裡。Crosstune 只在你開啟、分享或貼上連結時讀取連結，只在你使用貼上捷徑時讀取剪貼簿。它會檢查安裝了哪些音樂應用程式，以便提供給你選擇。"
     ],
     [
       "h2",
@@ -100,7 +100,7 @@
     ],
     [
       "p",
-      "為了辨識連結裡的歌曲，Crosstune 會讀取該連結所屬服務的公開頁面或 API：Spotify、YouTube、YouTube Music、Apple Music、Deezer、TIDAL、SoundCloud、Bandcamp、Audiomack、Presto Music、Shazam 或 Google，並載入它的封面。為了在其他應用程式中開啟，標題和藝人會傳送到該應用程式的搜尋。當這個搜尋拿不準時，它們還會傳送到 Apple 和 Deezer 的搜尋。為了辨識藝人，Deezer 也可能單獨收到藝人名稱。對於 TIDAL，它們會改為傳送到 Deezer 的搜尋，TIDAL 則收到歌曲的 ISRC 或專輯的條碼。對於 Spotify，它們會傳送到 ListenBrainz，藝人的名字傳送到 MusicBrainz，並讀取 Spotify 的公開頁面。「全部播放」和「隨機播放」會對每首歌這樣做，YouTube 用找到的影片產生播放清單。你輸入的歌名會傳送到 Deezer 和 Apple 的搜尋。自訂目標會在你設定的網址中收到搜尋詞。 為了在 Presto Music 中尋找專輯，Android 應用程式會將專輯名稱和藝人傳送到 Presto Music 的搜尋 API。 為了確認是否為同一錄音，也可能向 Apple 傳送搜尋結果的歌曲名稱和藝人名稱。 為了核對藝人的其他名稱，MusicBrainz 可能收到藝人名稱。"
+      "為了辨識連結裡的歌曲，Crosstune 會讀取該連結所屬服務的公開頁面或 API：Spotify、YouTube、YouTube Music、Apple Music、Deezer、TIDAL、SoundCloud、Bandcamp、Audiomack、Presto Music、Shazam 或 Google，並載入它的封面。為了在其他應用程式中開啟，標題和藝人會傳送到該應用程式的搜尋。當這個搜尋拿不準時，它們還會傳送到 Apple 和 Deezer 的搜尋。為了辨識藝人，Deezer 也可能單獨收到藝人名稱。對於 TIDAL，它們會改為傳送到 Deezer 的搜尋，TIDAL 則收到歌曲的 ISRC 或專輯的條碼。對於 Deezer 無法確定的 TIDAL 藝人，MusicBrainz 會收到藝人連結的網址，然後收到該藝人的 MusicBrainz ID 以尋找其錄音，TIDAL 會收到這些錄音中最多三個 ISRC。對於 Spotify，它們會傳送到 ListenBrainz，藝人的名字傳送到 MusicBrainz，並讀取 Spotify 的公開頁面。「全部播放」和「隨機播放」會對每首歌這樣做，YouTube 用找到的影片產生播放清單。你輸入的歌名會傳送到 Deezer 和 Apple 的搜尋。自訂目標會在你設定的網址中收到搜尋詞。 為了在 Presto Music 中尋找專輯，Android 應用程式會將專輯名稱和藝人傳送到 Presto Music 的搜尋 API。 為了確認是否為同一錄音，也可能向 Apple 傳送搜尋結果的歌曲名稱和藝人名稱。 為了核對藝人的其他名稱，MusicBrainz 可能收到藝人名稱。"
     ],
     [
       "p",
@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "適用於 Chrome、Edge、Brave 和 Firefox 的擴充功能只在它支援的音樂網站上運作。它會把連結的標題和藝人傳送到應用程式傳送的地方，並且只在歌詞側邊欄開啟時，也傳送到 LRCLIB、YouTube Music、網易雲音樂、Letras 和 Genius。在歌詞側邊欄中開啟翻譯後，歌詞行會傳送到 Google Translate 或 MyMemory。瀏覽器確定是你的語言的行不會被傳送。它無法判斷的行會被傳送，即使是你的語言。拉丁字母在你的瀏覽器中產生。它的設定儲存在你的瀏覽器裡，也不向開發者傳送任何內容。"
+      "適用於 Chrome、Edge、Brave 和 Firefox 的擴充功能只在它支援的音樂網站上運作。它會把連結的標題和藝人傳送到應用程式傳送的地方，並且只在歌詞側邊欄開啟時，也傳送到 LRCLIB、YouTube Music、網易雲音樂、Letras 和 Genius。與應用程式相同，對於 Deezer 無法確定的 TIDAL 藝人，它會把藝人連結的網址和該藝人的 MusicBrainz ID 傳送到 MusicBrainz，並把最多三個錄音的 ISRC 傳送到 TIDAL。在歌詞側邊欄中開啟翻譯後，歌詞行會傳送到 Google Translate 或 MyMemory。瀏覽器確定是你的語言的行不會被傳送。它無法判斷的行會被傳送，即使是你的語言。拉丁字母在你的瀏覽器中產生。它的設定儲存在你的瀏覽器裡，也不向開發者傳送任何內容。"
     ],
     [
       "h2",

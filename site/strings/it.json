@@ -62,7 +62,7 @@
   "privacy_link": "Informativa sulla privacy",
   "language_label": "Lingua",
   "privacy_title": "Informativa sulla privacy di Crosstune",
-  "updated": "Ultimo aggiornamento: 30 novembre 2026",
+  "updated": "Ultimo aggiornamento: 6 dicembre 2026",
   "short_h2": "In breve",
   "short_items": [
     "Nessun account, pubblicità o analisi.",
@@ -92,7 +92,7 @@
     ],
     [
       "p",
-      "Le tue impostazioni, i brani recenti, le righe salvate e le schede di esercizio restano sul tuo telefono e sono escluse dai backup di Android. I brani che tieni offline conservano sul telefono testi, traduzioni, accordi e copertine, scaricati con il Wi-Fi. Crosstune legge un link solo quando lo apri, lo condividi o lo incolli, e gli appunti solo quando usi una scorciatoia per incollare. Controlla quali app musicali sono installate per proporle."
+      "Le tue impostazioni, i brani recenti, le righe salvate e le schede di esercizio restano sul tuo telefono e sono escluse dai backup di Android. I brani che tieni offline conservano sul telefono testi, traduzioni, accordi e copertine, scaricati con il Wi-Fi. Le copertine conservate sul telefono vengono richieste di nuovo, circa una volta a settimana, al servizio da cui vengono, solo con il Wi-Fi, nel caso l'immagine sia cambiata. La richiesta porta solo la data che il server ha dato alla copertina, mai un ETag, che un server può rendere diverso per ogni telefono. Un server che non dà data, come per le miniature di YouTube, manda di nuovo la copertina intera, da 10 a 30 KB, e Crosstune la confronta con quella che ha. Anche il widget chiede, quando si aggiorna, così una copertina cambiata si vede lì senza aprire l'app. Crosstune legge un link solo quando lo apri, lo condividi o lo incolli, e gli appunti solo quando usi una scorciatoia per incollare. Controlla quali app musicali sono installate per proporle."
     ],
     [
       "h2",
@@ -100,7 +100,7 @@
     ],
     [
       "p",
-      "Per dare un nome al brano di un link, Crosstune legge la sua pagina pubblica o la sua API sul servizio da cui viene: Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam o Google, e carica la sua copertina. Per aprirlo in un'altra app, titolo e artista vanno alla ricerca di quell'app. Quando quella ricerca non è sicura, vanno anche alle ricerche di Apple e di Deezer. Deezer può ricevere anche il solo nome dell'artista per identificarlo. Per TIDAL, vanno invece alla ricerca di Deezer, e TIDAL riceve l'ISRC del brano o il codice a barre dell'album. Per Spotify, vanno a ListenBrainz e il nome dell'artista a MusicBrainz, e le pagine pubbliche di Spotify vengono lette. Riproduci tutto e Casuale lo fanno per ogni brano, e YouTube crea la playlist con i video trovati. Il nome di un brano che digiti va alle ricerche di Deezer e di Apple. Una destinazione personalizzata riceve le parole di ricerca nell'indirizzo che imposti. Per trovare un album su Presto Music, l’app Android invia il titolo e l’artista dell’album all’API di ricerca di Presto Music. Apple può ricevere anche titolo e artista di un risultato per verificare se è la stessa registrazione. MusicBrainz può ricevere il nome dell’artista per verificarne gli altri nomi."
+      "Per dare un nome al brano di un link, Crosstune legge la sua pagina pubblica o la sua API sul servizio da cui viene: Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam o Google, e carica la sua copertina. Per aprirlo in un'altra app, titolo e artista vanno alla ricerca di quell'app. Quando quella ricerca non è sicura, vanno anche alle ricerche di Apple e di Deezer. Deezer può ricevere anche il solo nome dell'artista per identificarlo. Per TIDAL, vanno invece alla ricerca di Deezer, e TIDAL riceve l'ISRC del brano o il codice a barre dell'album. Per un artista TIDAL che Deezer non chiarisce, MusicBrainz riceve l'indirizzo del link dell'artista, poi l'ID MusicBrainz di quell'artista per trovare le sue registrazioni, e TIDAL riceve fino a tre ISRC di quelle registrazioni. Per Spotify, vanno a ListenBrainz e il nome dell'artista a MusicBrainz, e le pagine pubbliche di Spotify vengono lette. Riproduci tutto e Casuale lo fanno per ogni brano, e YouTube crea la playlist con i video trovati. Il nome di un brano che digiti va alle ricerche di Deezer e di Apple. Una destinazione personalizzata riceve le parole di ricerca nell'indirizzo che imposti. Per trovare un album su Presto Music, l’app Android invia il titolo e l’artista dell’album all’API di ricerca di Presto Music. Apple può ricevere anche titolo e artista di un risultato per verificare se è la stessa registrazione. MusicBrainz può ricevere il nome dell’artista per verificarne gli altri nomi."
     ],
     [
       "p",
@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "L'estensione per Chrome, Edge, Brave e Firefox funziona solo sui siti musicali che supporta. Invia titolo e artista di un link dove lo fa l'app e, solo mentre il suo pannello dei testi è aperto, a LRCLIB, YouTube Music, NetEase Cloud Music, Letras e Genius. Con la traduzione attiva nel pannello, le righe vanno a Google Translate o a MyMemory. Una riga che il tuo browser riconosce con certezza nella tua lingua non viene inviata. Una riga che non riconosce viene inviata, anche se è nella tua lingua. Le lettere latine vengono calcolate nel tuo browser. Le sue impostazioni restano nel browser, e non invia nulla allo sviluppatore."
+      "L'estensione per Chrome, Edge, Brave e Firefox funziona solo sui siti musicali che supporta. Invia titolo e artista di un link dove lo fa l'app e, solo mentre il suo pannello dei testi è aperto, a LRCLIB, YouTube Music, NetEase Cloud Music, Letras e Genius. Come l'app, per un artista TIDAL che Deezer non chiarisce, invia l'indirizzo del link dell'artista e il suo ID MusicBrainz a MusicBrainz, e fino a tre ISRC di registrazioni a TIDAL. Con la traduzione attiva nel pannello, le righe vanno a Google Translate o a MyMemory. Una riga che il tuo browser riconosce con certezza nella tua lingua non viene inviata. Una riga che non riconosce viene inviata, anche se è nella tua lingua. Le lettere latine vengono calcolate nel tuo browser. Le sue impostazioni restano nel browser, e non invia nulla allo sviluppatore."
     ],
     [
       "h2",

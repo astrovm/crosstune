@@ -184,7 +184,7 @@ class FollowsTheSongTest {
         val layouts = mutableListOf<TextLayoutResult>()
         val bar = hasAnyAncestor(hasTestTag(NOW_PLAYING_TAG))
         compose.onNode(bar and hasText("$label · Fixture Artist"), useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         val layout = layouts.single()
         val visibleEnd = layout.getLineEnd(layout.lineCount - 1, visibleEnd = true)
         assertTrue("Only $visibleEnd of ${label.length} source characters are visible", visibleEnd >= label.length)
@@ -261,7 +261,7 @@ class FollowsTheSongTest {
     /** The color [text] is drawn in, as it's shown alone, once a line's faded in. */
     private fun inkOf(text: String): Color {
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNode(hasText(text), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        compose.onNode(hasText(text), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         return layouts.single().layoutInput.style.color
     }
 
@@ -292,7 +292,7 @@ class FollowsTheSongTest {
 
     private fun seekTo(ms: Long) {
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(ms.toFloat()) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(ms.toFloat())) }
         settles()
     }
 
