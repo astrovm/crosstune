@@ -2,10 +2,18 @@ package com.astrovm.crosstune
 
 import android.app.AppOpsManager
 import android.app.Application
+import android.app.KeyguardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
@@ -39,6 +47,7 @@ import androidx.compose.ui.test.requestFocus
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.awaitCancellation
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -161,9 +170,14 @@ class TvPlayTest {
         waitUntil { composeRule.onAllNodes((hasContentDescription(action) or hasText(action)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    /** YouTube plays the song, on long enough to be taken for it, see [SONG_HELD_MS]. */
     private fun playing() {
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube", canSeek = true, appPackage = MusicService.YOUTUBE_TV)
+        playsOn()
     }
+
+    /** Lets an app's song play on long enough to be taken for it, see [SONG_HELD_MS]. */
+    private fun playsOn() = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SONG_HELD_MS))
 
     private class Listening : SongHearing {
         val started = CompletableDeferred<Unit>()
@@ -617,7 +631,7 @@ class TvPlayTest {
         playCovered()
         assertFalse(listening.stopped.isCompleted)
         // Signed out, it shows that instead of playing: Crosstune lets go of it, behind it as it is.
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 1_000))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(START_SONG_MS + 1_000))
         composeRule.waitForIdle()
         assertEquals(FloatingLyricsService::class.java.name, checkNotNull(shadowOf(app).nextStoppedService.component) { "Expected a stopped service" }.className)
         assertFalse(model().uiState.coveringApp)
@@ -642,7 +656,7 @@ class TvPlayTest {
         composeRule.waitForIdle()
         assertFalse(FloatingLyricsService.covering)
         // The app plays nothing, and Crosstune lets go of it, but the words it never covered stay.
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 1_000))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(START_SONG_MS + 1_000))
         composeRule.waitForIdle()
         assertFalse(model().uiState.coveringApp)
         assertNull(shadowOf(app).nextStoppedService)
@@ -763,14 +777,15 @@ class TvPlayTest {
     }
 
     @Test
-    fun theCoverBeingClosedBeforeYouTubePlaysBringsCrosstuneBackLikeOnAPhone() {
+    fun theCoverClosedBeforeYouTubePlaysLeavesYouTubeInFrontLikeOnAPhone() {
         launch()
         val floating = playCovered()
         backOut(floating)
         assertEquals(0, playback.cameBack)
-        // Nothing is over YouTube to show the words, so Crosstune comes in front of it.
+        // Backed out through the player, which closes it, Crosstune was left: it doesn't come in front once YouTube plays.
         playing()
-        waitUntil { playback.cameBack == 1 }
+        composeRule.waitForIdle()
+        assertEquals(0, playback.cameBack)
     }
 
     @Test
@@ -923,6 +938,7 @@ class TvPlayTest {
         waitUntil { playback.opened.size == 1 }
         // The phone's own app plays it, as it's installed.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         playback.playing.value = null
         composeRule.waitForIdle()
@@ -959,6 +975,7 @@ class TvPlayTest {
         assertEquals(WindowManager.LayoutParams.MATCH_PARENT, params(floating.get()).height)
         // Once it plays there, its words show over it, and Crosstune stays behind.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { shown("Demo one") }
         assertEquals(0, playback.cameBack)
         // Back goes back through Crosstune, then leaves it to the app, which plays on.
@@ -981,6 +998,7 @@ class TvPlayTest {
         composeRule.waitForIdle()
         waitUntil { playback.opened.size == 1 }
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         composeRule.waitForIdle()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertNull(shadowOf(app).peekNextStartedService())
@@ -1034,6 +1052,7 @@ class TvPlayTest {
         assertEquals(0, playback.cameBack)
         assertNull(shadowOf(app).peekNextStartedService())
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         // On to an ad under the song's name, it plays on, if not the song: nothing to bring back.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = false), "YouTube Music", canSeek = true, appPackage = morpheMusic, ad = true)
@@ -1047,8 +1066,8 @@ class TvPlayTest {
         assertTrue(shadowOf(app).nextStartedService.getBooleanExtra(FloatingLyricsService.EXTRA_COVER, false))
     }
 
-    @Test
-    fun onAPhoneAnAppThatLetsGoOfTheSongOnceLeftIsBroughtBackCoveredToo() {
+    /** YouTube Music, opened on the song, plays it, then loads a moment, not playing, as Crosstune comes back over it. */
+    private fun cameBackOverItLoading(session: Int = 0) {
         phone = Phone.OTHER
         shadowOf(app.packageManager).installPackage(installedApp(morpheMusic, "YouTube Music"))
         playback.running = emptySet()
@@ -1056,13 +1075,232 @@ class TvPlayTest {
         launch()
         click(play)
         waitUntil { playback.opened.size == 1 }
-        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playback.playing.value = ytMusicAt(0, playing = true).copy(session = session)
+        idleFor(800)
+        // The app is loading, not paused by the user, so it's still watched.
+        playback.playing.value = ytMusicAt(800, playing = false).copy(session = session, loading = true)
+        idleFor(SONG_HELD_MS - 800)
         waitUntil { playback.cameBack == 1 }
-        // Left, YouTube without Premium stops altogether, with nothing paused to follow.
-        playback.playing.value = null
+    }
+
+    private fun ytMusicAt(positionMs: Long, playing: Boolean) =
+        Following(PlaybackClock(positionMs, SystemClock.elapsedRealtime(), playing = playing), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+
+    private fun idleFor(ms: Long) = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
+
+    @Test
+    fun onAPhoneAnAppStillLoadingAsCrosstuneComesBackIsWatchedFromWhenItPlays() {
+        cameBackOverItLoading()
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        assertTrue(playback.broughtToFront.isEmpty())
+        // Left, it stops, as it only plays in front: it's brought back there, covered, to play on.
+        playback.playing.value = ytMusicAt(1_500, playing = false)
         waitUntil { playback.broughtToFront.size == 1 }
-        waitUntil { shadowOf(app).peekNextStartedService() != null }
-        assertTrue(shadowOf(app).nextStartedService.getBooleanExtra(FloatingLyricsService.EXTRA_COVER, false))
+        assertEquals(listOf(morpheMusic), playback.playedApps)
+        assertEquals(listOf(0), playback.playedSessions)
+    }
+
+    @Test
+    fun onAPhoneAnAppThatLosesTheSongWhileLoadingIsLeftAlone() {
+        cameBackOverItLoading()
+        // Left, the music app may let go of the song before it plays on.
+        playback.playing.value = null
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneAnAppThatStopsAfterThePhoneLocksIsLeftAlone() {
+        cameBackOverItLoading()
+        playback.unlocked = false
+        idleFor(2_800)
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        idleFor(400)
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneAutomaticPlayIsNotSentIfThePhoneLocksWhileTheAppComesForward() {
+        assertEquals(0L, foregroundPlayAfterLock(automatic = true))
+    }
+
+    @Test
+    fun onAPhoneTheUsersPlayIsStillSentIfThePhoneLocksWhileTheAppComesForward() {
+        assertEquals(PlaybackState.ACTION_PLAY, foregroundPlayAfterLock(automatic = false))
+    }
+
+    @Test
+    fun onAPhoneAutomaticPlayIsNotSentIfThePhoneLocksAndUnlocksWhileTheAppComesForward() {
+        assertEquals(0L, foregroundPlayAfterLock(automatic = true, unlockAgain = true))
+    }
+
+    @Test
+    fun onAPhoneTheUsersPlayStillWorksAfterALockAndUnlockWhileTheAppComesForward() {
+        assertEquals(PlaybackState.ACTION_PLAY, foregroundPlayAfterLock(automatic = false, unlockAgain = true))
+    }
+
+    private fun foregroundPlayAfterLock(automatic: Boolean, unlockAgain: Boolean = false): Long {
+        val media = MediaSessionPlayback(app)
+        MainActivity.playbackFactory = {
+            object : PlaybackSource by playback {
+                override fun unlocked() = media.unlocked()
+                override fun lockCount() = media.lockCount()
+
+                override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean) =
+                    media.bringToFront(song, app, session, mayPlay)
+            }
+        }
+        cameBackOverItLoading()
+        val icon = ComponentName(morpheMusic, "$morpheMusic.MusicActivity")
+        shadowOf(app.packageManager).addActivityIfNotPresent(icon)
+        shadowOf(app.packageManager).addIntentFilterForActivity(icon, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        val receiver = MediaSession(app, "foreground-play")
+        val music = MediaController(app, receiver.sessionToken)
+        val paused = PlaybackState.Builder().setState(PlaybackState.STATE_PAUSED, 1_200, 0f).build()
+        shadowOf(music).setPackageName(morpheMusic)
+        shadowOf(music).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Demo")
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Band").build())
+        shadowOf(music).setPlaybackState(paused)
+        val sessions = shadowOf(app.getSystemService(MediaSessionManager::class.java))
+        sessions.addController(music)
+        val lock = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        try {
+            assertEquals(0, media.matching(MusicMetadata("Demo", "Band")).single().session)
+            if (automatic) {
+                playback.playing.value = ytMusicAt(800, playing = true)
+                composeRule.waitForIdle()
+                playback.playing.value = ytMusicAt(1_200, playing = false)
+            } else {
+                click(string(R.string.lyrics_play))
+            }
+            waitUntil { shadowOf(music).getCallbacks().isNotEmpty() }
+            assertEquals(icon, shadowOf(app).nextStartedActivity.component)
+            assertEquals(1, playback.resumeAttempts)
+            val controls = shadowOf(music.transportControls)
+            assertEquals(0L, controls.lastPerformedAction)
+            lock.setKeyguardLocked(true)
+            if (unlockAgain) {
+                app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+                idleFor(0)
+                lock.setKeyguardLocked(false)
+                app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+                idleFor(0)
+            }
+            // The app reports its paused song once it comes to the front.
+            shadowOf(music).executeOnPlaybackStateChanged(paused)
+            waitUntil { shadowOf(music).getCallbacks().isEmpty() }
+            return controls.lastPerformedAction
+        } finally {
+            lock.setKeyguardLocked(false)
+            sessions.clearControllers()
+            receiver.release()
+        }
+    }
+
+    @Test
+    fun onAPhoneAnAppIsNotBroughtForwardIfThePhoneLocksDuringResume() {
+        cameBackOverItLoading()
+        playback.onPlay = { _, playing -> if (playing) playback.unlocked = false }
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(1, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneTheWatchForAnAppsStopDoesNotPlayAfterALockAndUnlock() {
+        cameBackOverItLoading()
+        playback.unlocked = false
+        playback.unlocked = true
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+    }
+
+    @Test
+    fun onAPhoneAnAppThatSkipsDoesNotResumeAnotherAppWithTheSameSong() {
+        val music = MutableStateFlow<Following?>(null)
+        playback.appPlaying[morpheMusic] = music
+        cameBackOverItLoading()
+        music.value = playback.playing.value
+        idleFor(4_000)
+        music.value = ytMusicAt(800, playing = true)
+        playback.playing.value = music.value
+        composeRule.waitForIdle()
+        // YouTube Music skips. An unqualified follow falls back to Spotify's paused copy of the song.
+        music.value = null
+        playback.playing.value = Following(PlaybackClock(15_000, SystemClock.elapsedRealtime(), playing = false),
+            "Spotify", canSeek = true, appPackage = MusicService.SPOTIFY.packageName, session = 2)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(emptyList<Boolean>(), playback.plays)
+        assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneAnAppThatLoadsLongerThanCrosstuneWaitsToStopIsWatchedFromWhenItPlays() {
+        cameBackOverItLoading()
+        idleFor(2_800)
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        assertTrue(playback.broughtToFront.isEmpty())
+        idleFor(400)
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        waitUntil { playback.broughtToFront.size == 1 }
+    }
+
+    @Test
+    fun onAPhoneAnAppThatNeverPlaysAfterCrosstuneComesBackIsWatchedNoLonger() {
+        cameBackOverItLoading()
+        composeRule.waitForIdle()
+        val watching = playback.playing.subscriptionCount.value
+        // Not playing for as long as an app is given to start a song, it's taken for paused, and left to the user.
+        idleFor(MainViewModel.LOAD_SONG_MS)
+        playback.playing.value = null
+        composeRule.waitForIdle()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(playback.broughtToFront.isEmpty())
+        // And it's no longer followed for it.
+        assertEquals(watching - 1, playback.playing.subscriptionCount.value)
+    }
+
+    @Test
+    fun onAPhoneAnAppThatLosesTheSongWhilePlayingIsNotBroughtBack() {
+        cameBackOverItLoading()
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        playback.playing.value = null
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
+        assertNull(shadowOf(app).peekNextStartedService())
+    }
+
+    @Test
+    fun onAPhoneAnAppThatReplacesItsSessionDoesNotResumeTheNewSession() {
+        cameBackOverItLoading(session = 9)
+        playback.playing.value = ytMusicAt(800, playing = true).copy(session = 9)
+        composeRule.waitForIdle()
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
     }
 
     @Test
@@ -1074,6 +1312,7 @@ class TvPlayTest {
         click(play)
         waitUntil { playback.opened.size == 1 }
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         // Paused from Crosstune, it isn't taken for one that stopped once left.
         click(string(R.string.lyrics_pause))
@@ -1194,6 +1433,7 @@ class TvPlayTest {
         val floating = Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1)
         composeRule.waitForIdle()
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { shown("Demo one") }
         // Any window beside the cover would be one with no token, which Android refuses.
         val windows = { Shadow.extract<ShadowWindowManagerImpl>(floating.get().getSystemService(WindowManager::class.java)).views.size }
