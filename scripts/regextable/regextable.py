@@ -4,7 +4,7 @@
     python3 scripts/regextable/regextable.py probe [--serial SERIAL]   # run RegexTableProbe on the emulator, keep its table
     python3 scripts/regextable/regextable.py generate [TABLE]         # write PhoneRegexTable.kt and PhoneRegexSets.kt from a kept table
     python3 scripts/regextable/regextable.py diff A B                 # list where two tables differ
-    python3 scripts/regextable/regextable.py patterns [--serial SERIAL] [--base REF]   # each app pattern on both engines
+    python3 scripts/regextable/regextable.py patterns [--serial SERIAL] [--base REF] [--explain KEY]
 
 On Android, kotlin.text.Regex runs on ICU, which reads `\\s`, `\\w`, `\\d`, `\\b`, `.`, `$` and case otherwise than the
 JVM the tests run on. `probe` compiles RegexTableProbe.kt in the Gradle box, dexes it with d8, runs it on the
@@ -17,11 +17,12 @@ Take the emulator first: python3 scripts/devicelock.py take crosstune-phone --wh
 It finds the running crosstune-phone emulator by its AVD name, or uses --serial. It never runs on a phone: it
 refuses a serial that isn't an emulator.
 
-`patterns` runs each of the app's patterns over the fuzz titles with PatternsProbe, on the emulator and on this
-machine's JVM. It keeps the emulator's digests as app/src/test/regextable/patterns-android-API.tsv, which
-PatternsOnThePhoneTest holds the JVM's written-out patterns to, and lists each pattern the JVM reads otherwise than
-the phone, marked "touched" where its text isn't one of REF's (origin/main by default). Run it on the newest Android
-and on Android 8 (API 26) both: the test fails while either table lacks a pattern of the app's or has one it no
+`patterns` runs each of the app's patterns over the fuzz titles with PatternsProbe, on the emulator and with
+phoneRegex's JVM rewrite. It keeps the emulator's digests as app/src/test/regextable/patterns-android-API.tsv, which
+PatternsOnThePhoneTest holds the JVM's written-out patterns to, and lists each pattern the rewrite reads otherwise than
+the phone, marked "touched" where its text isn't one of REF's (origin/main by default). `--explain KEY` also prints the
+titles and match spans that differ on Android, the raw JVM or the rewrite, for one key from the table. Run on the
+newest Android and on Android 8 (API 26) both: the test fails while either table lacks a pattern of the app's or has one it no
 longer has, and while Android 8 finds otherwise than the newest with a pattern it doesn't say how the app handles.
 
 It needs adb, d8 in $ANDROID_HOME/build-tools, and the Gradle box. It can't start the emulator: use
@@ -266,18 +267,30 @@ def digests(path):
     return engine.split("\t")[1], dict(row.split("\t") for row in rows)
 
 
-def report(head, old, phone, there, base):
-    """What `patterns` says: each pattern of [head] the JVM finds otherwise than the phone, marked "touched" when
-    [old], [base]'s patterns, lacks it, then the counts."""
-    differ = sorted((where, k) for k, where in head.items() if phone[k] != there[k])
-    lines = [f"{where}: the JVM reads it otherwise{' (touched)' if k not in old else ''}" for where, k in differ]
+def report(head, old, phone, written, base):
+    """Each pattern the JVM rewrite finds otherwise than the phone, marked "touched" if absent from [base]."""
+    differ = sorted((where, k) for k, where in head.items() if phone[k] != written[k])
+    lines = [f"{where}: the JVM rewrite reads it otherwise{' (touched)' if k not in old else ''}" for where, k in differ]
     touched = [k for k in head if k not in old]
-    lines.append(f"{len(head)} patterns, {len(touched)} touched since {base}; the JVM reads {len(differ)} otherwise than the phone, "
-                 f"{sum(1 for k in touched if phone[k] != there[k])} of them touched")
+    lines.append(f"{len(head)} patterns, {len(touched)} touched since {base}; the JVM rewrite reads {len(differ)} otherwise than the phone, "
+                 f"{sum(1 for k in touched if phone[k] != written[k])} of them touched")
     return lines
 
 
-def patterns(serial, base):
+def match_differences(phone, raw, written):
+    """Per-title spans, in UTF-16 offsets, from the phone, raw JVM and JVM rewrite."""
+    # splitlines would also have split titles at U+0085, U+2028 or U+2029.
+    rows = [Path(path).read_text(encoding="utf-8").removesuffix("\n").split("\n") for path in (phone, raw, written)]
+    for index, triple in enumerate(zip(*rows, strict=True)):
+        (on_phone, title), (on_raw, raw_title), (on_written, written_title) = [row.split("\t", 1) for row in triple]
+        if not title == raw_title == written_title:
+            raise ValueError(f"The probes used different titles at index {index}")
+        if not on_phone == on_raw == on_written:
+            shown_title = re.sub(r"[^\x20-\x7e]", lambda char: ascii(char[0])[1:-1], title)
+            yield f"{index}: {shown_title} | Android {on_phone or '-'} | raw JVM {on_raw or '-'} | rewrite {on_written or '-'}"
+
+
+def patterns(serial, base, explain=None):
     serial = emulator(serial)
     stdlib, tools, platform = compiled()
     work = Path(tempfile.mkdtemp(prefix="regextable-", dir=os.environ.get("REGEXTABLE_TMP")))
@@ -288,6 +301,9 @@ def patterns(serial, base):
         archive = subprocess.run(["git", "archive", base, "app/src/main/java"], cwd=ROOT, check=True, capture_output=True).stdout
         subprocess.run(["tar", "-x", "-C", str(work / "base")], input=archive, check=True)
         run(*jvm, "list", str(work / "base/app/src/main/java"), str(work / "base.tsv"))
+        head = listed(work / "head.tsv")
+        if explain is not None and explain not in head:
+            sys.exit(f"No pattern with key {explain}")
         classes = work / "classes"
         shutil.copytree(APP_CLASSES, classes)
         for name in PATTERNS_TESTS:
@@ -302,14 +318,26 @@ def patterns(serial, base):
         try:
             adb("-s", serial, "shell", f"app_process -cp {device}probe.jar /system/bin {PATTERNS_CLASS} digest {device}list.tsv {device}out.tsv")
             adb("-s", serial, "pull", device + "out.tsv", str(work / "android.tsv"))
+            if explain is not None:
+                adb("-s", serial, "shell", f"app_process -cp {device}probe.jar /system/bin {PATTERNS_CLASS} matches {device}list.tsv {device}out.tsv {explain}")
+                adb("-s", serial, "pull", device + "out.tsv", str(work / "android-matches.tsv"))
         finally:
             adb("-s", serial, "shell", f"rm -f {device}probe.jar {device}list.tsv {device}out.tsv")
-        run(*jvm, "digest", str(work / "head.tsv"), str(work / "jvm.tsv"))
+        # Compare what the tests run. Raw JVM Regex can disagree with Android even when the rewrite is exact.
+        run(*jvm, "written-digest", str(work / "head.tsv"), str(work / "jvm.tsv"))
         engine, phone = digests(work / "android.tsv")
         kept = TABLES / f"patterns-android-{api(engine)}.tsv"
         shutil.copy(work / "android.tsv", kept)
         print(f"{kept.relative_to(ROOT)}: {engine}")
-        print("\n".join(report(listed(work / "head.tsv"), listed(work / "base.tsv"), phone, digests(work / "jvm.tsv")[1], base)))
+        print("\n".join(report(head, listed(work / "base.tsv"), phone, digests(work / "jvm.tsv")[1], base)))
+        if explain is not None:
+            raw, written = work / "jvm-matches.tsv", work / "written-matches.tsv"
+            run(*jvm, "matches", str(work / "head.tsv"), str(raw), explain)
+            run(*jvm, "written-matches", str(work / "head.tsv"), str(written), explain)
+            lines = list(match_differences(work / "android-matches.tsv", raw, written))
+            print(f"{head[explain]} ({explain}): {len(lines)} titles with different spans")
+            for line in lines:
+                print(line)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -322,6 +350,7 @@ def main():
     both = commands.add_parser("patterns")
     both.add_argument("--serial")
     both.add_argument("--base", default="origin/main")
+    both.add_argument("--explain", metavar="KEY")
     compare = commands.add_parser("diff")
     compare.add_argument("first")
     compare.add_argument("second")
@@ -329,7 +358,7 @@ def main():
     if args.command == "probe":
         probe(args.serial)
     elif args.command == "patterns":
-        patterns(args.serial, args.base)
+        patterns(args.serial, args.base, args.explain)
     elif args.command == "generate":
         generate(args.table)
     else:

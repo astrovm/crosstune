@@ -236,7 +236,7 @@ class FormKeyboardTest {
     }
 
     @Test
-    @Config(qualifiers = "w200dp-h330dp", fontScale = 2f)
+    @Config(qualifiers = "w200dp-h266dp", fontScale = 2f)
     fun anErrorWithNoRoomForTheMainActionShowsAtThePagesTop() {
         frontendSiteForm()
         composeRule.onNode(hasSetTextAction()).requestFocus()
@@ -255,7 +255,7 @@ class FormKeyboardTest {
     }
 
     @Test
-    @Config(qualifiers = "w200dp-h330dp", fontScale = 2f)
+    @Config(qualifiers = "w200dp-h266dp", fontScale = 2f)
     fun anErrorWithLessRoomThanItsLineShowsFromItsStart() {
         frontendSiteForm()
         val address = composeRule.onNode(hasSetTextAction())
