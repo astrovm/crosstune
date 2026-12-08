@@ -276,8 +276,18 @@ internal object SungAlignment {
         if (pieces.isEmpty()) return null
         val heard = pieces.map { it.text to it.ms }
         val starts = pieces.map { it.wordMs }
-        return near(heard, lines, starts)?.first ?: far(heard, lines, starts)
+        val timed = lines.filter { it.heard }
+        return near(heard, timed, starts)?.first ?: far(heard, timed, starts)
     }
+
+    /**
+     * The first of [lines], [shiftMs] off as a whole, sung at [fromMs] or after it, when heard there but no
+     * line's told where. Only a timed line: one a timing sheet couldn't place has no time to be off from.
+     * With none timed after [fromMs], the last timed one, as it's still sung. -1 when none is timed, though
+     * then nothing says how far off the lines are.
+     */
+    fun firstSungFrom(lines: List<LyricLine>, shiftMs: Long, fromMs: Long): Int =
+        lines.indexOfFirst { it.heard && it.timeMs + shiftMs >= fromMs }.takeIf { it >= 0 } ?: lines.indexOfLast { it.heard }
 
     /**
      * Where each of [lines] heard sung starts, by index, once they're [shiftMs] off as a whole. A line
@@ -292,7 +302,7 @@ internal object SungAlignment {
         if (heard.isEmpty()) return emptyMap()
         val from = heard.first().second - LINE_OFF_MS
         val to = latestMs(heard) + LINE_OFF_MS
-        val near = lines.indices.filter { lines[it].timeMs + shiftMs in from..to }
+        val near = lines.indices.filter { lines[it].heard && lines[it].timeMs + shiftMs in from..to }
         val timed = near.flatMapIndexed { at, line -> wordsOf(lines[line], near.getOrNull(at + 1)?.let { lines[it].timeMs }, line) }
         val pairs = matched(heard.map { it.first }, timed.map { it.text })
         val matchedHeard = pairs.map { it.first }.toSet()

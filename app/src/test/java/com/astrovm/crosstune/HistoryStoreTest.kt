@@ -19,10 +19,10 @@ class HistoryStoreTest {
 
     /** A matcher's version from before albums' answers were kept by the link they came from: older than an album's now. */
     private val beforeLinksCounted = HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION - 1
-    // What an album and a TIDAL album are kept at now: the matcher's version, or their floor where that's higher.
-    private val albumsVersion = maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
-    private val tidalAlbumsVersion = maxOf(MATCH_VERSION, HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION)
-    private val tidalArtistsVersion = matchVersion(MusicService.TIDAL.name, ItemType.ARTIST)
+    // What an album and a TIDAL album are kept at now: the matcher's version for them, or their floor where that's higher.
+    private val albumsVersion = maxOf(matchVersion(MusicService.DEEZER, ItemType.ALBUM), HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
+    private val tidalAlbumsVersion = maxOf(matchVersion(MusicService.TIDAL, ItemType.ALBUM), HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION)
+    private val tidalArtistsVersion = matchVersion(MusicService.TIDAL, ItemType.ARTIST)
 
     private fun entry(n: Int, type: ItemType = ItemType.TRACK, service: MusicService = MusicService.DEEZER) =
         HistoryEntry(
@@ -56,33 +56,75 @@ class HistoryStoreTest {
     }
 
     @Test
-    fun albumsFoundBeforeLinksCountedAreFoundAgainOnEveryService() {
-        // An album's answer was once kept by its name alone, so a deluxe album Apple names like its standard one may have
-        // kept the standard one's; so may a playlist looked up as an album, as a SoundCloud set. A song's answer was kept by
-        // its exact length too, and an artist's lookup goes by the name alone, so theirs stay, but for a TIDAL artist's, which
-        // is found again for its own fix (Issue #1381).
+    fun eachDestinationKeepsTheHighestVersionThatApplies() {
+        // Older albums and playlists are refreshed. Of songs and artists, only the songs the YouTube Music search finds, on
+        // YouTube Music, YouTube and the apps that open them, and TIDAL artists are.
         val kinds = listOf(ItemType.ALBUM, ItemType.PLAYLIST, ItemType.TRACK, ItemType.ARTIST)
-        val services = listOf(MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.APPLE_MUSIC, MusicService.QOBUZ)
+        val services = listOf(
+            MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE, MusicService.APPLE_MUSIC, MusicService.QOBUZ
+        )
+        val targets = services.map { Destination.Service(it) } + listOf(
+            Destination.Service(MusicService.YOUTUBE_MUSIC, "app.morphe.android.apps.youtube.music"),
+            Destination.Alternative(Frontend.METROLIST), Destination.Alternative(Frontend.NEWPIPE)
+        )
         val found = PreparedLink("https://example.com/found", exact = true, matchingEnabled = true)
-        val entries = kinds.mapIndexed { n, type -> entry(n, type, MusicService.SPOTIFY).copy(destinationLinks = services.associate { it.name to found }) }
+        val answers = targets.associate { it.key to found }
+        val entries = kinds.mapIndexed { n, type -> entry(n, type, MusicService.SPOTIFY).copy(destinationLinks = answers) }
+        val versions = kinds.map { type ->
+            targets.associate { target ->
+                target.key to when (type) {
+                    ItemType.ALBUM -> if (target.matchService == MusicService.TIDAL) MATCH_VERSION else albumsVersion
+                    ItemType.PLAYLIST -> albumsVersion
+                    ItemType.TRACK -> if (target.matchService in setOf(MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE)) MATCH_VERSION else BASE_MATCH_VERSION
+                    ItemType.ARTIST -> if (target.matchService == MusicService.TIDAL) tidalArtistsVersion else BASE_MATCH_VERSION
+                }
+            }
+        }
+        // This PR's version applies to every kind of answer, past every kind's own floor.
+        assertEquals(listOf(29, 29, 29), listOf(MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
         store.replace(entries)
         // Kept now, each stays.
         assertEquals(entries, HistoryStore(preferences).load())
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        // Albums and playlists as kept before answers were kept by their link; songs and artists at the version every kind has.
+        val kept = kinds.map { if (it == ItemType.ALBUM || it == ItemType.PLAYLIST) beforeLinksCounted else BASE_MATCH_VERSION }
         for (index in 0 until old.length()) {
             val destinations = old.getJSONObject(index).getJSONObject("destinations")
-            // Albums and playlists as kept before answers were kept by their link; songs and artists as kept now.
-            val version = if (index < 2) beforeLinksCounted else MATCH_VERSION
-            destinations.keys().forEach { destinations.getJSONObject(it).put("matcher", version) }
+            for ((service, current) in versions[index]) {
+                val answer = destinations.getJSONObject(service)
+                assertEquals("${kinds[index]} on $service", current, answer.getInt("matcher"))
+                answer.put("matcher", kept[index])
+            }
         }
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
-        // A TIDAL artist kept at the matcher's version is old only while TIDAL's artists are kept at a later one.
-        val tidalArtist = services.associate { service -> service.name to MATCH_VERSION.takeIf { service == MusicService.TIDAL && it < tidalArtistsVersion } }
+        // Each is old where it's kept below its version now: every album and playlist, and the songs the YouTube Music search finds.
         assertEquals(
-            listOf(beforeLinksCounted, beforeLinksCounted, null).map { older -> services.associate { it.name to older } } + listOf(tidalArtist),
+            versions.mapIndexed { index, current -> current.mapValues { (_, version) -> kept[index].takeIf { it != version } } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }
+        )
+    }
+
+    @Test
+    fun aYouTubeSearchMissOnAFrontendIsLookedUpAgain() {
+        // Metrolist opens YouTube Music and NewPipe YouTube: the YouTube Music search found both. NewPipe's SoundCloud didn't.
+        val music = Destination.Alternative(Frontend.METROLIST).key
+        val video = Destination.Alternative(Frontend.NEWPIPE).key
+        val other = Destination.Alternative(Frontend.NEWPIPE_SOUNDCLOUD).key
+        val miss = PreparedLink("https://example.com/search", exact = false, matchingEnabled = true)
+        val original = entry(1).copy(destinationLinks = mapOf(music to miss, video to miss, other to miss))
+        store.add(original)
+        val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        val destinations = saved.getJSONObject(0).getJSONObject("destinations")
+        val previous = MATCH_VERSION - 1
+        for (key in listOf(music, video, other)) destinations.getJSONObject(key).put("matcher", previous)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
+
+        val older = miss.copy(olderMatcher = previous)
+        assertEquals(
+            original.copy(destinationLinks = mapOf(music to older, video to older, other to miss)),
+            HistoryStore(preferences).load().single()
         )
     }
 
@@ -141,8 +183,9 @@ class HistoryStoreTest {
         // never between, or what's kept at one would be taken as found by the other.
         val floors = listOf(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, FIRST_TIDAL_ARTIST_MATCH_VERSION)
         assertEquals(floors.sorted().distinct(), floors)
-        assertTrue(MATCH_VERSION < floors.first() || MATCH_VERSION > floors.last())
-        assertEquals(MATCH_VERSION, old.getJSONObject(1).getJSONObject("destinations").getJSONObject(service).getInt("matcher"))
+        assertTrue(BASE_MATCH_VERSION < floors.first() || BASE_MATCH_VERSION > floors.last())
+        assertTrue(MATCH_VERSION >= BASE_MATCH_VERSION)
+        assertEquals(BASE_MATCH_VERSION, old.getJSONObject(1).getJSONObject("destinations").getJSONObject(service).getInt("matcher"))
         storedArtist.put("matcher", 18)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         // Kept, marked as the older matcher's, so it opens only while its new lookup can't answer.
@@ -193,7 +236,7 @@ class HistoryStoreTest {
         assertEquals(listOf(album, song, unsaid), HistoryStore(preferences).load())
         val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         fun matcher(index: Int) = stored.getJSONObject(index).getJSONObject("destinations").getJSONObject(tidal).getInt("matcher")
-        assertEquals(tidalAlbumsVersion to MATCH_VERSION, matcher(0) to matcher(1))
+        assertEquals(tidalAlbumsVersion to BASE_MATCH_VERSION, matcher(0) to matcher(1))
         // Past the version albums were first kept at, as one kept there, by its link, didn't count its edition yet.
         assertTrue(HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION > HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
 
@@ -213,7 +256,8 @@ class HistoryStoreTest {
 
     @Test
     fun tidalAlbumsKeptByTheirLinkBeforeEditionsCountedAreFoundAgain() {
-        // Kept by the link, at an album's version, but before TIDAL looked for its edition: looked up again there only.
+        // Kept by the link, at an album's version, but before TIDAL looked for its edition: looked up again there, and on
+        // Deezer too while the matcher's own version is past the albums'.
         val found = PreparedLink("https://example.com/album/1", true, true)
         val album = entry(1, ItemType.ALBUM).copy(destinationLinks = mapOf("TIDAL" to found, "DEEZER" to found))
         store.replace(listOf(album))

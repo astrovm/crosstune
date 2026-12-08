@@ -8,7 +8,12 @@ package com.astrovm.crosstune
  * found then was cut. So "(feat. a(feat. a(feat. a)))", cut from the inside one guest a pass, takes time in step with
  * its length, not squared.
  */
-internal class CutTitle(private val title: String) {
+internal class CutTitle(
+    private val title: String,
+    val opens: String = TitleDelimiters.versionOpens,
+    val closes: String = TitleDelimiters.versionCloses,
+) {
+    private val brackets = opens + closes
     /** The place after the last letter. */
     val end = title.length
 
@@ -70,7 +75,7 @@ internal class CutTitle(private val title: String) {
         val stops = cutBy[place] == KEPT && when (kind % BACKWARD) {
             LETTERS -> true
             WORDS -> !isPatternSpace(title[place])
-            else -> title[place] in BRACKETS
+            else -> title[place] in brackets
         }
         return if (stops) index else index + 1
     }
@@ -152,7 +157,7 @@ internal class CutTitle(private val title: String) {
         var last = at
         while (at < to) {
             val letter = title[at]
-            if (bracket == null && letter in BRACKETS) bracket = letter
+            if (bracket == null && letter in brackets) bracket = letter
             if (!letter.isWhitespace()) shown--
             cutBy[at] = cuts - 1
             for (table in tables) table?.drop(at)
@@ -160,7 +165,7 @@ internal class CutTitle(private val title: String) {
             at = next(at + 1)
         }
         cutLast += last
-        cutCloser += bracket != null && bracket in CLOSES
+        cutCloser += bracket != null && bracket in closes
         landing = at
         landedAfter = last
     }
@@ -230,7 +235,7 @@ internal class CutTitle(private val title: String) {
             windows += next(near + 1) to right
             val bracket = table(BRACKETS_BEFORE).from(left)
             // "(feat. a" in "(feat. a(feat. b))": the bracket after its guest was cut.
-            if (bracket >= 0 && title[bracket] in OPENS) windows += spacesStart(bracket) to bracket
+            if (bracket >= 0 && title[bracket] in opens) windows += spacesStart(bracket) to bracket
             // " ft. X" in "Song ft. X - Remastered 2011)": the bracket that closed after it was cut, so it runs to the end.
             if (cutCloser[cut]) windows += next(bracket + 1) to left
         }
@@ -241,6 +246,9 @@ internal class CutTitle(private val title: String) {
     fun before(since: Int): String = buildString { for (place in 0 until end) if (cutBy[place] >= since) append(title[place]) }
 
     override fun toString() = before(cuts)
+
+    /** Whether no cut took the letter at [place]. */
+    fun isKept(place: Int) = cutBy[place] == KEPT
 
     companion object {
         /** [cutEach] looks at the whole title. */
@@ -263,9 +271,6 @@ internal class CutTitle(private val title: String) {
          * a) y". One in brackets reads on from the bracket that opens it, which is the last before the cut.
          */
         private const val NEAR = 10
-        private val BRACKETS = TitleDelimiters.versionBrackets
-        private val OPENS = TitleDelimiters.versionOpens
-        private val CLOSES = TitleDelimiters.versionCloses
     }
 }
 

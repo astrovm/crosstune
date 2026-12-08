@@ -102,13 +102,31 @@ class RegexTableTest(unittest.TestCase):
         self.assertEqual("ICU 2, API 26", engine)
         self.assertEqual({"k1": "d1", "k2": "throws"}, read)
 
-    def test_the_report_names_each_pattern_the_jvm_reads_otherwise(self):
+    def test_the_report_names_each_pattern_the_jvm_rewrite_reads_otherwise(self):
         head = {"k1": "A.kt:1", "k2": "B.kt:2", "k3": "C.kt:3"}
         phone = {"k1": "x", "k2": "y", "k3": "z"}
         there = {"k1": "x", "k2": "other", "k3": "other"}
         lines = regextable.report(head, {"k1", "k2"}, phone, there, "main")
-        self.assertEqual(["B.kt:2: the JVM reads it otherwise", "C.kt:3: the JVM reads it otherwise (touched)",
-                          "3 patterns, 1 touched since main; the JVM reads 2 otherwise than the phone, 1 of them touched"], lines)
+        self.assertEqual(["B.kt:2: the JVM rewrite reads it otherwise", "C.kt:3: the JVM rewrite reads it otherwise (touched)",
+                          "3 patterns, 1 touched since main; the JVM rewrite reads 2 otherwise than the phone, 1 of them touched"], lines)
+
+    def test_only_titles_with_different_matches_are_shown(self):
+        phone = self.written("phone.tsv", "4,8;\tBand ft\u0085Guest\n\tsame\n\tx\\ny\n")
+        raw = self.written("raw.tsv", "\tBand ft\u0085Guest\n\tsame\n1,2;\tx\\ny\n")
+        written = self.written("written.tsv", "4,8;\tBand ft\u0085Guest\n\tsame\n1,2;\tx\\ny\n")
+        self.assertEqual(
+            ["0: Band ft\\x85Guest | Android 4,8; | raw JVM - | rewrite 4,8;",
+             "2: x\\ny | Android - | raw JVM 1,2; | rewrite 1,2;"],
+            list(regextable.match_differences(phone, raw, written)),
+        )
+
+    def test_matches_require_the_same_titles_on_every_engine(self):
+        phone = self.written("phone.tsv", "\tx\n")
+        raw = self.written("raw.tsv", "\tx\n")
+        with self.assertRaisesRegex(ValueError, "different titles at index 0"):
+            list(regextable.match_differences(phone, raw, self.written("other.tsv", "\ty\n")))
+        with self.assertRaises(ValueError):
+            list(regextable.match_differences(phone, raw, self.written("long.tsv", "\tx\n\ty\n")))
 
     def test_a_phone_is_never_probed(self):
         with self.assertRaises(SystemExit):
