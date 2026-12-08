@@ -43,6 +43,14 @@ class RightIdsTest(unittest.TestCase):
             self.assertEqual(right, replay.right_ids(song, [dict(row, details=["Artist", album, "4:00"])], []), album)
         self.assertEqual({"live"}, replay.album_takes("Live in Tokyo", "Song"))
         self.assertEqual(set(), replay.album_takes("Live Forever", "Song"))
+        # PR #1590: an unplugged concert album is live, tagged or untagged, unless another tag says another take.
+        for album in ("Quiet Rooms (MTV Unplugged)", "Quiet Rooms (Unplugged)", "MTV Unplugged", "Band: MTV Unplugged in New York",
+                      "Unplugged in Tokyo", "Quiet Rooms （ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ）"):
+            self.assertEqual({"live"}, replay.album_takes(album, "Song", "Band"), album)
+        self.assertEqual({"unplugged", "remix"}, replay.album_takes("Quiet Rooms (MTV Unplugged) [Remix]", "Song", "Band"))
+        self.assertEqual({"unplugged"}, replay.album_takes("Quiet Rooms (Unplugged Version)", "Song", "Band"))
+        self.assertEqual(set(), replay.album_takes("Unplugged Hearts", "Song", "Band"))
+        self.assertEqual(set(), replay.album_takes("Unplugged", "Song", "Unplugged"))
 
     def test_an_album_named_only_a_live_word_is_live_but_for_its_own_single(self):
         # Main's live labels alone name a live album; "Vivo", "Directo" or "现场" alone is a name, as in Takes.namesOnlyLive.

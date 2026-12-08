@@ -211,6 +211,9 @@ class ExactMatcherTest {
         // row, and a plain row is still the song.
         assertNull(find(youTubeMusicRow("ソング (カラオケ)", "Artist • ソング • 1:30", videoId = "karaoke0000")))
         assertEquals("https://music.youtube.com/watch?v=live0000000", find(youTubeMusicRow("ソング (ライブ)", "Artist • ソング • 1:30", videoId = "live0000000")))
+        // An unplugged concert album's own "(Unplugged)" tag is the live take, not a conflicting take, while a remix tag still conflicts.
+        assertEquals("https://music.youtube.com/watch?v=live0000000", find(youTubeMusicRow("ソング", "Artist • Quiet Rooms (Unplugged) • 1:30", videoId = "live0000000")))
+        assertNull(find(youTubeMusicRow("ソング (ライブ)", "Artist • Quiet Rooms (Unplugged) [Remix] • 1:30", videoId = "live0000000")))
         assertEquals(
             "https://music.youtube.com/watch?v=live0000000",
             find(youTubeMusicRow("Song (Live)", "Artist • Live at Budokan • 1:30", videoId = "live0000000"), song = MusicMetadata("Song (Live)", "Artist", lengthMs = 90_000),
@@ -420,6 +423,91 @@ class ExactMatcherTest {
             namesAndTabs(songs = listOf(short), apple = mapOf("US" to editions))
             val matcher = ExactMatcher(fake.client(), "US", pick = { _, _, _ -> 0 })
             assertEquals(title, expected, matcher.find(MusicService.YOUTUBE_MUSIC, song))
+        }
+    }
+
+    @Test
+    fun anAppleAlbumNamedForAnUnpluggedConcertExcusesItsLiveRow() = runBlocking {
+        // A plain link's song is only on Apple's live album: the picker may open the live row of it, as for "(Live)". Whatever
+        // show's name comes before "Unplugged" in the album's tag, it's that concert (Issue #1582); a studio album only named
+        // with the word is not, nor is an unplugged karaoke album.
+        val song = MusicMetadata("Quiet Rooms", "Band", lengthMs = 90_000)
+        val live = "https://music.youtube.com/watch?v=live0000000"
+        val albums = listOf(
+            "Quiet Rooms (MTV Unplugged)" to live, "Quiet Rooms (Unplugged in New York)" to live, "Quiet Rooms (Live & Unplugged)" to live,
+            "Quiet Rooms - Unplugged (Deluxe)" to live, "Quiet Rooms (Unplugged) [Deluxe]" to live, "Quiet Rooms (Unplugged)" to live,
+            "Quiet Rooms (Live)" to live, "Unplugged Hearts" to null, "Unplugged Hearts (Deluxe)" to null, "Quiet Rooms (Karaoke Unplugged)" to null
+        )
+        for ((album, expected) in albums) {
+            namesAndTabs(songs = listOf(youTubeMusicRow("Quiet Rooms (Live)", "Band • $album • 1:30", videoId = "live0000000")),
+                apple = mapOf("US" to appleSong("Quiet Rooms", "Band", 90_000, album = album)))
+            assertEquals(album, expected, ExactMatcher(fake.client(), "US", pick = { _, _, _ -> 0 }).find(MusicService.YOUTUBE_MUSIC, song))
+            // Without the picker, the live tag still isn't the plain link's song.
+            assertNull(album, matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        }
+    }
+
+    @Test
+    fun anAlbumNamedForAnUnpluggedConcertIsLiveWhereverItsNameIsRead() = runBlocking {
+        val studio = "https://music.youtube.com/watch?v=studio00000"
+        val live = "https://music.youtube.com/watch?v=live0000000"
+        for ((album, expected) in listOf("Quiet Rooms (MTV Unplugged)" to studio, "Unplugged Hearts" to live)) {
+            // A row on the concert's album is its live take, though its own name says nothing: a studio link opens the studio row.
+            val rows = listOf(
+                youTubeMusicRow("Quiet Rooms", "Band • $album • 1:30", videoId = "live0000000"),
+                youTubeMusicRow("Quiet Rooms", "Band • Quiet Rooms • 1:30", videoId = "studio00000")
+            )
+            namesAndTabs(songs = rows)
+            assertEquals(album, expected, matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Quiet Rooms", "Band")))
+        }
+        for ((album, expected) in listOf("Quiet Rooms (Live)" to live, "Quiet Rooms (MTV Unplugged)" to live, "Unplugged Hearts" to studio)) {
+            // A link that names the concert's album, as Spotify's and Deezer's do, is its live take, as one on "(Live)" is.
+            val rows = listOf(
+                youTubeMusicRow("Quiet Rooms", "Band • Quiet Rooms • 1:30", videoId = "studio00000"),
+                youTubeMusicRow("Quiet Rooms", "Band • Rooms (Live) • 1:30", videoId = "live0000000")
+            )
+            namesAndTabs(songs = rows)
+            assertEquals(album, expected, matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Quiet Rooms", "Band", album = album)))
+        }
+    }
+
+    @Test
+    fun aConcertAlbumOneStoreTagsAndAnotherNamesUntaggedIsLiveOnBoth() = runBlocking {
+        // One store tags the concert's album, the other names it "MTV Unplugged": both are the concert (Issue #1609), so the
+        // concert's row opens whichever comes first, where reading only the tag opened the studio row or nothing.
+        val studio = youTubeMusicRow("Quiet Rooms", "Band • Quiet Rooms • 1:30", videoId = "studio00000")
+        val live = "https://music.youtube.com/watch?v=live0000000"
+        for (untagged in listOf("MTV Unplugged", "Unplugged", "MTV Unplugged in New York", "Unplugged in Tokyo")) {
+            // The link and Apple name it untagged; YouTube Music tags its row's album.
+            val tagged = youTubeMusicRow("Quiet Rooms", "Band • Quiet Rooms (MTV Unplugged) • 1:30", videoId = "live0000000")
+            val link = MusicMetadata("Quiet Rooms", "Band", album = untagged)
+            for (rows in listOf(listOf(tagged, studio), listOf(studio, tagged))) {
+                namesAndTabs(songs = rows, apple = mapOf("US" to appleSong("Quiet Rooms", "Band", 90_000, album = untagged)))
+                assertEquals("$untagged ${rows.first() === studio}", live, matcher("US").find(MusicService.YOUTUBE_MUSIC, link))
+            }
+            // The link and Apple tag it; YouTube Music names its row's album untagged.
+            val concert = youTubeMusicRow("Quiet Rooms", "Band • $untagged • 1:30", videoId = "live0000000")
+            val tagging = MusicMetadata("Quiet Rooms", "Band", album = "Quiet Rooms (MTV Unplugged)")
+            for (rows in listOf(listOf(concert, studio), listOf(studio, concert))) {
+                namesAndTabs(songs = rows, apple = mapOf("US" to appleSong("Quiet Rooms", "Band", 90_000, album = "Quiet Rooms (MTV Unplugged)")))
+                assertEquals("tagged, $untagged ${rows.first() === studio}", live, matcher("US").find(MusicService.YOUTUBE_MUSIC, tagging))
+            }
+        }
+    }
+
+    @Test
+    fun aLiveLinkOpensTheConcertsRowNotItsKaraokeOrRemix() = runBlocking {
+        // An album of the concert's karaoke or remix is that take's, not the concert's (PR #1590's review), whichever row is first.
+        // The link's own album names neither row's, so it can't pick one by its album.
+        val link = MusicMetadata("Quiet Rooms", "Band", album = "Live at the Roundhouse")
+        val concert = youTubeMusicRow("Quiet Rooms", "Band • Quiet Rooms (MTV Unplugged) • 1:30", videoId = "live0000000")
+        for (other in listOf("Quiet Rooms (MTV Unplugged) [Remix]", "Quiet Rooms [MTV Unplugged] (Karaoke Version)", "Quiet Rooms (MTV Unplugged) (Instrumental)")) {
+            val take = youTubeMusicRow("Quiet Rooms", "Band • $other • 1:30", videoId = "other000000")
+            for (rows in listOf(listOf(take, concert), listOf(concert, take))) {
+                namesAndTabs(songs = rows)
+                assertEquals("$other ${rows.first() === take}", "https://music.youtube.com/watch?v=live0000000",
+                    matcher("US").find(MusicService.YOUTUBE_MUSIC, link))
+            }
         }
     }
 
@@ -1581,17 +1669,17 @@ class ExactMatcherTest {
     @Test
     fun anAlbumOfApplesThatSaysUnpluggedExcusesItsLiveRow() {
         // "Unplugged" says how a live take was played, so the picker may pick a live row on Apple's "Quiet Rooms (Unplugged)",
-        // as on main. "(MTV Unplugged)" says no take at all, so it excuses nothing, on main too, and a tag that says another take
-        // besides, as "(Session Remix)" does, excuses nothing either, as "(Remix)" doesn't. Without the picker, main opens none of
-        // them: the row's live tag is not the plain link's song.
+        // and "(MTV Unplugged)" names an unplugged concert, so it excuses its live row too (Issue #1582). A tag that says
+        // another take besides, as "(Session Remix)" does, excuses nothing, as "(Remix)" doesn't. Without the picker, main
+        // opens none of them: the row's live tag is not the plain link's song.
         val song = MusicMetadata("Song", "Artist", lengthMs = 90_000)
         val picker = ExactMatcher(fake.client(), "US", pick = { _, _, _ -> 0 })
         // A place's or a session's name after "Unplugged" may hold a word that names a take elsewhere, as "Bass" or "Mix" does,
         // and "Unplugged" reads in any script or width, as main read "(アンプラグド)".
         val albums = listOf("Quiet Rooms (Unplugged)", "Quiet Rooms (2019 Unplugged)", "Quiet Rooms [Unplugged]", "Quiet Rooms - Unplugged",
-            "Quiet Rooms (Live)", "Quiet Rooms (Unplugged at the Bass Concert Hall)", "Quiet Rooms (Unplugged at the Mix Lounge)",
+            "Quiet Rooms (Live)", "Quiet Rooms (MTV Unplugged)", "Quiet Rooms (Unplugged at the Bass Concert Hall)", "Quiet Rooms (Unplugged at the Mix Lounge)",
             "Quiet Rooms (Unplugged Piano Session)", "Quiet Rooms (アンプラグド)", "Quiet Rooms (언플러그드)", "Quiet Rooms (Ｕｎｐｌｕｇｇｅｄ)",
-            "Quiet Rooms (アンプラグド・ピアノ・セッション)", "Quiet Rooms (Unplugged at ギター Hall)").map { it to true } + listOf("Quiet Rooms (MTV Unplugged)", "Quiet Rooms (Session Remix)", "Quiet Rooms (Tour Remix)",
+            "Quiet Rooms (アンプラグド・ピアノ・セッション)", "Quiet Rooms (Unplugged at ギター Hall)").map { it to true } + listOf("Quiet Rooms (Session Remix)", "Quiet Rooms (Tour Remix)",
             "Quiet Rooms (Concert Cover)", "Quiet Rooms (MTV Remix)", "Quiet Rooms (Ver. Remix)", "Quiet Rooms (Unplugged Remix)",
             "Quiet Rooms (アンプラグド Remix)", "Quiet Rooms (언플러그드 Remix)", "Quiet Rooms (Unplugged Remix Version)", "Quiet Rooms (Unplugged Remix 2019)",
             "Quiet Rooms (Unplugged Remixes)").map { it to false }
@@ -3004,6 +3092,96 @@ class ExactMatcherTest {
             }
             assertNull(runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, song) })
         }
+    }
+
+    @Test
+    fun deezerTakesNoArtistWhoseNameOnlyHoldsAGuests() {
+        // Deezer's first artist for the link's credit names the song, by the lead rule the rows go by (Issue #1388).
+        val row = youTubeMusicRow("Paper Lanterns", "Corvo Lantern • Album • 4:00", videoId = "lantern0000")
+        val track = """[{"title":"Paper Lanterns","artist":{"id":1,"name":"Corvo Lantern"},"duration":240}]"""
+        fun find(credit: String): String? {
+            namesAndTabs(songs = listOf(row), deezer = track, deezerArtists = """[{"id":1,"name":"Corvo Lantern"}]""")
+            return runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Paper Lanterns", credit, lengthMs = 240_000)) }
+        }
+        // A guest, or a later name of a list, is no Corvo Lantern.
+        for (credit in listOf("Fake Band feat. Corvo", "Fake Band, Corvo", "Fake Band with Corvo", "Fake Band vs. Corvo", "Fake Band con Corvo")) {
+            assertNull(credit, find(credit))
+        }
+        // Nor is another artist; while the lead's own name, or a lead inside the lead, is.
+        assertNull(find("Other Band"))
+        for (credit in listOf("Corvo Lantern", "Corvo", "Corvo feat. Guest", "Corvo with Guest")) {
+            assertEquals(credit, "https://music.youtube.com/watch?v=lantern0000", find(credit))
+        }
+    }
+
+    @Test
+    fun aHomeStoreTakesNoArtistWhoseNameOnlyHoldsAGuests() {
+        // Japan's store names Apple's song as the link does, but by a longer name than its guest's (Issue #1388).
+        val row = youTubeMusicRow("Paper Lanterns", "Corvo Lantern • Album • 4:00", videoId = "lantern0000")
+        fun find(credit: String, home: String = "コルボランタン"): String? {
+            namesAndTabs(
+                songs = listOf(row), apple = mapOf("AR" to appleSong("Paper Lanterns", "Corvo Lantern", 240_000)),
+                elsewhere = mapOf("JP" to appleSong("紙の灯籠", home, 240_000))
+            )
+            return runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata("紙の灯籠", credit, lengthMs = 240_000)) }
+        }
+        for (credit in listOf("偽バンド feat. コルボラン", "偽バンド、コルボラン", "偽バンド, コルボラン", "偽バンド with コルボラン")) {
+            assertNull(credit, find(credit))
+        }
+        assertNull(find("別のバンド"))
+        // The lead's own name, or a lead inside the lead, is the artist's.
+        for (credit in listOf("コルボランタン", "コルボラン", "コルボラン feat. ゲスト")) {
+            assertEquals(credit, "https://music.youtube.com/watch?v=lantern0000", find(credit))
+        }
+    }
+
+    @Test
+    fun deezerTakesNoArtistByAnAliasWhoseGuestIsInTheirName() = runBlocking {
+        // Nor does an alias of the link's artist prove Deezer's artist by its guest's name (Issue #1388).
+        assertEquals(false, deezerArtistMatches("偽バンド feat. コルボ", "Corvo Lantern") { setOf("Fake Band feat. Corvo") })
+        assertEquals(true, deezerArtistMatches("偽バンド feat. コルボ", "Fake Band") { setOf("Fake Band feat. Corvo") })
+        assertEquals(null, deezerArtistMatches("偽バンド", "Corvo Lantern") { null })
+        // A credit of signs alone says no one, so anyone is its artist, as before: "!!!" is "!!!", and "Band" is "!!!".
+        assertEquals(true, deezerArtistMatches("!!!", "!!!") { null })
+        assertEquals(true, deezerArtistMatches("★★★", "!!!") { emptySet() })
+        assertEquals(true, deezerArtistMatches("Fake Band", "!!!") { null })
+        // While signs alone are no one's name: "!!!" is no "Fake Band".
+        assertEquals(false, deezerArtistMatches("!!!", "Fake Band") { emptySet() })
+    }
+
+    @Test
+    fun aHomeStoreNamesASongBySignsAloneAsBefore() {
+        // Japan's store names the song as the link does. A link credited to signs alone says no one, so any artist there is
+        // its, as on main.
+        val row = youTubeMusicRow("Paper Lanterns", "Fake Band • Album • 4:00", videoId = "lantern0000")
+        fun find(credit: String, home: String): String? {
+            namesAndTabs(
+                songs = listOf(row), apple = mapOf("AR" to appleSong("Paper Lanterns", "Fake Band", 240_000)),
+                elsewhere = mapOf("JP" to appleSong("紙の灯籠", home, 240_000))
+            )
+            return runBlocking { matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata("紙の灯籠", credit, lengthMs = 240_000)) }
+        }
+        assertEquals("https://music.youtube.com/watch?v=lantern0000", find("!!!", "★"))
+        assertEquals("https://music.youtube.com/watch?v=lantern0000", find("!!!", "偽バンド"))
+        // While signs alone are no one's name: "★" is no 偽バンド.
+        assertNull(find("偽バンド", "★"))
+    }
+
+    @Test
+    fun aStoreNamesTheSongByTheLinksArtistOnlyByTheLeadRule() {
+        // Whether Apple's other stores credit the song to the link's artist, which makes Apple's album the song's.
+        fun named(artist: String, vararg stores: String) = namedByLinksArtist(stores.map { JSONObject().put("artistName", it) }, artist)
+        assertTrue(named("偽バンド", "Fake Band", "偽バンド"))
+        assertTrue(named("偽バンド＆コルボラン", "偽バンド"))
+        // A longer name that holds a later name of the link's list, or a guest's, is no artist of theirs (Issue #1388).
+        assertFalse(named("偽バンド＆コルボラン", "コルボランタン"))
+        assertFalse(named("偽バンド feat. コルボラン", "Fake Band", "コルボランタン"))
+        assertFalse(named("偽バンド", "別のバンド"))
+        assertFalse(named("偽バンド"))
+        // A credit of signs alone says no one, so any store's artist is its, as before; while signs alone are no one's name.
+        assertTrue(named("!!!", "★"))
+        assertTrue(named("!!!", "偽バンド"))
+        assertFalse(named("偽バンド", "★"))
     }
 
     @Test
@@ -4476,7 +4654,7 @@ class ExactMatcherTest {
         try {
             val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
             val matcher = ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
-            val source = MusicMetadata("Song", "Band", album = "Album")
+            val source = MusicMetadata("Song", "Band")
             val disco = source.copy(album = "Album (ディスコ版)")
             val mix = youTubeMusicRow("Song", "Band • Album (Disco Mix) • 7:27", videoId = "mix00000000")
             val original = youTubeMusicRow("Song", "Band • Album • 4:41", videoId = "original000")
@@ -4500,6 +4678,24 @@ class ExactMatcherTest {
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, source))
             assertEquals(linkedUrl, matcher.find(MusicService.YOUTUBE_MUSIC, linked))
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, otherLink))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aNewlyKnownAlbumSeparatesCachedRecordingsOnYouTubeToo() = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
+        try {
+            val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
+            val matcher = ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
+            val song = MusicMetadata("Song", "Band")
+            val studio = youTubeMusicRow("Song", "Band • Studio • 4:41", videoId = "studio00000")
+            val live = youTubeMusicRow("Song", "Band • Live Album • 4:41", videoId = "live0000000")
+            namesAndTabs(songs = listOf(studio))
+            assertEquals("https://www.youtube.com/watch?v=studio00000", matcher.find(MusicService.YOUTUBE, song))
+            namesAndTabs(songs = listOf(studio, live))
+            assertEquals("https://www.youtube.com/watch?v=live0000000", matcher.find(MusicService.YOUTUBE, song.copy(album = "Live Album")))
         } finally {
             directory.deleteRecursively()
         }
@@ -5927,6 +6123,19 @@ class ExactMatcherTest {
         // opened it, but the list doesn't say that the later name is no guest.
         assertEquals(null, queueFinds("Soy una Gargola", "Alex Gargolas, Randy Nota Loca", "Soy Una Gargola", "Randy"))
         assertEquals(played, queueFinds("Paper Lanterns", "Fake Bandits feat. Corvo", "Paper Lanterns", "Fake Band feat. Corvo Lantern"))
+        // A guest joined by "with", "vs." or "con" is a later name too, on either side (Issue #1390).
+        for (join in listOf(" with ", " With ", " vs. ", " VS ", " vs ", " versus ", " con ", " × ")) {
+            assertEquals(join, null, queueFinds("Paper Lanterns", "Fake Duo${join}Corvo Lantern", "Paper Lanterns", "Corvo"))
+            assertEquals(join, null, queueFinds("Paper Lanterns", "Corvo", "Paper Lanterns", "Fake Duo${join}Corvo Lantern"))
+            assertEquals(join, null, queueFinds("Paper Lanterns", "Fake Duo${join}Corvo", "Paper Lanterns", "Corvo Lantern"))
+            // While the lead, the guest by its whole name, and a band named with the word still are.
+            assertEquals(join, played, queueFinds("Paper Lanterns", "Fake Duo${join}Corvo Lantern", "Paper Lanterns", "Fake Duo"))
+            assertEquals(join, played, queueFinds("Paper Lanterns", "Fake Duo${join}Corvo Lantern", "Paper Lanterns", "Corvo Lantern"))
+            assertEquals(join, played, queueFinds("Paper Lanterns", "Corvo${join}Lantern", "Paper Lanterns", "Corvo${join}Lantern"))
+            assertEquals(join, played, queueFinds("Paper Lanterns", "Corvo${join}Lantern", "Paper Lanterns", "Corvo"))
+        }
+        assertEquals(played, queueFinds("Paper Lanterns", "Fake Duo with Strings", "Paper Lanterns", "Fake Duo With Strings"))
+        assertEquals(null, queueFinds("Paper Lanterns", "Fake Duo with Strings", "Paper Lanterns", "Other Band"))
         // The song of another artist, or one that shares too little, is not taken.
         assertEquals(null, queueFinds("Perfect", "The Smashing Pumpkins", "Perfect", "Simple Plan"))
         assertEquals(null, queueFinds("Perfect Day", "Band", "Another Song Entirely", "Band"))
@@ -7204,7 +7413,7 @@ class ExactMatcherTest {
     }
 
     /** The requests a client has out, and how many of those a test holds on purpose, counted as OkHttp starts and ends each. */
-    private class Requests : EventListener() {
+    private open class Requests : EventListener() {
         val out = AtomicInteger()
         val held = AtomicInteger()
         override fun callStart(call: Call) {
@@ -7220,7 +7429,10 @@ class ExactMatcherTest {
 
     /**
      * What [lookup] comes to on the test's clock, which moves on 10 ms at a time, and only while no request of [requests]
-     * is out but those held on purpose: an answer comes back on OkHttp's own thread, and is in before the clock moves on.
+     * is out but those held on purpose. OkHttp counts a call over on its own thread before it hands the answer on, so the
+     * clock could run on past an answer it's handing on: a request answered in the lookup's time has to be answered on the
+     * test's thread, by [FakeSpotify.inlineClient]. Only a request held until the lookup is over may be answered on
+     * OkHttp's thread.
      */
     @OptIn(ExperimentalCoroutinesApi::class)
     private suspend fun <T> TestScope.onTheTestsClock(requests: Requests, lookup: Deferred<T>): T {
@@ -7259,8 +7471,16 @@ class ExactMatcherTest {
     fun aMusicBrainzBusyUntilItsFourthAskStillOpensTheTidalArtistWithinTheTimeALinkHas() = runTest {
         val urlAsks = AtomicInteger()
         loveOnBusyMusicBrainz(busy = 3, urlAsks)
-        val requests = Requests()
-        val client = fake.client().newBuilder().eventListener(requests).build()
+        // Each call's thread held up a while once the call is over, before the answer is handed on, as a busy or
+        // just-started machine holds it: the clock waits all the same.
+        val requests = object : Requests() {
+            override fun callEnd(call: Call) {
+                super.callEnd(call)
+                Thread.sleep(20)
+            }
+        }
+        // Answered on the test's thread, so each answer is handed on before the clock can move.
+        val client = fake.inlineClient().newBuilder().eventListener(requests).build()
         // The app's own MusicBrainz at its own pace, on the test's clock, as on the Samsung try, where it was busy for one link in three.
         val cache = LookupCache(File.createTempFile("musicbrainz", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined)
         val brainz = MusicBrainz(client, "1", cache, MusicBrainz.Turn(testScheduler.timeSource), Dispatchers.Unconfined)

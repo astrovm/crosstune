@@ -283,6 +283,17 @@ LIVE_ALBUM_LABELS = {normalized(label) for label in (
     "라이브", "라이브버전")}
 LIVE_ALBUM_STARTS = ("live at ", "live in ", "live from ")
 TAG_OPENS, TAG_CLOSES, TAG_DASHES = "([【〔（［", ")]】〕）］", "-–—"
+SHOW_PLACES = {"in", "at", "from", "live"}
+OTHER_VERSION_WORDS = {
+    "cover", "covers", "covered", "karaoke", "remix", "mix", "instrumental", "inst", "acoustic", "acustico", "piano", "pianos",
+    "guitar", "guitars", "bass", "drum", "drums", "chords", "tab", "tabs", "tutorial", "lesson", "practice", "reaction", "slowed",
+    "reverb", "sped", "nightcore", "8d", "demo", "medley", "mashup", "amv", "mmd", "tribute", "ktv", "acapella", "acappella",
+    "cappella", "capella", "8bit", "orgel", "musicbox",
+}
+OTHER_VERSION_MARKS = [normalized(m) for m in (
+    "カラオケ", "弾き語り", "歌ってみた", "演奏してみた", "弾いてみた", "叩いてみた", "ピアノ", "ギター", "カバー", "メドレー", "練習",
+    "オルゴール", "アカペラ", "翻唱", "伴奏", "伴唱", "卡拉ok", "커버", "노래방",
+)]
 
 def ordered_words(text):
     """SongNames.wordList: the Latin words and numbers in order, accents off, widths kept as the app keeps them."""
@@ -334,23 +345,63 @@ def says_live(name):
     return live_at_end(title) or live_at_end(analyze.bare_title(title)) or any(is_live_tag(tag) for tag in tags_of(title))
 
 
-def live_album(name, title):
-    """ExactMatcher.liveAlbum: a live note, "Live at ...", or a live label alone, as "En Vivo", unless that is the song's
-    own name, read narrowName, as a single "Live" on "Live" is, or "ＬＩＶＥ" or "Live™" on "Live"."""
+def says_another_version_than_live(title):
+    """Takes.saysAnotherVersionThanLive: a tag naming a non-live take (karaoke, remix, instrumental, ...)."""
+    if words(title) & OTHER_VERSION_WORDS:
+        return True
+    letters = normalized(title)
+    return any(mark in letters for mark in OTHER_VERSION_MARKS)
+
+
+def names_unplugged_show(album, artist=""):
+    """Takes.namesUnpluggedShow: an album named for an unplugged concert, by a tag or its whole name without [artist]."""
+    written = unicodedata.normalize("NFKC", album)
+    tags = tags_of(written)
+    if any(says_another_version_than_live(tag) for tag in tags):
+        return False
+    for tag in tags:
+        inner = tag
+        for at, char in enumerate(tag):
+            if char in TAG_OPENS:
+                inner = tag[:at]
+                break
+        tag_words = ordered_words(inner)
+        if "unplugged" in tag_words:
+            at = tag_words.index("unplugged")
+            if at + 1 == len(tag_words) or tag_words[at + 1] in SHOW_PLACES:
+                return True
+    narrow = narrow_name(artist)
+    parts = [part for piece in CREDIT_SEPARATOR.split(narrow) if piece.strip() for part in CONJUNCTION.split(piece.strip())]
+    credits = [ordered_words(c) for c in [artist, *parts]]
+    name = ordered_words(analyze.bare_title(written))
+    for credit in credits:
+        if credit and name[:len(credit)] == credit:
+            name = name[len(credit):]
+        elif credit and name[-len(credit):] == credit:
+            name = name[:-len(credit)]
+    return name == ["unplugged"] or name[:2] == ["mtv", "unplugged"] or (name[:2] == ["unplugged", "in"] and len(name) > 2)
+
+
+def live_album(name, title, artist=""):
+    """ExactMatcher.liveAlbum: a live note, "Live at ...", an unplugged concert's name, or a live label alone, as "En Vivo",
+    unless that is the song's own name, read narrowName, as a single "Live" on "Live" is, or "ＬＩＶＥ" or "Live™" on "Live"."""
     album = name.strip().lower()
     own = normalized(narrow_name(album)) == normalized(narrow_name(analyze.bare_title(title)))
-    return says_live(album) or album.startswith(LIVE_ALBUM_STARTS) or (normalized(album) in LIVE_ALBUM_LABELS and not own)
+    return says_live(album) or album.startswith(LIVE_ALBUM_STARTS) or names_unplugged_show(album, artist) or (
+        normalized(album) in LIVE_ALBUM_LABELS and not own)
 
 
-def album_takes(name, title, release=False):
-    """The takes an album of the song [title] says: live as ExactMatcher.liveAlbum reads it, or, for the link's own album
-    ([release]), as liveRelease does, without its edition tag too; karaoke by the word anywhere; and another take only in a
-    tag, so a film soundtrack named after a song with "Live" in it says none."""
-    words = {RELEASE_ALIASES.get(word, analyze.canon(word)) for word in analyze.latin_words(name)}
-    takes = {"studio", "karaoke"} & words
-    if live_album(name, title) or (release and live_album(without_edition_tag(name), title)):
+def album_takes(name, title, artist="", release=False):
+    """The takes an album of the song [title] by [artist] says: live as ExactMatcher.liveAlbum reads it, or, for the link's
+    own album ([release]), as liveRelease does, without its edition tag too; karaoke by the word anywhere; and another take
+    only in a tag, so a film soundtrack named after a song with "Live" in it says none."""
+    found_words = {RELEASE_ALIASES.get(word, analyze.canon(word)) for word in analyze.latin_words(name)}
+    takes = {"studio", "karaoke"} & found_words
+    unplugged = names_unplugged_show(name, artist) or (release and names_unplugged_show(without_edition_tag(name), artist))
+    if live_album(name, title, artist) or (release and live_album(without_edition_tag(name), title, artist)):
         takes.add("live")
-    return takes | {take for tag in tags_of(name) for take in release_takes(tag) - {"live", "studio"}}
+    skip = {"live", "studio"} | ({"unplugged"} if unplugged else set())
+    return takes | {take for tag in tags_of(name) for take in release_takes(tag) - skip}
 
 
 def as_long(row, song, tolerance):
@@ -366,11 +417,11 @@ def right_ids(song, results, videos):
     wanted = analyze.artists(song["artist"]) | {a for n in song["native"] for a in analyze.artists(n["artist"])}
     wanted |= {alias for artist in wanted for alias in ARTIST_ALIASES.get(artist, set())}
     source_title = title_takes(song["title"])
-    source_release = album_takes(song.get("album", ""), song["title"], release=True) - ({"studio"} if source_title else set())
+    source_release = album_takes(song.get("album", ""), song["title"], song.get("artist", ""), release=True) - ({"studio"} if source_title else set())
     source_takes = (source_title | source_release) or {"studio"}
 
     def fits_album(row):
-        album = album_takes(row["details"][1], row["name"]) if len(row["details"]) > 1 else set()
+        album = album_takes(row["details"][1], row["name"], row["details"][0]) if len(row["details"]) > 1 else set()
         # A plain compilation needn't name the take again, but an album that names a take must agree.
         if "studio" in album and title_takes(row["name"]):
             album -= {"studio"}

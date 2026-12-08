@@ -29,8 +29,9 @@ internal sealed interface LinkInput {
     /**
      * A song known by name rather than by a music service link: shared by Pixel Now Playing, the
      * song in words then a Google search for it, or Google's own song result, by its title only.
+     * [saved] is the Recent entry it's opened again from, whose marks it keeps, and none for a song named anew.
      */
-    data class RecognizedSong(val url: String, val metadata: MusicMetadata) : LinkInput {
+    data class RecognizedSong(val url: String, val metadata: MusicMetadata, val saved: HistoryEntry? = null) : LinkInput {
         /** What the link field shows: the song's name, or its link when it has no artist. */
         val text get() = if (metadata.artist.isBlank()) url else "${metadata.title} by ${metadata.artist}"
     }

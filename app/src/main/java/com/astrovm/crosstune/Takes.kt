@@ -53,14 +53,14 @@ internal object Takes {
      * a wide "(Ｕｎｐｌｕｇｇｅｄ)" do: an album of either is the live take's. Not when the tag ends in another take, as
      * "(Unplugged Remix)", "(アンプラグド Remix)" and "(Unplugged Remix Version)" do, but a word of a place's or a session's name
      * elsewhere is no take: "(Unplugged at the Mix Lounge)" and "(アンプラグド・ピアノ・セッション)" are the live take's.
-     * "(MTV Unplugged)" starts with no such word.
+     * "(MTV Unplugged)" starts with no such word; [namesUnpluggedShow] reads it as a live album directly.
      */
     fun saysLiveOnAlbum(album: String): Boolean =
         tagsOf(album).any { isLiveTag(it, includeUnclearLive = true) } || tagsOf(SongNames.narrow(album)).any(::unpluggedTag)
 
     private fun unpluggedTag(tag: String): Boolean {
         // Words in any script, and apart where the script changes, so "アンプラグドRemix" is two words, as "Unplugged Remix" is.
-        val words = SongNames.writtenWords(tag).map(SongNames::normalize).flatMap { word -> ONE_SCRIPT.findAll(word).map { it.value } }
+        val words = SongNames.writtenWords(tag).map(SongNames::normalize).flatMap(::scriptRuns)
             .dropWhile { it.all(Char::isDigit) }
         val first = words.firstOrNull().orEmpty()
         val mark = UNPLUGGED_MARKS.firstOrNull(first::startsWith) ?: return false
@@ -68,6 +68,20 @@ internal object Takes {
         // The mark itself ends in no take, so the tag's end is read with it: "アンプラグドリミックス" ends in a remix.
         return !endsInTake(words.dropLastWhile { it in VERSION_ENDINGS || it.all(Char::isDigit) })
     }
+
+    /** [word], as [SongNames.normalize] leaves it, split where Latin letters and digits meet another script. */
+    private fun scriptRuns(word: String): List<String> = buildList {
+        var start = 0
+        while (start < word.length) {
+            val latin = word[start].isAsciiWord()
+            var end = start + 1
+            while (end < word.length && word[end].isAsciiWord() == latin) end++
+            add(word.substring(start, end))
+            start = end
+        }
+    }
+
+    private fun Char.isAsciiWord(): Boolean = this in 'a'..'z' || this in '0'..'9'
 
     /** The last of [words] is another take: "Remix", "Covers", "Off Vocal", or a word that ends in "リミックス" or "카라오케". */
     private fun endsInTake(words: List<String>): Boolean {
@@ -107,12 +121,59 @@ internal object Takes {
     fun saysAnotherVersionThanLive(title: String): Boolean =
         SongNames.saysAnotherVersion(title, LIVE_PRESENTATION_WORDS, "", includeLive = false)
 
+    /**
+     * [album] is named for an unplugged concert, so it's the live take's. By a tag, whatever show's name comes before the word,
+     * and a place after it: "(MTV Unplugged)", "(Unplugged in New York)", "(Live & Unplugged)", "- Unplugged (Deluxe)". Or by
+     * its whole name, with [artist]'s taken off either end, as one store names the album another tags: "Unplugged", one led by
+     * the show's own name, "MTV Unplugged" or "Band: MTV Unplugged in New York", or "Unplugged in Tokyo". With more of a name
+     * after it, the word is a name:
+     * "Unplugged Hearts", "(Unplugged Hearts Edition)", and "(Unplugged Version)", as often a studio take. A tag of another
+     * take, "(Karaoke Unplugged)" or the "[Remix]" of "(MTV Unplugged) [Remix]", makes the album that take's. Read on a
+     * compatibility copy, as a store may write it wide: "（ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ）".
+     */
+    fun namesUnpluggedShow(album: String, artist: String): Boolean {
+        val written = Normalizer.normalize(album, Normalizer.Form.NFKC)
+        val tags = tagsOf(written)
+        if (tags.any(::saysAnotherVersionThanLive)) return false
+        return tags.any(::tagNamesUnpluggedShow) || namedForUnpluggedShow(SongNames.wordList(SongNames.bareTitle(written)), artist)
+    }
+
+    /** A tag's own words end in "Unplugged", or go on with where the show was. A tag inside it, "(Deluxe)", is read on its own. */
+    private fun tagNamesUnpluggedShow(tag: String): Boolean {
+        val words = SongNames.wordList(tag.takeWhile { it !in TAG_BRACKET_OPENS })
+        val at = words.indexOf("unplugged")
+        return at >= 0 && words.getOrNull(at + 1).let { it == null || it in SHOW_PLACES }
+    }
+
+    /** [words], the album's name before its tags, are the show's once [artist]'s own words are off either end. */
+    private fun namedForUnpluggedShow(words: List<String>, artist: String): Boolean {
+        val credits = (listOf(artist) + SongNames.artistNames(artist)).map(SongNames::wordList)
+        val name = credits.fold(words) { left, credit -> left.withoutEnd(credit) }
+        return name == listOf("unplugged") || name.take(2) == MTV_UNPLUGGED || name.take(2) == UNPLUGGED_IN && name.size > 2
+    }
+
+    private fun List<String>.withoutEnd(credit: List<String>): List<String> = when {
+        take(credit.size) == credit -> drop(credit.size)
+        takeLast(credit.size) == credit -> dropLast(credit.size)
+        else -> this
+    }
+
+    private val SHOW_PLACES = setOf("in", "at", "from", "live")
+    private val MTV_UNPLUGGED = listOf("mtv", "unplugged")
+    private val UNPLUGGED_IN = listOf("unplugged", "in")
+
     /** Read only a disco note on a normalized copy. The matcher still needs the original title or album. */
     fun namesDisco(name: String): Boolean =
         tagsOf(Normalizer.normalize(name, Normalizer.Form.NFKC)).any { tag ->
             // A dash note or an outer bracket can hold a second tag, such as a remaster note.
             SongNames.normalize(tag.takeWhile { it !in TAG_BRACKET_OPENS }) in DISCO_LABELS
         }
+
+    /** [name]'s letters, [SongNames.normalize]d, without the disco note they end in: "Album (ディスコ版)" and "Album - Ｄｉｓｃｏ　Ｖｅｒ．" are both "album". */
+    fun withoutDiscoNote(name: String): String {
+        val letters = SongNames.normalize(SongNames.narrow(name))
+        return letters.removeSuffix(DISCO_LABELS.filter(letters::endsWith).maxByOrNull(String::length).orEmpty())
+    }
 
     /** A link can name a disco recording without using the same note delimiters as a search result. */
     fun requestsDisco(name: String): Boolean {
@@ -205,8 +266,6 @@ internal object Takes {
     private const val LIVE_PRESENTATION_WORDS = "ver unplugged mtv session sessions concert tour"
     private const val UNPLUGGED = "unplugged"
     private val UNPLUGGED_MARKS = listOf(UNPLUGGED, "アンプラグド", "언플러그드").map(SongNames::normalize)
-    /** A word as [SongNames.normalize] leaves it, in Latin letters and digits or in another script. */
-    private val ONE_SCRIPT = phoneRegex("""[a-z0-9]+|[^a-z0-9]+""")
 
     /** What a take's name may end in that says nothing of the take: "(Unplugged Remix Version)" is a remix. */
     private val VERSION_ENDINGS = listOf("version", "versions", "ver", "edit", "バージョン", "버전").map(SongNames::normalize).toSet()
