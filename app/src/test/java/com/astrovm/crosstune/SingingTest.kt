@@ -15,7 +15,9 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.onRoot
@@ -27,8 +29,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.requestFocus
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -46,6 +50,7 @@ import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -132,7 +137,7 @@ class SingingTest {
         MainActivity.lyricsMatchingDispatcher = null
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.checksForUpdates = ::looksForUpdates
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.milkdropFactory = ::NativeMilkdrop
         MainActivity.soundTapFactory = MainActivity.phoneSound::open
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
@@ -152,13 +157,13 @@ class SingingTest {
         composeRule.waitUntil(TIMEOUT_MS) { shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
 
     /** LRCLIB has the six lines, three seconds apart or at [times] seconds, timed for a recording [seconds] long, when it says. */
-    private fun lyricsTimedFor(seconds: Int?, times: List<Int> = lines.indices.map { it * 3 }) {
+    private fun lyricsTimedFor(seconds: Int?, times: List<Int> = lines.indices.map { it * 3 }, song: MusicMetadata = MusicMetadata("Demo", "Band")) {
         val synced = lines.zip(times) { line, at -> "[%02d:%02d.00] %s".format(at / 60, at % 60, line) }.joinToString("\n")
         val duration = seconds?.let { "\"duration\":$it," }.orEmpty()
         fake.handler = { request ->
             FakeSpotify.html(
                 request,
-                if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band",$duration"syncedLyrics":"$synced"}]"""
+                if (request.url.host == "lrclib.net") """[{"trackName":"${song.title}","artistName":"${song.artist}",$duration"syncedLyrics":"$synced"}]"""
                 else """{"title":"Demo","author_name":"Band"}"""
             )
         }
@@ -693,6 +698,275 @@ class SingingTest {
         assertFalse(shown(R.string.singing_model_offer))
     }
 
+    private class ModelDownload {
+        val result = CompletableDeferred<Boolean>()
+        val finished = CompletableDeferred<Unit>()
+        @Volatile
+        var cancelled = false
+    }
+
+    private fun withPendingSpeechModelDownload(check: (ModelDownload) -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        // The singing tests normally start in touch mode, where a button can't hold keyboard focus.
+        instrumentation.setInTouchMode(false)
+        try {
+            val download = ModelDownload()
+            singing.missing = true
+            singing.answer = { if (singing.missing) null else sung(SHIFT_MS) }
+            singing.fetched = {
+                try {
+                    download.result.await().also { succeeded ->
+                        singing.missing = !succeeded
+                        download.finished.complete(Unit)
+                    }
+                } catch (e: CancellationException) {
+                    download.cancelled = true
+                    throw e
+                }
+            }
+            openLyrics()
+            plays(positionMs = 1_000)
+            waitUntil { shown(R.string.singing_model_offer) }
+            composeRule.onNodeWithText(app.getString(R.string.singing_model_download)).performClick()
+            waitUntil { singing.fetches == 1 && model().uiState.singingModel == ModelOffer.FETCHING }
+            check(download)
+        } finally {
+            instrumentation.setInTouchMode(true)
+        }
+    }
+
+    private fun assertLateDownloadLeavesTheScreenAlone(download: ModelDownload, succeeded: Boolean, stays: SemanticsNodeInteraction) {
+        stays.requestFocus()
+        stays.assertIsFocused()
+        val hears = singing.hears
+        composeRule.runOnIdle { download.result.complete(succeeded) }
+        waitUntil { download.finished.isCompleted }
+        composeRule.waitForIdle()
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_failed))
+        stays.assertIsFocused()
+        if (succeeded) {
+            // A restart can wait until the next lyric line before opening the microphone.
+            passes(3_500)
+            assertEquals(hears, singing.hears)
+        }
+    }
+
+    @Test
+    fun dismissingTheSpeechModelOfferCancelsTheDownloadAndLeavesFocusAlone() = withPendingSpeechModelDownload { download ->
+        val stays = composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button))
+        stays.requestFocus()
+        stays.assertIsFocused()
+        composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
+        waitUntil { download.cancelled }
+        composeRule.runOnIdle { download.result.complete(false) }
+        composeRule.waitForIdle()
+        assertTrue(singing.missing)
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_failed))
+        assertFalse(shown(R.string.singing_model_offer))
+        stays.assertIsFocused()
+    }
+
+    // A late success after leaving the words, or changing songs, clears nothing that's there and starts no hearing:
+    // the words are closed, or the next song hasn't missed the model yet, so its own play is what hears it. Only a late
+    // failure could show.
+    @Test
+    fun leavingLyricsWinsOverALateSpeechModelFailure() = withPendingSpeechModelDownload { download ->
+        assertLateDownloadLeavesTheScreenAlone(download, false, leaveLyricsForSpeechModelDownload())
+        assertNull(model().uiState.lyricsFor)
+    }
+
+    private fun leaveLyricsForSpeechModelDownload(): SemanticsNodeInteraction {
+        composeRule.runOnIdle { model().dismissLyrics() }
+        val label = app.getString(R.string.lyrics_button)
+        val lyrics = hasText(label) or hasContentDescription(label)
+        return composeRule.onAllNodes(lyrics)[0]
+    }
+
+    @Test
+    fun changingSongsWinsOverALateSpeechModelFailure() = withPendingSpeechModelDownload { download ->
+        val next = changeSongWhileTheSpeechModelDownloads()
+        assertLateDownloadLeavesTheScreenAlone(download, false, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
+        assertEquals(next, model().uiState.lyricsFor)
+    }
+
+    @Test
+    fun notNowCancelsTheDownloadAndKeepsTheNextSongFromOfferingIt() = withPendingSpeechModelDownload { download ->
+        composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
+        waitUntil { download.cancelled }
+        // The next song misses the model too, but it was turned down, so it gets no offer.
+        val next = hearTheNextSongBeforeTheSpeechModelFinishes(download)
+        val stays = composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button))
+        stays.requestFocus()
+        stays.assertIsFocused()
+        composeRule.waitForIdle()
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_offer))
+        assertEquals(next, model().uiState.lyricsFor)
+        stays.assertIsFocused()
+    }
+
+    @Test
+    fun notNowCancelsTheDownloadAndKeepsTheWordsOpenedAgainFromOfferingIt() = withPendingSpeechModelDownload { download ->
+        composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
+        waitUntil { download.cancelled }
+        leaveLyricsForSpeechModelDownload().performClick()
+        waitUntil { model().uiState.lyricLines.size == lines.size }
+        val heard = singing.hears
+        plays()
+        waitUntil { singing.hears > heard }
+        composeRule.waitForIdle()
+        val stays = composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button))
+        stays.requestFocus()
+        stays.assertIsFocused()
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_offer))
+        assertNotNull(model().uiState.lyricsFor)
+        stays.assertIsFocused()
+    }
+
+    private fun changeSongWhileTheSpeechModelDownloads(): MusicMetadata {
+        val next = MusicMetadata("Next", "Other band")
+        composeRule.runOnIdle {
+            lyricsTimedFor(null, song = next)
+            playback.onThePhone = Heard.Song(next, null)
+            playback.playing.value = null
+        }
+        waitUntil { model().uiState.lyricsFor == next && model().uiState.lyricLines.size == lines.size }
+        return next
+    }
+
+    private fun hearTheNextSongBeforeTheSpeechModelFinishes(download: ModelDownload): MusicMetadata {
+        val next = changeSongWhileTheSpeechModelDownloads()
+        val heard = singing.hears
+        plays()
+        // The fake returns null directly when it misses the model, without calling its answer.
+        waitUntil { singing.hears > heard }
+        composeRule.waitForIdle()
+        assertFalse(download.finished.isCompleted)
+        assertNull(model().uiState.singingModel)
+        return next
+    }
+
+    @Test
+    fun aNewSongCanOfferTheSpeechModelAfterTheOldDownloadFails() = withPendingSpeechModelDownload { download ->
+        val next = hearTheNextSongBeforeTheSpeechModelFinishes(download)
+        composeRule.runOnIdle { download.result.complete(false) }
+        waitUntil { download.finished.isCompleted }
+        composeRule.waitForIdle()
+        assertEquals(next, model().uiState.lyricsFor)
+        assertEquals(ModelOffer.MISSING, model().uiState.singingModel)
+        assertTrue(shown(R.string.singing_model_download))
+        assertFalse(shown(R.string.singing_model_failed))
+    }
+
+    @Test
+    fun aNewSongThatMissedTheSpeechModelIsHeardWithItOnceTheOldDownloadSucceeds() = withPendingSpeechModelDownload { download ->
+        val next = hearTheNextSongBeforeTheSpeechModelFinishes(download)
+        val stays = composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button))
+        stays.requestFocus()
+        val hears = singing.hears
+        composeRule.runOnIdle { download.result.complete(true) }
+        waitUntil { download.finished.isCompleted }
+        // The song plays on steadily, with nothing else to start a hearing: it's heard because the model came.
+        // A hearing can wait until the next lyric line before opening the microphone.
+        passes(3_500)
+        waitUntil { singing.hears > hears }
+        waitUntil { model().uiState.lyricsSynced }
+        assertEquals(SHIFT_MS, firstLineMs())
+        assertEquals(next, model().uiState.lyricsFor)
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_offer))
+        stays.assertIsFocused()
+    }
+
+    @Test
+    fun leavingTheNewSongClearsItsWaitingSpeechModelOffer() = withPendingSpeechModelDownload { download ->
+        hearTheNextSongBeforeTheSpeechModelFinishes(download)
+        assertLateDownloadLeavesTheScreenAlone(download, false, leaveLyricsForSpeechModelDownload())
+        assertNull(model().uiState.lyricsFor)
+    }
+
+    @Test
+    fun recreatingLyricsKeepsTheRunningSpeechModelDownload() = withPendingSpeechModelDownload { download ->
+        val before = model()
+        val song = before.uiState.lyricsFor
+        controller = checkNotNull(controller).recreate()
+        composeRule.waitForIdle()
+        assertEquals(before, model())
+        assertEquals(song, model().uiState.lyricsFor)
+        assertEquals(ModelOffer.FETCHING, model().uiState.singingModel)
+        composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)).assertExists()
+        assertFalse(shown(R.string.singing_model_download))
+        // Asking again while it's already running starts no second download.
+        composeRule.runOnIdle { model().fetchSingingModel() }
+        assertEquals(1, singing.fetches)
+        composeRule.runOnIdle { download.result.complete(false) }
+        waitUntil { shown(R.string.singing_model_failed) }
+        assertTrue(shown(R.string.singing_model_download))
+        assertEquals(1, singing.fetches)
+    }
+
+    @Test
+    fun aVoiceCheckDuringADownloadByHandDoesNotOfferTheModelIfItFails() = withPendingSpeechModelDownload { download ->
+        prefs().edit().putBoolean("auto_reports", true).commit()
+        val next = MusicMetadata("Next", "Other band")
+        val words = fake.handler
+        fake.handler = { request -> if (request.url.host == "lrclib.net" && "Next" in request.url.toString()) FakeSpotify.html(request, "[]") else words(request) }
+        composeRule.runOnIdle {
+            playback.onThePhone = Heard.Song(next, null)
+            playback.playing.value = null
+        }
+        waitUntil { model().uiState.lyricsFor == next && !model().findingWords }
+        val heard = singing.hears
+        plays()
+        waitUntil { singing.hears > heard }
+        composeRule.runOnIdle { download.result.complete(false) }
+        waitUntil { download.finished.isCompleted }
+        composeRule.waitForIdle()
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_offer))
+    }
+
+    @Test
+    fun leavingLyricsWinsOverALateAutomaticSpeechModelFailure() {
+        singing.missing = true
+        val gate = CompletableDeferred<Boolean>()
+        val finished = CompletableDeferred<Unit>()
+        singing.autoFetched = { gate.await().also { finished.complete(Unit) } }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { singing.autoFetches == 1 }
+        composeRule.runOnIdle { model().dismissLyrics() }
+        composeRule.runOnIdle { gate.complete(false) }
+        waitUntil { finished.isCompleted }
+        composeRule.waitForIdle()
+        assertNull(model().uiState.singingModel)
+    }
+
+    @Test
+    fun aNewSongCanOfferTheSpeechModelAfterAnAutomaticDownloadFails() {
+        singing.missing = true
+        val gate = CompletableDeferred<Boolean>()
+        val finished = CompletableDeferred<Unit>()
+        singing.autoFetched = { gate.await().also { finished.complete(Unit) } }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { singing.autoFetches == 1 }
+        val next = changeSongWhileTheSpeechModelDownloads()
+        val heard = singing.hears
+        plays()
+        waitUntil { singing.hears > heard }
+        assertEquals(1, singing.autoFetches)
+        composeRule.runOnIdle { gate.complete(false) }
+        waitUntil { finished.isCompleted }
+        composeRule.waitForIdle()
+        assertEquals(next, model().uiState.lyricsFor)
+        assertEquals(ModelOffer.MISSING, model().uiState.singingModel)
+        assertTrue(shown(R.string.singing_model_download))
+    }
+
     @Test
     fun closingTheModelOfferWhileDownloadingCancelsTheDownload() {
         singing.missing = true
@@ -789,14 +1063,16 @@ class SingingTest {
             plays(positionMs = 1_000)
             waitUntil { downloadStarted.count == 0L }
             assertTrue("Expected sound tap to be closed while model downloads", tapClosed.get())
-            // Changing songs or pausing following must not cancel the automatic download: it runs to its end, where
-            // what came isn't the model, so the download by hand is offered.
+            // Changing songs or pausing following must not cancel the automatic download: it runs to its end,
+            // and leaving lyrics keeps a failed download from showing an offer after the words closed.
             composeRule.runOnIdle { model().pauseFollowingNext() }
             composeRule.runOnIdle { model().dismissLyrics() }
             assertNull(model().uiState.singingModel)
             releaseDownload.countDown()
             assertTrue(downloadDone.await(5, TimeUnit.SECONDS))
-            waitUntil { model().uiState.singingModel == ModelOffer.MISSING }
+            waitUntil { whisperDir.listFiles().orEmpty().isEmpty() }
+            composeRule.waitForIdle()
+            assertNull(model().uiState.singingModel)
             assertFalse("Expected automatic model download to survive song change", downloadCancelled.get())
         } finally {
             MainActivity.cleanSoundFactory = cleanSound
