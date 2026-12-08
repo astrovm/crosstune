@@ -592,7 +592,10 @@ pitest {
     pitestVersion.set(providers.gradleProperty("pitest.version"))
     targetClasses.set(providers.gradleProperty("mutateClasses").map { it.split(",") }.orElse(listOf("com.astrovm.crosstune.*")))
     providers.gradleProperty("mutateTests").orNull?.let { targetTests.set(it.split(",")) }
-    providers.gradleProperty("mutateLines").orNull?.let { features.set(listOf("+CHANGED(file[$it])")) }
+    // The plugin adds each kept mutant's Compose shape to labels[...], which scripts/mutants-part/mutants_part.py
+    // reads to say what would kill the ones that live.
+    val shapes = layout.buildDirectory.file("mutants/shapes.tsv").get().asFile.path
+    providers.gradleProperty("mutateLines").orNull?.let { features.set(listOf("+CHANGED(file[$it] labels[$shapes])")) }
     // The store's screenshots aren't tests of what the app does, and take long to draw; the song check asks real services;
     // the notices check reads the build, not the app. The counted tests run as in the unit tests: each text read once,
     // shorter, and nothing judged, as only the work-count agent counts. LongTitlesTest reads thousands
@@ -622,6 +625,11 @@ afterEvaluate {
     tasks.withType<pl.droidsonroids.gradle.pitest.PitestTask>().configureEach {
         providers.gradleProperty("mutateLines").orNull?.let {
             inputs.file(it).withPathSensitivity(PathSensitivity.NONE)
+            // The Compose shapes are part of what a run gives: a run the build cache gives back brings them too.
+            // The plugin adds to the file, so each run starts it empty.
+            val shapes = layout.buildDirectory.file("mutants/shapes.tsv")
+            outputs.file(shapes).withPropertyName("composeShapes")
+            doFirst { shapes.get().asFile.delete() }
         }
         dependsOn(robolectricDeps)
         // What the unit tests run with, like the app's resources, which Robolectric reads. The app's own
