@@ -24,6 +24,7 @@ import com.astrovm.crosstune.ui.theme.LightColorScheme
 import com.astrovm.crosstune.ui.theme.Palette
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,7 +42,7 @@ class CrosstuneWidgetTest {
     private val app: Context = ApplicationProvider.getApplicationContext()
     private val song = WidgetSong("Song", "Artist, Spotify", "https://open.spotify.com/track/1", null)
     private val paste = Intent(MainActivity.ACTION_PASTE_FROM_CLIPBOARD).setClassName(app, MainActivity.PASTE_ALIAS)
-    private val withCover = song.copy(title = "Covered", subtitle = "Band, Deezer", url = "https://open.spotify.com/track/2", cover = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888))
+    private val withCover = song.copy(title = "Covered", subtitle = "Band, Deezer", url = "https://open.spotify.com/track/2", cover = WidgetCover("https://example.com/covered.png", Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)))
 
     @Before
     fun clearHistory() {
@@ -169,7 +170,7 @@ class CrosstuneWidgetTest {
         assertEquals(listOf("Track", "Album"), songs.map { it.title })
         assertEquals("Band, Spotify", songs[0].subtitle)
         assertEquals("${app.getString(R.string.type_album)}, Deezer", songs[1].subtitle)
-        assertEquals(CrosstuneWidget.COVER_PIXELS, checkNotNull(songs[0].cover) { "Expected songs[0].cover to be non-null" }.width)
+        assertEquals(CrosstuneWidget.COVER_PIXELS, checkNotNull(songs[0].cover) { "Expected songs[0].cover to be non-null" }.bitmap.width)
         assertNull(songs[1].cover)
     }
 
@@ -212,6 +213,44 @@ class CrosstuneWidgetTest {
     private companion object {
         /** Glance gives up after 2 seconds, which a busy CI machine can take just to start. */
         val WIDGET_TIMEOUT = 10.seconds
+    }
+
+    @Test
+    fun aCoverReadAgainIsTheSameCover() = runBlocking {
+        // So the widget's session, reading Recent again after a change elsewhere, finds nothing new to draw.
+        val cover = "https://example.com/cover.png"
+        File(app.cacheDir, "artwork").apply { mkdirs() }.resolve(sha256(cover)).outputStream().use {
+            Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+            .add(HistoryEntry(MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1"), MusicMetadata("Track", "Band", artworkUrl = cover)))
+
+        val first = CrosstuneWidget.widgetSongs(app)
+        val again = CrosstuneWidget.widgetSongs(app)
+
+        assertNotNull(first.single().cover)
+        assertEquals(first, again)
+        assertEquals(first.hashCode(), again.hashCode())
+    }
+
+    @Test
+    fun aNewPictureAtTheSameAddressIsANewCover() = runBlocking {
+        // A YouTube video's thumbnail keeps its address when it changes.
+        val cover = "https://i.ytimg.com/vi/video/mqdefault.jpg"
+        fun pictured(color: Int) = File(app.cacheDir, "artwork").apply { mkdirs() }.resolve(sha256(cover)).outputStream().use {
+            Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+        HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+            .add(HistoryEntry(MusicLink(MusicService.YOUTUBE_MUSIC, ItemType.TRACK, "video", "https://music.youtube.com/watch?v=video"), MusicMetadata("Track", "Band", artworkUrl = cover)))
+        pictured(android.graphics.Color.RED)
+        val first = CrosstuneWidget.widgetSongs(app)
+        pictured(android.graphics.Color.BLUE)
+        val changed = CrosstuneWidget.widgetSongs(app)
+
+        assertNotEquals(first, changed)
+        // Covers are known by address first, as their hash is, so the same picture elsewhere is another.
+        val picture = checkNotNull(changed.single().cover).bitmap
+        assertNotEquals(WidgetCover(cover, picture), WidgetCover("https://i.ytimg.com/vi/other/mqdefault.jpg", picture))
     }
 
     @Test
