@@ -242,6 +242,9 @@ internal class CutTitle(private val title: String) {
 
     override fun toString() = before(cuts)
 
+    /** Whether no cut took the letter at [place]. */
+    fun isKept(place: Int) = cutBy[place] == KEPT
+
     companion object {
         /** [cutEach] looks at the whole title. */
         const val ALL = -1

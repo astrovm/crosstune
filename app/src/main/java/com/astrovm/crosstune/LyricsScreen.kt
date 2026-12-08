@@ -79,7 +79,6 @@ import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import android.icu.text.BreakIterator
 import androidx.compose.foundation.systemGestureExclusion
 import android.os.SystemClock
@@ -3203,7 +3202,7 @@ private fun wordLink(word: Word, picked: Boolean, highlight: SpanStyle, onPick: 
     LinkAnnotation.Clickable(word.text, TextLinkStyles(if (picked) highlight else SpanStyle(textDecoration = TextDecoration.Underline))) { onPick(word) }
 
 /**
- * [parts] of a line with their readings over them, wrapping as the lyrics do, each piece of one of
+ * [parts] of a line with their readings over them, wrapping as the lyrics do, the letters of each of
  * [words] a link to it. The word looked up stands out.
  */
 @Composable
@@ -3221,24 +3220,29 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
     val style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
     val over = readingStyle(style, scale)
     val highlight = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, color = MaterialTheme.colorScheme.onPrimaryContainer)
-    FlowRow(modifier = Modifier.testTag(STUDY_LINE_TAG)) {
-        var at = 0
-        parts.forEach { part ->
-            // A part with a reading stays whole; one without wraps as the lyrics do.
-            val pieces = if (part.reading == null) WORDS.matchesIn(part.text).map { it.value }.toList() else listOf(part.text)
-            pieces.forEach { piece ->
-                val start = at
-                at += piece.length
-                val word = spans.firstOrNull { start in it.first }?.second
-                val shown = buildAnnotatedString {
-                    append(piece)
-                    if (word != null) addLink(wordLink(word, word == picked, highlight, onPick), 0, piece.trimEnd().length)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.align(Alignment.Bottom)) {
-                    if (part.reading != null) Text(part.reading, style = over, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(shown, style = style)
-                }
+    val rightToLeftApp = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val line = remember(parts, rightToLeftApp) {
+        // A part with a reading stays whole; one without wraps as the lyrics do, a word in Arabic or Hebrew whole.
+        val units = parts.flatMap { part -> if (part.reading == null) wordsWhole(WORDS.matchesIn(part.text).map { it.value }.toList()).map(::Ruby) else listOf(part) }
+        bidiLine(units.map(::listOf), rightToLeftApp)
+    }
+    val measurer = rememberTextMeasurer()
+    val space = remember(measurer, style) { measurer.measure(" ", style).multiParagraph.maxIntrinsicWidth.roundToInt() }
+    // Arabic or Hebrew words in the line read right to left, as they would in one Text of it.
+    BidiRows(line, space, Modifier.testTag(STUDY_LINE_TAG)) { piece ->
+        val end = piece.start + piece.text.length
+        // Each word the piece has letters of a link over just those, so a comma or question mark after a word isn't part of it.
+        val shown = buildAnnotatedString {
+            append(piece.text)
+            spans.forEach { (range, word) ->
+                val from = maxOf(range.first, piece.start)
+                val to = minOf(range.last + 1, end)
+                if (from < to) addLink(wordLink(word, word == picked, highlight, onPick), from - piece.start, to - piece.start)
             }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (piece.reading != null) Text(piece.reading, style = over, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(shown, style = style.copy(textDirection = piece.direction))
         }
     }
 }
@@ -3498,12 +3502,6 @@ private fun WholeWordsRuby(parts: List<Ruby>, style: TextStyle, scale: Float) {
     }
 }
 
-/** Text as big as it's set, [largest], or as [wholeWordsSize] makes it smaller. */
-private data class WholeWords(private val largest: TextUnit) : TextAutoSize {
-    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
-        wholeWordsSize(text.text, largest, kept = emptySet(), fits = { true }) { performLayout(constraints, text, it) }
-}
-
 /** Whether each of [readings], over words in [style] made a given size and [scale] times as big as them, is no wider than [width]. */
 internal fun TextMeasurer.readingsFit(readings: List<String>, style: TextStyle, scale: Float, width: Int): (TextUnit) -> Boolean =
     { size -> readings.all { measure(it, readingStyle(style.copy(fontSize = size), scale)).size.width <= width } }
@@ -3526,17 +3524,11 @@ internal fun insideReadPieces(parts: List<Ruby>): Set<Int> {
  */
 internal fun wholeWordsSize(text: String, largest: TextUnit, kept: Set<Int>, fits: (TextUnit) -> Boolean, layout: (TextUnit) -> TextLayoutResult): TextUnit {
     val breaks = BreakIterator.getLineInstance().apply { setText(text) }
-    var size = largest.value
-    while (size > SMALLEST_FITTED.value) {
+    return wholeWordsSize(largest.value, SMALLEST_FITTED.value) { size ->
         val laidOut = layout(size.sp)
-        if ((0 until laidOut.lineCount - 1).map(laidOut::getLineEnd).all { breaks.isBoundary(it) && it !in kept } && fits(size.sp)) return size.sp
-        size -= FITTING_STEP
-    }
-    return SMALLEST_FITTED
+        (0 until laidOut.lineCount - 1).map(laidOut::getLineEnd).any { !breaks.isBoundary(it) || it in kept } || !fits(size.sp)
+    }.sp
 }
-
-/** How much smaller, in sp, each size [WholeWords] tries is than the last. */
-internal const val FITTING_STEP = 0.5f
 
 /**
  * What ChatGPT says the whole song is about, as it writes it; or that the plan's used up, or it
