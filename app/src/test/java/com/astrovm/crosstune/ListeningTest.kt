@@ -4210,6 +4210,19 @@ class ListeningTest {
     }
 
     @Test
+    fun calibratingAVideoStopsWhenAnotherAppNeedsNoLead() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, recording = "$YOUTUBE:demo", opened = null, appPackage = YOUTUBE)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // Switched to a music app with no length to tell, which needs no lead heard, while calibrating the video:
+        // nobody asked to listen along, so it stops listening instead of hearing the other app.
+        composeRule.runOnIdle { phone.playing.value = Following(PlaybackClock(20_000, SystemClock.elapsedRealtime()), "Music", canSeek = true, appPackage = NEWPIPE) }
+        composeRule.waitForIdle()
+        assertFalse(controllerModel().uiState.listeningAlong)
+        assertEquals(1, hearing.listens)
+    }
+
+    @Test
     fun wordsOpenedAgainByEarWhileAnotherAppPlaysAreLinedUpByThatHearing() {
         val hearing = FakeHearing()
         val phone = videoLinedUp(hearing)

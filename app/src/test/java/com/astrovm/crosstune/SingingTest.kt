@@ -34,6 +34,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -2074,6 +2075,27 @@ class SingingTest {
         composeRule.runOnIdle { heard.complete(sung(SHIFT_MS)) }
         composeRule.waitForIdle()
         assertEquals("a while heard in the first app was placed in the next", 6_000L, model().uiState.lyricLines[2].timeMs)
+    }
+
+    @Test
+    fun aDoubtFromMusicAloneInOnePlayDoesntStartHearingSingingInAnotherVideosIntro() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        lyricsTimedFor(180, times)
+        val rest = CompletableDeferred<Sung?>()
+        singing.early = { musicAlone() }
+        // Suspended off the main thread, as real audio capture is, so cancelling the first while doesn't clear the doubt before the next play is checked.
+        singing.answer = { withContext(Dispatchers.Default) { rest.await() } }
+        openLyrics()
+        plays(durationMs = 180_000)
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.following?.timingKnown == false }
+        // Another video, longer, in its intro where the song may not have started yet: singing isn't heard there.
+        composeRule.runOnIdle {
+            playback.playing.value = Following(PlaybackClock(3_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, appPackage = "com.google.android.youtube", video = true, durationMs = 240_000, recording = "video:live")
+        }
+        composeRule.waitForIdle()
+        assertEquals("started hearing singing in the next video's intro", 1, singing.hears)
+        rest.complete(null)
     }
 
     @Test

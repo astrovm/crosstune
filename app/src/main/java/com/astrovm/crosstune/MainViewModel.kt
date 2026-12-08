@@ -4355,16 +4355,7 @@ internal class MainViewModel(
                 // Gone on to another video of the song, or to another app, it's heard and lined up again, as a new play
                 // would be: how far the last one was ahead, where the song was heard in it and where its lines were heard
                 // sung, by its clock, say nothing of this one.
-                if (playing?.let(::playsAnother) == true) {
-                    newPlay()
-                    hear(null)
-                    handGap = handGap?.let { hand -> hand.copy(leads = hand.leads.map { it.copy(here = false) }) }
-                    // A hearing begun in the last one, answered now, would be taken for one of this one: it's heard afresh.
-                    if (alongJob?.isActive == true) {
-                        pauseListeningAlong()
-                        listenAlong()
-                    }
-                }
+                if (playing?.let(::playsAnother) == true) switchedPlay()
                 playing?.clock?.let(::noteClock)
                 // Listening by itself only lines up what the app plays: once it plays this no more, there's
                 // nothing for it, and the microphone would hear the room, as between two songs.
@@ -4550,6 +4541,24 @@ internal class MainViewModel(
     }
 
     /**
+     * Another video of the song, or another app, plays it now: forgets what was learnt of the last one and drops any
+     * hearing begun in it. Auto-calibration starts again below only if this play needs it; manual listening goes on afresh.
+     */
+    private fun switchedPlay() {
+        newPlay()
+        hear(null)
+        handGap = handGap?.let { hand -> hand.copy(leads = hand.leads.map { it.copy(here = false) }) }
+        if (alongJob?.isActive != true) return
+        pauseListeningAlong()
+        if (autoCalibrating) {
+            autoCalibrating = false
+            uiState = uiState.copy(listeningAlong = false)
+        } else {
+            listenAlong()
+        }
+    }
+
+    /**
      * Forgets what was learnt of what played: where its clock was, the singing heard by it, and how far it's ahead of the
      * words, with the hearings that was learnt by, so the next play is heard and lined up again, or its lead loaded.
      */
@@ -4561,6 +4570,7 @@ internal class MainViewModel(
         clockSure = false
         lastAppClock = null
         forgetHeard()
+        unheard = false
         sungWhereTimed = false
         heardThisTime = false
         farOffMs = null
