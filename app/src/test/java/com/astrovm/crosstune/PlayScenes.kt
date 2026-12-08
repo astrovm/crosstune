@@ -144,6 +144,7 @@ internal object PlayScenes {
         override fun repeats(app: MediaController): Repeat? = null
         override fun repeat(app: MediaController, how: Repeat) = Unit
         override fun watch(app: MediaController, handler: Handler, changed: (Repeat?) -> Unit): () -> Unit = {}
+        override fun retain(active: Set<MediaSession.Token>) = Unit
         override fun afterTold(act: () -> Unit) = act()
     }
 

@@ -7502,12 +7502,13 @@ class MainActivityTest {
 
     @Test
     fun theSourcesCountLeavesOutSitesWithNoSwitch() {
+        LinkInterception(app).setEnabled(MusicService.SPOTIFY, true)
         launch()
         openSettings()
 
         val switches = MusicService.entries.count { it.opensTappedLinks }
-        val total = string(R.string.visuals_list_summary, 0, switches).substringAfter("0")
-        composeRule.onNodeWithText(total, substring = true).assertIsDisplayed()
+        // Whole, so what is counted as on and as a switch both show: a site with no switch is neither, and is not counted off for it.
+        composeRule.onNodeWithText(string(R.string.visuals_list_summary, 1, switches)).assertIsDisplayed()
     }
 
     @Test
