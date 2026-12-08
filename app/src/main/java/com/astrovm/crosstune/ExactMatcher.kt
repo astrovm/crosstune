@@ -1593,7 +1593,7 @@ internal class ExactMatcher(
 
     private fun conflictingLengths(rows: List<Row>, names: Names, sourceLength: Long?): List<Long> =
         rows.filter { row -> disprovesSongLength(row, names, sourceLength) ||
-            isTheSongInAnotherScript(row, names) && !fitsSource(row, sourceLength) }.mapNotNull(Row::lengthMs)
+            anotherScriptSong(row, names) && !fitsSource(row, sourceLength) }.mapNotNull(Row::lengthMs)
 
     private fun disprovesSongLength(row: Row, names: Names, sourceLength: Long?): Boolean =
         row.id != null && !fitsReleaseLength(row, sourceLength) && knownArtist(row.details.first(), names) &&
@@ -2914,13 +2914,16 @@ internal class ExactMatcher(
      * Thesis" for "A Cruel Angel's Thesis"), or a Latin spelling of a known title. Its artist is the song's
      * and it is within three seconds of a known recording.
      */
-    private fun isTheSongInAnotherScript(row: Row, names: Names): Boolean {
+    private fun isTheSongInAnotherScript(row: Row, names: Names): Boolean =
+        anotherScriptSong(row, names) && !isAnotherTake(row, names)
+
+    /** [isTheSongInAnotherScript] before ruling out another take, so an off-length take still flags a conflicting length. */
+    private fun anotherScriptSong(row: Row, names: Names): Boolean {
         val length = row.lengthMs ?: return false
         if (row.id == null || names.lengthsMs.none { kotlin.math.abs(length - it) <= SAME_RECORDING_LENGTH_MS }) return false
         if (row.name.none { it.isLetter() && it.code > 0x7f }) return false
         val anotherScript = namedInAnotherScript(row.name)
         if (!anotherScript && !sameLatinSpelling(row.name, names)) return false
-        if (isAnotherTake(row, names)) return false
         return knownArtist(row.details.first(), names)
     }
 

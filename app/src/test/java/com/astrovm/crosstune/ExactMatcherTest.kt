@@ -1355,6 +1355,29 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun anOffLengthOtherTakeRowStillGuardsVideoFallback() = runBlocking {
+        // An off-length other-script row of another take still flags a conflicting length so mismatched videos do not open.
+        val editions = appleSong("Ballade", "Fake Band", 90_000, album = "Fake Album") + "," +
+            appleSong("Ballade", "Fake Band", 180_000, id = 8, album = "Live at Budokan")
+        val offVocal = youTubeMusicRow("こころ (オフ・ヴォーカル)", "Fake Band • Live Best • 1:32", videoId = "song0000000")
+        val fan = youTubeMusicRow("Fake Band - Ballade (Full Version)", "Fan • 1M views • 3:00", videoId = "fan00000000")
+        namesAndTabs(songs = listOf(offVocal), videos = listOf(fan), apple = mapOf("AR" to editions))
+        assertNull(matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Ballade", "Fake Band", lengthMs = 30_000)))
+
+        val longOffVocal = youTubeMusicRow("君と僕 (オフ・ヴォーカル)", "Fake Band • Live Best • 3:00", videoId = "song0000001")
+        val otherVideo = youTubeMusicRow("さようなら", "Fake Band - Topic • 1M views • 1:34", videoId = "vid00000000")
+        namesAndTabs(songs = listOf(longOffVocal), videos = listOf(otherVideo), apple = mapOf("AR" to editions))
+        val picker = ExactMatcher(fake.client(), "AR", pick = { _, _, _ -> 0 })
+        assertNull(picker.find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Ballade", "Fake Band", lengthMs = 90_000)))
+
+        val acoustic = youTubeMusicRow("さくら (Acoustic)", "Fake Band • Fake Album • 1:32", videoId = "song0000002")
+        val shortVideo = youTubeMusicRow("Fake Song (Instrumental) (Full Version)", "Fake Band • 1M views • 0:30", videoId = "vid00000001")
+        namesAndTabs(songs = listOf(acoustic), videos = listOf(shortVideo),
+            apple = mapOf("AR" to appleSong("Fake Song (Instrumental)", "Fake Band", 90_000, album = "Fake Album")))
+        assertNull(matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Fake Song (Instrumental)", "Fake Band", lengthMs = 180_000)))
+    }
+
+    @Test
     fun aSongInAnotherScriptMayBeAsFarFromTheKnownLengthAsTheSameSongIsAndNoFarther() {
         val angel = MusicMetadata("A Cruel Angel's Thesis", "Yoko Takahashi")
         val named = "残酷な天使のテーゼ - Zankoku na Tenshi no Thesis"
