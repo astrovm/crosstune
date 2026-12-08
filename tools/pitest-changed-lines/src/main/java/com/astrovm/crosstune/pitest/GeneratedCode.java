@@ -2,11 +2,9 @@ package com.astrovm.crosstune.pitest;
 
 import java.util.HashSet;
 import java.util.Set;
-import java.util.regex.Pattern;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.FieldInsnNode;
-import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
@@ -19,16 +17,17 @@ import org.objectweb.asm.tree.analysis.SourceValue;
 /**
  * What Kotlin and Compose add to the app's code rather than what it says, which no test of the app
  * can tell is changed:
- * - Compose's bit masks of which arguments changed ($changed, $dirty, $default) and of which classes
- *   are stable ($stable), and its checks on the Composer, like whether to skip. They only change how
- *   much gets drawn again.
+ * - Compose's bit masks of which classes are stable ($stable), and its checks on the Composer, like
+ *   whether to skip. They only change how much gets drawn again. Its masks of which arguments changed
+ *   ($changed, $dirty, $default) and whether a key changed (Composer.changed) stay: they also decide
+ *   what's shown, as when a default is filled in or a remember worked out again, and ComposeShape
+ *   names each mutant of them with what kills it.
  * - A coroutine's state machine: whether a call suspended, and the Unit it returns, which nothing reads.
  * Their mutants are described as any other's, like "negated conditional", so they're told by where
  * the values the mutated instruction takes come from.
  */
 final class GeneratedCode {
 
-    private static final Pattern MASK = Pattern.compile("\\$(changed|dirty|default)\\d*");
     private static final Set<String> COMPOSER = Set.of(
         "androidx/compose/runtime/Composer",
         "androidx/compose/runtime/Composer$Companion",
@@ -86,9 +85,12 @@ final class GeneratedCode {
         return false;
     }
 
-    /** Compose's: a call on the Composer, or whether a class is stable. */
+    /** Compose's: a call on the Composer but whether something changed, or whether a class is stable. */
     private static boolean composersOwn(AbstractInsnNode source) {
-        if (source instanceof MethodInsnNode) return COMPOSER.contains(((MethodInsnNode) source).owner);
+        if (source instanceof MethodInsnNode) {
+            MethodInsnNode call = (MethodInsnNode) source;
+            return COMPOSER.contains(call.owner) && !call.name.startsWith("changed");
+        }
         return source instanceof FieldInsnNode && ((FieldInsnNode) source).name.equals("$stable");
     }
 
@@ -107,9 +109,8 @@ final class GeneratedCode {
             || suspendLambda && method.name.equals("invoke") && call.name.equals("invokeSuspend");
     }
 
-    /** A mask by its name, or an int kept in a local of its own, by what was stored there. */
+    /** An int kept in a local of its own, by what was stored there. */
     private boolean generated(VarInsnNode load, Set<AbstractInsnNode> seen) {
-        if (MASK.matcher(nameOf(load)).matches()) return true;
         for (AbstractInsnNode store : storesTo(load)) {
             if (!seen.add(store)) continue;
             if (store.getOpcode() == Opcodes.ISTORE && takesGenerated(store, seen)) return true;
@@ -135,15 +136,6 @@ final class GeneratedCode {
     private Set<AbstractInsnNode> storesTo(VarInsnNode load) {
         Frame<SourceValue> frame = frames[method.instructions.indexOf(load)];
         return frame == null ? Set.of() : frame.getLocal(load.var).insns;
-    }
-
-    private String nameOf(VarInsnNode load) {
-        int at = method.instructions.indexOf(load);
-        if (method.localVariables == null) return "";
-        for (LocalVariableNode local : method.localVariables) {
-            if (local.index == load.var && method.instructions.indexOf(local.start) <= at && at < method.instructions.indexOf(local.end)) return local.name;
-        }
-        return "";
     }
 
     /** How many values off the stack an instruction a mutant can change takes. */

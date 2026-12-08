@@ -14,6 +14,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.getBoundsInRoot
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -101,7 +103,7 @@ class CardTypesPanelTest {
                 val drawn = nodes[index].getBoundsInRoot()
                 assertTrue("$mark at $drawn", drawn.right > drawn.left && drawn.bottom > drawn.top && drawn.left >= root.left && drawn.right <= root.right)
                 val layouts = mutableListOf<TextLayoutResult>()
-                nodes[index].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                nodes[index].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
                 // A letter as big as the 14 or 24 dp icons it stands with, not grown with the font as words are.
                 val letter = with(density) { layouts.single().layoutInput.style.fontSize.toPx().toDp() }
                 assertTrue("$mark is $letter", listOf(14.dp * 0.85f, 24.dp * 0.85f).any { (it - letter).value in -0.5f..0.5f })
@@ -139,6 +141,20 @@ class CardTypesPanelTest {
         // Back in the list, a second new one takes the next free name.
         composeRule.onNodeWithText(string(R.string.card_type_new)).performClick()
         assertEquals("type1", state.cardTypes.last().id)
+    }
+
+    @Test
+    fun aCursorPutInAPresetsNameLeavesItsNameAsItIs() {
+        show()
+        openOptions()
+        edit(string(R.string.card_type_read))
+        // Its name follows the app's language until it is typed over.
+        assertNull(read.name)
+        composeRule.onNode(hasSetTextAction()).performTextInputSelection(TextRange(0))
+        composeRule.waitForIdle()
+        assertNull(read.name)
+        assertTrue(changes.isEmpty())
+        composeRule.onNodeWithContentDescription(string(R.string.card_type_reset)).assertDoesNotExist()
     }
 
     @Test

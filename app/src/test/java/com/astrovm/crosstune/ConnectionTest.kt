@@ -9,6 +9,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +51,47 @@ class ConnectionTest {
         // No longer watched, Android isn't asked to say.
         watching.cancel()
         assertTrue(shadowOf(connectivity).networkCallbacks.isEmpty())
+    }
+
+    @Test
+    fun theNetworkInUseCostsNoDataOnlyWhenThereIsOneAndAndroidSaysItIsNotMetered() {
+        // Wi-Fi costs none.
+        app.useNetwork(NETWORK_WIFI)
+        assertNotNull(app.unmeteredNetwork())
+        // Mobile data does.
+        app.useNetwork(NETWORK_MOBILE)
+        assertNull(app.unmeteredNetwork())
+        // With none in use, Android says it's metered, though Robolectric's own answer is not.
+        app.useNetwork(null)
+        assertNull(app.unmeteredNetwork())
+    }
+
+    @Test
+    fun theNetworkIsAskedWhatItselfCostsAndNotWhatTheOneInUseNowDoes() {
+        // Wi-Fi in use, as Android's own word on "the active network" has it, but this network says it's metered:
+        // the phone moved from one to the other between the two questions, and it's the network that's bound.
+        app.useNetwork(NETWORK_WIFI)
+        val network = checkNotNull(connectivity.activeNetwork) { "Expected an active network" }
+        shadowOf(connectivity).setNetworkCapabilities(network, capabilities())
+        assertNull(app.unmeteredNetwork())
+        // And the other way round: the one in use costs data, but this network doesn't.
+        app.useNetwork(NETWORK_MOBILE)
+        val mobile = checkNotNull(connectivity.activeNetwork) { "Expected an active network" }
+        shadowOf(connectivity).setNetworkCapabilities(mobile, capabilities(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+        assertEquals(mobile, app.unmeteredNetwork())
+        // With no word from the network at all, it's taken to cost data.
+        shadowOf(connectivity).setNetworkCapabilities(mobile, null)
+        assertNull(app.unmeteredNetwork())
+    }
+
+    @Test
+    fun theBigDownloadsMayStartOnlyOnANetworkThatCostsNoData() {
+        app.useNetwork(NETWORK_WIFI)
+        assertTrue(app.onUnmeteredNetwork())
+        app.useNetwork(NETWORK_MOBILE)
+        assertFalse(app.onUnmeteredNetwork())
+        app.useNetwork(null)
+        assertFalse(app.onUnmeteredNetwork())
     }
 
     @Test
