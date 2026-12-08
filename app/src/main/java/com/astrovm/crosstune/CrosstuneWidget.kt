@@ -10,6 +10,17 @@ import com.astrovm.crosstune.ui.theme.wallpaperColors
 import com.astrovm.crosstune.ui.theme.Palette
 import androidx.glance.appwidget.updateAll
 import android.content.Context
+import androidx.annotation.VisibleForTesting
+import okhttp3.OkHttpClient
+import android.content.SharedPreferences
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
@@ -63,7 +74,17 @@ import com.astrovm.crosstune.ui.theme.LightColorScheme
 import java.io.File
 
 /** One song in the widget, as Recent shows it, with its cover made small enough for a widget. */
-internal data class WidgetSong(val title: String, val subtitle: String, val url: String, val cover: Bitmap?)
+internal data class WidgetSong(val title: String, val subtitle: String, val url: String, val cover: WidgetCover?)
+
+/**
+ * A song's cover as the widget draws it: the same cover read again is the same, but a new picture at the same address,
+ * as when a YouTube video's thumbnail changes, isn't.
+ */
+internal class WidgetCover(private val url: String, val bitmap: Bitmap) {
+    override fun equals(other: Any?) = other is WidgetCover && other.url == url && other.bitmap.sameAs(bitmap)
+
+    override fun hashCode() = url.hashCode()
+}
 
 /** Places [CrosstuneWidget] on the home screen. */
 class CrosstuneWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -80,16 +101,68 @@ class CrosstuneWidget : GlanceAppWidget() {
 
     override val sizeMode = SizeMode.Responsive(setOf(PILL, NARROW_LIST, LIST))
 
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val songs = widgetSongs(context)
-        val palette = widgetPalette(context)
-        provideContent { WidgetTheme(palette) { WidgetContent(songs) } }
-    }
+    override suspend fun provideGlance(context: Context, id: GlanceId) =
+        provideFollowing(context, FOLLOWED, {
+            // The color is read with Recent, before the covers download: read after them, a color that changed meanwhile
+            // would be drawn with Recent from before.
+            val palette = widgetPalette(context)
+            Drawn(widgetSongs(context), palette)
+        }) { now ->
+            WidgetTheme(now.palette) { WidgetContent(now.songs) }
+        }
+
+    /** What the widget shows: Recent's songs, in the app's color. */
+    private data class Drawn(val songs: List<WidgetSong>, val palette: Palette)
 
     internal companion object {
         val PILL = DpSize(110.dp, 40.dp)
         val NARROW_LIST = DpSize(110.dp, 110.dp)
         val LIST = DpSize(260.dp, 110.dp)
+
+        /** What the widget shows comes from these: Recent, Spotify's words that come off it, and the color. */
+        private val FOLLOWED = setOf(HistoryStore.KEY_HISTORY, RecommendedWords.KEY, MainViewModel.KEY_PALETTE)
+
+        /**
+         * Draws [content] with what [read] gives, read again each time one of [keys] changes in the app's preferences.
+         * While a widget's session runs, the app's redraw only composes it again, so the widget follows what it shows
+         * itself. It listens before it first reads, so nothing that changes during that read is lost, and reads once
+         * for all the sizes it's drawn at, away from the main thread. What reads the same as before draws nothing new.
+         */
+        suspend fun <T> GlanceAppWidget.provideFollowing(context: Context, keys: Set<String>, read: suspend () -> T, content: @Composable (T) -> Unit): Nothing =
+            coroutineScope {
+                val preferences = widgetPreferences(context)
+                val changed = Channel<Unit>(Channel.CONFLATED)
+                // Android holds a listener weakly: this one stays as long as the session does, here.
+                val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key in keys) changed.trySend(Unit) }
+                preferences.registerOnSharedPreferenceChangeListener(listener)
+                // Away from the main thread: all of Recent is read and parsed, with its covers.
+                val reading = suspend { withContext(widgetReads) { read() } }
+                try {
+                    var first = reading()
+                    // What changed while it read is read once more before it's drawn, so it isn't drawn as it was. Only
+                    // once: changes that keep coming are drawn as they're read, after.
+                    if (changed.tryReceive().isSuccess) first = reading()
+                    val now = MutableStateFlow(first)
+                    launch { for (change in changed) now.value = reading() }
+                    provideContent {
+                        val shown by now.collectAsState()
+                        content(shown)
+                    }
+                } finally {
+                    preferences.unregisterOnSharedPreferenceChangeListener(listener)
+                }
+            }
+
+        /**
+         * Where a widget reads and listens for what it shows: the app's preferences; a test hands its own, to count who
+         * listens and reads.
+         */
+        @VisibleForTesting
+        internal var widgetPreferences: (Context) -> SharedPreferences = { it.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE) }
+
+        /** Where a widget reads Recent, its covers and its color; a test hands its own, to know when reading is done. */
+        @VisibleForTesting
+        internal var widgetReads: CoroutineDispatcher = Dispatchers.IO
 
         /** Below this height there's only room for the button. */
         val LIST_MIN_HEIGHT = 100.dp
@@ -105,7 +178,7 @@ class CrosstuneWidget : GlanceAppWidget() {
 
         /** The color picked in the app, so the widgets wear it too. */
         fun widgetPalette(context: Context): Palette =
-            savedPalette(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE).getString(MainViewModel.KEY_PALETTE, null))
+            savedPalette(widgetPreferences(context).getString(MainViewModel.KEY_PALETTE, null))
 
         /** The app's colors on the home screen: the wallpaper's where it's picked and Android shares it, or else [palette]'s. */
         @Composable
@@ -126,13 +199,14 @@ class CrosstuneWidget : GlanceAppWidget() {
             LyricsWidget().updateAll(context)
         }
 
-        /** One client for every update's covers, rather than a new one, with its own pool, each time. */
-        private val client by lazy { httpClient() }
+        /** One client for every update's covers, rather than a new one, with its own pool, each time; a test hands its own. */
+        @VisibleForTesting
+        internal var coverClient: Lazy<OkHttpClient> = lazy { httpClient() }
 
         /** Recent, newest first, with the covers the app already saved, or downloads them, a few at once. */
         suspend fun widgetSongs(context: Context): List<WidgetSong> = coroutineScope {
-            val preferences = context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
-            val artwork = ArtworkLoader(client, cacheDir = File(context.cacheDir, ARTWORK_DIR), keptDir = File(context.noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"))
+            val preferences = widgetPreferences(context)
+            val artwork = ArtworkLoader(coverClient.value, cacheDir = File(context.cacheDir, ARTWORK_DIR), keptDir = File(context.noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"))
             val downloads = Semaphore(COVERS_AT_ONCE)
             HistoryStore(preferences).load().map { entry -> async {
                 val details = listOf(
@@ -140,7 +214,9 @@ class CrosstuneWidget : GlanceAppWidget() {
                     entry.metadata.artist,
                     entry.link.service?.let { context.getString(it.labelRes) }.orEmpty()
                 ).filter { it.isNotBlank() }.joinToString(", ")
-                val cover = entry.metadata.artworkUrl?.let { url -> downloads.withPermit { artwork.load(url) } }?.asAndroidBitmap()?.scale(COVER_PIXELS, COVER_PIXELS)
+                val cover = entry.metadata.artworkUrl?.let { url ->
+                    downloads.withPermit { artwork.load(url) }?.let { WidgetCover(url, it.asAndroidBitmap().scale(COVER_PIXELS, COVER_PIXELS)) }
+                }
                 WidgetSong(entry.metadata.title, details, entry.link.url, cover)
             } }.awaitAll()
         }
@@ -257,7 +333,7 @@ private fun SongRow(song: WidgetSong, withOpen: Boolean) {
     ) {
         val coverModifier = GlanceModifier.size(44.dp).cornerRadius(10.dp)
         if (song.cover != null) {
-            Image(ImageProvider(song.cover), contentDescription = null, modifier = coverModifier)
+            Image(ImageProvider(song.cover.bitmap), contentDescription = null, modifier = coverModifier)
         } else {
             Box(modifier = coverModifier.background(GlanceTheme.colors.surfaceVariant), contentAlignment = Alignment.Center) {
                 Image(
