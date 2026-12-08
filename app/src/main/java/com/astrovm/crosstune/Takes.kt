@@ -73,19 +73,17 @@ internal object Takes {
     private fun scriptRuns(word: String): List<String> = buildList {
         var start = 0
         while (start < word.length) {
-            val latin = word[start].isAsciiWord()
+            val latin = word[start] in ASCII_WORD
             var end = start + 1
-            while (end < word.length && word[end].isAsciiWord() == latin) end++
+            while (end < word.length && (word[end] in ASCII_WORD) == latin) end++
             add(word.substring(start, end))
             start = end
         }
     }
 
-    private fun Char.isAsciiWord(): Boolean = this in 'a'..'z' || this in '0'..'9'
-
     /** The last of [words] is another take: "Remix", "Covers", "Off Vocal", or a word that ends in "リミックス" or "카라오케". */
     private fun endsInTake(words: List<String>): Boolean {
-        val last = words.lastOrNull() ?: return false
+        val last = words.last()
         return last in TAKE_ENDINGS || words.takeLast(2).joinToString("") in TAKE_PAIRS || TAKE_MARKS.any(last::endsWith)
     }
 
@@ -264,6 +262,7 @@ internal object Takes {
     ).map(SongNames::normalize).toSet()
     /** How or where the live take was played is not another arrangement. */
     private const val LIVE_PRESENTATION_WORDS = "ver unplugged mtv session sessions concert tour"
+    private const val ASCII_WORD = "abcdefghijklmnopqrstuvwxyz0123456789"
     private const val UNPLUGGED = "unplugged"
     private val UNPLUGGED_MARKS = listOf(UNPLUGGED, "アンプラグド", "언플러그드").map(SongNames::normalize)
 
