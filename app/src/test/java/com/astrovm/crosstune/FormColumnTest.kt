@@ -22,8 +22,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.relocation.bringIntoView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Rect
@@ -74,16 +77,19 @@ class FormColumnTest {
     private var answersAlways by mutableStateOf(false)
     private var answering: AnswersAlwaysNode? = null
     private var below by mutableStateOf(100.dp)
+    private var above by mutableStateOf(260.dp)
+    private lateinit var focusManager: FocusManager
 
     private fun setContent() {
         composeRule.setContent {
             scope = rememberCoroutineScope()
+            focusManager = LocalFocusManager.current
             val page = rememberScrollState()
             CompositionLocalProvider(LocalFormPage provides page.takeIf { known }) {
                 Column(Modifier.height(pageHeight).fillMaxWidth().verticalScroll(page)) {
                     Spacer(Modifier.height(300.dp))
                     Box(Modifier.bringIntoViewRequester(outside).size(40.dp).testTag("outside"))
-                    Spacer(Modifier.height(260.dp))
+                    Spacer(Modifier.height(above))
                     if (formThere) {
                         FormColumn(modifier = Modifier.padding(top = padding).then(if (formAsks) Modifier.bringIntoViewRequester(requester) else Modifier), verticalArrangement = Arrangement.spacedBy(gap)) {
                             if (askAtOnce) LaunchedEffect(Unit) { requester.bringIntoView() }
@@ -309,6 +315,136 @@ class FormColumnTest {
         ask()
         assertEquals("the foot shown", true, shown("foot"))
         assertEquals("the child shown", true, shown("child"))
+    }
+
+    @Test
+    fun growingTheFormAfterShrinkingKeepsTheFootInSight() {
+        known = true
+        below = 60.dp
+        setContent()
+        ask()
+        assertEquals("the foot at the page's foot", 200f, bottom("foot").value, 0.5f)
+        // Shrink the form, then grow it back while the child is still active.
+        below = 20.dp
+        composeRule.waitForIdle()
+        below = 100.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot back at the page's foot after growing", 200f, bottom("foot").value, 0.5f)
+        assertEquals("the child still shown", true, shown("child"))
+    }
+
+    @Test
+    fun growingAMultilineFieldWhileFocusedKeepsTheFootInSight() {
+        known = true
+        labelled = true
+        below = 40.dp
+        setContent()
+        composeRule.onNodeWithTag("child").requestFocus()
+        composeRule.waitForIdle()
+        assertEquals("the foot at the page's foot before newline", 200f, bottom("foot").value, 0.5f)
+        composeRule.onNodeWithTag("child").performTextInput("a\nb")
+        composeRule.waitForIdle()
+        assertEquals("the foot still at the page's foot after newline", 200f, bottom("foot").value, 0.5f)
+    }
+
+    @Test
+    fun growingTheFormAfterFocusLeavesDoesNotScrollThePageBack() {
+        known = true
+        labelled = true
+        below = 40.dp
+        setContent()
+        composeRule.onNodeWithTag("child").requestFocus()
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { focusManager.clearFocus() }
+        composeRule.waitForIdle()
+        // Scroll back to the top of the page, then grow the form while unfocused.
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.waitForIdle()
+        below = 80.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen when unfocused", false, shown("foot"))
+    }
+
+    @Test
+    fun placingTheFormAtTheSameHeightDoesNotScrollThePageBack() {
+        known = true
+        below = 60.dp
+        setContent()
+        ask()
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.waitForIdle()
+        // Move the form down without changing its height so onPlaced runs with equal height.
+        above = 280.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen when height did not grow", false, shown("foot"))
+    }
+
+    @Test
+    fun growingTheFormBeyondThePageDoesNotScrollTheChildOutOfSight() {
+        known = true
+        below = 60.dp
+        setContent()
+        ask()
+        val before = top("child")
+        // Now the form is taller than the 200 dp page, so its foot does not fit with the child.
+        below = 200.dp
+        composeRule.waitForIdle()
+        assertEquals("the child stayed where it was", before.value, top("child").value, 0.5f)
+        assertEquals("the foot not scrolled in at the child's expense", false, shown("foot"))
+    }
+
+    @Test
+    fun growingTheFormAfterTheActiveChildIsGoneDoesNotScroll() {
+        known = true
+        below = 60.dp
+        setContent()
+        ask()
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.waitForIdle()
+        childThere = false
+        below = 100.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen after active child left", false, shown("foot"))
+    }
+
+    @Test
+    fun aChildThatGoesWhileGrowthScrollsFinishesWithoutCrashingOrJumpingToFormTop() {
+        known = true
+        below = 20.dp
+        setContent()
+        ask()
+        composeRule.mainClock.autoAdvance = false
+        // Grow by 80 dp so the foot drops below the 200 dp viewport and growth starts scrolling.
+        below = 100.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the foot dropped below the page while growth scrolls", true, bottom("foot").value > 200f)
+        composeRule.mainClock.advanceTimeByFrame()
+        childThere = false
+        Snapshot.sendApplyNotifications()
+        repeat(10) { composeRule.mainClock.advanceTimeByFrame() }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        // The scroll finishes to the initial foot rect; the form's foot stays in sight.
+        assertEquals("the foot shown", true, shown("foot"))
+    }
+
+    @Test
+    fun growthAlreadyReflectedInPageScrollLeavesNoPendingScrollWhenSpaceAboveGrowsLater() {
+        known = true
+        below = 20.dp
+        setContent()
+        ask()
+        // Form grows directly (no animated wrapper), so page.maxValue absorbs the full growth at once.
+        below = 60.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot at the page's foot", 200f, bottom("foot").value, 0.5f)
+        // Scroll away, then grow space above the form; pending growth must be 0 so it does not hijack scroll back.
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.waitForIdle()
+        above = 320.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen when space above grew later", false, shown("foot"))
     }
 }
 

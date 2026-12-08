@@ -32,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** Typing in a settings form with the keyboard up keeps the field, its error and the buttons over it, where they fit together. */
 @RunWith(RobolectricTestRunner::class)
@@ -62,7 +63,9 @@ class FormCursorTest {
 
     private fun bounds(id: Int) = button(id).getUnclippedBoundsInRoot()
 
-    private fun page() = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot()
+    private fun pageNode() = composeRule.onNode(hasScrollAction() and !hasSetTextAction())
+
+    private fun page() = pageNode().getUnclippedBoundsInRoot()
 
     private fun window() = composeRule.onRoot().getUnclippedBoundsInRoot()
 
@@ -101,7 +104,7 @@ class FormCursorTest {
     }
 
     private fun scrollToTop() {
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
         composeRule.waitForIdle()
     }
 
@@ -148,6 +151,8 @@ class FormCursorTest {
         assertTrue("the buttons fit with the field", form() > field + 14.dp)
         address().requestFocus()
         keyboard(keyboard)
+        address().performScrollTo()
+        composeRule.waitForIdle()
         assertTrue("the field under the keyboard or the app bar", address().getUnclippedBoundsInRoot().over(keyboard))
         val before = address().getUnclippedBoundsInRoot().top
         type()
@@ -234,6 +239,62 @@ class FormCursorTest {
         assertTrue("the address under the keyboard", template().getUnclippedBoundsInRoot().over(keyboard))
         assertTrue("Add under the keyboard", bounds(R.string.add_button).over(keyboard))
         assertTrue("Cancel under the keyboard", bounds(R.string.cancel_button).over(keyboard))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w411dp-h914dp-420dpi", fontScale = 2f)
+    fun typingOneCharacterAfterAShorterErrorKeepsAddAndCancelOverTheKeyboard() {
+        addForm()
+        val withHint = bounds(R.string.add_button).bottom - template().getUnclippedBoundsInRoot().top
+        val keyboard = 336.dp
+        assertTrue("the field, its hint and the buttons ($withHint) fit over the keyboard", withHint < window().bottom - keyboard - page().top)
+        template().requestFocus()
+        keyboard(keyboard)
+        template().performTextInput("x")
+        composeRule.waitForIdle()
+        assertTrue("Add under the keyboard before tapping Add: ${bounds(R.string.add_button)}", bounds(R.string.add_button).over(keyboard))
+        assertTrue("Cancel under the keyboard before tapping Add: ${bounds(R.string.cancel_button)}", bounds(R.string.cancel_button).over(keyboard))
+        // Tapping Add with invalid input swaps the taller 4-line hint for the shorter 2-line error, shrinking the form.
+        button(R.string.add_button).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText(string(R.string.custom_template_invalid))).assertExists()
+        val withError = bounds(R.string.add_button).bottom - template().getUnclippedBoundsInRoot().top
+        assertTrue("the error ($withError) should be shorter than the hint ($withHint)", withError < withHint - 10.dp)
+        // Typing the first character clears the error and restores the taller hint; the buttons must stay over the keyboard without a second character.
+        template().performTextInput("z")
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText(string(R.string.custom_template_hint))).assertExists()
+        assertTrue("the address under the keyboard: ${template().getUnclippedBoundsInRoot()}", template().getUnclippedBoundsInRoot().over(keyboard))
+        assertTrue("Add under the keyboard after 1 char: ${bounds(R.string.add_button)} vs ${window().bottom - keyboard}", bounds(R.string.add_button).over(keyboard))
+        assertTrue("Cancel under the keyboard after 1 char: ${bounds(R.string.cancel_button)} vs ${window().bottom - keyboard}", bounds(R.string.cancel_button).over(keyboard))
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h700dp", fontScale = 2f)
+    fun showingATallerErrorWhileFocusedKeepsSaveAndCancelOverTheKeyboardWhereTheyFit() {
+        siteForm()
+        val withoutError = form()
+        // Measure the form height with the error shown, then reopen cleanly or scroll with keyboard room that fits field + error + buttons.
+        save()
+        composeRule.onNode(hasText(string(R.string.frontend_address_invalid))).assertExists()
+        val withError = form()
+        assertTrue("the error ($withError) should make the form taller than without it ($withoutError)", withError > withoutError)
+        // Clear the error by typing, then bring up the keyboard with room for field + error + buttons.
+        address().requestFocus()
+        type()
+        composeRule.onNode(hasText(string(R.string.frontend_address_invalid))).assertDoesNotExist()
+        val keyboard = window().bottom - page().top - withError - 20.dp
+        keyboard(keyboard)
+        // Scroll so the form sits just above the keyboard before the error appears.
+        type()
+        assertTrue("Save under the keyboard before error: ${bounds(R.string.save_button)}", bounds(R.string.save_button).over(keyboard))
+        // Tapping Save shows the taller error under the focused field, pushing the buttons down.
+        save()
+        composeRule.onNode(hasText(string(R.string.frontend_address_invalid))).assertExists()
+        assertTrue("the field under the keyboard after error: ${address().getUnclippedBoundsInRoot()}", address().getUnclippedBoundsInRoot().over(keyboard))
+        assertTrue("Save under the keyboard after error: ${bounds(R.string.save_button)} vs ${window().bottom - keyboard}", bounds(R.string.save_button).over(keyboard))
+        assertTrue("Cancel under the keyboard after error: ${bounds(R.string.cancel_button)} vs ${window().bottom - keyboard}", bounds(R.string.cancel_button).over(keyboard))
     }
 
     /** The Add app or site form, open. */
