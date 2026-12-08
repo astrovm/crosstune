@@ -20,6 +20,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutManager
 import android.Manifest
+import androidx.glance.appwidget.updateAll
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
@@ -524,6 +525,18 @@ class MainActivity : ComponentActivity() {
                 .also { qobuzNumbers = app to it }
         }
 
+        /**
+         * Has the Recent widget drawn again, away from the screen; a test counts it, as Robolectric has no launcher to
+         * draw it in.
+         */
+        @VisibleForTesting
+        internal var redrawRecentWidget: (Context) -> Unit = ::redrawWidget
+
+        /** Draws the Recent widget again, away from the screen. */
+        internal fun redrawWidget(context: Context) {
+            widgetUpdates.launch { CrosstuneWidget().updateAll(context) }
+        }
+
         /** Whether a song's lyrics are looked up as its card shows; off where a test counts what's asked. */
         @VisibleForTesting
         internal var lookAheadLyrics: Boolean = true
@@ -666,12 +679,17 @@ class MainActivity : ComponentActivity() {
                 snapshotFlow { shortcutsOf(viewModel.uiState) }
                     .filterNotNull()
                     .distinctUntilChanged()
-                    .collectLatest { (recent, entries, app) ->
-                        shortcuts.update(recent, entries, app)
-                        // The widget shows Recent too, drawn again even once Crosstune closes, e.g.
-                        // right after opening a link shared from another app.
-                        widgetUpdates.launch { CrosstuneWidget.updateAllWidgets(applicationContext) }
-                    }
+                    .collectLatest { (recent, entries, app) -> shortcuts.update(recent, entries, app) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // The widget shows all of Recent, drawn again even once Crosstune closes, e.g. right after opening a
+                // link shared from another app, or once a song far down is named again (Issue #1415). It reads Recent
+                // itself and nothing Android says about apps, so it waits for nothing.
+                snapshotFlow { viewModel.uiState.history.map { it.copy(destinationLinks = emptyMap()) } }
+                    .distinctUntilChanged()
+                    .collectLatest { redrawRecentWidget(applicationContext) }
             }
         }
         lifecycleScope.launch {

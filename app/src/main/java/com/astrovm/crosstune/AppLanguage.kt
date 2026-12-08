@@ -41,7 +41,7 @@ internal object AppLanguage {
         return translationTags.firstOrNull { Locale.forLanguageTag(it).language == language }
     }
 
-    private const val KEY = "language"
+    internal const val KEY = "language"
 
     /** Each language's flag, from where its speakers, or this app's words in it, come. */
     private val flags = mapOf(
@@ -93,7 +93,10 @@ internal object AppLanguage {
      * app's own context, like the daily alarm, a widget or the notice back to the card: Android 13 sets
      * the app's language on screens, not on the app a broadcast starts.
      */
-    fun words(base: Context, sdk: Int = Build.VERSION.SDK_INT): Context = inLanguage(base, current(base, sdk) ?: return base)
+    fun words(base: Context, sdk: Int = Build.VERSION.SDK_INT): Context = wordsFor(base, current(base, sdk))
+
+    /** [base] in [tag], or [base] itself when [tag] is null, without reading preferences on the caller's thread. */
+    fun wordsFor(base: Context, tag: String?): Context = if (tag == null) base else inLanguage(base, tag)
 
     /**
      * [base] with only its language changed. The rest, like the screen's size, still follows Android,

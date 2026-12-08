@@ -16,7 +16,7 @@ import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
-import androidx.glance.appwidget.provideContent
+import com.astrovm.crosstune.CrosstuneWidget.Companion.provideFollowing
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -32,9 +32,12 @@ abstract class ActionWidget : GlanceAppWidget() {
     internal abstract fun intent(context: Context): Intent
 
 
-    override suspend fun provideGlance(context: Context, id: GlanceId) {
-        provideContent { CrosstuneWidget.AsPicked(context) { ActionContent(icon, label, intent(context)) } }
-    }
+    override suspend fun provideGlance(context: Context, id: GlanceId) =
+        provideFollowing(context, setOf(MainViewModel.KEY_PALETTE, AppLanguage.KEY), {
+            CrosstuneWidget.widgetPalette(context) to AppLanguage.current(context)
+        }) { (palette, language) ->
+            CrosstuneWidget.AsPicked(context, palette, language) { ActionContent(icon, label, intent(context)) }
+        }
 }
 
 /** Names the song playing nearby, as the big widget's button does. */
