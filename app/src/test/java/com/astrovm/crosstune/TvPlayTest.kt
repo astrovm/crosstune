@@ -1515,6 +1515,7 @@ class TvPlayTest {
         Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1)
         composeRule.waitForIdle()
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { shown("Demo one") }
         assertTrue(composeRule.onAllNodes(closeSheet()).fetchSemanticsNodes().isEmpty())
 
