@@ -14,9 +14,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,14 +59,17 @@ class WholeWordsTest {
      * step smaller: the size the layout reports ([sizeOf]) does. The label is drawn between these two sizes.
      */
     private val largest = 30.sp
-    private val smallest = 16.sp
+    private val smallest = 16.dp
 
-    private fun show(largest: TextUnit = this.largest, smallest: TextUnit = this.smallest) {
+    private fun show(largest: TextUnit = this.largest, smallest: Dp = this.smallest, fontScale: Float = 1f) {
         composeRule.setContent {
-            Box(Modifier.width(room.dp)) {
-                Column {
-                    Text(label, fontSize = largest, autoSize = WholeWords(largest, russian, smallest), onTextLayout = { drawn = it })
-                    fixed?.let { Text(label, fontSize = it, onTextLayout = { layout -> reference = layout }) }
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale)) {
+                Box(Modifier.width(room.dp)) {
+                    Column {
+                        Text(label, fontSize = largest, autoSize = WholeWords(largest, russian, smallest), onTextLayout = { drawn = it })
+                        fixed?.let { Text(label, fontSize = it, onTextLayout = { layout -> reference = layout }) }
+                    }
                 }
             }
         }
@@ -104,8 +110,22 @@ class WholeWordsTest {
     fun whereNoSizeFitsItIsTheSmallest() {
         room = 12
         show()
-        assertEquals(letters(at(smallest)), letters(drawn), 0.01f)
+        assertEquals(letters(at(smallest.value.sp)), letters(drawn), 0.01f)
         assertEquals(smallest.value, sizeOf(drawn), 0f)
+    }
+
+    @Test
+    fun theSmallestFloorDoesNotGrowWithFontScale() {
+        room = 12
+        show(largest = 14.sp, smallest = 8.dp, fontScale = 2f)
+        assertEquals(4f, sizeOf(drawn), 0f)
+    }
+
+    @Test
+    fun aLargestSmallerThanTheFloorStaysAtLargest() {
+        room = 12
+        show(largest = 10.sp, smallest = 16.dp)
+        assertEquals(10f, sizeOf(drawn), 0f)
     }
 
     @Test
@@ -130,7 +150,7 @@ class WholeWordsTest {
         // 29.7 never lands on 16 exactly, but the size is never below it.
         room = 12
         show(largest = 29.7.sp)
-        assertEquals(letters(at(smallest)), letters(drawn), 0.01f)
+        assertEquals(letters(at(smallest.value.sp)), letters(drawn), 0.01f)
         assertEquals(smallest.value, sizeOf(drawn), 0f)
     }
 
@@ -274,12 +294,12 @@ class WholeWordsTest {
 
     @Test
     fun twoAreEqualWhenTheyGiveTheSameSizes() {
-        val one = WholeWords(14.sp, russian, 8.sp)
-        assertEquals(one, WholeWords(14.sp, russian, 8.sp))
-        assertEquals(one.hashCode(), WholeWords(14.sp, russian, 8.sp).hashCode())
-        assertNotEquals(one, WholeWords(15.sp, russian, 8.sp))
-        assertNotEquals(one, WholeWords(14.sp, Locale.ENGLISH, 8.sp))
-        assertNotEquals(one, WholeWords(14.sp, russian, 9.sp))
+        val one = WholeWords(14.sp, russian, 8.dp)
+        assertEquals(one, WholeWords(14.sp, russian, 8.dp))
+        assertEquals(one.hashCode(), WholeWords(14.sp, russian, 8.dp).hashCode())
+        assertNotEquals(one, WholeWords(15.sp, russian, 8.dp))
+        assertNotEquals(one, WholeWords(14.sp, Locale.ENGLISH, 8.dp))
+        assertNotEquals(one, WholeWords(14.sp, russian, 9.dp))
         assertNotEquals(one, Any())
     }
 }

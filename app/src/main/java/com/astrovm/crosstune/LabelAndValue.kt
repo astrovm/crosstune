@@ -187,16 +187,17 @@ private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean) 
 
 /**
  * For a [Text]'s `autoSize`: its [largest] size, or the biggest one below it, down to [smallest], at which
- * the text breaks only between words. Where even a word on its own line is wider than the room, as
- * "Продолжить" at the biggest font in a window 200 dp wide, the text is smaller rather than cut inside it.
+ * the text breaks only between words. [smallest] is in dp so a large font scale does not raise the floor
+ * above what fits a narrow button, as "Продолжить" in Settings at 200 dp and the largest font.
  * Words are what spaces separate, as in Korean's "ChatGPT로", and in Chinese and Japanese, written with
  * none, what the [language]'s dictionary says they are.
  */
-internal data class WholeWords(private val largest: TextUnit, val language: Locale, private val smallest: TextUnit = 8.sp) : TextAutoSize {
+internal data class WholeWords(private val largest: TextUnit, val language: Locale, private val smallest: Dp = 8.dp) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
         val words = BreakIterator.getWordInstance(language)
         words.setText(text.text)
-        return wholeWordsSize(largest.value, smallest.value) { performLayout(constraints, text, it.sp).breaksInsideAWord(words) }.sp
+        val floor = minOf(largest.value, smallest.toSp().value)
+        return wholeWordsSize(largest.value, floor) { performLayout(constraints, text, it.sp).breaksInsideAWord(words) }.sp
     }
 }
 
