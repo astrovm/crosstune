@@ -50,7 +50,14 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "w411dp-h891dp-xxhdpi", shadows = [HeldSystemClock::class])
 class FollowsTheSongTest {
 
-    @get:Rule
+    /**
+     * Outside the Compose rule, and before its 15 s idle limit, so a wait that stalls says on what: the
+     * screen's frames, or a machine short of CPU or memory (Issue #1454).
+     */
+    @get:Rule(order = 0)
+    val hangDump = HangDump(afterMs = 10_000)
+
+    @get:Rule(order = 1)
     val compose = createComposeRule()
 
     /** Where the song is, as the music app says. */
@@ -177,7 +184,7 @@ class FollowsTheSongTest {
         val layouts = mutableListOf<TextLayoutResult>()
         val bar = hasAnyAncestor(hasTestTag(NOW_PLAYING_TAG))
         compose.onNode(bar and hasText("$label · Fixture Artist"), useUnmergedTree = true)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         val layout = layouts.single()
         val visibleEnd = layout.getLineEnd(layout.lineCount - 1, visibleEnd = true)
         assertTrue("Only $visibleEnd of ${label.length} source characters are visible", visibleEnd >= label.length)
@@ -254,7 +261,7 @@ class FollowsTheSongTest {
     /** The color [text] is drawn in, as it's shown alone, once a line's faded in. */
     private fun inkOf(text: String): Color {
         val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNode(hasText(text), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        compose.onNode(hasText(text), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         return layouts.single().layoutInput.style.color
     }
 
@@ -285,7 +292,7 @@ class FollowsTheSongTest {
 
     private fun seekTo(ms: Long) {
         compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(ms.toFloat()) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(ms.toFloat())) }
         settles()
     }
 
@@ -688,6 +695,53 @@ class FollowsTheSongTest {
         assertEquals("Walking ".length, litLetters(lines[0].text))
     }
 
+    /** How far down the words' list [text]'s line starts, in dp. */
+    private fun lineTopDp(text: String): Float {
+        val list = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollToIndex)).fetchSemanticsNode()
+        val line = compose.onNode(hasTestTag(LYRIC_LINE_TAG) and hasText(text)).fetchSemanticsNode()
+        return with(compose.density) { (line.boundsInRoot.top - list.boundsInRoot.top).toDp().value }
+    }
+
+    @Test
+    fun theWordsOpenOnTheLineBeingSungRatherThanGlideThereFromTheTop() {
+        // Far from the last line, which would hold the list short of where the line sung goes.
+        lyricLines = linesOf("Song", 100)
+        following = pausedAt(158_000)
+        // The screen's clock held from the start: a glide from the top would still be on its first lines.
+        compose.mainClock.autoAdvance = false
+        words()
+        assertEquals(SUNG_LINE_TOP_DP, lineTopDp("Song line 52"), 1f)
+        assertFalse(exists("Song line 0"))
+    }
+
+    @Test
+    fun theLineSungNextGlidesToWhereTheOneBeforeWas() {
+        lyricLines = linesOf("Song", 100)
+        following = pausedAt(30_000)
+        words()
+        assertEquals(SUNG_LINE_TOP_DP, lineTopDp("Song line 10"), 1f)
+        playsFrom(32_900)
+        // On screen just below it, so it glides up rather than jumps.
+        assertTrue(lineTopDp("Song line 11") > SUNG_LINE_TOP_DP + 1f)
+        passes(1_000)
+        assertEquals(listOf("Song line 11"), litLines())
+        assertEquals(SUNG_LINE_TOP_DP, lineTopDp("Song line 11"), 1f)
+    }
+
+    @Test
+    fun theFirstLineComesBackIntoViewWhenTheSongGoesBackToItsStart() {
+        lyricLines = linesOf("Song", 100)
+        following = pausedAt(90_500)
+        words()
+        assertFalse(exists("Song line 0"))
+        // Moved back to its start in the music app.
+        following = pausedAt(500)
+        settles()
+        assertEquals(listOf("Song line 0"), litLines())
+        // As high as the list goes: the first line can't sit lower than its top.
+        assertEquals(LIST_TOP_DP, lineTopDp("Song line 0"), 1f)
+    }
+
     @Test
     fun theLineLitIsTheNextSongsFromTheFirstFrame() {
         lyricLines = linesOf("Old", 60)
@@ -843,6 +897,12 @@ class FollowsTheSongTest {
     private companion object {
         /** About a frame on a 60 Hz screen. */
         const val FRAME_MS = 16L
+
+        /** Where the timed words' first line starts, under the list's top padding. */
+        const val LIST_TOP_DP = 24f
+
+        /** Where the line sung starts: 160 dp down, about a third of the way, so the lines coming show below it. */
+        const val SUNG_LINE_TOP_DP = LIST_TOP_DP + 160f
 
         /** Ten frames, which a change takes at most to show here. */
         const val SETTLE_MS = 10 * FRAME_MS

@@ -5,12 +5,16 @@ import android.os.ParcelFileDescriptor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import moe.shizuku.server.IRemoteProcess
 import moe.shizuku.server.IShizukuService
 import rikka.shizuku.Shizuku
 import kotlin.coroutines.resume
 
 /** Shizuku, when the user runs it: adb's powers without a computer. Checked on a phone, which runs it. */
-internal class ShizukuShell : Shell {
+internal class ShizukuShell(
+    /** Starts a command through Shizuku. */
+    private val start: (Array<String>) -> IRemoteProcess = { IShizukuService.Stub.asInterface(Shizuku.getBinder()).newProcess(it, null, null) }
+) : Shell {
     override val root = false
 
     override fun ready(): Boolean = Shizuku.pingBinder() && !Shizuku.isPreV11()
@@ -46,10 +50,10 @@ internal class ShizukuShell : Shell {
 
     override suspend fun run(command: List<String>): Boolean = withContext(Dispatchers.IO) {
         try {
-            val process = IShizukuService.Stub.asInterface(Shizuku.getBinder()).newProcess(command.toTypedArray(), null, null)
+            val process = start(command.toTypedArray())
             // Read to the end, so the command never waits on a full pipe.
-            ParcelFileDescriptor.AutoCloseInputStream(process.inputStream).use { it.readBytes() }
-            ParcelFileDescriptor.AutoCloseInputStream(process.errorStream).use { it.readBytes() }
+            ParcelFileDescriptor.AutoCloseInputStream(process.inputStream).use { it.drain() }
+            ParcelFileDescriptor.AutoCloseInputStream(process.errorStream).use { it.drain() }
             process.waitFor() == 0
         } catch (_: Exception) {
             false

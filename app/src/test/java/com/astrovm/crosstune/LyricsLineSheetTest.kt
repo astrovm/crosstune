@@ -5,7 +5,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
@@ -20,6 +29,8 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -31,6 +42,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** One line open to study: its words to tap, what ChatGPT says of it, and what can be done with it. */
@@ -128,7 +140,11 @@ class LyricsLineSheetTest {
         compose.mainClock.advanceTimeByFrame()
         // The first frame shows the line as it's written now, and no word of how it was written before is a link in it.
         compose.onNode(study and hasText(written)).assertExists()
-        runCatching { compose.onNode(study).performFirstLinkClick() }
+        try {
+            compose.onNode(study).performFirstLinkClick()
+        } catch (_: AssertionError) {
+            // No word a link yet is right too.
+        }
         val now = Readings.words(written, Script.KOREAN)
         assertEquals(emptyList<Word>(), looked.filterNot { it in now })
         // Then its words, read in Hangul, are the links.
@@ -324,6 +340,227 @@ class LyricsLineSheetTest {
             runCatching { compose.onAllNodes(hasText("Night")).onLast().performFirstLinkClick() }.isSuccess
         }
         assertEquals("look Night 0", calls.last())
+    }
+
+    @Test
+    fun onATvTheRemoteOnAWordWhenTheLinesReadingsComeGoesToItsFirstTool() {
+        // Out of touch mode, as a remote leaves it, so a word can take the focus.
+        outOfTouchMode {
+            open(base(Learning(readings = true)).copy(phone = Phone.TV))
+            val word = hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
+            compose.waitUntil(5_000) { compose.onAllNodes(word, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodes(word, useUnmergedTree = true).onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.waitForIdle()
+            compose.onAllNodes(word, useUnmergedTree = true).onFirst().assertIsFocused()
+            // Its readings come, over its words: those it had go, and new ones come in their pieces.
+            val reading = LineReading(listOf(Ruby("Night", "nait"), Ruby(" sky")), "nait sky", "nait sky")
+            state = state.copy(learning = state.learning.copy(lines = listOf(reading)))
+            compose.onNode(hasText("nait") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(hasText("Save line") and hasClickAction()).assertIsFocused()
+        }
+    }
+
+    @Test
+    fun onATvTheRemoteOnAWordWhenTheLinesReadingsChangeGoesToItsFirstTool() {
+        outOfTouchMode {
+            val first = LineReading(listOf(Ruby("Night", "nait"), Ruby(" "), Ruby("sky", "skai")), "nait skai", "nait skai")
+            open(base(Learning(readings = true, lines = listOf(first))).copy(phone = Phone.TV))
+            val word = hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
+            compose.waitUntil(5_000) { compose.onAllNodes(word, useUnmergedTree = true).fetchSemanticsNodes().size >= 2 }
+            // Put the remote on the second piece, which goes away when the reading is rewritten as one piece.
+            compose.onAllNodes(word, useUnmergedTree = true).onLast().performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.waitForIdle()
+            compose.onAllNodes(word, useUnmergedTree = true).onLast().assertIsFocused()
+            val updated = LineReading(listOf(Ruby("Night sky", "naitskai")), "naitskai", "naitskai")
+            state = state.copy(learning = state.learning.copy(lines = listOf(updated)))
+            compose.onNode(hasText("naitskai") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(hasText("Save line") and hasClickAction()).assertIsFocused()
+        }
+    }
+
+    @Test
+    fun onATvTheRemoteStaysOnAWordWhenAnotherWordsReadingChanges() {
+        outOfTouchMode {
+            val night = Ruby("Night", "nait")
+            val first = LineReading(listOf(night, Ruby(" "), Ruby("sky", "skai")), "nait skai", "nait skai")
+            open(base(Learning(readings = true, lines = listOf(first)), signedIn = true).copy(phone = Phone.TV))
+            val word = hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
+            fun words() = compose.onAllNodes(word, useUnmergedTree = true)
+            compose.waitUntil(5_000) { words().fetchSemanticsNodes().size == 2 }
+            words().onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
+            words().onFirst().assertIsFocused()
+            // The reading over the second word changes. The first word's link is still there.
+            val corrected = LineReading(listOf(night, Ruby(" "), Ruby("sky", "skaɪ")), "nait skaɪ", "nait skaɪ")
+            state = state.copy(learning = state.learning.copy(lines = listOf(corrected)))
+            compose.onNode(hasText("skaɪ") and hasAnyAncestor(study)).assertExists()
+            words().assertCountEquals(2)
+            words().onFirst().assertIsFocused()
+            compose.onNode(hasText("Explain this line") and hasClickAction()).assertIsNotFocused()
+        }
+    }
+
+    /** The line's readings, open on a TV with the remote on its last word, "sky", with the clock held for frames by hand. */
+    private fun onSkyWithTheClockHeld(signedIn: Boolean = false) {
+        val first = LineReading(listOf(Ruby("Night", "nait"), Ruby(" "), Ruby("sky", "skai")), "nait skai", "nait skai")
+        open(base(Learning(readings = true, lines = listOf(first)), signedIn = signedIn).copy(phone = Phone.TV))
+        compose.waitUntil(5_000) { words().fetchSemanticsNodes().size == 2 }
+        words().onLast().performSemanticsAction(SemanticsActions.RequestFocus)
+        words().onLast().assertIsFocused()
+        compose.mainClock.autoAdvance = false
+    }
+
+    private fun words() = compose.onAllNodes(hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus), useUnmergedTree = true)
+
+    /** The line's readings rewritten, composed in the next frame. */
+    private fun readAs(vararg parts: Ruby) {
+        val reading = parts.joinToString("") { it.reading ?: it.text }
+        state = state.copy(learning = state.learning.copy(lines = listOf(LineReading(parts.toList(), reading, reading))))
+        Snapshot.sendApplyNotifications()
+        compose.mainClock.advanceTimeByFrame()
+    }
+
+    private val saveLine = hasText("Save line") and hasClickAction()
+
+    @Test
+    fun onATvTheRemoteOnAWordThatGoesReachesTheFirstToolTheFrameAfter() {
+        outOfTouchMode {
+            onSkyWithTheClockHeld()
+            // "sky" goes into one piece with "Night". The frame that shows it takes the remote off the word, and the
+            // next one puts it on the first tool: the window a second change has to land in.
+            readAs(Ruby("Night sky", "naitskai"))
+            compose.onNode(hasText("naitskai") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(saveLine).assertIsNotFocused()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNode(saveLine).assertIsFocused()
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun onATvTheRemoteOnAWordThatGoesReachesTheFirstToolWhenTheReadingsChangeAgainAtOnce() {
+        outOfTouchMode {
+            onSkyWithTheClockHeld()
+            readAs(Ruby("Night sky", "naitskai"))
+            compose.onNode(hasText("naitskai") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(saveLine).assertIsNotFocused()
+            // Corrected in the very next frame, the one that would have put the remote on the first tool, with the
+            // remote off the word already.
+            readAs(Ruby("Night sky", "naɪtskaɪ"))
+            compose.onNode(hasText("naɪtskaɪ") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(saveLine).assertIsNotFocused()
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNode(saveLine).assertIsFocused()
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun onATvTheRemoteStaysOnAWordWhenItsOwnReadingChanges() {
+        outOfTouchMode {
+            onSkyWithTheClockHeld()
+            readAs(Ruby("Night", "nait"), Ruby(" "), Ruby("sky", "skaɪ"))
+            compose.onNode(hasText("skaɪ") and hasAnyAncestor(study)).assertExists()
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            words().assertCountEquals(2)
+            words().onLast().assertIsFocused()
+            compose.onNode(saveLine).assertIsNotFocused()
+        }
+    }
+
+    @Test
+    // A TV's screen, so the line's tools sit side by side, as the remote moves between them.
+    @Config(qualifiers = "w960dp-h540dp")
+    fun onATvTheRemoteLandedOnAToolAndMovedOnStaysThereWhenTheReadingsChangeAgain() {
+        outOfTouchMode {
+            onSkyWithTheClockHeld(signedIn = true)
+            val explain = hasText("Explain this line") and hasClickAction()
+            // "sky" goes, and the remote lands on the line's first tool.
+            readAs(Ruby("Night sky", "naitskai"))
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNode(explain).assertIsFocused()
+            compose.mainClock.autoAdvance = true
+            // Moved on to the next tool, the remote is off the words, and has landed: a later change leaves it be.
+            compose.onNode(explain).performKeyInput { pressKey(Key.DirectionRight) }
+            compose.waitForIdle()
+            compose.onNode(saveLine).assertIsFocused()
+            compose.mainClock.autoAdvance = false
+            readAs(Ruby("Night sky", "naɪtskaɪ"))
+            compose.onNode(hasText("naɪtskaɪ") and hasAnyAncestor(study)).assertExists()
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            compose.onNode(saveLine).assertIsFocused()
+            compose.onNode(explain).assertIsNotFocused()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp")
+    fun onATvTheRemoteThatReachesAToolBeforeTheFrameThatLandsItStaysThere() {
+        outOfTouchMode {
+            onSkyWithTheClockHeld(signedIn = true)
+            val explain = hasText("Explain this line") and hasClickAction()
+            // "sky" goes, and before the frame that would land the remote on the first tool, the user moves it to
+            // another one.
+            readAs(Ruby("Night sky", "naitskai"))
+            compose.onNode(hasText("naitskai") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(saveLine).performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.onNode(saveLine).assertIsFocused()
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            compose.onNode(saveLine).assertIsFocused()
+            compose.onNode(explain).assertIsNotFocused()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp")
+    fun onATvTheRemoteMovedOffTheToolsAfterLandingStaysThroughALaterChange() {
+        outOfTouchMode {
+            onSkyWithTheClockHeld(signedIn = true)
+            val explain = hasText("Explain this line") and hasClickAction()
+            // The sheet's drag handle: the one thing in it the remote can reach that puts the sheet away.
+            val handle = SemanticsMatcher("drag handle") { it.config.getOrNull(SemanticsActions.Dismiss)?.label == "Dismiss bottom sheet" } and
+                SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
+            // "sky" goes, and the remote lands on the line's first tool.
+            readAs(Ruby("Night sky", "naitskai"))
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNode(explain).assertIsFocused()
+            compose.mainClock.autoAdvance = true
+            // Up on the handle, off both the words and the tools. The next change takes no word from under the remote,
+            // so it has nothing to land.
+            compose.onNode(handle).performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.waitForIdle()
+            compose.onNode(handle).assertIsFocused()
+            compose.mainClock.autoAdvance = false
+            readAs(Ruby("Night sky", "naɪtskaɪ"))
+            compose.onNode(hasText("naɪtskaɪ") and hasAnyAncestor(study)).assertExists()
+            compose.mainClock.advanceTimeByFrame()
+            compose.mainClock.autoAdvance = true
+            compose.waitForIdle()
+            compose.onNode(handle).assertIsFocused()
+            compose.onNode(explain).assertIsNotFocused()
+        }
+    }
+
+    @Test
+    fun onATvTheRemoteOnAToolStaysThereWhenTheLinesReadingsCome() {
+        outOfTouchMode {
+            open(base(Learning(readings = true), signedIn = true).copy(phone = Phone.TV))
+            val save = hasText("Save line") and hasClickAction()
+            val explain = hasText("Explain this line") and hasClickAction()
+            compose.onNode(save).performSemanticsAction(SemanticsActions.RequestFocus)
+            compose.waitForIdle()
+            compose.onNode(save).assertIsFocused()
+            val reading = LineReading(listOf(Ruby("Night", "nait"), Ruby(" sky")), "nait sky", "nait sky")
+            state = state.copy(learning = state.learning.copy(lines = listOf(reading)))
+            compose.onNode(hasText("nait") and hasAnyAncestor(study)).assertExists()
+            compose.onNode(save).assertIsFocused()
+            compose.onNode(explain).assertIsNotFocused()
+        }
     }
 
     @Test

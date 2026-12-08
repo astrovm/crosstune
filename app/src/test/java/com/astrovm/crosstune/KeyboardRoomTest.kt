@@ -59,7 +59,7 @@ class KeyboardRoomTest {
     private fun windowFoot() = room.windowFoot()
 
     /** Where the page starts, under its top bar, or under the status bar where it has none. */
-    private fun pageTop() = composeRule.onNode(hasScrollAction()).getUnclippedBoundsInRoot().top
+    private fun pageTop() = composeRule.onNode(hasScrollAction() and !hasSetTextAction()).getUnclippedBoundsInRoot().top
 
     private fun heightOf(field: SemanticsMatcher) = room.heightOf(field)
 

@@ -28,12 +28,15 @@ internal data class KeptWords(
     /** Whether [lines] are timed by the singing heard: words found with no timing, with lines timed since. */
     val timedByEar: Boolean get() = foundLines.isEmpty() && lines.isNotEmpty()
 
+    /** The lines shown. */
+    val wordLines: List<String> get() = linesShown(lines, lyrics)
+
     /** Only what shows them again: what's being asked of ChatGPT about the song is asked again. */
     fun json(): String = JSONObject()
         .put("lyrics", lyrics)
         .put("lines", lines.json(::lineJson))
         .put("synced", synced)
-        .put("found", found?.let { JSONObject().put("words", it.words).put("lines", it.lines.json(::lineJson)).put("lengthMs", it.lengthMs).put("source", it.source) })
+        .put("found", found?.let { JSONObject().put("words", it.words).put("lines", it.lines.json(::lineJson)).put("lengthMs", it.lengthMs).put("source", it.source).put("borrowed", it.timesBorrowed) })
         .put("foundLines", foundLines.json(::lineJson))
         .put("japanese", japanese?.json { it })
         .put("syncPoints", syncPoints.json { JSONArray().put(it.lineMs).put(it.songMs) })
@@ -45,6 +48,7 @@ internal data class KeptWords(
         .put("madeWith", madeWith)
         .put("chordsTried", chords.tried)
         .put("chords", chords.sheet?.let(::sheetJson))
+        .put("chordsVersion", ChordFinder.CACHE_VERSION)
         .put("pace", pace)
         .put("canPreview", canPreview)
         .toString()
@@ -58,7 +62,11 @@ internal data class KeptWords(
                 kept.getJSONArray("lines").list(::line),
                 kept.getBoolean("synced"),
                 kept.optJSONObject("found")?.let {
-                    LyricsFinder.Lyrics.Found(it.getString("words"), it.getJSONArray("lines").list(::line), if (it.has("lengthMs")) it.getLong("lengthMs") else null, it.optString("source").ifEmpty { null })
+                    val source = it.optString("source").ifEmpty { null }
+                    LyricsFinder.Lyrics.Found(
+                        it.getString("words"), it.getJSONArray("lines").list(::line), it.optLong("lengthMs", -1L).takeIf { ms -> ms > 0 }, source,
+                        timesBorrowed = LyricsFinder.keptBorrowed(it, source)
+                    )
                 },
                 kept.getJSONArray("foundLines").list(::line),
                 kept.optJSONArray("japanese")?.list { array, index -> array.getString(index) },
@@ -72,7 +80,12 @@ internal data class KeptWords(
                     fromRomaji = kept.getBoolean("fromRomaji")
                 ),
                 kept.getString("madeWith"),
-                ChordsState(tried = kept.getBoolean("chordsTried"), sheet = kept.optJSONObject("chords")?.let(::sheet)),
+                // A sheet read before sheets were read as they are now is looked up again, as ChordFinder's own kept ones are.
+                if (kept.optInt("chordsVersion") == ChordFinder.CACHE_VERSION) {
+                    ChordsState(tried = kept.getBoolean("chordsTried"), sheet = kept.optJSONObject("chords")?.let(::sheet))
+                } else {
+                    ChordsState()
+                },
                 // Kept before the pace was, they go on as timed.
                 kept.optDouble("pace", 1.0),
                 kept.opt("canPreview") as? Boolean

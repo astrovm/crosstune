@@ -92,18 +92,34 @@ internal class ShazamGapStore(private val preferences: SharedPreferences) {
     }
 }
 
-/** How far ahead an app was heard and confirmed to be, kept for that recording only. */
+/**
+ * How far ahead an app was heard and confirmed to be, kept for that recording only, with how long the recording Shazam
+ * placed the song in to learn it was, when it said. Kept before that was, a lead is a number alone.
+ */
 internal class LeadStore(private val preferences: SharedPreferences) {
-    fun load(song: MusicMetadata): Long? = all().opt(RecordingKey.of(song))?.let { it as? Number }?.toLong()?.takeIf { it in -LeadTiming.LONGEST_LEAD_MS..LeadTiming.LONGEST_LEAD_MS }
+    fun load(song: MusicMetadata): Long? = lead(kept(song))
 
-    fun save(song: MusicMetadata, leadMs: Long) {
+    /** How long the recording Shazam placed [song] in was, as its lead was learnt; null when it didn't say, or it's not kept. */
+    fun placedInMs(song: MusicMetadata): Long? = (kept(song) as? JSONObject)?.takeIf { lead(it) != null }?.optLong(LENGTH)?.takeIf { it > 0 }
+
+    private fun kept(song: MusicMetadata): Any? = all().opt(RecordingKey.of(song))
+
+    private fun lead(kept: Any?): Long? =
+        ((kept as? JSONObject)?.opt(LEAD) ?: kept)?.let { it as? Number }?.toLong()?.takeIf { it in -LeadTiming.LONGEST_LEAD_MS..LeadTiming.LONGEST_LEAD_MS }
+
+    fun save(song: MusicMetadata, leadMs: Long, placedInMs: Long? = null) {
         if (song.recordingId == null || leadMs !in -LeadTiming.LONGEST_LEAD_MS..LeadTiming.LONGEST_LEAD_MS) return
         val all = all()
         val key = RecordingKey.of(song)
         all.remove(key)
-        all.put(key, leadMs)
+        all.put(key, placedInMs?.let { JSONObject().put(LEAD, leadMs).put(LENGTH, it) } ?: leadMs)
         while (all.length() > 200) all.remove(all.keys().next())
         preferences.edit { putString("video_timing", all.toString()) }
+    }
+
+    private companion object {
+        const val LEAD = "lead"
+        const val LENGTH = "length"
     }
 
     private fun all(): JSONObject = try {

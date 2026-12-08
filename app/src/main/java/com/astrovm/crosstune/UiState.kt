@@ -57,6 +57,8 @@ internal data class UiState(
     val pickerHides: MusicService? = null,
     /** What a song's lyrics are being fetched for, or null when they aren't shown. */
     val lyricsFor: MusicMetadata? = null,
+    /** The music app's cover, if it arrived after the words opened. */
+    val lyricsPlaybackCover: String? = null,
     /** The words fetched, empty while they're on the way or when the service has none. */
     val lyrics: String = "",
     /** Set while the words are being fetched. */
@@ -325,12 +327,23 @@ internal data class UiState(
      * SoundCloud, as opposed to an app Crosstune can't search, which may well have it.
      */
     val resultMissing: Boolean
-        get() = result != null && destinationUrls[resultDestination]?.let { !it.exact && it.matchingEnabled } == true &&
+        get() = result != null && destinationUrls[resultDestination]?.missed == true &&
             resultDestination.matchService?.let { canBeMissing(it, result) } == true
 
     /** A one-time choice takes precedence over the source rule and global default. */
     val resultDestination: Destination
         get() = selectedDestination ?: link?.let(::ruleFor) ?: defaultDestination
+
+    /** What Copy and Share can give, once this result has a link for the destination. */
+    fun destinationUrl(): String? {
+        val destination = resultDestination
+        link?.takeIf { it.service != null && destination.matchService == it.service }?.let { return destination.adapt(it.url) }
+        // YouTube and YouTube Music play the same videos, so one is shared as itself in the other.
+        link?.takeIf { result?.type == ItemType.TRACK }?.youtubeVideoOn(destination.matchService)?.let { return destination.adapt(it) }
+        // A missing song is shared where it is, unless searching anyway was picked.
+        link?.takeIf { resultMissing && notFoundAction != NotFoundAction.SEARCH && it.service != null }?.let { return it.url }
+        return destinationUrls[destination]?.url?.let(TrackingLinks::clean)
+    }
 
     /** Whether Crosstune is asking to report problems by itself. */
     val reportOffer: Boolean get() = reportOfferFor.isNotEmpty()
@@ -648,4 +661,7 @@ internal enum class ReportStatus { SENDING, SENT, FAILED, RATE_LIMITED }
 internal enum class ModelOffer { MISSING, FETCHING, FAILED }
 
 /** The words shown, line by line: the timed ones, or else the plain ones. */
-internal val UiState.wordLines: List<String> get() = lyricLines.map { it.text }.ifEmpty { lyrics.lines() }
+internal val UiState.wordLines: List<String> get() = linesShown(lyricLines, lyrics)
+
+/** The words of [lines], or of [lyrics] line by line while they have none, as when they aren't timed. */
+internal fun linesShown(lines: List<LyricLine>, lyrics: String): List<String> = lines.map { it.text }.ifEmpty { lyrics.lines() }
