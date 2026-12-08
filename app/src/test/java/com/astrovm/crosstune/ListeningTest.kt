@@ -3953,7 +3953,7 @@ class ListeningTest {
         val asked = fake.requestedUrls.size
         val versions = listOf(
             "$LANTERNS（Night Remix）", "$LANTERNS【Night Remix】", "$LANTERNS〔Night Remix〕",
-            "$LANTERNS — Night Remix", "$LANTERNS—Night Remix",
+            "$LANTERNS — Night Remix", "$LANTERNS—Remix",
         )
         versions.forEachIndexed { at, version ->
             hearing.heard(version, 81.0 + at, listens = 5 + at, lengthMs = 336_000)
