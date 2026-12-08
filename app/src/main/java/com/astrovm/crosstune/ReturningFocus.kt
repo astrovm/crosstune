@@ -47,6 +47,10 @@ internal class ScreenFocus {
         last = key
     }
 
+    fun isFocused(key: Any): Boolean = here[key]?.focused == true
+
+    fun focusOn(key: Any): Boolean = here[key]?.requestFocus() == true
+
     /** [node] now under [key] rather than [old], and still what the remote was on, if it was. */
     fun rekey(old: Any, key: Any, node: ReturnsFocusNode) {
         remove(old, node)
@@ -55,7 +59,7 @@ internal class ScreenFocus {
     }
 
     /** The remote back on what it was on here, or the main button; false when neither takes it. */
-    fun restore(): Boolean = listOfNotNull(last, MAIN_FOCUS).mapNotNull { here[it] }.any { it.requestFocus() }
+    fun restore(): Boolean = listOfNotNull(last, MAIN_FOCUS).any(::focusOn)
 }
 
 /** Each screen's [ScreenFocus], told as the app turns from one screen to another. */
