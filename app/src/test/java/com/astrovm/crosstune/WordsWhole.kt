@@ -21,7 +21,8 @@ internal fun SemanticsNodeInteractionsProvider.assertWordsWhole(where: String, s
     var looked = 0
     for (node in onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true).fetchSemanticsNodes()) {
         val layouts = mutableListOf<TextLayoutResult>()
-        node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        // Not laid out, there's nothing drawn to look at.
+        if (node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts) != true) continue
         val layout = layouts.singleOrNull() ?: continue
         val text = layout.layoutInput.text.text
         if (text in skip) continue

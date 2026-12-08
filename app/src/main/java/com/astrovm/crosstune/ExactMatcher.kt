@@ -69,13 +69,15 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * (Issue #1474). It skips 19 to 22 because albums are kept at 20 already, TIDAL's at 21 and TIDAL's artists at 22:
  * below 23, an AC/DC album or TIDAL artist kept at one of those would stay. It skips 23 too, another fix's number, so
  * the two never merge into one version and leave what the first kept at it unlooked-up by the second.
- * Version 25 reads a version tag in full-width brackets, 【】, 〔〕 or after an em dash, as in plain ones (Issue #1575), so
+ * Version 25 takes no guest's name, nor a later name joined by "with", "vs." or "con", as proof of an artist whose name
+ * holds it, in Deezer's and Apple's names too (Issues #1388 and #1390).
+ * Version 26 reads a version tag in full-width brackets, 【】, 〔〕 or after an em dash, as in plain ones (Issue #1575), so
  * "Song（Live）" is searched as "Song" and its version checked: what was kept for such a title, found or not, is looked up again.
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
 // at those stay: it keeps each kind's at the higher of this and its own.
-internal const val MATCH_VERSION = 25
+internal const val MATCH_VERSION = 26
 
 /**
  * TIDAL's artists from 22, when the fans rule ran on Deezer's song search too: before, a less known artist's song first
@@ -2597,7 +2599,7 @@ internal class ExactMatcher(
             val written = song.optString("trackName") + song.optString("artistName")
             val stores = NAMING_STORES + listOfNotNull("US".takeIf { SongNames.storesWriting(written).isNotEmpty() })
             val elsewhere = namesIn(stores, id, searched)
-            linkedArtist = elsewhere.mapNotNull { it.first }.any { SongNames.sameArtist(it.optString("artistName"), metadata.artist) }
+            linkedArtist = namedByLinksArtist(elsewhere.mapNotNull { it.first }, metadata.artist)
             japaneseTitle = elsewhere[NAMING_STORES.indexOf("JP")].first?.optString("trackName")?.takeIf(String::isNotBlank)
             (listOf(song) + elsewhere.mapNotNull { it.first }).forEach {
                 titles += it.optString("trackName").ifBlank { null } ?: return@forEach
@@ -2818,7 +2820,8 @@ internal class ExactMatcher(
         val store = SongNames.homeStore(metadata.title + metadata.artist) ?: return false
         val id = song.optLong("trackId")
         val home = (searched[store]?.firstOrNull { it.optLong("trackId") == id } ?: appleLookup(id, store)) ?: return false
-        return SongNames.same(home.optString("trackName"), metadata.title) && SongNames.sameArtist(home.optString("artistName"), metadata.artist)
+        // As the rows go by, so "コルボランタン" is no lead of "偽バンド feat. コルボラン" (Issue #1388).
+        return SongNames.same(home.optString("trackName"), metadata.title) && SongNames.sameLead(home.optString("artistName"), metadata.artist)
     }
 
     /**
@@ -3401,12 +3404,21 @@ internal fun sameVideoEvidence(
     return wanted.isEmpty() || wanted.any { sameRecordingLength(candidateLength, it) }
 }
 
-/** A missing alias answer is uncertain; an empty answer rules out the alias. */
+/**
+ * Deezer's first artist for [artist] is theirs, by the rule the rows go by, [SongNames.sameLead]: "Corvo Lantern" is no
+ * lead of "Fake Band feat. Corvo" (Issue #1388). A missing alias answer is uncertain; an empty answer rules out the alias.
+ */
 internal suspend fun deezerArtistMatches(artist: String, deezerArtist: String, aliases: suspend () -> Set<String>?): Boolean? {
     if (artist.isBlank() || deezerArtist.isBlank()) return false
-    if (SongNames.sameArtist(artist, deezerArtist)) return true
-    return aliases()?.any { SongNames.sameArtist(it, deezerArtist) }
+    if (SongNames.sameLead(artist, deezerArtist)) return true
+    return aliases()?.any { SongNames.sameLead(it, deezerArtist) }
 }
+
+/**
+ * Whether one of [names], Apple's lookups of a song in other stores, credits it to [artist], the link's own, by the rule the
+ * rows go by: "コルボランタン" holds a later name of "偽バンド＆コルボラン", which proves nothing (Issue #1388).
+ */
+internal fun namedByLinksArtist(names: List<JSONObject>, artist: String) = names.any { SongNames.sameLead(it.optString("artistName"), artist) }
 
 /** The apps whose search needs no account and can look up songs, albums and artists. */
 private val matchable = setOf(
