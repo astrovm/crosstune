@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Compose UI has a folder of this region, which wins over the language's, with its own close_sheet: see values/strings.xml. -->
+<resources>
+    <string name="close_sheet">Fermer la zone de contenu dans le bas de l\'écran</string>
+</resources>
