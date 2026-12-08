@@ -77,7 +77,7 @@ class MainViewModelTest {
 
     @After
     fun tearDown() {
-        made.forEach { runCatching { it.onClearedForTest() } }
+        made.eachThenThrow { it.onClearedForTest() }
     }
 
     private fun MainViewModel.onClearedForTest() {

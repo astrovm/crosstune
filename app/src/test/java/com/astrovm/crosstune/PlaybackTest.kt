@@ -28,6 +28,7 @@ import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.RemoteException
 import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
@@ -80,6 +81,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.util.reflector.Direct
+import org.robolectric.util.reflector.ForType
+import org.robolectric.util.reflector.Reflector.reflector
 import org.robolectric.shadows.PlaybackInfoBuilder
 import org.robolectric.shadows.ShadowMediaSessionManager
 import org.robolectric.shadows.ShadowSettings
@@ -122,6 +127,7 @@ class PlaybackTest {
         }
         // The counted shadow also keeps the Android list listeners it has seen.
         CountedReads.Sessions.reset()
+        OddControllers.odd.clear()
         // AndroidX keeps the allowed listeners until the setting changes, which a cleared one doesn't
         // count as, so the access would carry over into the tests after.
         Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
@@ -6140,6 +6146,213 @@ class PlaybackTest {
         assertTrue(playback.matching(song).isEmpty())
     }
 
+    @Test
+    @Config(shadows = [DeniedMatchingSessions::class])
+    fun eachControlLeavesTheAppsAloneWhenAccessWasRevoked() {
+        playback.seekTo(song, 30_000)
+        playback.playPause(song, play = true)
+        playback.playPause(song, play = false)
+        playback.pauseApp("com.spotify.music")
+        playback.playApp("com.spotify.music")
+        playback.skip(song, next = true)
+        playback.playQueued(song, 7)
+        playback.shuffle(song, on = true)
+        playback.repeat(song, Repeat.ALL)
+        playback.like(song)
+        assertTrue(modes.told.isEmpty())
+        assertTrue(modes.toldRepeat.isEmpty())
+    }
+
+    /** Each control asked of the app playing [song], and of [session]'s own app. */
+    private fun everyControl(session: PlaybackSource, app: String) {
+        playback.seekTo(song, 30_000)
+        playback.playPause(song, play = true)
+        playback.playPause(song, play = false)
+        playback.pauseApp(app)
+        playback.playApp(app)
+        playback.skip(song, next = true)
+        playback.playQueued(song, 7)
+        playback.shuffle(song, on = true)
+        playback.repeat(song, Repeat.ALL)
+        playback.like(song)
+        session.pauseApp(app)
+    }
+
+    @Test
+    @Config(shadows = [FailingSessions::class])
+    fun eachControlLeavesTheAppsAloneOnceAndroidCantReachThem() {
+        allow()
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd")
+        shadowOf(sessions).addController(spotify)
+        val session = playback.matching(song).single().source
+        // Access taken back, and Android's own media sessions failing, as a phone's may.
+        for (failure in listOf(SecurityException("Notification access was revoked"), RuntimeException(RemoteException("Media session service died")))) {
+            FailingSessions.failure = failure
+            try {
+                everyControl(session, "com.spotify.music")
+            } finally {
+                FailingSessions.failure = null
+            }
+        }
+        assertTrue(modes.told.isEmpty())
+        assertEquals(PlaybackState.STATE_PLAYING, spotify.playbackState?.state)
+    }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun eachControlLeavesAnAppAloneWhoseSessionCantBeRead() {
+        allow()
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd")
+        shadowOf(sessions).addController(spotify)
+        val session = playback.matching(song).single().source
+        // A transaction to the media service that failed, as for a parcel too large, is said by throwing as it's asked how it plays.
+        OddControllers.odd[spotify] = Odd.STATE_FAILS
+        everyControl(session, "com.spotify.music")
+        assertTrue(modes.told.isEmpty())
+    }
+
+    /** A session for [song] as Android gives one it can't read, as [odd] says. */
+    private fun odd(odd: Odd, state: Int = PlaybackState.STATE_PLAYING, app: String = "com.example.${odd.name.lowercase()}") =
+        player(app, "Odd", "Blinding Lights", "The Weeknd", state = state).also { OddControllers.odd[it] = odd }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun sessionsThatCantBeReadAreLeftOutAndTheOthersStillShow() {
+        allow()
+        Odd.entries.forEach { shadowOf(sessions).addController(odd(it)) }
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd"))
+        val matches = playback.matching(song)
+        assertEquals(listOf("com.spotify.music"), matches.map { it.app })
+        everyControl(matches.single().source, "com.spotify.music")
+        assertEquals(listOf("com.spotify.music" to true), modes.told)
+    }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun aSongFollowedStaysFollowedAsSessionsThatCantBeReadCome() {
+        allow()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_PAUSED))
+        val seen = followed()
+        for (each in Odd.entries) {
+            // Each said by Android as the sessions change, playing where the one followed is paused.
+            shadowOf(sessions).addController(odd(each))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(each.name, "com.spotify.music", seen.last()?.appPackage)
+        }
+    }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun whatPlaysStaysShownAsSessionsThatCantBeReadCome() {
+        allow()
+        sounding()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd"))
+        val seen = offered()
+        for (each in Odd.entries) {
+            shadowOf(sessions).addController(odd(each))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(each.name, song.title, seen.last()?.metadata?.title)
+        }
+    }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun aSessionThatCantBeReadAnyMoreIsLeftOutAsItAndTheOthersSayTheyChanged() {
+        allow()
+        sounding()
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_PAUSED)
+        // YouTube Music, as Crosstune reads how it plays as soon as it says so, to see where its ads end.
+        val other = player(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music", "Blinding Lights", "The Weeknd")
+        shadowOf(sessions).addController(spotify)
+        shadowOf(sessions).addController(other)
+        val follows = followed()
+        val shown = offered()
+        assertEquals(MusicService.YOUTUBE_MUSIC.packageName, follows.last()?.appPackage)
+        val playing = PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT).setActions(PlaybackState.ACTION_SEEK_TO).build()
+        shadowOf(spotify).setPlaybackState(playing)
+        for (each in listOf(Odd.STATE_FAILS, Odd.METADATA_FAILS, Odd.PACKAGE_FAILS)) {
+            OddControllers.odd[other] = each
+            // What each says, as Android tells each callback it gave, on the screen's thread.
+            for (said in listOf(other, spotify)) shadowOf(said).callbacks.toList().forEach {
+                it.onMetadataChanged(spotify.metadata.takeIf { said == spotify })
+                it.onPlaybackStateChanged(playing)
+                it.onQueueChanged(null)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(each.name, "com.spotify.music", follows.last()?.appPackage)
+            assertEquals(each.name, song.title, shown.last()?.metadata?.title)
+            OddControllers.odd.remove(other)
+        }
+    }
+
+    @Test
+    fun comingBackWhereThePhoneRefusesTheStartStillLeavesTheNotice() {
+        ShadowSettings.setCanDrawOverlays(false)
+        val refusing = object : ContextWrapper(app) {
+            override fun startActivity(intent: Intent) = throw SecurityException("Background activity start not allowed")
+        }
+        MediaSessionPlayback(refusing, now = { NOW }, modes = modes).comesBack()
+        val notice = app.getSystemService(NotificationManager::class.java).activeNotifications.single()
+        assertEquals(app.getString(R.string.return_title), notice.notification.extras.getString(Notification.EXTRA_TITLE))
+    }
+
+    /** Android's media sessions, failing as [failure] says while it's set. */
+    @Implements(MediaSessionManager::class)
+    class FailingSessions : ShadowMediaSessionManager() {
+        @Implementation
+        override fun getActiveSessions(component: ComponentName?): List<MediaController> = failure?.let { throw it } ?: super.getActiveSessions(component)
+
+        companion object {
+            @Volatile
+            var failure: RuntimeException? = null
+        }
+    }
+
+    /** How Android gives a session it can't read: Android 8 to 14 name no app, Android 16 throws as it's read. */
+    enum class Odd { UNNAMED, PACKAGE_FAILS, STATE_FAILS, METADATA_FAILS }
+
+    /**
+     * Controllers as Android gives them once a transaction to the system's media service fails, or the service itself
+     * does, each as [odd] says.
+     */
+    @Implements(MediaController::class)
+    class OddControllers : ShadowMediaController() {
+        @RealObject
+        private lateinit var real: MediaController
+
+        private fun failing(read: Odd) {
+            if (odd[real] == read) throw RuntimeException(RemoteException("Transaction to the media service failed"))
+        }
+
+        @Implementation
+        override fun getPlaybackState(): PlaybackState? {
+            failing(Odd.STATE_FAILS)
+            return super.getPlaybackState()
+        }
+
+        @Implementation
+        override fun getMetadata(): MediaMetadata? {
+            failing(Odd.METADATA_FAILS)
+            return super.getMetadata()
+        }
+
+        @Implementation
+        fun getPackageName(): String? {
+            failing(Odd.PACKAGE_FAILS)
+            return if (odd[real] == Odd.UNNAMED) null else reflector(Unshadowed::class.java, real).getPackageName()
+        }
+
+        @ForType(MediaController::class)
+        interface Unshadowed {
+            @Direct
+            fun getPackageName(): String?
+        }
+
+        companion object {
+            val odd: MutableMap<MediaController, Odd> = java.util.Collections.synchronizedMap(java.util.IdentityHashMap())
+        }
+    }
+
     @Implements(MediaSessionManager::class)
     class DeniedMatchingSessions : ShadowMediaSessionManager() {
         @Implementation
@@ -7460,6 +7673,45 @@ class PlaybackTest {
         modes.repeats = how
         modes.said()
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun howTheAppRepeatsIsLetGoOnceItsSessionCantBeRead() {
+        val spotify = music("com.spotify.music")
+        val seen = followed()
+        reportsRepeat(Repeat.ALL)
+        assertEquals(Repeat.ALL, seen.last()?.repeat)
+        for (each in listOf(Odd.STATE_FAILS, Odd.METADATA_FAILS, Odd.PACKAGE_FAILS)) {
+            OddControllers.odd[spotify] = each
+            reportsRepeat(Repeat.OFF)
+            assertEquals(each.name, Repeat.ALL, seen.last()?.repeat)
+            OddControllers.odd.remove(spotify)
+        }
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class, OddControllers::class])
+    fun anAskToRepeatTheSongIsLetGoOnceItsSessionCantBeRead() {
+        for (each in listOf(Odd.STATE_FAILS, Odd.METADATA_FAILS, Odd.PACKAGE_FAILS)) {
+            // Its error, said once it can't be read, isn't taken as a refusal.
+            val app = "refusing.${each.name.lowercase()}"
+            val erring = music(app)
+            playback.repeat(song, Repeat.ONE, app)
+            OddControllers.odd[erring] = each
+            erring.says(PlaybackState.STATE_ERROR)
+            assertEquals(each.name, told(app, Repeat.ONE), modes.toldRepeat.filter { (told, _) -> told == app })
+            OddControllers.odd.remove(erring)
+            // Refused while it could be read, off reaching it once it can't isn't followed by play.
+            val refused = refusing("off.${each.name.lowercase()}")
+            OddControllers.odd[refused] = each
+            reportsRepeat(Repeat.OFF)
+            assertEquals(each.name, emptyList<String>(), asked())
+            OddControllers.odd.remove(refused)
+            // Let go, it isn't played though off is said again once it can be read.
+            reportsRepeat(Repeat.OFF)
+            assertEquals(each.name, emptyList<String>(), asked())
+        }
     }
 
     /** [app], told to repeat the song, refuses it with an error, and is told not to repeat. */

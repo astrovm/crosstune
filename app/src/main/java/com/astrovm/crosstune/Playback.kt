@@ -484,7 +484,7 @@ internal class MediaSessionPlayback(
         // taken as said: as its sessions change, the app's word of who sings a song can be lost on its way here,
         // and the song's start after its ad would look like another song's.
         if (controller.namesAdsAsSongs()) {
-            adEnds.getOrPut(token, ::YouTubeMusicAdEnd)
+            adEnds.computeIfAbsent(token) { YouTubeMusicAdEnd() }
             controller.adPlaybackHeard(controller.metadataNow, controller.playbackStateNow)
         }
     }
@@ -508,6 +508,7 @@ internal class MediaSessionPlayback(
         watched.forEach { (controller, callback) -> shared.stopListening(controller, callback) }
 
     private fun MediaController.metadataArrived() {
+        if (!readable()) return
         val metadata = metadataNow
         val state = playbackStateNow
         val id = state?.activeQueueItemId ?: MediaSession.QueueItem.UNKNOWN_ID.toLong()
@@ -559,8 +560,11 @@ internal class MediaSessionPlayback(
         synchronized(queueWatchers) { adEnds[sessionToken]?.waitsFor(adItem(metadata, state)) == true }
 
     /** What the session's ad history makes of what it says now, read from it; see [YouTubeMusicAdEnd]. */
-    private fun MediaController.adStateArrived() = synchronized(queueWatchers) {
-        if (sessionToken in queueWatchers && sessionToken in adEnds) adPlaybackHeard(metadataNow, playbackStateNow)
+    private fun MediaController.adStateArrived() {
+        if (!readable()) return
+        synchronized(queueWatchers) {
+            if (sessionToken in queueWatchers && sessionToken in adEnds) adPlaybackHeard(metadataNow, playbackStateNow)
+        }
     }
 
     /** Which item in its queue the session says it plays, as [reported]: told, so nothing is read; see [adStateArrived]. */
@@ -727,7 +731,7 @@ internal class MediaSessionPlayback(
     }
 
     private fun pauseSession(token: MediaSession.Token, app: String?) {
-        runCatching {
+        controlling {
             activeSessions().filter { it.playbackStateNow != null && it.sessionToken == token && (app == null || it.packageName == app) }
                 .forEach { it.clockCommand("pause") { pause() } }
         }
@@ -762,13 +766,19 @@ internal class MediaSessionPlayback(
             return lastSeen?.second
         }
         // What the followed app says is read once all it said with it is told: see SharedSessions.soon.
-        val steady = Runnable { guard.act { trySend(followed?.let(::steadily)) } }
+        val steady = Runnable {
+            guard.act {
+                val playing = followed
+                if (playing?.readable() != false) trySend(playing?.let(::steadily))
+            }
+        }
         val callback = object : MediaController.Callback() {
             // What it plays next.
             override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = shared.soon(steady)
         }
         fun pick(controllers: List<MediaController>) = SessionReads.together { guard.act {
-            val playing = controllerToFollow(song, controllers, app, token, session)
+            // One that can't be read any more is left out, as from the next sessions Android gives.
+            val playing = controllerToFollow(song, controllers.readable(), app, token, session)
             guard.act {
                 if (playing?.sessionToken != followed?.sessionToken) {
                     // Moved on from the session, as to another app, what was asked of it is no longer watched.
@@ -782,6 +792,7 @@ internal class MediaSessionPlayback(
                     shared.listen(playing, callback)
                     // An app's shuffle and repeat aren't in what Android says of how it plays, so they're watched apart.
                     // What the session before posted, said once another is followed, is no longer this one's.
+                    // Said of one that can't be read any more, it's let go, as Android 8 to 14 let it go.
                     modesWatched = playing?.let { app -> modes.watch(app, handler) { if (followed?.sessionToken == app.sessionToken) shared.soon(steady) } } ?: {}
                 }
                 trySend(playing?.let(::steadily))
@@ -807,19 +818,7 @@ internal class MediaSessionPlayback(
                     override fun onPlaybackStateChanged(state: PlaybackState?) {
                         controller.stateArrived(state)
                         shared.soon(stateHeard)
-                        clockLog.note("media_report", now) {
-                            put("observer", clockObserver)
-                            put("app", controller.packageName)
-                            put("session", sessionNumbers.peek(controller.sessionToken) ?: org.json.JSONObject.NULL)
-                            put("present", state != null)
-                            if (state != null) {
-                                put("state", state.state)
-                                put("position_ms", state.position)
-                                put("updated_ms", state.lastPositionUpdateTime)
-                                put("speed", state.playbackSpeed.toString())
-                                put("actions", state.actions)
-                            }
-                        }
+                        controller.noteMediaReport(clockObserver, state)
                         // A session may first report playback state without changing its title or joining the active list again.
                         shared.soon(picked)
                     }
@@ -835,7 +834,7 @@ internal class MediaSessionPlayback(
         var listed: List<MediaController> = emptyList()
         // The sessions there are now, as Android tells: an app's session gone is let go of, as reading them does. Not once this
         // follower stopped, as its list may be older than another follower's connection.
-        val relisted = Runnable { guard.act { modes.retain(listed.mapTo(HashSet()) { it.sessionToken }); watch(listed) } }
+        val relisted = Runnable { guard.act { val ok = listed.readable(); modes.retain(ok.mapTo(HashSet()) { it.sessionToken }); watch(ok) } }
         val changed = MediaSessionManager.OnActiveSessionsChangedListener { listed = it.orEmpty(); shared.soon(relisted) }
         // Without the user's say-so, e.g. taken back meanwhile, Android shows none, and says so by throwing.
         val watching = runCatching {
@@ -989,7 +988,7 @@ internal class MediaSessionPlayback(
     private fun seekIn(song: MusicMetadata, positionMs: Long, app: String?, token: MediaSession.Token?, session: Int?) {
         // Taken back meanwhile, the words just stay where they are. An app that doesn't offer a seek,
         // as Spotify's free plan, errors its player if one is sent, so it isn't.
-        runCatching {
+        controlling {
             val controller = appFor(song, app = app, token = token, session = session) ?: return
             val actions = controller.playbackStateNow?.actions ?: 0L
             if (actions and PlaybackState.ACTION_SEEK_TO == 0L) return
@@ -1003,17 +1002,17 @@ internal class MediaSessionPlayback(
     }
 
     private fun pauseIn(song: MusicMetadata, app: String?, token: MediaSession.Token?, session: Int?) {
-        runCatching { appFor(song, app = app, token = token, session = session)?.clockCommand("pause") { pause() } }
+        controlling { appFor(song, app = app, token = token, session = session)?.clockCommand("pause") { pause() } }
     }
 
     private fun playIn(song: MusicMetadata, app: String?, token: MediaSession.Token?, session: Int?) {
         // Taken back meanwhile, the song just keeps on as it was.
-        runCatching { appFor(song, app = app, token = token, session = session)?.clockCommand("play") { play() } }
+        controlling { appFor(song, app = app, token = token, session = session)?.clockCommand("play") { play() } }
     }
 
     override fun pauseApp(app: String) {
         // Taken back meanwhile, it plays on.
-        runCatching {
+        controlling {
             activeSessions().filter { it.packageName == app && it.playbackStateNow?.state == PlaybackState.STATE_PLAYING }.forEach { it.clockCommand("pause") { pause() } }
         }
     }
@@ -1029,11 +1028,11 @@ internal class MediaSessionPlayback(
         }
         // Played, or asked for a song or list, after what the app was told, as repeat off on its refusal, or it errs
         // again with nothing watching.
-        if (command.startsWith("play")) modes.afterTold { runCatching { transportControls.act() } } else transportControls.act()
+        if (command.startsWith("play")) modes.afterTold { controlling { transportControls.act() } } else transportControls.act()
     }
 
     override fun playApp(app: String, session: Int?) {
-        runCatching {
+        controlling {
             activeSessions().filter { it.packageName == app && it.playbackStateNow != null && (session == null || sessionNumbers.peek(it.sessionToken) == session) }
                 .minWithOrNull(nearestFirst)?.clockCommand("play") { play() }
         }
@@ -1081,9 +1080,9 @@ internal class MediaSessionPlayback(
         // After what the app was told of its modes, as repeat off on its refusal, or it plays again before off.
         modes.afterTold {
             // Taken back meanwhile, the song just keeps on as it was.
-            runCatching {
-                val app = appFor(song, app = named, session = session) ?: return@runCatching
-                val paused = (app.playbackStateNow ?: return@runCatching).state != PlaybackState.STATE_PLAYING
+            controlling {
+                val app = appFor(song, app = named, session = session) ?: return@controlling
+                val paused = (app.playbackStateNow ?: return@controlling).state != PlaybackState.STATE_PLAYING
                 app.transportControls.run {
                     move()
                     // Paused, the song moved on to would wait unheard, with the words still on the last one.
@@ -1095,14 +1094,14 @@ internal class MediaSessionPlayback(
 
     override fun shuffle(song: MusicMetadata, on: Boolean, app: String?, session: Int?) {
         // Taken back meanwhile, it plays on as it did.
-        runCatching { appFor(song, app = app, session = session)?.let { modes.shuffle(it, on) } }
+        controlling { appFor(song, app = app, session = session)?.let { modes.shuffle(it, on) } }
     }
 
     override fun repeat(song: MusicMetadata, how: Repeat, app: String?, session: Int?) {
         // A newer ask is the one that counts.
         endRepeatWatch()
         // Taken back meanwhile, it plays on as it did.
-        runCatching {
+        controlling {
             val playing = appFor(song, app = app, session = session) ?: return
             // One with a button of its own for it goes on to its next way as when it's tapped there: YouTube Music
             // only repeats a mix's song, never the endless mix, and won't be told to.
@@ -1191,7 +1190,8 @@ internal class MediaSessionPlayback(
         private val sameItem get() = itemOf(app.metadataNow) == item
 
         private fun refuse() {
-            if (!sameItem) return end()
+            // One that can't be read any more can't be told it refused; see [readable].
+            if (!app.readable() || !sameItem) return end()
             refused = true
             repeatOneRefusals.refused(app.packageName)
             modes.repeat(app, Repeat.OFF)
@@ -1206,6 +1206,7 @@ internal class MediaSessionPlayback(
         private fun offReached() {
             // As it is now, which may be ahead of what it said so far: paused, or on another song, it's left so.
             // Saying nothing of how it plays now, it isn't known to have stopped: it's left so.
+            if (!app.readable()) return end()
             val now = app.playbackStateNow?.state ?: return end()
             val again = !paused && now != PlaybackState.STATE_PLAYING && now != PlaybackState.STATE_PAUSED && sameItem &&
                 runCatching { activeSessions().any { it.sessionToken == app.sessionToken } }.getOrDefault(false)
@@ -1224,7 +1225,7 @@ internal class MediaSessionPlayback(
 
     override fun like(song: MusicMetadata, app: String?, session: Int?) {
         // Taken back meanwhile, nothing's liked.
-        runCatching {
+        controlling {
             val playing = appFor(song, app = app, session = session) ?: return
             val like = playing.playbackStateNow?.customActions?.firstOrNull { it.action in LIKES } ?: return
             playing.transportControls.sendCustomAction(like, Bundle())
@@ -1334,7 +1335,11 @@ internal class MediaSessionPlayback(
     override fun comesBack() {
         if (opened?.let(onlyInFront::contains) == true) return
         val back = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-        runCatching { context.startActivity(back) }
+        try {
+            context.startActivity(back)
+        } catch (_: RuntimeException) {
+            // A phone that won't let it start from behind may say so by throwing: the notice still brings it back.
+        }
         if (!comesBackByItself()) context.noticeToReturn(back)
     }
 
@@ -1362,11 +1367,59 @@ internal class MediaSessionPlayback(
 
     override fun unnamedUpdates(): Flow<Unnamed?> = changes(::playingUnnamed)
 
-    private fun activeSessions(): List<MediaController> = SessionReads.active { sessions.getActiveSessions(listener) }.also { controllers ->
+    private fun MediaController.noteMediaReport(observer: Int, state: PlaybackState?) {
+        controlling {
+            val app = packageName ?: return@controlling
+            clockLog.note("media_report", now) {
+                put("observer", observer)
+                put("app", app)
+                put("session", sessionNumbers.peek(sessionToken) ?: org.json.JSONObject.NULL)
+                put("present", state != null)
+                if (state != null) {
+                    put("state", state.state)
+                    put("position_ms", state.position)
+                    put("updated_ms", state.lastPositionUpdateTime)
+                    put("speed", state.playbackSpeed.toString())
+                    put("actions", state.actions)
+                }
+            }
+        }
+    }
+
+    /** The sessions that can be read now; see [readable]. */
+    private fun List<MediaController>.readable() = filter { it.readable() }
+
+    /**
+     * Whether the session can be read now. The system's media service answers for a session, not its app, so an app that
+     * dies doesn't stop it. A transaction that fails, or the service itself failing, does: Android 8 to 14 then give no app,
+     * and Android 16 throws as its app, how it plays or what it plays is asked. That session is left out, so the others still show.
+     */
+    private fun MediaController.readable() = try {
+        playbackStateNow
+        metadataNow
+        packageName != null
+    } catch (_: RuntimeException) {
+        false
+    }
+
+    private fun activeSessions(): List<MediaController> = SessionReads.active { sessions.getActiveSessions(listener).readable() }.also { controllers ->
         val active = controllers.map { it.sessionToken }.toSet()
         late.keys.retainAll(active)
         covers.retainSessions(active)
         modes.retain(active)
+    }
+
+    /**
+     * Has [control] reach the music apps. One that can't be reached is left as it is: notification access taken back
+     * meanwhile, a transaction to the system's media service that failed, as for a parcel too large or that can't be
+     * read, as an app's own extras, or that service itself failing. Android says each by throwing a RuntimeException of some kind.
+     */
+    private inline fun controlling(control: () -> Unit) {
+        try {
+            control()
+        } catch (_: RuntimeException) {
+            // The app plays on as it did.
+        }
     }
 
     /**
@@ -1520,7 +1573,7 @@ internal class MediaSessionPlayback(
             scheduleQueueRefresh(watched.map { it.first }, refreshQueue)
         }
         var listed: List<MediaController> = emptyList()
-        val relisted = Runnable { watch(listed) }
+        val relisted = Runnable { watch(listed.readable()) }
         val changed = MediaSessionManager.OnActiveSessionsChangedListener { listed = it.orEmpty(); shared.soon(relisted) }
         // Audio can fall silent before a player updates its session, or start after it says PLAYING.
         val sounding = object : AudioManager.AudioPlaybackCallback() {
