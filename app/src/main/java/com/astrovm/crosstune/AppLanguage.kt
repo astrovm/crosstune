@@ -79,6 +79,13 @@ internal object AppLanguage {
     }
 
     /**
+     * Whether a screen created for [shown] should be made again to match the picked language.
+     * From Android 13 on, Android makes screens again itself whenever the app's language changes.
+     */
+    fun needsRecreate(context: Context, shown: String?, sdk: Int = Build.VERSION.SDK_INT): Boolean =
+        sdk < Build.VERSION_CODES.TIRAMISU && current(context, sdk) != shown
+
+    /**
      * Applies the saved language to a screen or a service on versions where Android doesn't. Every one
      * that shows words takes it, as Android knows nothing of it there: one left out speaks the phone's.
      * From Android 13 on it's [base] itself, so a language changed in Android's settings reaches it too.

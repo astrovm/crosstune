@@ -1219,7 +1219,7 @@ class MainActivity : ComponentActivity() {
             listenAlongWhenBack = false
             withMicrophone(MicrophoneFor.LISTEN_ALONG)
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && AppLanguage.current(this) != language) recreate()
+        if (AppLanguage.needsRecreate(this, language)) recreate()
     }
 
     /**
@@ -1484,7 +1484,7 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).edit().putLong(KEY_CLIP_SEEN, System.currentTimeMillis()).apply()
         // Android 13+ shows its own confirmation whenever the clipboard changes.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            Toast.makeText(this, getString(confirmationRes), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, AppLanguage.words(applicationContext).getString(confirmationRes), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1502,7 +1502,7 @@ class MainActivity : ComponentActivity() {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, url)
         }
-        return Intent.createChooser(shareIntent, getString(R.string.share_search_link))
+        return Intent.createChooser(shareIntent, AppLanguage.words(applicationContext).getString(R.string.share_search_link))
             .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, MainActivity::class.java)))
     }
 }

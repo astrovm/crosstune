@@ -3019,7 +3019,8 @@ class MainActivityTest {
     fun belowAndroid13APickedLanguageIsSavedAndTheShortcutsAndAWidgetDrawingTakeIt() {
         prefs().edit().putString("default_target", "DEEZER").commit()
         respondWithTrack("No Cover", "Artist · Song")
-        launch()
+        val activity = launch()
+        assertFalse(activity.isDestroyed)
         resolveTyped()
         waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 4 }
         fun labels() = dynamicShortcuts().sortedBy { it.rank }.map { it.shortLabel.toString() }
@@ -3040,6 +3041,8 @@ class MainActivityTest {
             openSettings()
             composeRule.onNodeWithText(string(R.string.setting_language)).performScrollTo().performClick()
             composeRule.onNodeWithText("Deutsch").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(activity.isDestroyed)
             // Saved by Crosstune, as Android 8 has nowhere to keep it.
             assertEquals("de", prefs().getString("language", null))
             waitUntil(TIMEOUT_MS) { labels() == listOf("No Cover", "Deezer", "Link teilen", "Song zeigen") }

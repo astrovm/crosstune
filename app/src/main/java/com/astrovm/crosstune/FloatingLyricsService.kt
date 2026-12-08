@@ -270,7 +270,8 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         // Taken back in Android's settings since Crosstune was left, so there's nothing to float on, and Crosstune is told.
         if (!Settings.canDrawOverlays(this)) return close()
         place(host.state.floating)
-        val content = ComposeView(this).apply {
+        val words = AppLanguage.words(applicationContext)
+        val content = ComposeView(words).apply {
             setContent {
                 val state = host.state
                 CrosstuneTheme(darkTheme = host.dark, palette = state.palette, pureBlack = state.pureBlack) {
@@ -293,7 +294,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
                 }
             }
         }
-        val view = GestureFrame(this, host).apply {
+        val view = GestureFrame(words, host).apply {
             addView(content)
             setViewTreeLifecycleOwner(this@FloatingLyricsService)
             setViewTreeSavedStateRegistryOwner(this@FloatingLyricsService)
@@ -381,8 +382,9 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
 
     private fun showUnlock(host: FloatingHost) {
         if (unlock != null) return
+        val words = AppLanguage.words(applicationContext)
         val size = (UNLOCK_DP * resources.displayMetrics.density).toInt()
-        val button = ImageView(this).apply {
+        val button = ImageView(words).apply {
             setImageResource(R.drawable.ic_lock)
             setColorFilter(Color.WHITE)
             background = GradientDrawable().apply {
@@ -391,7 +393,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
             }
             val inset = size / 4
             setPadding(inset, inset, inset, inset)
-            contentDescription = getString(R.string.floating_unlock)
+            contentDescription = words.getString(R.string.floating_unlock)
             setOnClickListener { host.update(host.state.floating.copy(locked = false)) }
         }
         // At the words' top right corner, over them, where it's found without covering a line.
@@ -527,9 +529,10 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
 
     private fun showCloseTarget() {
         if (closeTarget != null) return
+        val words = AppLanguage.words(applicationContext)
         val screen = resources.displayMetrics
         val size = (CLOSE_TARGET_DP * screen.density).toInt()
-        val target = ImageView(this).apply {
+        val target = ImageView(words).apply {
             setImageResource(R.drawable.ic_close)
             setColorFilter(Color.WHITE)
             background = GradientDrawable().apply {
@@ -539,7 +542,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
             }
             val inset = size / 4
             setPadding(inset, inset, inset, inset)
-            contentDescription = getString(R.string.floating_close)
+            contentDescription = words.getString(R.string.floating_close)
         }
         closeParams.width = size
         closeParams.height = size

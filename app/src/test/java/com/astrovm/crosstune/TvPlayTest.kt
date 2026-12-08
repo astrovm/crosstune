@@ -19,8 +19,10 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageView
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -70,6 +72,7 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowSettings
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.shadows.ShadowWindowManagerImpl
 
 /** Played on a TV, the song's app is covered by Crosstune rather than left: brought in front of it, YouTube stops. */
@@ -201,8 +204,8 @@ class TvPlayTest {
     private var watchersBehindTheCover = 0
 
     /** Play pressed: YouTube opens on the song, Crosstune goes behind it, and the cover Crosstune started goes over it. */
-    private fun playCovered(canDraw: Boolean = true): ServiceController<FloatingLyricsService> {
-        click(play)
+    private fun playCovered(canDraw: Boolean = true, action: String = play): ServiceController<FloatingLyricsService> {
+        click(action)
         waitUntil { shadowOf(app).peekNextStartedService() != null }
         val started = shadowOf(app).nextStartedService
         assertEquals(FloatingLyricsService::class.java.name, checkNotNull(started.component) { "Expected started.component to be non-null" }.className)
@@ -1598,9 +1601,135 @@ class TvPlayTest {
         assertTrue(FloatingLyricsService.covering)
         val main = checkNotNull(controller)
         val beforeReturn = main.get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertFalse(beforeReturn.isDestroyed)
         main.start()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertTrue(beforeReturn.isDestroyed)
+    }
+
+    @Test
+    @Config(sdk = [26], qualifiers = "w960dp-h540dp")
+    fun belowAndroid13FloatingLyricsStartedFromACoverFollowLanguageChangesAndSystemDefault() {
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        launch()
+        val firstCover = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+
+        fun assertFloatedIn(
+            serviceController: ServiceController<FloatingLyricsService>,
+            expectedLanguage: String,
+            expectedClose: String,
+            expectedUnlock: String
+        ) {
+            val service = serviceController.get()
+            val floatIntent = Intent(app, FloatingLyricsService::class.java)
+            service.onStartCommand(floatIntent, 0, 2)
+            composeRule.waitForIdle()
+            assertFalse(FloatingLyricsService.covering)
+
+            val overlay = overlays(service).single { it !is ImageView }
+            assertEquals(expectedLanguage, overlay.context.resources.configuration.locales[0].language)
+
+            // Tapping the floating words opens their controls in the current picked language.
+            composeRule.onNodeWithTag(FLOATING_LYRICS_TAG).performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.waitForIdle()
+            assertTrue(composeRule.onAllNodes(hasContentDescription(expectedClose)).fetchSemanticsNodes().isNotEmpty())
+            composeRule.onNodeWithTag(FLOATING_LYRICS_TAG).performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.waitForIdle()
+
+            // Locking shows the unlock button in the current picked language.
+            val host = checkNotNull(FloatingLyricsService.host)
+            host.update(host.state.floating.copy(locked = true))
+            composeRule.waitForIdle()
+            val unlock = overlays(service).filterIsInstance<ImageView>().single()
+            assertEquals(expectedUnlock, unlock.contentDescription)
+
+            // Unlocking and dragging shows the close target in the current picked language.
+            host.update(host.state.floating.copy(locked = false))
+            composeRule.waitForIdle()
+            assertTrue(overlays(service).filterIsInstance<ImageView>().isEmpty())
+            fun touch(action: Int, y: Float) = MotionEvent.obtain(0, 0, action, 100f, y, 0).also { overlay.dispatchTouchEvent(it) }.recycle()
+            touch(MotionEvent.ACTION_DOWN, 20f)
+            touch(MotionEvent.ACTION_MOVE, 320f)
+            val closeTarget = overlays(service).filterIsInstance<ImageView>().single()
+            assertEquals(expectedClose, closeTarget.contentDescription)
+            touch(MotionEvent.ACTION_CANCEL, 320f)
+
+            serviceController.destroy()
+        }
+
+        // Cover started in English, then German is picked, then floating lyrics launch on the same service instance.
+        assertEquals("en", firstCover.get().resources.configuration.locales[0].language)
+        AppLanguage.set(checkNotNull(controller).get(), "de", recreate = false)
+        assertFloatedIn(firstCover, expectedLanguage = "de", expectedClose = "Schließen", expectedUnlock = "Entsperren")
+
+        // Cover started in German, then system default is picked, then floating lyrics launch on the same service instance.
+        val coverIntent = Intent(app, FloatingLyricsService::class.java).putExtra(FloatingLyricsService.EXTRA_COVER, true)
+        val secondCover = Robolectric.buildService(FloatingLyricsService::class.java, coverIntent).create().startCommand(0, 1)
+        composeRule.waitForIdle()
+        assertEquals("de", secondCover.get().resources.configuration.locales[0].language)
+        AppLanguage.set(checkNotNull(controller).get(), null, recreate = false)
+        assertFloatedIn(secondCover, expectedLanguage = "en", expectedClose = string(R.string.floating_close), expectedUnlock = string(R.string.floating_unlock))
+    }
+
+    @Test
+    @Config(sdk = [26], qualifiers = "w960dp-h540dp")
+    fun belowAndroid13CopyToastAndShareChooserFromACoverFollowPickedLanguage() {
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        launch()
+        val firstCover = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+
+        val englishActivity = checkNotNull(controller).get()
+        assertEquals("en", englishActivity.resources.configuration.locales[0].language)
+        AppLanguage.set(englishActivity, "de", recreate = false)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertFalse(englishActivity.isDestroyed)
+
+        val firstHost = checkNotNull(FloatingLyricsService.host)
+        firstHost.actions.onCopySearch()
+        assertEquals("Suchtext kopiert", ShadowToast.getTextOfLatestToast())
+        firstHost.actions.onCopyLink()
+        assertEquals("Link kopiert", ShadowToast.getTextOfLatestToast())
+        firstHost.actions.onShareSearch()
+        val germanChooser = checkNotNull(shadowOf(app).nextStartedActivity)
+        assertEquals(Intent.ACTION_CHOOSER, germanChooser.action)
+        assertEquals("Such-Link teilen", germanChooser.getCharSequenceExtra(Intent.EXTRA_TITLE)?.toString())
+
+        firstCover.destroy()
+    }
+
+    @Test
+    @Config(sdk = [26], qualifiers = "w960dp-h540dp")
+    fun belowAndroid13CopyToastAndShareChooserFromACoverFollowSystemDefault() {
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        prefs().edit().putString(AppLanguage.KEY, "de").commit()
+        val germanPlay = AppLanguage.words(app).getString(R.string.play_in_background, "YouTube Music")
+        launch(action = germanPlay)
+        val cover = playCovered(action = germanPlay)
+        playing()
+        waitUntil { shown("Demo one") }
+
+        val germanActivity = checkNotNull(controller).get()
+        assertEquals("de", germanActivity.resources.configuration.locales[0].language)
+        AppLanguage.set(germanActivity, null, recreate = false)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertFalse(germanActivity.isDestroyed)
+
+        val host = checkNotNull(FloatingLyricsService.host)
+        host.actions.onCopySearch()
+        assertEquals(string(R.string.search_copied_to_clipboard), ShadowToast.getTextOfLatestToast())
+        host.actions.onCopyLink()
+        assertEquals(string(R.string.link_copied_to_clipboard), ShadowToast.getTextOfLatestToast())
+        host.actions.onShareSearch()
+        val englishChooser = checkNotNull(shadowOf(app).nextStartedActivity)
+        assertEquals(Intent.ACTION_CHOOSER, englishChooser.action)
+        assertEquals(string(R.string.share_search_link), englishChooser.getCharSequenceExtra(Intent.EXTRA_TITLE)?.toString())
+
+        cover.destroy()
     }
 
     /** The sheet in the cover has a label for TalkBack to read and an action to put it away, which nothing else on the screen has. */
