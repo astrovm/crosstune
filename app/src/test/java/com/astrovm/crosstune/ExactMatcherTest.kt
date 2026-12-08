@@ -1392,7 +1392,9 @@ class ExactMatcherTest {
             "残酷な天使のテーゼ (Cover)" to "残酷な天使のテーゼ (Remix)",
             "残酷な天使のテーゼ (Remix)" to "残酷な天使のテーゼ (Cover)",
             "Live at Budokan" to "残酷な天使のテーゼ (カラオケ)",
-            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (ライブ)"
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (ライブ)",
+            "MTV Unplugged" to "残酷な天使のテーゼ (カラオケ)",
+            "MTV Unplugged" to "残酷な天使のテーゼ (Remix)"
         )) {
             assertNull("$row on $album", find(row, album))
         }
@@ -1403,7 +1405,11 @@ class ExactMatcherTest {
             "残酷な天使のテーゼ (Instrumental)" to "残酷な天使のテーゼ (オフ・ヴォーカル)",
             "残酷な天使のテーゼ (Remix)" to "残酷な天使のテーゼ (リミックス)",
             "残酷な天使のテーゼ (Cover)" to "残酷な天使のテーゼ (カバー)",
-            "Live at Budokan" to "残酷な天使のテーゼ (ライブ)"
+            "Live at Budokan" to "残酷な天使のテーゼ (ライブ)",
+            "MTV Unplugged" to "残酷な天使のテーゼ (Unplugged)",
+            "MTV Unplugged in New York" to "残酷な天使のテーゼ (Unplugged in New York)",
+            "Quiet Rooms (MTV Unplugged)" to "残酷な天使のテーゼ (アンプラグド)",
+            "MTV Unplugged" to "残酷な天使のテーゼ (ライブ)"
         )) {
             assertEquals("$row on $album", "https://music.youtube.com/watch?v=take0000000", find(row, album))
         }
@@ -1417,7 +1423,9 @@ class ExactMatcherTest {
             "A Cruel Angel's Thesis (Karaoke Version)" to "残酷な天使のテーゼ (Remix)",
             "A Cruel Angel's Thesis (Karaoke Version)" to "残酷な天使のテーゼ (Cover)",
             "A Cruel Angel's Thesis (Remix)" to "残酷な天使のテーゼ (カラオケ)",
-            "A Cruel Angel's Thesis (Live)" to "残酷な天使のテーゼ (カラオケ)"
+            "A Cruel Angel's Thesis (Live)" to "残酷な天使のテーゼ (カラオケ)",
+            "A Cruel Angel's Thesis Live ver." to "残酷な天使のテーゼ (カラオケ)",
+            "A Cruel Angel's Thesis Live ver." to "残酷な天使のテーゼ (Remix)"
         )) {
             assertNull("$row for $title", named(title, row))
         }
@@ -1425,7 +1433,8 @@ class ExactMatcherTest {
             "A Cruel Angel's Thesis (Karaoke Version)" to "残酷な天使のテーゼ (カラオケ)",
             "A Cruel Angel's Thesis (Remix)" to "残酷な天使のテーゼ (Remix)",
             "A Cruel Angel's Thesis Remix" to "残酷な天使のテーゼ (Remix)",
-            "A Cruel Angel's Thesis (Live)" to "残酷な天使のテーゼ (ライブ)"
+            "A Cruel Angel's Thesis (Live)" to "残酷な天使のテーゼ (ライブ)",
+            "A Cruel Angel's Thesis Live ver." to "残酷な天使のテーゼ (ライブ)"
         )) {
             assertEquals("$row for $title", "https://music.youtube.com/watch?v=take0000000", named(title, row))
         }
@@ -1433,10 +1442,23 @@ class ExactMatcherTest {
         assertNull(find("残酷な天使のテーゼ (Remix)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ (Karaoke Version)"))
         assertEquals("https://music.youtube.com/watch?v=take0000000",
             find("残酷な天使のテーゼ (カラオケ)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ (Karaoke Version)"))
-        // A link's live album is read past its edition, where no tag says live.
         assertEquals("https://music.youtube.com/watch?v=take0000000",
-            find("残酷な天使のテーゼ (ライブ)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ «Live» (2019 Remaster)"))
-        assertNull(find("残酷な天使のテーゼ (ライブ)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ «Live Wire» (2019 Remaster)"))
+            find("残酷な天使のテーゼ (Unplugged)", "残酷な天使のテーゼ", linkAlbum = "MTV Unplugged"))
+        assertNull(find("残酷な天使のテーゼ (Remix)", "残酷な天使のテーゼ", linkAlbum = "MTV Unplugged"))
+        // A link's live album is read past its trailing credit or edition, where liveAlbum alone rejects it.
+        assertEquals("https://music.youtube.com/watch?v=take0000000",
+            find("残酷な天使のテーゼ (ライブ)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ Live Ver. feat. Guest"))
+        assertNull(find("残酷な天使のテーゼ (ライブ)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ Live Wire feat. Guest"))
+        // The picker also holds a live row to an album that says live, not another take on the same album.
+        val stayWithMe = MusicMetadata("Stay With Me", "Miki Matsubara")
+        val picker = ExactMatcher(fake.client(), "AR", pick = { _, _, _ -> 0 })
+        fun pickLiveOn(album: String) = runBlocking {
+            val rows = listOf(youTubeMusicRow("真夜中のドア (ライブ)", "松原みき • $album • 5:18", videoId = "live0000000"))
+            namesAndTabs(songs = rows, apple = mapOf("AR" to appleSong("Stay With Me", "Miki Matsubara", 312_000, album = album)))
+            picker.find(MusicService.YOUTUBE_MUSIC, stayWithMe)
+        }
+        assertNull(pickLiveOn("Pocket Park (Remix)"))
+        assertEquals("https://music.youtube.com/watch?v=live0000000", pickLiveOn("Pocket Park (Live)"))
     }
 
     @Test

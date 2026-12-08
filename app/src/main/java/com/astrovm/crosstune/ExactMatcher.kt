@@ -2633,9 +2633,15 @@ internal class ExactMatcher(
         )
     }
 
-    /** The takes [album] says its songs are: live, by its name or a tag, or karaoke, a remix or another, by a tag. */
-    private fun takesOf(album: String, artist: String): List<Takes.Take> =
-        listOfNotNull(Takes.Take.LIVE.takeIf { liveAlbum(album, artist) }, Takes.saysAnotherTake(album))
+    /**
+     * The takes [album] says its songs are: live, by its name or a tag, or karaoke, a remix or another, by a tag. An
+     * unplugged concert is both live and acoustic, as its rows may be tagged "(Live)", "(Unplugged)" or "(アンプラグド)".
+     */
+    private fun takesOf(album: String, artist: String): List<Takes.Take> = listOfNotNull(
+        Takes.Take.LIVE.takeIf { liveAlbum(album, artist) },
+        Takes.Take.ACOUSTIC.takeIf { Takes.namesUnpluggedShow(album, artist) },
+        Takes.saysAnotherTake(album)
+    )
 
     private fun primaryEdition(metadata: MusicMetadata, found: AppleSong?): LinkedEdition? {
         val song = found?.song ?: return null
@@ -2952,11 +2958,11 @@ internal class ExactMatcher(
     }
 
     /**
-     * [title] says the song is [take]: by a tag of that take, or by a word, "Song Remix", where no tag says which take it is,
-     * so any may be.
+     * [title] says the song is [take]: by a tag of that take, by saying live, or by a word, "Song Remix", where nothing
+     * says which take it is, so any may be.
      */
     private fun excusesTake(title: String, take: Takes.Take): Boolean =
-        namesTake(title, take) || Takes.saysAnotherTake(title) == null && Takes.saysAnotherVersionBesidesLive(title)
+        namesTake(title, take) || Takes.saysAnotherTake(title) == null && !saysLive(title) && Takes.saysAnotherVersionBesidesLive(title)
 
     /** A title with a tag, or a word, that says it's a take of the song and not the song itself, in any script. */
     private fun saysTake(title: String): Boolean =

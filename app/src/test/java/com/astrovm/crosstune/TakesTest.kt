@@ -49,16 +49,29 @@ class TakesTest {
         for (name in live) assertEquals(name, Takes.Take.LIVE, Takes.saysAnotherTake(name))
         // Each other take is its own, however its tag writes it (Issue #1552).
         val other = mapOf(
-            Takes.Take.KARAOKE to listOf("(カラオケ)", "- Karaoke", "(KTV)", "(伴唱)", "(卡拉OK)", "(노래방)", "(Piano Karaoke)"),
+            Takes.Take.KARAOKE to listOf(
+                "(カラオケ)", "- Karaoke", "(KTV)", "(伴唱)", "(卡拉OK)", "(노래방)", "(Piano Karaoke)",
+                "(Piano Karaoke Version)", "(Piano Karaoke Edit)", "(Piano Karaoke - 2024 Remaster)",
+                "(カラオケ - Piano)", "(カラオケ Piano)"
+            ),
             Takes.Take.INSTRUMENTAL to listOf(
                 "(オフ・ヴォーカル)", "(オフボーカル)", "(Off Vocal)", "(Off Voice)", "(Instrumental)", "(Inst.)", "(インスト)", "(인스트)", "(伴奏)", "(伴奏版)",
-                "(纯音乐)", "(Original Instrumental)"
+                "(纯音乐)", "(Original Instrumental)", "(Original Instrumental Version)"
             ),
             Takes.Take.ACOUSTIC to listOf("(Acoustic)", "(Unplugged)", "(弾き語り)", "(アコースティック)", "(アンプラグド)", "(어쿠스틱)"),
-            Takes.Take.COVER to listOf("(カヴァー)", "(カバー)", "(Cover)", "(Acoustic Shamisen Cover)", "(Karaoke Cover)", "(歌ってみた)", "(弾いてみた)", "(翻唱)", "(커버)"),
-            Takes.Take.REMIX to listOf("(リミックス)", "(Extended Remix)", "(Remix)", "(Piano Remix)", "(리믹스)", "(混音)"),
+            Takes.Take.COVER to listOf(
+                "(カヴァー)", "(カバー)", "(Cover)", "(Acoustic Shamisen Cover)", "(Karaoke Cover)", "(歌ってみた)", "(弾いてみた)", "(翻唱)", "(커버)",
+                "(Acoustic Cover Version)", "(Acoustic Cover 2024)", "(Acoustic Cover by Artist)", "(Acoustic Cover Version by Artist)",
+                "(Karaoke Cover Version)", "(Shamisen Cover by Artist)"
+            ),
+            Takes.Take.REMIX to listOf(
+                "(リミックス)", "(Extended Remix)", "(Remix)", "(Piano Remix)", "(리믹스)", "(混音)",
+                "(Piano Remix Ver.)", "(Extended Remix Version)", "(Extended Remix Ver.)", "(Extended Remix Edit)",
+                "(Extended Remix Edition)", "(Extended Remix 2024)", "(Extended Remix by Artist)",
+                "(Step by Step Remix)", "(カラオケ - Remix)"
+            ),
             Takes.Take.DEMO to listOf("(Demo)"),
-            Takes.Take.PIANO to listOf("(Piano)", "(ピアノ)", "(Piano Version)"),
+            Takes.Take.PIANO to listOf("(Piano)", "(ピアノ)", "(Piano Version)", "(Piano Version by Cover Band)"),
             Takes.Take.GUITAR to listOf("(Guitar)", "(ギター)"),
             Takes.Take.MUSIC_BOX to listOf("(Orgel)", "(オルゴール)"),
             Takes.Take.A_CAPPELLA to listOf("(Acapella)", "(Acappella)", "(アカペラ)"),
@@ -81,6 +94,7 @@ class TakesTest {
             // A show's name in quotes, a credit, a guest, a producer, another song's name and a version no list holds.
             "偽の歌", "偽の歌 (TVアニメ「ライブ」オープニングテーマ)", "偽の歌 - TVアニメ「ライブ」エンディングテーマ", "偽の歌 (with Live Crew)", "偽の歌 (prod. Live Crew)",
             "偽の歌 (Theme from Live Forever)", "偽の歌 (feat. Live Crew)", "偽の歌 (Japanese Version)", "偽の歌 (Single Version)", "偽の歌 (シングル・バージョン)",
+            "偽の歌 (with Cover Band)", "偽の歌 (feat. Remix Artist)", "偽の歌 (Song by Cover Band)", "偽の歌 (by Artist)", "偽の歌 (Theme from Karaoke King)",
             "Alive", "アライヴ", "ライブラリ", "Live Forever", "偽の歌 (2012 Remaster)", "偽の歌 [English Subtitles]", "偽の歌 (", "", "偽の歌 (2019)"
         )
         for (name in none) assertNull(name, Takes.saysAnotherTake(name))

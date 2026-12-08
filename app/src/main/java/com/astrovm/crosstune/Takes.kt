@@ -149,11 +149,28 @@ internal object Takes {
         return when {
             letters.isEmpty() -> null
             liveTag(first, words, includeUnclearLive) || spoken in LIVE_PAIRS || LIVE_MARKS.any(letters::startsWith) -> Take.LIVE
-            // The last word names the take the words before it describe: "(Piano Karaoke)" is karaoke, "(Acoustic Cover)" a cover.
-            else -> words.lastOrNull()?.let(OTHER_LAST_WORDS::get) ?: first?.let(OTHER_FIRST_WORDS::get) ?: OTHER_PAIRS[spoken]
-                ?: OTHER_MARKS.entries.firstOrNull { letters.startsWith(it.key) }?.value
+            else -> {
+                val start = OTHER_MARKS.entries.firstOrNull { letters.startsWith(it.key) }?.value
+                    ?: first?.let(OTHER_FIRST_WORDS::get)
+                    ?: OTHER_PAIRS[spoken]
+                // The last take word names the take the words before it describe: "(Piano Karaoke Version)" is karaoke,
+                // "(Acoustic Cover by Artist)" a cover.
+                lastTakeOf(words, start != null) ?: start
+            }
         }
     }
+
+    private fun lastTakeOf(words: List<String>, alreadyTake: Boolean): Take? {
+        val by = words.indexOf("by")
+        val beforeBy = if (by > 0) words.subList(0, by) else words
+        return when {
+            alreadyTake -> beforeBy.asReversed().firstNotNullOfOrNull(OTHER_LAST_WORDS::get)
+            else -> trailingTake(words) ?: if (by > 0) trailingTake(beforeBy) else null
+        }
+    }
+
+    private fun trailingTake(words: List<String>): Take? =
+        words.dropLastWhile { it in TAKE_QUALIFIERS || it.all(Char::isDigit) }.lastOrNull()?.let(OTHER_LAST_WORDS::get)
 
     private fun liveTag(first: String?, words: List<String>, includeUnclearLive: Boolean): Boolean {
         if (first !in LIVE_FIRST_WORDS) return false
@@ -181,6 +198,7 @@ internal object Takes {
     /** "Off Vocal", "TV Size": no word of its own says it, but both together do. */
     private val OTHER_PAIRS = kinds(Take.INSTRUMENTAL to "offvocal offvoice", Take.SHORT to "tvsize tvedit tvver opsize edsize")
     private val OTHER_LAST_WORDS = kinds(Take.REMIX to "remix", Take.COVER to "cover", Take.KARAOKE to "karaoke", Take.INSTRUMENTAL to "instrumental")
+    private val TAKE_QUALIFIERS = setOf("version", "ver", "edit", "edition")
 
     /**
      * How a tag of another take starts, written as [SongNames.normalize] leaves it, which takes the marks off ブ and splits 커버 into its
