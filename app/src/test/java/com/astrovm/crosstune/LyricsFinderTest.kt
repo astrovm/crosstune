@@ -533,6 +533,53 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun fossifyMusicPlayerRunsBothLocalFileLookupsAndStreamingAppsRunNeither() {
+        val credit = "Mira Vale, North Radio"
+        val videoTrack = "Silver Kite"
+        val timedVideo = "[00:02.00]Light above the roofs\n[00:05.00]A ribbon in the sky"
+        val videoSheet = answer(videoTrack, credit, "Light above the roofs\nA ribbon in the sky", timedVideo)
+        fake.handler = { request ->
+            val url = request.url
+            FakeSpotify.html(request, when {
+                url.host != "lrclib.net" -> "{}"
+                url.queryParameter("track_name") == videoTrack && url.queryParameter("artist_name") == credit -> "[$videoSheet]"
+                else -> "[]"
+            })
+        }
+        val fossifyVideo = MusicMetadata("$credit - $videoTrack (Video Lyric)", "Mira Vale, Night Channel", recordingId = "org.fossify.musicplayer:105")
+        val streamedVideo = fossifyVideo.copy(recordingId = "com.spotify.music:105")
+        assertEquals(SyncedLyrics.withPauses(SyncedLyrics.parse(timedVideo)), (found(fossifyVideo) as? Lyrics.Found)?.lines)
+        assertEquals(Lyrics.None, found(streamedVideo))
+
+        val artist = "Cloud Harbor"
+        val title = "Winter X Tide (Night Drive)"
+        val fossifyInitials = MusicMetadata("$artist - $title", artist, lengthMs = 358_999, recordingId = "org.fossify.musicplayer:105")
+        val streamedInitials = fossifyInitials.copy(recordingId = "com.spotify.music:105")
+        assertNotEquals(LyricsFinder.CACHE_VERSION, LyricsFinder.cacheVersion(fossifyInitials))
+        assertEquals(LyricsFinder.CACHE_VERSION, LyricsFinder.cacheVersion(streamedInitials))
+
+        val first = "The light is low beside the water"
+        val second = "I count the boats beyond the harbor"
+        val third = "The moon goes down behind the houses"
+        val words = "$first\n$second\n$third"
+        val sheet = "[${answer(title, artist, words)}]"
+        val timed = youTubeMusicPage(first to 2_000, second to 7_000, third to 11_000)
+        val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0)
+        everywhere(sheet, timed, next = watching("5:59"))
+        initialsSearch(artist)
+        val fossifyFound = runBlocking { finder.lyricsOf(fossifyInitials) } as Lyrics.Found
+        assertEquals(listOf(2_000L, 7_000L, 11_000L), fossifyFound.lines.map { it.timeMs })
+        assertEquals(words, fossifyFound.words)
+
+        fake.requestBodies.clear()
+        everywhere(sheet, timed, next = watching("5:59"))
+        initialsSearch(artist)
+        val streamedFound = runBlocking { finder.lyricsOf(streamedInitials) } as Lyrics.Found
+        assertTrue(streamedFound.lines.isEmpty())
+        assertTrue(fake.requestBodies.none { "W X T" in it })
+    }
+
+    @Test
     fun aVideoTitlesNamesNeverMatchAcrossTheDashBetweenCreditAndSong() {
         val other = answer("Kite", "Cloud Harbor Silver", "Another song's words")
         fake.handler = { request ->
