@@ -1114,6 +1114,47 @@ class TvTest {
         }
     }
 
+    @Test
+    fun onATvTheRemoteGoesToTheMainButtonWhenARecentPlaylistsSongsArriveAndStartMatching() {
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/playlist/123"))
+        val initial = MusicMetadata("Road Trip", "DJ", type = ItemType.PLAYLIST)
+        val state = mutableStateOf(
+            UiState(
+                phone = Phone.TV,
+                defaultDestination = Destination.Service(MusicService.APPLE_MUSIC),
+                playRightAway = true,
+                link = link,
+                result = initial
+            )
+        )
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            screen.get().setContent {
+                CrosstuneTheme {
+                    CrosstuneScreen(state.value, ScreenActions())
+                }
+            }
+            composeRule.waitForIdle()
+            val search = recentCardSearch()
+            search.performScrollTo().requestFocus().assertIsFocused()
+            // The playlist's songs arrive, shrinking the card's buttons to Play first song and starting the match together.
+            composeRule.runOnIdle {
+                state.value = state.value.copy(
+                    result = initial.copy(tracks = listOf(MusicMetadata("Song 1", "The Band"))),
+                    isMatching = true
+                )
+            }
+            composeRule.waitForIdle()
+            search.assertDoesNotExist()
+            composeRule.runOnIdle { state.value = state.value.copy(isMatching = false) }
+            composeRule.waitForIdle()
+            composeRule.onNode(hasContentDescription(string(R.string.play_first_in, "Apple Music")) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG)))
+                .assertIsFocused()
+        } finally {
+            screen.pause().stop().destroy()
+        }
+    }
+
     private fun recentCardSearch(appName: String = "Apple Music") = composeRule.onNode(
         hasContentDescription(string(R.string.search_in_destination, appName)) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG))
     )

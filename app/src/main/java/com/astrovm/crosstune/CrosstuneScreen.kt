@@ -1841,12 +1841,13 @@ private fun cardActions(result: MusicMetadata, state: UiState, actions: ScreenAc
  */
 @Composable
 private fun RemoteBackAfterMatch(state: UiState, buttons: List<MainAction>, focus: ScreenFocus?) {
-    // Read as the match starts, before the button it disables lets the remote go.
+    // Read as the match starts, before the button it disables or removes lets the remote go.
     // A button the match leaves enabled keeps the remote itself.
     val onCard = focus?.takeIf { state.phone == Phone.TV }?.let { screen ->
-        listOf(MAIN_FOCUS, OPEN_FOCUS, ARROW_FOCUS).zip(buttons)
-            .firstOrNull { (key, button) -> !button.enabled && screen.isFocused(key) }
-            ?.first
+        listOf(MAIN_FOCUS, OPEN_FOCUS, ARROW_FOCUS)
+            .withIndex()
+            .firstOrNull { (index, key) -> buttons.getOrNull(index)?.enabled != true && screen.isFocused(key) }
+            ?.value
     }
     var back by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.isMatching) {
