@@ -9,11 +9,15 @@ import android.view.accessibility.AccessibilityManager
 import androidx.test.core.app.ApplicationProvider
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.Paragraph
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
+import com.astrovm.crosstune.ui.theme.AppTypography
 import kotlin.math.roundToInt
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -243,6 +247,49 @@ class LyricsLineSheetTest {
             val on = run.filterIndexed { at, _ -> tops[at] == row }
             assertEquals(on, on.sortedByDescending(::left))
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-420dpi", fontScale = 2f)
+    fun anArabicWordWithoutATrailingSpaceStaysOnOneLineAtLargeFont() {
+        openMixed("空の下 المسافرون تحت السماء الزرقاء", readings = mapOf("空" to "そら", "下" to "した"))
+        fun linesOf(text: String): Int {
+            val node = compose.onNode(hasText(text) and hasAnyAncestor(study), useUnmergedTree = true).fetchSemanticsNode()
+            return mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single().lineCount
+        }
+        // Negative letter spacing on headlineSmall made Compose's intrinsic width 1 px narrower than StaticLayout needed for Arabic without a trailing space, breaking الزرقاء into الزرقا / ء.
+        for (piece in listOf("空", "の", "下", "المسافرون ", "تحت ", "السماء ", "الزرقاء")) {
+            assertEquals(piece, 1, linesOf(piece))
+        }
+        // Row 2 has السماء and الزرقاء on the same row, reading right to left.
+        fun top(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(study), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        assertEquals(top("السماء "), top("الزرقاء"), 0.5f)
+        assertTrue(top("تحت ") < top("السماء "))
+        assertTrue(left("تحت ") < left("المسافرون "))
+        assertTrue(left("الزرقاء") < left("السماء "))
+    }
+
+    @Test
+    fun headingAndTitleStylesKeepCursiveWordsOnOneLineAtLargeFont() {
+        val measured = mutableListOf<Pair<String, Int>>()
+        val styles = listOf(
+            "headlineLarge" to AppTypography.headlineLarge,
+            "headlineMedium" to AppTypography.headlineMedium,
+            "headlineSmall" to AppTypography.headlineSmall,
+            "titleLarge" to AppTypography.titleLarge
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(2.625f, fontScale = 2f)) {
+                val measurer = rememberTextMeasurer()
+                for ((name, style) in styles) {
+                    for (sample in listOf("الزرقاء", "السماء الزرقاء", "می\u200Cخواهم", "تحت")) {
+                        measured += "$name '$sample'" to measurer.measure(sample, style, constraints = Constraints(0, 954, 0, 2000)).lineCount
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(emptyList<Pair<String, Int>>(), measured.filter { it.second != 1 })
     }
 
     @Test
