@@ -358,13 +358,16 @@ internal class ExactMatcher(
     }
 
     /**
-     * By the song's length too, when it's known, as an edit of a song is often named just like it; and by how songs are matched,
-     * so what was found before is looked for again. By the [link] it came from too, when it came from one, see [linkKey].
+     * The [link] separates items named alike. The length and YouTube's album separate recordings as they're learned.
+     * TIDAL's [tidalAlbumEdition] separates albums whose editions and barcodes differ.
      */
     private fun cacheKey(kind: String, target: String, metadata: MusicMetadata, link: MusicLink? = null): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
+        val album = metadata.album?.takeIf { target == MusicService.YOUTUBE_MUSIC.name || target == MusicService.YOUTUBE.name }
+            // A disco request already says so above, so each way of writing the album's disco note shares one answer.
+            ?.let { "album=${if (edition.isEmpty()) SongNames.normalize(it) else Takes.withoutDiscoNote(it)}" }
         return (listOf("$kind@${matchVersion(target, metadata.type)}$edition", target, metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
-            listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey)) + tidalAlbumEdition(target, metadata)).joinToString("|")
+            listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey), album) + tidalAlbumEdition(target, metadata)).joinToString("|")
     }
 
     /**

@@ -2238,6 +2238,40 @@ class MainActivityTest {
     }
 
     @Test
+    fun aRecentAlbumCardShowsBeforeItsEditionAndOpensTheRightOneOnTidal() {
+        val recent = keepDamnAsBeforeEditionsCounted()
+        val albumRequested = CountDownLatch(1)
+        val releaseAlbum = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "api.deezer.com" && request.url.encodedPath == "/album/39941941") {
+                albumRequested.countDown()
+                check(releaseAlbum.await(10, TimeUnit.SECONDS))
+            }
+            FakeSpotify.html(request, damnAnswer(request))
+        }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        try {
+            composeRule.onNodeWithText("DAMN.").performScrollTo().performClick()
+            assertTrue("The album lookup started", albumRequested.await(5, TimeUnit.SECONDS))
+            assertResultShown()
+            composeRule.runOnIdle {
+                assertFalse(model.uiState.isLoading)
+                assertTrue(model.uiState.result?.editionUnread == true)
+                assertNull(model.destinationUrl())
+                model.openResult()
+                assertNull(shadowOf(app).peekNextStartedActivity())
+            }
+        } finally {
+            releaseAlbum.countDown()
+        }
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://tidal.com/browse/album/72694621", checkNotNull(nextStartedActivity()).dataString)
+        val saved = recent.load().single()
+        assertTrue(saved.albumChecked)
+        assertEquals(false, saved.metadata.explicit)
+    }
+
+    @Test
     fun aRecentAlbumWhoseEditionDeezerDidntGiveOpensNoEditionOnTidalUntilItDoes() {
         val recent = keepDamnAsBeforeEditionsCounted()
         // Deezer failing for the album itself, while its search and TIDAL answer.
@@ -2535,15 +2569,26 @@ class MainActivityTest {
         )
         recent.add(entry)
         assertFalse(recent.load().single().albumChecked)
+        val albumRequested = CountDownLatch(1)
+        val releaseAlbum = CountDownLatch(1)
         fake.handler = { request ->
             if (request.url.host == "api.deezer.com" && request.url.encodedPath == "/track/123") {
+                albumRequested.countDown()
+                check(releaseAlbum.await(10, TimeUnit.SECONDS))
                 FakeSpotify.html(request, """{"title":"Remember","artist":{"name":"Artist"},"album":{"title":"The Album"}}""")
             } else {
                 FakeSpotify.html(request, "{}", code = 503)
             }
         }
 
-        launch(Intent(Intent.ACTION_VIEW, Uri.parse(source)))
+        try {
+            launch(Intent(Intent.ACTION_VIEW, Uri.parse(source)))
+            assertTrue("The album lookup started", albumRequested.await(5, TimeUnit.SECONDS))
+            assertEquals(retry, recent.load().single().destinationLinks["YOUTUBE_MUSIC"]?.retry)
+            assertNull(shadowOf(app).peekNextStartedActivity())
+        } finally {
+            releaseAlbum.countDown()
+        }
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertTrue(nextStartedActivity()?.dataString.orEmpty().startsWith("https://music.youtube.com/search"))
         val saved = recent.load().single()

@@ -49,6 +49,12 @@ internal object Takes {
             SongNames.normalize(tag.takeWhile { it !in TAG_BRACKET_OPENS }) in DISCO_LABELS
         }
 
+    /** [name]'s letters, [SongNames.normalize]d, without the disco note they end in: "Album (ディスコ版)" and "Album - Ｄｉｓｃｏ　Ｖｅｒ．" are both "album". */
+    fun withoutDiscoNote(name: String): String {
+        val letters = SongNames.normalize(SongNames.narrow(name))
+        return letters.removeSuffix(DISCO_LABELS.filter(letters::endsWith).maxByOrNull(String::length).orEmpty())
+    }
+
     /** A link can name a disco recording without using the same note delimiters as a search result. */
     fun requestsDisco(name: String): Boolean {
         val written = Normalizer.normalize(name, Normalizer.Form.NFKC)

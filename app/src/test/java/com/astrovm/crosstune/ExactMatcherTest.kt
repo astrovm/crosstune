@@ -4307,7 +4307,7 @@ class ExactMatcherTest {
         try {
             val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
             val matcher = ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
-            val source = MusicMetadata("Song", "Band", album = "Album")
+            val source = MusicMetadata("Song", "Band")
             val disco = source.copy(album = "Album (ディスコ版)")
             val mix = youTubeMusicRow("Song", "Band • Album (Disco Mix) • 7:27", videoId = "mix00000000")
             val original = youTubeMusicRow("Song", "Band • Album • 4:41", videoId = "original000")
@@ -4317,7 +4317,7 @@ class ExactMatcherTest {
             assertEquals(originalUrl, matcher("US").find(MusicService.YOUTUBE_MUSIC, source))
             assertEquals(mixUrl, matcher.find(MusicService.YOUTUBE_MUSIC, disco))
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, source))
-            // A plain song keeps the key the playlist widget reads before looking up a song again.
+            // A song without an album can still use its previous cached link.
             assertEquals(originalUrl, cache.get("find@$MATCH_VERSION|YOUTUBE_MUSIC|TRACK|Song|Band|"))
             val linked = source.copy(url = "https://open.spotify.com/track/1234567890123456789012")
             val linkedUrl = "https://music.youtube.com/watch?v=linked00000"
@@ -4331,6 +4331,24 @@ class ExactMatcherTest {
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, source))
             assertEquals(linkedUrl, matcher.find(MusicService.YOUTUBE_MUSIC, linked))
             assertEquals(originalUrl, matcher.find(MusicService.YOUTUBE_MUSIC, otherLink))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aNewlyKnownAlbumSeparatesCachedRecordingsOnYouTubeToo() = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
+        try {
+            val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
+            val matcher = ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
+            val song = MusicMetadata("Song", "Band")
+            val studio = youTubeMusicRow("Song", "Band • Studio • 4:41", videoId = "studio00000")
+            val live = youTubeMusicRow("Song", "Band • Live Album • 4:41", videoId = "live0000000")
+            namesAndTabs(songs = listOf(studio))
+            assertEquals("https://www.youtube.com/watch?v=studio00000", matcher.find(MusicService.YOUTUBE, song))
+            namesAndTabs(songs = listOf(studio, live))
+            assertEquals("https://www.youtube.com/watch?v=live0000000", matcher.find(MusicService.YOUTUBE, song.copy(album = "Live Album")))
         } finally {
             directory.deleteRecursively()
         }
