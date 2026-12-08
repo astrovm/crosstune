@@ -1,6 +1,24 @@
 package com.astrovm.crosstune
 
 import android.os.SystemClock
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Application
+import android.view.View
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
+import androidx.test.core.app.ApplicationProvider
+import org.robolectric.Shadows.shadowOf
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.text.Paragraph
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
+import com.astrovm.crosstune.ui.theme.AppTypography
+import kotlin.math.roundToInt
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +27,8 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -38,6 +58,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -140,7 +161,11 @@ class LyricsLineSheetTest {
         compose.mainClock.advanceTimeByFrame()
         // The first frame shows the line as it's written now, and no word of how it was written before is a link in it.
         compose.onNode(study and hasText(written)).assertExists()
-        runCatching { compose.onNode(study).performFirstLinkClick() }
+        try {
+            compose.onNode(study).performFirstLinkClick()
+        } catch (_: AssertionError) {
+            // No word a link yet is right too.
+        }
         val now = Readings.words(written, Script.KOREAN)
         assertEquals(emptyList<Word>(), looked.filterNot { it in now })
         // Then its words, read in Hangul, are the links.
@@ -164,6 +189,260 @@ class LyricsLineSheetTest {
         compose.onNode(hasText("の") and hasAnyAncestor(study)).assertExists()
         // Once in the words behind the sheet, and once in it.
         compose.onAllNodesWithText("yoru no sora").assertCountEquals(2)
+    }
+
+    /** How the app is laid out, to change while a line is open. */
+    private var laidOut by mutableStateOf(LayoutDirection.Ltr)
+
+    /** [line] with [readings] over their words, and words of other scripts around them, open to study as the app lays out [direction]. */
+    private fun openMixed(line: String, direction: LayoutDirection = LayoutDirection.Ltr, readings: Map<String, String> = mapOf("夜" to "よる", "空" to "そら")) {
+        val read = readings.keys.joinToString("|")
+        val reading = LineReading(Regex("$read|(?:(?!$read).)+").findAll(line).map { Ruby(it.value, readings[it.value]) }.toList(), "", "")
+        state = base(Learning(readings = true, lines = listOf(reading), script = Script.JAPANESE), lyrics = "$line\nStars")
+        laidOut = direction
+        compose.setContent { CompositionLocalProvider(LocalLayoutDirection provides laidOut) { CrosstuneTheme { LyricsScreen(state, actions) } } }
+        compose.waitForIdle()
+        compose.onNodeWithText(line).performTouchInput { longClick() }
+        compose.waitForIdle()
+    }
+
+    /** Where in the sheet's line the piece with [text] in it is drawn, from its left. */
+    private fun left(text: String) = compose.onNode(hasText(text, substring = true) and hasAnyAncestor(study)).fetchSemanticsNode().boundsInRoot.left
+
+    @Test
+    fun arabicWordsInALineWithReadingsReadRightToLeftInTheirOrder() {
+        openMixed("夜の المسافرون تحت 空")
+        // As one Text of the line shows them: the Japanese left to right, and the Arabic run in it right to left, each word whole.
+        assertEquals(listOf("の", "تحت", "المسافرون", "空"), listOf("の", "تحت", "المسافرون", "空").sortedBy(::left))
+        assertTrue(left("夜") < left("の"))
+        // The space after a word is in its piece, after its letters, and not part of its link.
+        val word = compose.onNode(hasText("المسافرون ") and hasAnyAncestor(study))
+        compose.waitUntil(5_000) { word.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 10).isNotEmpty() }
+        assertEquals(listOf(0 until 9), word.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 10).map { it.start until it.end })
+    }
+
+    @Test
+    fun aPersianWordWithANonJoinerInItIsOnePiece() {
+        openMixed("夜の می\u200Cخواهم 空")
+        compose.onNode(hasText("می\u200Cخواهم ") and hasAnyAncestor(study)).assertExists()
+    }
+
+    @Test
+    fun aQuestionMarkAfterAnArabicWordIsKeptWithItButIsNotPartOfItsLink() {
+        openMixed("夜の المسافرون تحت؟ 空")
+        val asked = compose.onNode(hasText("تحت؟ ") and hasAnyAncestor(study))
+        compose.waitUntil(5_000) { asked.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 4).isNotEmpty() }
+        assertEquals(listOf(0 until 3), asked.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 4).map { it.start until it.end })
+        // A word that ends where a piece starts has no link of no letters in it.
+        val after = compose.onNode(hasText("の ") and hasAnyAncestor(study)).fetchSemanticsNode().config[SemanticsProperties.Text].first()
+        assertTrue(after.getLinkAnnotations(0, after.length).all { it.start < it.end })
+    }
+
+    @Test
+    fun aRunOfArabicThatWrapsStartsOnTheFirstRowAndReadsRightToLeftOnEach() {
+        val run = listOf("سماء", "بحر", "نهر", "جبل", "شجرة", "قمر", "نجم", "ريح", "مطر", "ثلج", "رمل", "صخر", "غيم", "ورق")
+        openMixed("夜の ${run.joinToString(" ")} 空")
+        val tops = run.map { compose.onNode(hasText("$it ") and hasAnyAncestor(study)).fetchSemanticsNode().boundsInRoot.top }
+        // It wraps, and the first word is on the first row, the last on the last.
+        assertTrue(tops.first() < tops.last())
+        assertEquals(tops, tops.sorted())
+        // On each row, its words read right to left in the line's order.
+        for (row in tops.distinct()) {
+            val on = run.filterIndexed { at, _ -> tops[at] == row }
+            assertEquals(on, on.sortedByDescending(::left))
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-420dpi", fontScale = 2f)
+    fun anArabicWordWithoutATrailingSpaceStaysOnOneLineAtLargeFont() {
+        openMixed("空の下 المسافرون تحت السماء الزرقاء", readings = mapOf("空" to "そら", "下" to "した"))
+        fun linesOf(text: String): Int {
+            val node = compose.onNode(hasText(text) and hasAnyAncestor(study), useUnmergedTree = true).fetchSemanticsNode()
+            return mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single().lineCount
+        }
+        // Negative letter spacing on headlineSmall made Compose's intrinsic width 1 px narrower than StaticLayout needed for Arabic without a trailing space, breaking الزرقاء into الزرقا / ء.
+        for (piece in listOf("空", "の", "下", "المسافرون ", "تحت ", "السماء ", "الزرقاء")) {
+            assertEquals(piece, 1, linesOf(piece))
+        }
+        // Row 2 has السماء and الزرقاء on the same row, reading right to left.
+        fun top(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(study), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+        assertEquals(top("السماء "), top("الزرقاء"), 0.5f)
+        assertTrue(top("تحت ") < top("السماء "))
+        assertTrue(left("تحت ") < left("المسافرون "))
+        assertTrue(left("الزرقاء") < left("السماء "))
+    }
+
+    @Test
+    fun headingAndTitleStylesKeepCursiveWordsOnOneLineAtLargeFont() {
+        val measured = mutableListOf<Pair<String, Int>>()
+        val styles = listOf(
+            "headlineLarge" to AppTypography.headlineLarge,
+            "headlineMedium" to AppTypography.headlineMedium,
+            "headlineSmall" to AppTypography.headlineSmall,
+            "titleLarge" to AppTypography.titleLarge
+        )
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(2.625f, fontScale = 2f)) {
+                val measurer = rememberTextMeasurer()
+                for ((name, style) in styles) {
+                    for (sample in listOf("الزرقاء", "السماء الزرقاء", "می\u200Cخواهم", "تحت")) {
+                        measured += "$name '$sample'" to measurer.measure(sample, style, constraints = Constraints(0, 954, 0, 2000)).lineCount
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(emptyList<Pair<String, Int>>(), measured.filter { it.second != 1 })
+    }
+
+    @Test
+    fun aSpaceAfterAWordInARunOfArabicIsOneSpaceWideWhereTheLinePutsIt() {
+        openMixed("夜の تحت الى ab")
+        fun piece(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(study), useUnmergedTree = true).fetchSemanticsNode()
+        val drawn = mutableListOf<TextLayoutResult>().also { piece("الى ").config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single().layoutInput
+        val space = Paragraph(" ", drawn.style, Constraints(), drawn.density, drawn.fontFamilyResolver, drawn.defaultLocaleList).maxIntrinsicWidth.roundToInt()
+        // الى is drawn first, its space on its left, over the end of の's. The space after the run is between تحت and ab.
+        assertEquals(space.toFloat(), piece("の ").boundsInRoot.right - piece("الى ").boundsInRoot.left, 0.5f)
+        assertEquals(space.toFloat(), piece("ab").boundsInRoot.left - piece("تحت ").boundsInRoot.right, 0.5f)
+    }
+
+    @Test
+    fun aNumberInAnArabicRunReadsLeftToRightInItsPlace() {
+        openMixed("夜の المسافرون 12 تحت 空")
+        assertEquals(listOf("の", "تحت", "12", "المسافرون", "空"), listOf("の", "تحت", "12", "المسافرون", "空").sortedBy(::left))
+    }
+
+    @Test
+    fun hebrewWordsInALineWithReadingsReadRightToLeftInTheirOrder() {
+        openMixed("夜の שלום עולם 空")
+        assertEquals(listOf("の", "עולם", "שלום", "空"), listOf("の", "עולם", "שלום", "空").sortedBy(::left))
+    }
+
+    @Test
+    fun inAnAppLaidOutRightToLeftALineOfJapaneseStillReadsLeftToRight() {
+        openMixed("夜の المسافرون تحت 空", LayoutDirection.Rtl)
+        assertEquals(listOf("夜", "の", "تحت", "المسافرون", "空"), listOf("夜", "の", "تحت", "المسافرون", "空").sortedBy(::left))
+    }
+
+    @Test
+    fun aLineThatStartsInArabicReadsRightToLeft() {
+        openMixed("تحت の空")
+        // Its Japanese, a run that reads left to right in it, on the left of the Arabic it comes after.
+        assertEquals(listOf("の", "空", "تحت"), listOf("の", "空", "تحت").sortedBy(::left))
+    }
+
+    @Test
+    fun aLineWithNoLetterThatHasAWayReadsTheAppsWay() {
+        openMixed("12 ♪", readings = mapOf("12" to "じゅうに"))
+        assertTrue(left("12") < left("♪"))
+    }
+
+    @Test
+    fun aLineWithNoLetterThatHasAWayReadsRightToLeftInAnAppLaidOutSo() {
+        openMixed("12 ♪", LayoutDirection.Rtl, mapOf("12" to "じゅうに"))
+        assertTrue(left("♪") < left("12"))
+    }
+
+    @Test
+    fun aLineOpenWhileTheAppTurnsToRightToLeftIsLaidOutAgain() {
+        openMixed("12 ♪", readings = mapOf("12" to "じゅうに"))
+        assertTrue(left("12") < left("♪"))
+        // The same pieces, laid out the other way.
+        laidOut = LayoutDirection.Rtl
+        compose.waitForIdle()
+        assertTrue(left("♪") < left("12"))
+    }
+
+    @Test
+    fun aLineWrittenAgainWhileOpenIsOrderedAsItsNewPieces() {
+        openMixed("夜の المسافرون تحت 空")
+        // Written again with the app laid out as it was: the new words, in their own order.
+        val line = "夜の שלום עולם 空"
+        state = state.copy(lyrics = "$line\nStars", learning = state.learning.copy(lines = listOf(LineReading(listOf(Ruby("夜", "よる"), Ruby("の שלום עולם "), Ruby("空", "そら")), "", ""))))
+        compose.waitForIdle()
+        assertEquals(listOf("の", "עולם", "שלום", "空"), listOf("の", "עולם", "שלום", "空").sortedBy(::left))
+    }
+
+    @Test
+    fun onATvTheRemoteGoesThroughTheWordsAsTheyAreDrawn() {
+        outOfTouchMode {
+            openMixed("夜の المسافرون تحت 空")
+            state = state.copy(phone = Phone.TV)
+            compose.waitUntil(5_000) { words().fetchSemanticsNodes().size >= 4 }
+            val lefts = words().fetchSemanticsNodes().map { it.boundsInRoot.left }.sorted()
+            // From the first word, 夜 on the left, right moves to the next word drawn, one at a time, to the last.
+            words().onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
+            val visited = mutableListOf(focusedLeft())
+            repeat(lefts.size - 1) {
+                compose.onNode(isFocused(), useUnmergedTree = true).performKeyInput { pressKey(Key.DirectionRight) }
+                compose.waitForIdle()
+                visited += focusedLeft()
+            }
+            assertEquals(lefts, visited)
+        }
+    }
+
+    private fun focusedLeft() = compose.onNode(isFocused(), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.left
+
+    /** With a screen reader on, as Android's accessibility tells it to. */
+    private fun screenReaderOn() {
+        val manager = ApplicationProvider.getApplicationContext<Application>().getSystemService(AccessibilityManager::class.java)
+        shadowOf(manager).setEnabled(true)
+        shadowOf(manager).setTouchExplorationEnabled(true)
+        shadowOf(manager).setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo()))
+    }
+
+    /**
+     * The words of the line open to study, readings and all, in the order a screen reader goes through them. Compose tells each node
+     * the one read after it, and hands its id to a test that asks for it as extra data.
+     */
+    private fun spokenOrder(): List<String> {
+        val global = Class.forName("android.view.WindowManagerGlobal")
+        val roots = global.getMethod("getWindowViews").invoke(global.getMethod("getInstance").invoke(null)) as List<*>
+        fun composeViews(view: View): List<View> =
+            (if (view.javaClass.name.endsWith("AndroidComposeView")) listOf(view) else emptyList()) +
+                ((view as? ViewGroup)?.let { group -> (0 until group.childCount).flatMap { composeViews(group.getChildAt(it)) } }.orEmpty())
+        val words = compose.onAllNodes(hasAnyAncestor(study), useUnmergedTree = true).fetchSemanticsNodes()
+        // The screen under the sheet has nodes of the same ids, so the sheet is the view whose node of that id is the study word.
+        val word = words.first { it.config.getOrNull(SemanticsProperties.Text) != null }
+        val sheet = roots.filterIsInstance<View>().flatMap(::composeViews).distinct().single { view ->
+            view.accessibilityNodeProvider?.createAccessibilityNodeInfo(word.id)?.text?.toString() == word.config[SemanticsProperties.Text].joinToString("")
+        }
+        val provider = requireNotNull(sheet.accessibilityNodeProvider)
+        val infos = words.mapNotNull { node -> provider.createAccessibilityNodeInfo(node.id)?.let { node.id to it } }.filter { it.second.text != null }.toMap()
+        val next = infos.mapValues { (id, info) ->
+            provider.addExtraDataToAccessibilityNodeInfo(id, info, TRAVERSAL_BEFORE, null)
+            info.extras.getInt(TRAVERSAL_BEFORE, -1)
+        }
+        var at = infos.keys.single { id -> id !in next.values }
+        return buildList {
+            while (at in infos) {
+                add(infos.getValue(at).text.trim().toString())
+                at = next.getValue(at)
+            }
+        }
+    }
+
+    @Test
+    fun aScreenReaderReadsTheLineInItsOrderEachReadingWithItsWord() {
+        screenReaderOn()
+        openMixed("夜の المسافرون تحت 空")
+        val spoken = listOf("よる", "夜", "の", "المسافرون", "تحت", "そら", "空")
+        assertEquals(spoken, spokenOrder())
+        laidOut = LayoutDirection.Rtl
+        compose.waitForIdle()
+        assertEquals(spoken, spokenOrder())
+    }
+
+    @Test
+    fun anArabicWordInTheLineIsLookedUpWhereItIs() {
+        openMixed("夜の المسافرون تحت 空")
+        compose.waitUntil(5_000) { runCatching { compose.onNode(hasText("تحت", substring = true) and hasAnyAncestor(study)).performFirstLinkClick() }.isSuccess }
+        assertEquals("look تحت 0", calls.last())
+        // A word of one letter, with its reading over it, too.
+        compose.onNode(hasText("夜") and hasAnyAncestor(study)).performFirstLinkClick()
+        assertEquals("look 夜 0", calls.last())
     }
 
     @Test
@@ -611,3 +890,6 @@ class LyricsLineSheetTest {
         assertEquals(1, calls.count { it.startsWith("ask") })
     }
 }
+
+/** The extra data Compose answers with the id of the node read after this one. */
+private const val TRAVERSAL_BEFORE = "android.view.accessibility.extra.EXTRA_DATA_TEST_TRAVERSALBEFORE_VAL"

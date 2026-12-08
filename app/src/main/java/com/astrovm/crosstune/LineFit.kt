@@ -75,23 +75,34 @@ internal fun LineRoom(modifier: Modifier, contentAlignment: Alignment, content: 
     BoxWithConstraints(modifier, contentAlignment) { CompositionLocalProvider(LocalLineRoom provides Constraints(maxWidth = constraints.maxWidth), content = content) }
 }
 
+/**
+ * A line to fit to a room, in its [style]: plain [text], or [parts] with readings [readingScale] times its size, spaced out for those readings at
+ * each size tried, as [RubyLine] spaces them.
+ */
+internal sealed class FitLine {
+    abstract val style: TextStyle
+    data class Plain(val text: AnnotatedString, override val style: TextStyle) : FitLine()
+    data class Spaced(val parts: List<Ruby>, val readingScale: Float, override val style: TextStyle) : FitLine()
+}
+
 /** [rememberFittingStyle] for a line of plain [text]. */
 @Composable
-internal fun rememberFittingStyle(text: String, style: TextStyle): TextStyle = rememberFittingStyle(remember(text) { AnnotatedString(text) }, style)
+internal fun rememberFittingStyle(text: String, style: TextStyle): TextStyle =
+    rememberFittingStyle(remember(text, style) { FitLine.Plain(AnnotatedString(text), style) })
 
 /**
- * The style a song's line is drawn in, its [text] as drawn, in the room [LineRoom] gives it: [style] where Android lays it out with each
- * word whole. At a big font in a narrow window a word can be wider than the line, and Android then breaks it anywhere, or lets it run past
- * the edge: such a line is made smaller, as little as it takes, so the word is whole again. It's worked out again only when what it reads
- * changes, so a line keeps its size as it scrolls or is lit, and once for a line, its style and room, however often the screen opens.
+ * The style a song's [line] is drawn in, in the room [LineRoom] gives it: its style where Android lays it out with each word whole. At a big font
+ * in a narrow window a word can be wider than the line, and Android then breaks it anywhere, or lets it run past the edge: such a line is made
+ * smaller, as little as it takes, so the word is whole again. It's worked out again only when what it reads changes, so a line keeps its size as
+ * it scrolls or is lit, and once for a line, its style and room, however often the screen opens.
  */
 @Composable
-internal fun rememberFittingStyle(text: AnnotatedString, style: TextStyle): TextStyle {
+internal fun rememberFittingStyle(line: FitLine): TextStyle {
     val room = lineRoom
     val fitter = rememberLineFitter()
     // Read here, so a font that loads later has the line fitted again in it.
-    val typeface = fitter.typefaceOf(style)
-    return remember(fitter, text, style, room, typeface) { fitter.fit(text, style, room) }
+    val typeface = fitter.typefaceOf(line.style)
+    return remember(fitter, line, room, typeface) { fitter.fit(line, room) }
 }
 
 /**
@@ -106,22 +117,22 @@ internal fun rememberStudyFit(items: List<List<Ruby>>, style: TextStyle, scale: 
     return remember(fitter, items, style, scale, room, typeface) { fitter.fit(items, style, scale, room) }
 }
 
-/** Each of [lines], a text as drawn and its style, fitted to a [room] away from the screen, so a list's lines are fitted by the time it shows them. */
+/** Each of [lines] fitted to a [room] away from the screen, so a list's lines are fitted by the time it shows them. */
 @Composable
 @NonRestartableComposable
-internal fun FitAhead(lines: List<Pair<AnnotatedString, TextStyle>>, room: Int) {
+internal fun FitAhead(lines: List<FitLine>, room: Int) {
     val fitter = rememberLineFitter()
     val away = awayFromScreen
     LaunchedEffect(fitter, lines, room) { fitAway(away, fitter, lines, room) }
 }
 
 /** Each of [lines] fitted to a [room] by a fitter like [fitter], on [away], until the lines or their room change, as for another song. */
-internal suspend fun fitAway(away: CoroutineContext, fitter: LineFitter, lines: List<Pair<AnnotatedString, TextStyle>>, room: Int) = withContext(away) {
+internal suspend fun fitAway(away: CoroutineContext, fitter: LineFitter, lines: List<FitLine>, room: Int) = withContext(away) {
     // Its own, as a measurer keeps what it measures.
     val own = fitter.another()
-    lines.forEach { (text, style) ->
+    lines.forEach { line ->
         ensureActive()
-        own.fit(text, style, room)
+        own.fit(line, room)
     }
 }
 
@@ -169,10 +180,21 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
         fonts.resolve(style.fontFamily, style.fontWeight ?: FontWeight.Normal, style.fontStyle ?: FontStyle.Normal, style.fontSynthesis ?: FontSynthesis.All).value
 
     /** [text] in [style], or smaller, so every word is whole in a [room] in pixels. */
-    fun fit(text: AnnotatedString, style: TextStyle, room: Int): TextStyle {
-        if (room == Constraints.Infinity) return style
-        val key = keyOf(text, style, room)
-        return kept[key] ?: fitting(text, style, room).also { kept.put(key, it) }
+    fun fit(text: AnnotatedString, style: TextStyle, room: Int): TextStyle = fit(FitLine.Plain(text, style), room)
+
+    /** [line] in its style, or smaller, so every word is whole in a [room] in pixels. */
+    fun fit(line: FitLine, room: Int): TextStyle {
+        if (room == Constraints.Infinity) return line.style
+        val key = when (line) {
+            is FitLine.Plain -> keyOf(line.text, line.style, room)
+            is FitLine.Spaced -> keyOf(line.parts, line.style, room) + line.readingScale
+        }
+        return kept[key] ?: when (line) {
+            is FitLine.Plain -> fitting(line.text.text, line.style, room) { line.text }
+            is FitLine.Spaced -> fitting(line.parts.joinToString("") { it.text }, line.style, room) { tried ->
+                rubyText(line.parts, measurer.spacing(tried, readingStyle(tried, line.readingScale), density))
+            }
+        }.also { kept.put(key, it) }
     }
 
     /** [items] of a line open to study, each piece with its reading over it, [scale] times its size, laid out in a [room] in pixels: see [studyFit]. */
@@ -198,14 +220,14 @@ internal class LineFitter(private val fonts: FontFamily.Resolver, private val lo
 
     private fun drawn(size: Float) = with(density) { size.sp.toPx() }
 
-    private fun fitting(text: AnnotatedString, style: TextStyle, room: Int): TextStyle {
-        val first = measured(text, style, room)
+    private fun fitting(plain: String, style: TextStyle, room: Int, textAt: (TextStyle) -> AnnotatedString): TextStyle {
+        val first = measured(textAt(style), style, room)
         // Most lines fit as they are, their rows ending where any line breaker may end one: those need nothing more worked out.
-        if (first.rowEnds().all { surelyBreaks(text.text, it) } && first.rowsInRoom(room)) return style
-        val breaks = lineBreaks(text.text)
-        fun laid(tried: TextStyle) = if (tried === style) first else measured(text, tried, room)
+        if (first.rowEnds().all { surelyBreaks(plain, it) } && first.rowsInRoom(room)) return style
+        val breaks = lineBreaks(plain)
+        fun laid(tried: TextStyle) = if (tried === style) first else measured(textAt(tried), tried, room)
         // On one row, as wide as each run between two breaks is drawn.
-        fun widths(tried: TextStyle) = measured(text, tried).let { row -> breaks.zipWithNext { start, end -> row.widthOf(start, end) } }
+        fun widths(tried: TextStyle) = measured(textAt(tried), tried).let { row -> breaks.zipWithNext { start, end -> row.widthOf(start, end) } }
         return fittingStyle(
             style, smallestOf(style), room, ::drawn,
             widest = { tried -> widths(tried).maxOrNull() ?: 0f },

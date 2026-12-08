@@ -76,17 +76,155 @@ def normalized(text):
     return "".join(c for c in folded.lower() if unicodedata.category(c)[0] in "LN")
 
 
-def credited(credit):
-    """SongNames.artists: each artist in a credit, and the whole credit, without the article, normalized."""
-    names = [part for name in CREDIT_SEPARATOR.split(credit) if name.strip() for part in CONJUNCTION.split(name.strip())]
-    return {normalized(LEADING_ARTICLE.sub("", name)) for name in [*names, credit]} - {""}
+# A letter in a circle or a box, as "ⓘ" or "🄸": Java's isAlphabetic counts these as letters, where Python's isalpha doesn't.
+LETTER_IN_A_SHAPE = re.compile(r"(?:NEGATIVE )?(?:CIRCLED|SQUARED) LATIN (?:CAPITAL|SMALL) LETTER ")
 
 
-def own_channel(uploader, credits):
+def is_sign(c):
+    """SongNames.isSign: a character normalized drops that NFKC reads as letters or digits, as "™" or "℃"."""
+    if ord(c) < 0x80 or c.isspace() or c.isalpha() or c.isdigit() or LETTER_IN_A_SHAPE.match(unicodedata.name(c, "")):
+        return False
+    return not normalized(c) and bool(normalized(unicodedata.normalize("NFKC", c)))
+
+
+def narrow_name(text):
+    """SongNames.narrowName: each sign a space, then NFKC, so a wide "ＡＣ／ＤＣ ＆ Guest" reads "AC/DC & Guest" and "Name™" "Name"."""
+    return unicodedata.normalize("NFKC", "".join(" " if is_sign(c) else c for c in text))
+
+
+def artist_name(name):
+    """SongNames.artistName: a name without its article, normalized."""
+    return normalized(LEADING_ARTICLE.sub("", name))
+
+
+def whole_name(credit):
+    """SongNames.wholeArtist: all of a credit as one name, read narrow_name, without the article, normalized."""
+    return artist_name(narrow_name(credit))
+
+
+def credited(credit, whole=None):
+    """SongNames.artists: each artist in a credit read narrow_name, and the whole credit, without the article, normalized.
+    With [whole], as SongNames.artists(credit, whole): the fewest names in a row that are all of it are one name,
+    separators and all, so "AC / DC & Guest" and "ＡＣ／ＤＣ ＆ Guest" hold an "AC/DC", and "MAC/DC" none."""
+    name = whole_name(whole or "")
+    narrow = narrow_name(credit)
+    if not name:
+        names = [part for piece in CREDIT_SEPARATOR.split(narrow) if piece.strip() for part in CONJUNCTION.split(piece.strip())]
+        return {artist_name(n) for n in [*names, narrow]} - {""}
+    cuts = [m.span() for m in CREDIT_SEPARATOR.finditer(narrow)]
+    starts = [0] + [end for _, end in cuts]
+    ends = [start for start, _ in cuts] + [len(narrow)]
+    names, at = [], 0
+    while at < len(starts):
+        last = next((i for i in range(at, len(starts)) if artist_name(narrow[starts[at]:ends[i]]) == name), None)
+        names += CONJUNCTION.split(narrow[starts[at]:ends[at]].strip()) if last is None else [narrow[starts[at]:ends[last]]]
+        at = (at if last is None else last) + 1
+    return {artist_name(n) for n in [*names, narrow]} - {""}
+
+
+# What SongNames.withoutEditionTag cuts from a title, as it reads a name the same song's, in the patterns its comments give.
+# Its tag readers know only "(" and "[" as brackets and "-" and "–" as dashes (TitleDelimiters.tagOpens): "（" and "【" open
+# no tag to them. A guest, anywhere: "(feat. Cy)", or written out up to the next tag, " feat. Cy", though not "6 ft. Under"
+# in a title, as a credit has no feet. A music video's mark, "(M/V)" or " M/V". And its editionTag, at the end: a remaster,
+# mono or stereo, an album, single or radio version, edit or mix, or a film's or show's song, "(OST)"; not where the tag
+# names another recording too, "(Live; 2013 Remaster)", nor where it's all the title.
+GUEST_IN_BRACKETS = r"\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]"
+GUEST_WRITTEN_OUT = r"\s+(?:feat\.?|ft\.?|featuring)\s+[^()\[\]]*?(?=\s*[(\[]|$)"
+TITLE_GUEST = re.compile(GUEST_IN_BRACKETS + r"|(?<!\d)" + GUEST_WRITTEN_OUT, re.IGNORECASE)
+CREDIT_GUEST = re.compile(GUEST_IN_BRACKETS + "|" + GUEST_WRITTEN_OUT, re.IGNORECASE)
+VIDEO_MARK = re.compile(r"\s*[(\[]\s*M/V\s*[)\]]|\s+M/V\b", re.IGNORECASE)
+IN_TAG = r"(?:(?!\s[-–]\s)[^()\[\]])"
+EDITION_TAG = re.compile(
+    r"(?<!\s)(?:\s++[-–]\s++|\s*+[(\[]\s*+)(?=" + IN_TAG + r"*+\s*+[)\]]?$)" +
+    r"(?:original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)|" +
+    IN_TAG + r"*\b(?:remaster(?:ed|iz(?:ed|ado|ada))?|mono|stereo)\b" + IN_TAG + "*+|" +
+    IN_TAG + r"*(?:主[題题][曲歌]|挿入歌|插曲|片[頭头尾]曲|\bOST\b|\btheme\s+song\b)" + IN_TAG + r"*+)\s*+[)\]]?$", re.IGNORECASE)
+# SongNames' OTHER_RECORDING: words that keep a remaster's tag, as it's another recording.
+OTHER_RECORDING = {"live", "remix", "acoustic", "demo", "instrumental", "unplugged", "karaoke", "cover", "session", "sessions"}
+
+
+def words(text):
+    """SongNames.words: the words of a title in a to z and 0 to 9, without accents or case; kana and kanji make none."""
+    folded = "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.category(c).startswith("M")).lower()
+    return {word for word in re.split(r"[^a-z0-9]+", folded) if word}
+
+
+def without_edition_tag(title):
+    """SongNames.withoutEditionTag: "Song - 2009 Remaster (feat. Cy)" is "Song". Each pass cuts the guests, the video marks
+    and the tag at the end, until one cuts nothing; one that would leave nothing is undone."""
+    name = title
+    while True:
+        cut = VIDEO_MARK.sub("", TITLE_GUEST.sub("", name))
+        tag = EDITION_TAG.search(cut)
+        if tag and words(tag.group()) & OTHER_RECORDING:
+            return cut
+        if tag:
+            cut = cut[:tag.start()] + cut[tag.end():]
+        if cut == name or not cut.strip():
+            return name
+        name = cut
+
+
+def without_guests(credit):
+    """SongNames.withoutGuests: a credit without its guests, wherever they are, "Band & Other" of "Band (feat. Guest) &
+    Other"; one that's all guest leaves nothing."""
+    return CREDIT_GUEST.sub("", credit)
+
+
+def same_name(one, other):
+    """SongNames.sameName: one name, whatever punctuation, spacing, accents or case; a name of marks only, as its marks."""
+    name = normalized(one)
+    return name == normalized(other) and (bool(name) or "".join(one.split()) == "".join(other.split()))
+
+
+def same_version(title, name, album=""):
+    """SongNames.sameVersion, as the matcher's first pass names a row the link's song: the same name, its edition tags
+    aside, or, for a title that names its version, "Song (Live)", the same bare name with each of that version's words
+    in the row's name or its album's. "Song (Extra)" isn't "Song"."""
+    if same_name(without_edition_tag(title), without_edition_tag(name)):
+        return True
+    named = without_edition_tag(title).strip()
+    bare = analyze.bare_title(named)
+    if bare == named or not same_name(bare, analyze.bare_title(without_edition_tag(name))):
+        return False
+    version = words(named[len(bare):])
+    return bool(version) and version <= words(name) | words(album)
+
+
+# The scripts ExactMatcher.leadsInOneScript tells names apart by, as Unicode names them. A letter of none of these, as "ー",
+# which Unicode counts as shared by kana, counts as no script, and a name with none is read as Latin.
+SCRIPTS = {"LATIN", "CJK", "HIRAGANA", "KATAKANA", "HANGUL", "CYRILLIC", "GREEK", "ARABIC", "HEBREW", "THAI", "DEVANAGARI"}
+
+
+def scripts(names):
+    """The scripts [names] are written in, as ExactMatcher.leadsInOneScript reads them."""
+    def script(letter):
+        first = unicodedata.name(letter, "").replace("HALFWIDTH ", "").replace("FULLWIDTH ", "").split(" ")[0]
+        return first if first in SCRIPTS else None
+    return {s for name in names for s in ({script(c) for c in name if c.isalpha()} - {None} or {"LATIN"})}
+
+
+def leads_in_one_script(one, other):
+    """ExactMatcher.leadsInOneScript: some name of [one] and of [other] is in the same script, so they can be told apart."""
+    ours, theirs = scripts(one), scripts(other)
+    return not ours or not theirs or bool(ours & theirs)
+
+
+def whole_credit(artist, credits):
+    """ExactMatcher.wholeCredit: [artist] before its guests as one name, when one of [credits], of results that are the
+    song, is all of it before theirs, as a row credited "AC/DC" says it's one band (Issue #1474). Else None, and for no
+    artist. A guest's song credited to its lead alone, "Band" for "Band feat. Guest", is the lead's, not a part's."""
+    lead = without_guests(artist)
+    whole = whole_name(lead)
+    one = any(whole_name(without_guests(credit)) == whole for credit in credits)
+    return lead if whole and one else None
+
+
+def own_channel(uploader, credits, whole=None):
     """Whether a video's channel is the artist's own, as ExactMatcher.isOwnVideo tells: the whole channel name, without its
-    article, is one of the artists in [credits], maybe with what YouTube adds to it."""
-    channel = normalized(LEADING_ARTICLE.sub("", uploader))
-    names = {name for credit in credits for name in credited(credit)}
+    article, is one of the artists in [credits], maybe with what YouTube adds to it, each read with [whole] as one name."""
+    channel = artist_name(uploader)
+    names = {name for credit in credits for name in credited(credit, whole)}
     return any(channel == a or (channel.startswith(a) and channel[len(a):] in CHANNEL_SUFFIXES) for a in names)
 
 
@@ -113,11 +251,15 @@ def right_ids(song, results, videos):
         return (song["artist"], row["name"]) in analyze.RIGHT_BY_EYE or (
             song["artist"] == "Toshiki Kadomatsu" and (song["title"], row["name"]) in analyze.RIGHT_MEDLEYS)
 
+    def parts(row):
+        return analyze.title_names(row["name"]) + [p for p in QUOTED.split(row["name"]) if p.strip()]
+
+    def titled(row):
+        # Named as the link's own title, in one of the names the row's title holds.
+        return any(analyze.normalize(n) == analyze.normalize(song["title"]) or analyze.bare(n) == analyze.bare(song["title"]) for n in parts(row))
+
     def named(row):
-        parts = analyze.title_names(row["name"]) + [p for p in QUOTED.split(row["name"]) if p.strip()]
-        return any(
-            analyze.bare(n) in native or analyze.normalize(n) in native or analyze.normalize(n) == analyze.normalize(song["title"])
-            or analyze.bare(n) == analyze.bare(song["title"]) for n in parts)
+        return titled(row) or any(analyze.bare(n) in native or analyze.normalize(n) in native for n in parts(row))
 
     def says_another(row):
         # What the song's names say together is no other version: "(シングルver.)" for "(Single Version)", as the matcher has it.
@@ -125,14 +267,29 @@ def right_ids(song, results, videos):
         titles = [song["title"]] + list({n["store"]: n["title"] for n in reversed(song["native"])}.values())
         return analyze.says_another_version_of(row["name"], titles, song["artist"])
 
+    # A result that is the song, credited to all of its artist, says the credit is one name, as the matcher reads it: then a
+    # result by a part of it, "DC" for "AC/DC", is another's (Issue #1474). Only one the matcher would open says so: one
+    # with something to play, named as the link's own title as same_version reads it and no other version of it, and as
+    # long as it. A name a store gives, "別", or one with a tag the link's title hasn't, "Song (Extra)", isn't one the
+    # matcher's first pass reads as the song's.
+    evidence = [r["details"][0] for r in results if r["id"] and same_version(song["title"], r["name"], (r["details"][1:2] or [""])[0])
+                and not says_another(r) and as_long(r, song, SONG_LENGTH_MS)]
+    whole = whole_credit(song["artist"], evidence)
+
+    def by_whole(row):
+        # As ExactMatcher.byWholeCredit: a credit whose leads are in another script, "リード feat. Guest" for "Lead", may be
+        # all of it written another way, so it stays.
+        credit = row["details"][0]
+        return whole is None or whole_name(whole) in credited(credit, whole) or not leads_in_one_script(credited(without_guests(credit)), {whole_name(whole)})
+
     # Checked by eye, it's the song, whatever its name says: "(Directors Edit Version)" for "(Director's Edit Version)".
     ids = {r["id"] for r in results if r["id"] and as_long(r, song, SONG_LENGTH_MS) and (
-        by_eye(r) or (named(r) and analyze.artists(r["details"][0]) & wanted and not says_another(r)))}
+        by_eye(r) or (named(r) and analyze.artists(r["details"][0]) & wanted and by_whole(r) and not says_another(r)))}
     named_only = set()
     for v in videos:
         if not v["id"] or not named(v) or says_another(v) or not as_long(v, song, VIDEO_LENGTH_MS):
             continue
-        if own_channel(v["details"][0], [song["artist"]] + [n["artist"] for n in song["native"]] + list(wanted)):
+        if own_channel(v["details"][0], [song["artist"]] + [n["artist"] for n in song["native"]] + ([] if whole else list(wanted)), whole):
             ids.add(v["id"])
         elif any(a in analyze.normalize(v["name"]) for a in wanted):
             named_only.add(v["id"])

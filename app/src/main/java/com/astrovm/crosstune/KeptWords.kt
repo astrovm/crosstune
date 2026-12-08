@@ -28,6 +28,9 @@ internal data class KeptWords(
     /** Whether [lines] are timed by the singing heard: words found with no timing, with lines timed since. */
     val timedByEar: Boolean get() = foundLines.isEmpty() && lines.isNotEmpty()
 
+    /** The lines shown. */
+    val wordLines: List<String> get() = linesShown(lines, lyrics)
+
     /** Only what shows them again: what's being asked of ChatGPT about the song is asked again. */
     fun json(): String = JSONObject()
         .put("lyrics", lyrics)
@@ -45,6 +48,7 @@ internal data class KeptWords(
         .put("madeWith", madeWith)
         .put("chordsTried", chords.tried)
         .put("chords", chords.sheet?.let(::sheetJson))
+        .put("chordsVersion", ChordFinder.CACHE_VERSION)
         .put("pace", pace)
         .put("canPreview", canPreview)
         .toString()
@@ -76,7 +80,12 @@ internal data class KeptWords(
                     fromRomaji = kept.getBoolean("fromRomaji")
                 ),
                 kept.getString("madeWith"),
-                ChordsState(tried = kept.getBoolean("chordsTried"), sheet = kept.optJSONObject("chords")?.let(::sheet)),
+                // A sheet read before sheets were read as they are now is looked up again, as ChordFinder's own kept ones are.
+                if (kept.optInt("chordsVersion") == ChordFinder.CACHE_VERSION) {
+                    ChordsState(tried = kept.getBoolean("chordsTried"), sheet = kept.optJSONObject("chords")?.let(::sheet))
+                } else {
+                    ChordsState()
+                },
                 // Kept before the pace was, they go on as timed.
                 kept.optDouble("pace", 1.0),
                 kept.opt("canPreview") as? Boolean

@@ -598,11 +598,11 @@ class LyricsLineBreaksTest {
         runBlocking {
             lateinit var fitting: Job
             // The song changes as the second line is reached.
-            val lines = object : AbstractList<Pair<AnnotatedString, TextStyle>>() {
+            val lines = object : AbstractList<FitLine>() {
                 override val size = 2
-                override fun get(index: Int): Pair<AnnotatedString, TextStyle> {
+                override fun get(index: Int): FitLine {
                     if (index == 1) fitting.cancel()
-                    return (if (index == 0) first else second) to style
+                    return FitLine.Plain(if (index == 0) first else second, style)
                 }
             }
             fitting = launch { fitAway(EmptyCoroutineContext, fitter, lines, 300) }
@@ -771,8 +771,8 @@ class LyricsLineBreaksTest {
             CrosstuneTheme {
                 fitter = LineFitter(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current)
                 measurer = TextMeasurer(LocalFontFamilyResolver.current, LocalLocaleList.current, LocalDensity.current, LocalLayoutDirection.current, 0)
-                // The sheet's style, at a size its letters aren't a whole number of pixels wide.
-                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                // The sheet's style, spaced so its letters aren't a whole number of pixels wide.
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp, letterSpacing = 0.1.sp)
             }
         }
         compose.waitForIdle()

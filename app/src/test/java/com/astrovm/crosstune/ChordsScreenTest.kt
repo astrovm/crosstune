@@ -103,7 +103,7 @@ class ChordsScreenTest {
     /** How [text] is laid out, room over its rows for chords or readings included. */
     private fun layoutOf(text: String): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        requireNotNull(lineOf(text).config[SemanticsActions.GetTextLayoutResult].action)(layouts)
+        assertTrue(requireNotNull(lineOf(text).config[SemanticsActions.GetTextLayoutResult].action)(layouts))
         return layouts.single()
     }
 
