@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +12,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.OutlinedTextField
@@ -19,8 +23,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
@@ -32,6 +38,8 @@ import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Rule
 import org.junit.Test
@@ -238,6 +246,73 @@ class TvKeyboardRoomTest {
 
     @Test
     fun aFieldUnderThirtyLinesStaysInSightAsTheKeyboardMovesInSteps() = staysInSightAsTheKeyboardMovesInSteps(30)
+
+    /** Moving from one field to another inside a focus group in the dialog's text keeps the new field in sight. */
+    @Test
+    fun aSecondFieldInAFocusGroupStaysInSightAsTheKeyboardMovesInSteps() {
+        show {
+            ScreenAlert(
+                onDismissRequest = {},
+                confirmButton = { TextButton(onClick = {}) { Text("OK") } },
+                title = { Text("Title") },
+                text = {
+                    Column(Modifier.focusGroup()) {
+                        repeat(30) { Text("Top ${it + 1}") }
+                        OutlinedTextField(value = "", onValueChange = {}, label = { Text("First") })
+                        repeat(30) { Text("Middle ${it + 1}") }
+                        OutlinedTextField(value = "", onValueChange = {}, label = { Text("Second") })
+                    }
+                }
+            )
+        }
+        val first = hasSetTextAction() and hasText("First")
+        val second = hasSetTextAction() and hasText("Second")
+        composeRule.onNode(first).requestFocus()
+        composeRule.onNode(second).requestFocus()
+        composeRule.onNode(second).assertIsFocused()
+        val height = room.heightOf(second)
+        room.assertShows("the second field, the keyboard down", second, 0.dp, height)
+        val steps = (1..KEYBOARD.value.toInt() / 15).map { (it * 15).dp }
+        (steps + steps.reversed().drop(1) + 0.dp).forEach { tall ->
+            room.keyboard(tall)
+            room.assertShows("the second field, the keyboard $tall tall", second, tall, height)
+        }
+    }
+
+    /** A child brought into view earlier and then removed does not crash when another field is kept in sight. */
+    @Test
+    fun aDetachedBringIntoViewChildDoesNotCrashWhenTheKeyboardRises() {
+        var showEarlier by mutableStateOf(true)
+        val requester = BringIntoViewRequester()
+        lateinit var scope: CoroutineScope
+        show {
+            scope = rememberCoroutineScope()
+            ScreenAlert(
+                onDismissRequest = {},
+                confirmButton = { TextButton(onClick = {}) { Text("OK") } },
+                title = { Text("Title") },
+                text = {
+                    Column {
+                        if (showEarlier) Box(Modifier.size(48.dp).bringIntoViewRequester(requester))
+                        repeat(30) { Text("Line ${it + 1}") }
+                        OutlinedTextField(value = "", onValueChange = {}, label = { Text("Ask") })
+                    }
+                }
+            )
+        }
+        val ok = hasText("OK") and hasClickAction()
+        composeRule.onNode(ok).requestFocus()
+        composeRule.runOnIdle { scope.launch { requester.bringIntoView(Rect(0f, 0f, 10f, 10f)) } }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { showEarlier = false }
+        composeRule.waitForIdle()
+        composeRule.onNode(comment).requestFocus()
+        val height = room.heightOf(comment)
+        room.keyboard(15.dp)
+        room.assertShows("the field, the keyboard 15 dp tall", comment, 15.dp, height)
+        room.keyboard(KEYBOARD)
+        room.assertShows("the field, the keyboard up", comment, KEYBOARD, height)
+    }
 
     /** A dialog opened with the keyboard already up shows what the remote starts on. */
     @Test

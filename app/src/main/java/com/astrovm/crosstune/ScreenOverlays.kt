@@ -289,9 +289,10 @@ private data class KeepsInSight(private val typing: Boolean) : ModifierNodeEleme
 }
 
 private class KeepsInSightNode : Modifier.Node(), BringIntoViewModifierNode, FocusEventModifierNode, LayoutAwareModifierNode {
-    // Where the first thing brought into view since the remote moved in is, the field, in the text's own terms, asked
-    // for as it's needed, as a field grows as it takes the remote. Its cursor, brought into view after, is in it.
-    private var first: (() -> Rect?)? = null
+    // What in the text was brought into view, as the field the remote moved to, in the text's own terms, asked for
+    // as it's needed, as a field grows as it takes the remote. Its cursor, brought into view after, overlaps it and
+    // leaves the whole field kept; another field, as in a focus group where focus stays in the text, replaces it.
+    private var shown: (() -> Rect?)? = null
     private var focused = false
     // Whether to show it again once the text is placed anew, for the keyboard come or gone, with what scrolls it.
     private var again = false
@@ -299,16 +300,18 @@ private class KeepsInSightNode : Modifier.Node(), BringIntoViewModifierNode, Foc
     override fun onFocusEvent(focusState: FocusState) {
         focused = focusState.hasFocus
         // Told again and again while it has it, and after the field asked to be shown.
-        if (!focused) first = null
+        if (!focused) shown = null
     }
 
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
         val here = here@{
-            // None once it's gone.
+            // None once it's gone, as when a child with its own bounds leaves before the next takes its place.
+            if (!childCoordinates.isAttached) return@here null
             val rect = boundsProvider() ?: return@here null
             Rect(requireLayoutCoordinates().localPositionOf(childCoordinates, rect.topLeft), rect.size)
         }
-        if (first == null) first = here
+        val kept = shown?.invoke()
+        if (kept == null || here()?.overlaps(kept) == false) shown = here
         bringIntoView(here)
     }
 
@@ -320,7 +323,7 @@ private class KeepsInSightNode : Modifier.Node(), BringIntoViewModifierNode, Foc
     override fun onPlaced(coordinates: LayoutCoordinates) {
         if (!again) return
         again = false
-        val field = first ?: return
+        val field = shown ?: return
         if (focused) coroutineScope.launch { bringIntoView(field) }
     }
 }
