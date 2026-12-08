@@ -183,9 +183,10 @@ internal object MetadataParsers {
     internal fun videoCaptionWord(word: String): Boolean =
         musicTagWords.containsMatchIn(word) || trailingVideoNoiseRegex.containsMatchIn("x $word")
 
-    /** The brackets of a tag, "(Official Video [4K])", which [bracketTags] reads. Its words are looked for in it after. */
     /** A dash between spaces, of each kind, as the artist's dash in a video's title. */
     private val SPACED_DASHES = TitleDelimiters.DASHES.map { " $it " }
+
+    /** The brackets of a tag, "(Official Video [4K])", which [bracketTags] reads. Its words are looked for in it after. */
     private val TAG_OPENS = TitleDelimiters.tagOpens
     private val TAG_CLOSES = TitleDelimiters.tagCloses
 

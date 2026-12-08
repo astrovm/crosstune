@@ -166,7 +166,7 @@ class SongNamesVersionTest {
         // Issue #1575: full-width brackets, 【】 and 〔〕, and an em dash with or without spaces, as Chinese, Japanese and
         // typeset titles write them. Each one read otherwise is listed, so a failure names every shape at once.
         val titles = listOf("Song（Live）", "Song【Remix】", "Song［Acoustic］", "Song〔Live〕", "Song — Acoustic", "Song—Acoustic", "Song —Acoustic",
-            "Song – Acoustic", "Song (Live)【Remix】", "Song【Live】 — Remastered", "Song（Live)")
+            "Song – Acoustic", "Song — Part 2", "Song (Live)【Remix】", "Song【Live】 — Remastered", "Song（Live)")
         assertEquals(emptyMap<String, String>(), titles.associateWith(SongNames::bareTitle).filterValues { it != "Song" })
         val versions = mapOf(
             "Song（Live at Home） of Song" to SongNames.releasesOfOneSong(MusicMetadata("Song（Live at Home）", "Band"), MusicMetadata("Song", "Band")),
@@ -190,7 +190,7 @@ class SongNamesVersionTest {
     @Test
     fun aNameWithWideBracketsOrADashOfItsOwnStaysWhole() {
         // As with plain ones: a bracket that doesn't end the name, a dash that joins two words, and a title that's only a tag.
-        for (title in listOf("（I Can't Get No）Satisfaction", "【Live】", "—Intro", "——Live", "—Remastered 2011", "Song—", "Rock–Paper", "1984–85", "Song –Live", "Song– Live",
+        for (title in listOf("（I Can't Get No）Satisfaction", "【Live】", "—Intro", "——Live", "—Remastered 2011", "Song—", "Song —", "Rock–Paper", "1984–85", "Song –Live", "Song– Live",
             // Japanese quotes a name inside a name in 「」 and 『』: no tag, unlike a bracket.
             "曲「カバー」", "曲『タイトル』", "YOASOBI「アイドル」")) {
             assertEquals(title, title, SongNames.bareTitle(title))
@@ -270,5 +270,7 @@ class SongNamesVersionTest {
         // Chinese writes a dash as two em dashes, and the cover's tag starts at the first.
         assertEquals(SongNames.Covered("Song", null), SongNames.coverOf("Song——Cover"))
         assertEquals(SongNames.Covered("Song", null), SongNames.coverOf("Song ——Cover"))
+        // A leading em dash names no song before it, so the tag after a later dash still reads as the cover's.
+        assertEquals(SongNames.Covered("—Cover", null), SongNames.coverOf("—Cover - Acoustic Cover"))
     }
 }
