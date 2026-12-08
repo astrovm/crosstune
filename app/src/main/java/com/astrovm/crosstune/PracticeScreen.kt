@@ -42,6 +42,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.annotation.StringRes
@@ -50,7 +51,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -370,14 +370,15 @@ internal fun ReadingFields(line: SavedLine, onSave: (List<String>) -> Unit, onCa
     val kana = readings.all { reading -> reading.isNotBlank() && reading.trim().all(Readings::isKana) }
     FormColumn(modifier = Modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEachIndexed { index, part ->
-            OutlinedTextField(
+            LabeledTextField(
                 value = readings[index],
                 onValueChange = { readings[index] = it },
-                label = { Text(part.text) },
+                label = part.text,
                 isError = readings[index].isNotBlank() && !readings[index].trim().all(Readings::isKana),
                 singleLine = true,
                 shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions.Default
             )
         }
         Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
