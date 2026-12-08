@@ -7,6 +7,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Shape
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onSubscription
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -254,6 +257,9 @@ internal interface Covers {
     fun cover(url: String): ImageBitmap?
     fun color(url: String): Color?
     fun keepColor(url: String, color: Color)
+
+    /** The address of each cover whose picture changed on the server and was fetched again, as it happens. */
+    val refreshed: SharedFlow<String>
 }
 
 internal val LocalCovers = staticCompositionLocalOf<Covers?> { null }
@@ -265,7 +271,9 @@ internal val LocalCovers = staticCompositionLocalOf<Covers?> { null }
 @Composable
 internal fun CoverArt(url: String?, load: suspend (String) -> ImageBitmap?, size: Dp, modifier: Modifier = Modifier) {
     val covers = LocalCovers.current
-    val image by produceState(initialValue = url?.let { covers?.cover(it) }, url) { value = url?.let { load(it) } }
+    val image by produceState(initialValue = url?.let { covers?.cover(it) }, url) {
+        covers.showAndAgain(url) { value = url?.let { load(it) } }
+    }
     val alpha by animateFloatAsState(targetValue = if (image != null) 1f else 0f, label = "cover")
     Surface(
         modifier = modifier.size(size),
@@ -298,6 +306,15 @@ internal fun CoverArt(url: String?, load: suspend (String) -> ImageBitmap?, size
 }
 
 /**
+ * Shows [url]'s cover now, and again each time the loader fetches it again because it changed. It listens
+ * before it shows, so a picture that comes meanwhile is not missed.
+ */
+private suspend fun Covers?.showAndAgain(url: String?, show: suspend () -> Unit) {
+    if (this == null) return show()
+    refreshed.onSubscription { show() }.filter { it == url }.collect { show() }
+}
+
+/**
  * The color a cover leans to, for the glow behind it and the lyrics' backdrop: its average,
  * brightened so a dark cover still tints, or null until it's loaded or when there's none.
  */
@@ -305,13 +322,16 @@ internal fun CoverArt(url: String?, load: suspend (String) -> ImageBitmap?, size
 internal fun coverColor(url: String?, load: suspend (String) -> ImageBitmap?): Color? {
     val covers = LocalCovers.current
     val color by produceState(initialValue = url?.let { covers?.color(it) }, url) {
-        value = url?.let { cover ->
-            load(cover)?.let { image ->
-                // Off the main thread: scaling a whole cover down takes a frame or two.
-                val pixel = withContext(Dispatchers.Default) { Bitmap.createScaledBitmap(image.asAndroidBitmap(), 1, 1, true).getPixel(0, 0) }
-                val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(pixel, it) }
-                Color.hsv(hsv[0], hsv[1].coerceIn(0.35f, 0.9f), hsv[2].coerceIn(0.55f, 0.95f))
-            }?.also { covers?.keepColor(cover, it) }
+        // Again when the picture's fetched again, for the color it leans to now.
+        covers.showAndAgain(url) {
+            value = url?.let { cover ->
+                load(cover)?.let { image ->
+                    // Off the main thread: scaling a whole cover down takes a frame or two.
+                    val pixel = withContext(Dispatchers.Default) { Bitmap.createScaledBitmap(image.asAndroidBitmap(), 1, 1, true).getPixel(0, 0) }
+                    val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(pixel, it) }
+                    Color.hsv(hsv[0], hsv[1].coerceIn(0.35f, 0.9f), hsv[2].coerceIn(0.55f, 0.95f))
+                }?.also { covers?.keepColor(cover, it) }
+            }
         }
     }
     return color

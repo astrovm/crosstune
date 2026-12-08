@@ -43,6 +43,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.content.pm.verify.domain.DomainVerificationUserState
+import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.compose.ui.test.performTextInput
 import android.os.Bundle
@@ -99,6 +100,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -119,6 +121,7 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h2000dp")
@@ -163,6 +166,8 @@ class MainActivityTest {
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.connectionFactory = ::AndroidConnection
+        MainActivity.widgetsUpdater = widgetsUpdaterAsShipped
+        CheckLimits.process = CheckLimits()
     }
 
     // region helpers
@@ -3668,6 +3673,68 @@ class MainActivityTest {
 
         assertTextShown(string(R.string.error_clipboard_empty))
         assertTrue(fake.requestedUrls.isEmpty())
+    }
+
+    @Test
+    fun aCoverOnDiskAWeekOldIsAskedAboutOnWifiAndTheWidgetsDrawTheNewOne() {
+        val cover = "https://img.example/stale.jpg"
+        val name = java.security.MessageDigest.getInstance("SHA-256").digest(cover.toByteArray()).joinToString("") { "%02x".format(it) }
+        val file = File(app.cacheDir, "$ARTWORK_DIR/$name").apply { parentFile?.mkdirs(); writeBytes(FakeSpotify.png(size = 4)); setLastModified(0) }
+        app.useNetwork(NETWORK_WIFI)
+        val redrawn = AtomicInteger()
+        val real = widgetsUpdaterAsShipped
+        MainActivity.widgetsUpdater = { context -> real(context); redrawn.incrementAndGet() }
+        fake.handler = { request ->
+            if (request.url.host == "img.example") {
+                FakeSpotify.image(request, FakeSpotify.png(size = 8))
+            } else {
+                FakeSpotify.html(request, FakeSpotify.trackPage("Cover Song", "Cover Artist · Song", cover))
+            }
+        }
+        launch()
+
+        typeUrl("https://open.spotify.com/track/$TRACK_ID")
+        click(string(R.string.resolve_button))
+        waitForText("Cover Song")
+        // The widgets are drawn a couple of seconds after the last cover that changed, so changes in a row draw them once.
+        waitUntil(TIMEOUT_MS * 3) { redrawn.get() == 1 }
+        runBlocking { model().artwork.checksDone() }
+        assertTrue(FakeSpotify.png(size = 8).contentEquals(file.readBytes()))
+        assertEquals(1, fake.requestedUrls.count { it == cover })
+        // It asks through the limits the widgets ask through, so between them an address is asked about once an hour.
+        assertSame(CheckLimits.process, model().artwork.checks?.limits)
+        file.delete()
+    }
+
+    @Test
+    fun aCoverOnDiskAWeekOldIsNotAskedAboutOnMobileData() {
+        val cover = "https://img.example/mobile.jpg"
+        val name = java.security.MessageDigest.getInstance("SHA-256").digest(cover.toByteArray()).joinToString("") { "%02x".format(it) }
+        val before = FakeSpotify.png(size = 4)
+        val file = File(app.cacheDir, "$ARTWORK_DIR/$name").apply { parentFile?.mkdirs(); writeBytes(before); setLastModified(0) }
+        val redrawn = AtomicInteger()
+        val real = widgetsUpdaterAsShipped
+        MainActivity.widgetsUpdater = { context -> real(context); redrawn.incrementAndGet() }
+        fake.handler = { request ->
+            if (request.url.host == "img.example") {
+                FakeSpotify.image(request, FakeSpotify.png(size = 8))
+            } else {
+                FakeSpotify.html(request, FakeSpotify.trackPage("Cover Song", "Cover Artist · Song", cover))
+            }
+        }
+        app.useNetwork(NETWORK_MOBILE)
+        launch()
+
+        typeUrl("https://open.spotify.com/track/$TRACK_ID")
+        click(string(R.string.resolve_button))
+        waitForText("Cover Song")
+        waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(hasTestTag(ARTWORK_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        // Until the check has ended, which waitForIdle doesn't wait for: it runs on threads of its own.
+        runBlocking { model().artwork.checksDone() }
+        assertTrue(fake.requestedUrls.none { it == cover })
+        assertTrue(before.contentEquals(file.readBytes()))
+        assertEquals(0, redrawn.get())
+        file.delete()
     }
 
     @Test
@@ -9294,6 +9361,8 @@ class MainActivityTest {
     // endregion
 
     private companion object {
+        /** What redraws the widgets before any test changes it, put back after each, and run by the test that counts. */
+        val widgetsUpdaterAsShipped: suspend (Context) -> Unit = MainActivity.widgetsUpdater
         const val UPDATE_APK = "https://github.com/astrovm/crosstune/releases/download/v99.0.0/Crosstune-v99.0.0.apk"
         const val TRACK_ID = "11dFghVXANMlKmJXsNCbNl"
         const val OTHER_TRACK_ID = "0VjIjW4GlUZAMYd2vXMi3b"
