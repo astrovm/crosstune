@@ -474,6 +474,43 @@ class RightIdsTest(unittest.TestCase):
             self.assertEqual(own, replay.own_channel(channel, ["YOASOBI"]), channel)
         self.assertTrue(replay.own_channel("Beyoncé", ["Beyonce"]))
 
+    def test_a_credit_is_split_as_the_app_splits_it(self):
+        # SongNames.artists: a separator that starts a name is part of it, "featuring" and "FTISLAND" are whole words,
+        # and a wide credit reads as the plain one.
+        self.assertEqual({"xjapan"}, replay.credited("X JAPAN"))
+        self.assertEqual({"ftisland"}, replay.credited("FTISLAND"))
+        self.assertEqual({"fakeband", "corvo", "fakebandfeaturingcorvo"}, replay.credited("Fake Band featuring Corvo"))
+        self.assertEqual({"fakeband", "corvo", "fakebandfeatcorvo"}, replay.credited("Ｆａｋｅ Ｂａｎｄ ｆｅａｔ． Corvo"))
+        self.assertFalse(replay.own_channel("JAPAN", ["X JAPAN"]))
+        self.assertTrue(replay.own_channel("Fake Band - Topic", ["Ｆａｋｅ Ｂａｎｄ ｆｅａｔ． Corvo"]))
+
+    def test_a_credit_with_no_name_before_a_guest_or_only_separators_reads_as_the_app_reads_it(self):
+        self.assertEqual({"corvo", "featcorvo"}, replay.credited("feat. Corvo"))
+        self.assertEqual(set(), replay.credited("&"))
+        self.assertEqual({"band", "guest", "bandguest"}, replay.credited("Band & Guest"))
+        self.assertEqual({"band"}, replay.credited("Band &"))
+        # A separator with a mark on it is no separator.
+        self.assertEqual({"bandguest"}, replay.credited("Band &\u0301 Guest"))
+        # A guest's marker that starts a credit says a guest, dotted or not, as the app reads it; an "x" there is a name's.
+        self.assertEqual({"corvo", "featcorvo"}, replay.credited("feat Corvo"))
+        self.assertEqual({"corvo", "featuringcorvo"}, replay.credited("featuring Corvo"))
+        self.assertEqual({"island", "ftisland"}, replay.credited("FT Island"))
+
+    def test_a_separator_is_one_only_between_characters_as_the_app_sees_them(self):
+        # The app's answers (NarrowText.breaksAt, Java's grapheme clusters): nothing joins a separator after it, a mark,
+        # a joiner, a variation selector, a tag or a skin tone, nor before it, an Arabic number sign.
+        whole = ["Band &\u200d Guest", "Band &\u200c Guest", "Band &\u093e Guest", "Band &\ufe0f Guest", "Band &\U000e0061 Guest",
+                 "Band x\U0001f3fd Guest", "Band\u0600& Guest", "Band \u0600& Guest", "Band\u0605 & Guest", "Band & \u0301Guest"]
+        for credit in whole:
+            self.assertEqual({"bandguest" if "x" not in credit else "bandxguest"}, replay.credited(credit), ascii(credit))
+        # A joiner joins the character before it, not the one after it, and a Hangul vowel after "&" is a letter of its own.
+        self.assertEqual({"band", "guest", "bandguest"}, replay.credited("Band\u200d& Guest"))
+        self.assertEqual({"band", "\u1160guest", "band\u1160guest"}, replay.credited("Band &\u1160 Guest"))
+        self.assertEqual({"guest"}, replay.credited("\u0600& Guest"))
+        self.assertEqual({"band"}, replay.credited("Band &\U0001f3fb"))
+        # A sign is a space, as "™" in "Band™".
+        self.assertEqual({"band", "guest", "bandguest"}, replay.credited("Band™ & Guest"))
+
 
 class PrepareTest(unittest.TestCase):
     def test_a_comparison_can_prepare_after_an_interrupted_app_query_capture(self):

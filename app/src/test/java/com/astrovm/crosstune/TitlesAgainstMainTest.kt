@@ -1,6 +1,8 @@
 package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.util.zip.GZIPInputStream
@@ -102,6 +104,39 @@ class TitlesAgainstMainTest {
     }
 
     /** Main's readings of a title, [whole], and of the title cut at each of its lines, as [TitleFuzz.cuts] makes them. */
+    @Test
+    fun aWideGuestIsBetterOnlyWhereMainCutItsPlainForm() {
+        val rule = BETTER.single { it.name == "a guest marked in wide letters is cut" }
+        // "ｆｅａｔｈｅｒ" is no marker, wide or plain: a cut of it is no cut main made, so it reads worse.
+        assertFalse(rule.applies(reading("Song ｆｅａｔｈｅｒ", here = "Song", main = "Song ｆｅａｔｈｅｒ")))
+        // Main cut the plain guest, so cutting the wide one is better, while a wide word main kept after it stays.
+        val title = "Song （ｆｅａｔ． X） ｆｅａｔｈｅｒ"
+        assertTrue(rule.applies(reading(title, here = "Song ｆｅａｔｈｅｒ", main = title, plain = "Song ｆｅａｔｈｅｒ")))
+        assertFalse(rule.applies(reading(title, here = "Song", main = title, plain = "Song ｆｅａｔｈｅｒ")))
+        // A wide guest main didn't cut in its plain form either is no better cut.
+        assertFalse(rule.applies(reading("6 ｆｔ． Under", here = "6", main = "6 ｆｔ． Under", plain = "6 ft. Under")))
+        assertTrue(rule.applies(reading("6 ｆｔ． Under", here = "6 ｆｔ． Under", main = "6 ｆｔ． Under", plain = "6 ft. Under")))
+        // The variant: the wide guest written plain, whole words only, and the wide brackets that wrap one.
+        assertEquals("Song (feat. X) ｆｅａｔｈｅｒ", TitleFuzz.plainGuests(title))
+        assertEquals("Ｓｏｎｇ ft. X （Live）", TitleFuzz.plainGuests("Ｓｏｎｇ ｆｔ． X （Live）"))
+        assertEquals("A ［ (featuring X) ］", TitleFuzz.plainGuests("A ［ （ｆｅａｔｕｒｉｎｇ X） ］"))
+        assertEquals(null, TitleFuzz.plainGuests("Song ｆｅａｔｈｅｒ （Live）"))
+    }
+
+    @Test
+    fun plainGuestVariantsReadMarkersAsAndroidDoes() {
+        assertEquals(null, TitleFuzz.plainGuests("Song （featurıng X）"))
+        assertEquals(null, TitleFuzz.plainGuests("Song （featurİng X）"))
+        assertEquals("Song (\u00A0FEAT. X)", TitleFuzz.plainGuests("Song （\u00A0FEAT. X）"))
+    }
+
+    /** A reading of [title]'s featuring field: [here], [main]'s, and main's of the title with its wide guest written [plain]. */
+    private fun reading(title: String, here: String, main: String, plain: String? = null): Reading {
+        fun readings(featuring: String) = Readings(TitleFuzz.FIELDS.map { if (it == "featuring") featuring else null }, emptyList())
+        val variants = listOfNotNull(plain?.let { TitleFuzz.PLAIN_GUEST to readings(it) }).toMap()
+        return Reading(title, "featuring", readings(here).whole, readings(main), variants)
+    }
+
     private class Readings(val whole: List<String?>, val cuts: List<List<String?>>) {
         fun whole(field: String) = whole[TitleFuzz.FIELDS.indexOf(field)]
         fun cut(field: String) = cuts.map { it[TitleFuzz.SONG_FIELDS.indexOf(field)] }
@@ -207,6 +242,13 @@ class TitlesAgainstMainTest {
             Better("a cover's artist ends before a bracket", setOf("coverOf")) {
                 val flat = if (nested(it.title, "([【")) it.variant("${TitleFuzz.FLAT}([【")?.whole("coverOf") else null
                 TitleFuzz.depth(it.title, "([【") >= 0 && listOf(it.main(), flat).any { main -> main != null && it.here() == byToABracket(main) }
+            },
+            // "Band（feat. X）" is "Band", as main read "Band (feat. X)": a guest opened by a wide bracket, or marked in wide
+            // letters, is cut as the plain one is (Issue #1471). Held to main's reading of the title with its wide guest
+            // written plain, the same where it's read here: a word main didn't read as a marker, "ｆｅａｔｈｅｒ", stays.
+            Better("a guest marked in wide letters is cut", setOf("featuring")) { reading ->
+                val here = reading.here()
+                reading.variant(TitleFuzz.PLAIN_GUEST)?.whole("featuring")?.let { main -> main == (here?.let(TitleFuzz::plainGuests) ?: here) } == true
             },
         )
 

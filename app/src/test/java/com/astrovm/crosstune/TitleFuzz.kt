@@ -109,12 +109,47 @@ internal object TitleFuzz {
     fun variants(title: Title): List<Pair<String, Title>> =
         NESTING.mapNotNull { kinds -> flat(title.text, kinds)?.let { "$FLAT$kinds" to title.copy(text = it) } } +
             listOfNotNull(withoutBlank(title.text)?.let { BLANK to title.copy(text = it) }) +
-            listOfNotNull(withoutBlankPastTags(title.text)?.takeIf { it != withoutBlank(title.text) }?.let { BLANK_PAST_TAGS to title.copy(text = it) })
+            listOfNotNull(withoutBlankPastTags(title.text)?.takeIf { it != withoutBlank(title.text) }?.let { BLANK_PAST_TAGS to title.copy(text = it) }) +
+            listOfNotNull(plainGuests(title.text)?.let { PLAIN_GUEST to title.copy(text = it) })
 
     const val FLAT = "flat "
     const val MARK = '¦'
     const val BLANK = "blank"
     const val BLANK_PAST_TAGS = "blank past tags"
+    const val PLAIN_GUEST = "plain guest"
+
+    /**
+     * [text] with each guest marker written in wide letters written plain, a whole word only, "ｆｅａｔ．" as "feat." but no
+     * "ｆｅａｔｈｅｒ", and each wide bracket a marker opens, "（feat. X）", with the one that closes it, or null where none
+     * is: the title as main read its plain form. Every other letter stays.
+     */
+    fun plainGuests(text: String): String? {
+        val letters = text.toCharArray()
+        for (marker in wideMarker.findAll(text)) for (at in marker.range) letters[at] = letters[at] - WIDE_OFFSET
+        val plain = String(letters)
+        val opened = ArrayDeque<Boolean>()
+        for (at in letters.indices) {
+            val bracket = letters[at]
+            if (bracket in WIDE_OPENS) opened.addLast(guestAfter.matchesAt(plain, at + 1))
+            val wraps = when (bracket) {
+                in WIDE_OPENS -> opened.last()
+                in WIDE_CLOSES -> opened.removeLastOrNull() == true
+                else -> false
+            }
+            if (wraps) letters[at] = bracket - WIDE_OFFSET
+        }
+        return String(letters).takeIf { it != text }
+    }
+
+    /** A guest marker in wide letters, as a word of its own, with the wide dot after it. */
+    private val wideMarker = Regex("""(?<![\p{L}\p{N}\p{M}])(?:[ｆＦ][ｅＥ][ａＡ][ｔＴ][ｕＵ][ｒＲ][ｉＩ][ｎＮ][ｇＧ]|[ｆＦ][ｅＥ][ａＡ][ｔＴ]|[ｆＦ][ｔＴ])(?![\p{L}\p{N}\p{M}])．?""")
+    // The baseline writes variants on Android and the test checks them on the JVM. Both must read the same markers.
+    private val guestAfter = phoneRegex("""\s*(?:feat|ft|featuring)\b""", RegexOption.IGNORE_CASE)
+    private const val WIDE_OPENS = "（［"
+    private const val WIDE_CLOSES = "）］"
+
+    /** How far a wide letter is from its plain one. */
+    private const val WIDE_OFFSET = 0xFEE0
 
     /** The brackets each reader nests tags in, by their openers: a video's, a cover's, ChordWiki's, and a song's words. */
     val NESTING = listOf("([", "([【", "（(", "([（【「『［")

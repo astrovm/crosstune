@@ -73,17 +73,18 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * holds it, in Deezer's and Apple's names too (Issues #1388 and #1390).
  * Version 26 reads an album named for an unplugged concert, "(MTV Unplugged)" or "MTV Unplugged in New York", as the live
  * take's, so a studio link no longer keeps that concert's row, nor a live link the studio's (Issue #1582, Issue #1609).
+ * Version 27 reads a credit's guests and separators written in wide or styled letters, "ｆｅａｔ．" or "＆", and an "x" or
+ * a sign that starts a credit as part of its first name, "X JAPAN" or "&TEAM".
  * Version 28 looks up songs found by the YouTube Music search again, so a live album cannot keep an old karaoke answer:
  * YouTube Music's, and YouTube's, which the same search finds and alternative apps such as Metrolist and NewPipe open.
- * It also replaces TIDAL album answers kept at an older version. It skips 27, another fix's number, so the two never
- * merge into one version.
+ * It also replaces TIDAL album answers kept at an older version.
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
 // at those stay: it keeps each kind's at the higher of this and its own.
 internal const val MATCH_VERSION = 28
-/** The latest version that applies to every kind of answer: 26, when unplugged concert albums were read as live. */
-internal const val BASE_MATCH_VERSION = 26
+/** The latest version that applies to every kind of answer: 27, when wide and styled credit markers and separators were read. */
+internal const val BASE_MATCH_VERSION = 27
 
 /** A song on [service] is found by the YouTube Music search, as ExactMatcher looks for both: YouTube Music's and YouTube's. */
 internal fun isYouTubeSearchSong(service: MusicService?, type: ItemType): Boolean =
