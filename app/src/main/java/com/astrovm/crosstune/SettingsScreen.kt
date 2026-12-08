@@ -23,9 +23,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.draw.rotate
 import androidx.compose.runtime.SideEffect
@@ -86,6 +88,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.NonSkippableComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -1152,25 +1155,40 @@ private val OFFLINE_SPACE_STEPS = listOf(50L, 100L, 200L, 500L, 1000L, 2000L)
 private fun CustomDestinations(destinations: List<Destination>, installed: Set<MusicService>, actions: ScreenActions) {
     var addingCustom by rememberSaveable { mutableStateOf(false) }
     Group {
-        destinations.filterIsInstance<Destination.Custom>().forEach { custom ->
-            Row(
-                modifier = Modifier.padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Like every other app and site, it's shown with its icon: its first letter.
-                DestinationIcon(custom, installed)
-                Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
-                    Text(custom.name, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        custom.template,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(onClick = { actions.onRemoveCustom(custom) }) {
-                    AppIcon(R.drawable.ic_delete, contentDescription = stringResource(R.string.remove_button))
+        val customs = destinations.filterIsInstance<Destination.Custom>()
+        val focus = LocalFocusManager.current
+        // Keyed, so the remote stays on the row it was moved to as the one above it goes.
+        customs.forEach { custom ->
+            key(custom.id) {
+                var removeFocused by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier.padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Like every other app and site, it's shown with its icon: its first letter.
+                    DestinationIcon(custom, installed)
+                    Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
+                        Text(custom.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            custom.template,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            // The remote goes to the row that takes this one's place, or to the one before it when
+                            // this was the last, or down to adding one when none is left, rather than up to Back.
+                            val lastOfSeveral = custom == customs.last() && customs.size > 1
+                            if (removeFocused) focus.moveFocus(if (lastOfSeveral) FocusDirection.Up else FocusDirection.Down)
+                            actions.onRemoveCustom(custom)
+                        },
+                        modifier = Modifier.onFocusChanged { removeFocused = it.isFocused }
+                    ) {
+                        AppIcon(R.drawable.ic_delete, contentDescription = stringResource(R.string.remove_button))
+                    }
                 }
             }
         }
