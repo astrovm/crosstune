@@ -81,18 +81,20 @@ class MainActivity : ComponentActivity() {
                 val redraws = widgetRedraws(applicationContext, CoroutineScope(SupervisorJob() + Dispatchers.IO))
                 val artwork = ArtworkLoader(
                     client,
+                    networkDispatcher,
                     cacheDir = File(cacheDir, ARTWORK_DIR),
                     keptDir = File(noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"),
                     // Old covers are asked about again out of sight, on Wi-Fi.
                     checks = CoverChecks(CoroutineScope(SupervisorJob() + Dispatchers.IO), applicationContext::unmeteredNetwork, CheckLimits.process) { url -> redraws.changed(url) }
                 )
                 // Left out of backups, so the tokens never leave the phone.
-                val chatGpt = ChatGpt(client, File(noBackupFilesDir, "chatgpt.json"), packageName)
+                val chatGpt = ChatGpt(client, File(noBackupFilesDir, "chatgpt.json"), packageName, ioDispatcher = networkDispatcher)
                 val musicBrainz = MusicBrainz(
                     client,
                     packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
                     cache("musicbrainz.json", maxEntries = 1000),
                     musicBrainzTurn(applicationContext),
+                    networkDispatcher,
                     gapMs = musicBrainzGapMs
                 )
                 // What ChatGPT said is kept, so a song read again asks nothing.
@@ -104,7 +106,7 @@ class MainActivity : ComponentActivity() {
                     releaseOf = musicBrainz::release
                 )
                 // One of each, so SoundCloud's key is read once for both.
-                val apis = ServiceApis(client, Locale.getDefault().country)
+                val apis = ServiceApis(client, Locale.getDefault().country, networkDispatcher)
                 // Skipping on from the end of a part of a long playlist plays the next part.
                 val queue = playQueue(applicationContext)
                 // The order songs up next were moved to, over the app's own.
@@ -113,34 +115,35 @@ class MainActivity : ComponentActivity() {
                 // What was found for songs is kept, so a playlist played again needs no lookups.
                 // Signed in, ChatGPT picks a song named otherwise among the results when nothing matches by name.
                 val matcher = ExactMatcher(
-                    client, cache = cache("lookups.json"), apis = apis, pick = tutor::pickSong,
+                    client, ioDispatcher = networkDispatcher, cache = cache("lookups.json"), apis = apis, pick = tutor::pickSong,
                     missingForMs = MISSING_FOR_MS, spotifyArtist = musicBrainz::spotifyArtist, artistAliases = musicBrainz.matcherArtistAliases,
                     linkedArtistIsrcs = musicBrainz::linkedArtistIsrcs
                 )
                 MainViewModel(
-                    LinkResolver(client, apis = apis),
+                    LinkResolver(client, networkDispatcher, apis),
                     matcher,
                     LyricsFinder(
                         client,
                         packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
+                        networkDispatcher,
                         busyPauseMs = lyricsBusyPauseMs,
                         matching = lyricsMatchingDispatcher ?: Dispatchers.Default.limitedParallelism(1),
                         cache = cache("lyrics.json", maxEntries = 300),
                         youTubeMusicSong = { song -> matcher.find(MusicService.YOUTUBE_MUSIC, song)?.substringAfter("watch?v=", "")?.ifEmpty { null } }
                     ),
-                    SongSearcher(client),
+                    SongSearcher(client, ioDispatcher = networkDispatcher),
                     playback,
                     getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE),
                     LinkInterception(applicationContext),
                     artwork,
                     hearingFactory?.invoke().let { hearing ->
-                        PlayingFirst(playback, hearing ?: SongListener(microphoneFactory(), Shazam(client)), hearing ?: SongListener(playedHearing(this@MainActivity), Shazam(client)))
+                        PlayingFirst(playback, hearing ?: SongListener(microphoneFactory(), Shazam(client, ioDispatcher = networkDispatcher)), hearing ?: SongListener(playedHearing(this@MainActivity), Shazam(client, ioDispatcher = networkDispatcher)))
                     },
                     systemDispatcher,
                     listenAlongPauseMs,
                     quietPauseMs = quietPauseMs,
                     // Each line translated is kept, so a song read again needs no translating.
-                    translator = Translator(client, cache("translations.json")),
+                    translator = Translator(client, cache("translations.json"), networkDispatcher),
                     // Read each time, from the app rather than this screen, which a language change replaces.
                     translationLanguage = {
                         Translator.languageOf(AppLanguage.current(applicationContext)?.let(Locale::forLanguageTag) ?: Locale.getDefault())
@@ -150,6 +153,7 @@ class MainActivity : ComponentActivity() {
                     // Each song's chords are kept, so a song played again needs no lookup.
                     chordFinder = ChordFinder(
                         client,
+                        networkDispatcher,
                         cache = cache("chords.json", maxEntries = 300),
                         chordWiki = chordWikiHost,
                         debugLogging = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
@@ -158,7 +162,7 @@ class MainActivity : ComponentActivity() {
                     lyricsLanguage = lyricsLanguageFactory?.invoke() ?: AndroidLyricsLanguage(applicationContext),
                     oneTap = OneTapSetup(applicationContext, shellFactory()),
                     // Each song's sung readings are kept, so a song read again needs no lookup.
-                    sungReadings = SungReadings(client, cache("sung_readings.json", maxEntries = 300)),
+                    sungReadings = SungReadings(client, cache("sung_readings.json", maxEntries = 300), networkDispatcher),
                     uniDic = uniDicFactory(applicationContext, client),
                     updates = UpdateChecker(
                         client, getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE), packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
@@ -421,6 +425,13 @@ class MainActivity : ComponentActivity() {
         @VisibleForTesting
         internal var lookupDispatcher: CoroutineDispatcher = Dispatchers.IO
 
+        /**
+         * Where songs, their words and covers are asked for online. A test with a client that answers at once runs
+         * them in step with the screen, so a wait on what they found never races threads of their own.
+         */
+        @VisibleForTesting
+        internal var networkDispatcher: CoroutineDispatcher = Dispatchers.IO
+
         /** Where lyrics answers and their timing are compared; tests keep that work in step with the screen. */
         @VisibleForTesting
         internal var lyricsMatchingDispatcher: CoroutineDispatcher? = null
@@ -458,12 +469,13 @@ class MainActivity : ComponentActivity() {
                 app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty(),
                 LookupCache(File(app.cacheDir, "queue_musicbrainz.json"), lookupDispatcher, maxEntries = 1000),
                 musicBrainzTurn(app),
+                networkDispatcher,
                 gapMs = musicBrainzGapMs
             )
             // Given longer than a screen's lookups, as nobody waits on them: a new Spotify song's artist, looked up
             // on MusicBrainz first, took over the 5 seconds, and the song was left out of the list.
             val matcher = ExactMatcher(
-                client, cache = LookupCache(File(app.cacheDir, "queue_lookups.json"), lookupDispatcher),
+                client, ioDispatcher = networkDispatcher, cache = LookupCache(File(app.cacheDir, "queue_lookups.json"), lookupDispatcher),
                 missingForMs = MISSING_FOR_MS, timeoutMs = QUEUE_LOOKUP_MS, spotifyArtist = musicBrainz::spotifyArtist,
                 artistAliases = musicBrainz.matcherArtistAliases
             )
@@ -474,9 +486,9 @@ class MainActivity : ComponentActivity() {
                 File(app.noBackupFilesDir, "play_queue.json"),
                 CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                 lookupDispatcher,
-                app::hasApp
-            ) { app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).getBoolean(MainViewModel.KEY_WAKES_FOR_NEXT_SONG, false) }
-                .also { playQueue = app to it }
+                app::hasApp,
+                { app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).getBoolean(MainViewModel.KEY_WAKES_FOR_NEXT_SONG, false) }
+            ).also { playQueue = app to it }
         }
 
         /** The app's turn at MusicBrainz, and the app it's for. */

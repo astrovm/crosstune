@@ -101,7 +101,7 @@ class CardTypesPanelTest {
                 val drawn = nodes[index].getBoundsInRoot()
                 assertTrue("$mark at $drawn", drawn.right > drawn.left && drawn.bottom > drawn.top && drawn.left >= root.left && drawn.right <= root.right)
                 val layouts = mutableListOf<TextLayoutResult>()
-                nodes[index].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                nodes[index].performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
                 // A letter as big as the 14 or 24 dp icons it stands with, not grown with the font as words are.
                 val letter = with(density) { layouts.single().layoutInput.style.fontSize.toPx().toDp() }
                 assertTrue("$mark is $letter", listOf(14.dp * 0.85f, 24.dp * 0.85f).any { (it - letter).value in -0.5f..0.5f })
