@@ -1,6 +1,7 @@
 // A PIT plugin that keeps only the mutants on the lines a branch changed: scripts/mutants.py
 // lists them, so a run takes minutes rather than the hours the whole app would. It leaves out what
-// Kotlin and Compose add to the app's code too, which no test of the app can tell apart.
+// Kotlin and Compose add to the app's code too, which no test of the app can tell apart, and names
+// the shape of what Compose adds that a test can (ComposeShape).
 plugins {
     `java-library`
 }
@@ -20,4 +21,20 @@ dependencies {
 
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(17)
+}
+
+abstract class RootBuildArgument : CommandLineArgumentProvider {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val rootBuild: RegularFileProperty
+
+    override fun asArguments() = listOf("-Dcrosstune.rootBuild=${rootBuild.get().asFile.absolutePath}")
+}
+
+tasks.test {
+    // ComposeShapesTest checks its compiled sample against the Kotlin the app builds with, named here.
+    // Pass it via a path-insensitive CommandLineArgumentProvider so the checkout path stays out of the cache key.
+    jvmArgumentProviders.add(objects.newInstance<RootBuildArgument>().apply {
+        rootBuild.set(rootProject.layout.projectDirectory.file("build.gradle.kts"))
+    })
 }

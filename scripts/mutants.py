@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent / "mutants-part"))
-from mutants_part import CODE, lived  # noqa: E402  the weekly run lists changes the same way
+from mutants_part import CODE, SHAPES, lived  # noqa: E402  the weekly run lists changes the same way
 
 SOURCES = "app/src/main/java/"
 LINES = ROOT / "app/build/mutants/changed-lines.txt"
@@ -54,6 +54,7 @@ def main():
     LINES.write_text("\n".join(lines) + "\n")
     print(f"{len(lines)} changed lines in {len({line.split(':')[0] for line in lines})} files.")
     REPORT.unlink(missing_ok=True)
+    SHAPES.unlink(missing_ok=True)
     # Verbose, as only then does PIT say why a test failed before any change: quiet, it names the
     # test and nothing else, and a test that fails once in a while can't be looked into.
     subprocess.run([*shlex.split(args.gradle), ":app:pitestDebug", f"-PmutateLines={LINES}", "-PmutateVerbose=true"], cwd=ROOT, check=True)

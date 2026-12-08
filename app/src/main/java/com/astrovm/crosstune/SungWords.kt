@@ -144,7 +144,7 @@ internal class SingingListener(
                             if (first != null) this@coroutineScope.launch {
                                 if (tell(file, startedAt to part, language, first) == true) {
                                     // Heard again only once: what's said to the seconds again would ask for nothing more.
-                                    val _ = tell(file, again.await(), language, first)
+                                    tell(file, again.await(), language, first)
                                 }
                             }
                         }
