@@ -41,6 +41,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,6 +56,7 @@ import org.junit.runner.RunWith
 import org.json.JSONArray
 import org.json.JSONObject
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.shadows.ShadowNetworkCapabilities
@@ -76,7 +80,7 @@ class MainViewModelTest {
 
     @After
     fun tearDown() {
-        made.forEach { runCatching { it.onClearedForTest() } }
+        made.eachThenThrow { it.onClearedForTest() }
     }
 
     private fun MainViewModel.onClearedForTest() {
@@ -89,6 +93,9 @@ class MainViewModelTest {
 
     /** Lets [ms] pass for what waits on the clock. */
     private fun pass(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+
+    /** Lets an app's song play on long enough to be taken for it, see [SONG_HELD_MS]. */
+    private fun playsOn() = pass(SONG_HELD_MS)
 
     private fun model(
         playback: PlaybackSource? = null,
@@ -463,7 +470,8 @@ class MainViewModelTest {
     private val station = Unnamed("com.ilv.vradio", "VRadio", "RTP Antena 2", "https://example.com/logo.png")
 
     /** Hears [answers] in turn, the last one from then on, and keeps whether each time it was let use the microphone. */
-    private class EarsOnThePhone(vararg val answers: Heard) : SongHearing {
+    private class EarsOnThePhone(vararg answers: Heard) : SongHearing {
+        var answers = answers.toList()
         val asked = mutableListOf<Boolean>()
         /** Listens with no time gone by: see [Looping]. */
         private val listensNow = Looping()
@@ -1734,6 +1742,248 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongHeardPastTheEndOfWhatThePhonePlaysIsntFollowedThere() {
+        // As report 162 went: what plays names no song, and is heard as a longer recording of it, at a place past its
+        // own end. That place is in the other recording: the words followed there would light a line minutes off.
+        fake.handler = { request -> FakeSpotify.html(request, "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val now = SystemClock.elapsedRealtime()
+        val past = Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = 445_000), "1234", 331_000, now)
+        // Heard where it can be, it's followed; heard by the microphone, as when it plays away, it may be another song nearby.
+        // A live stream, which says it's 0 long, has no end to be past.
+        data class Case(val heard: Heard.Song, val where: Place, val length: Long, val followed: Long?)
+        val cases = listOf(
+            Case(past, Place.PHONE, 236_000, null), Case(past.copy(offsetMs = 74_000), Place.PHONE, 236_000, 74_000),
+            Case(past, Place.CAST, 236_000, 331_000), Case(past, Place.PHONE, 0, 331_000)
+        )
+        for ((heard, where, length, followed) in cases) {
+            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(74_000, now), durationMs = length) }
+            val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+            val model = radioModel(ears, playback, lyricsFinder = finder)
+            playback.unnamed.value = station.copy(where = where)
+            idle()
+            model.playingBarInSight(true)
+            idle()
+            model.listen(lyrics = true)
+            idle()
+            assertEquals("$where ${heard.offsetMs} $length", "Fake Song", model.uiState.lyricsFor?.title)
+            assertEquals("$where ${heard.offsetMs} $length", followed, model.uiState.following?.clock?.positionMs)
+        }
+    }
+
+    @Test
+    fun aPlaceHeardPastTheEndOfWhatThePhonePlaysDoesntHoldUpTheNextOneHeardInIt() {
+        // As report 162 went, the first hearing is past the end of what plays, and isn't followed. The next, in what
+        // plays, is where the song is: not a place far from the one not followed, to wait for a second hearing to agree.
+        fake.handler = { request -> FakeSpotify.html(request, "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val now = SystemClock.elapsedRealtime()
+        val past = Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = 445_000), "1234", 331_000, now)
+        val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(74_000, now), durationMs = 236_000) }
+        val ears = EarsOnThePhone(past).apply { heardNearby = past }
+        val model = radioModel(ears, playback, lyricsFinder = finder)
+        model.playingBarInSight(true)
+        idle()
+        model.listen(lyrics = true)
+        idle()
+        assertEquals("Fake Song", model.uiState.lyricsFor?.title)
+        assertNull(model.uiState.following)
+        ears.answers = listOf(Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = 236_000), "1234", 79_000, SystemClock.elapsedRealtime()))
+        model.listenAlong()
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        val at = model.uiState.following?.clock?.positionAt(SystemClock.elapsedRealtime())
+        assertTrue("$at", at != null && at in 79_000L..100_000L)
+    }
+
+    @Test
+    fun aPlaceHeardPastTheEndOfWhatThePhonePlaysIsFollowedWhereTimedWordsWithNoLengthGo() {
+        // Words with no recording length can still follow a place before their last line, past the end of a 200 s
+        // radio edit. A place far past the last line of a shorter sheet isn't followed.
+        // One at the very end of the edit is still in it.
+        val now = SystemClock.elapsedRealtime()
+        for ((lastLine, at, followed) in listOf(Triple("05:20.00", 260_000L, 260_000L), Triple("00:20.00", 260_000L, null), Triple("00:20.00", 200_000L, 200_000L))) {
+            val words = """[{"trackName":"Fake Song","artistName":"Fake Artist","syncedLyrics":"[00:00.00] One\n[00:10.00] Two\n[$lastLine] Three"}]"""
+            fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") words else "") }
+            val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+            val heard = Heard.Song(MusicMetadata("Fake Song", "Fake Artist"), "1234", at, now)
+            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(200_000, now), durationMs = 200_000) }
+            val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+            val model = radioModel(ears, playback, lyricsFinder = finder)
+            idle()
+            model.playingBarInSight(true)
+            idle()
+            model.listen(lyrics = true)
+            idle()
+            assertEquals("$lastLine $at", listOf("One", "Two", "Three"), model.uiState.lyricLines.map { it.text })
+            assertEquals("$lastLine $at", followed, model.uiState.following?.clock?.positionMs)
+        }
+    }
+
+    private fun followRadioEditWithWords(words: String, heard: Heard.Song, ears: EarsOnThePhone): MainViewModel {
+        val answer = """[{"trackName":"Fake Song","artistName":"Fake Artist","syncedLyrics":"$words"}]"""
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") answer else "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val playback = FakePlayback().apply {
+            playing.value = following(app = station.app).copy(clock = PlaybackClock(190_000, SystemClock.elapsedRealtime()), durationMs = 200_000)
+        }
+        ears.heardNearby = heard
+        val model = radioModel(ears, playback, lyricsFinder = finder)
+        model.playingBarInSight(true)
+        idle()
+        model.listen(lyrics = true)
+        idle()
+        assertEquals("Fake Song", model.uiState.lyricsFor?.title)
+        return model
+    }
+
+    private fun litRadioLineIndex(model: MainViewModel): Int? = model.uiState.run {
+        val at = following?.takeIf { it.timingKnown }?.clock?.positionAt(SystemClock.elapsedRealtime()) ?: return null
+        SyncedLyrics.indexAt(lyricLines, at, byEar = false).takeIf { it >= 0 }
+    }
+
+    private fun litRadioLine(model: MainViewModel): String? =
+        litRadioLineIndex(model)?.let { model.uiState.lyricLines[it].text }
+
+    @Test
+    fun theLastTimedLineOfWordsWithNoLengthIsLitWhileItsSungPastTheEndOfAnEdit() {
+        val heard = heardSong(lengthMs = null, offsetMs = 255_000)
+        val model = followRadioEditWithWords("""[00:10] One\n[04:10] Last""", heard, EarsOnThePhone(heard))
+        assertEquals("Last", litRadioLine(model))
+    }
+
+    @Test
+    fun theOnlyTimedLineOfWordsWithNoLengthStaysLitPastTheEndOfAnEdit() {
+        val heard = heardSong(lengthMs = null, offsetMs = 205_000)
+        val model = followRadioEditWithWords("[03:15] Only", heard, EarsOnThePhone(heard))
+        assertEquals("Only", litRadioLine(model))
+    }
+
+    @Test
+    fun theLastTimedLineOfWordsWithNoLengthStaysLitThroughAnOutroButNotFarPastIt() {
+        val words = """[00:10] One\n[04:10] Last"""
+        val outro = heardSong(lengthMs = null, offsetMs = 280_000)
+        assertEquals("Last", litRadioLine(followRadioEditWithWords(words, outro, EarsOnThePhone(outro))))
+        val past = heardSong(lengthMs = null, offsetMs = 280_001)
+        assertNull(litRadioLine(followRadioEditWithWords(words, past, EarsOnThePhone(past))))
+    }
+
+    @Test
+    fun aClockThatPlayedIntoTheLastTimedLineStillWaitsForTwoFarHearings() {
+        val heard = heardSong(lengthMs = null, offsetMs = 249_000)
+        val ears = EarsOnThePhone(heard)
+        val model = followRadioEditWithWords("""[00:10] One\n[04:10] Last""", heard, ears)
+        assertEquals("One", litRadioLine(model))
+        ears.answers = listOf(heardSong(lengthMs = null, offsetMs = 79_000))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("One far hearing", "Last", litRadioLine(model))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("Two agreeing hearings", "One", litRadioLine(model))
+    }
+
+    @Test
+    fun aLastLineMovedLaterCanStillBeFollowedAndWaitsForTwoFarHearings() {
+        val heard = heardSong(lengthMs = null, offsetMs = 274_000)
+        val ears = EarsOnThePhone(heard)
+        val model = followRadioEditWithWords("""[00:50] One\n[04:10] Last""", heard, ears)
+        assertEquals(1, litRadioLineIndex(model))
+        model.nudgeSync(40_000)
+        assertEquals(290_000L, model.uiState.lyricLines.last().timeMs)
+        pass(2 * MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("At the moved line", 1, litRadioLineIndex(model))
+        ears.answers = listOf(heardSong(lengthMs = null, offsetMs = 100_000))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("One far hearing", 1, litRadioLineIndex(model))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("Two agreeing hearings", 0, litRadioLineIndex(model))
+    }
+
+    @Test
+    fun aLastLineMovedEarlierDoesNotHoldUpAValidHearing() {
+        val heard = heardSong(lengthMs = null, offsetMs = 260_000)
+        val ears = EarsOnThePhone(heard)
+        val model = followRadioEditWithWords("""[00:50] One\n[04:10] Last""", heard, ears)
+        assertEquals(1, litRadioLineIndex(model))
+        model.nudgeSync(-40_000)
+        assertEquals(210_000L, model.uiState.lyricLines.last().timeMs)
+        assertNull("Past the moved line and its outro", litRadioLineIndex(model))
+        ears.answers = listOf(heardSong(lengthMs = null, offsetMs = 79_000))
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals("First valid hearing", 0, litRadioLineIndex(model))
+    }
+
+    @Test
+    fun wordsTimedAnewAreFollowedWhereTheyNowGo() {
+        // The remix's own words end at 20 s, so a place heard at 260 s, past the end of the 200 s radio edit that plays,
+        // isn't followed. Two copies under the song's bare name agree the lines are 280 s later: timed anew by them,
+        // the words go past that place, so they follow it there and then, not once the song's heard again. The copies
+        // are matched only once the song's been heard along with the words shown, as when they take a while to answer.
+        val now = SystemClock.elapsedRealtime()
+        fun answer(title: String, shiftS: Int) = listOf(0, 10, 20).zip(listOf("One", "Two", "Three")) { at, line ->
+            "[%02d:%02d.00] %s".format(java.util.Locale.ROOT, (at + shiftS) / 60, (at + shiftS) % 60, line)
+        }.joinToString("\\n").let { """{"trackName":"$title","artistName":"Fake Artist","syncedLyrics":"$it"}""" }
+        fake.handler = { request ->
+            val title = request.url.queryParameter("track_name")
+            FakeSpotify.html(
+                request,
+                when {
+                    request.url.host != "lrclib.net" -> ""
+                    title == "Fake Song (2018 Remix)" -> "[${answer("Fake Song (2018 Remix)", 0)}]"
+                    title == "Fake Song" -> "[${answer("Fake Song", 280)},${answer("Fake Song", 281)}]"
+                    else -> "[]"
+                }
+            )
+        }
+        lateinit var model: MainViewModel
+        val held = mutableListOf<Runnable>()
+        val matching = object : CoroutineDispatcher() {
+            override fun isDispatchNeeded(context: CoroutineContext) = model.uiState.lyricLines.isNotEmpty()
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                held += block
+            }
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = matching)
+        val heard = Heard.Song(MusicMetadata("Fake Song (2018 Remix)", "Fake Artist"), "1234", 260_000, now)
+        val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(200_000, now), durationMs = 200_000) }
+        val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+        model = radioModel(ears, playback, lyricsFinder = finder)
+        idle()
+        model.playingBarInSight(true)
+        idle()
+        model.listen(lyrics = true)
+        idle()
+        assertEquals(0L, model.uiState.lyricLines.first().timeMs)
+        assertNull(model.uiState.following)
+        while (held.isNotEmpty()) held.removeAt(0).run()
+        idle()
+        assertEquals(280_000L, model.uiState.lyricLines.first().timeMs)
+        assertEquals(260_000L, model.uiState.following?.clock?.positionMs)
+    }
+
+    @Test
+    fun aPlaceHeardPastTheEndOfWhatThePhonePlaysIsFollowedOnlyWhereTheWordsAre() {
+        // A radio edit, 200 s, of the 330 s recording the words are timed for, heard there 60 s ahead of the edit: past its
+        // end, the place is still in the words, so they follow it. Words for a 236 s recording, as in report 162, end
+        // before that place, so they don't.
+        val now = SystemClock.elapsedRealtime()
+        for ((wordsSeconds, followed) in listOf(330 to 260_000L, 236 to null)) {
+            val words = """[{"trackName":"Fake Song","artistName":"Fake Artist","duration":$wordsSeconds,"syncedLyrics":"[00:00.00] One\n[00:10.00] Two\n[00:20.00] Three"}]"""
+            fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") words else "") }
+            val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+            val heard = Heard.Song(MusicMetadata("Fake Song", "Fake Artist", lengthMs = wordsSeconds * 1000L), "1234", 260_000, now)
+            val playback = FakePlayback().apply { playing.value = following(app = station.app).copy(clock = PlaybackClock(200_000, now), durationMs = 200_000) }
+            val ears = EarsOnThePhone(heard).apply { heardNearby = heard }
+            val model = radioModel(ears, playback, lyricsFinder = finder)
+            idle()
+            model.playingBarInSight(true)
+            idle()
+            model.listen(lyrics = true)
+            idle()
+            assertEquals("$wordsSeconds s", listOf("One", "Two", "Three"), model.uiState.lyricLines.map { it.text })
+            assertEquals("$wordsSeconds s", followed, model.uiState.following?.clock?.positionMs)
+        }
+    }
+
+    @Test
     fun aStationsButtonsFollowItsAppAsItPausesAndPlays() {
         val playback = FakePlayback()
         playback.playing.value = Following(PlaybackClock(1_000, 0, playing = true), "VRadio", canSeek = false)
@@ -1863,14 +2113,17 @@ class MainViewModelTest {
         assertEquals(5_000L, model.uiState.playingUnnamed?.following?.clock?.positionMs)
     }
 
+    private fun stationAt(positionMs: Long, playing: Boolean) =
+        Following(PlaybackClock(positionMs, 0, playing = playing), station.label, canSeek = false, appPackage = station.app)
+
     /** A model on [station] playing, with its bar in sight, which [ears] named nothing in. */
     private fun stationPlaying(ears: EarsOnThePhone, playback: FakePlayback = FakePlayback()): MainViewModel {
-        playback.playing.value = Following(PlaybackClock(1_000, 0, playing = true), "VRadio", canSeek = false)
+        playback.playing.value = stationAt(1_000, playing = true)
         return radioModel(ears, playback).also { it.playingBarInSight(true); idle() }
     }
 
     private fun FakePlayback.pauses() {
-        playing.value = Following(PlaybackClock(2_000, 0, playing = false), "VRadio", canSeek = false)
+        playing.value = stationAt(2_000, playing = false)
         idle()
     }
 
@@ -1893,7 +2146,7 @@ class MainViewModelTest {
         assertEquals(listOf(true), playback.plays)
         assertEquals(listOf<String?>(station.app), playback.playedApps)
         // Played again, it's listened to at once.
-        playback.playing.value = Following(PlaybackClock(2_000, 0, playing = true), "VRadio", canSeek = false)
+        playback.playing.value = stationAt(2_000, playing = true)
         idle()
         assertEquals(2, ears.asked.size)
         assertEquals(true, model.uiState.playingUnnamed?.following?.clock?.playing)
@@ -1914,15 +2167,20 @@ class MainViewModelTest {
 
     @Test
     fun aSongPlayedSinceTakesAPausedStationsPlaceEvenOnceItsPausedToo() {
-        val playback = FakePlayback()
+        val radio = MutableStateFlow<Following?>(stationAt(1_000, playing = true))
+        val playback = FakePlayback().apply { appPlaying[station.app] = radio }
         val model = stationPlaying(EarsOnThePhone(Heard.Nothing), playback)
-        playback.pauses()
+        radio.value = stationAt(2_000, playing = false)
+        idle()
+        val spotify = MusicService.SPOTIFY.packageName
         val song = MusicMetadata("Other Fake Song", "Fake Artist")
-        playback.onThePhone = Heard.Song(song, null, 0, SystemClock.elapsedRealtime())
+        playback.playing.value = following(app = spotify)
+        playback.onThePhone = Heard.Song(song, null, 0, SystemClock.elapsedRealtime(), app = spotify)
         idle()
         assertEquals(song, model.uiState.playingNow?.song)
         assertNull(model.uiState.playingUnnamed)
         // Paused too, the song stays, as it played last; the station doesn't come back.
+        playback.playing.value = following(playing = false, app = spotify)
         playback.onThePhone = null
         idle()
         assertEquals(song, model.uiState.playingNow?.song)
@@ -1969,6 +2227,13 @@ class MainViewModelTest {
         assertEquals(List<Int?>(5) { 41 }, playback.controlledSessions)
         assertEquals(listOf<Int?>(41), playback.queuedSessions)
         assertEquals(listOf<Int?>(41), playback.controlSeekSessions)
+        // Closed, what it asked is no longer watched for the app's answer.
+        assertEquals(0, playback.asksForgotten)
+        model.closePlayer()
+        assertEquals(1, playback.asksForgotten)
+        // Crosstune gone, nothing it asked is watched either.
+        model.onClearedForTest()
+        assertEquals(2, playback.asksForgotten)
     }
 
     @Test
@@ -2125,6 +2390,20 @@ class MainViewModelTest {
         idle()
         assertEquals(song, model.uiState.practice?.before?.song)
         assertEquals(packageName, model.uiState.practice?.before?.app)
+    }
+
+    @Test
+    fun practiceOverAnAdKeepsNothingToGoBackTo() {
+        val playback = FakePlayback().apply {
+            access = true
+            playsAd = MusicService.SPOTIFY.packageName
+        }
+        val model = model(playback = playback)
+        idle()
+        model.startPractice()
+        idle()
+        assertNotNull(model.uiState.practice)
+        assertNull(model.uiState.practice?.before)
     }
 
     @Test
@@ -2854,6 +3133,374 @@ class MainViewModelTest {
     }
 
     @Test
+    fun theSongPlayingNowOpenedAgainIsntLookedUpAgain() {
+        val playback = FakePlayback()
+        playback.playing.value = following()
+        val model = playingModel(playback, open = false)
+        model.openPlayingNow()
+        // Its cover is looked for a while first.
+        until("shown") { pass(1_000); model.uiState.result == song && !model.uiState.isLoading }
+        // Opened again, its card is already there: a lookup would empty it and show loading as it starts, before any
+        // answer, asked for or kept.
+        model.openPlayingNow()
+        assertEquals(false to song, model.uiState.isLoading to model.uiState.result)
+        idle()
+        assertEquals(false to song, model.uiState.isLoading to model.uiState.result)
+    }
+
+    private val spotifyApp = MusicService.SPOTIFY.packageName
+
+    /**
+     * A song Spotify picked, as Playback names it when Spotify keeps its words after the artist and gives no media ID or
+     * length (Issue #1405): nothing but the song itself says Spotify played it.
+     */
+    private val pickedBySpotify = MusicMetadata("Moon", "Luna • Recommended for you", playedBy = MusicService.SPOTIFY.packageName)
+
+    /** Spotify playing [song], with its words believed, followed when [followed], else only named so far. */
+    private fun spotifyPlays(playback: FakePlayback, song: MusicMetadata = pickedBySpotify, followed: Boolean = true): MainViewModel {
+        RecommendedWords(prefs()).run {
+            seen("Recommended for you", "Daft Punk")
+            seen("Recommended for you", "Justice")
+        }
+        playback.playing.value = following(app = spotifyApp).takeIf { followed }
+        val model = playingModel(playback, open = false)
+        playback.onThePhone = Heard.Song(song, null, app = spotifyApp)
+        idle()
+        return model
+    }
+
+    /** Recent has [pickedBySpotify] as Spotify's song, by its artist alone. */
+    private fun savedAsSpotifys(model: MainViewModel) {
+        // Its cover is looked for a while first.
+        until("saved") { pass(1_000); model.uiState.history.any { it.metadata.title == "Moon" } }
+        val saved = model.uiState.history.first { it.metadata.title == "Moon" }
+        assertEquals("Luna" to spotifyApp, saved.metadata.artist to saved.playedBy)
+    }
+
+    @Test
+    fun aSongSpotifyPlaysOpenedFromTheBarIsSavedAsSpotifys() {
+        val model = spotifyPlays(FakePlayback())
+        model.openPlayingNow()
+        savedAsSpotifys(model)
+    }
+
+    @Test
+    fun aSongSpotifyPlaysOpenedFromTheBarBeforeItsFollowedIsSavedAsSpotifys() {
+        val model = spotifyPlays(FakePlayback(), followed = false)
+        assertNull(model.uiState.playingNow?.following)
+        model.openPlayingNow()
+        savedAsSpotifys(model)
+    }
+
+    @Test
+    fun aSongSpotifyPlaysOpenedFromItsPlayersCardIsSavedAsSpotifys() {
+        val model = spotifyPlays(FakePlayback())
+        model.peekPlayingNow()
+        assertTrue(model.uiState.history.isEmpty())
+        model.playerCard()
+        savedAsSpotifys(model)
+    }
+
+    @Test
+    fun aSongSpotifyPlaysOpenedFromItsPlayersMenuIsSavedAsSpotifys() {
+        val model = spotifyPlays(FakePlayback())
+        model.peekPlayingNow()
+        model.playerMenu()
+        savedAsSpotifys(model)
+    }
+
+    @Test
+    fun aSongSpotifyPlaysLookedUpAgainIsSavedAsSpotifys() {
+        // Offline: a song an app plays is known by its name, so its lookup can't fail, only its cover isn't found.
+        fake.handler = { throw java.io.IOException("offline") }
+        val model = spotifyPlays(FakePlayback())
+        model.openPlayingNow()
+        savedAsSpotifys(model)
+        assertNull(model.uiState.error)
+        // Taken out of Recent, the lookup is tried again, as Retry does.
+        model.removeHistoryEntry(model.uiState.history.single())
+        model.retry()
+        savedAsSpotifys(model)
+    }
+
+    @Test
+    fun theSongTheWordsFollowSpotifyToIsSavedAsSpotifys() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = spotifyApp))
+        RecommendedWords(prefs()).run {
+            seen("Recommended for you", "Daft Punk")
+            seen("Recommended for you", "Justice")
+        }
+        goesOnTo(playback, pickedBySpotify, app = spotifyApp)
+        until("the next song's words") { model.uiState.lyricsFor == pickedBySpotify }
+        savedAsSpotifys(model)
+    }
+
+    @Test
+    fun theSongTheWordsFollowSpotifyToTakenBackToItsPlayerIsSavedAsSpotifys() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = spotifyApp))
+        RecommendedWords(prefs()).run {
+            seen("Recommended for you", "Daft Punk")
+            seen("Recommended for you", "Justice")
+        }
+        // The words alone, with no player, go on to Spotify's next song; back to the player, its card shows under it.
+        model.closePlayer()
+        goesOnTo(playback, pickedBySpotify, app = spotifyApp)
+        until("the next song's words") { model.uiState.lyricsFor == pickedBySpotify }
+        model.lyricsToPlayer()
+        assertEquals(pickedBySpotify, model.uiState.player?.song)
+        savedAsSpotifys(model)
+    }
+
+    /** Recent with "Technologic" saved by Spotify's words, with [playedBy] as it was stored, if at all. */
+    private fun savedWithSpotifysWords(playedBy: String?) {
+        val url = "https://www.google.com/search?q=Technologic%20by%20Daft%20Punk%20%E2%80%A2%20Recommended%20for%20you"
+        val source = playedBy?.let { ",\"playedBy\":\"$it\"" }.orEmpty()
+        prefs().edit().putString(HistoryStore.KEY_HISTORY,
+            """[{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic","artist":"Daft Punk • Recommended for you"$source}]"""
+        ).commit()
+    }
+
+    /** [model] opens Recent's only song again by its link, as Recent and the widget reopen it, and Spotify's words are learned after. */
+    private fun openedAgainThenWordsLearned(model: MainViewModel): String {
+        model.onUrlChange(model.uiState.history.single().link.url)
+        model.resolveTypedInput()
+        // Its cover is looked for a while first.
+        until("looked up again") { pass(1_000); model.uiState.result != null && !model.uiState.isLoading }
+        RecommendedWords(prefs()).run {
+            seen("Recommended for you", "Justice")
+            seen("Recommended for you", "Kavinsky")
+        }
+        idle()
+        return model.uiState.history.single().metadata.artist
+    }
+
+    @Test
+    fun aSongSavedBeforeItsAppWasKeptOpenedAgainStillLosesSpotifysWords() {
+        savedWithSpotifysWords(playedBy = null)
+        val model = model()
+        assertEquals("Daft Punk", openedAgainThenWordsLearned(model))
+        assertEquals("Daft Punk", HistoryStore(prefs()).load().single().metadata.artist)
+        // Not knowing which app played it is Recent's to know: the song looked up names none.
+        assertNull(model.uiState.result?.playedBy)
+    }
+
+    @Test
+    fun aSongSpotifyPlayedReadAfterARestartAndOpenedAgainStillLosesSpotifysWords() {
+        savedWithSpotifysWords(playedBy = spotifyApp)
+        val model = model()
+        // Read back, it's the song that was kept.
+        assertEquals(spotifyApp, model.uiState.history.single().metadata.playedBy)
+        assertEquals("Daft Punk", openedAgainThenWordsLearned(model))
+    }
+
+    /**
+     * Recent with only [songs], saved by their names, as it stores them: played by [playedBy], or before Crosstune kept
+     * which app played them when that's null.
+     */
+    private fun savedBeforeItsAppWasKept(vararg songs: MusicMetadata, playedBy: String? = null) {
+        val entries = org.json.JSONArray()
+        songs.forEach { song ->
+            val url = MusicLinks.recognizedSong(song).url
+            entries.put(
+                org.json.JSONObject().put("service", "RECOGNIZED_SONG").put("type", "TRACK").put("id", url).put("url", url)
+                    .put("title", song.title).put("artist", song.artist).putOpt("playedBy", playedBy)
+            )
+        }
+        prefs().edit().putString(HistoryStore.KEY_HISTORY, entries.toString()).commit()
+    }
+
+    private fun learn(words: String) = RecommendedWords(prefs()).run {
+        seen(words, "Justice")
+        seen(words, "Kavinsky")
+    }
+
+    @Test
+    fun aSongWhoseWordsCameOffOpenedAgainLosesNoMoreOfItsArtist() {
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "A • Guest • Recommended for you"))
+        learn("Recommended for you")
+        val model = model()
+        assertEquals("A • Guest", model.uiState.history.single().metadata.artist)
+        // Opened again from Recent by its name, then "Guest" is learned too, and Crosstune starts again.
+        model.onUrlChange(model.uiState.history.single().link.url)
+        model.resolveTypedInput()
+        until("looked up again") { pass(1_000); model.uiState.result != null && !model.uiState.isLoading }
+        learn("Guest")
+        idle()
+        assertEquals("A • Guest", model.uiState.history.single().metadata.artist)
+        assertEquals("A • Guest", model().uiState.history.single().metadata.artist)
+    }
+
+    @Test
+    fun aSongAnotherAppPlayedOpenedAgainKeepsAnArtistThatEndsLikeSpotifysWords() {
+        // YouTube Music's song, whose name only looks like one with Spotify's words after it.
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "Kira • Lumen"), playedBy = MusicService.YOUTUBE_MUSIC.packageName)
+        learn("Lumen")
+        val model = model()
+        model.onUrlChange(model.uiState.history.single().link.url)
+        model.resolveTypedInput()
+        until("looked up again") { pass(1_000); model.uiState.result != null && !model.uiState.isLoading }
+        idle()
+        assertEquals("Kira • Lumen", model.uiState.history.single().metadata.artist)
+        assertEquals("Kira • Lumen", model().uiState.history.single().metadata.artist)
+    }
+
+    /** Opens [text] from the link field and waits for it to be looked up and saved. */
+    private fun open(model: MainViewModel, text: String) {
+        model.onUrlChange(text)
+        model.resolveTypedInput()
+        until("looked up") { pass(1_000); model.uiState.result != null && !model.uiState.isLoading }
+        idle()
+    }
+
+    @Test
+    fun aSongTypedOnceItsOldEntryIsRemovedIsntTakenForSpotifys() {
+        // Another song saved before its app was kept stays in Recent: it's not the one typed.
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "Luna • Recommended for you"), MusicMetadata("Sun", "Sol • Recommended for you"))
+        val model = model()
+        val moon = { history: List<HistoryEntry> -> history.single { it.metadata.title == "Moon" } }
+        open(model, moon(model.uiState.history).link.url)
+        model.removeHistoryEntry(moon(model.uiState.history))
+        // Typed as a new song: it's no longer the entry Recent had, so nobody says Spotify played it.
+        open(model, "Moon by Luna • Recommended for you")
+        learn("Recommended for you")
+        idle()
+        assertEquals("Luna • Recommended for you", moon(model.uiState.history).metadata.artist)
+        assertEquals("Luna • Recommended for you", moon(model().uiState.history).metadata.artist)
+    }
+
+    @Test
+    fun aSongSpotifyPlayedTypedOnceItsEntryIsRemovedIsntTakenForSpotifys() {
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "Luna • Recommended for you"), playedBy = MusicService.SPOTIFY.packageName)
+        val model = model()
+        open(model, model.uiState.history.single().link.url)
+        model.removeHistoryEntry(model.uiState.history.single())
+        // Typed as a new song: what played the removed entry went with it.
+        open(model, "Moon by Luna • Recommended for you")
+        learn("Recommended for you")
+        idle()
+        assertEquals("Luna • Recommended for you", model.uiState.history.single().metadata.artist)
+        assertEquals(null, model.uiState.history.single().playedBy)
+    }
+
+    /**
+     * The artist Recent keeps for "Moon", saved as [first] played it, opened again, then saved again meanwhile as [then]
+     * played it, then typed again by its name, once Spotify's words are believed.
+     */
+    private fun openedAgainOnceReplaced(first: String, then: String): String {
+        val song = MusicMetadata("Moon", "Luna • Recommended for you")
+        savedBeforeItsAppWasKept(song, playedBy = first)
+        val model = model()
+        open(model, model.uiState.history.single().link.url)
+        savedBeforeItsAppWasKept(song, playedBy = then)
+        model.refreshSystemState()
+        until("Recent read again") { idle(); model.uiState.history.single().playedBy == then }
+        open(model, "Moon by Luna • Recommended for you")
+        assertEquals(then, model.uiState.history.single().playedBy)
+        learn("Recommended for you")
+        idle()
+        return model.uiState.history.single().metadata.artist
+    }
+
+    @Test
+    fun aSpotifySongSavedAgainAsYouTubeMusicsKeepsItsArtistWhole() {
+        assertEquals("Luna • Recommended for you", openedAgainOnceReplaced(first = MusicService.SPOTIFY.packageName, then = ytMusic))
+    }
+
+    @Test
+    fun aYouTubeMusicSongSavedAgainAsSpotifysLosesSpotifysWords() {
+        assertEquals("Luna", openedAgainOnceReplaced(first = ytMusic, then = MusicService.SPOTIFY.packageName))
+    }
+
+    @Test
+    fun aSongTypedByTheNameItHadBeforeSpotifysWordsCameOffKeepsThemOff() {
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "Luna • Recommended for you"))
+        val model = model()
+        open(model, model.uiState.history.single().link.url)
+        // Learned while it's on screen, so Recent calls it "Luna" as the field still reads back its old name.
+        learn("Recommended for you")
+        until("words came off") { idle(); model.uiState.history.single().metadata.artist == "Luna" }
+        open(model, "Moon by Luna • Recommended for you")
+        assertEquals("Luna", model.uiState.history.single().metadata.artist)
+        assertEquals("Luna", model().uiState.history.single().metadata.artist)
+    }
+
+    @Test
+    fun spotifysWordsLearnedWhileOpenStayOffOnceForgotten() {
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "Luna • Recommended for you"))
+        val model = model()
+        learn("Recommended for you")
+        until("words came off") { idle(); model.uiState.history.single().metadata.artist == "Luna" }
+        // Words of more languages than are kept are believed since, so these are forgotten: Recent keeps "Luna" saved.
+        (1..8).forEach { learn("Words $it") }
+        assertEquals("Luna", model().uiState.history.single().metadata.artist)
+    }
+
+    @Test
+    fun aSongShazamNamedOpenedAgainIsntTakenForAnEntrySavedMeanwhile() {
+        val heard = MusicMetadata("Moon", "Luna • Recommended for you")
+        val model = model(listener = SongHearing { Heard.Song(heard, appleMusicId = null) })
+        model.listen()
+        until("heard") { pass(1_000); model.uiState.result == heard && !model.uiState.isLoading }
+        // Meanwhile another Crosstune read it from an old Recent, from before it kept which app played a song.
+        savedBeforeItsAppWasKept(heard)
+        model.refreshSystemState()
+        until("Recent read again") { idle(); model.uiState.history.single().playedByUnknown }
+        // Opened again by the name Shazam gave it: still Shazam's song, whose words stay.
+        open(model, "Moon by Luna • Recommended for you")
+        learn("Recommended for you")
+        idle()
+        assertEquals("Luna • Recommended for you", model.uiState.history.single().metadata.artist)
+    }
+
+    @Test
+    fun aSongOpenedAgainOnceItsEntryIsReplacedTakesTheNewEntrysMarks() {
+        val song = MusicMetadata("Moon", "Luna • Recommended for you")
+        savedBeforeItsAppWasKept(song)
+        val model = model()
+        open(model, model.uiState.history.single().link.url)
+        // Meanwhile another Crosstune saved it again, as YouTube Music played it.
+        savedBeforeItsAppWasKept(song, playedBy = MusicService.YOUTUBE_MUSIC.packageName)
+        model.refreshSystemState()
+        until("Recent read again") { idle(); model.uiState.history.single().playedBy == MusicService.YOUTUBE_MUSIC.packageName }
+        open(model, "Moon by Luna • Recommended for you")
+        learn("Recommended for you")
+        idle()
+        assertEquals("Luna • Recommended for you", model.uiState.history.single().metadata.artist)
+        assertEquals("Luna • Recommended for you", model().uiState.history.single().metadata.artist)
+    }
+
+    @Test
+    fun aSongOpenedAgainTwiceAfterARestartStillLosesSpotifysWords() {
+        savedBeforeItsAppWasKept(MusicMetadata("Moon", "Luna • Recommended for you"))
+        open(model(), "Moon by Luna • Recommended for you")
+        // Started again, then opened twice: the second time by the name the first one left in the field.
+        val model = model()
+        open(model, "Moon by Luna • Recommended for you")
+        open(model, "Moon by Luna • Recommended for you")
+        learn("Recommended for you")
+        idle()
+        assertEquals("Luna", model.uiState.history.single().metadata.artist)
+        assertEquals("Luna", model().uiState.history.single().metadata.artist)
+    }
+
+    @Test
+    fun aSongShazamNamesAsAnOldEntryIsCalledIsntTakenForSpotifys() {
+        // Saved before Crosstune kept which app played it, so it may be Spotify's; Shazam then names a song by that name.
+        val heard = MusicMetadata("Moon", "Luna • Recommended for you")
+        savedBeforeItsAppWasKept(heard)
+        val model = model(listener = SongHearing { Heard.Song(heard, appleMusicId = null) })
+        model.listen()
+        until("heard") { pass(1_000); model.uiState.result == heard && !model.uiState.isLoading }
+        learn("Recommended for you")
+        idle()
+        // The words were Shazam's, so they stay; Recent has one entry for the song, as Shazam named it.
+        assertEquals(listOf("Luna • Recommended for you"), model.uiState.history.map { it.metadata.artist })
+        assertEquals(listOf("Luna • Recommended for you"), HistoryStore(prefs()).load().map { it.metadata.artist })
+    }
+
+    @Test
     fun aPlayerWithAnAppSendsItsButtonsThere() {
         val playback = FakePlayback()
         val sleep = SleepTimer(playback, MainScope())
@@ -2977,7 +3624,8 @@ class MainViewModelTest {
         keptOnDisk: LookupCache? = null,
         reports: ReportSender? = null,
         words: Boolean = true,
-        listener: SongHearing = SongHearing { Heard.Nothing }
+        listener: SongHearing = SongHearing { Heard.Nothing },
+        cache: LookupCache? = null
     ): MainViewModel {
         fake.handler = { request ->
             // No answer at all is a service that can't be reached.
@@ -2986,7 +3634,7 @@ class MainViewModelTest {
         playback.playing.value = app
         // Answered on the thread that asks, so a lookup ahead is done before the words are, and none is
         // still on its way when a test counts what was asked.
-        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined, cache = cache)
         val model = playingModel(playback, lyricsFinder = finder, keptOnDisk = keptOnDisk, reports = reports, listener = listener)
         model.playerLyrics()
         if (words) until("found the words") { model.uiState.lyrics.isNotEmpty() }
@@ -2995,6 +3643,26 @@ class MainViewModelTest {
     }
 
     private fun lrclibAsked() = fake.requestedUrls.count { "lrclib.net" in it }
+
+    @Test
+    fun aPatchedAppsCoverReachesTheLyricsOnlyWhileItsOfficialAppIsMissing() {
+        val official = MusicService.YOUTUBE_MUSIC.packageName
+        val patched = "app.morphe.android.apps.youtube.music"
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = official))
+        assertNull(model.uiState.lyricsPlaybackCover)
+
+        val first = "file:///patched-app.jpg"
+        playback.onThePhone = Heard.Song(song.copy(artworkUrl = first), null, app = patched)
+        idle()
+        assertEquals(first, model.uiState.lyricsPlaybackCover)
+
+        shadowOf(app.packageManager).installPackage(installedApp(official, "YouTube Music"))
+        playback.onThePhone = Heard.Song(song.copy(artworkUrl = "file:///another-cover.jpg"), null, app = patched)
+        idle()
+        assertEquals(first, model.uiState.lyricsPlaybackCover)
+        assertEquals(song, model.uiState.lyricsFor)
+    }
 
     /**
      * The Japanese words of [song] shown over its player with their readings, read by the dictionary on the phone alone, with
@@ -3393,7 +4061,7 @@ class MainViewModelTest {
         assertNull(store.load().single().readWith)
         val model = modelWithReadingCache { lyrics, sung ->
             lyrics.putCachedLyrics(song, text)
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         model.startPractice()
         idle()
@@ -3432,14 +4100,14 @@ class MainViewModelTest {
             kept.filter { it != noLyrics }.forEach { line ->
                 lyrics.putCachedLyrics(MusicMetadata(line.title, line.artist), if (line == different) "三本の花に" else line.text)
             }
-            sung.putCachedSung(MusicMetadata(noLyrics.title, noLyrics.artist), listOf(text), version = 4, answer = "[]")
-            sung.putCachedSung(MusicMetadata(noSung.title, noSung.artist), listOf("違う歌詞", text), version = 4, answer = "[]")
-            sung.putCachedSung(MusicMetadata(corrupt.title, corrupt.artist), listOf(text), version = 4, answer = "not json")
+            sung.putCachedSung(MusicMetadata(noLyrics.title, noLyrics.artist), listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
+            sung.putCachedSung(MusicMetadata(noSung.title, noSung.artist), listOf("違う歌詞", text), version = SungReadings.CACHE_VERSION, answer = "[]")
+            sung.putCachedSung(MusicMetadata(corrupt.title, corrupt.artist), listOf(text), version = SungReadings.CACHE_VERSION, answer = "not json")
             sung.putCachedSung(MusicMetadata(oldNone.title, oldNone.artist), listOf(text), version = 3, answer = "[]")
             sung.putCachedSung(MusicMetadata(olderNone.title, olderNone.artist), listOf(text), version = 2, answer = "[]")
-            sung.putCachedSung(MusicMetadata(different.title, different.artist), listOf("三本の花に"), version = 4, answer = "[]")
+            sung.putCachedSung(MusicMetadata(different.title, different.artist), listOf("三本の花に"), version = SungReadings.CACHE_VERSION, answer = "[]")
             for (line in listOf(otherTake, current, edited, word, chinese)) {
-                sung.putCachedSung(MusicMetadata(line.title, line.artist), listOf(line.text), version = 4, answer = "[]")
+                sung.putCachedSung(MusicMetadata(line.title, line.artist), listOf(line.text), version = SungReadings.CACHE_VERSION, answer = "[]")
             }
         }
         idle()
@@ -3478,7 +4146,7 @@ class MainViewModelTest {
         val model = modelWithReadingCache { lyrics, sung ->
             val key = "16\u0000${RecordingKey.of(song.copy(lengthMs = null))}"
             lyrics.put(key, """{"words":"$text","lines":[],"length":80000}""")
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.single())
@@ -3499,7 +4167,7 @@ class MainViewModelTest {
             lyrics.putCachedLyrics(song, lines.joinToString("\n"))
             sung.putCachedSung(song, lines, version = 2, answer = """[[0,"都会","まち"]]""")
             sung.putCachedSung(song, lines, version = 3, answer = """[[0,"都会","みやこ"]]""")
-            sung.putCachedSung(song, lines, version = 4, answer = """[[0,"都会","まち"]]""")
+            sung.putCachedSung(song, lines, version = SungReadings.CACHE_VERSION, answer = """[[0,"都会","まち"]]""")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.first())
@@ -3653,7 +4321,7 @@ class MainViewModelTest {
         store.addAll(listOf(line))
         val model = modelWithReadingCache { lyrics, sung ->
             lyrics.putCachedLyrics(song, "$text\n$text")
-            sung.putCachedSung(song, listOf(text, text), version = 4, answer = """[[0,"都会","まち"],[1,"都会","みやこ"]]""")
+            sung.putCachedSung(song, listOf(text, text), version = SungReadings.CACHE_VERSION, answer = """[[0,"都会","まち"],[1,"都会","みやこ"]]""")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.single())
@@ -3688,7 +4356,7 @@ class MainViewModelTest {
         SavedLinesStore(prefs()).addAll(listOf(line))
         val model = modelWithReadingCache(tutored = { it.put("readings|gpt-x|Another song|Band|42", "[]") }) { lyrics, sung ->
             lyrics.putCachedLyrics(song, text)
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         idle()
         assertEquals(line, model.uiState.savedLines.single())
@@ -3706,7 +4374,7 @@ class MainViewModelTest {
         SavedLinesStore(prefs()).addAll(listOf(line))
         val model = modelWithReadingCache(tutored = { it.put("translation|gpt-x|Another song", "[]") }) { lyrics, sung ->
             lyrics.putCachedLyrics(song, text)
-            sung.putCachedSung(song, listOf(text), version = 4, answer = "[]")
+            sung.putCachedSung(song, listOf(text), version = SungReadings.CACHE_VERSION, answer = "[]")
         }
         idle()
         assertEquals("さんぼんのはな", model.uiState.savedLines.single().reading)
@@ -4282,10 +4950,421 @@ class MainViewModelTest {
         assertEquals(calm, model.uiState.lyricsFor)
     }
 
+    /**
+     * A public upload played with its title alone and no artist, which names no song, as YouTube Music played one (Issue #1353);
+     * here in the app the other tests play in.
+     */
+    private val upload = Unnamed("com.spotify", "Spotify", "Tum Hi Ho (Aashiqui 2) Full HD Video Song | Arijit Singh | AdityaRoy Kapur,Shraddha Kapoor RE-UPLOAD", said = false)
+
+    @Test
+    fun theWordsOfASongPlayedGoOnceItsAppGoesOnToWhatNamesNoSong() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        // The app goes on to what names no song, on its own clock: the song before isn't played there any more.
+        playback.onThePhone = null
+        playback.unnamed.value = upload
+        pass(5_000)
+        assertNull("the words of the song before stayed", model.uiState.lyricsFor)
+        assertTrue(model.uiState.lyrics.isEmpty())
+        // Its player shows it as it names it, with no words, and so does the bar.
+        assertEquals(upload.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+        assertTrue(model.uiState.player?.lines.orEmpty().isEmpty())
+        assertNull(model.uiState.playingNow)
+        assertEquals(upload, model.uiState.playingUnnamed?.playing)
+    }
+
+    @Test
+    fun theWordsOpenedWithNoPlayerUnderThemGoToOneOnWhatNamesNoSong() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        model.closePlayer()
+        idle()
+        assertEquals(song, model.uiState.lyricsFor)
+        playback.onThePhone = null
+        playback.unnamed.value = upload
+        pass(5_000)
+        assertNull(model.uiState.lyricsFor)
+        assertEquals(upload.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+    }
+
+    @Test
+    fun aMomentWithNothingNamedBetweenTwoSongsLeavesTheWordsToTheNextOne() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        val next = MusicMetadata("Moon", "Luna")
+        // Going on, the app says nothing at all for a moment, then the next song's title alone, then who sings it.
+        playback.onThePhone = null
+        playback.unnamed.value = Unnamed("com.spotify", "Spotify", null)
+        pass(1_000)
+        playback.unnamed.value = Unnamed("com.spotify", "Spotify", "Moon")
+        pass(1_000)
+        assertEquals(song, model.uiState.lyricsFor)
+        // Then it names the next song, as the other tests have an app go on to one.
+        playback.unnamed.value = null
+        playback.playing.value = null
+        playback.onThePhone = Heard.Song(next, null, app = "com.spotify")
+        until("the next song's words") { model.uiState.lyricsFor == next }
+        pass(5_000)
+        assertEquals(next, model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun whatNamesNoSongInAnotherAppLeavesTheWordsOfASongItsAppStopped() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        // The song's app let go of it, and another plays what names no song: the words stay where the song stopped.
+        playback.playing.value = null
+        playback.onThePhone = null
+        playback.unnamed.value = upload.copy(app = "com.other")
+        pass(5_000)
+        assertEquals(song, model.uiState.lyricsFor)
+    }
+
+    private val youTube = "com.google.android.youtube"
+
+    /** An ad YouTube plays without Premium, which it names by its title alone. */
+    private fun ad(title: String) = Unnamed(youTube, "YouTube", title, said = false)
+
+    @Test
+    fun youTubeNamingTheSongByItsTitleAloneKeepsTheWordsAndPlayer() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = youTube))
+        playback.playing.value = null
+        playback.onThePhone = null
+        playback.unnamed.value = ad(song.title)
+        pass(5_000)
+        assertEquals("the same YouTube video lost its words", song, model.uiState.lyricsFor)
+        assertEquals(song, model.uiState.player?.song)
+        assertEquals(false, model.uiState.player?.songless)
+
+        // A different title is still something else playing without a song named.
+        val next = ad("Shop now at Example")
+        playback.unnamed.value = next
+        pass(5_000)
+        assertNull(model.uiState.lyricsFor)
+        assertEquals(next.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+    }
+
+    /** [playback]'s app [app] going on from what names no song to [next], by name. */
+    private fun goesOnTo(playback: FakePlayback, next: MusicMetadata, app: String = youTube) {
+        playback.unnamed.value = null
+        playback.playing.value = null
+        playback.onThePhone = Heard.Song(next, null, app = app)
+    }
+
+    @Test
+    fun theWordsThatCloseOnAnAdBetweenTwoVideosComeBackWithTheNextOne() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = youTube))
+        val next = MusicMetadata("Moon", "Luna")
+        // YouTube without Premium plays two 15 s ads between two videos, each by its title alone.
+        playback.onThePhone = null
+        playback.unnamed.value = ad("Shop now at Example")
+        pass(15_000)
+        assertNull("the words stayed on the ad", model.uiState.lyricsFor)
+        assertEquals(ad("Shop now at Example").played, model.uiState.player?.song)
+        playback.unnamed.value = ad("Try Example free")
+        pass(15_000)
+        assertEquals(ad("Try Example free").played, model.uiState.player?.song)
+        assertNull(model.uiState.lyricsFor)
+        // Then the next video, by name: its words show, over its player.
+        goesOnTo(playback, next)
+        until("the next video's words") { model.uiState.lyricsFor == next }
+        assertEquals(next, model.uiState.player?.song)
+        // It joins Recent, as any song the words go on to.
+        assertEquals(next, model.uiState.history.first().metadata)
+        pass(5_000)
+        assertEquals(next, model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun theWordsThatCloseOnAStationsNameBetweenTwoSongsComeBackWithTheNextOne() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = station.app))
+        val next = MusicMetadata("Moon", "Luna")
+        // Between two songs the station talks, and its app says the station's name alone.
+        playback.onThePhone = null
+        playback.unnamed.value = station.copy(said = false)
+        pass(30_000)
+        assertNull("the words stayed on the talk", model.uiState.lyricsFor)
+        goesOnTo(playback, next, station.app)
+        until("the next song's words") { model.uiState.lyricsFor == next }
+        pass(5_000)
+        assertEquals(next, model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun theWordsThatClosedComeBackOnlyForTheSameAppSoonAndWithThePlayerStillOpen() {
+        val next = MusicMetadata("Moon", "Luna")
+        // Two ads long: the next video named as the time's up still gets them back.
+        closedOnAnAd().let { (playback, model) ->
+            passTo(checkNotNull(model.uiState.player?.wordsBackUntilMs))
+            goesOnTo(playback, next)
+            idle()
+            assertEquals("words not back at the end of the time", next, model.uiState.lyricsFor)
+        }
+        // Longer than two ads, it was more than an ad: the next video plays in the player alone.
+        closedOnAnAd().let { (playback, model) ->
+            passTo(checkNotNull(model.uiState.player?.wordsBackUntilMs) + 1)
+            goesOnTo(playback, next)
+            until("the player on the next video") { model.uiState.player?.song == next }
+            pass(5_000)
+            assertNull("words came back long after", model.uiState.lyricsFor)
+        }
+        // Another app playing a song isn't the one whose words closed.
+        closedOnAnAd().let { (playback, model) ->
+            goesOnTo(playback, next, app = "com.spotify")
+            until("the player on the next song") { model.uiState.player?.song == next }
+            pass(5_000)
+            assertNull("words came back for another app", model.uiState.lyricsFor)
+        }
+        // Closed, the player brings nothing back.
+        closedOnAnAd().let { (playback, model) ->
+            model.closePlayer()
+            goesOnTo(playback, next)
+            pass(5_000)
+            assertNull("words came back after the player was closed", model.uiState.lyricsFor)
+        }
+    }
+
+    /** The words of [song], played in YouTube, closed on an ad it went on to. */
+    private fun closedOnAnAd(): Pair<FakePlayback, MainViewModel> {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = youTube))
+        playback.onThePhone = null
+        playback.unnamed.value = ad("Shop now at Example")
+        pass(5_000)
+        assertNull(model.uiState.lyricsFor)
+        return playback to model
+    }
+
+    /** The clock moved on to [atMs], as [android.os.SystemClock.elapsedRealtime] has it. */
+    private fun passTo(atMs: Long) {
+        val left = atMs - android.os.SystemClock.elapsedRealtime()
+        assertTrue("already past", left >= 0)
+        pass(left)
+    }
+
+    @Test
+    fun theWordsThatClosedOnAnAdWaitForCrosstuneToBeBackForTheNextVideo() {
+        val (playback, model) = closedOnAnAd()
+        val next = MusicMetadata("Moon", "Luna")
+        // Out of sight and back on the ad, nothing comes back, and the next video in sight still brings the words.
+        model.pauseFollowingNext()
+        model.resumeFollowingNext()
+        assertNull(model.uiState.lyricsFor)
+        assertTrue("the ad joined Recent", model.uiState.history.none { it.metadata.unnamed })
+        // Out of sight, the next video starts: its words do not open and Crosstune does not listen along.
+        model.pauseListeningAlong()
+        model.pauseFollowingNext()
+        goesOnTo(playback, next)
+        until("the player on the next video") { model.uiState.player?.song == next }
+        pass(5_000)
+        assertNull("words opened out of sight", model.uiState.lyricsFor)
+        assertFalse(model.uiState.listeningAlong)
+        // Back in sight as the time is up, they still show, and the video joins Recent.
+        passTo(checkNotNull(model.uiState.player?.wordsBackUntilMs))
+        model.resumeFollowingNext()
+        until("the next video's words") { model.uiState.lyricsFor == next }
+        assertEquals(next, model.uiState.history.first().metadata)
+        // Once: closed, they stay closed when Crosstune is left and back again.
+        model.dismissLyrics()
+        model.pauseFollowingNext()
+        model.resumeFollowingNext()
+        pass(5_000)
+        assertNull("closed words came back", model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun theWordsKeptForTheNextVideoDoNotOpenWhenCrosstuneComesBackTooLate() {
+        val (playback, model) = closedOnAnAd()
+        val untilMs = checkNotNull(model.uiState.player?.wordsBackUntilMs)
+        val next = MusicMetadata("Moon", "Luna")
+        model.pauseFollowingNext()
+        goesOnTo(playback, next)
+        until("the player on the next video") { model.uiState.player?.song == next }
+        assertEquals(untilMs, model.uiState.player?.wordsBackUntilMs)
+        assertNull(model.uiState.lyricsFor)
+        // The player stays on the last video, as when autoplay is off.
+        passTo(untilMs + 1)
+        model.resumeFollowingNext()
+        assertNull("kept words opened after the time was up", model.uiState.lyricsFor)
+        assertNull(model.uiState.player?.wordsBackUntilMs)
+        assertEquals(next, model.uiState.player?.song)
+    }
+
+    @Test
+    fun theWordsThatStartFloatingDuringTheWaitStayOverTheAd() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = youTube))
+        playback.onThePhone = null
+        playback.unnamed.value = ad("Shop now at Example")
+        pass(1_000)
+        assertEquals(song, model.uiState.lyricsFor)
+        model.floatWords(true)
+        // Past the 3 s wait from when the ad started, the overlay still has the words.
+        pass(MainViewModel.NAMELESS_NEXT_MS)
+        assertEquals("words closed after they started floating", song, model.uiState.lyricsFor)
+        assertTrue(model.uiState.lyricLines.isNotEmpty())
+    }
+
+    @Test
+    fun floatingWordsStayOverAnAdUntilTheNextVideoAndGoOnceTheyStopFloating() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = following(app = youTube))
+        val next = MusicMetadata("Moon", "Luna")
+        model.floatWords(true)
+        // Floating over YouTube, the words are all of Crosstune there is: an ad leaves them as they are.
+        playback.onThePhone = null
+        playback.unnamed.value = ad("Shop now at Example")
+        pass(10_000)
+        assertEquals("floating words closed on an ad", song, model.uiState.lyricsFor)
+        // The next video takes them over.
+        goesOnTo(playback, next)
+        until("the next video's words") { model.uiState.lyricsFor == next }
+        playback.playing.value = following(app = youTube)
+        idle()
+        // Back from floating on another ad, Crosstune shows the player on it.
+        playback.onThePhone = null
+        playback.unnamed.value = ad("Try Example free")
+        pass(10_000)
+        assertEquals(next, model.uiState.lyricsFor)
+        model.floatWords(false)
+        pass(5_000)
+        assertNull("words stayed on the ad once in sight", model.uiState.lyricsFor)
+        assertEquals(ad("Try Example free").played, model.uiState.player?.song)
+    }
+
+    @Test
+    fun theWordsOfASongStillLoadingGoOnceItsAppGoesOnToWhatNamesNoSong() {
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") {
+                arrived.countDown()
+                release.await(10, TimeUnit.SECONDS)
+                FakeSpotify.html(request, timed)
+            } else FakeSpotify.html(request, "")
+        }
+        val playback = FakePlayback().apply { playing.value = following() }
+        val finder = LyricsFinder(fake.client(), "test", Dispatchers.IO, busyPauseMs = 0)
+        val model = playingModel(playback, lyricsFinder = finder, lookAhead = false)
+        try {
+            model.playerLyrics()
+            assertTrue(arrived.await(5, TimeUnit.SECONDS))
+            idle()
+            assertTrue(model.uiState.isLoadingLyrics)
+            // Still looking the words up, the app goes on to an upload by its title alone.
+            playback.onThePhone = null
+            playback.unnamed.value = upload
+            pass(5_000)
+            assertNull("the words still loading stayed", model.uiState.lyricsFor)
+            assertEquals(upload.played, model.uiState.player?.song)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun theWordsLeftOutOfSightGoBackInSightOnceTheirAppIsOnWhatNamesNoSong() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        model.pauseFollowingNext()
+        playback.onThePhone = null
+        playback.unnamed.value = upload
+        pass(5_000)
+        assertEquals(song, model.uiState.lyricsFor)
+        model.resumeFollowingNext()
+        pass(5_000)
+        assertNull("the words stayed back in sight", model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun whatSaysNothingAtAllInTheWordsAppLeavesTheWords() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        playback.onThePhone = null
+        playback.unnamed.value = Unnamed("com.spotify", "Spotify", null)
+        pass(30_000)
+        assertEquals(song, model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun practiceStartedAsTheAppGoesOnToWhatNamesNoSongKeepsTheWords() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback)
+        playback.onThePhone = null
+        playback.unnamed.value = upload
+        pass(1_000)
+        model.startPractice()
+        until("practice") { model.uiState.practice != null }
+        pass(5_000)
+        assertEquals("practice closed the words", song, model.uiState.lyricsFor)
+    }
+
     /** The music app at [ms] into the song now. */
     private fun appAt(playback: FakePlayback, ms: Long) {
         playback.playing.value = following().copy(clock = PlaybackClock(ms, android.os.SystemClock.elapsedRealtime()))
         idle()
+    }
+
+    @Test
+    fun linesPutInTimeByHandStayPutWhenAFixRespellsTheirWords() {
+        val playback = FakePlayback()
+        fun words(one: String, two: String) = """[{"trackName":"Hush","artistName":"Band","duration":200,"syncedLyrics":"[00:10.00] $one\n[00:20.00] $two\n[01:50.00] Three"}]"""
+        val model = lyricsModel(playback, answer = words("La cancion", "Aqu estoy"))
+        assertEquals(10_000L, model.uiState.lyricLines[0].timeMs)
+        appAt(playback, 12_000)
+        model.syncLine(0)
+        assertEquals(12_000L, model.uiState.lyricLines[0].timeMs)
+        // Looked up again once a fix gives the words their accents back, the lines are where they were put, still by hand.
+        val again = lyricsModel(playback, answer = words("La canción", "Aquí estoy"))
+        assertEquals(listOf("La canción", "Aquí estoy", "Three"), again.uiState.lyricLines.map { it.text })
+        assertEquals(model.uiState.lyricLines.map { it.timeMs }, again.uiState.lyricLines.map { it.timeMs })
+        assertTrue(again.uiState.lyricsSynced)
+    }
+
+    @Test
+    fun wordsHeardSungStayHeardWhenTheirTimingMovesToTheirRespelling() {
+        val playback = FakePlayback()
+        fun words(one: String) = """[{"trackName":"Hush","artistName":"Band","duration":200,"syncedLyrics":"[00:10.00] $one\n[00:20.00] Two\n[01:50.00] Three"}]"""
+        val model = lyricsModel(playback, answer = words("La cancion"))
+        appAt(playback, 12_000)
+        model.syncLine(0)
+        val heard = checkNotNull(model.uiState.lyricsFor)
+        SungStore(prefs()).save(heard, listOf(LyricLine(10_000, "La cancion"), LyricLine(20_000, "Two"), LyricLine(110_000, "Three")))
+        // Looked up again respelled, the timing set by hand moves to the new words, and so does that they were heard sung.
+        val again = lyricsModel(playback, answer = words("La canción"), reports = ReportSender(fake.client(), "9.9.9", Dispatchers.Unconfined))
+        assertTrue(again.uiState.lyricsSynced)
+        assertTrue(SungStore(prefs()).heard(heard, listOf(LyricLine(10_000, "La canción"), LyricLine(20_000, "Two"), LyricLine(110_000, "Three"))))
+        again.sendReport("Off")
+        until("sent") { again.uiState.report == ReportStatus.SENT }
+        val sent = JSONObject(fake.requestBodies[fake.requestedUrls.indexOfLast { it.startsWith(ReportSender.URL) }])
+        assertTrue(sent.getJSONObject("song").getBoolean("sung"))
+    }
+
+    @Test
+    fun linesPutInTimeByHandOnTimesBorrowedForOtherWordsHoldForThoseWordsOnly() {
+        val playback = FakePlayback()
+        // Letras' words, timed by an LRCLIB copy of the song, as kept from an earlier lookup.
+        fun borrowed(one: String) = LookupCache(File.createTempFile("lyrics", ".json").apply { delete() }, Dispatchers.Unconfined).also { cache ->
+            val lines = JSONArray().put(JSONArray().put(10_000).put(one)).put(JSONArray().put(20_000).put("Two")).put(JSONArray().put(110_000).put("Three"))
+            val kept = JSONObject().put("words", "$one\nTwo\nThree").put("source", "letras, timed by lrclib").put("lines", lines)
+            runBlocking { cache.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", kept.toString()) }
+        }
+        val model = lyricsModel(playback, answer = "[]", cache = borrowed("La cancion"))
+        appAt(playback, 12_000)
+        model.syncLine(0)
+        assertEquals(12_000L, model.uiState.lyricLines[0].timeMs)
+        // The same words come back to it; others timed by the same copy, even spelled alike, may be other lines at those times.
+        assertEquals(12_000L, lyricsModel(playback, answer = "[]", cache = borrowed("La cancion")).uiState.lyricLines[0].timeMs)
+        val other = lyricsModel(playback, answer = "[]", cache = borrowed("La canción"))
+        assertEquals("La canción", other.uiState.lyricLines[0].text)
+        assertEquals(10_000L, other.uiState.lyricLines[0].timeMs)
+        assertFalse(other.uiState.lyricsSynced)
     }
 
     @Test
@@ -4661,6 +5740,22 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aSongAnotherBuildOfTheAppAskedPlaysIsntTakenForIt() {
+        val playback = FakePlayback().apply { access = true }
+        // Both builds of YouTube Music are on the phone, and the one asked is the official one.
+        shadowOf(app.packageManager).installPackage(installedApp(morpheMusic, "YouTube Music"))
+        val model = ytMusicModel(playback)
+        model.playResult()
+        idle()
+        assertEquals(ytMusic, playback.songsAsked.single().second)
+        // The other build plays the song: not the app asked, so that one's opened on it.
+        appPlays(playback, packageName = morpheMusic)
+        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        until("opened there") { playback.opened.isNotEmpty() }
+        assertEquals(ytMusic to ytLink, playback.opened.single())
+    }
+
+    @Test
     fun aSongAskedOfItsAppPlaysInThePlayerAndOnlyOpensTheAppWhenItWouldNot() {
         val playback = FakePlayback().apply { access = true }
         val model = ytMusicModel(playback, packageName = morpheMusic)
@@ -4693,6 +5788,7 @@ class MainViewModelTest {
         // And it waits again for the app to play it there, before leaving it.
         assertEquals(0, playback.cameBack)
         appPlays(playback, packageName = morpheMusic)
+        playsOn()
         until("came back") { playback.cameBack == 1 }
         // Its app gone, there is no player: the app is opened by the system.
         model.closePlayer()
@@ -4728,6 +5824,7 @@ class MainViewModelTest {
         assertEquals(0, playback.cameBack)
         // Left once it plays the song.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+        playsOn()
         until("came back") { playback.cameBack == 1 }
         assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
         // Never playing there, as an app signed out, it's left in front, where it says why, with no player.
@@ -4737,10 +5834,790 @@ class MainViewModelTest {
         model.playResult()
         until("opened there again") { playback.opened.isNotEmpty() }
         assertNotNull(model.uiState.player)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it") { !model.uiState.playingResult }
         assertNull(model.uiState.player)
         assertEquals(1, playback.cameBack)
+    }
+
+    @Test
+    fun aPlayTapOnASpotifySongWaitsOutTheAdsBeforeIt() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val link = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        prefs().edit().putString("default_target", MusicService.SPOTIFY.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val playback = FakePlayback().apply { access = true }
+        val model = model(playback = playback)
+        model.refreshSystemState()
+        idle()
+        model.onUrlChange(link)
+        model.resolveTypedInput()
+        until("looked the song up") { model.uiState.result != null && !model.uiState.isLoading }
+        until("Play offered, with the song's own link") { model.uiState.canPlayResult }
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // The free plan plays two ads first, each marked as one, together longer than a song takes to start.
+        playback.playsAd = spotify
+        pass(START_SONG_MS + 1_000)
+        until("done playing it") { !model.uiState.playingResult }
+        assertNotNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
+        // Between the two, Spotify buffers for about a second with nothing marked, as the phone logged.
+        playback.playsAd = null
+        pass(1_000)
+        playback.playsAd = spotify
+        pass(30_000)
+        assertNotNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
+        // Then the song, from its start: left once it plays, with the player on it.
+        playback.playsAd = null
+        playback.playing.value = Following(PlaybackClock(101, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+        playsOn()
+        until("came back") { playback.cameBack == 1 }
+        assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
+        assertEquals(spotify to link, playback.opened.single())
+    }
+
+    @Test
+    fun aSongStartedAsItsLoadTimeEndsIsStillPlayedOnToBeComeBackTo() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val link = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        prefs().edit().putString("default_target", MusicService.SPOTIFY.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val playback = FakePlayback().apply { access = true }
+        val model = model(playback = playback)
+        model.refreshSystemState()
+        idle()
+        model.onUrlChange(link)
+        model.resolveTypedInput()
+        until("Play offered, with the song's own link") { model.uiState.canPlayResult && !model.uiState.isLoading }
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // No ad, a slow start: the song plays half a second before a song should have started, and is played on after.
+        pass(MainViewModel.LOAD_SONG_MS - 500)
+        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+        pass(SONG_HELD_MS - 1)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("came back") { playback.cameBack == 1 }
+        assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
+    }
+
+    @Test
+    fun anAdsPlayingStateSaidUnderTheSongsNameBeforeItsMarkIsntTheSongAfterAPlayTap() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val link = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        prefs().edit().putString("default_target", MusicService.SPOTIFY.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val playback = FakePlayback().apply { access = true }
+        val model = model(playback = playback)
+        model.refreshSystemState()
+        idle()
+        model.onUrlChange(link)
+        model.resolveTypedInput()
+        until("Play offered, with the song's own link") { model.uiState.canPlayResult && !model.uiState.isLoading }
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // As the phone logged: the ad's playing state, said under the song's name, and 0.27 s on, its mark.
+        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+        pass(270)
+        playback.playing.value = null
+        playback.playsAd = spotify
+        pass(30_000)
+        assertEquals(0, playback.cameBack)
+        assertNotNull(model.uiState.player)
+        // Then the song, come back to once it's played on.
+        playback.playsAd = null
+        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+        pass(SONG_HELD_MS - 1)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("came back") { playback.cameBack == 1 }
+        assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
+    }
+
+    /** A Play tap on a Spotify song, which Spotify, playing none another app asks for, is opened on; [before] it, what's set up. */
+    private fun playTappedInSpotify(playback: FakePlayback, source: PlaybackSource = playback, before: () -> Unit = {}): MainViewModel {
+        val spotify = MusicService.SPOTIFY.packageName
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        prefs().edit().putString("default_target", MusicService.SPOTIFY.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val model = model(playback = source)
+        model.refreshSystemState()
+        idle()
+        before()
+        model.onUrlChange("https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8")
+        model.resolveTypedInput()
+        until("Play offered, with the song's own link") { model.uiState.canPlayResult && !model.uiState.isLoading }
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        return model
+    }
+
+    private fun spotifyFollowed(playing: Boolean = true, positionMs: Long = 0) = Following(
+        PlaybackClock(positionMs, SystemClock.elapsedRealtime(), playing = playing), "Music", canSeek = true, appPackage = MusicService.SPOTIFY.packageName
+    )
+
+    @Test
+    fun aSongOnlyShownAfterAPlayTapIsntComeBackToUntilItPlays() {
+        val playback = FakePlayback().apply { access = true }
+        playTappedInSpotify(playback)
+        // Spotify shows the song, not playing yet, for longer than it takes one that plays to be come back to.
+        playback.playing.value = spotifyFollowed(playing = false)
+        pass(2 * SONG_HELD_MS)
+        assertEquals(0, playback.cameBack)
+        playback.playing.value = spotifyFollowed()
+        pass(SONG_HELD_MS - 1)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("came back") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun aLockAndUnlockDuringTheAdsBeforeASpotifySongBringsNothingBack() {
+        val playback = FakePlayback().apply { access = true }
+        val model = playTappedInSpotify(playback)
+        playback.playsAd = MusicService.SPOTIFY.packageName
+        pass(START_SONG_MS + 1_000)
+        until("waiting out the ad") { !model.uiState.playingResult }
+        playback.unlocked = false
+        playback.unlocked = true
+        playback.playsAd = null
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        idle()
+        assertEquals(0, playback.cameBack)
+        assertNotNull(model.uiState.player)
+    }
+
+    @Test
+    fun aSongPausedJustAfterItStartsAfterAPlayTapIsStillComeBackTo() {
+        val playback = FakePlayback().apply { access = true }
+        val model = playTappedInSpotify(playback)
+        // It plays, and half a second on it's paused, by the user or a call: still the song, with no ad.
+        playback.playing.value = spotifyFollowed()
+        pass(500)
+        playback.playing.value = spotifyFollowed(playing = false)
+        pass(SONG_HELD_MS - 501)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("came back") { playback.cameBack == 1 }
+        // And the player stays on it, paused as long as it is.
+        pass(START_SONG_MS + MainViewModel.ADS_MS)
+        assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
+    }
+
+    @Test
+    fun aSongPausedBeforeCrosstuneComesBackAfterAPlayTapStaysPaused() {
+        val playback = FakePlayback().apply { access = true }
+        playTappedInSpotify(playback)
+        playback.playing.value = spotifyFollowed()
+        pass(500)
+        playback.playing.value = spotifyFollowed(playing = false)
+        pass(SONG_HELD_MS - 500)
+        until("came back") { playback.cameBack == 1 }
+        // Paused by the user while Spotify was in front, not by Crosstune coming back over it: it's left paused.
+        pass(START_MS)
+        assertEquals(0, playback.resumeAttempts)
+    }
+
+    /** A session update at the last look before the return, or at the moment the return is requested. */
+    private fun aroundTheReturn(
+        playback: FakePlayback, beforeReturn: () -> Unit = {}, atReturn: () -> Unit = {}
+    ): PlaybackSource = object : PlaybackSource by playback {
+        private var looked = false
+
+        override fun matching(song: MusicMetadata): List<PlaybackMatch> {
+            if (!looked) beforeReturn()
+            looked = true
+            return playback.matching(song)
+        }
+
+        override fun comesBack() {
+            atReturn()
+            playback.comesBack()
+        }
+    }
+
+    private fun cameBackOverSpotify(playback: FakePlayback, source: PlaybackSource = playback) {
+        playTappedInSpotify(playback, source)
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        until("came back") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun aSongPausedBeforeCrosstuneAsksToComeBackStaysPaused() {
+        val playback = FakePlayback().apply { access = true }
+        val paused = spotifyFollowed(playing = false, positionMs = 500)
+        cameBackOverSpotify(playback, aroundTheReturn(playback, beforeReturn = { playback.playing.value = paused }))
+        assertEquals(paused, playback.playing.value)
+        pass(START_MS)
+        assertEquals(0, playback.resumeAttempts)
+    }
+
+    @Test
+    fun anAppAlreadyStoppedByTheFirstLookAfterTheReturnPlaysAgain() {
+        val playback = FakePlayback().apply { access = true }
+        cameBackOverSpotify(playback, aroundTheReturn(playback, atReturn = { playback.playing.value = spotifyFollowed(playing = false, positionMs = 200) }))
+        idle()
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun aSongStillLoadingByTheFirstLookAfterTheReturnThatThenStopsPlaysAgain() {
+        val playback = FakePlayback().apply { access = true }
+        val loading = spotifyFollowed(playing = false).copy(loading = true)
+        cameBackOverSpotify(playback, aroundTheReturn(playback, atReturn = { playback.playing.value = loading }))
+        idle()
+        assertEquals(0, playback.resumeAttempts)
+        playback.playing.value = spotifyFollowed(positionMs = 300)
+        idle()
+        playback.playing.value = spotifyFollowed(playing = false, positionMs = 400)
+        idle()
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun anAdAtTheLastLookBeforeTheReturnIsntAPause() {
+        val playback = FakePlayback().apply { access = true }
+        val ad = spotifyFollowed(playing = false).copy(ad = true)
+        cameBackOverSpotify(playback, aroundTheReturn(playback, beforeReturn = { playback.playing.value = ad }))
+        assertEquals(0, playback.resumeAttempts)
+        playback.playing.value = spotifyFollowed(positionMs = 300)
+        idle()
+        playback.playing.value = spotifyFollowed(playing = false, positionMs = 400)
+        idle()
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun anotherAppPausedOnTheSongAtTheLastLookIsntTheAppsPause() {
+        val playback = FakePlayback().apply { access = true }
+        playback.appPlaying[ytMusic] = MutableStateFlow(spotifyFollowed(playing = false).copy(appPackage = ytMusic))
+        val source = aroundTheReturn(playback, beforeReturn = { playback.playing.value = null }, atReturn = { playback.playing.value = spotifyFollowed() })
+        cameBackOverSpotify(playback, source)
+        playback.playing.value = spotifyFollowed(playing = false)
+        idle()
+        assertEquals(listOf(true), playback.plays)
+        assertEquals(listOf(MusicService.SPOTIFY.packageName), playback.playedApps)
+    }
+
+    @Test
+    fun anotherSessionPausedOnTheSongAtTheLastLookDoesNotSuppressRecovery() {
+        val playback = FakePlayback().apply { access = true }
+        val source = aroundTheReturn(playback, beforeReturn = { playback.playing.value = null }, atReturn = { playback.playing.value = spotifyFollowed() })
+        playTappedInSpotify(playback, source)
+        playback.playing.value = spotifyFollowed()
+        // Give the primary session its number before the other session reports its match.
+        playback.matching(MusicMetadata("Never Gonna Give You Up", "Rick Astley"))
+        playback.extraSessions += MutableStateFlow(spotifyFollowed(playing = false).copy(session = 1))
+        playsOn()
+        until("came back") { playback.cameBack == 1 }
+        playback.playing.value = spotifyFollowed(playing = false)
+        idle()
+        assertEquals(listOf(true), playback.plays)
+        assertEquals(listOf(0), playback.playedSessions)
+    }
+
+    @Test
+    fun aPauseInAnotherBuildIsTheAppsWhenTheAppAskedForIsntInstalled() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val source = aroundTheReturn(playback, beforeReturn = { appPlays(playback, playing = false, packageName = morpheMusic) })
+        val model = ytMusicModel(source, packageName = morpheMusic)
+        model.selectResultDestination(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        assertEquals(ytMusic, playback.opened.single().first)
+        appPlays(playback, packageName = morpheMusic)
+        playsOn()
+        until("came back") { playback.cameBack == 1 }
+        assertNoWatchAfterPause(playback, morpheMusic)
+    }
+
+    @Test
+    fun aPauseInAnotherBuildIsntTheAppsWhenTheAppAskedForIsInstalled() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val source = aroundTheReturn(playback, beforeReturn = {
+            shadowOf(app.packageManager).installPackage(installedApp(ytMusic, "YouTube Music"))
+            appPlays(playback, playing = false, packageName = morpheMusic)
+        }, atReturn = { appPlays(playback, packageName = morpheMusic) })
+        val model = ytMusicModel(source, packageName = morpheMusic)
+        model.selectResultDestination(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        assertEquals(ytMusic, playback.opened.single().first)
+        appPlays(playback, packageName = morpheMusic)
+        playsOn()
+        until("came back") { playback.cameBack == 1 }
+        appPlays(playback, playing = false, packageName = morpheMusic)
+        idle()
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    private fun assertNoWatchAfterPause(playback: FakePlayback, packageName: String) {
+        assertEquals(false, playback.playing.value?.clock?.playing)
+        // Even if the user plays and pauses it again, the return didn't stop the song.
+        appPlays(playback, packageName = packageName)
+        idle()
+        appPlays(playback, playing = false, packageName = packageName)
+        idle()
+        assertEquals(0, playback.resumeAttempts)
+    }
+
+    @Test
+    fun aMarkedAdAfterTheSongPlayedIsNotRetried() {
+        val playback = FakePlayback().apply { access = true }
+        cameBackOverSpotify(playback)
+        playback.playsAd = MusicService.SPOTIFY.packageName
+        playback.playing.value = null
+        idle()
+        assertEquals(0, playback.resumeAttempts)
+    }
+
+    @Test
+    fun aSongLetGoOfAfterItPlayedIsNotRetriedWithoutItsSession() {
+        val playback = FakePlayback().apply { access = true }
+        cameBackOverSpotify(playback)
+        playback.playing.value = null
+        idle()
+        assertEquals(0, playback.resumeAttempts)
+    }
+
+    @Test
+    fun aPauseASecondAfterCrosstuneComesBackStillLooksLikeTheAppsStop() {
+        val playback = FakePlayback().apply { access = true }
+        cameBackOverSpotify(playback)
+        pass(1_000)
+        playback.playing.value = spotifyFollowed(playing = false, positionMs = 1_000)
+        idle()
+        assertEquals(listOf(true), playback.plays)
+    }
+
+    @Test
+    fun aLockAndUnlockDuringTheLastLookBeforeTheReturnBringsNothingBack() {
+        val playback = FakePlayback().apply { access = true }
+        val source = aroundTheReturn(playback, beforeReturn = {
+            playback.unlocked = false
+            playback.unlocked = true
+        })
+        playTappedInSpotify(playback, source)
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        assertEquals(0, playback.cameBack)
+        assertEquals(0, playback.resumeAttempts)
+    }
+
+    @Test
+    fun anAdUnderTheSongsNameJustAfterItStartsIsntTheSongAfterAPlayTap() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = ytMusicModel(playback)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // It plays, and a moment on an ad starts under the song's name, as YouTube Music's free plan does, with the song
+        // waiting at its start.
+        appPlays(playback)
+        pass(300)
+        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = false), "Music", canSeek = true, appPackage = ytMusic, ad = true)
+        pass(4_700 - 1)
+        assertEquals(0, playback.cameBack)
+        // Then the song itself, played on for a moment.
+        pass(1)
+        appPlays(playback)
+        pass(SONG_HELD_MS - 1)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("came back") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun aSongTheAppGoesOnFromAtOnceIsntLearnedAsTheLinksSongAfterAPlayTap() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val next = MusicMetadata("Next Song", "Someone Else")
+        val playback = FakePlayback().apply { access = true }
+        // Spotify's on another song as it's opened.
+        val model = playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Someone"), null, app = spotify) }
+        // It plays the link's song, and half a second on goes on to another, as one it can't play here.
+        playback.onThePhone = Heard.Song(MusicMetadata("Never Gonna Give You Up", "Rick Astley"), null, app = spotify)
+        pass(500)
+        playback.onThePhone = Heard.Song(next, null, app = spotify)
+        playsOn()
+        until("came back") { playback.cameBack == 1 }
+        // Tapped again, with Spotify still on that other song, it isn't taken for the link's.
+        model.closePlayer()
+        model.playResult()
+        until("opened there again") { playback.opened.size == 2 }
+        pass(START_SONG_MS + 1_000)
+        until("given up on it") { !model.uiState.playingResult }
+        assertEquals(1, playback.cameBack)
+        assertNull(model.uiState.player)
+    }
+
+    @Test
+    fun anotherSongIsNotLearnedForTheLinkAcrossTheAdWaitBoundary() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val green = MusicMetadata("Green Room", "Band")
+        val model = playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Band"), null, app = spotify) }
+        assertEquals("Old Song", model.uiState.player?.over?.title)
+        assertTrue(model.uiState.playingResult)
+
+        playback.playsAd = spotify
+        pass(12_300)
+        playback.playsAd = null
+        // The first wait sees the requested song start at 12.3 s, and the user pause it at 12.9 s, late enough to count.
+        // It ends at 13 s, before the song's held; the second sees it only paused, never starting.
+        playback.playing.value = spotifyFollowed()
+        pass(600)
+        playback.playing.value = spotifyFollowed(playing = false)
+        pass(150)
+        until("waiting after the first window") { !model.uiState.playingResult }
+        pass(150)
+        assertEquals(0, playback.cameBack)
+        assertEquals("Old Song", model.uiState.player?.over?.title)
+        playback.playing.value = null
+        playback.inApp(spotify).value = AppPlays(green, null, session = 7)
+        playback.onThePhone = Heard.Song(green, null, app = spotify, session = 7)
+        playsOn()
+        until("back over the song that held") { playback.cameBack == 1 }
+        assertFalse(green in learnedSongNames(model))
+
+        model.closePlayer()
+        model.playResult()
+        until("opened the link again") { playback.opened.size == 2 }
+        pass(START_SONG_MS + 1_000)
+        assertEquals(1, playback.cameBack)
+        assertNull(model.uiState.player)
+    }
+
+    @Test
+    fun theFirstOtherwiseNamedSongThatHoldsCanTeachItsLinksName() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val named = MusicMetadata("Blue Window", "The Stars")
+        val model = playTappedInSpotify(playback) {
+            playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Someone"), null, app = spotify)
+        }
+        playback.inApp(spotify).value = AppPlays(named, null, session = 7)
+        playback.onThePhone = Heard.Song(named, null, app = spotify, session = 7)
+        playsOn()
+        until("back over the named song") { playback.cameBack == 1 }
+        assertEquals(listOf(named), learnedSongNames(model).toList())
+    }
+
+    private fun learnedSongNames(model: MainViewModel): Collection<*> =
+        (MainViewModel::class.java.getDeclaredField("playedAs").apply { isAccessible = true }.get(model) as Map<*, *>).values
+
+    /** Spotify, opened on a link, plays [song] under its own name for [ms], and it's paused there. */
+    private fun spotifyPlaysThenPauses(playback: FakePlayback, song: MusicMetadata, ms: Long) {
+        val spotify = MusicService.SPOTIFY.packageName
+        playback.inApp(spotify).value = AppPlays(song, null, session = 7)
+        playback.onThePhone = Heard.Song(song, null, app = spotify, session = 7)
+        pass(ms)
+        playback.inApp(spotify).value = AppPlays(song, null, playing = false, session = 7)
+        playback.onThePhone = null
+    }
+
+    @Test
+    fun aSpotifySongPausedInItsFirstHalfSecondEndsTheWaitWithTheFirstWindow() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val green = MusicMetadata("Green Room", "Band")
+        val model = playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Band"), null, app = spotify) }
+        spotifyPlaysThenPauses(playback, MusicMetadata("Blue Window", "Band"), 400)
+        pass(START_SONG_MS)
+        // Its 400 ms of play kept nothing else busy: the wait ended with its first window, and Spotify's left as it is.
+        assertNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
+        // So another song played later isn't come back over.
+        playback.inApp(spotify).value = AppPlays(green, null, session = 8)
+        playback.onThePhone = Heard.Song(green, null, app = spotify, session = 8)
+        pass(SONG_HELD_MS * 2)
+        assertEquals(0, playback.cameBack)
+        assertFalse(green in learnedSongNames(model))
+    }
+
+    @Test
+    fun anAdMarkedAfterAnEarlySpotifyPauseIsStillWaitedOut() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val blue = MusicMetadata("Blue Window", "Band")
+        val model = playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Band"), null, app = spotify) }
+        spotifyPlaysThenPauses(playback, blue, 200)
+        pass(500)
+        // Played again, Spotify marks the ad before it says anything plays under the song's name, and the ad runs past 13 s.
+        playback.playsAd = spotify
+        pass(START_SONG_MS)
+        assertNotNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
+        playback.playsAd = null
+        playback.inApp(spotify).value = AppPlays(blue, null, session = 7)
+        playback.onThePhone = Heard.Song(blue, null, app = spotify, session = 7)
+        playsOn()
+        until("back after the ad") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun aSpotifySongPausedAfterHalfASecondAcrossTheFirstWindowIsStillComeBackTo() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val blue = MusicMetadata("Blue Window", "Band")
+        val model = playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Band"), null, app = spotify) }
+        playback.playsAd = spotify
+        pass(12_500)
+        playback.playsAd = null
+        pass(100)
+        // It plays from 12.6 s, and the user pauses it at 13.2 s: 600 ms of play, though only 200 ms of it in the second wait.
+        spotifyPlaysThenPauses(playback, blue, 600)
+        playsOn()
+        until("back over the paused song") { playback.cameBack == 1 }
+        assertNotNull(model.uiState.player)
+    }
+
+    @Test
+    fun aSpotifySongPausedAcrossTheFirstWindowStillNeedsHalfASecondWhenItPlaysAgain() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        playTappedInSpotify(playback)
+        playback.playsAd = spotify
+        pass(12_200)
+        playback.playsAd = null
+        // Plays past the half second, then pauses before the 1 s hold finishes and before the 13 s first window ends.
+        playback.playing.value = spotifyFollowed()
+        pass(600)
+        playback.playing.value = spotifyFollowed(playing = false)
+        // Crosses the 13 s boundary while paused into the second wait, then plays only 200 ms before pausing again.
+        pass(12_200)
+        playback.playing.value = spotifyFollowed()
+        pass(200)
+        playback.playing.value = spotifyFollowed(playing = false)
+        playsOn()
+        idle()
+        assertEquals(0, playback.cameBack)
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        until("back after a real play") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun aSpotifySongPausedEarlyThenPlayedAgainAcrossTheFirstWindowIsStillComeBackTo() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val blue = MusicMetadata("Blue Window", "Band")
+        playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Band"), null, app = spotify) }
+        spotifyPlaysThenPauses(playback, blue, 200)
+        // Paused early, then played again near the end of the first window with no ad: the second window finishes its hold.
+        pass(12_400)
+        playback.inApp(spotify).value = AppPlays(blue, null, session = 7)
+        playback.onThePhone = Heard.Song(blue, null, app = spotify, session = 7)
+        pass(400)
+        playsOn()
+        until("back after playing again") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun anotherSessionPausedEarlyOnTheSameSongIsntItsEarlyPause() {
+        val playback = FakePlayback().apply { access = true }
+        val model = playTappedInSpotify(playback)
+        val song = MusicMetadata("Never Gonna Give You Up", "Rick Astley")
+        playback.inApp(MusicService.SPOTIFY.packageName).value = AppPlays(song, null)
+        playback.playing.value = spotifyFollowed()
+        pass(200)
+        // Not the session the hold began with: it breaks the hold, but nobody paused the song, and Spotify's still busy.
+        playback.playing.value = spotifyFollowed(playing = false).copy(session = 7)
+        pass(START_SONG_MS)
+        assertNotNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
+    }
+
+    @Test
+    fun aSpotifySongPausedEarlyThenPlayedAgainStillWaitsOutTheAdAfterIt() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val blue = MusicMetadata("Blue Window", "Band")
+        val model = playTappedInSpotify(playback) { playback.onThePhone = Heard.Song(MusicMetadata("Old Song", "Band"), null, app = spotify) }
+        spotifyPlaysThenPauses(playback, blue, 200)
+        pass(500)
+        // Played again, it's no early pause any more: the ad marked then runs past the first window, and is waited out.
+        playback.inApp(spotify).value = AppPlays(blue, null, session = 7)
+        playback.onThePhone = Heard.Song(blue, null, app = spotify, session = 7)
+        pass(270)
+        playback.playsAd = spotify
+        playback.onThePhone = null
+        pass(START_SONG_MS)
+        assertNotNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
+        playback.playsAd = null
+        playback.onThePhone = Heard.Song(blue, null, app = spotify, session = 7)
+        playsOn()
+        until("back after the ad") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun aSpotifyAdPausedBeforeItsMarkCannotFinishTheHold() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback().apply { access = true }
+        val blue = MusicMetadata("Blue Window", "Band")
+        playTappedInSpotify(playback)
+        playback.inApp(spotify).value = AppPlays(blue, null, session = 7)
+        playback.onThePhone = Heard.Song(blue, null, app = spotify, session = 7)
+        pass(200)
+        // Spotify still names the next song. The marker only comes after the paused ad resumes.
+        playback.inApp(spotify).value = AppPlays(blue, null, playing = false, session = 7)
+        playback.onThePhone = null
+        pass(SONG_HELD_MS)
+        assertEquals(0, playback.cameBack)
+
+        playback.onThePhone = Heard.Song(blue, null, app = spotify, session = 7)
+        pass(270)
+        playback.playsAd = spotify
+        playback.onThePhone = null
+        pass(SONG_HELD_MS)
+        assertEquals(0, playback.cameBack)
+        playback.playsAd = null
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        until("back after the song plays") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun spotifyPausedJustBeforeHalfASecondWaitsForTheSongToPlayAgain() {
+        val playback = FakePlayback().apply { access = true }
+        playTappedInSpotify(playback)
+        playback.playing.value = spotifyFollowed()
+        pass(499)
+        playback.playing.value = spotifyFollowed(playing = false)
+        playsOn()
+        assertEquals(0, playback.cameBack)
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        until("back after a fresh hold") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun anotherSessionPlayingTheSameFollowedSongHasToHoldForItsOwnSecond() {
+        val playback = FakePlayback().apply { access = true }
+        playTappedInSpotify(playback)
+        playback.playing.value = spotifyFollowed()
+        pass(600)
+        playback.playing.value = spotifyFollowed().copy(session = 7)
+        pass(SONG_HELD_MS - 1)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("the replacement session held for its own second") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun closingThePlayerBeforeTheSongPlaysAfterAPlayTapBringsNothingBack() {
+        val playback = FakePlayback().apply { access = true }
+        val model = playTappedInSpotify(playback)
+        // Back from the player while Spotify loads the song: then it plays, and Crosstune stays out of its way.
+        model.closePlayer()
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        idle()
+        assertEquals(0, playback.cameBack)
+        assertNull(model.uiState.player)
+        assertFalse(model.uiState.playingResult)
+    }
+
+    @Test
+    fun aPhoneLockedBeforeTheSongPlaysAfterAPlayTapIsntComeBackTo() {
+        val playback = FakePlayback().apply { access = true }
+        val model = playTappedInSpotify(playback)
+        playback.unlocked = false
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        idle()
+        assertEquals(0, playback.cameBack)
+        // Nobody's looking, so it isn't come back to, but the player's still on the song.
+        assertEquals("Never Gonna Give You Up", model.uiState.player?.song?.title)
+    }
+
+    @Test
+    fun backOrAnotherLinkDuringTheAdsBeforeASpotifySongEndsTheWaitForIt() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val link = "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8"
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        prefs().edit().putString("default_target", MusicService.SPOTIFY.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Never Gonna Give You Up", "Rick Astley · Song · 1987")) }
+        val playback = FakePlayback().apply { access = true }
+        val model = model(playback = playback)
+        model.refreshSystemState()
+        idle()
+        fun playUnderAd() {
+            playback.playsAd = null
+            playback.playing.value = null
+            model.onUrlChange(link)
+            model.resolveTypedInput()
+            until("Play offered") { model.uiState.canPlayResult && !model.uiState.isLoading }
+            val opened = playback.opened.size
+            model.playResult()
+            until("opened there") { playback.opened.size > opened }
+            playback.playsAd = spotify
+            pass(START_SONG_MS + 1_000)
+            until("done playing it") { !model.uiState.playingResult }
+            assertNotNull(model.uiState.player)
+        }
+        fun songStarts() {
+            playback.playsAd = null
+            playback.playing.value = Following(PlaybackClock(101, SystemClock.elapsedRealtime(), playing = true), "Music", canSeek = true, appPackage = spotify)
+            pass(1_000)
+        }
+        // Back from the player during the ad: the song that comes after isn't come back to.
+        playUnderAd()
+        model.closePlayer()
+        songStarts()
+        assertEquals(0, playback.cameBack)
+        // Another link during the ad: neither.
+        playUnderAd()
+        model.onUrlChange("https://open.spotify.com/track/7qiZfU4dY1lWllzX7mPBI3")
+        model.resolveTypedInput()
+        until("looked the other up") { !model.uiState.isLoading }
+        songStarts()
+        assertEquals(0, playback.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun closingThePlayerDuringTheAdsBeforeAListsLaterSongDropsOnlyTheComeBackForIt() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val playback = FakePlayback()
+        val tracks = (1..3).map { MusicMetadata("List $it", "Band") }
+        val time = TestCoroutineScheduler()
+        val scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(time))
+        val queue = PlayQueue(playback, { _, _ -> null }, { _, song -> "https://open.spotify.com/track/${song.title}" }, File(app.noBackupFilesDir, "play_queue_ads.json"), scope, Dispatchers.Unconfined)
+        fun plays(title: String, id: Long) {
+            playback.inApp(spotify).value = AppPlays(MusicMetadata(title, "Band"), id)
+        }
+        try {
+            plays("Before", 2)
+            runBlocking { queue.play(tracks, MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
+            val model = model(playback = playback, playQueue = queue)
+            plays("List 1", 3)
+            plays("Album", 4)
+            assertEquals("https://open.spotify.com/track/List 2", playback.opened.last().second)
+            // Back from the player, or another link, during the ads before the list's next song: not come back to.
+            playback.playsAd = spotify
+            time.advanceTimeBy(MainViewModel.LOAD_SONG_MS + 1_000)
+            model.closePlayer()
+            playback.playsAd = null
+            plays("List 2", 5)
+            time.advanceTimeBy(SONG_HELD_MS + 1)
+            assertEquals(0, playback.cameBack)
+            // The list goes on all the same, and comes back for its songs after.
+            plays("Album", 6)
+            assertEquals("https://open.spotify.com/track/List 3", playback.opened.last().second)
+            plays("List 3", 7)
+            time.advanceTimeBy(SONG_HELD_MS + 1)
+            assertEquals(1, playback.cameBack)
+        } finally {
+            queue.stop()
+            scope.cancel()
+        }
     }
 
     @Test
@@ -4751,6 +6628,7 @@ class MainViewModelTest {
         until("opened there") { playback.opened.isNotEmpty() }
         assertEquals(ytMusic to ytLink, playback.opened.single())
         appPlays(playback)
+        playsOn()
         until("done playing it") { !model.uiState.playingResult }
         // With Premium it plays on behind Crosstune, as Morphe does; without, it's brought back in front once it stops.
         assertEquals(1, playback.cameBack)
@@ -4764,6 +6642,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         appPlays(playback)
+        playsOn()
         until("left the playing app") { playback.cameBack == 1 && !model.uiState.playingResult }
         model.closePlayer()
         // Still within the wait to see if it stops now that Crosstune is in front.
@@ -4803,7 +6682,7 @@ class MainViewModelTest {
         until("opened there") { playback.opened.isNotEmpty() }
         assertTrue(model.uiState.coveringApp)
         // Never playing, as signed out, it comes out from under the cover, where it says why.
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it") { !model.uiState.playingResult }
         assertNull(model.uiState.player)
         assertFalse(model.uiState.coveringApp)
@@ -4812,6 +6691,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there again") { playback.opened.isNotEmpty() }
         appPlays(playback)
+        playsOn()
         until("done playing it") { !model.uiState.playingResult }
         assertTrue(model.uiState.coveringApp)
         assertEquals("Dakare Ni Kita Onna", model.uiState.lyricsFor?.title)
@@ -4844,7 +6724,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         assertFalse("kept" in went)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it") { !model.uiState.playingResult }
         went.clear()
         playback.opened.clear()
@@ -4855,7 +6735,7 @@ class MainViewModelTest {
         assertEquals(false, covered)
         assertTrue(model.uiState.coveringApp)
         // Never playing, it comes out from under the cover, and the sound is let go of.
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it again") { !model.uiState.playingResult }
         assertEquals("let go", went.last())
     }
@@ -4887,7 +6767,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         assertEquals(listOf("kept", "let go", "kept"), went)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it") { !model.uiState.playingResult }
         assertEquals(listOf("kept", "let go", "kept", "let go"), went)
     }
@@ -4934,6 +6814,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         appPlays(playback)
+        playsOn()
         until("done playing it") { !model.uiState.playingResult }
         assertTrue(model.uiState.coveringApp)
         assertEquals(1, kept)
@@ -4961,12 +6842,13 @@ class MainViewModelTest {
         until("opened there") { playback.opened.isNotEmpty() }
         // Without Premium, an ad plays first, by the ad's name, for longer than Crosstune waits for the song.
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         assertTrue(model.uiState.coveringApp)
         assertNotNull(model.uiState.player)
         assertNull(model.uiState.lyricsFor)
         appPlays(playback)
+        playsOn()
         until("the words over it") { model.uiState.lyricsFor != null }
         assertEquals("Dakare Ni Kita Onna", model.uiState.lyricsFor?.title)
         assertTrue(model.uiState.coveringApp)
@@ -4988,15 +6870,16 @@ class MainViewModelTest {
             }
         }
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         assertFalse("Play failed while starting the ad wait", playFailure.isCompleted)
         // Left during the ad, YouTube without Premium would stop, with no song to see stop and bring it back for.
         assertEquals(0, playback.cameBack)
         assertNotNull(model.uiState.player)
         // Two ads, each as long as YouTube Music's longest.
-        pass(2 * LONGEST_AD_MS - MainViewModel.LOAD_SONG_MS - 2_000)
+        pass(2 * LONGEST_AD_MS - START_SONG_MS - 2_000)
         appPlays(playback)
+        playsOn()
         until("back once the song's on") { playback.cameBack == 1 }
         assertTrue(effects.isEmpty())
         assertEquals(ytMusic to ytLink, playback.opened.single())
@@ -5015,7 +6898,7 @@ class MainViewModelTest {
             model.playResult()
             until("opened on the single song") { playback.opened.isNotEmpty() }
             playback.inApp(ytMusic).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
-            pass(MainViewModel.LOAD_SONG_MS + 1_000)
+            pass(START_SONG_MS + 1_000)
             until("waiting out the ad") { !model.uiState.playingResult }
             assertNotNull(model.uiState.player)
 
@@ -5036,7 +6919,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         pass(MainViewModel.ADS_MS - 2_000)
         assertNotNull(model.uiState.player)
@@ -5057,11 +6940,12 @@ class MainViewModelTest {
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
         // YouTube Music says the ad is the song, not playing yet, so the player shows it paused.
         appPlays(playback, playing = false)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         model.playerPlayPause()
         pass(1_000)
         appPlays(playback)
+        playsOn()
         until("back once the song's on") { playback.cameBack == 1 }
     }
 
@@ -5072,13 +6956,14 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         model.playResult()
         until("opened there again") { playback.opened.size == 2 }
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it again") { !model.uiState.playingResult }
         appPlays(playback)
+        playsOn()
         until("back once the song's on") { playback.cameBack >= 1 }
         pass(1_000)
         // The first wait went with the second Play.
@@ -5092,7 +6977,7 @@ class MainViewModelTest {
         model.playResult()
         until("opened there") { playback.opened.isNotEmpty() }
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Calidad garantizada", "PedidosYa"), null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         model.closePlayer()
         appPlays(playback)
@@ -5111,11 +6996,12 @@ class MainViewModelTest {
         val asked = MusicMetadata("Dakare Ni Kita Onna", "Kingo Hamada")
         playback.inApp(ytMusic).value = AppPlays(asked, null)
         playback.onThePhone = Heard.Song(asked, null, app = ytMusic, ad = true)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         // Left during it, YouTube Music would stop.
         assertEquals(0, playback.cameBack)
         playback.onThePhone = Heard.Song(asked, null, app = ytMusic)
+        playsOn()
         until("back once the song's on") { playback.cameBack == 1 }
     }
 
@@ -5128,16 +7014,177 @@ class MainViewModelTest {
         val asked = MusicMetadata("Dakare Ni Kita Onna", "Kingo Hamada")
         playback.inApp(ytMusic).value = AppPlays(asked, null)
         playback.onThePhone = Heard.Song(asked, null, app = ytMusic, ad = true)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done playing it") { !model.uiState.playingResult }
         // The app names the song its own way once it's on, and the player follows it by that name, with no link.
         val named = MusicMetadata("抱かれにきた女", "浜田省吾")
         playback.onThePhone = Heard.Song(named, null, app = ytMusic)
+        playsOn()
         until("back once the song's on") { playback.cameBack == 1 }
         assertEquals(named, model.uiState.player?.song)
         // Never seen by the name it was asked for, it isn't taken for an app that let go of the song once left.
         pass(START_MS + 1_000)
         assertTrue(playback.plays.isEmpty())
+    }
+
+    @Test
+    fun aSongNamedOtherwisePausedInItsFirstSecondIsStillTheSongPlayStarted() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = playNamedOtherwise(playback)
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise, null, playing = false, session = namedOtherwiseSession)
+        playback.onThePhone = null
+        pass(SONG_HELD_MS - 501)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("back as for a song that plays on") { playback.cameBack == 1 }
+        // And the player stays on it, paused as long as it is, past any wait for ads.
+        pass(MainViewModel.LOAD_SONG_MS + MainViewModel.ADS_MS)
+        assertNotNull(model.uiState.player)
+        assertEquals(1, playback.cameBack)
+    }
+
+    @Test
+    fun aSongNamedOtherwiseStaysTheSongThroughWhatItsPausedSessionSaysAgain() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        playNamedOtherwise(playback)
+        // Paused, it's named no more before its session says so, and then says it again, as with a cover that came late.
+        playback.onThePhone = null
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise, null, playing = false, session = namedOtherwiseSession)
+        pass(200)
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise.copy(artworkUrl = "https://example.com/cover.jpg"), null,
+            playing = false, session = namedOtherwiseSession)
+        pass(SONG_HELD_MS - 700)
+        until("back as for a song that plays on") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun anotherSongPausedInTheFirstSecondOfOneNamedOtherwiseIsntTakenForIt() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = playNamedOtherwise(playback)
+        // The app went on to another song and was paused there: no longer on the one it played.
+        playback.inApp(ytMusic).value = AppPlays(MusicMetadata("Another", "Someone else"), null, playing = false, session = namedOtherwiseSession)
+        playback.onThePhone = null
+        pass(SONG_HELD_MS)
+        assertEquals(0, playback.cameBack)
+        assertNotNull(model.uiState.player)
+        // Once it plays one on, that's taken.
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise, null, session = namedOtherwiseSession)
+        playback.onThePhone = Heard.Song(namedOtherwise, null, app = ytMusic, session = namedOtherwiseSession)
+        playsOn()
+        until("back once one plays on") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun aSongNamedOtherwiseThatEndsInItsFirstSecondIsntKeptByItsSession() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        playNamedOtherwise(playback)
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise, null, ended = true, playing = false, session = namedOtherwiseSession)
+        playback.onThePhone = null
+        pass(SONG_HELD_MS)
+        assertEquals(0, playback.cameBack)
+    }
+
+    @Test
+    fun anotherPausedSessionOnTheSameSongCannotFinishItsHold() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        playNamedOtherwise(playback)
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise, null, playing = false, session = namedOtherwiseSession + 1)
+        playback.onThePhone = null
+        pass(SONG_HELD_MS)
+        assertEquals(0, playback.cameBack)
+    }
+
+    @Test
+    fun anAdUnderTheOtherwiseNamedSongDoesNotKeepItsHoldWhilePaused() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        playNamedOtherwise(playback)
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise, null, playing = false, session = namedOtherwiseSession, ad = true)
+        playback.onThePhone = null
+        pass(SONG_HELD_MS)
+        assertEquals(0, playback.cameBack)
+    }
+
+    @Test
+    fun anotherOtherwiseNamedSongThatPlaysHasToHoldForItsOwnSecond() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        playNamedOtherwise(playback)
+        val other = MusicMetadata("Another", "Someone else")
+        playback.inApp(ytMusic).value = AppPlays(other, null, session = namedOtherwiseSession)
+        playback.onThePhone = Heard.Song(other, null, app = ytMusic, session = namedOtherwiseSession)
+        pass(SONG_HELD_MS - 1)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        until("back once the new song has held") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun aLockAndUnlockDuringThePausedHoldOfASongNamedOtherwiseBringsNothingBack() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = playNamedOtherwise(playback)
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise, null, playing = false, session = namedOtherwiseSession)
+        playback.onThePhone = null
+        playback.unlocked = false
+        playback.unlocked = true
+        pass(SONG_HELD_MS)
+        assertEquals(0, playback.cameBack)
+        assertNotNull(model.uiState.player)
+    }
+
+    /** A song YouTube Music names its own way. */
+    private val namedOtherwise = MusicMetadata("抱かれにきた女", "浜田省吾")
+    private val namedOtherwiseSession = 17
+
+    /** A Play tap on a YouTube Music link whose song the app plays, named its own way, for half a second. */
+    private fun playNamedOtherwise(playback: FakePlayback): MainViewModel {
+        val model = ytMusicModel(playback)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        playback.inApp(ytMusic).value = AppPlays(namedOtherwise, null, session = namedOtherwiseSession)
+        playback.onThePhone = Heard.Song(namedOtherwise, null, app = ytMusic, session = namedOtherwiseSession)
+        pass(500)
+        return model
+    }
+
+    @Test
+    fun anAdPausedInItsFirstSecondIsntTheSongPlayStarted() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = ytMusicModel(playback)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // Free YouTube Music plays its ad under the song's own name, and half a second on it's paused.
+        val asked = MusicMetadata("Dakare Ni Kita Onna", "Kingo Hamada")
+        playback.inApp(ytMusic).value = AppPlays(asked, null)
+        playback.onThePhone = Heard.Song(asked, null, app = ytMusic, ad = true)
+        pass(500)
+        playback.inApp(ytMusic).value = AppPlays(asked, null, playing = false)
+        playback.onThePhone = null
+        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        until("done playing it") { !model.uiState.playingResult }
+        // Busy with the ad, it's waited for, but never come back to.
+        assertEquals(0, playback.cameBack)
+        assertNotNull(model.uiState.player)
+        pass(MainViewModel.ADS_MS)
+        until("given up on it") { model.uiState.player == null }
+        assertEquals(0, playback.cameBack)
+    }
+
+    @Test
+    fun theSongBeforePausedInItsFirstSecondIsntTheSongPlayStarted() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val model = ytMusicModel(playback)
+        val before = MusicMetadata("Old song", "Someone")
+        playback.onThePhone = Heard.Song(before, null, app = ytMusic)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        // Asked for a link it doesn't go to, it plays on what it was on, and half a second on that's paused.
+        playback.inApp(ytMusic).value = AppPlays(before, null)
+        pass(500)
+        playback.inApp(ytMusic).value = AppPlays(before, null, playing = false)
+        playback.onThePhone = null
+        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        until("given up on it") { !model.uiState.playingResult }
+        assertNull(model.uiState.player)
+        assertEquals(0, playback.cameBack)
     }
 
     @Test
@@ -5149,7 +7196,7 @@ class MainViewModelTest {
         until("opened there") { playback.opened.isNotEmpty() }
         // Left paused on a song before, the app says so until it plays another; this one it never does, as signed out.
         playback.inApp(playback.opened.single().first).value = AppPlays(MusicMetadata("Old song", "Someone"), null, playing = false)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it") { !model.uiState.playingResult }
         assertNull(model.uiState.player)
         assertFalse(model.uiState.coveringApp)
@@ -5166,7 +7213,7 @@ class MainViewModelTest {
         until("opened there") { playback.opened.isNotEmpty() }
         // Asked for a link it doesn't go to, it plays on what it was on, which is no ad before the song.
         playback.inApp(ytMusic).value = AppPlays(before, null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("given up on it") { !model.uiState.playingResult }
         assertNull(model.uiState.player)
         assertFalse(model.uiState.coveringApp)
@@ -5183,7 +7230,7 @@ class MainViewModelTest {
         playback.unnamed.value = Unnamed(playback.opened.single().first, label = null, name = null)
         pass(1_000)
         playback.unnamed.value = null
-        pass(MainViewModel.LOAD_SONG_MS)
+        pass(START_SONG_MS)
         until("done playing it") { !model.uiState.playingResult }
         assertTrue(model.uiState.coveringApp)
         assertNotNull(model.uiState.player)
@@ -5198,7 +7245,7 @@ class MainViewModelTest {
         until("opened through YouTube Music") { playback.opened.isNotEmpty() }
         assertEquals(ytMusic to ytLink, playback.opened.single())
         playback.unnamed.value = Unnamed(tv, label = null, name = null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("waiting out the TV ad") { !model.uiState.playingResult }
         assertNotNull(model.uiState.player)
 
@@ -5209,7 +7256,7 @@ class MainViewModelTest {
         until("opened through YouTube Music again") { playback.opened.size == 2 }
         assertEquals(ytMusic to ytLink, playback.opened.last())
         playback.unnamed.value = Unnamed(tv, label = null, name = null)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done waiting for the music app") { !model.uiState.playingResult }
         assertNull(model.uiState.player)
         assertEquals(0, playback.cameBack)
@@ -5225,7 +7272,7 @@ class MainViewModelTest {
         assertEquals(ytMusic to ytLink, playback.opened.single())
         val named = MusicMetadata("抱かれにきた女", "浜田省吾")
         playback.onThePhone = Heard.Song(named, null, app = tv)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("accepted the song named by the TV app") { !model.uiState.playingResult }
         assertEquals(1, playback.cameBack)
         assertEquals(named, model.uiState.player?.song)
@@ -5237,7 +7284,7 @@ class MainViewModelTest {
         until("opened through YouTube Music again") { playback.opened.size == 2 }
         assertEquals(ytMusic to ytLink, playback.opened.last())
         playback.onThePhone = Heard.Song(named, null, app = tv)
-        pass(MainViewModel.LOAD_SONG_MS + 1_000)
+        pass(START_SONG_MS + 1_000)
         until("done waiting for the music app") { !model.uiState.playingResult }
         assertEquals(1, playback.cameBack)
         assertNull(model.uiState.player)
@@ -5255,7 +7302,7 @@ class MainViewModelTest {
             until("opened on the list") { playback.opened.isNotEmpty() }
             assertNotNull(model.uiState.player)
             assertTrue(file.exists())
-            pass(MainViewModel.LOAD_SONG_MS + 1_000)
+            pass(START_SONG_MS + 1_000)
             until("given up on it") { model.uiState.player == null }
             // Nothing's kept to play on from, now or once Crosstune starts again.
             until("the list let go") { !file.exists() }
@@ -5265,7 +7312,7 @@ class MainViewModelTest {
             val single = ytMusicModel(playback, playQueue = queue)
             single.playResult()
             until("opened on the song") { playback.opened.size == 2 }
-            pass(MainViewModel.LOAD_SONG_MS + 1_000)
+            pass(START_SONG_MS + 1_000)
             until("given up on it") { !single.uiState.playingResult }
             assertTrue(file.exists())
         } finally {
@@ -5323,32 +7370,93 @@ class MainViewModelTest {
     }
 
     @Test
-    fun aQueueChangeDoesNotMakeWatchLeftResumeAPlayingSong() {
+    fun theCoverTakesNoSoundIfThePhoneLocksDuringAutomaticResume() {
+        val playback = FakePlayback().apply { access = true; canPlaySongs = false; startsInBackground = false }
+        var kept = 0
+        val sound = object : CoverSound {
+            override fun keep() {
+                kept++
+            }
+
+            override fun letGo() = Unit
+        }
+        val model = ytMusicModel(playback, coverSound = sound)
+        model.setCanFloatOverApps(true)
+        model.playResult()
+        until("opened there") { playback.opened.isNotEmpty() }
+        appPlays(playback)
+        playsOn()
+        until("came back") { playback.cameBack == 1 }
+        assertEquals(0, kept)
+
+        // The background resume fails just as the phone locks. Don't prepare the cover for a foreground retry.
+        playback.onPlay = { _, playing -> if (playing) playback.unlocked = false }
+        appPlays(playback, playing = false)
+        idle()
+        assertEquals(1, playback.resumeAttempts)
+        assertEquals("The cover must not take sound once the phone locks", 0, kept)
+    }
+
+    @Test
+    fun aQueueChangeDoesNotMakeWatchLeftResumeAPlayingSong() = watchARealSession { controller, state, resumes ->
+        shadowOf(controller).executeOnPlaybackStateChanged(state(PlaybackState.STATE_PLAYING, 4))
+        idle()
+        assertTrue(resumes.isEmpty())
+    }
+
+    @Test
+    fun watchLeftResumesAStoppedSessionThatStillHasTheSongAfterPlaying() = watchARealSession { controller, state, resumes ->
+        shadowOf(controller).executeOnPlaybackStateChanged(state(PlaybackState.STATE_STOPPED, 5))
+        idle()
+        assertEquals(1, resumes.size)
+    }
+
+    @Test
+    fun watchLeftLeavesStopAloneWhileTheSessionIsStillLoading() = watchARealSession(PlaybackState.STATE_BUFFERING) { controller, state, resumes ->
+        shadowOf(controller).executeOnPlaybackStateChanged(state(PlaybackState.STATE_STOPPED, 5))
+        idle()
+        assertTrue(resumes.isEmpty())
+    }
+
+    private fun watchARealSession(
+        firstState: Int = PlaybackState.STATE_PLAYING,
+        check: (MediaController, (Int, Long) -> PlaybackState, List<Pair<String?, Int?>>) -> Unit
+    ) {
         val requested = MusicMetadata("Track", "Band")
-        val receiver = MediaSession(app, "queue-test")
+        val receiver = MediaSession(app, "watch-left")
         val controller = MediaController(app, receiver.sessionToken)
-        shadowOf(controller).setPackageName(MusicService.SPOTIFY.packageName)
+        val packageName = MusicService.SPOTIFY.packageName
+        shadowOf(controller).setPackageName(packageName)
         shadowOf(controller).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, requested.title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, requested.artist).build())
-        fun state(id: Long) = PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 42_000, 1f)
+        fun state(playbackState: Int, id: Long) = PlaybackState.Builder().setState(playbackState, 42_000, 1f)
             .setActiveQueueItemId(id).build()
-        shadowOf(controller).setPlaybackState(state(5))
+        shadowOf(controller).setPlaybackState(state(firstState, 5))
         val sessions = shadowOf(app.getSystemService(MediaSessionManager::class.java))
         sessions.addController(controller)
         val media = MediaSessionPlayback(app)
+        val resumes = mutableListOf<Pair<String?, Int?>>()
         val fakePlayback = FakePlayback().apply { access = true }
         val playback = object : PlaybackSource by fakePlayback {
             override fun follow(song: MusicMetadata, app: String?, session: Int?) = media.follow(song, app, session)
+            override fun matching(song: MusicMetadata) = media.matching(song)
+            override suspend fun resume(song: MusicMetadata, app: String?, session: Int?): Boolean {
+                resumes += app to session
+                return true
+            }
         }
         val model = model(playback)
         try {
-            MainViewModel::class.java.getDeclaredMethod("watchLeft", MusicMetadata::class.java).apply { isAccessible = true }.invoke(model, requested)
+            val session = media.matching(requested).single().session
+            MainViewModel::class.java.getDeclaredMethod(
+                "watchLeft", MusicMetadata::class.java, String::class.java, Int::class.java, Boolean::class.java, Function0::class.java
+            ).apply { isAccessible = true }.invoke(model, requested, packageName, session, false, playback.unlockGuard())
             idle()
             assertTrue(shadowOf(controller).getCallbacks().isNotEmpty())
-            shadowOf(controller).executeOnPlaybackStateChanged(state(4))
-            idle()
-            assertTrue(fakePlayback.plays.isEmpty())
+            check(controller, ::state, resumes)
+            assertEquals(List(resumes.size) { packageName to session }, resumes)
         } finally {
+            model.onClearedForTest()
             sessions.clearControllers()
             receiver.release()
         }
@@ -5386,7 +7494,8 @@ class MainViewModelTest {
                 return media.resume(song, app, session)
             }
 
-            override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?) = media.bringToFront(song, app, session)
+            override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean) =
+                media.bringToFront(song, app, session, mayPlay)
         }
         val model = ytMusicModel(playback)
         val watching = model.viewModelScope.launch { model.watchPlayingNow() }
@@ -5403,6 +7512,8 @@ class MainViewModelTest {
             val next = MusicMetadata("Next Song", "Next Artist")
             publish(spotify, PlaybackState.STATE_PAUSED, 30_000)
             publish(ytMusic, PlaybackState.STATE_PLAYING, 0, next)
+            // Heard on the main thread's next turn, as Android tells it, before the phone says the next song plays.
+            idle()
             fakePlayback.onThePhone = Heard.Song(next, null, app = ytMusic)
             idle()
             assertEquals(requested.title, model.uiState.player?.song?.title)
@@ -5710,6 +7821,7 @@ class MainViewModelTest {
         model.playAll()
         until("opened") { playback.opened.isNotEmpty() }
         assertEquals(ytMusic to queueLink, playback.opened.single())
+        playsOn()
         until("done opening") { model.uiState.queueProgress == null }
         // Where YouTube finds none of its songs there is nothing to play.
         val none = playlistModel(FakePlayback().apply { access = true }, MusicService.YOUTUBE_MUSIC, found = false)
@@ -5870,7 +7982,30 @@ class MainViewModelTest {
     }
 
     @Test
-    fun aBackgroundQobuzOpenStartsItsPlaybackWatch() {
+    fun aBackgroundQobuzOpenStartsItsPlaybackWatch() = watchedQobuzOpen { playback, qobuz ->
+        pass(QobuzNumbers.WAIT_MS)
+        assertEquals(listOf(qobuz to "https://play.qobuz.com/track/1", qobuz to "https://play.qobuz.com/track/2"), playback.opened.toList())
+    }
+
+    @Test
+    fun resumingQobuzAfterTheComeBackDoesNotOpenItsOtherNumber() {
+        // A phone session can stay ahead of a remote Qobuz session in nowPlaying, even
+        // though Qobuz's own session says it plays the song and can be followed by name.
+        val onThePhone = Heard.Song(MusicMetadata("Another song", "Another artist"), null, app = MusicService.SPOTIFY.packageName)
+        watchedQobuzOpen(onThePhone) { playback, qobuz ->
+            playback.playing.value = following(app = qobuz)
+            playsOn()
+            until("Crosstune came back") { playback.cameBack == 1 }
+            playback.playing.value = following(playing = false, app = qobuz)
+            until("the Qobuz session was asked to resume") { playback.plays == listOf(true) }
+            assertEquals(listOf(qobuz), playback.playedApps)
+            pass(QobuzNumbers.WAIT_MS)
+            // Play on in that session, not by opening an alternate link from the beginning.
+            assertEquals(listOf(qobuz to "https://play.qobuz.com/track/1"), playback.opened.toList())
+        }
+    }
+
+    private fun watchedQobuzOpen(onThePhone: Heard.Song? = null, check: (FakePlayback, String) -> Unit) {
         fake.handler = { request -> FakeSpotify.html(request, """
             <li><div class="ListItem">
                 <a href="/x/album/slug/a1" class="ListItem__title" title="Hush">Hush</a>
@@ -5880,7 +8015,11 @@ class MainViewModelTest {
         val qobuz = MusicService.QOBUZ.packageName
         shadowOf(app.packageManager).installPackage(installedApp(qobuz, "Music"))
         prefs().edit().putString("default_target", MusicService.QOBUZ.name).commit()
-        val playback = FakePlayback().apply { access = true; canPlaySongs = false }
+        val playback = FakePlayback().apply {
+            access = true
+            canPlaySongs = false
+            this.onThePhone = onThePhone
+        }
         val scope = kotlinx.coroutines.CoroutineScope(Dispatchers.Main.immediate)
         var looked = 0
         val numbers = QobuzNumbers(playback, { _, _ -> looked++; "https://play.qobuz.com/track/2" }, { true }, scope)
@@ -5893,8 +8032,7 @@ class MainViewModelTest {
             until("song ready") { model.uiState.destinationUrls.isNotEmpty() }
             model.playResult()
             until("first open") { playback.opened.isNotEmpty() }
-            pass(QobuzNumbers.WAIT_MS)
-            assertEquals(listOf(qobuz to "https://play.qobuz.com/track/1", qobuz to "https://play.qobuz.com/track/2"), playback.opened.toList())
+            check(playback, qobuz)
             assertEquals(1, looked)
         } finally {
             scope.cancel()
@@ -6154,6 +8292,206 @@ class MainViewModelTest {
         until("done playing it") { !model.uiState.playingResult }
         assertTrue(playback.opened.isEmpty())
         assertTrue(playback.plays.isEmpty())
+    }
+
+    /** Opens the links of [sources], as Settings → Open links from does, with YouTube Music where songs play. */
+    private fun listeningInYouTubeMusicWithLinksFrom(vararg sources: MusicService) {
+        DestinationStore(prefs()).setDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        sources.forEach { LinkInterception(app).setEnabled(it, true) }
+        // Gone through once, so a change can be seen to bring it back; and on a version that keeps what Crosstune
+        // turned off, so YouTube Music's links being off is the user's own doing.
+        prefs().edit().putBoolean("link_settings_helper_dismissed", true).putStringSet("links_off_for_the_app", emptySet()).commit()
+    }
+
+    private val fourSources = setOf(MusicService.SPOTIFY, MusicService.APPLE_MUSIC, MusicService.DEEZER, MusicService.TIDAL)
+
+    @Test
+    fun linksTurnedOffForTheMusicAppOpenHereAgainOnceSongsPlayElsewhere() {
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val model = model()
+        model.refreshSystemState()
+        assertEquals(fourSources, model.uiState.intercepted)
+        assertFalse(model.uiState.showLinkSettingsHelper)
+
+        // TIDAL's links would only go back to TIDAL.
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        assertEquals(fourSources - MusicService.TIDAL, model.uiState.intercepted)
+        assertFalse(model.uiState.showLinkSettingsHelper)
+
+        // Playing in YouTube Music again, they're worth opening here again, and Android may have to allow them again.
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources, model.uiState.intercepted)
+        assertTrue(model.uiState.showLinkSettingsHelper)
+        // Once back, they're nothing Crosstune turned off any more.
+        assertTrue(prefs().getStringSet("links_off_for_the_app", null).orEmpty().isEmpty())
+
+        // A web frontend is somewhere else to play songs too.
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        model.selectDefault(Destination.Alternative(Frontend.INVIDIOUS))
+        assertEquals(fourSources, model.uiState.intercepted)
+    }
+
+    @Test
+    fun linksTheUserTurnedOffStayOffAfterTheirAppIsPickedAndLeft() {
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val model = model()
+        model.setIntercepted(MusicService.TIDAL, false)
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources - MusicService.TIDAL, model.uiState.intercepted)
+
+        // Turned off by Crosstune, then on and off again by the user, the choice is the user's.
+        model.setIntercepted(MusicService.DEEZER, true)
+        model.selectDefault(Destination.Service(MusicService.DEEZER))
+        assertFalse(MusicService.DEEZER in model.uiState.intercepted)
+        model.setIntercepted(MusicService.DEEZER, true)
+        model.setIntercepted(MusicService.DEEZER, false)
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(setOf(MusicService.SPOTIFY, MusicService.APPLE_MUSIC), model.uiState.intercepted)
+    }
+
+    @Test
+    fun linksTurnedOffForTheMusicAppComeBackAfterARestart() {
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val before = model()
+        before.selectDefault(Destination.Service(MusicService.TIDAL))
+        assertFalse(LinkInterception(app).isEnabled(MusicService.TIDAL))
+        before.onClearedForTest()
+
+        val after = model()
+        after.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources, after.uiState.intercepted)
+    }
+
+    @Test
+    fun linksTurnedOffWhenTheirRuleGoesOpenHereAgainWithARule() {
+        listeningInYouTubeMusicWithLinksFrom(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC)
+        DestinationStore(prefs()).setRule(MusicService.YOUTUBE_MUSIC, Destination.Service(MusicService.SPOTIFY))
+        val model = model()
+        model.refreshSystemState()
+        assertEquals(setOf(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC), model.uiState.intercepted)
+
+        // Without the rule they'd only go back to YouTube Music, where songs still play.
+        model.setRule(MusicService.YOUTUBE_MUSIC, null)
+        assertEquals(setOf(MusicService.SPOTIFY), model.uiState.intercepted)
+        model.setRule(MusicService.YOUTUBE_MUSIC, Destination.Service(MusicService.APPLE_MUSIC))
+        assertEquals(setOf(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC), model.uiState.intercepted)
+        assertTrue(model.uiState.showLinkSettingsHelper)
+
+        // Picked as the music app, a rule for its links brings them back too.
+        model.selectDefault(Destination.Service(MusicService.SPOTIFY))
+        assertFalse(MusicService.SPOTIFY in model.uiState.intercepted)
+        model.setRule(MusicService.SPOTIFY, Destination.Service(MusicService.DEEZER))
+        assertTrue(MusicService.SPOTIFY in model.uiState.intercepted)
+    }
+
+    /** An install from before Crosstune kept what it turned off: TIDAL is the music app, and its links are off. */
+    private fun updatedWithTidalsLinksOff() {
+        DestinationStore(prefs()).setDefault(Destination.Service(MusicService.TIDAL))
+        (fourSources - MusicService.TIDAL).forEach { LinkInterception(app).setEnabled(it, true) }
+    }
+
+    private fun takenAsTurnedOff(): Set<String>? = prefs().getStringSet("links_off_for_the_app", null)
+
+    @Test
+    fun anUpdateWithTheMusicAppsLinksOffGetsThemBackOnceSongsPlayElsewhere() {
+        updatedWithTidalsLinksOff()
+        val model = model()
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources, model.uiState.intercepted)
+    }
+
+    @Test
+    fun theMusicAppsLinksOffAreTakenAsCrosstunesOnlyOnce() {
+        // Written already, even with nothing in it, they're the user's.
+        updatedWithTidalsLinksOff()
+        prefs().edit().putStringSet("links_off_for_the_app", emptySet()).commit()
+        model().selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(fourSources - MusicService.TIDAL, LinkInterception(app).let { links -> fourSources.filter(links::isEnabled).toSet() })
+
+        // With nothing to take, the first start writes it all the same, so links turned off after it stay off.
+        prefs().edit().clear().putBoolean("setup_complete", true).commit()
+        updatedWithTidalsLinksOff()
+        LinkInterception(app).setEnabled(MusicService.TIDAL, true)
+        model().onClearedForTest()
+        assertEquals(emptySet<String>(), takenAsTurnedOff())
+        LinkInterception(app).setEnabled(MusicService.TIDAL, false)
+        model().selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertFalse(LinkInterception(app).isEnabled(MusicService.TIDAL))
+    }
+
+    @Test
+    fun onlyTheMusicAppsOwnLinksOffWithNoRuleAreTakenAsCrosstunes() {
+        fun taken(phone: Phone = Phone.OTHER, setUp: () -> Unit = {}): Set<String>? {
+            prefs().edit().clear().putBoolean("setup_complete", true).commit()
+            MusicService.entries.filter { it.opensTappedLinks }.forEach { LinkInterception(app).setEnabled(it, false) }
+            updatedWithTidalsLinksOff()
+            setUp()
+            model(phone = phone).onClearedForTest()
+            return takenAsTurnedOff()
+        }
+        assertEquals(setOf("TIDAL"), taken())
+        // A TV opens no links, so it turned none off.
+        assertEquals(emptySet<String>(), taken(Phone.TV))
+        // Shown in Crosstune first, the app's own links come here too, so Crosstune never turned them off.
+        assertEquals(emptySet<String>(), taken { prefs().edit().putBoolean("links_in_crosstune", true).commit() })
+        // Sent elsewhere by a rule, they were worth opening.
+        assertEquals(emptySet<String>(), taken { DestinationStore(prefs()).setRule(MusicService.TIDAL, Destination.Service(MusicService.SPOTIFY)) })
+        assertEquals(emptySet<String>(), taken { LinkInterception(app).setEnabled(MusicService.TIDAL, true) })
+        // With no app picked, YouTube Music only stands in for one.
+        assertEquals(emptySet<String>(), taken { prefs().edit().remove("default_target").commit() })
+        // An app whose links Crosstune never opens, or a web frontend, had none to turn off.
+        assertEquals(emptySet<String>(), taken { DestinationStore(prefs()).setDefault(Destination.Service(MusicService.QOBUZ)) })
+        assertEquals(emptySet<String>(), taken { DestinationStore(prefs()).setDefault(Destination.Alternative(Frontend.INVIDIOUS)) })
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun beforeAndroid12LinksBackOnAskForANewLinkTestThoughOnePassed() {
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.TIDAL.packageName, "TIDAL"))
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val model = model()
+        model.refreshSystemState()
+        idle()
+        model.linkTested(testHost(MusicService.TIDAL))
+        val tidalApp = Need.StopApp(LinkApp(MusicService.TIDAL.packageName, "TIDAL")).key
+        assertTrue(tidalApp in model.uiState.linksTested)
+        assertEquals(true, model.uiState.linksCheck())
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        assertEquals(true, model.uiState.linksCheck())
+
+        // Back on, Android may ask which app opens them again, so the links show to fix; TIDAL's app was checked already.
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        assertEquals(false, model.uiState.linksCheck())
+        assertTrue(tidalApp in model.uiState.linksTested)
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun beforeAndroid12ALinkTurnedOnByHandAsksForANewLinkTestThoughOnePassed() {
+        listeningInYouTubeMusicWithLinksFrom(*fourSources.toTypedArray())
+        val model = model()
+        model.refreshSystemState()
+        model.linkTested(testHost(MusicService.SPOTIFY))
+        // Turning one off leaves the rest as they were tested.
+        model.setIntercepted(MusicService.DEEZER, false)
+        assertEquals(true, model.uiState.linksCheck())
+        model.setIntercepted(MusicService.YOUTUBE, true)
+        assertEquals(false, model.uiState.linksCheck())
+    }
+
+    /** Whether the fix list has Crosstune's links done: null when Android can't tell. */
+    private fun UiState.linksCheck(): Boolean? = checks().single { it.need == Need.Links }.done
+
+    @Test
+    fun onATvPickingAndLeavingAMusicAppOpensNoLinks() {
+        DestinationStore(prefs()).setDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        val model = model(phone = Phone.TV)
+        model.selectDefault(Destination.Service(MusicService.TIDAL))
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        model.setRule(MusicService.YOUTUBE_MUSIC, null)
+        model.setRule(MusicService.YOUTUBE_MUSIC, Destination.Service(MusicService.SPOTIFY))
+        assertTrue(model.uiState.intercepted.isEmpty())
     }
 
     private companion object {

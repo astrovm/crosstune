@@ -40,6 +40,7 @@ import java.security.MessageDigest
  * Each song's words, and whether it has timing and chords, are looked up once and kept in
  * `found/`; the readings are worked out again on every run, so a change to them is measured on
  * the same words. UtaTen's pages are kept in `http/`, asked a second apart, so a run asks it nothing twice.
+ * The readings go in the folder the script names with `-PreadingsauditOut`, as what they are depends on the checkout's code.
  */
 @RunWith(RobolectricTestRunner::class)
 class ReadingsAudit {
@@ -122,7 +123,9 @@ class ReadingsAudit {
     @Test
     fun songs() = runBlocking {
         val songs = JSONArray(File(dir, "songs.json").readText())
-        val out = File(dir, "audit").apply { mkdirs() }
+        // The script names a new folder for each run, and puts it in place once every song is in it: Issue #1399.
+        val out = File(checkNotNull(System.getProperty("readingsaudit.out")) { "Run it with readingsaudit.py run, which names the folder" })
+            .apply { mkdirs() }
         for (i in 0 until songs.length()) {
             val song = songs.getJSONObject(i)
             val reference = pinnedPage(song)

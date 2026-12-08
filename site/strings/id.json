@@ -62,7 +62,7 @@
   "privacy_link": "Kebijakan privasi",
   "language_label": "Bahasa",
   "privacy_title": "Kebijakan Privasi Crosstune",
-  "updated": "Terakhir diperbarui: 30 November 2026",
+  "updated": "Terakhir diperbarui: 6 Desember 2026",
   "short_h2": "Singkatnya",
   "short_items": [
     "Tanpa akun, iklan, atau analitik.",
@@ -100,7 +100,7 @@
     ],
     [
       "p",
-      "Untuk mengenali lagu dari sebuah link, Crosstune membaca halaman publik atau API publik di layanan asalnya: Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam, atau Google, dan memuat sampulnya. Untuk membukanya di aplikasi lain, judul dan artis dikirim ke pencarian aplikasi itu. Kalau pencarian itu tidak yakin, judul dan artis juga dikirim ke pencarian Apple dan Deezer. Deezer juga dapat menerima nama artis saja untuk mengenalinya. Untuk TIDAL, judul dan artis dikirim ke pencarian Deezer, dan TIDAL menerima ISRC lagu atau barcode album. Untuk Spotify, keduanya dikirim ke ListenBrainz, nama artis ke MusicBrainz, dan halaman publik Spotify dibaca. Putar semua dan Acak melakukan ini untuk setiap lagu, dan YouTube membuat playlist dari video yang ditemukan. Nama lagu yang kamu ketik dikirim ke pencarian Deezer dan Apple. Tujuan khusus menerima kata pencarian di alamat yang kamu atur. Untuk menemukan album di Presto Music, aplikasi Android mengirim judul dan artis album ke API pencarian Presto Music. Apple juga dapat menerima judul dan artis hasil pencarian untuk memeriksa apakah rekamannya sama. MusicBrainz dapat menerima nama artis untuk memeriksa nama lainnya."
+      "Untuk mengenali lagu dari sebuah link, Crosstune membaca halaman publik atau API publik di layanan asalnya: Spotify, YouTube, YouTube Music, Apple Music, Deezer, TIDAL, SoundCloud, Bandcamp, Audiomack, Presto Music, Shazam, atau Google, dan memuat sampulnya. Untuk membukanya di aplikasi lain, judul dan artis dikirim ke pencarian aplikasi itu. Kalau pencarian itu tidak yakin, judul dan artis juga dikirim ke pencarian Apple dan Deezer. Deezer juga dapat menerima nama artis saja untuk mengenalinya. Untuk TIDAL, judul dan artis dikirim ke pencarian Deezer, dan TIDAL menerima ISRC lagu atau barcode album. Untuk artis TIDAL yang tidak bisa dipastikan Deezer, MusicBrainz menerima alamat link artis itu, lalu ID MusicBrainz artis itu untuk mencari rekamannya, dan TIDAL menerima paling banyak tiga ISRC dari rekaman itu. Untuk Spotify, keduanya dikirim ke ListenBrainz, nama artis ke MusicBrainz, dan halaman publik Spotify dibaca. Putar semua dan Acak melakukan ini untuk setiap lagu, dan YouTube membuat playlist dari video yang ditemukan. Nama lagu yang kamu ketik dikirim ke pencarian Deezer dan Apple. Tujuan khusus menerima kata pencarian di alamat yang kamu atur. Untuk menemukan album di Presto Music, aplikasi Android mengirim judul dan artis album ke API pencarian Presto Music. Apple juga dapat menerima judul dan artis hasil pencarian untuk memeriksa apakah rekamannya sama. MusicBrainz dapat menerima nama artis untuk memeriksa nama lainnya."
     ],
     [
       "p",
@@ -112,7 +112,7 @@
     ],
     [
       "p",
-      "Judul dan artis sebuah lagu dikirim ke LRCLIB, YouTube Music, NetEase Cloud Music, Letras, dan Genius untuk liriknya, ke Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total, dan ChordWiki untuk chord-nya, ke Apple untuk mencari aslinya dari sebuah cover, dan ke UtaTen untuk bacaan lagu Jepang. Baris yang kamu terjemahkan dikirim ke Google Translate atau MyMemory, dan kata yang kamu cari dikirim ke keduanya atau ke Wiktionary. Lirik yang sudah dalam bahasamu tidak dikirim. Bacaan dihitung di ponselmu. ChordWiki dibuka di halaman browser tersembunyi, yang menjalankan skripnya, bisa menyimpan cookie di penyimpanan browser aplikasi, dan mungkin menghubungi Cloudflare dan Google. Kamus Jepang dari Maven Central dan model suara dari Hugging Face diunduh sekali, lewat Wi-Fi."
+      "Judul dan artis sebuah lagu dikirim ke LRCLIB, YouTube Music, NetEase Cloud Music, Letras, dan Genius untuk liriknya, ke Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total, dan ChordWiki untuk chord-nya, ke Apple untuk mencari aslinya dari sebuah cover, dan ke UtaTen untuk bacaan lagu Jepang. Baris yang kamu terjemahkan dikirim ke Google Translate atau MyMemory, dan kata yang kamu cari dikirim ke keduanya atau ke Wiktionary. Saat masuk ke ChatGPT, kata yang kamu cari dikirim ke OpenAI bersama barisnya. Tanpa ChatGPT, atau saat jawabannya kosong atau gagal, kata Jepang yang ada di kamus aplikasi dengan bacaan yang ditampilkan dikirim ke penerjemah sebagai arti bacaan itu dalam bahasa Inggris, dan kata lain dikirim seperti biasa. Ini mengikuti bahasa tujuan terjemahanmu, bukan bahasa aplikasi: ke bahasa Inggris, tidak ada yang dikirim ke penerjemah untuk kata itu, dan ke bahasa Jepang, kata itu dikirim seperti biasa. Lirik yang sudah dalam bahasamu tidak dikirim. Bacaan dihitung di ponselmu. ChordWiki dibuka di halaman browser tersembunyi, yang menjalankan skripnya, bisa menyimpan cookie di penyimpanan browser aplikasi, dan mungkin menghubungi Cloudflare dan Google. Kamus Jepang dari Maven Central dan model suara dari Hugging Face diunduh sekali, lewat Wi-Fi."
     ],
     [
       "h2",
@@ -168,7 +168,7 @@
     ],
     [
       "p",
-      "Ekstensi untuk Chrome, Edge, Brave, dan Firefox hanya bekerja di situs musik yang didukungnya. Ekstensi mengirim judul dan artis link ke tempat yang sama dengan aplikasi, dan, hanya saat panel liriknya terbuka, ke LRCLIB, YouTube Music, NetEase Cloud Music, Letras, dan Genius. Dengan terjemahan dinyalakan di panel, baris-barisnya dikirim ke Google Translate atau MyMemory. Baris yang pasti dikenali browsermu dalam bahasamu tidak dikirim. Baris yang tidak bisa dikenalinya tetap dikirim, walaupun dalam bahasamu. Huruf Latin dihitung di browser-mu. Setelannya tetap di browsermu, dan ekstensi tidak mengirim apa pun ke pengembang."
+      "Ekstensi untuk Chrome, Edge, Brave, dan Firefox hanya bekerja di situs musik yang didukungnya. Ekstensi mengirim judul dan artis link ke tempat yang sama dengan aplikasi, dan, hanya saat panel liriknya terbuka, ke LRCLIB, YouTube Music, NetEase Cloud Music, Letras, dan Genius. Seperti aplikasi, untuk artis TIDAL yang tidak bisa dipastikan Deezer, ekstensi mengirim alamat link artis dan ID MusicBrainz artis itu ke MusicBrainz, serta paling banyak tiga ISRC rekaman ke TIDAL. Dengan terjemahan dinyalakan di panel, baris-barisnya dikirim ke Google Translate atau MyMemory. Baris yang pasti dikenali browsermu dalam bahasamu tidak dikirim. Baris yang tidak bisa dikenalinya tetap dikirim, walaupun dalam bahasamu. Huruf Latin dihitung di browser-mu. Setelannya tetap di browsermu, dan ekstensi tidak mengirim apa pun ke pengembang."
     ],
     [
       "h2",

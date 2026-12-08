@@ -19,14 +19,56 @@ import org.robolectric.android.controller.ActivityController
  */
 internal fun ActivityController<MainActivity>.destroyAndSettle(timeoutMs: Long = 10_000L) {
     val work: Job? = runCatching { ViewModelProvider(get())[MainViewModel::class.java].viewModelScope.coroutineContext[Job] }.getOrNull()
-    // Already closed by the test is fine.
-    runCatching { pause().stop().destroy() }
+    try {
+        pause().stop().destroy()
+    } catch (refused: IllegalStateException) {
+        // Already closed by the test is fine: Android's lifecycle won't move a closed screen back to started, and says so.
+        // The app's own failure as it stops or closes is not.
+        if (!refused.isClosedScreenMoved()) throw refused
+    }
     val deadline = System.currentTimeMillis() + timeoutMs
     while (work?.isCompleted == false && System.currentTimeMillis() < deadline) {
         shadowOf(Looper.getMainLooper()).idle()
         Thread.sleep(10L)
     }
     assertTrue("the screen's work was still going ${timeoutMs}ms after it closed", work?.isCompleted != false)
+}
+
+/** Whether this is Android's lifecycle refusing to move a screen that's already closed. */
+private fun IllegalStateException.isClosedScreenMoved() =
+    stackTrace.firstOrNull()?.let { it.className == "androidx.lifecycle.LifecycleRegistryKt" && it.methodName == "checkLifecycleStateTransition" } == true &&
+        message.orEmpty().startsWith("State is 'DESTROYED'")
+
+/**
+ * Runs [body], then [teardown] however it ends. When both fail, the body's error is the one reported, with the teardown's
+ * added to it: a teardown that waits out work a failed body left going would otherwise report only that.
+ */
+internal inline fun <T> tearingDown(teardown: () -> Unit, body: () -> T): T {
+    val result = try {
+        body()
+    } catch (failed: Throwable) {
+        try {
+            teardown()
+        } catch (alsoFailed: Throwable) {
+            failed.addSuppressed(alsoFailed)
+        }
+        throw failed
+    }
+    teardown()
+    return result
+}
+
+/** Does [act] to each, even after one fails; then throws the first failure, with the rest added to it. */
+internal inline fun <T> Iterable<T>.eachThenThrow(act: (T) -> Unit) {
+    var first: Throwable? = null
+    for (each in this) {
+        try {
+            act(each)
+        } catch (failed: Throwable) {
+            first?.addSuppressed(failed) ?: run { first = failed }
+        }
+    }
+    first?.let { throw it }
 }
 
 /**

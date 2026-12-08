@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +41,7 @@ class VisualNameFitTest {
         names.forEach { name ->
             val layouts = mutableListOf<TextLayoutResult>()
             composeRule.onNodeWithText(name, useUnmergedTree = true).performScrollTo()
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
             val layout = layouts.single()
             assertFalse("preset name is cut short: $name", (0 until layout.lineCount).any(layout::isLineEllipsized))
             assertFalse("preset name is clipped: $name", layout.hasVisualOverflow)

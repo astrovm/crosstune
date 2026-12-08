@@ -57,6 +57,8 @@ internal data class UiState(
     val pickerHides: MusicService? = null,
     /** What a song's lyrics are being fetched for, or null when they aren't shown. */
     val lyricsFor: MusicMetadata? = null,
+    /** The music app's cover, if it arrived after the words opened. */
+    val lyricsPlaybackCover: String? = null,
     /** The words fetched, empty while they're on the way or when the service has none. */
     val lyrics: String = "",
     /** Set while the words are being fetched. */
@@ -325,7 +327,7 @@ internal data class UiState(
      * SoundCloud, as opposed to an app Crosstune can't search, which may well have it.
      */
     val resultMissing: Boolean
-        get() = result != null && destinationUrls[resultDestination]?.let { !it.exact && it.matchingEnabled } == true &&
+        get() = result != null && destinationUrls[resultDestination]?.missed == true &&
             resultDestination.matchService?.let { canBeMissing(it, result) } == true
 
     /** A one-time choice takes precedence over the source rule and global default. */
@@ -433,7 +435,9 @@ internal data class PlayerState(
      */
     val songless: Boolean = false,
     val stationAppLabel: String? = null,
-    val session: Int? = null
+    val session: Int? = null,
+    /** Until when the words that closed to it, as its app went on to what names no song, come back with the app's next song. */
+    val wordsBackUntilMs: Long? = null
 ) {
     val stationOnly: Boolean get() = stationAppLabel != null
 

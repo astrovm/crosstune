@@ -621,7 +621,7 @@ class LicensesTest {
         val words = checkNotNull(cache.wordsRead("en"))
         first.pause().stop()
         controller = null
-        try {
+        tearingDown({ first.destroyAndSettle() }) {
             openLicenses()
             assertSame(cache, pageCache())
             checkNotNull(controller).destroyAndSettle()
@@ -642,8 +642,6 @@ class LicensesTest {
             controller = null
             assertNull(cache.pieces("JMdict"))
             assertNull(cache.wordsRead("en"))
-        } finally {
-            runCatching { first.destroyAndSettle() }
         }
     }
 

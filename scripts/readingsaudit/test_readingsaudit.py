@@ -1,12 +1,20 @@
+import contextlib
 import datetime
+import fcntl
 import hashlib
 import http.client
 import io
 import json
 import os
 import re
+import shlex
+import shutil
+import signal
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 import urllib.error
 import zipfile
@@ -70,11 +78,21 @@ class Table(unittest.TestCase):
             folder = Path(folder)
             jmdict = {"version": "9.9.9", "dictDate": "2000-01-01", "words": [entry([("星空", [])], [("ほしぞら", [], ["*"])])]}
             (folder / "jmdict.json").write_text(json.dumps(jmdict, ensure_ascii=False))
-            with mock.patch.object(readingsaudit, "run") as run, mock.patch("builtins.print"), \
+            listed = []
+
+            def run(where, test, gradle):
+                # In a folder of the run's own, which gradle-box mounts: two tables at once read each their own list.
+                self.assertEqual(folder / "runs", where.parent)
+                self.assertEqual(("com.astrovm.crosstune.songcheck.JmdictReadings", "./gradlew"), (test, gradle))
+                listed.append((where / "listed.txt").read_text())
+            # Another checkout's list, at the path every table once wrote, is not this run's.
+            (folder / "listed.txt").write_text("他\tた\n")
+            with mock.patch.object(readingsaudit, "run", side_effect=run), mock.patch("builtins.print"), \
                     mock.patch.object(readingsaudit, "TABLE", folder / "none.txt"):
                 readingsaudit.table(folder, "./gradlew")
-            run.assert_called_once_with(folder, "com.astrovm.crosstune.songcheck.JmdictReadings", "./gradlew")
-            lines = (folder / "listed.txt").read_text().splitlines()
+            self.assertEqual("他\tた\n", (folder / "listed.txt").read_text())
+            self.assertEqual(["jmdict.json", "listed.txt", "runs"], left(folder))
+            lines = listed[0].splitlines()
             self.assertEqual("星空\tほしぞら", lines[-1])
             header = "\n".join(line for line in lines if line.startswith("#"))
             self.assertTrue(lines[0].startswith("# JMdict 2000-01-01"))
@@ -248,6 +266,116 @@ class OldKana(unittest.TestCase):
         header = [line for line in readingsaudit.OLD_KANA.read_text().splitlines() if line.startswith("#")]
         date, version = header[0].split()[2].rstrip(","), header[1].split()[3].rstrip(".")
         self.assertEqual(readingsaudit.old_kana_header(date, version), header)
+
+
+def glossed(kanji, kana, senses):
+    """A JMdict entry for reading_meanings: kanji [(text, tags, common)], kana [(text, tags, common, applies to)],
+    senses [(glosses, applies to kanji, applies to kana)]."""
+    return {"kanji": [{"text": text, "tags": tags, "common": common} for text, tags, common in kanji],
+            "kana": [{"text": text, "tags": tags, "common": common, "appliesToKanji": applies} for text, tags, common, applies in kana],
+            "sense": [{"gloss": [{"text": g} for g in glosses], "appliesToKanji": to_kanji, "appliesToKana": to_kana}
+                      for glosses, to_kanji, to_kana in senses]}
+
+
+class ReadingMeanings(unittest.TestCase):
+    """Each reading of a written form whose readings are different words, with what it means (Issue #1452)."""
+
+    def test_a_form_whose_common_readings_are_different_words_lists_each_with_the_first_gloss_of_its_first_senses(self):
+        # 日 read にち is a Sunday, a day and a counter: the translator sees more than its first sense. Each sense's first gloss, the first 3.
+        words = [glossed([("日", [], True)], [("にち", [], True, ["*"])],
+                         [(["Sunday", "Sun."], ["*"], ["*"]), (["day"], ["*"], ["*"]), (["counter for days"], ["*"], ["*"]), (["Japan"], ["*"], ["*"])]),
+                 glossed([("日", [], True)], [("ひ", [], True, ["*"])], [(["day"], ["*"], ["*"]), (["day"], ["*"], ["*"])])]
+        # The same gloss twice is said once.
+        self.assertEqual({"日": {"にち": ["Sunday", "day", "counter for days"], "ひ": ["day"]}}, readingsaudit.reading_meanings(words))
+
+    def test_a_form_read_more_ways_in_one_entry_is_one_word_and_left_out(self):
+        words = [glossed([("一昨日", [], True)], [("おととい", [], True, ["*"]), ("いっさくじつ", [], True, ["*"])],
+                         [(["day before yesterday"], ["*"], ["*"])]),
+                 glossed([("目印", [], True)], [("めじるし", [], True, ["*"])], [(["mark"], ["*"], ["*"])])]
+        self.assertEqual({}, readingsaudit.reading_meanings(words))
+
+    def test_a_form_with_one_common_reading_is_left_out_whatever_its_other_words(self):
+        # 重なる: かさなる is common; a second word read otherwise is not. A translator gets 重なる right from the form.
+        words = [glossed([("重なる", [], True)], [("かさなる", [], True, ["*"])], [(["to be piled up"], ["*"], ["*"])]),
+                 glossed([("重なる", [], False)], [("おもなる", [], False, ["*"])], [(["to be main"], ["*"], ["*"])]),
+                 glossed([("重なる", [], True)], [("じゅうなる", [], False, ["*"])], [(["rare"], ["*"], ["*"])])]
+        self.assertEqual({}, readingsaudit.reading_meanings(words))
+        # With a second common one, every reading is listed, the uncommon ones too.
+        words.append(glossed([("重なる", [], True)], [("えなる", [], True, ["*"])], [(["made up"], ["*"], ["*"])]))
+        self.assertEqual({"重なる": {"えなる": ["made up"], "おもなる": ["to be main"], "かさなる": ["to be piled up"], "じゅうなる": ["rare"]}},
+                         readingsaudit.reading_meanings(words))
+
+    def test_an_odd_kana_is_no_common_reading(self):
+        # A common せい tagged as an irregular kana, ik, would make 生 a second common word; it isn't one.
+        words = [glossed([("生", [], True)], [("なま", [], True, ["*"])], [(["raw"], ["*"], ["*"])]),
+                 glossed([("生", [], True)], [("せい", ["ik"], True, ["*"])], [(["life"], ["*"], ["*"])])]
+        self.assertEqual({}, readingsaudit.reading_meanings(words))
+        # An odd form is no form either.
+        words = [glossed([("生", ["sK"], True)], [("なま", [], True, ["*"])], [(["raw"], ["*"], ["*"])]),
+                 glossed([("生", ["sK"], True)], [("せい", [], True, ["*"])], [(["life"], ["*"], ["*"])])]
+        self.assertEqual({}, readingsaudit.reading_meanings(words))
+
+    def test_a_reading_takes_the_senses_that_hold_for_it_and_its_form(self):
+        words = [glossed([("生", [], True), ("生る", [], False)], [("なま", [], True, ["*"]), ("き", [], True, ["生る"])],
+                         [(["only for the other"], ["*"], ["き"]), (["only written so"], ["生る"], ["*"]), ([], ["*"], ["*"]), (["raw"], ["*"], ["*"])]),
+                 glossed([("生", [], True)], [("せい", [], True, ["*"])], [(["life"], ["*"], ["*"])])]
+        # Not a kana written with another form, or a sense for another reading or form, or one with no gloss.
+        self.assertEqual({"生": {"なま": ["raw"], "せい": ["life"]}}, readingsaudit.reading_meanings(words))
+
+    def test_a_reading_two_entries_share_takes_the_common_one_then_the_first(self):
+        words = [glossed([("方", [], False)], [("ほう", [], False, ["*"])], [(["uncommon"], ["*"], ["*"])]),
+                 glossed([("方", [], True)], [("ほう", [], True, ["*"])], [(["direction"], ["*"], ["*"])]),
+                 glossed([("方", [], True)], [("ほう", [], True, ["*"])], [(["later"], ["*"], ["*"])]),
+                 glossed([("方", [], True)], [("カタ", [], True, ["*"])], [(["direction"], ["*"], ["*"]), (["person"], ["*"], ["*"])]),
+                 glossed([("方", [], True)], [("に", [], True, ["*"])], [])]
+        # A reading in katakana is listed in hiragana, as the app reads it; one with no sense at all is none.
+        self.assertEqual({"方": {"かた": ["direction", "person"], "ほう": ["direction"]}}, readingsaudit.reading_meanings(words))
+
+    def test_oldkana_writes_the_meanings_with_where_they_come_from(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            words = [glossed([("印", [], True)], [("いん", [], True, ["*"])], [(["stamp"], ["*"], ["*"]), (["seal"], ["*"], ["*"])]),
+                     glossed([("印", [], True)], [("しるし", [], True, ["*"])], [(["mark"], ["*"], ["*"])])]
+            (folder / "jmdict.json").write_text(json.dumps({"version": "9.9.9", "dictDate": "2000-01-01", "words": words}, ensure_ascii=False))
+            with mock.patch.object(readingsaudit, "OLD_KANA", folder / "old-kana.txt"), mock.patch("builtins.print") as said:
+                readingsaudit.oldkana(folder)
+            lines = (folder / "jmdict-meanings.txt").read_text().splitlines()
+            self.assertEqual(readingsaudit.meanings_header("2000-01-01", "9.9.9"), [line for line in lines if line.startswith("#")])
+            self.assertEqual(["印\tいん\tstamp\tseal", "印\tしるし\tmark"], [line for line in lines if not line.startswith("#")])
+            self.assertIn("1 words read with other meanings in jmdict-meanings.txt", said.call_args.args[0])
+
+    def test_the_committed_meanings_are_from_the_release_the_last_remake_fetched(self):
+        # One remake writes every table from one fetch: the meanings name the newest JMdict the other tables have, and
+        # its version, word for word in a header a remake writes. A table made from another source fails here.
+        others = [readingsaudit.TABLE, readingsaudit.OLD_KANA, readingsaudit.OLD_KANA.with_name("shifted-words.txt"),
+                  readingsaudit.OLD_KANA.with_name("common-split-words.txt")]
+        newest = max(others, key=readingsaudit.header_date)
+        version = newest.read_text().splitlines()[1].split()[3].rstrip(".")
+        header = [line for line in readingsaudit.OLD_KANA.with_name(readingsaudit.MEANINGS).read_text().splitlines() if line.startswith("#")]
+        self.assertEqual(readingsaudit.meanings_header(readingsaudit.header_date(newest).isoformat(), version), header)
+
+    def test_every_table_a_remake_writes_is_dated_by_the_jmdict_it_read_never_today(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            words = [glossed([("印", [], True)], [("いん", [], True, ["*"])], [(["seal"], ["*"], ["*"])]),
+                     glossed([("印", [], True)], [("しるし", [], True, ["*"])], [(["mark"], ["*"], ["*"])])]
+            (folder / "jmdict.json").write_text(json.dumps({"version": "9.9.9", "dictDate": "2000-01-01", "words": words}, ensure_ascii=False))
+            today = mock.Mock(wraps=datetime.date)
+            today.today.side_effect = AssertionError("a table's date is the JMdict's, not today's")
+            with mock.patch.object(readingsaudit, "OLD_KANA", folder / "old-kana.txt"), mock.patch("builtins.print"), \
+                    mock.patch.object(readingsaudit.datetime, "date", today):
+                readingsaudit.oldkana(folder)
+            for name in ("old-kana.txt", "shifted-words.txt", "common-split-words.txt", readingsaudit.MEANINGS):
+                lines = (folder / name).read_text().splitlines()
+                self.assertTrue(lines[0].startswith("# JMdict 2000-01-01, "), name)
+                self.assertEqual("# through jmdict-simplified 9.9.9.", lines[1].split(" Licensed")[0], name)
+            # The next remake from an older JMdict is refused for the meanings too.
+            (folder / "jmdict.json").write_text(json.dumps({"version": "9.9.8", "dictDate": "1999-12-31", "words": words}, ensure_ascii=False))
+            for name in ("old-kana.txt", "shifted-words.txt", "common-split-words.txt"):
+                (folder / name).unlink()
+            with mock.patch.object(readingsaudit, "OLD_KANA", folder / "old-kana.txt"), \
+                    self.assertRaisesRegex(SystemExit, "older than the 2000-01-01 of jmdict-meanings.txt"):
+                readingsaudit.oldkana(folder)
 
 
 TAG = "9.9.9+20000101000000"
@@ -447,7 +575,16 @@ class Fetch(unittest.TestCase):
             readingsaudit.fetch(self.folder, opener=github)
         self.assertEqual(100, info.file_size)
         self.assertFalse((self.folder / "jmdict.json").exists())
-        self.assertEqual([], list(self.folder.iterdir()))
+        self.assertEqual(["runs"], left(self.folder))
+
+    def test_two_fetches_at_once_write_no_one_file(self):
+        self.folder.mkdir()
+        # Another fetch, still writing where every fetch once wrote.
+        (self.folder / "jmdict.json.part").write_text("another fetch")
+        readingsaudit.fetch(self.folder, opener=FakeGitHub(zipped({"jmdict-eng-9.9.9.json": '{"dictDate": "2000-01-01"}'})))
+        self.assertEqual("another fetch", (self.folder / "jmdict.json.part").read_text())
+        self.assertEqual('{"dictDate": "2000-01-01"}', (self.folder / "jmdict.json").read_text())
+        self.assertEqual(["jmdict.json", "jmdict.json.part", "runs"], left(self.folder))
 
     def test_keeps_the_jmdict_json_it_had_when_unzipping_fails(self):
         self.folder.mkdir()
@@ -458,7 +595,7 @@ class Fetch(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "doesn't unzip: Bad CRC"):
             readingsaudit.fetch(self.folder, opener=FakeGitHub(bytes(data)))
         self.assertEqual('{"dictDate": "1999-01-01"}', (self.folder / "jmdict.json").read_text())
-        self.assertEqual(["jmdict.json"], [p.name for p in self.folder.iterdir()])
+        self.assertEqual(["jmdict.json", "runs"], left(self.folder))
 
     def test_takes_only_a_tag_jmdict_simplified_names_its_releases_with(self):
         for tag in ("9.9.9+20000101000000,x", "9.9.9+20000101000000`x`", "latest", "9.9.9+2000"):
@@ -547,12 +684,28 @@ class TheirReading(unittest.TestCase):
         self.assertEqual("にちようは", readingsaudit.their_reading("日曜は", (0, 3), (0, 2), [], "にちよう"))
 
 
+def left(folder):
+    """Everything in [folder], deep, by its path in it."""
+    return sorted(str(path.relative_to(folder)) for path in folder.rglob("*"))
+
+
+def held_shared(found):
+    """True when a step holds the audit folder [found] shared: another reader gets in, and `run` waits."""
+    with open(found.with_name(f"{found.name}.lock"), "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return True
+        return False
+
+
 class Compare(unittest.TestCase):
     def test_pinned_lyrics_are_compared_without_counting_unmeasured_timing_or_chords(self):
         with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
-            found = folder / "audit"
-            found.mkdir()
+            found = readingsaudit.audit_of(folder)
+            found.mkdir(parents=True)
             ordinary = {"kind": "other", "title": "Title", "artist": "Artist", "lyrics": "found",
                         "script": "JAPANESE", "utaten": "ordinary", "timed": False, "lines": []}
             pinned = {**ordinary, "kind": "oldkana", "title": "Historical title", "utatenPage": "pinned"}
@@ -562,6 +715,21 @@ class Compare(unittest.TestCase):
                 readingsaudit.compare(folder, words=False)
             self.assertEqual({"no timing": ["Title / Artist"], "no chords": ["Title / Artist"]},
                              json.loads((folder / "missing.json").read_text()))
+
+    def test_reads_the_audit_while_no_run_writes_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            found = readingsaudit.audit_of(folder)
+            found.mkdir(parents=True)
+            (found / "a.json").write_text(json.dumps({"kind": "other", "title": "T", "artist": "A", "lyrics": "none"}))
+            loads, held = json.loads, []
+
+            def read(text):
+                held.append(held_shared(found))
+                return loads(text)
+            with mock.patch("builtins.print"), mock.patch.object(readingsaudit.json, "loads", side_effect=read):
+                readingsaudit.compare(folder, words=False)
+            self.assertEqual([True], held)
 
 
 class Age(unittest.TestCase):
@@ -626,10 +794,865 @@ class NoDowngrade(unittest.TestCase):
         self.assertTrue(self.committed.read_text().startswith("# JMdict 2000-01-01, "))
 
 
+# Runs a command with SIGHUP and SIGINT as a terminal gives them, whatever the test runner ignores (nohup, cmd &): an
+# ignored signal stays ignored across exec, and exit_on_signals() keeps it so. The command keeps this process's PID.
+AS_FROM_A_TERMINAL = [sys.executable, "-c", (
+    "import os, signal, sys\n"
+    "for number in (signal.SIGHUP, signal.SIGINT):\n"
+    "    signal.signal(number, signal.SIG_DFL)\n"
+    "os.execvp(sys.argv[1], sys.argv[1:])\n")]
+
+
+class RunFolders(unittest.TestCase):
+    """Each run folder goes, however its run ends: it holds songs' lines."""
+
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def start(self):
+        """Another process in a run folder of its own, waiting as a run waits in line in gradle-box: it and its folder."""
+        code = ("import sys, time; from pathlib import Path; import readingsaudit as a\n"
+                "with a.job_folder(Path(sys.argv[1]), 'lines') as job:\n"
+                "    (job / 'lines-job.json').write_text('songs')\n"
+                "    print(job, flush=True)\n"
+                "    time.sleep(60)\n")
+        process = subprocess.Popen([sys.executable, "-c", code, str(self.folder)], cwd=Path(__file__).parent,
+                                   stdout=subprocess.PIPE, text=True)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        return process, Path(process.stdout.readline().strip())
+
+    def old(self, path):
+        past = time.time() - readingsaudit.STALE_SECONDS - 1
+        os.utime(path, (past, past))
+
+    def test_sigterm_and_sighup_end_the_command_as_an_exit_and_stop_gradle_box_first(self):
+        (self.folder / "jmdict.json").write_text(json.dumps({"version": "9.9.9", "dictDate": "2999-01-01", "words": []}))
+        marks = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # Gradle-box as it runs the build: on TERM it passes the stop on to podman, which takes a while to stop, and waits
+        # for it. SIGKILL would run no trap, and the child would go on. The child names itself before its first beat, in
+        # one rename, so the test never reads a name not there yet.
+        fake = marks / "gradle-box.sh"
+        fake.write_text("""trap 'echo term > "$MARKS/term"; sleep 0.5; kill "$(cat "$MARKS/child")"; wait; echo stopped > "$MARKS/stopped"; exit 143' TERM
+(echo "$BASHPID" > "$MARKS/child.new"; mv "$MARKS/child.new" "$MARKS/child"
+ for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done) &
+wait
+""")
+        for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            with self.subTest(number):
+                for mark in marks.glob("[bcst]*"):
+                    mark.unlink()
+                process = subprocess.Popen([*AS_FROM_A_TERMINAL, sys.executable, readingsaudit.__file__, "table", "--gradle",
+                                            f"bash {shlex.quote(str(fake))}"],
+                                           env={**os.environ, "READINGSAUDIT_DIR": str(self.folder), "MARKS": str(marks)},
+                                           stdout=subprocess.DEVNULL)
+                self.addCleanup(process.wait)
+                self.addCleanup(process.kill)
+                waited = time.monotonic() + 30
+                while not ((marks / "child").exists() and (marks / "beat").exists()) and time.monotonic() < waited:
+                    time.sleep(0.01)
+                child = int((marks / "child").read_text())
+                self.addCleanup(subprocess.run, ["kill", "-9", str(child)], stderr=subprocess.DEVNULL, check=False)
+                self.assertTrue(list(self.folder.glob("runs/table-*/listed.txt")))
+                process.send_signal(number)
+                self.assertEqual(128 + number, process.wait(timeout=30))
+                # The command ends only once gradle-box has stopped.
+                self.assertTrue((marks / "stopped").exists())
+                beats = (marks / "beat").read_text()
+                time.sleep(0.3)
+                # Nothing of the build goes on after the command ends.
+                self.assertEqual(beats, (marks / "beat").read_text())
+                self.assertEqual(["jmdict.json", "runs"], left(self.folder))
+
+    def test_a_folder_sigkill_left_goes_at_the_next_run_and_a_live_ones_stays(self):
+        killed, gone = self.start()
+        killed.kill()
+        killed.wait(timeout=30)
+        # SIGKILL runs nothing: the folder stays until a later run's sweep.
+        self.assertTrue((gone / "lines-job.json").exists())
+        live, waiting = self.start()
+        # Just made by mkdtemp, held by no run yet.
+        new = self.folder / "runs" / "golden-abcd1234"
+        new.mkdir()
+        # The audit's own folders and files, and a copy a person keeps by a name like a run's, stay whatever their age.
+        (self.folder / "audit").mkdir()
+        (self.folder / "lines-job.json").write_text("{}")
+        (self.folder / "table-20261130").mkdir()
+        for path in (gone, waiting, self.folder / "audit", self.folder / "lines-job.json", self.folder / "table-20261130"):
+            self.old(path)
+        with readingsaudit.job_folder(self.folder, "golden") as job:
+            self.assertEqual(sorted([waiting.name, new.name, job.name]), sorted(path.name for path in (self.folder / "runs").iterdir()))
+            self.assertEqual(["audit", "lines-job.json", "runs", "table-20261130"], sorted(path.name for path in self.folder.iterdir()))
+        self.assertTrue((waiting / "lines-job.json").exists())
+        live.kill()
+
+    def test_sweep_skips_a_symlink_loop_and_a_fifo(self):
+        for kind in ("symlink loop", "fifo"):
+            with self.subTest(kind), tempfile.TemporaryDirectory() as base:
+                runs = Path(base) / readingsaudit.RUNS
+                runs.mkdir()
+                stale = runs / "lines-stale"
+                stale.mkdir()
+                self.old(stale)
+                if kind == "symlink loop":
+                    (runs / "loop-a").symlink_to(runs / "loop-b")
+                    (runs / "loop-b").symlink_to(runs / "loop-a")
+                    kept = ["loop-a", "loop-b"]
+                else:
+                    fifo = runs / "pipe"
+                    os.mkfifo(fifo)
+                    self.old(fifo)
+                    kept = ["pipe"]
+                # Run in a child with a timeout first so a FIFO regression fails instead of hanging the suite.
+                code = "import sys; from pathlib import Path; import readingsaudit as a; a.sweep(Path(sys.argv[1]))"
+                ran = subprocess.run([sys.executable, "-c", code, str(runs)], cwd=Path(__file__).parent,
+                                     capture_output=True, text=True, timeout=5, check=False)
+                self.assertEqual(0, ran.returncode, ran.stderr)
+                self.assertEqual(kept, sorted(path.name for path in runs.iterdir()))
+                # Also run in this process now that we know the FIFO does not block.
+                stale.mkdir()
+                self.old(stale)
+                readingsaudit.sweep(runs)
+                self.assertEqual(kept, sorted(path.name for path in runs.iterdir()))
+
+
+class StopChild(unittest.TestCase):
+
+    def start_ignoring_child(self, marks, stop_seconds):
+        """Runs songcheck under exit_on_signals() on a child that ignores TERM until SIGKILL."""
+        # Traps TERM instead of ignoring it so the child records when stop_child asked it to stop, while going on.
+        fake = marks / "gradle-box.sh"
+        fake.write_text("""trap 'echo term > "$MARKS/term"' TERM
+echo "$$" > "$MARKS/child.new"; mv "$MARKS/child.new" "$MARKS/child"
+for i in $(seq 600); do echo beat >> "$MARKS/beat"; sleep 0.05; done
+""")
+        # Started as from a terminal, so the SIGHUP and Ctrl+C checks still send them when the test runner ignores them
+        # (nohup, cmd &), as exit_on_signals() keeps a signal ignored.
+        driver = ("import sys; from pathlib import Path; import readingsaudit as a\n"
+                  "a.exit_on_signals()\n"
+                  f"a.STOP_SECONDS = {stop_seconds}\n"
+                  "a.songcheck(Path(sys.argv[1]), 'Some.Test', gradle='bash ' + sys.argv[2])\n")
+        process = subprocess.Popen([*AS_FROM_A_TERMINAL, sys.executable, "-c", driver, str(marks), str(fake)],
+                                   cwd=Path(__file__).parent, env={**os.environ, "MARKS": str(marks)},
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        waited = time.monotonic() + 30
+        while not (marks / "child").exists() and time.monotonic() < waited:
+            time.sleep(0.01)
+        child = int((marks / "child").read_text())
+        self.addCleanup(subprocess.run, ["kill", "-9", str(child)], stderr=subprocess.DEVNULL, check=False)
+        return process, child
+
+    def test_two_signals_together_still_stop_and_kill_the_child(self):
+        for pair in ((signal.SIGTERM, signal.SIGHUP), (signal.SIGTERM, signal.SIGINT)):
+            with self.subTest(pair), tempfile.TemporaryDirectory() as marks:
+                process, child = self.start_ignoring_child(Path(marks), stop_seconds=1.0)
+                started = time.monotonic()
+                process.send_signal(pair[0])
+                process.send_signal(pair[1])
+                self.assertIn(process.wait(timeout=30), (128 + pair[0], 128 + pair[1]))
+                self.assertGreaterEqual(time.monotonic() - started, 1.0)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(child, 0)
+
+    def test_two_more_signals_while_a_child_stops_keep_the_kill_and_the_first_exit(self):
+        for first in (signal.SIGTERM, signal.SIGINT):
+            with self.subTest(first), tempfile.TemporaryDirectory() as marks:
+                marks = Path(marks)
+                process, child = self.start_ignoring_child(marks, stop_seconds=2.0)
+                started = time.monotonic()
+                process.send_signal(first)
+                # Wait until stop_child has sent TERM, so both later signals land early in the 2 s wait.
+                waited = time.monotonic() + 10
+                while not (marks / "term").exists() and time.monotonic() < waited:
+                    time.sleep(0.01)
+                self.assertTrue((marks / "term").exists())
+                for number in (signal.SIGTERM, signal.SIGINT):
+                    time.sleep(0.05)
+                    process.send_signal(number)
+                # The first exit goes on, once the child that ignored the SIGTERM is killed at the deadline.
+                self.assertEqual(128 + first, process.wait(timeout=30))
+                self.assertGreaterEqual(time.monotonic() - started, 2.0)
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(child, 0)
+
+    def test_a_signal_started_ignored_stays_ignored(self):
+        numbers = (signal.SIGTERM, signal.SIGHUP, signal.SIGINT)
+        for number in numbers:
+            # None is a handler set from C, which Python can't put back: the default goes back instead.
+            was = signal.getsignal(number)
+            self.addCleanup(signal.signal, number, signal.SIG_DFL if was is None else was)
+        # nohup's SIGHUP, a background job's SIGINT, or any of them, stays ignored; the others end the command as an exit.
+        for ignored in numbers:
+            with self.subTest(ignored):
+                for number in numbers:
+                    signal.signal(number, signal.SIG_IGN if number == ignored else signal.SIG_DFL)
+                readingsaudit.exit_on_signals()
+                for number in numbers:
+                    if number == ignored:
+                        self.assertEqual(signal.SIG_IGN, signal.getsignal(number))
+                    else:
+                        self.assertTrue(callable(signal.getsignal(number)))
+
+    def test_a_run_under_nohup_goes_on_when_its_terminal_closes(self):
+        driver = ("import time; import readingsaudit as a\n"
+                  "a.exit_on_signals()\n"
+                  "print('ready', flush=True)\n"
+                  "time.sleep(30)\n")
+        process = subprocess.Popen([*AS_FROM_A_TERMINAL, "nohup", sys.executable, "-c", driver], cwd=Path(__file__).parent,
+                                   stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        self.assertEqual("ready\n", process.stdout.readline())
+        process.send_signal(signal.SIGHUP)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            process.wait(timeout=0.5)
+        process.send_signal(signal.SIGTERM)
+        self.assertEqual(128 + signal.SIGTERM, process.wait(timeout=10))
+
+    def test_a_child_that_does_not_stop_when_asked_is_killed(self):
+        child = subprocess.Popen(["bash", "-c", "trap '' TERM; echo ready; sleep 30"], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.stdout.close)
+        self.addCleanup(child.kill)
+        self.assertEqual("ready\n", child.stdout.readline())
+        with mock.patch.object(readingsaudit, "STOP_SECONDS", 0.2):
+            readingsaudit.stop_child(child)
+        self.assertEqual(-signal.SIGKILL, child.returncode)
+
+
+def fake_audit(read=None, stop_after=None):
+    """A songcheck that writes what ReadingsAudit would in the folder `run` names: each song of songs.json, its line's
+    日 read as [read] gives it for the checkout it runs in. Stopped as a signal would after [stop_after] songs."""
+    calls = []
+
+    def songcheck(folder, test, gradle=None, root=readingsaudit.ROOT, props=()):
+        calls.append((folder, test, gradle, Path(root), props))
+        out = Path(props[0].removeprefix("-PreadingsauditOut="))
+        out.mkdir()
+        for at, song in enumerate(json.loads((folder / "songs.json").read_text())):
+            if at == stop_after:
+                raise SystemExit(128 + signal.SIGTERM)
+            kana = (read or {}).get(Path(root), "ひ")
+            (out / f"{song['id']}.json").write_text(json.dumps({**song, "lines": [
+                {"text": "日", "truth": [["日", "ひ"]], "builtIn": [["日", kana]], "uniDic": [["日", kana]], "shown": [["日", kana]]}]}))
+        return 0
+    return songcheck, calls
+
+
+def write_songs(folder, *ids):
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "songs.json").write_text(json.dumps([{"id": name, "kind": "other", "title": "T", "artist": "A"} for name in ids]))
+
+
+def songs_in(found):
+    return {path.stem: json.loads(path.read_text()) for path in sorted(found.glob("*.json"))}
+
+
+class AuditLock(unittest.TestCase):
+    """A run puts its audit in place alone, and the steps that read one wait for that."""
+
+    def test_a_run_builds_without_the_lock_and_puts_its_audit_in_place_holding_it_alone(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder, held = Path(folder), []
+            write_songs(folder, "a")
+            fake, _calls = fake_audit()
+            found = readingsaudit.audit_of(folder)
+
+            def songcheck(*args, **kwargs):
+                # A step can read the audit while the build runs: only the swap waits for it.
+                found.parent.mkdir(parents=True, exist_ok=True)
+                held.append(held_shared(found))
+                return fake(*args, **kwargs)
+            real = readingsaudit.audit_held
+
+            def audit_held(where, alone=False):
+                held.append((where, alone))
+                return real(where, alone)
+            with mock.patch.object(readingsaudit, "songcheck", side_effect=songcheck), \
+                    mock.patch.object(readingsaudit, "audit_held", side_effect=audit_held), mock.patch("builtins.print"):
+                readingsaudit.run(folder)
+            self.assertEqual([False, (found, True)], held)
+
+    def test_a_step_that_reads_the_audit_waits_for_the_run_that_writes_it_and_a_run_for_the_steps(self):
+        for alone, other, waits in ((False, fcntl.LOCK_EX, "finish writing"), (True, fcntl.LOCK_SH, "finish with")):
+            with self.subTest(alone=alone), tempfile.TemporaryDirectory() as folder:
+                folder, said, done = Path(folder), io.StringIO(), []
+                found = readingsaudit.audit_of(folder)
+                found.mkdir(parents=True)
+
+                def step(found=found, alone=alone, done=done):
+                    with readingsaudit.audit_held(found, alone=alone):
+                        done.append(True)
+                with open(found.with_name(f"{found.name}.lock"), "a") as held, contextlib.redirect_stderr(said):
+                    fcntl.flock(held, other)
+                    waiting = threading.Thread(target=step)
+                    waiting.start()
+                    waited = time.monotonic() + 30
+                    while not said.getvalue() and time.monotonic() < waited:
+                        time.sleep(0.01)
+                    self.assertEqual(f"Waiting for another audit to {waits} {found}\n", said.getvalue())
+                    self.assertEqual([], done)
+                waiting.join(timeout=30)
+                self.assertEqual([True], done)
+
+    def test_a_lock_waited_for_on_a_file_since_removed_is_taken_again_on_the_one_there_now(self):
+        """drop_gone removes a lock file while it holds it: one who waited on that file must not hold it alone while a
+        later one holds the new file at the same path."""
+        with tempfile.TemporaryDirectory() as folder:
+            path, said, got = Path(folder) / "a.lock", [], []
+            let_go = threading.Event()
+
+            def waiter():
+                with readingsaudit.lock_held(path, fcntl.LOCK_EX, lambda: said.append(True)) as held:
+                    got.append((held, os.stat(path).st_ino))
+                    let_go.wait(30)
+            with open(path, "a") as old:
+                fcntl.flock(old, fcntl.LOCK_EX)
+                waiting = threading.Thread(target=waiter)
+                waiting.start()
+                waited = time.monotonic() + 30
+                while not said and time.monotonic() < waited:
+                    time.sleep(0.01)
+                self.assertEqual([True], said)
+                path.unlink()
+            # The old file is let go: the waiter takes it, sees it is no longer at the path, and takes the new one.
+            waited = time.monotonic() + 30
+            while not got and time.monotonic() < waited:
+                time.sleep(0.01)
+            with readingsaudit.lock_held(path, fcntl.LOCK_EX) as held:
+                self.assertFalse(held)
+            let_go.set()
+            waiting.join(timeout=30)
+            self.assertEqual([(True, path.stat().st_ino)], got)
+            self.assertEqual([True], said)
+            with readingsaudit.lock_held(path, fcntl.LOCK_EX) as held:
+                self.assertTrue(held)
+
+    def test_a_step_with_no_audit_says_so_and_how_to_make_it(self):
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder) / "none"
+            with self.assertRaises(SystemExit) as stop:
+                readingsaudit.compare(folder, words=False)
+            self.assertEqual(f"no audit in {readingsaudit.audit_of(folder)}: make it with readingsaudit.py run", stop.exception.code)
+            with self.assertRaises(SystemExit) as stop, readingsaudit.audit_held(folder / readingsaudit.SHARED):
+                pass
+            self.assertEqual(f"no audit in {folder / 'audit'}: make it with readingsaudit.py run --shared", stop.exception.code)
+
+
+class PerCheckout(unittest.TestCase):
+    """What `run` writes depends on the checkout's code, so each checkout has its own audit: Issue #1399."""
+
+    def setUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.said = self.enterContext(mock.patch("builtins.print"))
+        write_songs(self.folder, "a", "b")
+
+    def run_audit(self, songcheck, **options):
+        with mock.patch.object(readingsaudit, "songcheck", side_effect=songcheck):
+            readingsaudit.run(self.folder, **options)
+
+    def test_each_checkout_has_an_audit_of_its_own_named_by_its_folder(self):
+        one, two = Path("/work/crosstune"), Path("/other/crosstune")
+        self.assertEqual(self.folder / "audits", readingsaudit.audit_of(self.folder, one).parent)
+        self.assertTrue(readingsaudit.audit_of(self.folder, one).name.startswith("crosstune-"))
+        self.assertNotEqual(readingsaudit.audit_of(self.folder, one), readingsaudit.audit_of(self.folder, two))
+        self.assertEqual(readingsaudit.audit_of(self.folder, one), readingsaudit.audit_of(self.folder, Path("/work/../work/crosstune")))
+        self.assertEqual(readingsaudit.audit_of(self.folder, readingsaudit.ROOT), readingsaudit.audit_of(self.folder))
+
+    def test_two_checkouts_runs_each_write_their_own_audit_in_their_own_checkout(self):
+        # Real folders: a run removes the audits of checkouts that are gone.
+        work = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        one, two = work / "one", work / "two"
+        one.mkdir()
+        two.mkdir()
+        fake, calls = fake_audit({one: "ひ", two: "か"})
+        self.run_audit(fake, root=one)
+        self.run_audit(fake, root=two)
+        self.assertEqual([one, two], [call[3] for call in calls])
+        self.assertEqual([readingsaudit.AUDIT_TEST] * 2, [call[1] for call in calls])
+        for root, kana in ((one, "ひ"), (two, "か")):
+            found = songs_in(readingsaudit.audit_of(self.folder, root))
+            self.assertEqual(["a", "b"], sorted(found))
+            self.assertEqual([["日", kana]], found["a"]["lines"][0]["builtIn"])
+        self.assertFalse((self.folder / "audit").exists())
+        # Nothing of a run is left in runs/.
+        self.assertEqual([], list((self.folder / "runs").iterdir()))
+        self.said.assert_called_with(f"audit in {readingsaudit.audit_of(self.folder, two)}")
+
+    def test_the_build_writes_a_new_folder_in_runs_never_the_audit_itself(self):
+        fake, calls = fake_audit()
+        self.run_audit(fake, gradle="./gradlew")
+        (folder, _test, gradle, _root, props), = calls
+        self.assertEqual((self.folder, "./gradlew"), (folder, gradle))
+        out = Path(props[0].removeprefix("-PreadingsauditOut="))
+        self.assertEqual(("-PreadingsauditOut=", self.folder / "runs", "audit"),
+                         (props[0][:len("-PreadingsauditOut=")], out.parent.parent, out.name))
+
+    def test_shared_writes_the_audit_lines_reads_and_leaves_the_checkouts(self):
+        fake, _calls = fake_audit()
+        self.run_audit(fake, shared=True)
+        self.assertEqual(["a", "b"], sorted(songs_in(self.folder / "audit")))
+        self.assertFalse((self.folder / "audits").exists())
+        # Again, it takes the old one's place.
+        (self.folder / "audit" / "gone.json").write_text("{}")
+        self.run_audit(fake, shared=True)
+        self.assertEqual(["a", "b"], sorted(songs_in(self.folder / "audit")))
+
+    def test_a_run_stopped_part_way_leaves_the_audit_it_had(self):
+        before, _calls = fake_audit()
+        self.run_audit(before)
+        found = readingsaudit.audit_of(self.folder)
+        had = songs_in(found)
+        stopped, _calls = fake_audit({readingsaudit.ROOT: "か"}, stop_after=1)
+        with self.assertRaises(SystemExit) as stop:
+            self.run_audit(stopped)
+        self.assertEqual(128 + signal.SIGTERM, stop.exception.code)
+        self.assertEqual(had, songs_in(found))
+        self.assertEqual([], list((self.folder / "runs").iterdir()))
+
+    def test_a_failed_build_leaves_the_audit_it_had_and_exits_with_its_code(self):
+        before, _calls = fake_audit()
+        self.run_audit(before)
+        found = readingsaudit.audit_of(self.folder)
+        had = songs_in(found)
+        fake, _calls = fake_audit({readingsaudit.ROOT: "か"})
+        def failed(*args, **kwargs):
+            fake(*args, **kwargs)
+            return 3
+        with self.assertRaises(SystemExit) as stop:
+            self.run_audit(failed)
+        self.assertEqual(3, stop.exception.code)
+        self.assertEqual(had, songs_in(found))
+
+    def test_a_run_that_missed_a_song_leaves_the_audit_it_had_and_says_so(self):
+        before, _calls = fake_audit()
+        self.run_audit(before)
+        found = readingsaudit.audit_of(self.folder)
+        had = songs_in(found)
+        write_songs(self.folder, "a", "b", "c")
+        fake, _calls = fake_audit({readingsaudit.ROOT: "か"})
+
+        def missed(folder, *args, **kwargs):
+            code = fake(folder, *args, **kwargs)
+            out = Path(kwargs["props"][0].removeprefix("-PreadingsauditOut="))
+            (out / "c.json").unlink()
+            return code
+        with self.assertRaises(SystemExit) as stop:
+            self.run_audit(missed)
+        self.assertEqual(f"ReadingsAudit wrote 2 of 3 songs; {found} stays as it was", stop.exception.code)
+        self.assertEqual(had, songs_in(found))
+        # A build that made no folder at all wrote none of them.
+        with self.assertRaises(SystemExit) as stop:
+            self.run_audit(lambda *args, **kwargs: 0)
+        self.assertEqual(f"ReadingsAudit wrote 0 of 3 songs; {found} stays as it was", stop.exception.code)
+        self.assertEqual(had, songs_in(found))
+
+    def stop_on_signals(self):
+        """exit_on_signals as main installs it, put back as it was after the test."""
+        for number in readingsaudit.STOPS:
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
+        readingsaudit.exit_on_signals()
+
+    def test_a_signal_between_moving_the_old_audit_out_and_the_new_in_waits_for_both(self):
+        fake, _calls = fake_audit()
+        self.run_audit(fake)
+        found = readingsaudit.audit_of(self.folder)
+        changed, _calls = fake_audit({readingsaudit.ROOT: "か"})
+        self.stop_on_signals()
+        rename, sent = Path.rename, []
+
+        def signalled(path, target):
+            # Sent as the old one goes out: without the mask, the exit would come here, and the run folder's cleanup
+            # would take both audits.
+            if not sent:
+                sent.append(target)
+                os.kill(os.getpid(), signal.SIGTERM)
+            return rename(path, target)
+        with mock.patch.object(Path, "rename", signalled), self.assertRaises(SystemExit) as stop:
+            self.run_audit(changed)
+        self.assertEqual(128 + signal.SIGTERM, stop.exception.code)
+        self.assertEqual("old", Path(sent[0]).name)
+        self.assertEqual([["日", "か"]], songs_in(found)["a"]["lines"][0]["builtIn"])
+        self.assertEqual([], list((self.folder / "runs").iterdir()))
+        # The mask is back as it was.
+        self.assertEqual(set(), readingsaudit.STOPS & signal.pthread_sigmask(signal.SIG_BLOCK, set()))
+
+    def test_a_second_move_that_fails_puts_the_old_audit_back(self):
+        fake, _calls = fake_audit()
+        self.run_audit(fake)
+        found = readingsaudit.audit_of(self.folder)
+        had = songs_in(found)
+        rename = Path.rename
+
+        def failing(path, target):
+            # The new audit's move from its run folder.
+            if Path(path).name == readingsaudit.SHARED and Path(path).parent.parent.name == readingsaudit.RUNS:
+                raise OSError("the disk said no")
+            return rename(path, target)
+        changed, _calls = fake_audit({readingsaudit.ROOT: "か"})
+        with mock.patch.object(Path, "rename", failing), self.assertRaises(OSError):
+            self.run_audit(changed)
+        self.assertEqual(had, songs_in(found))
+        self.assertEqual([], list((self.folder / "runs").iterdir()))
+        # With no audit before, there is none after, and a step says so.
+        other = readingsaudit.audit_of(self.folder, Path("/work/other"))
+        with mock.patch.object(Path, "rename", failing), self.assertRaises(OSError):
+            self.run_audit(changed, root=Path("/work/other"))
+        self.assertFalse(other.exists())
+        with self.assertRaises(SystemExit) as stop:
+            readingsaudit.compare(self.folder, words=False, root=Path("/work/other"))
+        self.assertEqual(f"no audit in {other}: make it with readingsaudit.py run", stop.exception.code)
+
+    def test_a_reader_that_comes_during_the_swap_waits_for_the_new_audit(self):
+        found = readingsaudit.audit_of(self.folder)
+        found.parent.mkdir(parents=True)
+        read = []
+        waits = mock.call(f"Waiting for another audit to finish writing {found}", file=sys.stderr, flush=True)
+
+        def step():
+            with readingsaudit.audit_held(found):
+                read.append(sorted(songs_in(found)))
+        # The run holds the lock, the old audit moved out and the new one not in yet.
+        with open(readingsaudit.lock_of(found), "a") as held:
+            fcntl.flock(held, fcntl.LOCK_EX)
+            waiting = threading.Thread(target=step)
+            waiting.start()
+            waited = time.monotonic() + 30
+            while waits not in self.said.call_args_list and time.monotonic() < waited:
+                time.sleep(0.01)
+            # It met the gap: it waits on the lock, and has read nothing.
+            self.assertIn(waits, self.said.call_args_list)
+            self.assertEqual([], read)
+            found.mkdir()
+            (found / "a.json").write_text("{}")
+        waiting.join(timeout=30)
+        self.assertEqual([["a"]], read)
+
+    def test_a_run_names_its_checkout_next_to_its_audit_and_the_shared_one_names_none(self):
+        fake, _calls = fake_audit()
+        self.run_audit(fake, root=Path("/work/one"))
+        found = readingsaudit.audit_of(self.folder, Path("/work/one"))
+        self.assertEqual("/work/one", found.with_name(found.name + readingsaudit.CHECKOUT).read_text())
+        self.run_audit(fake, shared=True)
+        self.assertEqual([], list(self.folder.glob("*" + readingsaudit.CHECKOUT)))
+
+    def aged(self, root, seconds):
+        """The audit of the checkout at [root], made or last read [seconds] ago."""
+        found = readingsaudit.audit_of(self.folder, root)
+        then = time.time() - seconds
+        os.utime(readingsaudit.checkout_of(found), (then, then))
+        return found
+
+    def missing_of(self, found):
+        return readingsaudit.checkout_of(found).with_suffix(readingsaudit.MISSING)
+
+    def removed(self):
+        return [call for call in self.said.call_args_list if str(call.args[0]).startswith("Removed")]
+
+    def test_a_checkout_missing_for_14_days_by_its_record_loses_its_audit_and_lock_file(self):
+        fake, _calls = fake_audit()
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        live, gone, lately = work / "live", work / "gone", work / "lately"
+        for root in (live, gone, lately):
+            root.mkdir()
+            self.run_audit(fake, root=root)
+        audits = {root: self.aged(root, 2 * readingsaudit.GONE_SECONDS) for root in (live, gone, lately)}
+        # An audit with no checkout named next to it is left: nothing says whose it is.
+        unnamed = self.folder / readingsaudit.AUDITS / "unnamed"
+        unnamed.mkdir()
+        now, day = time.time(), 24 * 60 * 60
+        gone.rmdir()
+        readingsaudit.drop_gone(self.folder, now=now)
+        # Found missing a day later: its 14 days start then.
+        lately.rmdir()
+        readingsaudit.drop_gone(self.folder, now=now + day)
+        self.assertEqual(now + day, self.missing_of(audits[lately]).stat().st_mtime)
+        readingsaudit.drop_gone(self.folder, now=now + readingsaudit.GONE_SECONDS - 1)
+        self.assertTrue(audits[gone].is_dir())
+        readingsaudit.drop_gone(self.folder, now=now + readingsaudit.GONE_SECONDS)
+        self.assertFalse(audits[gone].exists())
+        for left_over in (readingsaudit.checkout_of(audits[gone]), self.missing_of(audits[gone]), readingsaudit.lock_of(audits[gone])):
+            self.assertFalse(left_over.exists(), left_over)
+        for kept in (audits[live], audits[lately], unnamed):
+            self.assertTrue(kept.is_dir(), kept)
+        self.assertFalse(self.missing_of(audits[live]).exists())
+        self.assertEqual([mock.call(f"Removed the audit of {gone}, a checkout missing for 14 days")], self.removed())
+
+    def test_an_old_audit_whose_checkout_is_missing_a_moment_is_kept(self):
+        # The reviewer's case: the audit last read long ago, the checkout renamed away and back around one run.
+        fake, _calls = fake_audit()
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        one, away = work / "one", work / "away"
+        one.mkdir()
+        self.run_audit(fake, root=one)
+        found = self.aged(one, 2 * readingsaudit.GONE_SECONDS)
+        one.rename(away)
+        readingsaudit.drop_gone(self.folder)
+        away.rename(one)
+        self.assertEqual(["a", "b"], sorted(songs_in(found)))
+        self.assertEqual([], self.removed())
+        # Found there again, it is no longer noted as missing.
+        self.assertTrue(self.missing_of(found).exists())
+        readingsaudit.drop_gone(self.folder)
+        self.assertFalse(self.missing_of(found).exists())
+
+    def test_a_folder_missing_a_moment_keeps_its_audit(self):
+        # A worktree renamed away and back, with another checkout's run between.
+        fake, _calls = fake_audit()
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        one, away = work / "one", work / "away"
+        one.mkdir()
+        self.run_audit(fake, root=one)
+        one.rename(away)
+        self.run_audit(fake, shared=True)
+        away.rename(one)
+        self.assertEqual(["a", "b"], sorted(songs_in(readingsaudit.audit_of(self.folder, one))))
+
+    def long_missing(self):
+        """An audit unused for long, of a checkout a run found missing GONE_SECONDS ago and more."""
+        fake, _calls = fake_audit()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "gone"
+        root.mkdir()
+        self.run_audit(fake, root=root)
+        root.rmdir()
+        found = self.aged(root, 2 * readingsaudit.GONE_SECONDS)
+        readingsaudit.drop_gone(self.folder, now=time.time() - readingsaudit.GONE_SECONDS - 60)
+        return root, found
+
+    def test_an_audit_read_lately_is_kept_though_its_checkout_is_long_missing(self):
+        _root, found = self.long_missing()
+        with readingsaudit.audit_held(found):
+            pass
+        readingsaudit.drop_gone(self.folder)
+        self.assertTrue(found.is_dir())
+
+    def test_an_audit_a_step_holds_is_kept(self):
+        _root, found = self.long_missing()
+        later = time.time() + readingsaudit.GONE_SECONDS + 60
+        with readingsaudit.audit_held(found):
+            readingsaudit.drop_gone(self.folder, now=later)
+            self.assertTrue(found.is_dir())
+        readingsaudit.drop_gone(self.folder, now=later)
+        self.assertFalse(found.exists())
+
+    def test_what_changes_before_the_lock_is_held_is_looked_at_again(self):
+        """The folder comes back, or a step reads the audit, between the first look and the lock."""
+        for change in ("back", "read"):
+            with self.subTest(change=change):
+                root, found = self.long_missing()
+                flock = fcntl.flock
+
+                def meanwhile(lock, kind, change=change, root=root, found=found, flock=flock):
+                    if kind == fcntl.LOCK_EX | fcntl.LOCK_NB:
+                        if change == "back":
+                            root.mkdir(exist_ok=True)
+                        else:
+                            os.utime(readingsaudit.checkout_of(found))
+                    return flock(lock, kind)
+                with mock.patch.object(readingsaudit.fcntl, "flock", side_effect=meanwhile):
+                    readingsaudit.drop_gone(self.folder)
+                self.assertTrue(found.is_dir())
+                self.assertEqual(change == "read", self.missing_of(found).exists())
+
+    def test_a_checkout_back_while_a_run_notes_it_missing_stops_no_run(self):
+        """The reviewer's interleaving: one run notes a checkout missing, and before it dates the note, the checkout is
+        back and another run looks at it."""
+        fake, _calls = fake_audit()
+        work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        one, other = work / "one", work / "other"
+        for root in (one, other):
+            root.mkdir()
+            self.run_audit(fake, root=root)
+        found = readingsaudit.audit_of(self.folder, one)
+        one.rmdir()
+        utime, nested = os.utime, []
+
+        def meanwhile(path, *args, **kwargs):
+            # The dating of the note once it is made: by its open file, or by its path (Path.touch dates a path first,
+            # before the file is there).
+            if not nested and (isinstance(path, int) or Path(path).exists()):
+                nested.append(path)
+                one.mkdir()
+                readingsaudit.drop_gone(self.folder)
+            return utime(path, *args, **kwargs)
+        with mock.patch.object(readingsaudit.os, "utime", side_effect=meanwhile):
+            self.run_audit(fake, root=other)
+        self.assertEqual(1, len(nested))
+        self.said.assert_any_call(f"audit in {readingsaudit.audit_of(self.folder, other)}")
+        self.assertTrue(found.is_dir())
+        # The next run finds it back, and clears the note.
+        readingsaudit.drop_gone(self.folder)
+        self.assertFalse(self.missing_of(found).exists())
+
+    def test_a_problem_with_one_checkouts_audit_is_said_and_the_run_goes_on(self):
+        _root, found = self.long_missing()
+        with mock.patch.object(readingsaudit, "gone_for_good", side_effect=PermissionError("not yours")):
+            self.run_audit(fake_audit()[0])
+        self.said.assert_any_call(f"Could not look at the audit in {found}: not yours", file=sys.stderr)
+        self.assertTrue(found.is_dir())
+        self.assertEqual(["a", "b"], sorted(songs_in(readingsaudit.audit_of(self.folder))))
+
+    def test_a_problem_with_a_stray_lock_file_is_said_and_the_run_goes_on(self):
+        stray = self.folder / readingsaudit.AUDITS / "stray-0"
+        stray.parent.mkdir(parents=True)
+        readingsaudit.lock_of(stray).write_text("")
+        with mock.patch.object(readingsaudit, "lock_held", side_effect=PermissionError("not yours")):
+            readingsaudit.drop_gone(self.folder)
+        self.said.assert_any_call(f"Could not look at {readingsaudit.lock_of(stray)}: not yours", file=sys.stderr)
+        self.assertTrue(readingsaudit.lock_of(stray).exists())
+
+    def after_unlinking(self, lock, then):
+        """Path.unlink that runs [then] once, right after it removes [lock]."""
+        unlink, done = Path.unlink, []
+
+        def unlinking(path, *args, **kwargs):
+            unlink(path, *args, **kwargs)
+            if path == lock and not done:
+                done.append(path)
+                then()
+        return mock.patch.object(Path, "unlink", unlinking), done
+
+    def test_a_new_audit_made_once_a_prune_removed_the_lock_file_keeps_its_marker(self):
+        root, found = self.long_missing()
+        fake, _calls = fake_audit()
+
+        def new_audit():
+            root.mkdir()
+            self.run_audit(fake, root=root)
+        patch, done = self.after_unlinking(readingsaudit.lock_of(found), new_audit)
+        with patch:
+            readingsaudit.drop_gone(self.folder)
+        self.assertEqual(1, len(done))
+        self.assertEqual(["a", "b"], sorted(songs_in(found)))
+        self.assertEqual(str(root.resolve()), readingsaudit.checkout_of(found).read_text())
+
+    def test_a_note_made_once_the_sweep_removed_a_stray_lock_file_stays(self):
+        fake, _calls = fake_audit()
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())) / "one"
+        found = readingsaudit.audit_of(self.folder, root)
+        found.parent.mkdir(parents=True)
+        for stray in (readingsaudit.lock_of(found), self.missing_of(found)):
+            stray.write_text("")
+
+        def new_note():
+            # A run makes the audit, and once the checkout is missing, another run notes it.
+            root.mkdir()
+            self.run_audit(fake, root=root)
+            root.rmdir()
+            readingsaudit.drop_gone(self.folder)
+        patch, done = self.after_unlinking(readingsaudit.lock_of(found), new_note)
+        with patch:
+            readingsaudit.drop_strays(found.parent)
+        self.assertEqual(1, len(done))
+        self.assertTrue(found.is_dir())
+        self.assertTrue(readingsaudit.checkout_of(found).exists())
+        self.assertTrue(self.missing_of(found).exists())
+
+    def test_an_unreadable_marker_is_said_and_the_run_goes_on(self):
+        _root, found = self.long_missing()
+        read_text = Path.read_text
+
+        def unreadable(path, *args, **kwargs):
+            if path.suffix == readingsaudit.CHECKOUT:
+                raise PermissionError("not yours")
+            return read_text(path, *args, **kwargs)
+        with mock.patch.object(Path, "read_text", unreadable):
+            self.run_audit(fake_audit()[0])
+        self.said.assert_any_call(f"Could not look at the audit in {found}: not yours", file=sys.stderr)
+        self.assertTrue(found.is_dir())
+        self.assertEqual(["a", "b"], sorted(songs_in(readingsaudit.audit_of(self.folder))))
+
+    def test_an_audit_that_would_not_all_go_keeps_its_marker_and_goes_next_time(self):
+        _root, found = self.long_missing()
+        rmtree = shutil.rmtree
+
+        def stuck(path, ignore_errors=False, **kwargs):
+            # As a real one that can't remove a file: quiet when told to ignore it, else it says so.
+            if not ignore_errors:
+                raise PermissionError(f"could not remove a file in {path}")
+        with mock.patch.object(readingsaudit.shutil, "rmtree", side_effect=stuck):
+            readingsaudit.drop_gone(self.folder)
+        self.said.assert_any_call(f"Could not look at the audit in {found}: could not remove a file in {found}", file=sys.stderr)
+        self.assertEqual([], self.removed())
+        for kept in (found, readingsaudit.checkout_of(found), self.missing_of(found), readingsaudit.lock_of(found)):
+            self.assertTrue(kept.exists(), kept)
+        self.assertIs(rmtree, shutil.rmtree)
+        readingsaudit.drop_gone(self.folder)
+        self.assertFalse(found.exists())
+        self.assertEqual(1, len(self.removed()))
+
+    def test_a_marker_gone_as_it_is_read_is_no_audit_to_remove(self):
+        self.assertIsNone(readingsaudit.gone_for_good(self.folder / "none.checkout", time.time()))
+
+    def test_a_prune_stopped_part_way_is_finished_by_the_next_run(self):
+        for step in (".lock", readingsaudit.CHECKOUT, readingsaudit.MISSING):
+            with self.subTest(step=step):
+                _root, found = self.long_missing()
+                unlink = Path.unlink
+
+                def stopped(path, *args, step=step, unlink=unlink, **kwargs):
+                    if path.name.endswith(step):
+                        raise SystemExit(128 + signal.SIGTERM)
+                    return unlink(path, *args, **kwargs)
+                with mock.patch.object(Path, "unlink", stopped), self.assertRaises(SystemExit):
+                    readingsaudit.drop_gone(self.folder)
+                readingsaudit.drop_gone(self.folder)
+                self.assertEqual([], [path.name for path in found.parent.iterdir() if path.name.startswith(found.name)])
+
+    def test_lock_files_of_no_audit_go_and_the_rest_stay(self):
+        _root, gone = self.long_missing()
+        readingsaudit.drop_gone(self.folder)
+        self.assertFalse(gone.exists())
+        # A step that waited on the lock as the audit went makes the file again.
+        with self.assertRaises(SystemExit), readingsaudit.audit_held(gone):
+            pass
+        self.assertTrue(readingsaudit.lock_of(gone).exists())
+        audits = gone.parent
+        held, unnamed = audits / "held-0", audits / "unnamed"
+        unnamed.mkdir()
+        for path in (readingsaudit.lock_of(unnamed), self.folder / "audit.lock"):
+            path.write_text("")
+        (self.folder / "audit").mkdir()
+        fake, _calls = fake_audit()
+        live = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.run_audit(fake, root=live)
+        mine = readingsaudit.audit_of(self.folder, live)
+        with open(readingsaudit.lock_of(held), "a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH)
+            readingsaudit.drop_gone(self.folder)
+        self.assertFalse(readingsaudit.lock_of(gone).exists())
+        for kept in (readingsaudit.lock_of(held), readingsaudit.lock_of(unnamed), readingsaudit.lock_of(mine),
+                     self.folder / "audit.lock", self.folder / "audit"):
+            self.assertTrue(kept.exists(), kept)
+
+    def test_a_checkout_name_another_run_removed_just_now_is_passed_over(self):
+        fake, _calls = fake_audit()
+        self.run_audit(fake, root=Path("/work/one"))
+        found = readingsaudit.audit_of(self.folder, Path("/work/one"))
+        with mock.patch.object(Path, "read_text", side_effect=FileNotFoundError):
+            readingsaudit.drop_gone(self.folder)
+        self.assertTrue(found.is_dir())
+
+    def test_with_no_audits_yet_there_is_nothing_to_remove(self):
+        readingsaudit.drop_gone(self.folder)
+        self.assertFalse((self.folder / readingsaudit.AUDITS).exists())
+
+    def test_a_step_finds_no_audit_of_its_own_among_others(self):
+        fake, _calls = fake_audit()
+        self.run_audit(fake, root=Path("/work/one"))
+        with self.assertRaises(SystemExit) as stop:
+            readingsaudit.compare(self.folder, words=False, root=Path("/work/two"))
+        found = readingsaudit.audit_of(self.folder, Path("/work/two"))
+        self.assertEqual(f"no audit in {found}: make it with readingsaudit.py run", stop.exception.code)
+
+
 class Run(unittest.TestCase):
 
     def gradle_command(self, *args, **kwargs):
-        with mock.patch.object(readingsaudit.subprocess, "call", return_value=3) as call, self.assertRaises(SystemExit) as stop:
+        with mock.patch.object(readingsaudit.subprocess, "Popen", **{"return_value.wait.return_value": 3}) as call, self.assertRaises(SystemExit) as stop:
             readingsaudit.run(Path("/fake/folder"), "Some.Test", *args, **kwargs)
         self.assertEqual(3, stop.exception.code)
         self.assertEqual("/fake/folder", call.call_args.kwargs["env"]["SONGCHECK_DIR"])
@@ -641,6 +1664,51 @@ class Run(unittest.TestCase):
         self.assertEqual(["nice", "-n", "10", box, "--max-workers=2", *tail], self.gradle_command())
         self.assertEqual(["nice", "-n", "10", "./gradlew", "--build-cache", *tail], self.gradle_command("./gradlew --build-cache"))
 
+    def test_passes_the_test_its_properties_last(self):
+        with mock.patch.object(readingsaudit.subprocess, "Popen", **{"return_value.wait.return_value": 0}) as call:
+            readingsaudit.songcheck(Path("/fake/folder"), "Some.Test", "./gradlew", props=("-PreadingsauditOut=/fake/out",))
+        self.assertEqual(["-PsongcheckTest=Some.Test", "-PreadingsauditOut=/fake/out"], call.call_args.args[0][-2:])
+
+
+class DataDir(unittest.TestCase):
+    """The audit lives where the agent cache's 3-day cleanup can't delete it, as the golden file names it."""
+
+    def test_the_variable_wins(self):
+        with mock.patch.dict(os.environ, {"READINGSAUDIT_DIR": "/somewhere"}):
+            self.assertEqual(readingsaudit.data_dir(), Path("/somewhere"))
+
+    def test_mr_keeps_it_in_its_data_disk_cache(self):
+        with tempfile.TemporaryDirectory() as mr, mock.patch.dict(os.environ, {"READINGSAUDIT_DIR": ""}):
+            self.assertEqual(readingsaudit.data_dir(Path(mr)), Path(mr) / "crosstune-anime-readings")
+
+    def test_elsewhere_it_is_in_the_home_cache_not_the_agent_cache(self):
+        with tempfile.TemporaryDirectory() as home, mock.patch.dict(os.environ, {"READINGSAUDIT_DIR": ""}):
+            got = readingsaudit.data_dir(Path(home) / "no-such-disk", Path(home))
+        self.assertEqual(got, Path(home) / ".cache" / "crosstune-anime-readings")
+
+    def test_on_mr_by_default_it_is_in_the_data_disk_cache_not_the_agent_cache(self):
+        def on_mr(path):
+            return path in (Path("/mnt/data/cache"), Path("/mnt/data/agent-cache"))
+        with mock.patch.object(Path, "is_dir", on_mr), mock.patch.dict(os.environ, {"READINGSAUDIT_DIR": ""}):
+            self.assertEqual(readingsaudit.data_dir(), Path("/mnt/data/cache/crosstune-anime-readings"))
+
+
+class AgentCache(unittest.TestCase):
+    """What's thrown away after, such as main's checkout for `lines`, goes where the cleanup deletes what's left."""
+
+    def test_mr_uses_its_data_disk_agent_cache(self):
+        def on_mr(path):
+            return path == Path("/mnt/data/agent-cache")
+        with mock.patch.object(Path, "is_dir", on_mr), mock.patch.object(Path, "mkdir") as made:
+            self.assertEqual(readingsaudit.agent_cache(), Path("/mnt/data/agent-cache"))
+        made.assert_called_once_with(parents=True, exist_ok=True)
+
+    def test_elsewhere_it_is_made_in_the_home_cache(self):
+        with tempfile.TemporaryDirectory() as home:
+            got = readingsaudit.agent_cache(Path(home) / "no-such-disk", Path(home))
+            self.assertTrue(got.is_dir())
+        self.assertEqual(got, Path(home) / ".cache" / "agent-cache")
+
 
 class Main(unittest.TestCase):
 
@@ -651,7 +1719,10 @@ class Main(unittest.TestCase):
             table.assert_called_once_with(Path("/fake"), "./gradlew")
             with mock.patch.object(readingsaudit, "run") as run:
                 readingsaudit.main(["run"])
-            run.assert_called_once_with(Path("/fake"), gradle=None)
+            run.assert_called_once_with(Path("/fake"), gradle=None, shared=False)
+            with mock.patch.object(readingsaudit, "run") as run:
+                readingsaudit.main(["run", "--shared", "--gradle", "./gradlew"])
+            run.assert_called_once_with(Path("/fake"), gradle="./gradlew", shared=True)
             with mock.patch.object(readingsaudit, "fetch") as fetch:
                 readingsaudit.main(["fetch", "--tag", TAG])
             fetch.assert_called_once_with(Path("/fake"), TAG)
@@ -659,7 +1730,7 @@ class Main(unittest.TestCase):
                 readingsaudit.main(["age"])
             self.assertEqual(1, stop.exception.code)
             self.assertEqual([readingsaudit.TABLE, readingsaudit.OLD_KANA, readingsaudit.OLD_KANA.with_name("shifted-words.txt"),
-                              readingsaudit.OLD_KANA.with_name("common-split-words.txt")],
+                              readingsaudit.OLD_KANA.with_name("common-split-words.txt"), readingsaudit.OLD_KANA.with_name(readingsaudit.MEANINGS)],
                                  age.call_args.args[0])
 
 
