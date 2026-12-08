@@ -6396,6 +6396,8 @@ class MainActivityTest {
 
         // The sheet offers the song with its artist.
         waitForText(string(R.string.song_search_title))
+        // The sheet opens loading, and the songs come in after it, later on a slow run.
+        waitForText("Machi No Dorufin")
         composeRule.onNodeWithText("Machi No Dorufin").performScrollTo().performClick()
         waitForResult()
 
@@ -6470,6 +6472,8 @@ class MainActivityTest {
         typeUrl("Kingo Hamada")
         click(string(R.string.search_button))
         waitForText(string(R.string.song_search_title))
+        // The sheet opens loading, and the songs come in after it, later on a slow run.
+        waitForText("Machi No Dorufin")
         composeRule.onNodeWithText("Machi No Dorufin").performScrollTo().performClick()
         waitForResult()
 

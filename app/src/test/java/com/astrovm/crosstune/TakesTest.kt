@@ -128,6 +128,51 @@ class TakesTest {
     }
 
     @Test
+    fun anAlbumTagNamingAnUnpluggedShowSaysLiveWhateverComesBeforeTheWord() {
+        // Issue #1582: "(MTV Unplugged)" is the concert, as "(Unplugged)" is, and so is a place after the word.
+        val shows = listOf(
+            "Quiet Rooms (MTV Unplugged)", "Quiet Rooms (Unplugged in New York)", "Quiet Rooms (Live & Unplugged)", "Quiet Rooms (Unplugged)",
+            "Quiet Rooms - Unplugged (Deluxe)", "Quiet Rooms (Unplugged) [Deluxe]", "Quiet Rooms [MTV Unplugged (Deluxe Edition)]",
+            "Quiet Rooms （ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ）", "(MTV Unplugged) Quiet Rooms", "Quiet Rooms (Unplugged at the Roundhouse)",
+            "Quiet Rooms (Unplugged from Studio 8H)", "Quiet Rooms (Unplugged Live)"
+        )
+        for (album in shows) assertTrue(album, Takes.namesUnpluggedShow(album, "Band"))
+        // With more of a name after it the word is a name, and a tag without the word says no show.
+        val names = listOf(
+            "Unplugged Hearts", "Unplugged Hearts (Deluxe)", "Songs - Unplugged Hearts", "Quiet Rooms (Unplugged Hearts Edition)",
+            "Quiet Rooms (Unplugged Version)", "Quiet Rooms (MTV)", "Quiet Rooms (Unpluggedness)", "Quiet Rooms -Unplugged", "Quiet Rooms"
+        )
+        for (album in names) assertFalse(album, Takes.namesUnpluggedShow(album, "Band"))
+    }
+
+    @Test
+    fun anAlbumNamedOnlyForAnUnpluggedShowSaysLiveOnceItsArtistIsOff() {
+        // Issue #1609: one store tags the concert's album, "Quiet Rooms (MTV Unplugged)", where another names it "MTV Unplugged".
+        val shows = listOf(
+            "Unplugged", "MTV Unplugged", "MTV Unplugged in New York", "MTV Unplugged (Deluxe Edition)", "MTV Unplugged in New York (25th Anniversary)", "Band: MTV Unplugged",
+            "MTV Unplugged - Band", "Band Unplugged", "A & B: MTV Unplugged", "A - MTV Unplugged", "ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ",
+            "MTV Unplugged: Live in Tokyo", "Band MTV Unplugged Sessions", "Unplugged in Tokyo", "Band - Unplugged in New York"
+        )
+        for (album in shows) assertTrue(album, Takes.namesUnpluggedShow(album, if (album.startsWith("A ")) "A & B" else "Band"))
+        // Another name, or another artist's, isn't the show; nor is an artist called "Unplugged"'s own album.
+        val names = listOf("Unplugged in", "Unplugged Hearts", "Unplugged at Home", "In Unplugged", "MTV", "Other: MTV Unplugged", "Other Unplugged in Tokyo")
+        for (album in names) assertFalse(album, Takes.namesUnpluggedShow(album, "Band"))
+        assertFalse(Takes.namesUnpluggedShow("Unplugged", "Unplugged"))
+    }
+
+    @Test
+    fun anAlbumWithATagOfAnotherTakeIsThatTakesNotTheShows() {
+        // The concert's karaoke, remix or instrumental is that take, whichever tag says so (PR #1590's review).
+        val others = listOf(
+            "Quiet Rooms (Karaoke Unplugged)", "Quiet Rooms (Unplugged Remix)", "Quiet Rooms (MTV Unplugged) [Remix]",
+            "Quiet Rooms [MTV Unplugged] (Karaoke Version)", "Quiet Rooms (MTV Unplugged) (Instrumental)", "MTV Unplugged (Instrumental)"
+        )
+        for (album in others) assertFalse(album, Takes.namesUnpluggedShow(album, "Band"))
+        // Other scripts aren't read yet: PR #1475 reads "(アンプラグド)".
+        assertFalse(Takes.namesUnpluggedShow("Quiet Rooms (MTV アンプラグド)", "Band"))
+    }
+
+    @Test
     fun aTagIsReadWhereverItsBracketsAndDashesAre() {
         // A bracket may open the name, close without opening, or hold another.
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("(Live) 偽の歌"))
