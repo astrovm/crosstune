@@ -159,7 +159,11 @@ class LyricsLineSheetTest {
         compose.mainClock.advanceTimeByFrame()
         // The first frame shows the line as it's written now, and no word of how it was written before is a link in it.
         compose.onNode(study and hasText(written)).assertExists()
-        runCatching { compose.onNode(study).performFirstLinkClick() }
+        try {
+            compose.onNode(study).performFirstLinkClick()
+        } catch (_: AssertionError) {
+            // No word a link yet is right too.
+        }
         val now = Readings.words(written, Script.KOREAN)
         assertEquals(emptyList<Word>(), looked.filterNot { it in now })
         // Then its words, read in Hangul, are the links.

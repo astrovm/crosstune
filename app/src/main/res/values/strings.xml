@@ -124,6 +124,11 @@
     <string name="history_title">Recent</string>
     <string name="search_recent">Search Recent</string>
     <string name="close_recent_search">Close search</string>
+    <!-- What TalkBack reads for the tap beside a sheet. Compose UI reads this name for the scrim of its bottom sheet, so a
+         string here replaces its own, whose German is "Tabelle schließen" (close table); InlineSheet, for a sheet drawn in
+         the screen, reads it too. Compose UI has folders of its own for some regions, which beat the language's, so the
+         app has one of each (values-pt-rBR, ...). SheetCloseLabelTest. -->
+    <string name="close_sheet">Close sheet</string>
     <string name="playlist_songs_title">Songs</string>
     <string name="play_all_button">Play all</string>
     <string name="play_all_progress">Finding songs… %1$d of %2$d</string>
@@ -188,7 +193,7 @@
     <string name="visual_heavy">Too heavy for this phone</string>
     <string name="visual_show">Show this one</string>
     <string name="visual_see">See it</string>
-    <string name="visuals_position" translatable="false">%1$d / %2$d</string>
+    <string name="visuals_position" translatable="false">%1$d\u00A0/\u00A0%2$d</string>
     <string name="visual_fps">%1$d fps</string>
     <string name="visual_kind_dancers">Dancers</string>
     <string name="visual_kind_drawing">Drawing</string>

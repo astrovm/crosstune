@@ -622,6 +622,18 @@ class SungWordsTest {
     }
 
     @Test
+    fun askedEachTimeTheFirstSecondsAreStillHeardAgainOnlyOnce() = runBlocking {
+        val microphone = FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }
+        val lengths = mutableListOf<Int>()
+        val listener = listener(microphone, hearing = { samples, _ -> lengths += samples.size; listOf(HeardWord("[MUSIC]", 320)) })
+        val told = mutableListOf<Sung>()
+        listener.hear(null) { told += it; true }
+        val again = 1_234L + SingingListener.AGAIN_SECONDS * 1000
+        assertEquals(listOf(1_234L, again), told.map { it.startedAtMs })
+        assertEquals(listOf(16_000 * SingingListener.FIRST_SECONDS, 16_000 * SingingListener.FIRST_SECONDS, 16_000 * SingingListener.SECONDS), lengths)
+    }
+
+    @Test
     fun theSecondsHeardAgainAreThoseFromAFewSecondsIn() = runBlocking {
         // Each second of sound says which second it is.
         val microphone = FakeMicrophone().apply { repeat(SingingListener.SECONDS) { second -> playSecond(second) } }

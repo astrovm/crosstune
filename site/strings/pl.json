@@ -92,7 +92,7 @@
     ],
     [
       "p",
-      "Ustawienia, ostatnie utwory, zapisane wiersze i fiszki do ćwiczeń zostają na Twoim telefonie i są wyłączone z kopii zapasowych Androida. Utwory zachowane offline trzymają na telefonie swoje teksty, tłumaczenia, akordy i okładki, pobrane przez Wi-Fi. Crosstune odczytuje link tylko wtedy, gdy go otwierasz, udostępniasz lub wklejasz, a schowek tylko wtedy, gdy użyjesz skrótu wklejania. Sprawdza, które aplikacje muzyczne są zainstalowane, aby je zaproponować."
+      "Ustawienia, ostatnie utwory, zapisane wiersze i fiszki do ćwiczeń zostają na Twoim telefonie i są wyłączone z kopii zapasowych Androida. Utwory zachowane offline trzymają na telefonie swoje teksty, tłumaczenia, akordy i okładki, pobrane przez Wi-Fi. Okładki zapisane na telefonie są pobierane ponownie z serwisu, z którego pochodzą, mniej więcej raz w tygodniu, tylko przez Wi-Fi, na wypadek zmiany obrazka. Zapytanie zawiera tylko datę, którą serwer nadał okładce, nigdy ETag, który serwer może ustawić inaczej dla każdego telefonu. Serwer bez daty, jak przy miniaturach YouTube, wysyła całą okładkę jeszcze raz, 10 do 30 KB, a Crosstune porównuje ją z tą, którą ma. Widżet też pyta, gdy się aktualizuje, więc zmieniona okładka pokazuje się tam bez otwierania aplikacji. Crosstune odczytuje link tylko wtedy, gdy go otwierasz, udostępniasz lub wklejasz, a schowek tylko wtedy, gdy użyjesz skrótu wklejania. Sprawdza, które aplikacje muzyczne są zainstalowane, aby je zaproponować."
     ],
     [
       "h2",

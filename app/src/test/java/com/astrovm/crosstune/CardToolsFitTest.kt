@@ -188,7 +188,7 @@ class CardToolsFitTest(private val language: String, private val widthDp: Int, p
         @JvmStatic
         @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}dp x{2} tv={3}")
         fun cases(): List<Array<Any>> {
-            val languages = listOf("en", "es", "pt-rBR", "de", "fr", "it", "nl", "pl", "ru", "tr", "in", "hi", "ja", "ko", "zh-rCN", "zh-rTW")
+            val languages = APP_LANGUAGES
             val phones = languages.flatMap { language -> listOf(320, 411).flatMap { width -> listOf(2f, 3.2f).map { scale -> arrayOf<Any>(language, width, scale, false) } } }
             return phones + languages.map { arrayOf<Any>(it, 960, 2f, true) }
         }

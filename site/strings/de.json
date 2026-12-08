@@ -92,7 +92,7 @@
     ],
     [
       "p",
-      "Deine Einstellungen, zuletzt geöffnete Songs, gespeicherte Zeilen und Übungskarten bleiben auf deinem Handy und sind von den Android-Sicherungen ausgenommen. Songs, die du für offline behältst, behalten Songtext, Übersetzungen, Akkorde und Cover auf dem Handy; sie werden über WLAN geladen. Crosstune liest einen Link nur, wenn du ihn öffnest, teilst oder einfügst, und die Zwischenablage nur, wenn du einen Einfüge-Kurzbefehl nutzt. Die App prüft, welche Musik-Apps installiert sind, um sie anzubieten."
+      "Deine Einstellungen, zuletzt geöffnete Songs, gespeicherte Zeilen und Übungskarten bleiben auf deinem Handy und sind von den Android-Sicherungen ausgenommen. Songs, die du für offline behältst, behalten Songtext, Übersetzungen, Akkorde und Cover auf dem Handy; sie werden über WLAN geladen. Auf dem Handy gespeicherte Cover werden etwa einmal pro Woche erneut bei dem Dienst angefragt, von dem sie stammen, nur über WLAN, falls sich das Bild geändert hat. Die Anfrage enthält nur das Datum, das der Server dem Cover gegeben hat, nie ein ETag, das ein Server für jedes Handy anders machen kann. Ein Server ohne Datum, wie bei den Vorschaubildern von YouTube, schickt das ganze Cover noch einmal, 10 bis 30 KB, und Crosstune vergleicht es mit dem vorhandenen. Das Widget fragt auch selbst nach, wenn es sich aktualisiert, damit ein geändertes Cover dort ohne Öffnen der App erscheint. Crosstune liest einen Link nur, wenn du ihn öffnest, teilst oder einfügst, und die Zwischenablage nur, wenn du einen Einfüge-Kurzbefehl nutzt. Die App prüft, welche Musik-Apps installiert sind, um sie anzubieten."
     ],
     [
       "h2",

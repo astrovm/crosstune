@@ -42,6 +42,11 @@
       "matchDatasources": ["docker"],
       "matchPackageNames": ["docker.io/library/eclipse-temurin", "eclipse-temurin"],
       "allowedVersions": "/^(25|29|33|37|41|45|49)(-jdk)?$/"
+    },
+    {
+      "description": "Keep Kotlin in its own PR so a Kotlin release CodeQL does not support yet (Issue #1585) does not block other dependency updates.",
+      "matchPackageNames": ["/^org\\.jetbrains\\.kotlin([.:]|$)/"],
+      "groupName": "kotlin"
     }
   ]
 }
