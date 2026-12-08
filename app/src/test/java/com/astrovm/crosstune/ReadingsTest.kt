@@ -4352,6 +4352,7 @@ class ReadingsTest {
                 "3分のいち" to "3ぶんのいち", "3分のひとつ" to "3ぶんのひとつ", "3分の何" to "3ぶんのなに",
                 // A tenth after 割 or 寸 is still ぶ.
                 "5割3分の休み" to "5わり3ぶのやすみ", "1寸5分の差" to "1すん5ぶのさ",
+                "1.5分の1" to "1.5ぶんの1",
             )
             fractions.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
             assertTrue("$withUniDic", read("3分の1日").reading.startsWith("3ぶんの"))
@@ -4359,6 +4360,7 @@ class ReadingsTest {
             val minutes = mapOf(
                 "駅まで10分の道" to "えきまで10ぷんのみち", "10分の数" to "10ぷんのかず", "10分の 休み" to "10ぷんの やすみ",
                 "10分のバス" to "10ぷんのばす",
+                "1.5分の休み" to "1.5ふんのやすみ", "1.1分の休み" to "1.1ぷんのやすみ", "１．１分の休み" to "1．1ぷんのやすみ",
             )
             minutes.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
             assertEquals("$withUniDic", listOf(Ruby("駅", "えき"), Ruby("まで10"), Ruby("分", "ぷん"), Ruby("の"), Ruby("道", "みち")), read("駅まで10分の道").parts)

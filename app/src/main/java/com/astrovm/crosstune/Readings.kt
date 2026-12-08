@@ -2248,7 +2248,7 @@ internal object Readings {
      */
     private fun minutesAt(pieces: List<Piece>, at: Int): Boolean {
         val piece = pieces[at]
-        val number = pieces.getOrNull(at - 1)?.surface?.let(::digitsOf)
+        val number = pieces.getOrNull(at - 1)?.surface?.let(::numberOf)
         val next = pieces.drop(at + 1).firstOrNull { it.surface.isNotBlank() }
         val first = next?.surface?.first()
         val word = first != null && (isHan(first) && first !in KANJI_NUMERALS || inKatakana(next))
