@@ -31,11 +31,11 @@ class RootShellTest {
     @Test
     fun itQuotesEachArgumentAndDrainsTheMergedOutputBeforeCheckingStatus() = runBlocking {
         withTimeout(5_000) {
-            val starts = mutableListOf<Pair<List<String>, Boolean>>()
+            val starts = mutableListOf<List<String>>()
             var status = 0
             var fails = false
-            val shell = RootShell(launch = { builder ->
-                starts += builder.command().toList() to builder.redirectErrorStream()
+            val shell = RootShell(start = { command ->
+                starts += command
                 if (fails) throw IOException("no su available")
                 Reply(status)
             })
@@ -46,10 +46,10 @@ class RootShellTest {
             fails = true
             assertFalse(shell.run(listOf("unavailable")))
             assertEquals(listOf(
-                listOf("su", "-c", "'id'") to true,
-                listOf("su", "-c", "'check' 'two words' 'user'\\''s value' ''") to true,
-                listOf("su", "-c", "'decline'") to true,
-                listOf("su", "-c", "'unavailable'") to true
+                listOf("su", "-c", "'id'"),
+                listOf("su", "-c", "'check' 'two words' 'user'\\''s value' ''"),
+                listOf("su", "-c", "'decline'"),
+                listOf("su", "-c", "'unavailable'")
             ), starts)
         }
     }

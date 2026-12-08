@@ -189,7 +189,7 @@ class SongListenerTest {
             checkNotNull((heard() as Heard.Song).copy(startedAtMs = index * 10_000L).clock) { "Expected (heard() as Heard.Song).copy(startedAtMs = index * 10_000L).clock to be non-null" }
         }
         // Where the words are guessed to be by one hearing is where the next hears them.
-        clocks.zipWithNext { one, next -> assertEquals(next.positionMs.toDouble(), one.positionAt(next.atMs).toDouble(), 100.0) }
+        clocks.zipWithNext().forEach { (one, next) -> assertEquals(next.positionMs.toDouble(), one.positionAt(next.atMs).toDouble(), 100.0) }
         // Saying nothing of it, or not as a number, it plays as fast as the recording matched.
         for (badSpeed in listOf("fast", "Infinity", "-Infinity")) {
             answer("""{"matches":[{"id":"1","offset":12.5,"timeskew":"$badSpeed"}],"track":{"title":"Demo"}}""")

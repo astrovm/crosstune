@@ -5,9 +5,12 @@ import android.content.ComponentName
 import android.content.IntentFilter
 import android.media.session.MediaController
 import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import androidx.media3.common.FlagSet
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
@@ -23,23 +26,40 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowMediaSessionManager
 import androidx.media3.session.MediaSession as Media3Session
 
 @RunWith(RobolectricTestRunner::class)
 class SessionModesTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val sessions = app.getSystemService(MediaSessionManager::class.java)
     private val session = MediaSession(app, "Test music")
     private val media = MediaController(app, session.sessionToken)
     private val looper = Looper.getMainLooper()
     private val shuffle = PlaybackStateCompat.ACTION_SET_SHUFFLE_MODE
     private val repeat = PlaybackStateCompat.ACTION_SET_REPEAT_MODE
 
+    @Before
+    fun setUp() {
+        val listener = ComponentName(app, NowPlayingListener::class.java)
+        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", listener.flattenToString())
+        NotificationManagerCompat.getEnabledListenerPackages(app)
+        shadowOf(sessions).addController(media)
+    }
+
     @After
-    fun release() = session.release()
+    fun release() {
+        session.release()
+        shadowOf(looper).idle()
+        ShadowMediaSessionManager.reset()
+        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
+        NotificationManagerCompat.getEnabledListenerPackages(app)
+    }
 
     private fun advertise(actions: Long) {
         shadowOf(media).setPlaybackState(PlaybackState.Builder().setActions(actions).build())
@@ -60,10 +80,10 @@ class SessionModesTest {
         val made = SettableFuture.create<SessionToken>()
         val connected = SettableFuture.create<Player>()
         val player = ModesPlayer()
-        val modes = SessionModes(app, tokenFor = {
+        val modes = SessionModes(app, throughMedia3(app, tokenFor = {
             tokens += it
             made
-        }, connectTo = { connected })
+        }, connectTo = { connected }))
 
         assertNull(modes.shuffles(media))
         assertNull(modes.repeats(media))
@@ -95,9 +115,9 @@ class SessionModesTest {
         advertise(shuffle or repeat)
         val player = ModesPlayer()
         val token = media3Token()
-        val modes = SessionModes(app, tokenFor = { Futures.immediateFuture(token) }, connectTo = { Futures.immediateFuture(player.player) })
+        val modes = SessionModes(app, throughMedia3(app, tokenFor = { Futures.immediateFuture(token) }, connectTo = { Futures.immediateFuture(player.player) }))
         val changes = mutableListOf<Pair<Boolean?, Repeat?>>()
-        val stop = modes.watch(media, Handler(looper)) { changes += modes.shuffles(media) to modes.repeats(media) }
+        val stop = modes.watch(media, Handler(looper)) { changes += modes.shuffles(media) to it }
         shadowOf(looper).idle()
         assertEquals(listOf(false to Repeat.OFF), changes)
 
@@ -137,9 +157,9 @@ class SessionModesTest {
         advertise(shuffle or repeat)
         val token = media3Token()
         val cannotRead = IllegalStateException("The player's session is gone")
-        val refused = SessionModes(app, tokenFor = { Futures.immediateFailedFuture(cannotRead) }, connectTo = { error("A refused token cannot be used") })
-        val lost = SessionModes(app, tokenFor = { Futures.immediateFuture(token) }, connectTo = { Futures.immediateFailedFuture<Player>(cannotRead) })
-        val cannotStart = SessionModes(app, tokenFor = { Futures.immediateFuture(token) }, connectTo = { throw cannotRead })
+        val refused = SessionModes(app, throughMedia3(app, tokenFor = { Futures.immediateFailedFuture(cannotRead) }, connectTo = { error("A refused token cannot be used") }))
+        val lost = SessionModes(app, throughMedia3(app, tokenFor = { Futures.immediateFuture(token) }, connectTo = { Futures.immediateFailedFuture<Player>(cannotRead) }))
+        val cannotStart = SessionModes(app, throughMedia3(app, tokenFor = { Futures.immediateFuture(token) }, connectTo = { throw cannotRead }))
         for (modes in listOf(refused, lost, cannotStart)) {
             val unwatch = modes.watch(media, Handler(looper)) { error("No modes were reported") }
             modes.repeat(media, Repeat.ONE)
@@ -164,7 +184,7 @@ class SessionModesTest {
         }
         val other = Media3Session.Builder(app, player).build()
         try {
-            val modes = SessionModes(app, tokenFor = { Futures.immediateFuture(other.token) })
+            val modes = SessionModes(app, throughMedia3(app, tokenFor = { Futures.immediateFuture(other.token) }))
             assertNull(modes.shuffles(media))
             shadowOf(looper).idle()
 
@@ -190,6 +210,11 @@ class SessionModesTest {
                         listeners += Player.Listener::class.java.cast(args[0])
                         null
                     }
+                    "removeListener" -> {
+                        listeners -= Player.Listener::class.java.cast(args[0])
+                        null
+                    }
+                    "release" -> null
                     "getShuffleModeEnabled" -> shuffles
                     "getRepeatMode" -> repeats
                     "setShuffleModeEnabled" -> {

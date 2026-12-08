@@ -4,17 +4,14 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.regex.Pattern;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
-import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.IntInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
-import org.objectweb.asm.tree.LocalVariableNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
@@ -29,26 +26,25 @@ import org.pitest.classinfo.ClassByteArraySource;
 /**
  * What Kotlin and Compose add to the app's code rather than what it says, which no test of the app
  * can tell is changed:
- * - Compose's bit masks of which arguments changed ($changed, $dirty, $default) and of which classes
- *   are stable ($stable), and its checks on the Composer, like whether to skip. These are the
- *   compiler's calling convention, not the app's conditions.
+ * - Compose's bit masks of which classes are stable ($stable), and its checks on the Composer, like
+ *   whether to skip. They only change how much gets drawn again. Its masks of which arguments changed
+ *   ($changed, $dirty, $default) and whether a key changed (Composer.changed) stay: they also decide
+ *   what's shown, as when a default is filled in or a remember worked out again, and ComposeShape
+ *   names each mutant of them with what kills it.
  * - A coroutine's state machine: whether a call suspended, and the Unit it returns, which nothing reads.
  * Their mutants are described as any other's, like "negated conditional", so they're told by where
  * the values the mutated instruction takes come from.
  */
 final class GeneratedCode {
 
-    private static final Pattern MASK = Pattern.compile("\\$(changed|dirty|default)\\d*");
     private static final String COMPOSER = "androidx/compose/runtime/Composer";
-    private static final Set<String> COMPOSER_CHECKS = Set.of(
-        "changed", "changedInstance", "getInserting", "getSkipping", "shouldExecute", "endRestartGroup");
+    private static final Set<String> COMPOSER_CHECKS = Set.of("getInserting", "getSkipping", "shouldExecute");
     private static final String SUSPEND_LAMBDA = "kotlin/coroutines/jvm/internal/SuspendLambda";
     private static final String DISPOSAL = "androidx/compose/runtime/DisposableEffectResult";
 
     private final MethodNode method;
     private final boolean suspendLambda;
     private final Frame<SourceValue>[] frames;
-    private final Set<Integer> maskArguments;
 
     /** For [method] of the class [owner], which extends [superName]; null when it can't be read. */
     static GeneratedCode of(String owner, String superName, MethodNode method) {
@@ -63,7 +59,6 @@ final class GeneratedCode {
         this.method = method;
         this.suspendLambda = suspendLambda;
         this.frames = frames;
-        this.maskArguments = maskArguments(method);
     }
 
     /** Whether [method] is a bridge, which only hands its arguments on to the method it stands for. */
@@ -524,7 +519,7 @@ final class GeneratedCode {
         return false;
     }
 
-    /** Compose turns comparisons such as a change-mask check into 0 or 1 before combining them. */
+    /** Compose turns comparisons such as a composer check into 0 or 1 before combining them. */
     private boolean generatedBoolean(SourceValue value, Set<AbstractInsnNode> seen) {
         if (value.insns.size() != 2) return false;
         AbstractInsnNode first = null;
@@ -556,7 +551,7 @@ final class GeneratedCode {
         return next;
     }
 
-    /** Compose's: a call on the Composer, or whether a class is stable. */
+    /** Compose's: a call on the Composer but whether something changed or a restart scope, or whether a class is stable. */
     private static boolean composersOwn(AbstractInsnNode source) {
         if (source instanceof MethodInsnNode call) {
             return COMPOSER.equals(call.owner) && COMPOSER_CHECKS.contains(call.name)
@@ -581,15 +576,9 @@ final class GeneratedCode {
             || suspendLambda && method.name.equals("invoke") && call.name.equals("invokeSuspend");
     }
 
-    /** A mask by its name, or an int kept in a local of its own, by what was stored there. */
+    /** An int kept in a local of its own, by what was stored there. */
     private boolean generated(VarInsnNode load, Set<AbstractInsnNode> seen) {
-        // Inlining gives a local another scope suffix, e.g. $changed\22.
-        String name = nameOf(load);
-        int suffix = name.indexOf('\\');
-        if (MASK.matcher(suffix < 0 ? name : name.substring(0, suffix)).matches()) return true;
-        Set<AbstractInsnNode> stores = storesTo(load);
-        if (stores.isEmpty() && maskArguments.contains(load.var)) return true;
-        for (AbstractInsnNode store : stores) {
+        for (AbstractInsnNode store : storesTo(load)) {
             if (!seen.add(store)) continue;
             if (store.getOpcode() == Opcodes.ISTORE && takesGenerated(store, seen)) return true;
         }
@@ -597,15 +586,15 @@ final class GeneratedCode {
     }
 
     /**
-     * An object local holding the coroutine's marker or Unit, or a Compose restart scope.
-     * App values such as what's remembered can also come from Composer calls.
+     * An object local holding the coroutine's marker or Unit. Only those are followed into object
+     * locals, as app values such as what's remembered can also come from Composer calls.
      */
     private boolean heldRuntimeValue(VarInsnNode load) {
         for (AbstractInsnNode store : storesTo(load)) {
             Frame<SourceValue> frame = frames[method.instructions.indexOf(store)];
             if (store.getOpcode() != Opcodes.ASTORE || frame == null) continue;
             for (AbstractInsnNode source : frame.getStack(frame.getStackSize() - 1).insns) {
-                if (kotlinsOwn(source) || source instanceof MethodInsnNode call && COMPOSER.equals(call.owner) && call.name.equals("endRestartGroup")) return true;
+                if (kotlinsOwn(source)) return true;
             }
         }
         return false;
@@ -614,31 +603,6 @@ final class GeneratedCode {
     private Set<AbstractInsnNode> storesTo(VarInsnNode load) {
         Frame<SourceValue> frame = frames[method.instructions.indexOf(load)];
         return frame == null ? Set.of() : frame.getLocal(load.var).insns;
-    }
-
-    private String nameOf(VarInsnNode load) {
-        int at = method.instructions.indexOf(load);
-        if (method.localVariables == null) return "";
-        for (LocalVariableNode local : method.localVariables) {
-            if (local.index == load.var && method.instructions.indexOf(local.start) <= at && at < method.instructions.indexOf(local.end)) return local.name;
-        }
-        return "";
-    }
-
-    /** The compiler adds only masks after the Composer. The default mask can have no local name. */
-    private static Set<Integer> maskArguments(MethodNode method) {
-        Set<Integer> slots = new HashSet<>();
-        int slot = (method.access & Opcodes.ACC_STATIC) != 0 ? 0 : 1;
-        boolean masks = false;
-        for (Type argument : Type.getArgumentTypes(method.desc)) {
-            if (masks) {
-                if (argument.getSort() != Type.INT) return Set.of();
-                slots.add(slot);
-            }
-            masks |= argument.getSort() == Type.OBJECT && COMPOSER.equals(argument.getInternalName());
-            slot += argument.getSize();
-        }
-        return slots;
     }
 
     /** How many values off the stack an instruction a mutant can change takes. */

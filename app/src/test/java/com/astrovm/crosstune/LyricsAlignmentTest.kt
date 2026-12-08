@@ -70,7 +70,7 @@ class LyricsAlignmentTest {
 
     private fun layoutOf(node: SemanticsNode): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
-        checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action) { "Expected node.config[SemanticsActions.GetTextLayoutResult].action to be non-null" }(results)
+        assertTrue(checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action) { "Expected node.config[SemanticsActions.GetTextLayoutResult].action to be non-null" }(results))
         return results.single()
     }
 
@@ -178,11 +178,11 @@ class LyricsAlignmentTest {
         val node = composeRule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().first { it.config.contains(ReadingsShown) }
         assertEquals(listOf("よぞら", "ほし"), node.config[ReadingsShown])
         val layout = layoutOf(node)
-        // Over where the pieces are laid out, which is away from the edge now.
-        val places = readingPlaces(parts, layout)
-        assertEquals((layout.getBoundingBox(0).left + layout.getBoundingBox(1).right) / 2, places[0].center, 0.5f)
-        assertEquals((layout.getBoundingBox(3).left + layout.getBoundingBox(3).right) / 2, places[1].center, 0.5f)
-        assertTrue(places[0].center > padding * 2)
+        // Drawn over where the pieces are laid out, which is away from the edge now.
+        val drawn = node.config[ReadingsDrawn].map { (it.left + it.right) / 2 }
+        assertEquals((layout.getBoundingBox(0).left + layout.getBoundingBox(1).right) / 2, drawn[0], 0.5f)
+        assertEquals((layout.getBoundingBox(3).left + layout.getBoundingBox(3).right) / 2, drawn[1], 0.5f)
+        assertTrue(drawn[0] > padding * 2)
         shot("READINGS_SCREENSHOT")
     }
 

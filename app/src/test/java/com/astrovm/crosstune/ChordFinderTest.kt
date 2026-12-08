@@ -7,6 +7,7 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -16,6 +17,7 @@ import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.After
 import org.junit.Test
@@ -1107,6 +1109,95 @@ Singing to the morning light</div>"""
         assertEquals(setOf(LOOKUPS), readFrom)
     }
 
+    /** River Road's chords on Ultimate Guitar. */
+    private fun riverOnUltimateGuitar() {
+        fake.handler = { request ->
+            answer(
+                request,
+                mapOf(
+                    "https://www.ultimate-guitar.com/search.php" to ugSearch(ugResult("https://tabs.ultimate-guitar.com/tab/few-1", "River Road", "The Walkers", 3)),
+                    "https://tabs.ultimate-guitar.com/tab/few-1" to ugTab(ugWalking)
+                )
+            )
+        }
+    }
+
+    /** [lines], noting in [readFrom] each thread that reads them. */
+    private fun readOn(lines: List<String>, readFrom: MutableSet<String>): List<String> = object : AbstractList<String>() {
+        override val size get() = lines.size
+        override fun get(index: Int) = lines[index].also { readFrom += Thread.currentThread().name.substringBefore(" @") }
+    }
+
+    /** A finder that keeps what it finds on disk, as the app's does. */
+    private fun keeping() = finder(LookupCache(File.createTempFile("chords", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined))
+
+    @Test
+    fun theSameLinesAskedAgainHaveTheirChordsAtOnceWhereAsked() {
+        riverOnUltimateGuitar()
+        val finder = keeping()
+        val first = chords(river, english, finder)
+        assertTrue(first is ChordFinder.Chords.Found)
+        // Opened again, e.g. translated into another language since: no wait for another thread, so they show with the words.
+        // Kept on disk too, the sheet would come from there all the same, a thread later.
+        val readFrom = mutableSetOf<String>()
+        assertEquals(first, chords(river, readOn(english, readFrom), finder))
+        assertEquals(setOf(Thread.currentThread().name), readFrom)
+
+        // Other lines are placed again, away from whoever asked.
+        readFrom.clear()
+        assertEquals(first, chords(river, readOn(english.take(1), readFrom), finder))
+        assertTrue(readFrom.toString(), LOOKUPS in readFrom)
+    }
+
+    @Test
+    fun linesAskedForBySomethingElseLeaveTheScreensAtOnce() {
+        riverOnUltimateGuitar()
+        val finder = keeping()
+        val first = chords(river, english, finder)
+        // Keeping the song offline asks with the words as found, which can be other lines than the screen's, as timed by ear.
+        val asFound = listOf(english[0], "", english[1])
+        assertEquals(first, chords(river, asFound, finder))
+        val readFrom = mutableSetOf<String>()
+        assertEquals(first, chords(river, readOn(english, readFrom), finder))
+        assertEquals(setOf(Thread.currentThread().name), readFrom)
+        readFrom.clear()
+        assertEquals(first, chords(river, readOn(asFound, readFrom), finder))
+        assertEquals(setOf(Thread.currentThread().name), readFrom)
+    }
+
+    @Test
+    fun aSheetShownFirstIsStillPinnedWhenTheSongsKeptOffline() {
+        riverOnUltimateGuitar()
+        val cache = LookupCache(File.createTempFile("chords", ".json").apply { delete(); deleteOnExit() }, Dispatchers.Unconfined)
+        val finder = finder(cache)
+        val shown = chords(river, english, finder)
+        // Kept offline with the very lines the screen asked with: the sheet's pinned, so Android clearing the cache leaves it.
+        assertEquals(shown, runBlocking { withContext(Pinning("liked")) { finder.chordsOf(river, english) } })
+        assertTrue(runBlocking { cache.pinnedSize() } > 0)
+    }
+
+    @Test
+    fun linesASheetDidntFitArentAnsweredWithTheNextSheetFound() {
+        riverOnUltimateGuitar()
+        val finder = keeping()
+        assertTrue(chords(river, english, finder) is ChordFinder.Chords.Found)
+        // Other words of the same song, which the first sheet doesn't fit, have a sheet of their own.
+        val other = listOf("Dancing under silver rain", "Falling into yesterday")
+        fake.handler = { request ->
+            answer(
+                request,
+                mapOf(
+                    "https://www.ultimate-guitar.com/search.php" to ugSearch(ugResult("https://tabs.ultimate-guitar.com/tab/other-1", "River Road", "The Walkers", 3)),
+                    "https://tabs.ultimate-guitar.com/tab/other-1" to ugTab("[tab][ch]Am[/ch]\nDancing under silver rain[/tab]\n[tab][ch]F[/ch]\nFalling into yesterday[/tab]")
+                )
+            )
+        }
+        val second = chords(river, other, finder) as ChordFinder.Chords.Found
+        // The first lines, asked again, never get the second sheet, which doesn't fit them.
+        fake.handler = { throw IOException("offline") }
+        assertNotEquals(second, chords(river, english, finder))
+    }
+
     @Test
     fun aTitleIsLookedUpWithoutWhatItAddsInBrackets() {
         val words = listOf("川の道を歩いていく", "朝の光に歌っている")
@@ -2102,6 +2193,18 @@ Singing to the morning light</div>"""
         }))
         assertEquals(chordWikiViewUrl(page), (answer as? ChordFinder.Chords.Found)?.sheet?.url)
         assertTrue(queries.toString(), queries.none { "CV:" in it })
+    }
+
+    @Test
+    fun theFirstOfTwoArtistsWrittenWithASlashIsSearchedForOnChordWiki() {
+        // Issue #1474: "川村ミナ/Blue Sky Band" credits two artists; ChordWiki is searched by the song and the first.
+        noOtherChordSites()
+        val queries = mutableListOf<String>()
+        chords(MusicMetadata("川の道", "川村ミナ/Blue Sky Band"), japanese, withWiki(ChordWikiPages { url ->
+            if ("search.html" in url) queries += java.net.URLDecoder.decode(url, "UTF-8").substringAfter("q=")
+            ""
+        }))
+        assertEquals(listOf("川の道 川村ミナ"), queries.distinct())
     }
 
     @Test

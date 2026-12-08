@@ -141,7 +141,12 @@ internal class SingingListener(
                         record(recording, again) { startedAt, part ->
                             // Told back where it was asked, while the rest is still heard.
                             // Nothing heard in them tells nothing.
-                            if (first != null) this@coroutineScope.launch { words(file, part, language)?.ifEmpty { null }?.let { if (first(Sung(startedAt, it))) hearAgain(file, again.await(), language, first) } }
+                            if (first != null) this@coroutineScope.launch {
+                                if (tell(file, startedAt to part, language, first) == true) {
+                                    // Heard again only once: what's said to the seconds again would ask for nothing more.
+                                    tell(file, again.await(), language, first)
+                                }
+                            }
                         }
                     }
                     // Sound that ended before them has none to hear again.
@@ -159,10 +164,9 @@ internal class SingingListener(
         return Sung(heard.first, words)
     }
 
-    /** The sound in [part], from when it started, heard with [model] and told [first]. */
-    private suspend fun hearAgain(model: File, part: Pair<Long, ShortArray>, language: String?, first: suspend (Sung) -> Boolean) {
+    /** The sound in [part], from when it started, heard with [model] and told [first]: whether it says to hear the first seconds again; null when nothing's heard in it. */
+    private suspend fun tell(model: File, part: Pair<Long, ShortArray>, language: String?, first: suspend (Sung) -> Boolean): Boolean? =
         words(model, part.second, language)?.ifEmpty { null }?.let { first(Sung(part.first, it)) }
-    }
 
     /** The words sung in [audio], heard with [model], in [language] when it's known: none when none are sung; null when it can't be loaded or fails on them. */
     private suspend fun words(model: File, audio: ShortArray, language: String?): List<HeardWord>? = withContext(computeDispatcher) {

@@ -5,11 +5,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.test.performClick
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.captureToImage
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
@@ -50,7 +50,7 @@ class WordsAsPickerTest {
     val compose = createComposeRule()
 
     @Test
-    fun longLabelsAtDoubleFontSizeKeepTheSegmentsAligned() {
+    fun longLabelsAtDoubleFontSizeGoOneUnderAnotherAcrossTheRowRatherThanBeCutShort() {
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 2f)) {
                 CrosstuneTheme {
@@ -63,9 +63,11 @@ class WordsAsPickerTest {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val bounds = listOf(R.string.lyrics_as_written, R.string.lyrics_only_kana, R.string.lyrics_only_latin)
             .map { compose.onNodeWithContentDescription(app.getString(it)).getBoundsInRoot() }
+        // Three labels of this length don't fit a third of 280 dp at this size, so each gets a row of its own, as wide as the picker.
+        bounds.zipWithNext().forEach { (above, below) -> assertTrue("$below is not under $above", below.top >= above.bottom) }
         bounds.drop(1).forEach {
-            assertEquals(bounds.first().top.value, it.top.value, 1f)
-            assertEquals(bounds.first().bottom.value, it.bottom.value, 1f)
+            assertEquals(bounds.first().left.value, it.left.value, 1f)
+            assertEquals(bounds.first().right.value, it.right.value, 1f)
         }
     }
     @Test
@@ -315,5 +317,29 @@ class WordsAsPickerTest {
         compose.waitForIdle()
         assertEquals(0.5f, play().shade, 0.001f)
         assertEquals(VISUALS_CEILING, play().ceiling, 0.001f)
+    }
+
+    @Test
+    fun changingTheScriptUpdatesWhichChoiceASegmentPicks() {
+        var script by mutableStateOf(Script.JAPANESE)
+        var picked: WordsAs? = null
+        val onChange: (WordsAs) -> Unit = { picked = it }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 1f)) {
+                CrosstuneTheme {
+                    Box(Modifier.width(320.dp)) {
+                        WordsAsPicker(script, WordsAs.WRITTEN, onChange)
+                    }
+                }
+            }
+        }
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val written = compose.onNodeWithContentDescription(app.getString(R.string.lyrics_as_written)).getBoundsInRoot()
+        val latin = compose.onNodeWithContentDescription(app.getString(R.string.lyrics_only_latin)).getBoundsInRoot()
+        assertEquals("Choices should share one row at 320 dp", written.top.value, latin.top.value, 1f)
+        compose.runOnIdle { script = Script.KOREAN }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(app.getString(R.string.lyrics_only_latin)).performClick()
+        assertEquals(WordsAs.LATIN, picked)
     }
 }

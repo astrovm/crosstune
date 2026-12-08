@@ -339,9 +339,9 @@ private fun FloatingSettings(state: UiState, actions: FloatingActions, onLock: (
                     if (save) actions.onSave() else actions.onChange(options.copy(background = value), false)
                 }, icon = R.drawable.ic_shade)
             }
-            MenuSwitch(R.string.floating_previous_line, options.previousLine) { actions.onChange(options.copy(previousLine = it), true) }
-            MenuSwitch(R.string.floating_next_line, options.nextLine) { actions.onChange(options.copy(nextLine = it), true) }
-            MenuSwitch(R.string.floating_visuals, options.visuals) { actions.onChange(options.copy(visuals = it), true) }
+            MenuSwitch(R.string.floating_previous_line, options.previousLine, icon = null, style = MaterialTheme.typography.bodyLarge, modifier = Modifier) { actions.onChange(options.copy(previousLine = it), true) }
+            MenuSwitch(R.string.floating_next_line, options.nextLine, icon = null, style = MaterialTheme.typography.bodyLarge, modifier = Modifier) { actions.onChange(options.copy(nextLine = it), true) }
+            MenuSwitch(R.string.floating_visuals, options.visuals, icon = null, style = MaterialTheme.typography.bodyLarge, modifier = Modifier) { actions.onChange(options.copy(visuals = it), true) }
             TextButton(onClick = onLock, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 AppIcon(R.drawable.ic_lock, contentDescription = null)
                 Text(stringResource(R.string.floating_lock), modifier = Modifier.weight(1f).padding(start = 12.dp))

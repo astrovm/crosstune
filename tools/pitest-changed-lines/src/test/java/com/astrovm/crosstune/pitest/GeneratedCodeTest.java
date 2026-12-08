@@ -260,14 +260,25 @@ public class GeneratedCodeTest {
     }
 
     @Test
-    public void aMaskOfWhatChangedIsCompose() {
+    public void aMaskOfWhatChangedIsKept() {
+        // It decides what's shown too: ComposeShape names it instead.
         MethodNode method = checking(m -> {
             m.visitVarInsn(Opcodes.ILOAD, 2);
             m.visitInsn(Opcodes.ICONST_3);
             m.visitInsn(Opcodes.IAND);
         });
-        assertTrue(generated(method, Opcodes.IAND));
-        assertTrue(generated(method, Opcodes.IFEQ));
+        assertFalse(generated(method, Opcodes.IAND));
+        assertFalse(generated(method, Opcodes.IFEQ));
+    }
+
+    @Test
+    public void whetherAKeyChangedIsKept() {
+        MethodNode method = checking(m -> {
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitVarInsn(Opcodes.ILOAD, 0);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "changed", "(I)Z", true);
+        });
+        assertFalse(generated(method, Opcodes.IFEQ));
     }
 
     @Test
@@ -546,50 +557,43 @@ public class GeneratedCodeTest {
     }
 
     @Test
-    public void theUnnamedDefaultArgumentMaskIsCompose() {
+    public void theUnnamedDefaultArgumentMaskIsKept() {
         MethodNode method = checking(m -> {
             m.visitVarInsn(Opcodes.ILOAD, 3);
             m.visitInsn(Opcodes.ICONST_1);
             m.visitInsn(Opcodes.IAND);
         });
-        assertTrue(generated(method, Opcodes.IAND));
-        assertTrue(generated(method, Opcodes.IFEQ));
+        assertFalse(generated(method, Opcodes.IAND));
+        assertFalse(generated(method, Opcodes.IFEQ));
     }
 
     @Test
-    public void anInlinedComposablesChangeMaskIsCompose() {
+    public void anInlinedComposablesChangeMaskIsKept() {
         MethodNode method = checking(m -> {
             m.visitVarInsn(Opcodes.ILOAD, 0);
             m.visitVarInsn(Opcodes.ISTORE, 5);
             m.visitVarInsn(Opcodes.ILOAD, 5);
         });
-        assertTrue(generated(method, Opcodes.IFEQ));
-    }
-
-    @Test
-    public void aFormerMaskSlotCanHoldAnAppValue() {
-        MethodNode method = checking(m -> {
-            m.visitVarInsn(Opcodes.ILOAD, 0);
-            m.visitVarInsn(Opcodes.ISTORE, 3);
-            m.visitVarInsn(Opcodes.ILOAD, 3);
-        });
         assertFalse(generated(method, Opcodes.IFEQ));
     }
 
     @Test
-    public void aChangedMaskTestTurnedIntoABooleanIsStillCompose() {
-        assertTrue(generated(orWithBooleanFrom(2), Opcodes.IOR));
-        assertFalse(generated(orWithBooleanFrom(0), Opcodes.IOR));
+    public void aComposerCheckTurnedIntoABooleanIsStillCompose() {
+        assertTrue(generated(orWithBoolean(true), Opcodes.IOR));
+        assertFalse(generated(orWithBoolean(false), Opcodes.IOR));
     }
 
-    private static MethodNode orWithBooleanFrom(int local) {
+    private static MethodNode orWithBoolean(boolean composer) {
         return checking(m -> {
             Label no = new Label();
             Label joined = new Label();
             m.visitInsn(Opcodes.ICONST_0);
-            m.visitVarInsn(Opcodes.ILOAD, local);
-            m.visitInsn(Opcodes.ICONST_1);
-            m.visitInsn(Opcodes.IAND);
+            if (composer) {
+                m.visitVarInsn(Opcodes.ALOAD, 1);
+                m.visitMethodInsn(Opcodes.INVOKEINTERFACE, COMPOSER, "getInserting", "()Z", true);
+            } else {
+                m.visitVarInsn(Opcodes.ILOAD, 0);
+            }
             m.visitJumpInsn(Opcodes.IFEQ, no);
             m.visitInsn(Opcodes.ICONST_1);
             m.visitJumpInsn(Opcodes.GOTO, joined);
@@ -776,8 +780,9 @@ public class GeneratedCodeTest {
     }
 
     @Test
-    public void checkingForARestartScopeIsComposeEvenThroughALocalAndDup() {
-        assertTrue(generated(nullCheck("endRestartGroup", "Landroidx/compose/runtime/ScopeUpdateScope;"), Opcodes.IFNULL));
+    public void checkingForARestartScopeIsKept() {
+        // ComposeShape names the restart scope check instead of dropping it.
+        assertFalse(generated(nullCheck("endRestartGroup", "Landroidx/compose/runtime/ScopeUpdateScope;"), Opcodes.IFNULL));
         assertFalse(generated(nullCheck("rememberedValue", "Ljava/lang/Object;"), Opcodes.IFNULL));
     }
 
@@ -802,9 +807,10 @@ public class GeneratedCodeTest {
     }
 
     @Test
-    public void aMaskKeptInALocalOfItsOwnIsStillCompose() {
+    public void whatTheComposerSaysKeptInALocalOfItsOwnIsStillCompose() {
         MethodNode method = checking(m -> {
-            m.visitVarInsn(Opcodes.ILOAD, 2);
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "getInserting", "()Z", true);
             m.visitInsn(Opcodes.ICONST_1);
             m.visitInsn(Opcodes.IOR);
             m.visitVarInsn(Opcodes.ISTORE, 4);
@@ -830,13 +836,13 @@ public class GeneratedCodeTest {
     }
 
     @Test
-    public void aMaskComparedAndOrdWithAnotherCheckIsCompose() {
+    public void aMaskComparedAndOrdWithAnotherCheckIsKept() {
         MethodNode method = checking(m -> {
             compared(m, 2);
             m.visitInsn(Opcodes.ICONST_0);
             m.visitInsn(Opcodes.IOR);
         });
-        assertTrue(generated(method, Opcodes.IOR));
+        assertFalse(generated(method, Opcodes.IOR));
     }
 
     @Test
@@ -850,7 +856,7 @@ public class GeneratedCodeTest {
     }
 
     @Test
-    public void whetherAComposableReadAnythingToBeDrawnAgainIsCompose() {
+    public void whetherAComposableReadAnythingToBeDrawnAgainIsKept() {
         MethodNode method = checking(m -> {
             Label none = new Label();
             m.visitVarInsn(Opcodes.ALOAD, 1);
@@ -861,11 +867,11 @@ public class GeneratedCodeTest {
             m.visitLabel(none);
             m.visitInsn(Opcodes.ICONST_0);
         });
-        assertTrue(generated(method, Opcodes.IFNULL));
+        assertFalse(generated(method, Opcodes.IFNULL));
     }
 
     @Test
-    public void aRestartScopeDuplicatedToBeCheckedForNullIsCompose() {
+    public void aRestartScopeDuplicatedToBeCheckedForNullIsKept() {
         MethodNode method = checking(m -> {
             Label none = new Label();
             m.visitVarInsn(Opcodes.ALOAD, 1);
@@ -876,13 +882,13 @@ public class GeneratedCodeTest {
             m.visitInsn(Opcodes.POP);
             m.visitInsn(Opcodes.ICONST_0);
         });
-        assertTrue(generated(method, Opcodes.IFNULL));
+        assertFalse(generated(method, Opcodes.IFNULL));
     }
 
     @Test
-    public void theLastIntAfterTheComposerIsComposesDefaultsEvenWithoutAName() {
+    public void theLastIntAfterTheComposerIsKeptEvenWithoutAName() {
         MethodNode method = unnamed(3);
-        assertTrue(generated(method, Opcodes.IAND));
+        assertFalse(generated(method, Opcodes.IAND));
     }
 
     @Test

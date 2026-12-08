@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -37,7 +38,9 @@ internal class PlayQueue(
     /** Whether an app is installed; see [sameApp]. */
     private val installed: (String) -> Boolean = { false },
     /** Whether the screen's turned on for Spotify to play the next song, as set in Settings. */
-    private val wakes: () -> Boolean = { false }
+    private val wakes: () -> Boolean = { false },
+    /** The time, for how long a song's played across the waits for it, see [HeldPlay]. */
+    private val now: () -> Long = SystemClock::elapsedRealtime
 ) {
     private var playing: Playing? = null
         set(value) {
@@ -107,6 +110,7 @@ internal class PlayQueue(
     /** Stops playing through the playlist; the app plays on as it would. */
     fun stop() {
         onLast.value = null
+        back?.cancel()
         job?.cancel()
         job = null
         forgetNext()
@@ -247,6 +251,7 @@ internal class PlayQueue(
      * its own link where it plays none asked for; one that isn't found there is left out.
      */
     private suspend fun playSong(queue: Playing) {
+        back?.cancel()
         val song = queue.tracks.getOrNull(queue.to) ?: return stop()
         at = -1
         save(queue.copy(to = queue.to + 1, part = listOf(song), first = null, heard = emptySet()))
@@ -265,15 +270,42 @@ internal class PlayQueue(
      * paused, so the list waits.
      */
     private suspend fun openSong(queue: Playing, song: MusicMetadata, link: String) {
-        val inUse = playback.unlocked()
+        val mayComeBack = playback.unlockGuard()
+        val inUse = mayComeBack()
         val woken = !inUse && wakes() && playback.lockless()
         if (woken) playback.wakeScreen()
         if (!inUse && !woken) playback.plays(queue.app).first()?.let { playback.playPause(it.song, play = false) }
         if (!playback.openSong(queue.app, link)) return stop()
         // Nobody's looking, so Crosstune doesn't come back over it.
         if (!inUse) return
-        // Back over the app once it plays the song, as the words are Crosstune's.
-        if (withTimeoutOrNull(MainViewModel.LOAD_SONG_MS) { playback.plays(queue.app).first { it != null && sameEntry(song, it.song) } } != null) playback.comesBack()
+        // Back over the app once it plays the song, as the words are Crosstune's, after any ads it plays first, as Spotify's
+        // free plan does. Waited for apart, so the list still goes on meanwhile, as to a song picked from it.
+        // Played, not only named: Spotify names the song as it loads it, before the ads it plays first. Then on it for a moment,
+        // paused or not: Spotify says an ad's playing state under the song's name a moment before it marks the ad.
+        scope.launchKept({ back = it }) {
+            val play = HeldPlay<AppPlays?>(now)
+            val plays = seenAfterAnyAds(playback.adUpdates(queue.app), play) { withinMs ->
+                withTimeoutOrNull(withinMs) {
+                    playback.plays(queue.app).firstHeld(
+                        SONG_HELD_MS, keeps = { it != null && sameEntry(song, it.song) }, starts = { it?.playing == true },
+                        playBeforePauseMs = queue.service.playBeforePauseMs(), play = play
+                    )
+                }
+            }
+            // Locked meanwhile, nobody's looking any more.
+            if (plays != null && mayComeBack()) playback.comesBack()
+        }
+    }
+
+    /**
+     * Waiting for the song last opened to play, to come back over its app then: none once another's opened, the list
+     * stops, or the player's closed, see [leaveBe].
+     */
+    private var back: Job? = null
+
+    /** Doesn't come back over the app for the song last opened, as the user's left the player: the list plays on. */
+    fun leaveBe() {
+        back?.cancel()
     }
 
     private suspend fun save(queue: Playing) {

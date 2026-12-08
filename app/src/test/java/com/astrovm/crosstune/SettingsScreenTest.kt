@@ -130,7 +130,7 @@ class SettingsScreenTest {
         }
         val hint = composeRule.onNodeWithText(string(R.string.chatgpt_use_plan)).performScrollTo()
         val layouts = mutableListOf<TextLayoutResult>()
-        hint.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        hint.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         assertTrue(layouts.single().lineCount > 1)
         assertFalse(layouts.single().hasVisualOverflow)
     }
@@ -309,7 +309,7 @@ class SettingsScreenTest {
             val name = string(id)
             val node = composeRule.onAllNodesWithText(name, useUnmergedTree = true).onFirst().performScrollTo()
             val layouts = mutableListOf<TextLayoutResult>()
-            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
             val layout = layouts.single()
             // A line ends only where a word does, or after a hyphen, as in "Song-Probleme"; or inside a word
             // wider than the whole row, as "automáticamente" is at the biggest font, which nothing could fit.

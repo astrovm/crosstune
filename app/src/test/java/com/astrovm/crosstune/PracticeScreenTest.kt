@@ -525,6 +525,28 @@ class PracticeScreenTest {
     }
 
     @Test
+    @Config(qualifiers = "+ldrtl")
+    fun aHebrewCardsReadingIsOverEachRowOfItsWordsInAnAppLaidOutRightToLeft() {
+        // A Hebrew line kept with its reading in Latin letters is one piece, laid out right to left, here on more than one row.
+        val reading = "ani ohev otach meod meod kol halayla"
+        val saved = SavedLine("אני אוהב אותך מאוד מאוד כל הלילה", reading = reading, title = "T", artist = "A")
+        assertEquals(listOf(reading), readingsOver(saved))
+        val node = composeRule.onAllNodesWithText(saved.text, useUnmergedTree = true).fetchSemanticsNodes().single { ReadingsDrawn in it.config }
+        val words = mutableListOf<TextLayoutResult>().also { requireNotNull(node.config[SemanticsActions.GetTextLayoutResult].action)(it) }.single()
+        val drawn = node.config[ReadingsDrawn]
+        assertTrue("${words.lineCount} rows", words.lineCount > 1)
+        // Broken only between its words, a part over each row.
+        assertEquals(reading, drawn.joinToString(" ") { it.label.layoutInput.text.text })
+        assertEquals((0 until words.lineCount).toList(), drawn.map { it.row })
+        // Each part centred over its row's letters, from the leftmost to the rightmost.
+        drawn.forEach {
+            val letters = (words.getLineStart(it.row) until words.getLineEnd(it.row)).filterNot { at -> saved.text[at].isWhitespace() }.map(words::getBoundingBox)
+            val middle = (letters.minOf { box -> box.left } + letters.maxOf { box -> box.right }) / 2
+            assertEquals("row ${it.row}: ${it.left} to ${it.right}", middle, (it.left + it.right) / 2, 1f)
+        }
+    }
+
+    @Test
     fun aWordKeptWithItsReadingShowsItOverItsKanjiOnly() {
         assertEquals(listOf("と", "た"), readingsOver(SavedLine("飛び立つ", reading = "とびたつ", title = "T", artist = "A")))
     }

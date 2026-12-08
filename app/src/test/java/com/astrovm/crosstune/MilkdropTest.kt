@@ -34,7 +34,7 @@ import kotlin.random.Random
 class MilkdropTest {
 
     /** Records what it's told to do, as projectM would do it. */
-    private class FakeMilkdrop(private val opens: Boolean = true) : Milkdrop {
+    private class FakeMilkdrop(private val opens: Boolean = true, private val fails: String? = null) : Milkdrop {
         val calls = mutableListOf<String>()
         val heard = mutableListOf<List<Byte>>()
 
@@ -57,6 +57,7 @@ class MilkdropTest {
         }
         override fun draw() {
             calls += "draw"
+            if (fails == "draw") throw IllegalStateException("projectM failed to draw")
         }
         override fun darken(shade: Float, ceiling: Float) {
             calls += "darken $shade $ceiling"
@@ -64,7 +65,50 @@ class MilkdropTest {
         override fun finish() = Unit
         override fun close() {
             calls += "close"
+            if (fails == "close") throw IllegalStateException("projectM failed to close")
         }
+    }
+
+    /** [renderer] drawn on a GL thread of its own, sized when [sized], until it ends by itself or, when [finish], is told to; what went wrong on it, if anything. */
+    private fun drawn(renderer: MilkdropRenderer, sized: Boolean, finish: Boolean, released: () -> Unit): Throwable? {
+        var thrown: Throwable? = null
+        val thread = GlThread(Any(), renderer, release = released)
+        thread.setUncaughtExceptionHandler { _, e -> thrown = e }
+        thread.start()
+        if (sized) thread.resize(360, 772)
+        if (finish) thread.finish()
+        thread.join(10_000)
+        assertFalse("the GL thread didn't end", thread.isAlive)
+        return thrown
+    }
+
+    @Test
+    fun drawingDoneTheVisualsAreStoppedAndTheSurfaceLetGo() {
+        val milkdrop = FakeMilkdrop()
+        var released = false
+        assertNull(drawn(renderer(milkdrop), sized = false, finish = true) { released = true })
+        assertEquals("open", milkdrop.calls.first())
+        assertEquals("close", milkdrop.calls.last())
+        assertTrue(released)
+    }
+
+    @Test
+    fun visualsThatFailPartwayAreStoppedAndTheSurfaceLetGo() {
+        val milkdrop = FakeMilkdrop(fails = "draw")
+        var released = false
+        // Never told to finish: the failed frame ends it.
+        assertNull(drawn(renderer(milkdrop), sized = true, finish = false) { released = true })
+        assertEquals(listOf("draw", "close"), milkdrop.calls.filter { it == "draw" || it == "close" })
+        assertTrue(released)
+    }
+
+    @Test
+    fun visualsThatFailToStopStillLetTheSurfaceGo() {
+        val milkdrop = FakeMilkdrop(fails = "close")
+        var released = false
+        assertNull(drawn(renderer(milkdrop), sized = false, finish = true) { released = true })
+        assertEquals("close", milkdrop.calls.last())
+        assertTrue(released)
     }
 
     /** Hears [sound] each time, until closed. */

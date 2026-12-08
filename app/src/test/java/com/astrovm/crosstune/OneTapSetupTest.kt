@@ -17,6 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
+import java.io.ByteArrayInputStream
 
 /** What one tap sets up through Shizuku or root, and what it leaves alone. */
 @RunWith(RobolectricTestRunner::class)
@@ -28,6 +29,17 @@ class OneTapSetupTest {
     fun theAppOffersShizukuBeforeRootWhenEitherCanSetItUp() {
         // One-tap setup takes the first ready adapter. The app must offer the non-root choice first.
         assertEquals(listOf(false, true), MainActivity.shellFactory().map(Shell::root))
+    }
+
+    @Test
+    fun aCommandsOutputIsReadToItsEnd() {
+        // Longer than one read takes, so it's read more than once.
+        val output = ByteArrayInputStream(ByteArray(DEFAULT_BUFFER_SIZE * 3 + 5))
+        output.drain()
+        assertEquals(-1, output.read())
+        val none = ByteArrayInputStream(ByteArray(0))
+        none.drain()
+        assertEquals(-1, none.read())
     }
 
     @Test

@@ -44,6 +44,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.content.pm.verify.domain.DomainVerificationUserState
+import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.compose.ui.test.performTextInput
 import android.os.Bundle
@@ -123,6 +124,7 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h2000dp")
@@ -161,13 +163,15 @@ class MainActivityTest {
         MainActivity.httpClientFactory = ::httpClient
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.musicBrainzGapMs = MusicBrainz.ASK_GAP_MS
         MainActivity.lookAheadLyrics = true
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.connectionFactory = ::AndroidConnection
+        MainActivity.widgetsUpdater = widgetsUpdaterAsShipped
+        CheckLimits.process = CheckLimits()
     }
 
     // region helpers
@@ -281,6 +285,9 @@ class MainActivityTest {
     private fun string(id: Int, vararg args: Any): String = app.getString(id, *args)
 
     private fun prefs() = app.getSharedPreferences("crosstune_preferences", Context.MODE_PRIVATE)
+
+    /** Lets an app's song play on long enough to be taken for it, see [SONG_HELD_MS]. */
+    private fun playsOn() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SONG_HELD_MS))
 
     /** Buttons are found by their text, or by their accessibility label when they're icons. */
     private fun clickResultText() {
@@ -958,6 +965,26 @@ class MainActivityTest {
     }
 
     @Test
+    fun aLinkOpenedInAnAppEndsWhatWasAskedOfApps() {
+        // The app loads the song opened in it: what Crosstune asked of apps before is no longer waited on.
+        val phone = FakePlayback().apply { access = true }
+        var afterOpening = 0
+        phone.onAsksForgotten = { if (shadowOf(app).peekNextStartedActivity() != null) afterOpening++ }
+        MainActivity.playbackFactory = { phone }
+        respondWithTrack("Opened Over", "Artist · Song")
+        launch(
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, "https://open.spotify.com/track/$TRACK_ID")
+                putExtra(Intent.EXTRA_SHORTCUT_ID, "open_in:DEEZER")
+            }
+        )
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals(1, afterOpening)
+        assertEquals("deezer.android.app", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.`package`)
+    }
+
+    @Test
     fun aLinkOpenedInCrosstunePlaysRightAwayInTheAppPickedOnceItsThere() {
         val tidal = MusicService.TIDAL.packageName
         val phone = FakePlayback().apply { access = true }
@@ -1308,6 +1335,7 @@ class MainActivityTest {
         assertEquals(listOf(music to queue), phone.opened)
         composeRule.runOnIdle { phone.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime()), "YouTube Music", canSeek = true, appPackage = music) }
         waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(hasTestTag(PLAYER_COVER_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        playsOn()
         waitUntil(TIMEOUT_MS) { phone.cameBack == 1 }
         // With no app to ask or open, it opens the list there, as it did, with no player.
         composeRule.runOnUiThread { activity.onBackPressedDispatcher.onBackPressed() }
@@ -1767,6 +1795,7 @@ class MainActivityTest {
         assertTrue(phone.songsAsked.isEmpty())
         composeRule.runOnIdle { phone.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime()), "Spotify", canSeek = true, appPackage = spotify) }
         // Playing there, Crosstune comes back over it, with the list going on and nothing else opened.
+        playsOn()
         waitUntil { phone.cameBack == 1 }
         assertNull(shadowOf(app).peekNextStartedActivity())
         composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("First Song", "Band"), 3) }
@@ -1798,6 +1827,53 @@ class MainActivityTest {
         assertEquals("https://open.spotify.com/track/${ids["First Song"]}", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
         // And the list isn't left to play on from it.
         waitUntil { !File(app.noBackupFilesDir, "play_queue.json").exists() }
+    }
+
+    @Test
+    fun aPlaylistInSpotifyWaitsOutTheAdsBeforeItsFirstSong() {
+        val spotify = MusicService.SPOTIFY.packageName
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        prefs().edit().putString("default_target", "SPOTIFY").commit()
+        val ids = mapOf("First Song" to "1firstAAAAAAAAAAAAAAAA", "Second Song" to "2secondBBBBBBBBBBBBBBB")
+        fake.handler = { request ->
+            when (request.url.host) {
+                "api.deezer.com" -> FakeSpotify.html(
+                    request,
+                    """{"title":"Mix","picture_big":"","tracks":{"data":[{"title":"First Song","artist":{"name":"Band"}},{"title":"Second Song","artist":{"name":"Band"}}]}}"""
+                )
+                "labs.api.listenbrainz.org" -> FakeSpotify.html(
+                    request,
+                    """[{"spotify_track_ids":["${ids.entries.first { "\"${it.key}\"" in FakeSpotify.bodyOf(request) }.value}"]}]"""
+                )
+                "open.spotify.com" -> FakeSpotify.html(
+                    request, FakeSpotify.trackPage(ids.entries.first { it.value == request.url.pathSegments.last() }.key, "Band · Mix · Song · 2020")
+                )
+                else -> FakeSpotify.html(request, "", code = 404)
+            }
+        }
+        shadowOf(app.packageManager).installPackage(installedApp(spotify, "Spotify"))
+        launch()
+        resolveTyped("https://www.deezer.com/playlist/9")
+        waitForText("First Song")
+        click(string(R.string.play_all_in, string(MusicService.SPOTIFY.labelRes)))
+        waitUntil { phone.opened.isNotEmpty() }
+        // The free plan plays an ad first, marked as one, longer than a song takes to start.
+        composeRule.runOnIdle { phone.playsAd = spotify }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 13_000))
+        assertTrue(File(app.noBackupFilesDir, "play_queue.json").exists())
+        assertEquals(0, phone.cameBack)
+        // Then the first song: Crosstune comes back over it, and the list goes on.
+        composeRule.runOnIdle {
+            phone.playsAd = null
+            phone.playing.value = Following(PlaybackClock(101, SystemClock.elapsedRealtime()), "Spotify", canSeek = true, appPackage = spotify)
+        }
+        playsOn()
+        waitUntil { phone.cameBack == 1 }
+        composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("First Song", "Band"), 3) }
+        composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("Album Song", "Band"), 4) }
+        waitUntil { phone.opened.size == 2 }
+        assertEquals(spotify to "https://open.spotify.com/track/${ids["Second Song"]}", phone.opened.last())
     }
 
     @Test
@@ -2265,6 +2341,40 @@ class MainActivityTest {
     }
 
     @Test
+    fun aRecentAlbumCardShowsBeforeItsEditionAndOpensTheRightOneOnTidal() {
+        val recent = keepDamnAsBeforeEditionsCounted()
+        val albumRequested = CountDownLatch(1)
+        val releaseAlbum = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "api.deezer.com" && request.url.encodedPath == "/album/39941941") {
+                albumRequested.countDown()
+                check(releaseAlbum.await(10, TimeUnit.SECONDS))
+            }
+            FakeSpotify.html(request, damnAnswer(request))
+        }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        try {
+            composeRule.onNodeWithText("DAMN.").performScrollTo().performClick()
+            assertTrue("The album lookup started", albumRequested.await(5, TimeUnit.SECONDS))
+            assertResultShown()
+            composeRule.runOnIdle {
+                assertFalse(model.uiState.isLoading)
+                assertTrue(model.uiState.result?.editionUnread == true)
+                assertNull(model.destinationUrl())
+                model.openResult()
+                assertNull(shadowOf(app).peekNextStartedActivity())
+            }
+        } finally {
+            releaseAlbum.countDown()
+        }
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://tidal.com/browse/album/72694621", checkNotNull(nextStartedActivity()).dataString)
+        val saved = recent.load().single()
+        assertTrue(saved.albumChecked)
+        assertEquals(false, saved.metadata.explicit)
+    }
+
+    @Test
     fun aRecentAlbumWhoseEditionDeezerDidntGiveOpensNoEditionOnTidalUntilItDoes() {
         val recent = keepDamnAsBeforeEditionsCounted()
         // Deezer failing for the album itself, while its search and TIDAL answer.
@@ -2359,7 +2469,7 @@ class MainActivityTest {
 
     @Test
     fun aRecentAlbumFoundBeforeLinksCountedIsLookedUpAgain() =
-        assertRecentAlbumOpens(storedAt = MATCH_VERSION, opened = "https://tidal.com/browse/album/8", searches = 1)
+        assertRecentAlbumOpens(storedAt = beforeLinksCounted, opened = "https://tidal.com/browse/album/8", searches = 1)
 
     @Test
     fun aRecentAlbumFoundSinceLinksCountedOpensWhatItKept() =
@@ -2368,7 +2478,7 @@ class MainActivityTest {
     @Test
     fun aRecentAlbumMissedBeforeLinksCountedIsLookedUpAgain() =
         // The standard album was missed once, and the deluxe one Apple names alike was given that miss, a search.
-        assertRecentAlbumOpens(storedAt = MATCH_VERSION, opened = "https://tidal.com/browse/album/8", searches = 1, kept = recordsSearch)
+        assertRecentAlbumOpens(storedAt = beforeLinksCounted, opened = "https://tidal.com/browse/album/8", searches = 1, kept = recordsSearch)
 
     /**
      * A deluxe album Recent kept with the answer of the standard one Apple names alike, from before answers were kept by
@@ -2384,20 +2494,41 @@ class MainActivityTest {
     }
 
     @Test
+    fun aRecentAcDcAlbumKeptAsADcOneIsLookedUpAgain() {
+        // Kept at 21, when TIDAL's albums were last looked up again, the matcher then read "AC/DC" as an "AC" and a "DC", and
+        // gave the more played "DC" album of the same name, 9 (Issue #1474).
+        keepRecentRecord(PreparedLink("https://tidal.com/browse/album/9", exact = true, matchingEnabled = true), storedAt = HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, artist = "AC/DC")
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"DC"}},{"id":2,"title":"Record","artist":{"name":"AC/DC"}}]}"""
+                "/album/1" -> """{"id":1,"upc":"100"}"""
+                "/album/2" -> """{"id":2,"upc":"200"}"""
+                "/v1/albums" -> if (request.url.queryParameter("upc") == "100") """{"items":[{"id":7,"title":"Record","artists":[{"name":"DC"}]}]}"""
+                else """{"items":[{"id":9,"title":"Record","artists":[{"name":"DC"}],"popularity":90},{"id":8,"title":"Record","artists":[{"name":"AC/DC"}],"popularity":10}]}"""
+                else -> "{}"
+            }
+            FakeSpotify.html(request, body)
+        }
+        launch()
+        assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
+        assertEquals("Deezer's albums searched", 1, recordSearches())
+    }
+
+    @Test
     fun aRecentAlbumFoundBeforeLinksCountedKeepsItsAnswerUntilALookupAnswers() {
         // Offline, the lookup can't answer, so what Recent kept opens, and stays to be looked up again.
-        keepRecentRecord(standardRecord, storedAt = MATCH_VERSION)
+        keepRecentRecord(standardRecord, storedAt = beforeLinksCounted)
         fake.handler = { throw IOException("offline") }
         launch()
         assertEquals("https://tidal.com/browse/album/7", openRecentRecord())
-        assertEquals(MATCH_VERSION, recentRecordsVersion())
+        assertEquals(beforeLinksCounted, recentRecordsVersion())
         // Online, it's looked up, once: what's found is kept at an album's version now, and opens from then on.
         fake.requestedUrls.clear()
         fake.handler = ::recordOnTidal
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
         // A TIDAL album's version is past every album's, as TIDAL looks for its edition too.
-        assertEquals(HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, recentRecordsVersion())
+        assertEquals(maxOf(MATCH_VERSION, HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION), recentRecordsVersion())
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
     }
@@ -2405,19 +2536,19 @@ class MainActivityTest {
     @Test
     fun anAlbumOpenedAgainKeepsWhatAnOlderMatcherFoundWhileItsLookupFails() {
         // The link opened again, as when shared once more, offline: Recent says what it is, but Deezer and TIDAL can't.
-        keepRecentRecord(standardRecord, storedAt = MATCH_VERSION)
+        keepRecentRecord(standardRecord, storedAt = beforeLinksCounted)
         fake.handler = { throw IOException("offline") }
         val model = ViewModelProvider(launch())[MainViewModel::class.java]
         resolveTyped("https://music.apple.com/us/album/record/1500000002")
         waitForDestinationReady()
         assertEquals("https://tidal.com/browse/album/7", model.destinationUrl())
-        assertEquals(MATCH_VERSION, recentRecordsVersion())
+        assertEquals(beforeLinksCounted, recentRecordsVersion())
     }
 
     @Test
     fun aRecentAlbumFoundBeforeLinksCountedOpensASearchWithoutExactMatching() {
         // Nothing is looked up then, so the old answer isn't kept for a lookup that didn't answer: a search opens, as for any.
-        keepRecentRecord(standardRecord, storedAt = MATCH_VERSION)
+        keepRecentRecord(standardRecord, storedAt = beforeLinksCounted)
         prefs().edit().putBoolean("play_right_away", false).commit()
         fake.handler = ::recordOnTidal
         launch()
@@ -2430,11 +2561,11 @@ class MainActivityTest {
         // Deezer can say an album isn't there, but a miss an older matcher kept is what's looked up again, not proof: offline,
         // its search opens, as a lookup that didn't answer, rather than the album's own link, which a miss opens here.
         prefs().edit().putString("not_found", "ORIGINAL").commit()
-        keepRecentRecord(recordsDeezerSearch, storedAt = MATCH_VERSION, target = "DEEZER")
+        keepRecentRecord(recordsDeezerSearch, storedAt = beforeLinksCounted, target = "DEEZER")
         fake.handler = { throw IOException("offline") }
         launch()
         assertEquals(recordsDeezerSearch.url, openRecentRecord())
-        assertEquals(MATCH_VERSION, recentRecordsVersion("DEEZER"))
+        assertEquals(beforeLinksCounted, recentRecordsVersion("DEEZER"))
     }
 
     @Test
@@ -2450,7 +2581,7 @@ class MainActivityTest {
     @Test
     fun anAlbumOpenedAgainIsntMissingByAnOlderMatchersMissWhileItsLookupFails() {
         // The card, offline: the older miss is its search, not an album Deezer doesn't have.
-        keepRecentRecord(recordsDeezerSearch, storedAt = MATCH_VERSION, target = "DEEZER")
+        keepRecentRecord(recordsDeezerSearch, storedAt = beforeLinksCounted, target = "DEEZER")
         fake.handler = { throw IOException("offline") }
         val model = ViewModelProvider(launch())[MainViewModel::class.java]
         resolveTyped("https://music.apple.com/us/album/record/1500000002")
@@ -2458,6 +2589,9 @@ class MainActivityTest {
         assertFalse("Record shown as missing on Deezer", model.uiState.resultMissing)
         assertEquals(recordsDeezerSearch.url, model.destinationUrl())
     }
+
+    /** A matcher's version from before albums' answers were kept by the link they came from: older than an album's now. */
+    private val beforeLinksCounted = HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION - 1
 
     private val recordsDeezerSearch = PreparedLink("https://www.deezer.com/search/Record%20Band", exact = false, matchingEnabled = true)
 
@@ -2472,23 +2606,28 @@ class MainActivityTest {
         prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).commit()
         val link = checkNotNull(MusicLinks.linkFor("https://soundcloud.com/band/sets/record"))
         val kept = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
+        // An album's version now, on any service but TIDAL.
+        val albumsVersion = maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
         HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Record", "Band", ItemType.PLAYLIST), mapOf("TIDAL" to kept)))
         val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
-        stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
+        stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", albumsVersion)
         prefs().edit().putString(HistoryStore.KEY_HISTORY, stored.toString()).commit()
         fake.handler = ::recordOnTidal
         launch()
         assertEquals(kept.url, openRecentRecord())
         assertEquals(0, recordSearches())
-        assertEquals(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, recentRecordsVersion())
+        assertEquals(albumsVersion, recentRecordsVersion())
     }
 
-    /** Recent with Apple's deluxe Record, by Band, and [kept] for [target], written by the matcher's version [storedAt], or now's. */
-    private fun keepRecentRecord(kept: PreparedLink, storedAt: Int?, target: String = "TIDAL") {
+    /**
+     * Recent with Apple's deluxe Record, by [artist], and [kept] for [target], written by the matcher's version [storedAt],
+     * or now's.
+     */
+    private fun keepRecentRecord(kept: PreparedLink, storedAt: Int?, target: String = "TIDAL", artist: String = "Band") {
         prefs().edit().putString("default_target", target).putBoolean("play_right_away", true).commit()
         val link = checkNotNull(MusicLinks.linkFor("https://music.apple.com/us/album/record/1500000002"))
         // With its songs, as Recent keeps an album, so it isn't asked of Apple again.
-        val record = MusicMetadata("Record", "Band", ItemType.ALBUM, tracks = listOf(MusicMetadata("Song", "Band", album = "Record")))
+        val record = MusicMetadata("Record", artist, ItemType.ALBUM, tracks = listOf(MusicMetadata("Song", artist, album = "Record")))
         HistoryStore(prefs()).add(HistoryEntry(link, record, mapOf(target to kept)))
         storedAt?.let { version ->
             val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
@@ -2533,15 +2672,26 @@ class MainActivityTest {
         )
         recent.add(entry)
         assertFalse(recent.load().single().albumChecked)
+        val albumRequested = CountDownLatch(1)
+        val releaseAlbum = CountDownLatch(1)
         fake.handler = { request ->
             if (request.url.host == "api.deezer.com" && request.url.encodedPath == "/track/123") {
+                albumRequested.countDown()
+                check(releaseAlbum.await(10, TimeUnit.SECONDS))
                 FakeSpotify.html(request, """{"title":"Remember","artist":{"name":"Artist"},"album":{"title":"The Album"}}""")
             } else {
                 FakeSpotify.html(request, "{}", code = 503)
             }
         }
 
-        launch(Intent(Intent.ACTION_VIEW, Uri.parse(source)))
+        try {
+            launch(Intent(Intent.ACTION_VIEW, Uri.parse(source)))
+            assertTrue("The album lookup started", albumRequested.await(5, TimeUnit.SECONDS))
+            assertEquals(retry, recent.load().single().destinationLinks["YOUTUBE_MUSIC"]?.retry)
+            assertNull(shadowOf(app).peekNextStartedActivity())
+        } finally {
+            releaseAlbum.countDown()
+        }
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertTrue(nextStartedActivity()?.dataString.orEmpty().startsWith("https://music.youtube.com/search"))
         val saved = recent.load().single()
@@ -3000,13 +3150,13 @@ class MainActivityTest {
         assertFalse(prefs().getBoolean("visuals_skip_heavy", true))
         // Each for a minute, slid to it on the same page, and said beside it.
         composeRule.onNode(hasContentDescription(string(R.string.setting_visuals_change))).performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(VisualsSettings.CHANGE_EVERY.indexOf(60_000L).toFloat()) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(VisualsSettings.CHANGE_EVERY.indexOf(60_000L).toFloat())) }
         composeRule.waitForIdle()
         assertEquals(60_000L, prefs().getLong("visuals_change_ms", 0))
         assertTextShown("1 min")
         // Slid all the way, one stays on.
         composeRule.onNode(hasContentDescription(string(R.string.setting_visuals_change)))
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(VisualsSettings.CHANGE_EVERY.lastIndex.toFloat()) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(VisualsSettings.CHANGE_EVERY.lastIndex.toFloat())) }
         composeRule.waitForIdle()
         assertEquals(VisualsSettings.NEVER, prefs().getLong("visuals_change_ms", 0))
         click(string(R.string.back_button))
@@ -3751,6 +3901,68 @@ class MainActivityTest {
     }
 
     @Test
+    fun aCoverOnDiskAWeekOldIsAskedAboutOnWifiAndTheWidgetsDrawTheNewOne() {
+        val cover = "https://img.example/stale.jpg"
+        val name = java.security.MessageDigest.getInstance("SHA-256").digest(cover.toByteArray()).joinToString("") { "%02x".format(it) }
+        val file = File(app.cacheDir, "$ARTWORK_DIR/$name").apply { parentFile?.mkdirs(); writeBytes(FakeSpotify.png(size = 4)); setLastModified(0) }
+        app.useNetwork(NETWORK_WIFI)
+        val redrawn = AtomicInteger()
+        val real = widgetsUpdaterAsShipped
+        MainActivity.widgetsUpdater = { context -> real(context); redrawn.incrementAndGet() }
+        fake.handler = { request ->
+            if (request.url.host == "img.example") {
+                FakeSpotify.image(request, FakeSpotify.png(size = 8))
+            } else {
+                FakeSpotify.html(request, FakeSpotify.trackPage("Cover Song", "Cover Artist · Song", cover))
+            }
+        }
+        launch()
+
+        typeUrl("https://open.spotify.com/track/$TRACK_ID")
+        click(string(R.string.resolve_button))
+        waitForText("Cover Song")
+        // The widgets are drawn a couple of seconds after the last cover that changed, so changes in a row draw them once.
+        waitUntil(TIMEOUT_MS * 3) { redrawn.get() == 1 }
+        runBlocking { model().artwork.checksDone() }
+        assertTrue(FakeSpotify.png(size = 8).contentEquals(file.readBytes()))
+        assertEquals(1, fake.requestedUrls.count { it == cover })
+        // It asks through the limits the widgets ask through, so between them an address is asked about once an hour.
+        assertSame(CheckLimits.process, model().artwork.checks?.limits)
+        file.delete()
+    }
+
+    @Test
+    fun aCoverOnDiskAWeekOldIsNotAskedAboutOnMobileData() {
+        val cover = "https://img.example/mobile.jpg"
+        val name = java.security.MessageDigest.getInstance("SHA-256").digest(cover.toByteArray()).joinToString("") { "%02x".format(it) }
+        val before = FakeSpotify.png(size = 4)
+        val file = File(app.cacheDir, "$ARTWORK_DIR/$name").apply { parentFile?.mkdirs(); writeBytes(before); setLastModified(0) }
+        val redrawn = AtomicInteger()
+        val real = widgetsUpdaterAsShipped
+        MainActivity.widgetsUpdater = { context -> real(context); redrawn.incrementAndGet() }
+        fake.handler = { request ->
+            if (request.url.host == "img.example") {
+                FakeSpotify.image(request, FakeSpotify.png(size = 8))
+            } else {
+                FakeSpotify.html(request, FakeSpotify.trackPage("Cover Song", "Cover Artist · Song", cover))
+            }
+        }
+        app.useNetwork(NETWORK_MOBILE)
+        launch()
+
+        typeUrl("https://open.spotify.com/track/$TRACK_ID")
+        click(string(R.string.resolve_button))
+        waitForText("Cover Song")
+        waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(hasTestTag(ARTWORK_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        // Until the check has ended, which waitForIdle doesn't wait for: it runs on threads of its own.
+        runBlocking { model().artwork.checksDone() }
+        assertTrue(fake.requestedUrls.none { it == cover })
+        assertTrue(before.contentEquals(file.readBytes()))
+        assertEquals(0, redrawn.get())
+        file.delete()
+    }
+
+    @Test
     fun resultShowsTheCoverWhenItLoads() {
         fake.handler = { request ->
             if (request.url.host == "img.example") {
@@ -3932,6 +4144,25 @@ class MainActivityTest {
         val started = checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }
         assertEquals(MusicService.YOUTUBE_TV, started.`package`)
         assertEquals("https://www.youtube.com/search?q=Fallback%20Artist", started.dataString)
+    }
+
+    @Test
+    fun aSongOpenedOutsideItsAppLeavesWhatWasAskedOfApps() {
+        // In a browser, or in nothing, the app asked before loads no other song: what it was asked is still waited on.
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        shadowOf(app).checkActivities(true)
+        installActivity(ComponentName("com.example.browser", "com.example.browser.Browser"), browserFilter())
+        respondWithTrack("Fallback", "Artist · Song")
+        launch()
+        typeUrl(TRACK_ID)
+        click(string(R.string.resolve_button))
+        waitForText("Fallback")
+        // Closing the player forgets too, so only what the tap does counts.
+        val forgotten = phone.asksForgotten
+        click(string(R.string.open_in_youtube_music))
+        assertEquals("com.example.browser", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.`package`)
+        assertEquals(forgotten, phone.asksForgotten)
     }
 
     @Test
@@ -4720,31 +4951,35 @@ class MainActivityTest {
     @Test
     fun aSongShowsItsWordsAndSaysSoWhenItHasNoneOrTheServiceIsBusy() {
         MainActivity.lookAheadLyrics = true
-        fun lyrics(json: String) {
-            fake.handler = { request ->
-                if (request.url.host == "lrclib.net") FakeSpotify.html(request, json)
-                else FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""")
+        // The words take a moment to come back, and the sheet shows they're on their way, with no
+        // words of its own, rather than sitting blank while it waits. They're held until that's been
+        // seen, as a set delay can be over before the sheet opens on a loaded machine.
+        val held = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") {
+                held.await(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                FakeSpotify.html(request, """[{"trackName":"Dakare Ni Kita Onna","artistName":"Kingo Hamada","plainLyrics":"夜が灯りを投げるBedで"}]""")
+            } else {
+                FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""")
             }
         }
-        val words = """[{"trackName":"Dakare Ni Kita Onna","artistName":"Kingo Hamada","plainLyrics":"夜が灯りを投げるBedで"}]"""
-        lyrics(words)
-        launch()
-        // The words take a moment to come back, and the sheet shows they're on their way, with no
-        // words of its own, rather than sitting blank while it waits. The delay is what keeps that
-        // state on screen long enough to be seen at all, on a loaded machine as well as a quiet one.
-        fake.delayMillis = 500
-        resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
-        waitForResult()
+        // Let go however this part ends, so a failure here doesn't leave the lookup waiting out its timeout too.
+        try {
+            launch()
+            resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
+            waitForResult()
 
-        // They're looked up as soon as the song shows, so they're on their way before the button's tapped.
-        waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { it.startsWith("https://lrclib.net") } }
-        assertTextShown(string(R.string.lyrics_button))
-        assertTextAbsent("夜が灯りを投げるBedで")
-        click(string(R.string.lyrics_button))
-        waitForDescription(string(R.string.lyrics_loading))
-        assertEquals(0, composeRule.onAllNodesWithTextCount(string(R.string.lyrics_loading)))
+            // They're looked up as soon as the song shows, so they're on their way before the button's tapped.
+            waitUntil(TIMEOUT_MS) { fake.requestedUrls.any { it.startsWith("https://lrclib.net") } }
+            assertTextShown(string(R.string.lyrics_button))
+            assertTextAbsent("夜が灯りを投げるBedで")
+            click(string(R.string.lyrics_button))
+            waitForDescription(string(R.string.lyrics_loading))
+            assertEquals(0, composeRule.onAllNodesWithTextCount(string(R.string.lyrics_loading)))
+        } finally {
+            held.countDown()
+        }
         waitForText("夜が灯りを投げるBedで")
-        fake.delayMillis = 0
         // The words fill the screen, under the song they're of.
         assertTextShown("Kingo Hamada")
         assertResultAbsent()
@@ -5084,6 +5319,7 @@ class MainActivityTest {
         assertEquals(youTubeMusic to link, phone.opened.single())
         assertEquals(0, phone.cameBack)
         playing()
+        playsOn()
         waitUntil { phone.cameBack == 1 }
 
         // An app that can't be asked is opened right away.
@@ -5093,6 +5329,7 @@ class MainActivityTest {
         waitUntil { phone.opened.size == 2 }
         assertEquals(2, phone.songsAsked.size)
         playing()
+        playsOn()
         waitUntil { phone.cameBack == 2 }
 
         // Unable to see it play, Crosstune opens it as Open does, and stays out of the way.
@@ -5281,7 +5518,7 @@ class MainActivityTest {
         val open = string(R.string.open_in_youtube_music)
         // The destination chip says the same in words; the button is the one described.
         val button = hasContentDescription(open) and isEnabled()
-        val tapOpen = {
+        fun tapOpen() {
             waitUntil { composeRule.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
             composeRule.onNode(button).performClick()
         }
@@ -5439,7 +5676,7 @@ class MainActivityTest {
         waitForText("3:20")
 
         val layouts = mutableListOf<TextLayoutResult>()
-        checkNotNull(composeRule.onNode(hasText("3:20")).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action) { "Expected composeRule.onNode(hasText(\"3:20\")).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutRes... to be non-null" }(layouts)
+        assertTrue(checkNotNull(composeRule.onNode(hasText("3:20")).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action) { "Expected composeRule.onNode(hasText(\"3:20\")).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutRes... to be non-null" }(layouts))
         assertFalse(layouts.single().didOverflowHeight)
     }
 
@@ -5489,7 +5726,7 @@ class MainActivityTest {
         composeRule.onNode(hasContentDescription(shuffle)).assertIsOn()
         click(shuffle)
         assertEquals(listOf(true, false), phone.shuffled)
-        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { it(100_000f) }
+        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(100_000f)) }
         composeRule.waitForIdle()
         assertEquals(listOf(100_000L), phone.seeks)
         // Held where it was dragged a moment, then back to where the app says, when it never says it moved.
@@ -5498,7 +5735,7 @@ class MainActivityTest {
         composeRule.waitForIdle()
         assertTrue(composeRule.onAllNodes(hasText("1:40")).fetchSemanticsNodes().isEmpty())
         // Said to have moved, it's where the app says, here paused, and then it plays again.
-        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { it(150_000f) }
+        composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(150_000f)) }
         composeRule.waitForIdle()
         composeRule.onNode(hasText("2:30")).assertExists()
         phone.playing.value = Following(PlaybackClock(100_000, now, playing = false), "YouTube Music", canSeek = true, appPackage = youTubeMusic, durationMs = 200_000)
@@ -5576,6 +5813,7 @@ class MainActivityTest {
         waitUntil { phone.opened.size == 1 }
         assertEquals(0, phone.cameBack)
         phone.onThePhone = Heard.Song(MusicMetadata("黄昏のBAY CITY", "八神純子"), null, app = youTubeMusic)
+        playsOn()
         waitUntil { phone.cameBack == 1 }
     }
 
@@ -5928,7 +6166,7 @@ class MainActivityTest {
         openSettings(R.string.offline)
         assertTextShown("200 MB")
         composeRule.onNode(hasContentDescription(string(R.string.setting_offline_space))).performScrollTo()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(4f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(4f)) }
         composeRule.waitForIdle()
         assertEquals(1000, prefs().getInt("offline_space_mb", 0))
     }
@@ -6545,6 +6783,8 @@ class MainActivityTest {
 
         // The sheet offers the song with its artist.
         waitForText(string(R.string.song_search_title))
+        // The sheet opens loading, and the songs come in after it, later on a slow run.
+        waitForText("Machi No Dorufin")
         composeRule.onNodeWithText("Machi No Dorufin").performScrollTo().performClick()
         waitForResult()
 
@@ -6636,6 +6876,8 @@ class MainActivityTest {
         typeUrl("Kingo Hamada")
         click(string(R.string.search_button))
         waitForText(string(R.string.song_search_title))
+        // The sheet opens loading, and the songs come in after it, later on a slow run.
+        waitForText("Machi No Dorufin")
         composeRule.onNodeWithText("Machi No Dorufin").performScrollTo().performClick()
         waitForResult()
 
@@ -7838,12 +8080,13 @@ class MainActivityTest {
 
     @Test
     fun theSourcesCountLeavesOutSitesWithNoSwitch() {
+        LinkInterception(app).setEnabled(MusicService.SPOTIFY, true)
         launch()
         openSettings()
 
         val switches = MusicService.entries.count { it.opensTappedLinks }
-        val total = string(R.string.visuals_list_summary, 0, switches).substringAfter("0")
-        composeRule.onNodeWithText(total, substring = true).assertIsDisplayed()
+        // Whole, so what is counted as on and as a switch both show: a site with no switch is neither, and is not counted off for it.
+        composeRule.onNodeWithText(string(R.string.visuals_list_summary, 1, switches)).assertIsDisplayed()
     }
 
     @Test
@@ -9615,6 +9858,8 @@ class MainActivityTest {
     // endregion
 
     private companion object {
+        /** What redraws the widgets before any test changes it, put back after each, and run by the test that counts. */
+        val widgetsUpdaterAsShipped: suspend (Context) -> Unit = MainActivity.widgetsUpdater
         const val UPDATE_APK = "https://github.com/astrovm/crosstune/releases/download/v99.0.0/Crosstune-v99.0.0.apk"
         const val TRACK_ID = "11dFghVXANMlKmJXsNCbNl"
         const val OTHER_TRACK_ID = "0VjIjW4GlUZAMYd2vXMi3b"
