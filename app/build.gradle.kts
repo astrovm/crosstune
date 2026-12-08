@@ -175,12 +175,12 @@ kover {
         filters {
             excludes {
                 // The MilkDrop visuals' native library and GL thread need a GPU, which unit tests
-                // don't have; they're checked on a phone. What they're told to do is tested.
+                // don't have; they're checked on a phone. What they're told to do is tested, and that the
+                // GL thread stops them however it ends, under Robolectric's stand-in for EGL.
                 classes("com.astrovm.crosstune.NativeMilkdrop*", "com.astrovm.crosstune.GlThread", "com.astrovm.crosstune.MilkdropView*", "com.astrovm.crosstune.MilkdropBehind*")
-                // Shizuku runs on a phone, where it's checked; what it's told to run is tested.
+                // Shizuku runs on a phone, where it's checked; what it's told to run is tested, and that
+                // each command's output is read to its end, through a fake process.
                 classes("com.astrovm.crosstune.ShizukuShell*")
-                // Root runs su, which only a rooted phone has, and none at hand is; what it's told to run is tested.
-                classes("com.astrovm.crosstune.RootShell*")
                 // Waking another music app binds to it, which needs a phone, where it's checked.
                 classes("com.astrovm.crosstune.MediaBrowserWaker*")
                 // A music app's shuffle and repeat are told through its own session, which needs a phone, where it's checked.
@@ -208,7 +208,7 @@ kover {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     testImplementation(composeBom)
     androidTestImplementation(composeBom)
@@ -260,6 +260,8 @@ dependencies {
     // Compose's tests already run on it; ComposeIdleLimit sets how long they wait for the screen to settle.
     testImplementation("androidx.test.espresso:espresso-core:3.7.0")
     testImplementation("androidx.glance:glance-appwidget-testing:1.2.0")
+    // Glance draws a placed widget through WorkManager, so a test that places one starts it, as Glance's version of it.
+    testImplementation("androidx.work:work-testing:2.7.1")
 
     pitest(project(":pitest-changed-lines"))
 
@@ -320,14 +322,16 @@ tasks.register<JavaExec>("detekt") {
 }
 
 // No null assertion in the app's code or its tests. NoUnsafeCallsTest reads every source folder as text, so it
-// needs no types resolved to find one, as detekt's rule for it did.
+// needs no types resolved to find one, as detekt's rule for it did. Nor a media session read but through
+// SessionReads: SessionReadsOnlyTest reads the compiled app, where the compiler resolved each call's type.
 val noUnsafeCalls = tasks.register<Test>("noUnsafeCalls") {
     group = "verification"
-    description = "Checks source for null assertions even where detekt cannot resolve the type."
+    description = "Checks source for null assertions, and the app for media sessions read outside SessionReads, where detekt cannot resolve the type."
     val unitTests = tasks.named<Test>("testDebugUnitTest").get()
     testClassesDirs = unitTests.testClassesDirs
     classpath = unitTests.classpath
     filter.includeTestsMatching("com.astrovm.crosstune.NoUnsafeCallsTest")
+    filter.includeTestsMatching("com.astrovm.crosstune.SessionReadsOnlyTest")
     inputs.files(fileTree("src") { include("**/*.kt", "**/*.java") }).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 tasks.named("detekt") { dependsOn(noUnsafeCalls) }
@@ -592,7 +596,10 @@ pitest {
     pitestVersion.set(providers.gradleProperty("pitest.version"))
     targetClasses.set(providers.gradleProperty("mutateClasses").map { it.split(",") }.orElse(listOf("com.astrovm.crosstune.*")))
     providers.gradleProperty("mutateTests").orNull?.let { targetTests.set(it.split(",")) }
-    providers.gradleProperty("mutateLines").orNull?.let { features.set(listOf("+CHANGED(file[$it])")) }
+    // The plugin adds each kept mutant's Compose shape to labels[...], which scripts/mutants-part/mutants_part.py
+    // reads to say what would kill the ones that live.
+    val shapes = layout.buildDirectory.file("mutants/shapes.tsv").get().asFile.path
+    providers.gradleProperty("mutateLines").orNull?.let { features.set(listOf("+CHANGED(file[$it] labels[$shapes])")) }
     // The store's screenshots aren't tests of what the app does, and take long to draw; the song check asks real services;
     // the notices check reads the build, not the app. The counted tests run as in the unit tests: each text read once,
     // shorter, and nothing judged, as only the work-count agent counts. LongTitlesTest reads thousands
@@ -622,6 +629,11 @@ afterEvaluate {
     tasks.withType<pl.droidsonroids.gradle.pitest.PitestTask>().configureEach {
         providers.gradleProperty("mutateLines").orNull?.let {
             inputs.file(it).withPathSensitivity(PathSensitivity.NONE)
+            // The Compose shapes are part of what a run gives: a run the build cache gives back brings them too.
+            // The plugin adds to the file, so each run starts it empty.
+            val shapes = layout.buildDirectory.file("mutants/shapes.tsv")
+            outputs.file(shapes).withPropertyName("composeShapes")
+            doFirst { shapes.get().asFile.delete() }
         }
         dependsOn(robolectricDeps)
         // What the unit tests run with, like the app's resources, which Robolectric reads. The app's own

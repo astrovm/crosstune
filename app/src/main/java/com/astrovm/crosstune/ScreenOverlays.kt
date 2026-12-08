@@ -82,7 +82,7 @@ internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
     fun gone(overlay: Overlay) {
         val own = overlay.opener !== screen
         if (shown.isEmpty() && putAway(own)) return
-        runCatching { overlay.opener.requestFocus() }
+        overlay.opener.requestFocus()
     }
 }
 

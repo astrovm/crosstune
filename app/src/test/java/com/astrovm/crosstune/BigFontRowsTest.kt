@@ -79,7 +79,7 @@ class BigFontRowsTest {
         assertEquals(privacy.getBoundsInRoot().left, made.getBoundsInRoot().left)
         // A word wider than the row, as "Datenschutzerklärung", is broken with a hyphen, not cut at its last letter that fits.
         val layouts = mutableListOf<TextLayoutResult>()
-        privacy.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        privacy.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         val words = layouts.single()
         // Its hyphen is drawn, not a letter, so it's looked for in what's drawn, right after the line's last letter.
         val image = privacy.captureToImage().asAndroidBitmap()

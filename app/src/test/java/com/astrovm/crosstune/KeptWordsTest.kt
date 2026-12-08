@@ -79,6 +79,15 @@ class KeptWordsTest {
     }
 
     @Test
+    fun aSheetKeptBeforeSheetsWereReadAsTheyAreNowIsLookedUpAgain() {
+        // Kept by a version that read sheets otherwise, or before the version was kept: the words stay, the chords go.
+        for (older in listOf<Int?>(ChordFinder.CACHE_VERSION - 1, null)) {
+            val json = JSONObject(all.json()).apply { if (older == null) remove("chordsVersion") else put("chordsVersion", older) }
+            assertEquals(all.copy(chords = ChordsState()), KeptWords.from(json.toString()))
+        }
+    }
+
+    @Test
     fun wordsWithNothingWorkedOutForThemReadBackSo() {
         val bare = KeptWords("Hello", listOf(LyricLine(0, "Hello")), false, null, emptyList(), null, emptyList(), Learning(), "[]", ChordsState())
         assertEquals(bare, KeptWords.from(bare.json()))
