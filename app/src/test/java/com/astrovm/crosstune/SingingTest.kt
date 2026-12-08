@@ -10,8 +10,6 @@ import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
@@ -63,7 +61,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
-import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
@@ -1056,14 +1053,8 @@ class SingingTest {
                 tapClosed.set(true)
             }
         }
-        val connectivity = app.getSystemService(ConnectivityManager::class.java)
-        val unmetered = ShadowNetworkCapabilities.newInstance().also {
-            shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            shadowOf(it).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-        }
-        shadowOf(connectivity).setNetworkCapabilities(connectivity.activeNetwork, unmetered)
-        shadowOf(connectivity).setActiveNetworkInfo(null)
-        assertFalse("Expected test network to be unmetered", connectivity.isActiveNetworkMetered)
+        app.useNetwork(NETWORK_WIFI)
+        assertTrue("Expected test network to be unmetered", app.onUnmeteredNetwork())
         MainActivity.soundTapFactory = { tap }
         // Hearing opens its sound off the main thread, slowly here as on a busy machine, and comes back to it before the
         // download starts: the wait below has to keep the main looper going, never block it.
