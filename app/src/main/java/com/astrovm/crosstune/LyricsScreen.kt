@@ -51,8 +51,10 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.intl.LocaleList
 import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.onFocusChanged
@@ -70,8 +72,17 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SingleChoiceSegmentedButtonRowScope
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.Tab
+import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
+import android.icu.text.BreakIterator
+import androidx.compose.foundation.systemGestureExclusion
 import android.os.SystemClock
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.lazy.items
@@ -90,6 +101,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -125,6 +137,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -160,9 +173,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.graphics.Color
@@ -230,7 +241,7 @@ internal const val STUDY_LINE_TAG = "study-line"
 internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val song = state.lyricsFor ?: return
     // Named by the app playing it, a song often comes without a cover, which is then found for the result.
-    val cover = song.artworkUrl ?: state.result?.takeIf { SongNames.same(it.title, song.title) && SongNames.sameArtist(it.artist, song.artist) }?.artworkUrl
+    val cover = song.artworkUrl ?: state.lyricsPlaybackCover ?: state.result?.takeIf { SongNames.same(it.title, song.title) && SongNames.sameArtist(it.artist, song.artist) }?.artworkUrl
     // The line open to study, over the words.
     var studying by rememberSaveable(song) { mutableStateOf<Int?>(null) }
     // Which line it is, so it stays open on that line when lines before it go, e.g. a blank one, as another copy times the words.
@@ -272,6 +283,19 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val timedList = rememberSaveable(song, saver = LazyListState.Saver) { LazyListState() }
     // Only the visuals, full screen, until a tap, Back or a swipe in from a side brings the words back.
     var visualsOnly by rememberSaveable { mutableStateOf(false) }
+    // On a TV the remote starts on the bar, rather than walk every line to reach it, and Right from a line goes back there.
+    val tv = state.phone == Phone.TV
+    val remote = remember { RemoteOnBar(tv) }
+    // The song's info and the bar get out of the way of the words a few seconds after the screen opens, or after the last touch or remote key.
+    var touches by remember { mutableIntStateOf(0) }
+    var awake by remember { mutableStateOf(true) }
+    val showWords = {
+        visualsOnly = false
+        // The words come back with their tools, as after any touch or key: the one that brought them never reached the words, and
+        // the tools' time may have run out under the visuals, which would leave a TV's remote nowhere to land.
+        touches++
+        remote.wordsBack()
+    }
     // Putting the words in time: a line tapped is the one being sung. Only while something says where the song is.
     var syncingAsked by rememberSaveable(song) { mutableStateOf(false) }
     val syncing = syncingAsked && state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar
@@ -288,15 +312,12 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // How far the words have come back, by Back, or by a swipe in from a side, which with Android's
     // bars hidden comes to the screen rather than as Back.
     val wordsBack = remember { Animatable(0f) }
-    swipedAway(enabled = onlyVisuals, away = wordsBack) { visualsOnly = false }
+    swipedAway(enabled = onlyVisuals, away = wordsBack, onBack = showWords)
     val tint by animateColorAsState(
         coverColor(cover, actions.loadArtwork) ?: MaterialTheme.colorScheme.primary,
         tween(durationMillis = 700),
         label = "lyrics tint"
     )
-    // The song's info and the bar get out of the way of the words a few seconds after the screen opens, or after the last touch or remote key.
-    var touches by remember { mutableIntStateOf(0) }
-    var awake by remember { mutableStateOf(true) }
     // Counted from when they start to follow too, so playing doesn't hide them the moment it starts.
     LaunchedEffect(touches, state.following?.clock?.playing == true) {
         awake = true
@@ -304,16 +325,15 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         awake = false
     }
     var barMenu by remember(song) { mutableStateOf<BarMenu?>(null) }
-    // On a TV the remote starts on the bar, rather than walk every line to reach it, and Right from a line goes back there.
-    val tv = state.phone == Phone.TV
     val bar = remember { FocusRequester() }
     val study = remember { FocusRequester() }
-    var focusBar by remember { mutableStateOf(tv) }
+    val visuals = remember { FocusRequester() }
     var infoFocused by remember { mutableStateOf(false) }
     // What the song's info and its report open on a TV give the remote back to.
     val info = remember { FocusRequester() }
     val reportButton = remember { FocusRequester() }
     var barFocused by remember { mutableStateOf(false) }
+    var modelOfferFocused by remember { mutableStateOf(false) }
     // They only go while timed words follow a song that's playing, where the words move on by themselves; paused, or read at
     // one's own pace, the tools stay. They also stay while there's something to do with them: a menu open, the words being put
     // in time, or a screen reader that can't tap to bring them back. The remote resting on them doesn't keep them, as on a TV
@@ -321,7 +341,13 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val following = state.following
     val gliding = state.lyricLines.isNotEmpty() && following != null && following.timingKnown && following.clock.playing
     val reader = rememberScreenReaderOn()
-    val toolsShown = awake || !gliding || barMenu != null || syncing || reader
+    val toolsShown = awake || !gliding || barMenu != null || syncing || reader || modelOfferFocused
+    if (state.singingModel == null && modelOfferFocused) SideEffect {
+        // Keep the bar awake and put the remote back before it can act on another control.
+        awake = true
+        touches++
+        bar.requestFocus()
+    }
     // Going, they hand the remote to the words, where any key brings them back.
     val focusManager = LocalFocusManager.current
     LaunchedEffect(toolsShown) {
@@ -332,8 +358,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // went, so it isn't aimed at a line. A tap is, so it does what a tap on that line does, and brings them back too.
     val toolsAway by rememberUpdatedState(!toolsShown)
     // Again once the words arrive, which put their own tools first on it; not while the bar is away, where it would only pull the remote back.
-    if (tv) LaunchedEffect(state.lyrics.isEmpty()) { if (toolsShown) focusBar = true }
-    WithVisuals(state, onlyVisuals, wordsBack, barMenu != null, onShowWords = { visualsOnly = false }) { ground ->
+    if (tv) LaunchedEffect(state.lyrics.isEmpty()) { if (toolsShown && !modelOfferFocused) remote.focusBar = true }
+    WithVisuals(state, onlyVisuals, wordsBack, barMenu != null, onShowWords = showWords) { ground ->
     Surface(color = ground, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier
@@ -350,6 +376,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                     touches++
                     // The words send the remote to Study each time until it's used: they do more than once as they come back.
                     practised = false
+                    remote.fromVisuals = false
                 }
                 false
             }
@@ -408,7 +435,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                         tv && it.type == KeyEventType.KeyDown && when {
                             toolsAway && it.key in SELECT_KEYS -> true
                             it.key != Key.DirectionRight -> false
-                            toolsAway -> { focusBar = true; true }
+                            toolsAway -> { remote.focusBar = true; true }
                             else -> bar.requestFocus()
                         }
                     }
@@ -470,8 +497,9 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
             onChooseLines = { practise -> choosing = practise },
             menu = barMenu, onMenuChange = { barMenu = it }, focus = bar, study = study,
             // Study is on the bar only with the words.
-            landOn = if (practised && state.lyrics.isNotEmpty()) study else bar,
-            focusBar = focusBar, onFocusBar = { focusBar = it }, onBarFocus = { barFocused = it },
+            visuals = visuals, landOn = remote.landOn(practised && state.lyrics.isNotEmpty(), study, visuals, bar),
+            focusBar = remote.focusBar, onFocusBar = { remote.focusBar = it }, onBarFocus = { barFocused = it },
+            onModelOfferFocus = { modelOfferFocused = tv && it },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
         )
     }
@@ -776,16 +804,29 @@ private fun LyricsActions(
     focus: FocusRequester,
     /** Study, on the bar. */
     study: FocusRequester,
+    /** Visuals, on the bar. */
+    visuals: FocusRequester,
     /** Where the remote lands when it's sent to the bar: [focus], or [study] back from Practice. */
     landOn: FocusRequester,
     /** Whether the remote is to land on the bar once it's there to take it. */
     focusBar: Boolean,
     onFocusBar: (Boolean) -> Unit,
     onBarFocus: (Boolean) -> Unit,
+    onModelOfferFocus: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // A menu put away with the remote in it hands the remote back to the bar button that opened it, rather than to nowhere, where it lands
+    // on the first thing on the screen. It's asked for before the menu goes, which is when its place is still there to leave.
+    val learn = remember { FocusRequester() }
+    val ends = remember { MenuEnds() }
+    val openers = mapOf(BarMenu.LEARN to learn, BarMenu.STUDY to study, BarMenu.VISUALS to visuals)
+    var menuFocused by remember(menu) { mutableStateOf(false) }
+    val close = {
+        if (menuFocused) menu?.let { openers.getValue(it) }?.requestFocus()
+        onMenuChange(null)
+    }
     // The readings page handles back first, while it's open, and returns to its card.
-    val closing = swipedAway(enabled = menu != null, shown = menu) { onMenuChange(null) }
+    val closing = swipedAway(enabled = menu != null, shown = menu, onBack = close)
     // The bar's place stays when it goes, so the offer over it doesn't move for it.
     var barHeight by remember { mutableIntStateOf(0) }
     var offerFocused by remember { mutableStateOf(false) }
@@ -793,16 +834,18 @@ private fun LyricsActions(
     val barScroll = remember(state.lyricsFor?.identity) { ScrollState(0) }
     Box(modifier = modifier.widthIn(max = 392.dp)) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val close = { onMenuChange(null) }
-            AnimatedVisibility(visible = shown, enter = fadeIn(tween(TOOLS_FADE_MS)), exit = fadeOut(tween(TOOLS_FADE_MS))) {
+            // In a short window the upper panels may scroll, but the bar still needs room for its tools.
+            AnimatedVisibility(visible = shown, modifier = Modifier.weight(1f, fill = false), enter = fadeIn(tween(TOOLS_FADE_MS)), exit = fadeOut(tween(TOOLS_FADE_MS))) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    // Swiped back, a menu sinks into the bar it came from.
-                    Column(Modifier.goingAway(closing, TransformOrigin(0.5f, 1f))) {
-                        LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state, actions)
-                        StudyMenu(menu == BarMenu.STUDY && state.lyrics.isNotEmpty(), state, actions, onChooseLines, close)
-                        VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close)
+                    // Swiped back, a menu sinks into its bar. Leave room for the offer below it.
+                    Column(Modifier.weight(1f, fill = false).goingAway(closing, TransformOrigin(0.5f, 1f)).onFocusChanged { menuFocused = it.hasFocus }) {
+                        LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state, actions, ends.last)
+                        StudyMenu(menu == BarMenu.STUDY && state.lyrics.isNotEmpty(), state, actions, onChooseLines, close, ends.last)
+                        VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close, last = ends.last)
                     }
-                    state.singingModel?.let { SingingModelOffer(it, actions) }
+                    state.singingModel?.let {
+                        SingingModelOffer(it, actions, ends.offer, ends.fromOffer(menu), tv = state.phone == Phone.TV, onFocus = onModelOfferFocus)
+                    }
                 }
             }
             // Not while a menu is open, which it would push up under a finger.
@@ -830,7 +873,7 @@ private fun LyricsActions(
                         shadowElevation = 6.dp,
                         modifier = Modifier.onSizeChanged { barHeight = maxOf(barHeight, it.height) }
                     ) {
-                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study, barScroll)
+                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study, barScroll, learn, visuals, ends)
                     }
                 }
             }
@@ -839,6 +882,55 @@ private fun LyricsActions(
 }
 
 private enum class BarMenu { LEARN, STUDY, VISUALS }
+
+/**
+ * Where a TV's remote goes when the screen sends it to the bar: whether it's asked to land there once the bar is there to take it
+ * ([focusBar]), and on which button.
+ */
+private class RemoteOnBar(private val tv: Boolean) {
+    /** Whether the remote is to land on the bar once it's there to take it; a TV's starts there, rather than walk every line to reach it. */
+    var focusBar by mutableStateOf(tv)
+
+    /** The words are back from the visuals alone, which the bar's visuals button sent the remote away from. */
+    var fromVisuals by mutableStateOf(false)
+
+    /** The words back from the visuals alone give the remote to the bar's visuals button, which sent it away, rather than to nowhere. */
+    fun wordsBack() {
+        if (!tv) return
+        fromVisuals = true
+        focusBar = true
+    }
+
+    /** Study back from Practice, which opened it; the visuals' button back from the visuals alone; else the bar's first tool. */
+    fun landOn(fromPractice: Boolean, study: FocusRequester, visuals: FocusRequester, bar: FocusRequester): FocusRequester = when {
+        fromPractice -> study
+        fromVisuals -> visuals
+        else -> bar
+    }
+}
+
+/**
+ * Where the remote goes Up while a menu is open, which its own search for what's above would miss: the card's last row, which can lie
+ * under the card's fold, and the speech model's offer over the bar, which it'd pass over to reach the card.
+ */
+private class MenuEnds {
+    /** The last row of the open card. */
+    val last = FocusRequester()
+
+    /** The offer's button. */
+    val offer = FocusRequester()
+
+    /** From the bar: the offer when it shows, else the card's last row. Its own search, with no menu. */
+    fun fromBar(menu: BarMenu?, model: ModelOffer?): FocusRequester = when {
+        menu == null -> FocusRequester.Default
+        model != null -> offer
+        else -> last
+    }
+
+    /** From the offer: the card's last row, with a menu open. */
+    fun fromOffer(menu: BarMenu?): FocusRequester = if (menu == null) FocusRequester.Default else last
+}
+
 
 internal const val LYRICS_BAR_TAG = "lyrics-bar"
 
@@ -919,14 +1011,17 @@ private fun BarTools(
     onSync: () -> Unit,
     focus: FocusRequester,
     study: FocusRequester,
-    scroll: ScrollState
+    scroll: ScrollState,
+    learn: FocusRequester,
+    visuals: FocusRequester,
+    /** Where Up from the bar goes while a menu is open. */
+    menuEnds: MenuEnds
 ) {
     // In a window too narrow for every tool, the bar scrolls rather than squeeze its last ones below a finger's width (Issue #1404).
     // It fades out at an end with more tools past it, where the next tool peeks out from under the fade, so it's seen to be there.
     val ends = BarEnds(start = scroll.canScrollBackward, end = scroll.canScrollForward)
     BoxWithConstraints(
-        modifier = Modifier.focusRequester(focus).focusGroup()
-            .testTag(LYRICS_BAR_TAG)
+        modifier = Modifier.testTag(LYRICS_BAR_TAG)
             .semantics { set(BarEndsFaded, ends) }
             // The bar's own inset stays put, so scrolled to the end, its last tool is whole and that end has nothing to fade.
             .padding(horizontal = 6.dp, vertical = 2.dp)
@@ -935,24 +1030,30 @@ private fun BarTools(
         val fade = with(LocalDensity.current) { BAR_END_FADE.toPx() }
         // A tool the keyboard or the remote comes to scrolls clear of the fade, so only the one peeking is ever under it.
         CompositionLocalProvider(LocalBringIntoViewSpec provides remember(fade) { ClearOfFade(fade) }) {
-            PeekingRow(room, Modifier.fadedEnds(ends).horizontalScroll(scroll)) {
+            PeekingRow(
+                room,
+                Modifier.fadedEnds(ends).horizontalScroll(scroll)
+                    // Set Up on the buttons inside the scroll, not on the scroll container's own focus target.
+                    .focusRequester(focus).focusGroup()
+                    .focusProperties { up = menuEnds.fromBar(menu, state.singingModel) }
+            ) {
                 // Offline, what needs the internet waits for it: said once, here, rather than by each part failing.
                 if (state.offline) Offline(Modifier.size(48.dp))
                 if (state.lyrics.isNotEmpty()) {
-                    BreathingButton(state.learning.translating, R.drawable.ic_translate, R.string.lyrics_learn, selected = menu == BarMenu.LEARN, onClick = { onMenuChange(if (menu == BarMenu.LEARN) null else BarMenu.LEARN) })
+                    BreathingButton(state.learning.translating, R.drawable.ic_translate, R.string.lyrics_learn, selected = menu == BarMenu.LEARN, modifier = Modifier.focusRequester(learn), onClick = { onMenuChange(if (menu == BarMenu.LEARN) null else BarMenu.LEARN) })
                 }
                 // The song's lines are learned, and lines kept are studied.
                 if (state.lyrics.isNotEmpty()) {
                     BreathingButton(state.chords.loading, R.drawable.ic_school, R.string.lyrics_study, selected = menu == BarMenu.STUDY, modifier = Modifier.focusRequester(study), onClick = { onMenuChange(if (menu == BarMenu.STUDY) null else BarMenu.STUDY) })
                 }
-                VisualsButton(state.visuals, selected = menu == BarMenu.VISUALS, hears = state.visualsPlay.hears, onClick = { if (state.visuals) onMenuChange(if (menu == BarMenu.VISUALS) null else BarMenu.VISUALS) else actions.onVisualsChange(true) })
+                VisualsButton(state.visuals, selected = menu == BarMenu.VISUALS, hears = state.visualsPlay.hears, modifier = Modifier.focusRequester(visuals), onClick = { if (state.visuals) onMenuChange(if (menu == BarMenu.VISUALS) null else BarMenu.VISUALS) else actions.onVisualsChange(true) })
                 // Floating shows the line being sung, which only timed words have.
                 if (state.lyricLines.isNotEmpty()) {
                     IconButton(onClick = actions.onFloat) { AppIcon(R.drawable.ic_float, contentDescription = stringResource(R.string.floating_float)) }
                 }
                 // Putting the words in time needs to know where the song is, and words timed by ear time themselves.
                 if (state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar) {
-                    LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), onClick = onSync)
+                    LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), modifier = Modifier, onClick = onSync)
                 }
                 SyncSource(state, actions)
             }
@@ -1013,12 +1114,15 @@ private const val OFFER_ARM_MS = 500L
  * which isn't fetched on mobile data by itself: fetched by hand, on any network.
  */
 @Composable
-private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions) {
+private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions, focus: FocusRequester, above: FocusRequester, tv: Boolean, onFocus: (Boolean) -> Unit) {
+    val close = remember { FocusRequester() }
+    var downloadFocused by remember { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
         shape = MaterialTheme.shapes.extraLarge,
         shadowElevation = 6.dp,
-        modifier = Modifier.padding(bottom = 8.dp)
+        // What's in it goes Up to [above], the card's last row with a menu open.
+        modifier = Modifier.onFocusChanged { onFocus(it.hasFocus) }.focusProperties { up = above }.padding(bottom = 8.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 20.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
             Text(
@@ -1030,13 +1134,24 @@ private fun SingingModelOffer(offer: ModelOffer, actions: ScreenActions) {
             if (offer == ModelOffer.FETCHING) {
                 CircularProgressIndicator(strokeWidth = 3.dp, modifier = Modifier.padding(12.dp).size(24.dp))
             } else {
-                Button(onClick = actions.onFetchSingingModel) {
+                Button(
+                    onClick = {
+                        // The spinner replaces Download, but Not now stays in the same place.
+                        if (tv && downloadFocused) close.requestFocus()
+                        actions.onFetchSingingModel()
+                    },
+                    modifier = Modifier.focusRequester(focus).onFocusChanged { downloadFocused = it.isFocused }
+                ) {
                     AppIcon(R.drawable.ic_download, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
                     Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                     Text(stringResource(R.string.singing_model_download))
                 }
             }
-            IconButton(onClick = actions.onCloseSingingModel) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.singing_model_close)) }
+            // Fetching, it has no button but this to stop on.
+            IconButton(
+                onClick = actions.onCloseSingingModel,
+                modifier = Modifier.focusRequester(close).then(if (offer == ModelOffer.FETCHING) Modifier.focusRequester(focus) else Modifier)
+            ) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.singing_model_close)) }
         }
     }
 }
@@ -1118,16 +1233,16 @@ private val Learning.shows get() = translation || (script != null && reads)
  * three; and a translation, for any.
  */
 @Composable
-private fun LearnMenu(open: Boolean, state: UiState, actions: ScreenActions) {
+private fun LearnMenu(open: Boolean, state: UiState, actions: ScreenActions, last: FocusRequester) {
     if (!open) return
     val learning = state.learning
     MenuCard("lyrics-display-options", vertical = 16.dp) {
         WordsOptions(
-            learning, actions, state.wordsCentered, folded = true,
+            learning, actions, state.wordsCentered, folded = true, last = last,
             // What's set once and left waits with the sizes, so the menu fits over the words without scrolling.
             more = {
                 if (learning.translation) UntranslatedRow(learning.untranslated, actions.onUntranslatedChange)
-                LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange)
+                LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange, Modifier.focusRequester(last))
             }
         ) {
             // Under the layer they change: the language the words are put into, and who translates.
@@ -1154,6 +1269,7 @@ internal fun WordsOptions(
     centered: Boolean? = null,
     folded: Boolean = false,
     more: @Composable () -> Unit = {},
+    last: FocusRequester? = null,
     underLayers: @Composable () -> Unit = {}
 ) {
     val script = learning.script
@@ -1165,13 +1281,13 @@ internal fun WordsOptions(
     val readings = (script == Script.JAPANESE || script == Script.CHINESE) && learning.showsAs == WordsAs.WRITTEN
     LayerChips(learning, actions, readings)
     if (script == Script.JAPANESE && (learning.romanized || learning.showsAs == WordsAs.LATIN)) {
-        MenuSwitch(R.string.lyrics_romaji_typed, learning.romajiTyped, style = MaterialTheme.typography.bodyMedium, onChange = actions.onRomajiTypedChange)
+        MenuSwitch(R.string.lyrics_romaji_typed, learning.romajiTyped, icon = null, style = MaterialTheme.typography.bodyMedium, modifier = Modifier, onChange = actions.onRomajiTypedChange)
     }
     if (script == Script.JAPANESE && learning.showsAs == WordsAs.KANA) {
-        MenuSwitch(R.string.lyrics_katakana_as_hiragana, learning.katakanaAsHiragana, style = MaterialTheme.typography.bodyMedium, onChange = actions.onKatakanaAsHiraganaChange)
+        MenuSwitch(R.string.lyrics_katakana_as_hiragana, learning.katakanaAsHiragana, icon = null, style = MaterialTheme.typography.bodyMedium, modifier = Modifier, onChange = actions.onKatakanaAsHiraganaChange)
     }
     underLayers()
-    WordsSizes(learning, actions, centered, readings && learning.readings, folded, more)
+    WordsSizes(learning, actions, centered, readings && learning.readings, folded, last, more)
 }
 
 /** What can be added to the words, a chip each: [readings] over them, Latin letters over any that aren't in them, and a translation. */
@@ -1180,33 +1296,104 @@ private fun LayerChips(learning: Learning, actions: ScreenActions, readings: Boo
     val script = learning.script
     // Named as "Show as" is, so Latin letters here read as a line added, not as the words shown another way.
     if (script != null) MenuCaption(R.string.lyrics_add)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+    val widthOf = rememberTextWidth()
+    val glyph = MaterialTheme.typography.titleMedium
+    val iconWidth = with(LocalDensity.current) { CHIP_ICON.roundToPx() }
+    val layers = buildList {
         if (readings) {
-            LayerChip(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange, Modifier.weight(1f)) {
-                Text(if (script == Script.JAPANESE) "あ" else "拼", style = MaterialTheme.typography.titleMedium)
-            }
+            val letter = if (script == Script.JAPANESE) "あ" else "拼"
+            add(ChipLayer(stringResource(R.string.lyrics_reading_options), R.string.lyrics_readings, learning.readings, actions.onReadingsChange, widthOf(letter, glyph)) { style ->
+                Text(letter, style = style)
+            })
         }
         if (script != null && learning.showsAs != WordsAs.LATIN) {
-            LayerChip(stringResource(R.string.lyrics_display_latin), R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, Modifier.weight(1f)) {
-                Text("Aa", style = MaterialTheme.typography.titleMedium)
-            }
+            add(ChipLayer(stringResource(R.string.lyrics_display_latin), R.string.lyrics_romanized, learning.romanized, actions.onRomanizedChange, widthOf("Aa", glyph)) { style ->
+                Text("Aa", style = style)
+            })
         }
-        LayerChip(stringResource(R.string.lyrics_translation), R.string.lyrics_translation, learning.translation, actions.onTranslationChange, Modifier.weight(1f)) {
-            AppIcon(R.drawable.ic_translate, contentDescription = null, modifier = Modifier.size(22.dp))
+        add(ChipLayer(stringResource(R.string.lyrics_translation), R.string.lyrics_translation, learning.translation, actions.onTranslationChange, iconWidth) { _ ->
+            AppIcon(R.drawable.ic_translate, contentDescription = null, modifier = Modifier.size(CHIP_ICON))
+        })
+    }
+    val label = MaterialTheme.typography.labelSmall
+    val sidePadding = with(LocalDensity.current) { CHIP_SIDE_PADDING.roundToPx() }
+    // Side by side while each label, or its glyph if that's wider, fits whole in its share of the row; else one under another,
+    // each with the whole row and its label beside its glyph, rather than a label cut short.
+    SideBySideIfTheyFit(layers.map { maxOf(widthOf(it.label, label), it.glyphWidth) + sidePadding * 2 }, CHIP_GAP, Modifier.fillMaxWidth().padding(bottom = 4.dp)) { sideBySide, width ->
+        if (sideBySide) {
+            Row(horizontalArrangement = Arrangement.spacedBy(CHIP_GAP), modifier = Modifier.fillMaxWidth()) {
+                layers.forEach { LayerChip(it, stackedSize = null, Modifier.weight(1f)) }
+            }
+        } else {
+            val size = rememberStackedSize(layers.map { it.label to 0 }, width)
+            Column(verticalArrangement = Arrangement.spacedBy(CHIP_GAP), modifier = Modifier.fillMaxWidth()) {
+                layers.forEach { LayerChip(it, size, Modifier.fillMaxWidth()) }
+            }
         }
     }
 }
 
+/**
+ * [content], told whether [needs], a width each in pixels, all fit side by side across the row, [gap] apart, and how wide the row is: each in its equal
+ * share of it, as a row of equal weights gives one. It counts in the pixels the layout works in, which round every gap and
+ * padding by themselves and give an item a pixel less than its share where the row doesn't divide, so a label a pixel short
+ * is never judged to fit and then drawn on two lines.
+ */
+@Composable
+private fun SideBySideIfTheyFit(needs: List<Int>, gap: Dp, modifier: Modifier, content: @Composable (sideBySide: Boolean, width: Int) -> Unit) {
+    val gapWidth = with(LocalDensity.current) { gap.roundToPx() }
+    BoxWithConstraints(modifier) {
+        val share = (constraints.maxWidth - gapWidth * (needs.size - 1)) / needs.size
+        content(needs.all { it <= share }, constraints.maxWidth)
+    }
+}
+
+/**
+ * The size the labels of one stack share: the largest, down to the size they have at the usual font, at which each of them fits
+ * on one line in the room a stack of [width] pixels leaves it, less what comes after it ([labels] pair each with that).
+ * One size for the stack, as its glyphs share one slot, so one label is never smaller than the next only because it is longer.
+ */
+@Composable
+private fun rememberStackedSize(labels: List<Pair<String, Int>>, width: Int): TextUnit {
+    val widthOf = rememberTextWidth()
+    val density = LocalDensity.current
+    val beside = with(density) { STACKED_GAP.roundToPx() * 3 + STACKED_GLYPH.roundToPx() }
+    return rememberLargestSize(MaterialTheme.typography.labelSmall, Triple(widthOf, labels, width)) { sized ->
+        labels.all { (label, after) -> widthOf(label, sized) <= width - beside - after }
+    }
+}
+
+/** The room a stacked chip or choice gives its glyph, whatever it is. */
+private val STACKED_GLYPH = 24.dp
+
+/** Between the layers' chips, beside or under each other. */
+private val CHIP_GAP = 8.dp
+
+/** What a chip keeps clear at each side of its label. */
+private val CHIP_SIDE_PADDING = 4.dp
+
+/** What a stacked chip or choice keeps clear at its start, and between its glyph and its label. */
+private val STACKED_GAP = 12.dp
+
+/** How big the translate icon is: not text, so it keeps its own size. */
+private val CHIP_ICON = 22.dp
+
+/** A layer that can go over the words: what its chip says, what a screen reader calls it, whether it's on, and how wide its glyph is, in pixels. */
+internal class ChipLayer(val label: String, @StringRes val name: Int, val on: Boolean, val onChange: (Boolean) -> Unit, val glyphWidth: Int, val glyph: @Composable (TextStyle) -> Unit)
+
 /** How big each layer is and where the words sit, then [more]; [folded], behind one row until it's tapped, so the menu stays short. */
 @Composable
-private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boolean?, readings: Boolean, folded: Boolean, more: @Composable () -> Unit) {
+private fun WordsSizes(learning: Learning, actions: ScreenActions, centered: Boolean?, readings: Boolean, folded: Boolean, last: FocusRequester?, more: @Composable () -> Unit) {
     var open by rememberSaveable { mutableStateOf(!folded) }
     if (folded) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
-                // Said as folded or not, rather than as a switch that's on or off.
-                .semantics { if (open) collapse { open = false; true } else expand { open = true; true } }
+            // The card's last row while it's folded, which is what Up from the bar is to land on; unfolded, the last of what it holds is.
+            modifier = Modifier.fillMaxWidth().then(if (last != null && !open) Modifier.focusRequester(last) else Modifier).ringRoom {
+                heightIn(min = 48.dp).clickable(role = Role.Button) { open = !open }
+                    // Said as folded or not, rather than as a switch that's on or off.
+                    .semantics { if (open) collapse { open = false; true } else expand { open = true; true } }
+            }
         ) {
             AppIcon(R.drawable.ic_tune, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
             Text(stringResource(R.string.more_button), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -1245,24 +1432,53 @@ private fun AlignPicker(centered: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-/** A layer over the words, switched by tapping it and lit while it's on; [name] is what a screen reader calls it. */
+/**
+ * A layer over the words, switched by tapping it and lit while it's on. Its label is under its icon, or [stacked], with the
+ * chip across the whole row, beside it, where the row has no room for the label under it.
+ */
 @Composable
-private fun LayerChip(label: String, @StringRes name: Int, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier, glyph: @Composable () -> Unit) {
+@VisibleForTesting
+internal fun LayerChip(layer: ChipLayer, stackedSize: TextUnit?, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
-    val description = stringResource(name)
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.heightIn(min = 56.dp).clip(shape)
-            .then(if (on) Modifier.background(colors.secondaryContainer) else Modifier.border(1.dp, colors.outlineVariant, shape))
-            .toggleable(on, interactionSource = null, indication = focusRing(shape), role = Role.Switch, onValueChange = onChange)
-            .semantics { contentDescription = description }
-            .padding(horizontal = 4.dp, vertical = 8.dp)
-    ) {
-        CompositionLocalProvider(LocalContentColor provides if (on) colors.onSecondaryContainer else colors.onSurfaceVariant) {
-            // At least an icon's height, and taller with a letter at a large font, which a fixed height cuts off.
-            Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) { glyph() }
-            Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val description = stringResource(layer.name)
+    val chip = modifier.heightIn(min = if (stackedSize != null) 48.dp else 56.dp).clip(shape)
+        .then(if (layer.on) Modifier.background(colors.secondaryContainer) else Modifier.border(1.dp, colors.outlineVariant, shape))
+        .toggleable(layer.on, interactionSource = null, indication = focusRing(shape), role = Role.Switch, onValueChange = layer.onChange)
+        .semantics { contentDescription = description }
+    CompositionLocalProvider(LocalContentColor provides if (layer.on) colors.onSecondaryContainer else colors.onSurfaceVariant) {
+        if (stackedSize != null) {
+            StackedWords({ layer.glyph(MaterialTheme.typography.labelLarge) }, layer.label, stackedSize, chip, after = {})
+        } else {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = chip.padding(horizontal = CHIP_SIDE_PADDING, vertical = 8.dp)) {
+                // At least an icon's height, and taller with a letter at a large font, which a fixed height cuts off.
+                Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) { layer.glyph(MaterialTheme.typography.titleMedium) }
+                Text(layer.label, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+/**
+ * A glyph and its label from the start, one beside the other: how a stacked chip and a stacked choice both lie, so the two
+ * stacks one under the other line up on the glyphs' left edge and the labels'. The label is [size], the one its whole stack shares. [after] goes behind the label.
+ */
+@Composable
+private fun StackedWords(glyph: @Composable () -> Unit, label: String, size: TextUnit, modifier: Modifier, after: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(STACKED_GAP), modifier = modifier.padding(horizontal = STACKED_GAP, vertical = 8.dp)) {
+        // An icon's room whatever the glyph is, so the labels start at one place; a letter keeps its size at any font, as an icon
+        // does, so a large font's room goes to the label, which is what the words are.
+        val density = LocalDensity.current
+        Box(Modifier.size(STACKED_GLYPH), contentAlignment = Alignment.Center) {
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) { glyph() }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // The mark is measured before the label, which takes what's left, so a narrow window never squeezes the mark out.
+            Text(
+                label, style = MaterialTheme.typography.labelSmall.copy(fontSize = size), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            after()
         }
     }
 }
@@ -1317,13 +1533,13 @@ internal fun SizeSlider(@StringRes label: Int, scale: Float, range: ClosedFloati
  * practise, with how many are due; with none kept, practising it chooses them first. Then its chords.
  */
 @Composable
-private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onChooseLines: (Boolean) -> Unit, onClose: () -> Unit) {
+private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onChooseLines: (Boolean) -> Unit, onClose: () -> Unit, last: FocusRequester) {
     if (!open) return
     MenuCard("lyrics-study-options") {
         val song = state.lyricsFor
         val here = if (song == null) emptyList() else state.savedLines.filter { it.isOf(song) }
         if (here.isNotEmpty()) {
-            MenuAction(R.drawable.ic_playlist_add, R.string.choose_lines, trailing = here.size.toString()) {
+            MenuAction(R.drawable.ic_playlist_add, R.string.choose_lines, trailing = here.size.toString(), accent = false, modifier = Modifier) {
                 onClose()
                 onChooseLines(false)
             }
@@ -1335,13 +1551,14 @@ private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onC
             R.drawable.ic_play, R.string.practice_song,
             trailing = if (due > 0) stringResource(R.string.practice_due, due) else null,
             accent = true,
+            modifier = Modifier,
         ) {
             onClose()
             if (practisable.isEmpty()) onChooseLines(true) else actions.onPractiseSong()
         }
         // Chords are learned like lines are, so they're switched on here.
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        MenuSwitch(R.string.lyrics_chords, state.chords.on, R.drawable.ic_chords, onChange = actions.onChordsChange)
+        MenuSwitch(R.string.lyrics_chords, state.chords.on, R.drawable.ic_chords, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.focusRequester(last), onChange = actions.onChordsChange)
     }
 }
 
@@ -1466,42 +1683,105 @@ private fun ChoiceRow(text: String, on: Boolean, onChange: (Boolean) -> Unit, be
 }
 
 /**
- * How the words show, picked from written (文), kana (あ, Japanese only) and Latin letters (Aa); the
- * menu stays open, to switch on more.
+ * How the words show, picked from written (the script's own glyph, as 日), kana (あ, Japanese only) and Latin letters (Aa); the
+ * menu stays open, to switch on more. The choices share a row while each label fits whole in its share of it;
+ * else they go one under another, each across the row with its label beside its glyph, rather than a label cut short.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun WordsAsPicker(script: Script?, selected: WordsAs, onChange: (WordsAs) -> Unit, fromRomaji: Boolean = false) {
+internal fun WordsAsPicker(script: Script, selected: WordsAs, onChange: (WordsAs) -> Unit, fromRomaji: Boolean = false) {
     val choices = buildList {
-        add(Triple(WordsAs.WRITTEN, script?.glyph ?: "文", R.string.lyrics_as_written))
-        if (script == Script.JAPANESE) add(Triple(WordsAs.KANA, "あ", R.string.lyrics_only_kana))
-        add(Triple(WordsAs.LATIN, "Aa", R.string.lyrics_only_latin))
+        add(AsChoice(WordsAs.WRITTEN, script.glyph, stringResource(R.string.lyrics_as_written), stringResource(R.string.lyrics_display_original)))
+        if (script == Script.JAPANESE) add(AsChoice(WordsAs.KANA, "あ", stringResource(R.string.lyrics_only_kana), stringResource(R.string.lyrics_display_kana)))
+        add(AsChoice(WordsAs.LATIN, "Aa", stringResource(R.string.lyrics_only_latin), stringResource(R.string.lyrics_display_latin)))
     }
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).padding(bottom = 8.dp)) {
-        choices.forEachIndexed { index, (wordsAs, glyph, label) ->
-            val name = stringResource(label)
-            SegmentedButton(
-                selected = selected == wordsAs,
-                onClick = { onChange(wordsAs) },
-                shape = SegmentedButtonDefaults.itemShape(index, choices.size),
-                icon = {},
-                modifier = Modifier.fillMaxHeight().semantics { contentDescription = name }
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(glyph)
-                    Text(stringResource(when (wordsAs) {
-                        WordsAs.WRITTEN -> R.string.lyrics_display_original
-                        WordsAs.KANA -> R.string.lyrics_display_kana
-                        WordsAs.LATIN -> R.string.lyrics_display_latin
-                    }), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                // Found in Latin letters, the words as written are ChatGPT's.
-                if (wordsAs == WordsAs.WRITTEN && fromRomaji) {
-                    val from = if (script == Script.KOREAN) R.string.lyrics_from_romanized_korean else R.string.lyrics_from_romaji
-                    AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = stringResource(from), modifier = Modifier.padding(start = 4.dp).size(14.dp))
+    // Found in Latin letters, the words as written are ChatGPT's.
+    val from = if (fromRomaji) if (script == Script.KOREAN) R.string.lyrics_from_romanized_korean else R.string.lyrics_from_romaji else null
+    val widthOf = rememberTextWidth()
+    val label = MaterialTheme.typography.labelSmall
+    val glyph = MaterialTheme.typography.labelLarge
+    val (markRoom, sideRoom) = with(LocalDensity.current) { (MARK_SIZE.roundToPx() + MARK_GAP.roundToPx()) to SEGMENT_SIDE_ROOM.roundToPx() }
+    val needs = choices.map { choice ->
+        val mark = if (choice.wordsAs == WordsAs.WRITTEN && from != null) markRoom else 0
+        maxOf(widthOf(choice.label, label), widthOf(choice.glyph, glyph)) + mark + sideRoom * 2
+    }
+    // A segmented row's buttons overlap by their border.
+    SideBySideIfTheyFit(needs, -SegmentedButtonDefaults.BorderWidth, Modifier.fillMaxWidth().padding(bottom = 8.dp)) { sideBySide, width ->
+        if (sideBySide) {
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+                choices.forEachIndexed { index, choice ->
+                    WordsAsButton(choice, selected, index, choices.size, from, onChange)
                 }
             }
+        } else {
+            val size = rememberStackedSize(choices.map { choice -> choice.label to if (choice.wordsAs == WordsAs.WRITTEN && from != null) markRoom else 0 }, width)
+            // One group, so a screen reader says "2 of 3" and not "1 of 1" for each.
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth().selectableGroup()) {
+                choices.forEach { choice -> WordsAsPill(choice, size, choice.wordsAs == selected, from, onChange) }
+            }
         }
+    }
+}
+
+/** One way the words can show: what it is, its glyph, what a screen reader calls it, and its short label. */
+private class AsChoice(val wordsAs: WordsAs, val glyph: String, val name: String, val label: String)
+
+/** What a segment keeps clear at each side of its words, as Material's own padding does. */
+private val SEGMENT_SIDE_ROOM = 12.dp
+
+/** ChatGPT's mark beside the written choice, and the space before it. */
+private val MARK_SIZE = 14.dp
+private val MARK_GAP = 4.dp
+
+/** ChatGPT's mark, behind the written choice when its words were found in Latin letters. */
+@Composable
+@VisibleForTesting
+internal fun ChatGptMark(@StringRes from: Int) {
+    AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = stringResource(from), modifier = Modifier.padding(start = MARK_GAP).size(MARK_SIZE))
+}
+
+/** A choice of [WordsAsPicker] in a row: its glyph over its label. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SingleChoiceSegmentedButtonRowScope.WordsAsButton(choice: AsChoice, selected: WordsAs, index: Int, count: Int, from: Int?, onChange: (WordsAs) -> Unit) {
+    SegmentedButton(
+        selected = selected == choice.wordsAs,
+        onClick = { onChange(choice.wordsAs) },
+        shape = SegmentedButtonDefaults.itemShape(index, count),
+        icon = {},
+        modifier = Modifier.fillMaxHeight().semantics { contentDescription = choice.name }
+    ) {
+        // The button lays its content's children over one another, so the mark has a row with the words to be beside them.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f, fill = false)) {
+                Text(choice.glyph, style = MaterialTheme.typography.labelLarge)
+                Text(choice.label, style = MaterialTheme.typography.labelSmall)
+            }
+            if (choice.wordsAs == WordsAs.WRITTEN && from != null) ChatGptMark(from)
+        }
+    }
+}
+
+/**
+ * A choice of [WordsAsPicker] on a row of its own: an outline, filled while it's the one in use, as a segment is, but with
+ * its glyph and label from the start, as a stacked layer chip has them, since the two stacks sit one under the other.
+ */
+@Composable
+private fun WordsAsPill(choice: AsChoice, size: TextUnit, selected: Boolean, from: Int?, onChange: (WordsAs) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val shape = CircleShape
+    CompositionLocalProvider(LocalContentColor provides if (selected) colors.onSecondaryContainer else colors.onSurface) {
+        StackedWords(
+            glyph = { Text(choice.glyph, style = MaterialTheme.typography.labelLarge) },
+            label = choice.label,
+            size = size,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
+                .then(if (selected) Modifier.background(colors.secondaryContainer) else Modifier)
+                .border(1.dp, colors.outline, shape)
+                .selectable(selected, interactionSource = null, indication = focusRing(shape), role = Role.RadioButton) { onChange(choice.wordsAs) }
+                .semantics { contentDescription = choice.name },
+            after = { if (choice.wordsAs == WordsAs.WRITTEN && from != null) ChatGptMark(from) }
+        )
     }
 }
 
@@ -1688,9 +1968,9 @@ private fun BreathingButton(working: Boolean, @DrawableRes icon: Int, @StringRes
  * done with them. On but not let [hears] the music, its dot is red, as things to fix are.
  */
 @Composable
-private fun VisualsButton(on: Boolean, selected: Boolean = on, hears: Boolean = true, onClick: () -> Unit) {
+private fun VisualsButton(on: Boolean, selected: Boolean, hears: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Box {
-        LitButton(selected, R.drawable.ic_visuals, stringResource(if (on) R.string.visuals_options else R.string.visuals_show), onClick)
+        LitButton(selected, R.drawable.ic_visuals, stringResource(if (on) R.string.visuals_options else R.string.visuals_show), modifier, onClick)
         val dot = if (hears) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
         if (on && (!selected || !hears)) Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(4.dp).background(dot, CircleShape))
     }
@@ -1698,10 +1978,10 @@ private fun VisualsButton(on: Boolean, selected: Boolean = on, hears: Boolean = 
 
 /** A button in the bar, lit while what it does is on. */
 @Composable
-private fun LitButton(on: Boolean, icon: Int, description: String, onClick: () -> Unit) {
+private fun LitButton(on: Boolean, icon: Int, description: String, modifier: Modifier, onClick: () -> Unit) {
     val background by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else Color.Transparent, label = "button background")
     val tint by animateColorAsState(if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, label = "button tint")
-    IconButton(onClick = onClick, modifier = Modifier.semantics { selected = on }) {
+    IconButton(onClick = onClick, modifier = modifier.semantics { selected = on }) {
         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(40.dp).background(background, CircleShape)) {
             Icon(painterResource(icon), contentDescription = description, tint = tint, modifier = Modifier.size(22.dp))
         }
@@ -1713,12 +1993,12 @@ private fun LitButton(on: Boolean, icon: Int, description: String, onClick: () -
  * each shows, from swapping fast to staying on one, the next, never this one again, them alone, or off.
  */
 @Composable
-private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, onOnlyVisuals: () -> Unit, onClose: () -> Unit) {
+private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, onOnlyVisuals: () -> Unit, onClose: () -> Unit, last: FocusRequester) {
     if (!open) return
     MenuCard("lyrics-visuals-options") {
         // Without the microphone they can't hear the music, so they don't move to it.
         if (!state.visualsPlay.hears) {
-            MenuAction(R.drawable.ic_recognize_off, R.string.fix_mic_title) {
+            MenuAction(R.drawable.ic_recognize_off, R.string.fix_mic_title, trailing = null, accent = false, modifier = Modifier) {
                 onClose()
                 actions.onVisualsChange(true)
             }
@@ -1752,19 +2032,19 @@ private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, o
         }
         VisualsChangeRow(state.visualsSettings.changeMs, actions.onVisualsChangeEveryChange, modifier = Modifier.fillMaxWidth(), inset = 0.dp, icon = R.drawable.ic_timer)
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        MenuAction(R.drawable.ic_skip_next, R.string.visuals_next) {
+        MenuAction(R.drawable.ic_skip_next, R.string.visuals_next, trailing = null, accent = false, modifier = Modifier) {
             onClose()
             actions.onNextVisual()
         }
-        MenuAction(R.drawable.ic_visibility_off, R.string.visuals_drop) {
+        MenuAction(R.drawable.ic_visibility_off, R.string.visuals_drop, trailing = null, accent = false, modifier = Modifier) {
             onClose()
             actions.onDropVisual()
         }
-        MenuAction(R.drawable.ic_visuals, R.string.visuals_only) {
+        MenuAction(R.drawable.ic_visuals, R.string.visuals_only, trailing = null, accent = false, modifier = Modifier) {
             onClose()
             onOnlyVisuals()
         }
-        MenuAction(R.drawable.ic_close, R.string.visuals_hide) {
+        MenuAction(R.drawable.ic_close, R.string.visuals_hide, trailing = null, accent = false, modifier = Modifier.focusRequester(last)) {
             onClose()
             actions.onVisualsChange(false)
         }
@@ -1789,10 +2069,10 @@ private fun MenuCard(tag: String, vertical: Dp = 8.dp, content: @Composable () -
 
 /** One thing a card can do, with what it leads to on the right when there is any. */
 @Composable
-private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: String? = null, accent: Boolean = false, onClick: () -> Unit) {
+private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: String?, accent: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onClick)
+        modifier = modifier.fillMaxWidth().ringRoom { heightIn(min = 48.dp).clickable(onClick = onClick) }
     ) {
         AppIcon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
         if (trailing == null) {
@@ -1811,10 +2091,10 @@ private fun MenuAction(@DrawableRes icon: Int, @StringRes label: Int, trailing: 
 
 /** A setting in a card, switched as soon as it changes, and the card stays open. */
 @Composable
-internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int? = null, style: TextStyle = MaterialTheme.typography.bodyLarge, onChange: (Boolean) -> Unit) {
+internal fun MenuSwitch(@StringRes label: Int, on: Boolean, @DrawableRes icon: Int?, style: TextStyle, modifier: Modifier, onChange: (Boolean) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange)
+        modifier = modifier.fillMaxWidth().ringRoom { heightIn(min = 48.dp).toggleable(on, role = Role.Switch, onValueChange = onChange) }
     ) {
         if (icon != null) AppIcon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
         // Under its words where a word of theirs wouldn't fit beside it.
@@ -2008,7 +2288,8 @@ private fun <T> WordsList(lines: List<T>, list: LazyListState, look: WordsLook, 
 }
 
 /** Chords already placed over the lines they were for, so words opened again have theirs on the first frame. */
-private val placedChords = LruCache<Pair<ChordSheet, List<String>>, List<LineChords>>(PLACED_CHORD_SHEETS)
+@VisibleForTesting
+internal val placedChords = LruCache<Pair<ChordSheet, List<String>>, List<LineChords>>(PLACED_CHORD_SHEETS)
 
 private const val PLACED_CHORD_SHEETS = 8
 
@@ -2368,9 +2649,10 @@ internal fun ChordedLine(line: LyricLine, nextMs: Long?, chords: LineChords, fol
     val playing = remember { mutableIntStateOf(-1) }
     playing.intValue = now?.first ?: -1
     val over = readingStyle(style, readingScale).copy(color = MaterialTheme.colorScheme.onSurfaceVariant)
-    val written = remember(ruby, readingScale, text) { ruby?.let { rubyText(it, readingScale) } ?: AnnotatedString(text) }
-    val shown = chordedWords(line, text, written, ruby, now?.second)
     val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val written = remember(ruby, style, over, measurer, density, text) { ruby?.let { rubyText(it, measurer.spacing(style, over, density)) } ?: AnnotatedString(text) }
+    val shown = chordedWords(line, text, written, ruby, now?.second)
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     Text(
@@ -2390,18 +2672,13 @@ internal fun ChordedLine(line: LyricLine, nextMs: Long?, chords: LineChords, fol
             .drawWithCache {
                 val labels = chords.over.map { measurer.measure(it.name, chordStyle) }
                 val places = layout?.let { chordPlaces(chords.over, labels.map { label -> label.size.width.toFloat() }, it, size.width, chordStyle.fontSize.toPx() / 3) }.orEmpty()
-                val readings = if (ruby != null) layout?.let { readingPlaces(ruby, it) }.orEmpty() else emptyList()
-                val readingLabels = readings.map { measurer.measure(it.reading, over) }
+                val readings = readingsOver(ruby, layout, over, measurer, readingFloor(style, readingScale))
                 // The readings sit just over the words, under the chords.
                 val below = rowHeight(chordStyle)
                 onDrawBehind {
                     val now = playing.intValue
                     places.forEachIndexed { index, place -> drawText(labels[index], color = if (now >= 0 && index != now) dim else chordStyle.color, topLeft = place) }
-                    readings.forEachIndexed { index, place ->
-                        val width = readingLabels[index].size.width.toFloat()
-                        val x = (place.center - width / 2).coerceIn(0f, (size.width - width).coerceAtLeast(0f))
-                        drawText(readingLabels[index], topLeft = Offset(x, place.top + below))
-                    }
+                    readings.forEach { drawText(it.label, topLeft = Offset(it.left, it.top + below + it.drop)) }
                 }
             }
     )
@@ -2462,6 +2739,17 @@ private const val CHORD_SCALE = 0.55f
 /** The readings drawn over a line's kanji, for tests to see; screen readers read the words as written. */
 internal val ReadingsShown = SemanticsPropertyKey<List<String>>("ReadingsShown")
 
+/** Each reading as it's drawn over a line, for tests to see where. */
+internal val ReadingsDrawn = SemanticsPropertyKey<List<DrawnReading>>("ReadingsDrawn")
+
+/**
+ * A reading as drawn: its [label], from [left] across, over [row] of the words, whose top is [top]; and [drop] down from the top of the
+ * band over the row, as a reading made smaller sits at the band's bottom, by its letters.
+ */
+internal data class DrawnReading(val label: TextLayoutResult, val left: Float, val top: Float, val row: Int, val drop: Float = 0f) {
+    val right: Float get() = left + label.size.width
+}
+
 /**
  * A line with each piece's reading over it, in small type, the way furigana sit over kanji. The
  * line is laid out once, as a whole, rather than a piece at a time, so a screen of them shows at
@@ -2477,11 +2765,13 @@ internal fun RubyLine(
     readingColor: Color = MaterialTheme.colorScheme.onSurfaceVariant
 ) {
     val over = readingStyle(style, scale).copy(color = readingColor)
-    val text = remember(parts, scale) { rubyText(parts, scale) }
     val measurer = rememberTextMeasurer()
-    val room = LocalDensity.current.rowHeight(over)
+    val density = LocalDensity.current
+    val text = remember(parts, style, over, measurer, density) { rubyText(parts, measurer.spacing(style, over, density)) }
+    val room = density.rowHeight(over)
+    val placer = remember(parts, over, style, scale, measurer) { ReadingsPlacer(parts, over, readingFloor(style, scale), measurer) }
+    // The words as laid out: read only as they're laid out, drawn and told to tests, so a line laid out again isn't composed again.
     var words by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val shifts = words?.let { rowShifts(parts, it, room) }
     Text(
         text,
         style = style,
@@ -2489,39 +2779,58 @@ internal fun RubyLine(
         onTextLayout = { words = it },
         modifier = Modifier
             .fillMaxWidth()
-            .semantics { this[ReadingsShown] = parts.mapNotNull { it.reading } }
+            .semantics {
+                this[ReadingsShown] = parts.mapNotNull { it.reading }
+                words?.let { this[ReadingsDrawn] = placer.over(it) }
+            }
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
+                val shifts = words?.let { rowShifts(placer.over(it).rows(), it.lineCount, room) }
                 layout(placeable.width, placeable.height + (shifts?.lastOrNull() ?: room).roundToInt()) { placeable.place(0, 0) }
             }
             .drawWithCache {
-                val laidOut = words
-                val places = laidOut?.let { readingPlaces(parts, it) }.orEmpty()
-                val labels = places.map { measurer.measure(it.reading, over) }
+                val now = words
+                val readings = now?.let(placer::over).orEmpty()
+                val shifts = now?.let { rowShifts(readings.rows(), it.lineCount, room) }
                 onDrawWithContent {
-                    if (laidOut == null || shifts == null || shifts.size != laidOut.lineCount) return@onDrawWithContent drawContent()
+                    if (now == null || shifts == null) return@onDrawWithContent drawContent()
                     // Each row of the words where it's moved to, under its readings.
-                    for (row in 0 until laidOut.lineCount) {
-                        translate(top = shifts[row]) { clipRect(top = laidOut.getLineTop(row), bottom = laidOut.getLineBottom(row)) { this@onDrawWithContent.drawContent() } }
+                    for (row in 0 until now.lineCount) {
+                        translate(top = shifts[row]) { clipRect(top = now.getLineTop(row), bottom = now.getLineBottom(row)) { this@onDrawWithContent.drawContent() } }
                     }
-                    places.forEachIndexed { index, place ->
-                        val width = labels[index].size.width.toFloat()
-                        val x = (place.center - width / 2).coerceIn(0f, (size.width - width).coerceAtLeast(0f))
-                        drawText(labels[index], topLeft = Offset(x, place.top + shifts[place.row] - room))
-                    }
+                    readings.forEach { drawText(it.label, topLeft = Offset(it.left, it.top + shifts[it.row] - room + it.drop)) }
                 }
             }
     )
 }
 
+/** Where the readings of [parts] go over their words, worked out once for each time the words are laid out, and kept for drawing them. */
+private class ReadingsPlacer(private val parts: List<Ruby>, private val over: TextStyle, private val floor: TextUnit, private val measurer: TextMeasurer) {
+    private var words: TextLayoutResult? = null
+    private var placed: List<DrawnReading> = emptyList()
+
+    fun over(words: TextLayoutResult): List<DrawnReading> {
+        if (words !== this.words) {
+            placed = drawnReadings(parts, words, over, measurer, floor)
+            this.words = words
+        }
+        return placed
+    }
+}
+
+/** The rows these readings are over. */
+private fun List<DrawnReading>.rows(): Set<Int> = mapTo(mutableSetOf()) { it.row }
+
+/** The smallest readings over words in [style] are made: as big as they are over the words at the smallest the words are made, 8 sp. */
+internal fun readingFloor(style: TextStyle, scale: Float): TextUnit = (minOf(style.fontSize.value, SMALLEST_FITTED.value) * scale).sp
+
 /**
- * How far down each row of [words] is moved, [room] over each for its readings: always over the
- * first, so a line stays where it is as its readings come; over any other only when it has some.
+ * How far down each of [rows] is moved, [room] over each for its readings: always over the first, so a line stays where it is as its
+ * readings come; over any other only when it's one of those [read].
  */
-internal fun rowShifts(parts: List<Ruby>, words: TextLayoutResult, room: Float): List<Float> {
-    val read = readingPlaces(parts, words).mapTo(mutableSetOf()) { it.row }
+internal fun rowShifts(read: Set<Int>, rows: Int, room: Float): List<Float> {
     var shift = 0f
-    return List(words.lineCount) { row ->
+    return List(rows) { row ->
         if (row == 0 || row in read) shift += room
         shift
     }
@@ -2529,9 +2838,16 @@ internal fun rowShifts(parts: List<Ruby>, words: TextLayoutResult, room: Float):
 
 /**
  * This style for [text]: Japanese told to be Japanese, which Android then breaks between phrases,
- * at their spaces, rather than inside a word, and draws with Japan's shapes of kanji.
+ * at their spaces, rather than inside a word, and draws with Japan's shapes of kanji. Korean told to
+ * be Korean and broken by phrase, which keeps its spaced words whole from Android 16, where it's
+ * otherwise broken between any two syllables; before, Android breaks it as it did.
  */
-internal fun TextStyle.writing(text: String): TextStyle = if (text.any(Readings::isKana)) copy(localeList = LocaleList("ja"), lineBreak = LineBreak.Heading) else this
+internal fun TextStyle.writing(text: String): TextStyle = when {
+    text.any(Readings::isKana) -> copy(localeList = LocaleList("ja"), lineBreak = LineBreak.Heading)
+    text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HANGUL } ->
+        copy(localeList = LocaleList("ko"), lineBreak = lineBreak.copy(wordBreak = LineBreak.WordBreak.Phrase))
+    else -> this
+}
 
 /**
  * A line height for [words] that's as tall as a row of them with a row of each of [over] on top, as
@@ -2549,39 +2865,165 @@ internal fun Density.stacked(words: TextStyle, over: List<TextStyle>): TextUnit 
 internal fun Density.rowHeight(style: TextStyle): Float = style.lineHeight.value / style.fontSize.value * style.fontSize.toPx()
 
 /** The small type of readings over words in [style], [scale] times as big. */
-private fun readingStyle(style: TextStyle, scale: Float) =
+internal fun readingStyle(style: TextStyle, scale: Float) =
     style.copy(fontSize = style.fontSize * scale, lineHeight = style.fontSize * (scale + READING_GAP), fontWeight = FontWeight.Medium)
 
 /**
- * [parts] as one line, a piece whose reading is wider than it spaced out to make room for it. Kana
- * and kanji are about as wide as they're tall, so their widths are told by how many there are.
+ * [parts] as one line, a piece whose reading is wider than it spaced out to make room for it, by the [spacing] between its letters, in
+ * ems, that makes it as wide as its reading.
  */
-internal fun rubyText(parts: List<Ruby>, scale: Float = READING_SCALE): AnnotatedString = buildAnnotatedString {
+internal fun rubyText(parts: List<Ruby>, spacing: (piece: String, reading: String) -> Float): AnnotatedString = buildAnnotatedString {
     parts.forEach { part ->
-        val reading = part.reading
-        val spare = if (reading == null) 0f else reading.length * scale - part.text.length
-        if (spare > 0f) withStyle(SpanStyle(letterSpacing = (spare / part.text.length).em)) { append(part.text) } else append(part.text)
+        val each = part.reading?.takeIf { part.text.isNotEmpty() }?.let { spacing(part.text, it) } ?: 0f
+        if (each > 0f) withStyle(SpanStyle(letterSpacing = each.em)) { append(part.text) } else append(part.text)
     }
 }
 
-/** A [reading] to draw centred on [center], at [top], the top of its piece's [row]. */
-internal data class ReadingPlace(val reading: String, val center: Float, val top: Float, val row: Int = 0)
+/**
+ * The spacing between a piece's letters in [style], in ems, that makes it as wide as its reading in [over], each as drawn. Measured, not
+ * told by how many letters each has: at a big font, Android grows small type more than big, so a reading comes out wider beside its
+ * piece than its size alone says, and would run into the next piece's.
+ */
+internal fun TextMeasurer.spacing(style: TextStyle, over: TextStyle, density: Density): (String, String) -> Float {
+    val size = with(density) { style.fontSize.toPx() }
+    return { piece, reading -> (measure(reading, over).size.width - measure(piece, style).size.width).toFloat() / spacedLetters(piece) / size }
+}
 
-/** Where each reading goes over [words]: over its piece, or over what of it fits on the row it starts on. */
-internal fun readingPlaces(parts: List<Ruby>, words: TextLayoutResult): List<ReadingPlace> {
+/** How many letters [text] has as Android spaces them out: a kanji outside the first plane, or with a variant chosen, is one. */
+internal fun spacedLetters(text: String): Int {
+    val each = BreakIterator.getCharacterInstance().apply { setText(text) }
+    var count = 0
+    while (each.next() != BreakIterator.DONE) count++
+    return count
+}
+
+/** The readings of [parts] over [words] as [drawnReadings] draws them; none for a line without readings, or before it's laid out. */
+private fun readingsOver(parts: List<Ruby>?, words: TextLayoutResult?, over: TextStyle, measurer: TextMeasurer, floor: TextUnit): List<DrawnReading> =
+    if (parts == null || words == null) emptyList() else drawnReadings(parts, words, over, measurer, floor)
+
+/**
+ * Each reading over [words], as it's drawn: centred over its own piece, which is spaced out to be as wide. Each has its room on its row:
+ * its piece, and halfway over what's between it and the pieces with readings beside it; it's moved within that to stay in the line, and
+ * so still covers the middle of its piece; and it's made smaller, alone, where it's wider than that, down to [floor]. Android 15 on leaves
+ * a piece's spacing off at a row's start and end, so there a piece is a little narrower than its reading; and a row can break inside a
+ * piece at the smallest the words get. Only where that leaves less room than the reading at [floor] is it made smaller still. One made smaller
+ * sits on the line a full one's letters would, just over its own.
+ */
+internal fun drawnReadings(parts: List<Ruby>, words: TextLayoutResult, over: TextStyle, measurer: TextMeasurer, floor: TextUnit): List<DrawnReading> {
+    val width = words.size.width.toFloat()
+    return readingPlaces(parts, words, over, measurer).groupBy { it.row }.values.flatMap { measurer.rowOfReadings(it.sortedBy { place -> place.left }, over, floor, width) }
+}
+
+/** [places], one row's readings from left to right, each fitted into its room on the row and placed in it. */
+internal fun TextMeasurer.rowOfReadings(places: List<ReadingPlace>, over: TextStyle, floor: TextUnit, width: Float): List<DrawnReading> {
+    // A piece ends where the next starts, at the latest: Android 15 on draws a row's first piece narrower than it's spaced.
+    val ends = places.indices.map { if (it == places.lastIndex) places[it].right else minOf(places[it].right, places[it + 1].left) }
+    return places.mapIndexed { i, place ->
+        val from = if (i == 0) 0f else (ends[i - 1] + place.left) / 2
+        val to = if (i == places.lastIndex) width else (ends[i] + places[i + 1].left) / 2
+        val full = measure(place.reading, over)
+        val label = fitted(place.reading, over, to - from, floor.value).let { if (it.size.width > to - from) fitted(place.reading, over, to - from, SMALLEST_READING) else it }
+        val wide = label.size.width.toFloat()
+        val left = ((place.left + ends[i]) / 2 - wide / 2).coerceIn(from, maxOf(from, to - wide))
+        // On the line a full one's letters sit on, just over its own.
+        DrawnReading(label, left, place.top, place.row, full.firstBaseline - label.firstBaseline)
+    }
+}
+
+/** [text] in [style], made smaller until it's no wider than [room], down to [smallest] sp, its line height with it. */
+private fun TextMeasurer.fitted(text: String, style: TextStyle, room: Float, smallest: Float): TextLayoutResult {
+    var label = measure(text, style)
+    var size = style.fontSize.value
+    while (label.size.width > room && size > smallest) {
+        size = maxOf(smallest, size * room / label.size.width)
+        label = measure(text, style.copy(fontSize = size.sp, lineHeight = style.lineHeight * (size / style.fontSize.value)))
+    }
+    return label
+}
+
+/** The smallest a reading is made, in sp, where even at the smallest it's meant to be it's wider than its room. */
+private const val SMALLEST_READING = 1f
+
+/** A [reading] to draw over its piece, which spans [left] to [right] on its [row], whose top is [top]. */
+internal data class ReadingPlace(val reading: String, val left: Float, val right: Float, val top: Float, val row: Int = 0) {
+    val center: Float get() = (left + right) / 2
+}
+
+/**
+ * Where each reading goes over [words], with readings in [over]: over its piece. A piece a row breaks inside has its reading broken too:
+ * a reading in kana as much as fits over the piece on each row, one in Latin letters in whole words by each row's share of the piece; the
+ * rest over the piece on its last row.
+ */
+internal fun readingPlaces(parts: List<Ruby>, words: TextLayoutResult, over: TextStyle, measurer: TextMeasurer): List<ReadingPlace> {
     val length = words.layoutInput.text.length
     var start = 0
-    return parts.mapNotNull { part ->
+    return parts.flatMap { part ->
         val from = start
         start += part.text.length
-        val reading = part.reading ?: return@mapNotNull null
-        if (part.text.isEmpty() || start > length) return@mapNotNull null
-        val row = words.getLineForOffset(from)
-        val left = words.getBoundingBox(from).left
-        val right = if (words.getLineForOffset(start - 1) == row) words.getBoundingBox(start - 1).right else words.getLineRight(row)
-        ReadingPlace(reading, (left + right) / 2, words.getLineTop(row), row)
+        val reading = part.reading
+        if (reading == null || part.text.isEmpty() || start > length) emptyList() else measurer.pieceRows(part.text, reading, from, words, over)
     }
 }
+
+/** [piece], from [from] in [words], read as [reading]: a place for its reading on each row it's on. */
+private fun TextMeasurer.pieceRows(piece: String, reading: String, from: Int, words: TextLayoutResult, over: TextStyle): List<ReadingPlace> {
+    val style = words.layoutInput.style
+    val end = from + piece.length
+    // The room its spacing makes for each letter, as rubyText spaces it.
+    val each = (measure(reading, over).size.width - measure(piece, style).size.width).coerceAtLeast(0) / spacedLetters(piece).toFloat()
+    val last = words.getLineForOffset(end - 1)
+    var rest = reading
+    return (words.getLineForOffset(from)..last).mapNotNull { row ->
+        val on = maxOf(from, words.getLineStart(row)) until minOf(end, words.getLineEnd(row))
+        if (on.isEmpty() || rest.isEmpty()) return@mapNotNull null
+        val written = piece.substring(on.first - from, on.last + 1 - from)
+        val (left, right) = extent(words, on, row, if (each > 0f) measure(written, style).size.width + each * spacedLetters(written) else 0f)
+        val shown = when {
+            row == last -> rest
+            reading.any(Readings::isKana) -> rest.take(fitting(rest, over, right - left))
+            // In Latin letters a line's reading is mostly narrower than it, and would all fit its first row: each row gets its share.
+            else -> rest.take(wordsTo(rest, reading.length * (on.last + 1 - from) / piece.length.toFloat() - (reading.length - rest.length)))
+        }
+        // The space a reading in Latin letters breaks at starts no row.
+        rest = rest.drop(shown.length).trimStart()
+        ReadingPlace(shown, left, right, words.getLineTop(row), row).takeIf { shown.isNotEmpty() }
+    }
+}
+
+/**
+ * How much of [reading], in Latin letters, goes over a row: up to the end of its word that ends nearest [at] letters in, so no word is cut
+ * in two; or none of it, where that's nearer. A word goes over the row with more of the line under it.
+ */
+internal fun wordsTo(reading: String, at: Float): Int =
+    ((1 until reading.length).filter { reading[it].isWhitespace() && !reading[it - 1].isWhitespace() } + reading.length + 0).minBy { abs(it - at) }
+
+/**
+ * Where the letters [on] a [row] of [words] are drawn across, [spaced] wide with their spacing. Left to right it's measured, not taken
+ * from where Android says each letter is, as Android 15 on leaves a spaced letter's room after it out of its box. With any right to left,
+ * as a Hebrew or Arabic card's whole line read in Latin letters is, its first letter isn't at its left, and each letter's box holds its
+ * spacing on every Android: the piece is its letters' boxes, from the leftmost to the rightmost.
+ */
+private fun extent(words: TextLayoutResult, on: IntRange, row: Int, spaced: Float): Pair<Float, Float> {
+    if (on.any { words.getBidiRunDirection(it) == ResolvedTextDirection.Rtl }) {
+        val boxes = on.map(words::getBoundingBox)
+        return boxes.minOf { it.left } to boxes.maxOf { it.right }
+    }
+    val first = words.getBoundingBox(on.first)
+    val last = words.getBoundingBox(on.last)
+    return first.left to minOf(maxOf(last.right, first.left + spaced), words.getLineRight(row))
+}
+
+/** How much of [reading], from its start, fits [room] in [style]: at least its first letter, and never leaving a small kana to start the rest. */
+internal fun TextMeasurer.fitting(reading: String, style: TextStyle, room: Float): Int {
+    val each = BreakIterator.getCharacterInstance().apply { setText(reading) }
+    val ends = generateSequence { each.next().takeIf { it != BreakIterator.DONE } }.toList()
+    var at = ends.indexOfLast { measure(reading.substring(0, it), style).size.width <= room }.coerceAtLeast(0)
+    while (at > 0 && ends[at] < reading.length && reading[ends[at]] in CLINGING) at--
+    return ends[at]
+}
+
+/** Kana that go with the one before them, never starting a row's reading: small ones and the long mark. */
+private const val CLINGING = "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶー"
 
 /** How big readings are beside the words they're over, to start with; and as big as they can be made. */
 internal const val READING_SCALE = 0.45f
@@ -2615,7 +3057,7 @@ private val TRANSLATION_SIZE = 14.sp
 private val TRANSLATION_LINE = 20.sp
 
 /** The room between a row's readings and the words under them, beside the words' size. */
-private const val READING_GAP = 0.05f
+internal const val READING_GAP = 0.05f
 
 /**
  * What a line can wrap between: a word in Latin letters with the space after it, or, since
@@ -2905,21 +3347,18 @@ private fun Examples(asking: Asking<List<Example>>) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTab: (SongTab) -> Unit, onReport: () -> Unit, onDismiss: () -> Unit, opener: FocusRequester, reportButton: FocusRequester) {
+    val margin = 24.dp
     ScreenSheet(onDismiss, opener) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = margin, end = margin, bottom = margin)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SongNames(state, Modifier.weight(1f))
                 // Wrong words, or out of time, said where they can be put right.
                 IconButton(onClick = onReport, modifier = Modifier.focusRequester(reportButton)) { AppIcon(R.drawable.ic_feedback, contentDescription = stringResource(R.string.report_problem)) }
             }
-            PrimaryTabRow(selectedTabIndex = tab.ordinal, containerColor = Color.Transparent) {
-                SongTab.entries.forEach { shown ->
-                    Tab(selected = shown == tab, onClick = { onTab(shown) }, text = { Text(stringResource(shown.label)) })
-                }
-            }
+            SongTabs(tab, onTab, margin)
             if (state.chatGpt.email == null) {
                 ContinueWithChatGpt(state.chatGpt, actions, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp))
                 return@Column
@@ -2936,6 +3375,85 @@ private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTa
 }
 
 /**
+ * The sheet's tabs, each a third of the row between the [margin]s, as fixed tabs are, where every word fits its third with the room Material
+ * leaves around it. At a big font in a narrow window, where one doesn't, they scroll instead ([ScrollingTabs]), rather than break a word a
+ * letter a line. Fixed tabs also let the remote go from what's under them straight up to the tab at either side, which a row that scrolls
+ * doesn't: it's one group to the remote, as wide as the sheet.
+ */
+@Composable
+private fun SongTabs(tab: SongTab, onTab: (SongTab) -> Unit, margin: Dp) {
+    val labels = SongTab.entries.map { stringResource(it.label) }
+    // As Material draws a tab's word.
+    val style = MaterialTheme.typography.titleSmall
+    val measurer = rememberTextMeasurer()
+    val words = remember(labels, style, measurer) { labels.map { measurer.measure(it, style).size.width } }
+    BoxWithConstraints(Modifier.overMargins(margin)) {
+        val density = LocalDensity.current
+        val around = with(density) { TAB_WORD_PADDING.roundToPx() } * 2
+        val third = (constraints.maxWidth - with(density) { margin.roundToPx() } * 2) / labels.size
+        if (words.all { it + around <= third }) {
+            PrimaryTabRow(selectedTabIndex = tab.ordinal, containerColor = Color.Transparent, modifier = Modifier.padding(horizontal = margin)) {
+                labels.forEachIndexed { index, label -> Tab(selected = index == tab.ordinal, onClick = { onTab(SongTab.entries[index]) }, text = { Text(label) }) }
+            }
+        } else {
+            ScrollingTabs(tab, onTab, labels, words, around, margin, row = constraints.maxWidth)
+        }
+    }
+}
+
+/**
+ * Tabs in a [row] that scrolls, out to the sheet's edges, each as wide as its word and the room [around] it, so the next word starts right
+ * after; but none wider than leaves [TAB_PEEK] of the row at each side, for part of the words beside the tab shown to be in sight, so it
+ * shows the row goes on. A word wider than that is made smaller to fit. The tab shown is in the middle of the row.
+ */
+@Composable
+private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<String>, words: List<Int>, around: Int, margin: Dp, row: Int) {
+    val density = LocalDensity.current
+    val scroll = rememberScrollState()
+    val widest = (row - with(density) { TAB_PEEK.roundToPx() } * 2).coerceAtLeast(0)
+    val widths = words.map { minOf(it + around, widest) }
+    val middle = with(density) { margin.roundToPx() } + widths.take(tab.ordinal).sum() + widths[tab.ordinal] / 2
+    // In the middle as Material puts it when it's chosen; and again whenever the row or the tabs change width under it, as the window does
+    // in split screen, which Material doesn't follow.
+    LaunchedEffect(middle, scroll.viewportSize) { scroll.animateScrollTo(middle - scroll.viewportSize / 2) }
+    PrimaryScrollableTabRow(
+        selectedTabIndex = tab.ordinal,
+        scrollState = scroll,
+        containerColor = Color.Transparent,
+        edgePadding = margin,
+        divider = { HorizontalDivider(Modifier.padding(horizontal = margin)) },
+        minTabWidth = 0.dp,
+        // It reaches the screen's edges, where Android's back swipe starts: a swipe along it scrolls it, rather than closing the sheet.
+        modifier = Modifier.systemGestureExclusion()
+    ) {
+        labels.forEachIndexed { index, label ->
+            Tab(
+                selected = index == tab.ordinal,
+                onClick = { onTab(SongTab.entries[index]) },
+                text = { Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = SMALLEST_FITTED, maxFontSize = LocalTextStyle.current.fontSize)) },
+                modifier = Modifier.width(with(density) { widths[index].toDp() })
+            )
+        }
+    }
+}
+
+/** The room Material leaves at each side of a tab's word. */
+private val TAB_WORD_PADDING = 16.dp
+
+/** How much of the row is left at each side of the widest tab, for the words of the tabs beside it, which start [TAB_WORD_PADDING] in. */
+private val TAB_PEEK = 40.dp
+
+/** The smallest words are made to fit, as the card's main button's. */
+private val SMALLEST_FITTED = 8.sp
+
+/** Out over the [margin] on each side of what holds it, to its edges, as a row that scrolls goes. */
+private fun Modifier.overMargins(margin: Dp): Modifier = layout { measurable, constraints ->
+    val both = margin.roundToPx() * 2
+    val placeable = measurable.measure(constraints.copy(minWidth = constraints.minWidth + both, maxWidth = constraints.maxWidth + both))
+    layout(placeable.width - both, placeable.height) { placeable.placeRelative(-both / 2, 0) }
+}
+
+/**
  * The song's title and its artist, read as its words are: with readings over their kanji, and in
  * Latin letters, as those are switched on, to know how to say them; and what the title means,
  * translated as the words are.
@@ -2946,7 +3464,10 @@ private fun SongNames(state: UiState, modifier: Modifier) {
     val learning = state.learning
     Column(modifier) {
         SongName(song?.title.orEmpty(), learning.names.getOrNull(0), learning, MaterialTheme.typography.titleLarge)
-        learning.titleMeaning?.takeIf { learning.translation }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
+        learning.titleMeaning?.takeIf { learning.translation }?.let {
+            val style = MaterialTheme.typography.bodyMedium
+            Text(it, style = style, color = MaterialTheme.colorScheme.primary, autoSize = WholeWords(style.fontSize))
+        }
         song?.artist?.takeIf { it.isNotBlank() }?.let { SongName(it, learning.names.getOrNull(1), learning, MaterialTheme.typography.bodyLarge) }
     }
 }
@@ -2954,11 +3475,80 @@ private fun SongNames(state: UiState, modifier: Modifier) {
 @Composable
 private fun SongName(name: String, reading: LineReading?, learning: Learning, style: TextStyle) {
     val parts = reading?.parts?.takeIf { learning.readings && it.any { part -> part.reading != null } && it.joinToString("") { part -> part.text } == name }
-    if (parts != null) RubyLine(parts, style, learning.readingScale) else Text(name, style = style)
+    if (parts != null) WholeWordsRuby(parts, style, learning.readingScale) else Text(name, style = style, autoSize = WholeWords(style.fontSize))
     reading?.latin(learning.romajiTyped)?.takeIf { learning.romanized && it.isNotBlank() && it != name }?.let {
-        Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val latin = MaterialTheme.typography.bodyMedium
+        Text(it, style = latin, color = MaterialTheme.colorScheme.onSurfaceVariant, autoSize = WholeWords(latin.fontSize))
     }
 }
+
+/**
+ * [parts] with their readings over them, as [RubyLine] draws them, at the size [wholeWordsSize] picks in the width there is; the readings
+ * with it. A row never breaks inside a piece with a reading, which would leave its whole reading over the part on the first row; and no
+ * reading is wider than a row, past which it would run over what's beside it. At the smallest size either can still happen: then the
+ * piece breaks, its reading with it, and [RubyLine] draws a reading too wide for its room smaller; see [drawnReadings].
+ */
+@Composable
+private fun WholeWordsRuby(parts: List<Ruby>, style: TextStyle, scale: Float) {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints {
+        val width = constraints.maxWidth
+        val size = remember(parts, style, scale, width, measurer, density) {
+            wholeWordsSize(
+                parts.joinToString("") { it.text },
+                style.fontSize,
+                insideReadPieces(parts),
+                fits = measurer.readingsFit(parts.mapNotNull { it.reading }, style, scale, width)
+            ) {
+                // Spaced out for its readings at this size, as RubyLine spaces it.
+                val sized = style.copy(fontSize = it)
+                measurer.measure(rubyText(parts, measurer.spacing(sized, readingStyle(sized, scale), density)), sized, constraints = Constraints(maxWidth = width))
+            }
+        }
+        RubyLine(parts, style.copy(fontSize = size), scale)
+    }
+}
+
+/** Text as big as it's set, [largest], or as [wholeWordsSize] makes it smaller. */
+private data class WholeWords(private val largest: TextUnit) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        wholeWordsSize(text.text, largest, kept = emptySet(), fits = { true }) { performLayout(constraints, text, it) }
+}
+
+/** Whether each of [readings], over words in [style] made a given size and [scale] times as big as them, is no wider than [width]. */
+internal fun TextMeasurer.readingsFit(readings: List<String>, style: TextStyle, scale: Float, width: Int): (TextUnit) -> Boolean =
+    { size -> readings.all { measure(it, readingStyle(style.copy(fontSize = size), scale)).size.width <= width } }
+
+/** Where in the line [parts] make a row can't break: inside a piece with a reading, between its first character and its last. */
+internal fun insideReadPieces(parts: List<Ruby>): Set<Int> {
+    var start = 0
+    return buildSet {
+        for (part in parts) {
+            if (part.reading != null) addAll(start + 1 until start + part.text.length)
+            start += part.text.length
+        }
+    }
+}
+
+/**
+ * The size for [text], as big as it's set, [largest], but smaller, down to [SMALLEST_FITTED], where its lines break inside a word at that
+ * size as [layout] lays it out, as Android's text does only with a word too wide for a line on its own, or at a place [kept] whole; or
+ * where what else is drawn with it [fits] only at a smaller size. At the smallest, a word still too wide wraps.
+ */
+internal fun wholeWordsSize(text: String, largest: TextUnit, kept: Set<Int>, fits: (TextUnit) -> Boolean, layout: (TextUnit) -> TextLayoutResult): TextUnit {
+    val breaks = BreakIterator.getLineInstance().apply { setText(text) }
+    var size = largest.value
+    while (size > SMALLEST_FITTED.value) {
+        val laidOut = layout(size.sp)
+        if ((0 until laidOut.lineCount - 1).map(laidOut::getLineEnd).all { breaks.isBoundary(it) && it !in kept } && fits(size.sp)) return size.sp
+        size -= FITTING_STEP
+    }
+    return SMALLEST_FITTED
+}
+
+/** How much smaller, in sp, each size [WholeWords] tries is than the last. */
+internal const val FITTING_STEP = 0.5f
 
 /**
  * What ChatGPT says the whole song is about, as it writes it; or that the plan's used up, or it

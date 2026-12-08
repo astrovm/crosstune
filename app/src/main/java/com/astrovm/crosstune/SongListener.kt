@@ -43,7 +43,8 @@ internal sealed interface Heard {
      * how fast that recording goes by as the sound heard plays, faster for an upload sped up. [app] is
      * the music app playing it on the phone, by package. [inRoom] when only the microphone heard it, with
      * nothing to tell it from another song playing in the room. [ad] while the app plays an ad under the
-     * song's name, as free YouTube Music does, so it isn't playing the song yet.
+     * song's name, as free YouTube Music does, so it isn't playing the song yet. [session] identifies
+     * the active media session when the phone read the song from one.
      */
     data class Song(
         val metadata: MusicMetadata,
@@ -54,7 +55,8 @@ internal sealed interface Heard {
         val app: String? = null,
         val speed: Float = 1f,
         val inRoom: Boolean = false,
-        val ad: Boolean = false
+        val ad: Boolean = false,
+        val session: Int? = null
     ) : Heard {
         /** Where the song is, as heard, when both halves are known. */
         val clock: PlaybackClock? get() = if (offsetMs != null && startedAtMs != null) PlaybackClock(offsetMs, startedAtMs, speed) else null
