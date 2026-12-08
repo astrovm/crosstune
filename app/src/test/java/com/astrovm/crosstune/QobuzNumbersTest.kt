@@ -37,7 +37,7 @@ class QobuzNumbersTest {
     @After
     fun tearDown() {
         scope.cancel()
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
     }
 
     private fun passes(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))

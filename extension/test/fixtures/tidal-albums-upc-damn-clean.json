@@ -1,0 +1,25 @@
+{
+  "limit": 10,
+  "offset": 0,
+  "totalNumberOfItems": 1,
+  "items": [
+    {
+      "id": 72694621,
+      "title": "DAMN.",
+      "upc": "00602557608724",
+      "numberOfTracks": 14,
+      "popularity": 69,
+      "explicit": false,
+      "artist": {
+        "id": 3816041,
+        "name": "Kendrick Lamar"
+      },
+      "artists": [
+        {
+          "id": 3816041,
+          "name": "Kendrick Lamar"
+        }
+      ]
+    }
+  ]
+}

@@ -18,14 +18,25 @@ public class GeneratedCodeTest {
     private static final String LAMBDA = "kotlin/coroutines/jvm/internal/SuspendLambda";
 
     @Test
-    public void aMaskOfWhatChangedIsCompose() {
+    public void aMaskOfWhatChangedIsKept() {
+        // It decides what's shown too: ComposeShape names it instead.
         MethodNode method = checking(m -> {
             m.visitVarInsn(Opcodes.ILOAD, 2);
             m.visitInsn(Opcodes.ICONST_3);
             m.visitInsn(Opcodes.IAND);
         });
-        assertTrue(generated(method, Opcodes.IAND));
-        assertTrue(generated(method, Opcodes.IFEQ));
+        assertFalse(generated(method, Opcodes.IAND));
+        assertFalse(generated(method, Opcodes.IFEQ));
+    }
+
+    @Test
+    public void whetherAKeyChangedIsKept() {
+        MethodNode method = checking(m -> {
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitVarInsn(Opcodes.ILOAD, 0);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "changed", "(I)Z", true);
+        });
+        assertFalse(generated(method, Opcodes.IFEQ));
     }
 
     @Test
@@ -68,9 +79,10 @@ public class GeneratedCodeTest {
     }
 
     @Test
-    public void aMaskKeptInALocalOfItsOwnIsStillCompose() {
+    public void whatTheComposerSaysKeptInALocalOfItsOwnIsStillCompose() {
         MethodNode method = checking(m -> {
-            m.visitVarInsn(Opcodes.ILOAD, 2);
+            m.visitVarInsn(Opcodes.ALOAD, 1);
+            m.visitMethodInsn(Opcodes.INVOKEINTERFACE, "androidx/compose/runtime/Composer", "getInserting", "()Z", true);
             m.visitInsn(Opcodes.ICONST_1);
             m.visitInsn(Opcodes.IOR);
             m.visitVarInsn(Opcodes.ISTORE, 3);

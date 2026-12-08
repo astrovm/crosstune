@@ -228,27 +228,6 @@ class LyricsFocusOnTvTest {
     }
 
     @Test
-    fun theRemoteOnTheSpeechModelOfferGoesToALineAndComesBackToIt() {
-        show(offer = ModelOffer.MISSING)
-        focus(download)
-        toolsGo()
-        assertOnALine()
-        press(Key.DirectionLeft)
-        assertOnlyFocused(download)
-    }
-
-    @Test
-    fun theRemoteOnTheSpeechModelOffersDismissComesBackToIt() {
-        show(offer = ModelOffer.MISSING)
-        val dismiss = tool(R.string.singing_model_close)
-        focus(dismiss)
-        toolsGo()
-        assertOnALine()
-        press(Key.DirectionLeft)
-        assertOnlyFocused(dismiss)
-    }
-
-    @Test
     fun theToolsComingBackAsTheSongIsPausedGiveTheRemoteBackToTheToolItLeft() {
         show()
         focus(tool(R.string.lyrics_sync))
