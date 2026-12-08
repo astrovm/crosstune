@@ -321,6 +321,10 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         }
         val view = BackFrame(this).apply {
             addView(content)
+            // Said to scroll, so Android leaves the keyboard to the screen, which makes room for it itself, as in
+            // MainActivity's window. Left to choose for a window with nothing said to scroll, Android slides it up as
+            // well, so the keyboard is counted twice (Issue #1530).
+            isScrollContainer = true
             setViewTreeLifecycleOwner(this@FloatingLyricsService)
             setViewTreeSavedStateRegistryOwner(this@FloatingLyricsService)
             setViewTreeOnBackPressedDispatcherOwner(this@FloatingLyricsService)

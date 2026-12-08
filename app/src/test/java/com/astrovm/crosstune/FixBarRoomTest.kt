@@ -1048,8 +1048,9 @@ class FixBarRoomTest {
         assertFalse(topBarPinned(room = 390 - 24 - 102, bar = 174, keeps = 106))
         // With nothing to fix, 340 dp leaves a song 40 dp.
         assertFalse(topBarPinned(room = 340 - 24 - 102, bar = 174, keeps = 0))
-        // No top bar.
+        // No top bar, or one that already gave way to the keyboard.
         assertTrue(topBarPinned(room = 180, bar = 0, keeps = 0))
+        assertTrue(topBarPinned(room = 60, bar = 0, keeps = 78))
     }
 
     @Test
