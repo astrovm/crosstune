@@ -34,6 +34,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.channels.Channel
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -2043,6 +2044,77 @@ class SingingTest {
             waitUntil { model().uiState.lyricLines.isNotEmpty() && model().uiState.following != null }
             assertEquals(model().uiState.following.toString(), false, model().uiState.following?.timingKnown)
         }
+    }
+
+    @Test
+    fun linesShownSungWhereTheyreTimedInOneVideoArentInAnotherVideoOfTheSong() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        sungWhereTimedInAVideoAsLongAsTheWords(times) {
+            // Issue #1392: a live video of the same song, longer, may have more before the song than the first, and
+            // nothing was heard sung in it yet. Naming what it plays only now, the first still plays the one it did.
+            composeRule.runOnIdle { playback.playing.value = checkNotNull(playback.playing.value).copy(recording = "video:demo") }
+            composeRule.waitForIdle()
+            assertEquals(true, model().uiState.following?.timingKnown)
+            composeRule.runOnIdle {
+                playback.playing.value = Following(PlaybackClock(3_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, video = true, durationMs = 240_000, recording = "video:live")
+            }
+            composeRule.waitForIdle()
+            assertEquals(model().uiState.following.toString(), false, model().uiState.following?.timingKnown)
+        }
+    }
+
+    @Test
+    fun theLinesHeardThisTimeArentShownWhereAnotherAppPlayingTheSongHasThem() {
+        val heard = CompletableDeferred<Sung?>()
+        singing.answer = { if (singing.hears == 1) sung(SHIFT_MS) else heard.await() }
+        openLyrics()
+        plays(positionMs = 3_000)
+        waitUntil { singing.hears == 1 && model().uiState.lyricLines[2].timeMs == 6_000 + SHIFT_MS }
+        // Issue #1392: another app plays the song on from the same place. Where the first had its lines sung, by its
+        // clock, says nothing of this one's: they're as timed till they're heard there.
+        composeRule.runOnIdle { playback.playing.value = checkNotNull(playback.playing.value).copy(app = "NewPipe", appPackage = "org.schabi.newpipe") }
+        waitUntil { singing.hears == 2 }
+        assertEquals(6_000L, model().uiState.lyricLines[2].timeMs)
+        heard.complete(null)
+    }
+
+    @Test
+    fun aWhileOfSingingBegunInTheLastAppIsntPlacedInTheNext() {
+        val heard = CompletableDeferred<Sung?>()
+        // Only the first while, begun in the first app, is answered: the next one, in the other app, never is.
+        singing.answer = { if (singing.hears == 1) heard.await() else awaitCancellation() }
+        openLyrics()
+        plays(positionMs = 3_000)
+        waitUntil { singing.hears == 1 }
+        // Another app plays the song on from there, and is heard afresh.
+        composeRule.runOnIdle { playback.playing.value = checkNotNull(playback.playing.value).copy(app = "NewPipe", appPackage = "org.schabi.newpipe") }
+        waitUntil { singing.hears == 2 }
+        assertEquals(6_000L, model().uiState.lyricLines[2].timeMs)
+        // The first while answers late, heard 1.3 s off: that was in the first app, so it moves nothing here.
+        composeRule.runOnIdle { heard.complete(sung(SHIFT_MS)) }
+        composeRule.waitForIdle()
+        assertEquals("a while heard in the first app was placed in the next", 6_000L, model().uiState.lyricLines[2].timeMs)
+    }
+
+    @Test
+    fun aDoubtFromMusicAloneInOnePlayDoesntStartHearingSingingInAnotherVideosIntro() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        lyricsTimedFor(180, times)
+        val rest = CompletableDeferred<Sung?>()
+        singing.early = { musicAlone() }
+        // Suspended off the main thread, as real audio capture is, so cancelling the first while doesn't clear the doubt before the next play is checked.
+        singing.answer = { withContext(Dispatchers.Default) { rest.await() } }
+        openLyrics()
+        plays(durationMs = 180_000)
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.following?.timingKnown == false }
+        // Another video, longer, in its intro where the song may not have started yet: singing isn't heard there.
+        composeRule.runOnIdle {
+            playback.playing.value = Following(PlaybackClock(3_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, appPackage = "com.google.android.youtube", video = true, durationMs = 240_000, recording = "video:live")
+        }
+        composeRule.waitForIdle()
+        assertEquals("started hearing singing in the next video's intro", 1, singing.hears)
+        rest.complete(null)
     }
 
     @Test
