@@ -134,6 +134,7 @@ internal class SingingListener(
         // A phone that won't share its sound has nothing to hear, so the model isn't fetched for it.
         val recording = withContext(recordDispatcher) { sound.open() }
         heardNoSound = recording == null
+        missesModel = false
         if (recording == null) return null
         val (file, heard) = recording.use {
             // The model first, so what's heard is fresh when it's listened to.

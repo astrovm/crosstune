@@ -5257,7 +5257,7 @@ internal class MainViewModel(
         val fetch = ModelFetch(offerNeeded = offer)
         autoModelFetch = fetch
         return viewModelScope.asyncKept({ singingModelAutoJob = it }) {
-            val fetched = try { hearing.fetchModelIfAllowed() } finally { autoModelFetch = null }
+            val fetched = hearing.fetchModelIfAllowed()
             if (fetched) {
                 uiState = uiState.copy(singingModel = null)
                 hearWithModel()
@@ -5272,7 +5272,7 @@ internal class MainViewModel(
     private suspend fun singingModelFetched(fetching: Deferred<Boolean>): Boolean {
         fetching.join()
         if (!fetching.isCancelled) return fetching.await()
-        return singingModelJob?.takeIf { it.isActive }?.let { singingModelFetched(it) } == true
+        return singingModelJob?.takeIf { it !== fetching && !it.isCancelled }?.let { singingModelFetched(it) } == true
     }
 
     /** Fetches the speech model offered, on any network, then hears the singing again with it. */

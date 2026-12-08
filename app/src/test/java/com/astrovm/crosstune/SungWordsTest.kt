@@ -691,6 +691,22 @@ class SungWordsTest {
     }
 
     @Test
+    fun missingTheModelIsClearedWhenTheNextTryGetsNoSound() = runBlocking {
+        var open = true
+        val recording = FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }
+        val microphone = Microphone { if (open) recording.open() else null }
+        val listener = SingingListener(microphone, { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L })
+        assertNull(listener.hear(null, null))
+        assertTrue(listener.missesModel)
+        assertFalse(listener.heardNoSound)
+        // Sound stops opening on the next try: no sound, not a missing model.
+        open = false
+        assertNull(listener.hear(null, null))
+        assertFalse(listener.missesModel)
+        assertTrue(listener.heardNoSound)
+    }
+
+    @Test
     fun whatsHeardIsKeptWhereTheTimingCheckAsks() = runBlocking<Unit> {
         val dir = createTempDirectory().toFile()
         val listener = SingingListener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, { File("model") }, { FakeWords(listOf(HeardWord("Oh", 320))) }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L }, keepTo = dir)

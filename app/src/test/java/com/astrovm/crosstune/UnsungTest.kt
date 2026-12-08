@@ -319,6 +319,30 @@ class UnsungTest {
     }
 
     @Test
+    fun aSpeechModelDownloadByHandThatFinishesBeforeTheVoiceCheckResumesStillHearsTheSong() {
+        singing.missing = true
+        var modelReady = false
+        singing.fetchedIfAllowed = { awaitCancellation() }
+        // Completes eagerly inside fetchSingingModel() before automatic.cancel() wakes voiceJob;
+        // real SingingListener only clears missesModel on the next hear().
+        singing.fetched = {
+            modelReady = true
+            true
+        }
+        singing.before = { if (modelReady) singing.missing = false }
+        singing.answers = listOf(null, music)
+        openLyrics()
+        waitUntil { singing.hears == 1 }
+        composeRule.runOnIdle { model().fetchSingingModel() }
+        composeRule.waitForIdle()
+        assertEquals(emptyList<String>(), problems())
+        waitUntil { singing.hears == 2 }
+        repeat(MainViewModel.VOICE_TRIES) { passes(MainViewModel.VOICE_PAUSE_MS) }
+        waitUntil { singing.hears == 1 + MainViewModel.VOICE_TRIES }
+        assertEquals(emptyList<String>(), problems())
+    }
+
+    @Test
     fun aVoiceCheckWhileTheSpeechModelComesByHandWaitsForIt() {
         singing.answers = listOf(music, null, music)
         var autoFetches = 0

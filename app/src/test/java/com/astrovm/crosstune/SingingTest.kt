@@ -34,9 +34,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Protocol
 import okhttp3.Response
@@ -1199,6 +1201,84 @@ class SingingTest {
         assertNull(model().uiState.singingModel)
         assertEquals(1, singing.fetches)
         assertEquals(2, singing.autoFetches)
+    }
+
+    @Test
+    fun losingSoundAfterFetchingTheSpeechModelDoesNotLoopRetrying() {
+        var opens = 0
+        var fetches = 0
+        var model: File? = null
+        val sound = Microphone {
+            opens++
+            if (opens == 1) object : Recording {
+                override fun read(buffer: ShortArray, offset: Int, count: Int) = 0
+                override fun close() = Unit
+            } else {
+                null
+            }
+        }
+        val listener = SingingListener(
+            sound = sound,
+            model = { model },
+            hearing = { null },
+            recordDispatcher = Dispatchers.Unconfined,
+            computeDispatcher = Dispatchers.Unconfined,
+            clock = SystemClock::elapsedRealtime,
+            fetchIfAllowed = {
+                fetches++
+                // Cap retries so a stale missesModel bug fails fast instead of looping forever.
+                if (fetches > 3) null else File("model").also { model = it }
+            }
+        )
+        MainActivity.singingFactory = { _, _ -> listener }
+        openLyrics()
+        plays(positionMs = 1_000)
+        composeRule.waitForIdle()
+        assertEquals("Expected the model to be fetched only once, not retried in a loop", 1, fetches)
+        assertEquals(2, opens)
+        assertFalse(listener.missesModel)
+        assertTrue(listener.heardNoSound)
+    }
+
+    @Test
+    fun aCancelledAutomaticDownloadFinishingLateDoesNotClearTheNextDownloadsOfferState() {
+        singing.missing = true
+        val finishOldCleanup = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val secondGate = CompletableDeferred<Boolean>()
+        val secondFinished = CompletableDeferred<Unit>()
+        singing.autoFetched = {
+            if (singing.autoFetches == 1) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) { finishOldCleanup.await() }
+                }
+            } else {
+                secondStarted.complete(Unit)
+                secondGate.await().also { secondFinished.complete(Unit) }
+            }
+        }
+        singing.fetched = { false }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { singing.autoFetches == 1 }
+        // Take over by hand so the first automatic download is cancelled while still cleaning up,
+        // and let the manual attempt fail so a new automatic download can start.
+        composeRule.runOnIdle { model().fetchSingingModel() }
+        waitUntil { singing.fetches == 1 && shown(R.string.singing_model_failed) }
+        plays(positionMs = 100)
+        waitUntil { secondStarted.isCompleted }
+        assertEquals(2, singing.autoFetches)
+        // Old cancelled download finishes unwinding after the second download owns autoModelFetch.
+        composeRule.runOnIdle { finishOldCleanup.complete(Unit) }
+        composeRule.waitForIdle()
+        // Leaving lyrics clears the second download's offer; failing later must not re-show it.
+        composeRule.runOnIdle { model().dismissLyrics() }
+        composeRule.runOnIdle { secondGate.complete(false) }
+        waitUntil { secondFinished.isCompleted }
+        composeRule.waitForIdle()
+        assertNull(model().uiState.singingModel)
     }
 
     @Test
