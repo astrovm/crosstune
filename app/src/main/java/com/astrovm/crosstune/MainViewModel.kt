@@ -164,7 +164,9 @@ internal class MainViewModel(
     private val offline: OfflineSongs? = null,
     /** Makes the small YouTube player a card's line plays in when its music app can't move to it; nullable so tests need none. */
     newLinePlayer: (() -> LinePlayer)? = null,
-    practiceClockLog: PracticeClockLog = PracticeClockLog(false)
+    practiceClockLog: PracticeClockLog = PracticeClockLog(false),
+    /** Deletes leftover download temp files at app start, off the main thread; nullable so tests need none. */
+    private val sweepStaleDownloads: (() -> Unit)? = null
 ) : ViewModel() {
     /**
      * An app opened on a song is covered rather than left, once Android lets Crosstune show over other
@@ -386,6 +388,8 @@ internal class MainViewModel(
         sleepTimer?.let { timer -> viewModelScope.launch { timer.set.collect { uiState = uiState.copy(sleep = it) } } }
         // A force stop takes the alarm with it, until now.
         reminders?.arm()
+        // Drop temp files left by a killed download or unpack, even if the user never opens that feature again.
+        sweepStaleDownloads?.let { sweep -> viewModelScope.launch(systemDispatcher) { sweep() } }
     }
 
     var uiState by screen
@@ -3058,9 +3062,10 @@ internal class MainViewModel(
     private var liningUp = false
     /** Whether the speech model, offered to be fetched by hand, was turned down; it isn't offered again till Crosstune opens again. */
     private var modelClosed = false
-    /** A new song can find the model missing while an earlier offer's download finishes. */
+    /** A new song can find the model missing while an earlier download finishes. */
     private class ModelFetch(var offerNeeded: Boolean = false)
     private var modelFetch: ModelFetch? = null
+    private var autoModelFetch: ModelFetch? = null
 
     /** Set once the song shown was playing while its words were open, so the next song an app plays takes over. */
     private var shownPlayed = false
@@ -4053,22 +4058,43 @@ internal class MainViewModel(
             return
         }
         if (voiceJob?.isActive == true) return
-        viewModelScope.launchKept({ voiceJob = it }) {
-            byEarLetsGo()
-            var heard = waiting
-            while (heard.tries < VOICE_TRIES) {
-                if (heard.tries > 0) delay(VOICE_PAUSE_MS)
-                val started = SystemClock.elapsedRealtime()
-                val sung = hearing.hear(null, null)
-                TimingLog.note("voice while ${heard.tries + 1}: ${if (sung == null) "nothing heard, model missing ${hearing.missesModel}, no sound ${hearing.heardNoSound}" else "sings ${sung.sings}"}")
-                // Stopped: heard again once it plays, or, for held words, shown if it isn't in time.
-                if (unsung !== heard || uiState.following?.clock?.playing != true) return@launchKept
-                voiceIn(hearing, sung, held = heard.held != null)?.let { return@launchKept heardOut(heard, it) }
-                heard = voiceWindowFinished(heard, started)
-            }
-            if (waiting.tries < VOICE_TRIES) heardOut(heard, Listen.NO_VOICE)
-            if (heard.held != null) hearLater(hearing, heard)
+        viewModelScope.launchKept({ voiceJob = it }) { listenForVoice(hearing, waiting) }
+    }
+
+    /** [hearVoice]'s listen: [waiting] heard a while at a time till it's settled, or it can't be heard for now. */
+    private suspend fun listenForVoice(hearing: SingingHearing, waiting: Unsung) {
+        byEarLetsGo()
+        var heard = waiting
+        while (heard.tries < VOICE_TRIES) {
+            if (heard.tries > 0) delay(VOICE_PAUSE_MS)
+            val (started, sung) = hearForVoice(hearing, heard) ?: return
+            TimingLog.note("voice while ${heard.tries + 1}: ${if (sung == null) "nothing heard, model missing ${hearing.missesModel}, no sound ${hearing.heardNoSound}" else "sings ${sung.sings}"}")
+            // Stopped: heard again once it plays, or, for held words, shown if it isn't in time.
+            if (unsung !== heard || uiState.following?.clock?.playing != true) return
+            voiceIn(hearing, sung, held = heard.held != null)?.let { return heardOut(heard, it) }
+            heard = voiceWindowFinished(heard, started)
         }
+        if (waiting.tries < VOICE_TRIES) heardOut(heard, Listen.NO_VOICE)
+        if (heard.held != null) hearLater(hearing, heard)
+    }
+
+    /**
+     * A while heard for a voice in [heard], and when it started. Without the speech model it can't tell an instrumental,
+     * so it waits while the model downloads, the mic let go, then hears again; null when the song can't be heard by then,
+     * as once it's paused, and it's heard again once it may be. Held words aren't kept hidden that long: they show, as for
+     * any while not heard, and the model still comes for the next song.
+     */
+    private suspend fun hearForVoice(hearing: SingingHearing, heard: Unsung): Pair<Long, Sung?>? {
+        val started = SystemClock.elapsedRealtime()
+        val sung = hearing.hear(null, null)
+        if (sung != null || !hearing.missesModel) return started to sung
+        if (heard.held != null) {
+            fetchSingingModelIfAllowed(hearing, offer = false)
+            return started to null
+        }
+        if (!singingModelFetched(fetchSingingModelIfAllowed(hearing, offer = false))) return started to null
+        if (!mayHearVoice(heard.song)) return null
+        return SystemClock.elapsedRealtime() to hearing.hear(null, null)
     }
 
     /** Count a completed window and give the next window the time the phone spent decoding this one. */
@@ -4209,18 +4235,11 @@ internal class MainViewModel(
         else placeSung(song, SungAlignment.linesMs(sung, clock::positionAt, shown, shift.takeIf { abs(it) >= SINGING_NUDGE_MS } ?: 0L))
     }
 
-    /** What's heard sung, in the words' language, its [first] seconds told as they're heard; null when it can't be heard, as for want of the speech model, which is offered then. */
+    /** What's heard sung, in the words' language, its [first] seconds told as they're heard; null when it can't be heard, as for want of the speech model, which is fetched in the background if allowed or offered by hand. */
     private suspend fun hearOnce(hearing: SingingHearing, lines: List<String>, first: (suspend (Sung) -> Boolean)?): Sung? {
         val sung = hearing.hear(lyricsLanguage?.of(lines)?.substringBefore('-'), first)
-        if (sung == null && hearing.missesModel) offerSingingModel()
+        if (sung == null && hearing.missesModel) fetchSingingModelIfAllowed(hearing, offer = true)
         return sung
-    }
-
-    private fun offerSingingModel() {
-        // Don't replace a download or its error with another offer from a hearing.
-        if (modelClosed || uiState.singingModel != null) return
-        val fetch = modelFetch
-        if (fetch == null) uiState = uiState.copy(singingModel = ModelOffer.MISSING) else fetch.offerNeeded = true
     }
 
     /** Whether [song] still plays as it did by [clock], with the same words: moved, paused or gone on, what was heard can't be placed. */
@@ -5221,6 +5240,7 @@ internal class MainViewModel(
         }
         timedByHand = false
         modelFetch?.offerNeeded = false
+        autoModelFetch?.offerNeeded = false
         uiState = uiState.copy(reportOfferFor = emptySet(), singingModel = null)
         return sendAfterLeaving
     }
@@ -5283,26 +5303,72 @@ internal class MainViewModel(
         }
     }
 
+    private var singingModelJob: Deferred<Boolean>? = null
+    private var singingModelAutoJob: Deferred<Boolean>? = null
+
+    /**
+     * Fetches the speech model in a job a song change or leaving sight doesn't stop, while the
+     * network allows it; once it lands, the song playing now is heard with it. If it couldn't be
+     * fetched and [offer] asked for it, the manual download offer shows. The fetch running, whether
+     * the model came, which is the one by hand while that runs.
+     */
+    private fun fetchSingingModelIfAllowed(hearing: SingingHearing, offer: Boolean): Deferred<Boolean> {
+        singingModelJob?.takeIf { it.isActive }?.let {
+            if (offer) modelFetch?.offerNeeded = true
+            return it
+        }
+        singingModelAutoJob?.takeIf { it.isActive }?.let {
+            if (offer) autoModelFetch?.offerNeeded = true
+            return it
+        }
+        val fetch = ModelFetch(offerNeeded = offer)
+        autoModelFetch = fetch
+        return viewModelScope.asyncKept({ singingModelAutoJob = it }) {
+            val fetched = hearing.fetchModelIfAllowed()
+            if (fetched) {
+                uiState = uiState.copy(singingModel = null)
+                hearWithModel()
+            } else if (fetch.offerNeeded && !modelClosed && singingModelJob?.isActive != true) {
+                uiState = uiState.copy(singingModel = ModelOffer.MISSING)
+            }
+            fetched
+        }
+    }
+
+    /** Whether the speech model came by [fetching], waited for; taken over by hand, by the download by hand. */
+    private suspend fun singingModelFetched(fetching: Deferred<Boolean>): Boolean {
+        fetching.join()
+        if (!fetching.isCancelled) return fetching.await()
+        return singingModelJob?.takeIf { it !== fetching && !it.isCancelled }?.let { singingModelFetched(it) } == true
+    }
+
     /** Fetches the speech model offered, on any network, then hears the singing again with it. */
     fun fetchSingingModel() {
         val hearing = singing ?: return
         if (modelFetch != null) return
+        val automatic = singingModelAutoJob
+        singingModelAutoJob = null
+        autoModelFetch = null
         val fetch = ModelFetch()
         modelFetch = fetch
         uiState = uiState.copy(singingModel = ModelOffer.FETCHING)
-        viewModelScope.launch {
-            // Finish the 32 MB download the user asked for. The offer can go away while it runs.
+        viewModelScope.asyncKept({ singingModelJob = it }) {
+            // Finish the 32 MB download the user asked for. Leaving lyrics or changing songs hides the offer while it runs;
+            // closing the offer with Not now cancels it.
             val fetched = try { hearing.fetchModel() } finally { modelFetch = null }
-            if (uiState.singingModel != ModelOffer.FETCHING) {
-                // The old offer is gone. A song that missed the model meanwhile is heard with it now, or gets its own
-                // offer, not the old error. A steady song gives no other cue to be heard again.
-                if (fetched && fetch.offerNeeded) hearWithModel()
-                if (!fetched && fetch.offerNeeded && !modelClosed) uiState = uiState.copy(singingModel = ModelOffer.MISSING)
-                return@launch
+            if (fetched) {
+                uiState = uiState.copy(singingModel = null)
+                hearWithModel()
+            } else if (uiState.singingModel == ModelOffer.FETCHING) {
+                uiState = uiState.copy(singingModel = ModelOffer.FAILED)
+            } else if (fetch.offerNeeded) {
+                // The old offer is gone. A song that missed the model meanwhile gets its own offer, not the old error.
+                uiState = uiState.copy(singingModel = ModelOffer.MISSING)
             }
-            uiState = uiState.copy(singingModel = if (fetched) null else ModelOffer.FAILED)
-            if (fetched) hearWithModel()
+            fetched
         }
+        // Stopped once the one by hand is kept, so what waited on it waits on that one instead.
+        automatic?.cancel()
     }
 
     /** The misses were for want of the speech model, which is here now. */
@@ -5314,6 +5380,9 @@ internal class MainViewModel(
     /** The speech model isn't wanted for now. */
     fun closeSingingModel() {
         modelClosed = true
+        singingModelJob?.cancel()
+        singingModelJob = null
+        modelFetch = null
         uiState = uiState.copy(singingModel = null)
     }
 

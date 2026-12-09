@@ -5280,6 +5280,7 @@ class ListeningTest {
         override val heardNoSound = false
 
         override suspend fun fetchModel() = true
+        override suspend fun fetchModelIfAllowed() = false
 
         override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung {
             if (hears >= answers) kotlinx.coroutines.awaitCancellation()

@@ -724,6 +724,22 @@ class SungWordsTest {
     }
 
     @Test
+    fun missingTheModelIsClearedWhenTheNextTryGetsNoSound() = runBlocking {
+        var open = true
+        val recording = FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }
+        val microphone = Microphone { if (open) recording.open() else null }
+        val listener = SingingListener(microphone, { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L })
+        assertNull(listener.hear(null, null))
+        assertTrue(listener.missesModel)
+        assertFalse(listener.heardNoSound)
+        // Sound stops opening on the next try: no sound, not a missing model.
+        open = false
+        assertNull(listener.hear(null, null))
+        assertFalse(listener.missesModel)
+        assertTrue(listener.heardNoSound)
+    }
+
+    @Test
     fun whatsHeardIsKeptWhereTheTimingCheckAsks() = runBlocking<Unit> {
         val dir = createTempDirectory().toFile()
         val listener = SingingListener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, { File("model") }, { FakeWords(listOf(HeardWord("Oh", 320))) }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L }, keepTo = dir)
@@ -738,12 +754,16 @@ class SungWordsTest {
 
     @Test
     fun theModelIsFetchedByHandThroughTheListener() = runBlocking {
-        val fetched = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { File("model") })
+        val fetched = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { File("model") }, fetchIfAllowed = { File("model") })
         assertTrue(fetched.fetchModel())
-        val failed = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { null })
+        assertTrue(fetched.fetchModelIfAllowed())
+        val failed = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { null }, fetchIfAllowed = { null })
         assertFalse(failed.fetchModel())
+        assertFalse(failed.fetchModelIfAllowed())
         // Without a way to fetch it, nothing is.
-        assertFalse(SingingListener(FakeMicrophone(), { null }, { null }).fetchModel())
+        val none = SingingListener(FakeMicrophone(), { null }, { null })
+        assertFalse(none.fetchModel())
+        assertFalse(none.fetchModelIfAllowed())
     }
 
     @Test
@@ -862,7 +882,10 @@ class SungWordsTest {
     @Test
     fun theModelIsFetchedOnceAndKept() = runBlocking {
         val fake = serving()
+        assertNull(whisper(fake).ready())
+        assertEquals(emptyList<String>(), fake.requestedUrls)
         val file = checkNotNull(whisper(fake).file()) { "Expected whisper(fake).file() to be non-null" }
+        assertEquals(file, whisper(fake, mayFetch = false).ready())
         assertEquals(String(modelBytes), file.readText())
         assertEquals(listOf("https://models.test/tiny.bin"), fake.requestedUrls)
         assertEquals(listOf("ggml-tiny-q5_1.bin"), checkNotNull(checkNotNull(file.parentFile) { "Expected file.parentFile to be non-null" }.list()) { "Expected file.parentFile.list() to be non-null" }.toList())
@@ -907,6 +930,7 @@ class SungWordsTest {
     fun theModelIsWhisperCppsTinyOne() {
         assertEquals("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin", WhisperModel.URL)
         assertEquals("818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", WhisperModel.SHA256)
+        assertEquals(32_152_673L, WhisperModel.SIZE)
     }
 
     @Test
