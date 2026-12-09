@@ -7,6 +7,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.lang.management.ManagementFactory
+import java.util.zip.GZIPInputStream
 
 /** The edges of comparing names: Android versions that can't write kanji as China does, names with no letters, and credits that hold each other. Runs under Robolectric for the Android version. */
 @RunWith(RobolectricTestRunner::class)
@@ -421,6 +423,330 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun aGuestMarkedInWideLettersIsCutAsInPlainOnes() {
+        // Issue #1430: wide letters, wide brackets and a wide space read as the plain ones, and the name keeps how it's written.
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band ｆｅａｔ． Corvo"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band　ＦＴ．　Corvo"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band （ｆｅａｔ． Corvo）"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band （feat. Corvo）"))
+        assertEquals("Ｆａｋｅ Ｂａｎｄ", SongNames.withoutGuests("Ｆａｋｅ Ｂａｎｄ ｆｅａｔ． Corvo"))
+        assertEquals("Fake Band™ １１２", SongNames.withoutGuests("Fake Band™ １１２ ｆｅａｔ． Corvo"))
+        assertEquals("ﬀ Band", SongNames.withoutGuests("ﬀ Band ｆｅａｔ． Corvo"))
+        assertEquals("🎸 Band", SongNames.withoutGuests("🎸 Band ｆｅａｔ． Corvo"))
+        // A word that only starts as the marker does is a name, wide or not.
+        assertEquals("Fake Band ｆｅａｔｈｅｒ Corvo", SongNames.withoutGuests("Fake Band ｆｅａｔｈｅｒ Corvo"))
+        // The two names are read apart, as the plain marker's are, whatever the whole credit reads as.
+        assertTrue(SongNames.artists("Fake Band ｆｅａｔ． Corvo").containsAll(setOf("fakeband", "corvo")))
+        assertEquals(listOf("Ｆａｋｅ Ｂａｎｄ", "Ｃｏｒｖｏ"), SongNames.artistNames("Ｆａｋｅ Ｂａｎｄ ＆ Ｃｏｒｖｏ"))
+        assertEquals(listOf("Fake Band (Corvo)"), SongNames.artistNames("Fake Band (Corvo)"))
+        // Each wide separator splits as the plain one does.
+        assertEquals(listOf("A", "B", "C", "D", "E", "F"), SongNames.artistNames("A＆B＋C，D／E　ｘ　F"))
+        assertEquals(listOf("A", "B", "C", "D", "E", "F"), SongNames.artistNames("A&B+C,D/E x F"))
+        // What follows a cut guest stays.
+        assertEquals("Fake Band & Real Duo", SongNames.withoutGuests("Fake Band （feat. Corvo） & Real Duo"))
+        assertEquals("Fake Band & Real Duo", SongNames.withoutGuests("Fake Band (feat. Corvo) & Real Duo"))
+    }
+
+    @Test
+    fun aTitlesGuestMarkedInWideLettersIsCutAsInPlainOnes() {
+        // Issue #1471: a title reads wide markers and brackets as a credit does, and keeps what's left as written.
+        assertEquals("Fake Song", SongNames.withoutFeaturing("Fake Song（feat. Corvo）"))
+        assertEquals("Fake Song", SongNames.withoutFeaturing("Fake Song （ｆｅａｔ． Corvo）"))
+        assertEquals("Fake Song", SongNames.withoutFeaturing("Fake Song ｆｔ． Corvo"))
+        assertEquals("Fake Song (Live)", SongNames.withoutFeaturing("Fake Song （ｆｅａｔ． Corvo） (Live)"))
+        assertEquals("Ｆａｋｅ Ｓｏｎｇ（Live）", SongNames.withoutFeaturing("Ｆａｋｅ Ｓｏｎｇ（Live） ｆｅａｔ． Corvo"))
+        // A wide bracket that opens no guest stays, and one after the marker is the guest's.
+        assertEquals("Fake Song（Live）", SongNames.withoutFeaturing("Fake Song（Live）"))
+        assertEquals("Fake Song", SongNames.withoutFeaturing("Fake Song feat. 나비（NAVi）"))
+        // A title still has feet, in wide digits too.
+        assertEquals("Song ２ ｆｔ． Under", SongNames.withoutFeaturing("Song ２ ｆｔ． Under"))
+        assertEquals("Song 2 ft. Under", SongNames.withoutFeaturing("Song 2 ft. Under"))
+    }
+
+    @Test
+    fun theWideGuestYouTubeMusicListedIsCut() {
+        // The one real wide-bracketed guest in the committed matcher data.
+        val page = GZIPInputStream(checkNotNull(javaClass.getResourceAsStream("/matcher/lemon-ja.json.gz"))).bufferedReader().readText()
+        val title = "LEMON（feat. 重音テト）"
+        assertTrue(page.contains("\"text\":\"$title\""))
+        assertEquals("LEMON", SongNames.withoutFeaturing(title))
+    }
+
+    @Test
+    fun aGuestMarkedInStyledLettersIsCutAsInPlainOnes() {
+        // Issue #1472: a styled letter takes two UTF-16 letters, and reads as its plain one, in credits and titles.
+        for (marker in listOf("𝐟𝐞𝐚𝐭.", "𝑓𝑒𝑎𝑡.", "𝖿𝖾𝖺𝗍.", "𝐟𝐭.", "𝘧𝘵.", "𝗳𝗲𝗮𝘁𝘂𝗿𝗶𝗻𝗴")) {
+            assertEquals(marker, "Fake Band", SongNames.withoutGuests("Fake Band $marker Corvo"))
+            assertEquals(marker, "Fake Song", SongNames.withoutFeaturing("Fake Song ($marker Corvo)"))
+            assertEquals(marker, "Fake Song", SongNames.withoutFeaturing("Fake Song $marker Corvo"))
+            assertEquals(marker, listOf("Fake Band", "Corvo"), SongNames.artistNames("Fake Band $marker Corvo"))
+        }
+        // "with" is no marker, styled or plain.
+        for (with in listOf("with", "𝐰𝐢𝐭𝐡", "𝑤𝑖𝑡ℎ", "𝗐𝗂𝗍𝗁")) {
+            assertEquals(with, "Fake Band $with Corvo", SongNames.withoutGuests("Fake Band $with Corvo"))
+            assertEquals(with, "Fake Song $with Corvo", SongNames.withoutFeaturing("Fake Song $with Corvo"))
+            assertEquals(with, listOf("Fake Band $with Corvo"), SongNames.artistNames("Fake Band $with Corvo"))
+        }
+        // Styled and plain letters mixed, in the names and in the marker; what's left is as written.
+        assertEquals("𝐅𝐚𝐤𝐞 Band", SongNames.withoutGuests("𝐅𝐚𝐤𝐞 Band f𝐞a𝐭. 𝐂𝐨𝐫𝐯𝐨"))
+        assertEquals(listOf("𝐅𝐚𝐤𝐞 Band", "𝐂𝐨𝐫𝐯𝐨"), SongNames.artistNames("𝐅𝐚𝐤𝐞 Band f𝐞a𝐭. 𝐂𝐨𝐫𝐯𝐨"))
+        assertEquals("𝐅𝐚𝐤𝐞 Song𝟗", SongNames.withoutFeaturing("𝐅𝐚𝐤𝐞 Song （𝐟𝐭. 𝐂𝐨𝐫𝐯𝐨）𝟗"))
+        // A styled word that only starts as the marker does is a name.
+        assertEquals(listOf("𝐅𝐓𝐈𝐒𝐋𝐀𝐍𝐃"), SongNames.artistNames("𝐅𝐓𝐈𝐒𝐋𝐀𝐍𝐃"))
+        // Every cut and split lands between [text]'s characters: no half of a pair is left.
+        val written = listOf(
+            SongNames.withoutGuests("🎸 𝐁𝐚𝐧𝐝 𝐟𝐞𝐚𝐭. 🎸"), SongNames.withoutFeaturing("🎸𝐒𝐨𝐧𝐠 (𝐟𝐭. 🎸)🎸"), SongNames.withoutGuests("𝐁𝐚𝐧𝐝 ™ 𝐟𝐭. ﬀ"),
+        ) + SongNames.artistNames("🎸𝐁＆🎸 𝐟𝐭. 𝐂")
+        assertEquals(listOf("🎸 𝐁𝐚𝐧𝐝", "🎸𝐒𝐨𝐧𝐠🎸", "𝐁𝐚𝐧𝐝 ™", "🎸𝐁", "🎸", "𝐂"), written)
+        for (text in written) assertTrue(text, text.indices.all { at -> wholeLetter(text, at) })
+    }
+
+    /** Whether the letter at [at] in [text] is no half of a pair whose other half isn't there. */
+    private fun wholeLetter(text: String, at: Int) = when {
+        text[at].isHighSurrogate() -> text.getOrNull(at + 1)?.isLowSurrogate() == true
+        text[at].isLowSurrogate() -> text.getOrNull(at - 1)?.isHighSurrogate() == true
+        else -> true
+    }
+
+    /**
+     * PR #1473's review: each matcher row reads its credit and title, so a reading costs about what main's did. Before,
+     * each split or guest cut made a BreakIterator and copied the text twice more. Now each thread keeps one iterator, and
+     * none is asked of letters that never join. Counted, not timed or weighed: coverage tools add their own bytes to each
+     * call, and a JDK's iterator weighs a few dozen bytes, where Android's copies ICU's rules. Only this test's own threads
+     * are counted, so another test's thread still reading names changes nothing.
+     */
+    @Test
+    fun eachThreadMakesOneBreakIteratorForEveryNameItReads() {
+        val made = java.util.concurrent.ConcurrentHashMap<Thread, Int>()
+        val readers = List(2) {
+            Thread {
+                repeat(THREAD_READS) {
+                    assertEquals(listOf("米津玄師", "Fake Band"), SongNames.artistNames("米津玄師 & Fake Band"))
+                    assertEquals("米津玄師", SongNames.withoutGuests("米津玄師 ｆｅａｔ． Corvo"))
+                }
+            }
+        }
+        // Letters that never join make none.
+        val plain = Thread { repeat(THREAD_READS) { SongNames.artistNames("Fake Band feat. Corvo") } }
+        val ours = readers + plain
+        val make = newClusters
+        newClusters = { Thread.currentThread().takeIf { it in ours }?.let { made.merge(it, 1, Int::plus) }; make() }
+        try {
+            var failed: Throwable? = null
+            for (thread in ours) thread.setUncaughtExceptionHandler { _, problem -> failed = problem }
+            for (thread in ours) thread.start()
+            for (thread in ours) thread.join()
+            failed?.let { throw it }
+        } finally {
+            newClusters = make
+        }
+        assertEquals(readers.associateWith { 1 }, made.toMap())
+    }
+
+    /**
+     * A name is read with no copy of it it never needs. Weighed as the bytes a read takes for each letter of a longer
+     * name, so what a coverage tool adds to each call drops out, with both names written before any is weighed. A plain
+     * name's read takes a byte a letter, for the names cut from it; one more copy of it would take one more.
+     */
+    @Test
+    fun aNameIsReadWithoutCopiesItNeverNeeds() {
+        val threads = ManagementFactory.getThreadMXBean() as com.sun.management.ThreadMXBean
+        val short = "Fake ${"a".repeat(SHORT)} & A & B feat. Corvo"
+        val long = "Fake ${"a".repeat(LONG)} & A & B feat. Corvo"
+        repeat(WARM_UP) {
+            SongNames.artistNames(short)
+            SongNames.artistNames(long)
+        }
+        fun bytesEach(credit: String): Long {
+            val before = threads.currentThreadAllocatedBytes
+            repeat(READS) { SongNames.artistNames(credit) }
+            return (threads.currentThreadAllocatedBytes - before) / READS
+        }
+        val shortBytes = bytesEach(short)
+        val longBytes = bytesEach(long)
+        val each = (longBytes - shortBytes).toDouble() / (LONG - SHORT)
+        assertTrue("$shortBytes B, $longBytes B: $each B a letter", each < MOST_BYTES_A_LETTER)
+    }
+
+    /**
+     * Names read one after another on one thread, each with characters that join, are each read by their own text: read
+     * as the name before, a place inside "&\u0301" or "👍🏽" would be where two characters meet, and split.
+     */
+    @Test
+    fun namesReadOneAfterAnotherAreEachReadAsWritten() {
+        val names = listOf(
+            "米津玄師 & Fake Band" to listOf("米津玄師", "Fake Band"),
+            "師&\u0301B" to listOf("師&\u0301B"),
+            "عمرو & Band" to listOf("عمرو", "Band"),
+            "👍&\u0301 Band" to listOf("👍&\u0301 Band"),
+            "Ba\u0301nd & Gue\u0301st" to listOf("Ba\u0301nd", "Gue\u0301st"),
+            "\u0928\u093F&\u0301\u0928" to listOf("\u0928\u093F&\u0301\u0928"),
+        )
+        repeat(2) { for ((credit, split) in names + names.reversed()) assertEquals(credit, split, SongNames.artistNames(credit)) }
+    }
+
+    /**
+     * PR #1473's review: an "x" or a sign with no name before it is part of the first name, so a band named for one keeps
+     * its whole name, in every width. Main split "X JAPAN" to "JAPAN" and "&TEAM" to "TEAM". A guest's "feat", "ft" or
+     * "featuring" there says a guest, dotted or not, as on main.
+     */
+    @Test
+    fun aSeparatorWithNoNameBeforeItIsPartOfTheFirstName() {
+        val whole = listOf(
+            "X JAPAN", "x japan", "  X JAPAN", "& Band", "&Band", "& B", "X Y", "+ Band", "/ Band", ", Band",
+            "Ｘ ＪＡＰＡＮ", "\uD835\uDC17 \uD835\uDC09\uD835\uDC00\uD835\uDC0F\uD835\uDC00\uD835\uDC0D", "Ⅹ JAPAN", "Ⓧ JAPAN",
+            "\u3000Ｘ ＪＡＰＡＮ", "＆ Band",
+            // A control character before it is no name, as trimming reads it, though the pattern reads it as no space.
+            "\u001CX JAPAN",
+        )
+        for (credit in whole) assertEquals(credit, listOf(credit.trim()), SongNames.artistNames(credit))
+        // A guest's marker says a guest, not a name: a credit of only a guest is the guest, as on main, and "featuring" is
+        // one marker, where main read "uring Corvo". And a credit of only separators names no one, so nothing searches for "&".
+        for (credit in listOf(
+            "feat. Corvo", "Ft. Corvo", "ft.Corvo", "  feat. Corvo", "ｆｅａｔ． Corvo", "Featuring. Corvo", "feat Corvo", "ft Corvo",
+            "featuring Corvo", "ＦＴ Corvo", "\u001Cft Corvo",
+        )) {
+            assertEquals(credit, listOf("Corvo"), SongNames.artistNames(credit))
+        }
+        assertEquals(listOf("Island"), SongNames.artistNames("FT Island"))
+        assertEquals(listOf("FTISLAND"), SongNames.artistNames("FTISLAND"))
+        for (credit in listOf("&", " & ", "ft", "FEAT.", "＆", ",", "\u001C&")) assertEquals(credit, emptyList<String>(), SongNames.artistNames(credit))
+        assertEquals(setOf("corvo", "featcorvo"), SongNames.artists("feat. Corvo"))
+        assertEquals(setOf("corvo", "featcorvo"), SongNames.artists("feat Corvo"))
+        assertEquals(setOf("corvo", "ftcorvo"), SongNames.artists("ft Corvo"))
+        // Names after it are split as before, the first with the separator in it.
+        assertEquals(listOf("X JAPAN", "Guest"), SongNames.artistNames("X JAPAN & Guest"))
+        assertEquals(listOf("Ｘ ＪＡＰＡＮ", "Guest"), SongNames.artistNames("Ｘ ＪＡＰＡＮ ｆｅａｔ． Guest"))
+        assertEquals(listOf("& Band", "Guest"), SongNames.artistNames("& Band & Guest"))
+        assertEquals(listOf("Band", "Guest"), SongNames.artistNames("Band x Guest"))
+    }
+
+    @Test
+    fun noCutOrSplitLeavesACombiningMarkAlone() {
+        // A sign or a marker with a mark on it, "&\u0301" or "feat.\u0301", is another letter: no separator, and no guest.
+        for (credit in listOf("Band &\u0301 Guest", "Band &\u0300 Guest", "Band ＆\u0301 Guest", "Band ,\u0301 Guest", "Band ，\u0301 Guest", "Band feat.\u0301 Guest", "Band ｆｅａｔ．\u0301 Guest", "Band ft\u0301 Guest")) {
+            assertEquals(credit, listOf(credit), SongNames.artistNames(credit))
+            assertEquals(credit, credit, SongNames.withoutGuests(credit))
+            assertEquals(credit, credit, SongNames.withoutFeaturing(credit))
+        }
+        // A guest's bracket with a mark on it closes no guest: the mark would land on the letter before the cut.
+        for (title in listOf("Band (feat. Guest)\u0301 Live", "Band （feat. Guest）\u0301 Live", "Band (\u0301feat. Guest) Live")) {
+            assertEquals(title, title, SongNames.withoutGuests(title))
+            assertEquals(title, title, SongNames.withoutFeaturing(title))
+        }
+        // A mark on a letter of a name, wide or plain, stays with its letter.
+        assertEquals(listOf("Ｂａ\u0301ｎｄ", "Gue\u0301st"), SongNames.artistNames("Ｂａ\u0301ｎｄ ＆ Gue\u0301st"))
+        assertEquals("Ｂａ\u0301ｎｄ", SongNames.withoutGuests("Ｂａ\u0301ｎｄ ｆｅａｔ． Gue\u0301st"))
+        assertEquals("Ba\u0301nd", SongNames.withoutFeaturing("Ba\u0301nd （feat. Gue\u0301st）"))
+        // An emoji of several, joined, stays whole by a separator.
+        assertEquals(listOf("\uD83E\uDDD1\u200D\uD83C\uDFA4", "Guest"), SongNames.artistNames("\uD83E\uDDD1\u200D\uD83C\uDFA4 ＆ Guest"))
+        // No name or cut starts or ends inside a cluster.
+        val written = SongNames.artistNames("Ｂａ\u0301ｎｄ ＆\u0301 Q, Y\u0301 ｆｔ． Z") + SongNames.withoutGuests("Band ｆｅａｔ．\u0301 Z （feat. Y）")
+        assertEquals(listOf("Ｂａ\u0301ｎｄ ＆\u0301 Q", "Y\u0301", "Z", "Band ｆｅａｔ．\u0301 Z"), written)
+        // "\r\n" go as one character, but a line break is no mark: a title is cut between them, as main cut it.
+        assertEquals("Song 2\r", SongNames.withoutFeaturing("Song 2\r\nFeat X"))
+        assertEquals("Song 2\r", SongNames.withoutFeaturing("Song 2\r\nｆｅａｔ． X"))
+        assertEquals(listOf("Band", "Guest"), SongNames.artistNames("Band\r\n＆ Guest"))
+        assertEquals(listOf("Band\r\n＆\u0301 Guest"), SongNames.artistNames("Band\r\n＆\u0301 Guest"))
+        for (text in written) assertTrue(text, Character.getType(text.first()) != Character.NON_SPACING_MARK.toInt())
+        // A sign that goes with the letter after it, as U+0600 does, keeps a separator or a guest's space from being one.
+        assertEquals(listOf("Band؀ & Guest"), SongNames.artistNames("Band؀ & Guest"))
+        assertEquals("Band؀ (feat. Guest)", SongNames.withoutGuests("Band؀ (feat. Guest)"))
+        assertEquals("Band؀ ｆｅａｔ． Guest", SongNames.withoutGuests("Band؀ ｆｅａｔ． Guest"))
+        // A guest cut from the very start, or a separator that ends the credit, is at a character's edge: the text's own.
+        assertEquals("Song", SongNames.withoutFeaturing("(feat. Guest) Song").trim())
+        assertEquals("Song", SongNames.withoutFeaturing("（ｆｅａｔ． Guest） Song").trim())
+        assertEquals(listOf("Band"), SongNames.artistNames("Band &"))
+        assertEquals(listOf("Ｂａｎｄ"), SongNames.artistNames("Ｂａｎｄ ＆"))
+    }
+
+    @Test
+    fun aGuestMarkerSetOffByANoBreakSpaceIsCutAsByASpace() {
+        // U+00A0, a no-break space, reads as a space whether it's read as itself or as NFKC reads it.
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band\u00A0feat.\u00A0Corvo"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band\u00A0ｆｅａｔ．\u00A0Corvo"))
+        assertEquals("Fake Song", SongNames.withoutFeaturing("Fake Song\u00A0feat.\u00A0Corvo"))
+        assertEquals("Fake Song", SongNames.withoutFeaturing("Fake Song\u00A0（feat.\u00A0Corvo）"))
+        assertEquals(listOf("Fake Band", "Corvo"), SongNames.artistNames("Fake Band\u00A0ft.\u00A0Corvo"))
+    }
+
+    @Test
+    fun aWideBracketThatEndsTheTextOpensNoGuest() {
+        // Nothing, or only spaces, after a wide bracket: there's no marker to read, and the text stays.
+        for (text in listOf("Fake Band （", "Fake Band ［", "Fake Band （\u3000", "Fake Band （ ", "ｆｅａｔ． （")) {
+            assertEquals(text, text, SongNames.withoutGuests(text))
+            assertEquals(text, text, SongNames.withoutFeaturing(text))
+        }
+        // A guest's bracket that never closes is no guest's, as "Fake Band (feat" isn't.
+        assertEquals("Fake Band (feat", SongNames.withoutGuests("Fake Band (feat"))
+        assertEquals("Fake Band （feat", SongNames.withoutGuests("Fake Band （feat"))
+    }
+
+    @Test
+    fun aWideBracketInAGuestsNameIsPartOfTheGuest() {
+        // A wide bracket wraps a guest only when the marker opens it; after the marker it's the guest's own.
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band feat. 나비（NAVi）"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band (feat. 나비（NAVi）)"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band （feat. 나비（NAVi））"))
+        assertEquals("Other Band", SongNames.withoutGuests("Other Band feat. Corvo［Alias／Guest］"))
+        assertEquals("Other Band", SongNames.withoutGuests("Other Band ｆｅａｔ． Corvo［Alias／Guest］"))
+        // A wide bracket that closes none, or wraps no guest, stays as it was.
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band feat. Corvo）"))
+        assertEquals("Fake Band（Live） & Duo", SongNames.withoutGuests("Fake Band（Live） & Duo"))
+        assertEquals("Fake Band（Live）", SongNames.withoutGuests("Fake Band（Live） （feat. Corvo）"))
+        assertEquals("Fake Band （ Real）", SongNames.withoutGuests("Fake Band （ Real） （　feat. Corvo）"))
+        // A wide bracket that opens a word that only starts as the marker does is the guest's: "（feather）" is no guest.
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band feat. Corvo （feather）"))
+    }
+
+    @Test
+    fun aGuestMarkerIsAWholeWordInEveryWidth() {
+        // "feat", "ft" and "featuring" are markers only before a dot, a space, a bracket or the end.
+        for (credit in listOf("FTISLAND", "ＦＴＩＳＬＡＮＤ", "FT아일랜드", "ＦＴ아일랜드", "ＦＴIsland", "Feather Band", "ｆｅａｔｈｅｒ Band")) {
+            assertEquals(credit, listOf(credit), SongNames.artistNames(credit))
+            assertEquals(credit, credit, SongNames.withoutGuests(credit))
+            assertEquals(credit, credit, SongNames.withoutGuests("($credit)").removeSurrounding("(", ")"))
+        }
+        for (marker in listOf("feat.", "feat", "ft.", "ft", "featuring", "ｆｅａｔ．", "ＦＴ", "ｆｅａｔｕｒｉｎｇ", "(feat.", "（featuring")) {
+            val credit = "Fake Band $marker Corvo"
+            assertEquals(credit, listOf("Fake Band", "Corvo"), SongNames.artistNames(credit).map { it.trim('(', '（', ' ') })
+            assertEquals(credit, "Fake Band", SongNames.withoutGuests(if ('(' in marker || '（' in marker) "$credit)" else credit))
+        }
+        assertEquals(listOf("Fake Band", "Corvo"), SongNames.artistNames("Fake Band featuring Corvo"))
+        assertEquals(listOf("Fake Band", "Corvo"), SongNames.artistNames("Fake Band ft.Corvo"))
+        assertEquals(listOf("Fake Band", "(Corvo)"), SongNames.artistNames("Fake Band ft(Corvo)"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band (feat)"))
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band [ft]"))
+        assertEquals(listOf("Fake Band"), SongNames.artistNames("Fake Band ft"))
+    }
+
+    @Test
+    fun aCreditWithAWideGuestMarkerLeadsAsThePlainOneDoes() {
+        val pairs = listOf(
+            "Other Band feat. Corvo" to "Fake Band feat. Corvo",
+            "Other Band (feat. Corvo)" to "Fake Band (feat. Corvo)",
+            "Corvo" to "Fake Band feat. Corvo",
+            "Corvo Lantern" to "Fake Band feat. Corvo",
+            "Corvo Lantern" to "Fake Band (feat. Corvo)",
+            "Fake Band feat. Corvo" to "Fake Band",
+            "Fake Band feat. Corvo" to "Fake Band feat. Other",
+            "Fake Band (feat. Corvo)" to "Fake",
+            "Fake Band & Corvo" to "Corvo Lantern",
+        )
+        for ((name, credit) in pairs) {
+            val plain = SongNames.leadInside(name, credit)
+            val wideName = wide(name)
+            val wideCredit = wide(credit)
+            assertEquals("$name / $credit", plain, SongNames.leadInside(wideName, wideCredit))
+            assertEquals("$name / $credit", plain, SongNames.leadInside(name, wideCredit))
+            assertEquals("$name / $credit", plain, SongNames.leadInside(wideName, credit))
+        }
+    }
+
+    /** [credit] with its guest marker, brackets and "&" written in wide letters. */
+    private fun wide(credit: String) = credit.replace("feat.", "ｆｅａｔ．").replace("(", "（").replace(")", "）").replace("&", "＆")
+
+    @Test
     fun aGuestInsideALongerNameIsNoLeadInsideIt() {
         // Leads, each written inside the other's, as artistInside takes them.
         assertTrue(SongNames.leadInside("Corvo", "Corvo Lantern"))
@@ -573,5 +899,17 @@ class SongNamesEdgesTest {
         assertFalse(many("A Song About a Concert"))
         assertFalse(many("Side A / Side B"))
         assertFalse(many("AC/DC Song"))
+    }
+
+    private companion object {
+        const val WARM_UP = 5_000
+        const val READS = 1_000
+        const val THREAD_READS = 100
+
+        const val SHORT = 100
+        const val LONG = 1_100
+
+        /** Bytes a read takes for each letter of a plain name, at most: 1 now, for the names cut from it, and 2 with a copy. */
+        const val MOST_BYTES_A_LETTER = 1.5
     }
 }

@@ -53,8 +53,10 @@ class TakesTest {
             "偽の歌 (カヴァー)", "偽の歌 (Piano)", "偽の歌 (Acoustic)", "偽の歌 (인스트)", "偽の歌 - Karaoke", "偽の歌 (Demo)"
         )
         for (name in other) assertEquals(name, Takes.Take.OTHER, Takes.saysAnotherTake(name))
-        // A live take that is also a remix is the live one, whichever tag comes first.
-        assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌 (Remix) (Live)"))
+        // Calling it live must not hide a different take, whether it is in the same tag or another one.
+        for (name in listOf("偽の歌 (Remix) (Live)", "偽の歌 (Live) [Karaoke]", "偽の歌 (Live Karaoke)", "偽の歌 (Live Remix)", "偽の歌 (ライブカラオケ)")) {
+            assertEquals(name, Takes.Take.OTHER, Takes.saysAnotherTake(name))
+        }
     }
 
     @Test
@@ -97,13 +99,58 @@ class TakesTest {
         assertFalse(Takes.saysAnotherVersionBesidesLive("Fake Song"))
         assertTrue(Takes.saysAnotherVersionBesidesLive("Fake Song Acoustic"))
         assertTrue(Takes.saysAnotherVersionBesidesLive("偽の歌 (カラオケ)"))
+        for (live in listOf("Live Ver.", "En Vivo", "Ao Vivo", "En Directo", "ライブ", "ライヴ", "现场版", "現場版", "演唱会", "演唱會", "라이브")) {
+            assertTrue(live, Takes.saysLive("Song ($live)"))
+            assertFalse(live, Takes.saysAnotherVersionBesidesLive("Song ($live)"))
+            assertTrue(live, Takes.saysAnotherVersionBesidesLive("Song ($live) (Karaoke)"))
+        }
+        // A live word alone names a song or an album; after a colon, in a tag or in guillemets it's a note.
+        for (word in listOf("Live", "Vivo", "Directo", "En Vivo")) {
+            assertFalse(word, Takes.saysLive(word))
+            for (noted in listOf("Song: $word", "Song ($word)", "Song «$word»")) assertTrue(noted, Takes.saysLive(noted))
+        }
+        // An album named only a live word is a live album for main's words alone; "Vivo" or "Directo" alone is a name.
+        for (album in listOf("Live", "Live Ver.", "Live Version", "En Vivo", "Ao Vivo", "ライブ", "ライヴ", "ライブバージョン", "ライヴバージョン",
+            "现场版", "現場版", "라이브", "라이브버전")) assertTrue(album, Takes.namesOnlyLive(album))
+        for (album in listOf("Vivo", "Directo", "En Directo", "现场", "現場", "演唱会", "演唱會", "ライブ版", "라이브 버전 2", "Live Forever")) {
+            assertFalse(album, Takes.namesOnlyLive(album))
+        }
+        // Whether the album says how a live take was played, as "(Unplugged)" does.
+        // A word of a place's or a session's name after "Unplugged" is no take, and the word reads in any script or width.
+        for (album in listOf("Album (Live)", "Album (Unplugged)", "Album (2019 Unplugged)", "Album [Unplugged]", "Album - Unplugged",
+            "Album - Live at Home", "Album (MTV Unplugged) (Live)", "Album (Unplugged at the Bass Concert Hall)", "Album (Unplugged at the Mix Lounge)",
+            "Album (Unplugged Piano Session)", "Album (アンプラグド)", "Album (언플러그드)", "Album (Ｕｎｐｌｕｇｇｅｄ)", "Album (Unplugged) (Remix)",
+            "Album（Unplugged）", "Album【Unplugged】", "Album (UNPLUGGED)", "Album (Unplugged Version)", "Album (Unplugged Ver.)",
+            "Album (Unplugged Session)", "Album (Unplugged Live)", "Album (Unplugged 2019)", "Album (Unplugged in New York)",
+            "Album (Unplugged Remastered)", "Album (Unplugged) (Deluxe Edition)", "Album (Unplugged Edit)", "Album (Unplugged Acoustic)",
+            // A session's or a place's name reads the same in any script: only a take at the end makes the tag that take.
+            "Album (アンプラグド・ピアノ・セッション)", "Album (Unplugged at ギター Hall)", "Album (언플러그드 Piano Session)", "Album (2019 アンプラグド)",
+            "Album (2019アンプラグド)", "Album (Unplugged Remix Hall)", "Album (Unplugged Piano)", "Album (アンプラグド・ピアノ)")) {
+            assertTrue(album, Takes.saysLiveOnAlbum(album))
+        }
+        // A tag that starts with how a live take was played but says another take too is that other take: "(Session Remix)".
+        for (album in listOf("Album", "Album (Remix)", "Album (Karaoke)", "Album (Acoustic)", "Album (MTV Unplugged)", "Unplugged",
+            "Album (Session Remix)", "Album (Tour Remix)", "Album (Concert Cover)", "Album (MTV Remix)", "Album (Ver. Remix)", "Album (Unplugged Remix)",
+            "Album (Unplugged Karaoke)", "Album (アンプラグド カラオケ)", "Album (Ｕｎｐｌｕｇｇｅｄ Ｒｅｍｉｘ)", "Album (Unpluggedness)", "Album (Unplugged2019)",
+            // A Latin take after "Unplugged" in another script, and a take before a version word or a year, plural or in two words.
+            "Album (アンプラグド Remix)", "Album (언플러그드 Remix)", "Album (アンプラグドRemix)", "Album (2019 アンプラグド Remix)",
+            "Album (アンプラグド Instrumental)", "Album (アンプラグド・Cover)", "Album (Unplugged Remix Version)", "Album (Unplugged Remix Ver.)",
+            "Album (Unplugged Remix 2019)", "Album (Unplugged Instrumental Ver.)", "Album (Unplugged Karaoke Version)", "Album (Unplugged Remixes)",
+            "Album (Unplugged Covers)", "Album (Unplugged Off Vocal)", "Album (Unplugged Inst.)", "Album (Unplugged Remix Edit)",
+            "Album (アンプラグド・リミックス)", "Album (アンプラグドリミックス)", "Album (アンプラグド リミックス バージョン)", "Album (언플러그드 리믹스)",
+            "Album (Unplugged at ギター Hall カラオケ)", "Album (アンプラグド ピアノリミックス)", "Album (アンプラグド ピアノRemix)")) {
+            assertFalse(album, Takes.saysLiveOnAlbum(album))
+        }
         assertFalse(Takes.saysAnotherVersionThanLive("偽の歌 (ライブ)"))
         assertFalse(Takes.saysAnotherVersionThanLive("Fake Song (Live)"))
         assertTrue(Takes.saysAnotherVersionThanLive("Fake Song (Live Remix)"))
         assertTrue(Takes.saysAnotherVersionThanLive("偽の歌 (ライブ・カラオケ)"))
         // How or where the live take was played is no other version (PR #1335's review); another arrangement is.
         for (take in listOf("(Live ver.)", "(En Vivo)", "(Ao Vivo)", "(En Directo)", "(Live) [MTV Unplugged]", "(Live Session)",
-            "(Live in Concert)", "(Live at Wembley, World Tour 2019)")) assertFalse(take, Takes.saysAnotherVersionThanLive("Fake Song $take"))
+            "(Live in Concert)", "(Live Concert)", "(Live Sessions)", "(Live Tour)", "(Live at Wembley, World Tour 2019)")) {
+            assertFalse(take, Takes.saysAnotherVersionThanLive("Fake Song $take"))
+            assertFalse(take, Takes.saysAnotherVersionBesidesLive("Fake Song $take"))
+        }
         for (take in listOf("(Live Acoustic)", "(Live Cover)", "(Live Karaoke)", "(Live Instrumental)")) {
             assertTrue(take, Takes.saysAnotherVersionThanLive("Fake Song $take"))
         }
@@ -159,7 +206,7 @@ class TakesTest {
         // A bracket may open the name, close without opening, or hold another.
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("(Live) 偽の歌"))
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌) (Live)"))
-        assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌 (Live (Remix))"))
+        assertEquals(Takes.Take.OTHER, Takes.saysAnotherTake("偽の歌 (Live (Remix))"))
         assertNull(Takes.saysAnotherTake("偽の歌 (2019 (Single) Version)"))
         // A dash sets a tag apart only with a space on each side; each tag ends where the next dash does.
         assertEquals(Takes.Take.LIVE, Takes.saysAnotherTake("偽の歌 - Live"))

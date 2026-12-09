@@ -178,6 +178,11 @@ internal data class Following(
     val canSkipPrevious: Boolean = false,
     /** How long what it plays is, when it says; for a video, the video. */
     val durationMs: Long? = null,
+    /**
+     * The recording it plays, as [RecordingKey.playing] names it: by the app's own id for it, or else its length. Null
+     * when it says neither. Another video of the same song is another recording, though it's named the same.
+     */
+    val recording: String? = null,
     /** The player clock is in the lyrics' recording, rather than an uncalibrated video. */
     val timingKnown: Boolean = true,
     /** Whether it shuffles; null when it doesn't say, or can't be told to. */
@@ -1752,11 +1757,13 @@ internal class MediaSessionPlayback(
         val ad = adLoading || metadata?.let { controller.songUnderAd(it, asked) } != null
         val reported = if (ad) PlaybackClock(0, at, speed, playing = false) else PlaybackClock(state.position, at, speed, state.state == PlaybackState.STATE_PLAYING)
         val clock = queueClock(controller, state, reported, matches, at)
+        val duration = metadata?.let { controller.lengthOf(it, asked) }
         return Following(
             clock, app, state.actions and PlaybackState.ACTION_SEEK_TO != 0L, controller.packageName, controller.isVideo(),
             canSkipNext = state.actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
             canSkipPrevious = state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
-            durationMs = metadata?.let { controller.lengthOf(it, asked) },
+            durationMs = duration,
+            recording = RecordingKey.playing(controller.packageName, metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID), duration),
             shuffle = modes.shuffles(controller),
             repeat = modes.repeats(controller),
             like = controller.likeIn(state),
@@ -2075,7 +2082,9 @@ internal fun Context.askToReturnToCard(launch: (String) -> Unit): Boolean {
 /** One tap back to the card. Android sends the tap, so it can start the activity the app itself no longer can. */
 private fun Context.noticeToReturn(back: Intent) {
     val notices = getSystemService(NotificationManager::class.java)
-    notices.createNotificationChannel(NotificationChannel(RETURN_CHANNEL, getString(R.string.return_channel), NotificationManager.IMPORTANCE_HIGH))
+    // In Crosstune's language: this is the app's own context, which below Android 13 speaks the phone's.
+    val words = AppLanguage.words(this)
+    notices.createNotificationChannel(NotificationChannel(RETURN_CHANNEL, words.getString(R.string.return_channel), NotificationManager.IMPORTANCE_HIGH))
     val options = ActivityOptions.makeBasic()
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
         options.setPendingIntentCreatorBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS)
@@ -2085,8 +2094,8 @@ private fun Context.noticeToReturn(back: Intent) {
         RETURN_NOTICE_ID,
         NotificationCompat.Builder(this, RETURN_CHANNEL)
             .setSmallIcon(R.drawable.ic_lyrics)
-            .setContentTitle(getString(R.string.return_title))
-            .setContentText(getString(R.string.return_text))
+            .setContentTitle(words.getString(R.string.return_title))
+            .setContentText(words.getString(R.string.return_text))
             .setContentIntent(open)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION)

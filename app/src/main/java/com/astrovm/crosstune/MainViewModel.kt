@@ -2977,12 +2977,20 @@ internal class MainViewModel(
      * for, the song was placed in them. Kept with the lead, so a lead kept from an earlier play says it too.
      */
     private var leadLengthMs: Long? = null
+    /**
+     * The app the words follow, by its package, and the recording it last named: when it goes on to another of the
+     * song, another video of it or another app, how far the last one was ahead says nothing of this one (Issue #1392).
+     */
+    private var leadPlay: Pair<String?, String?>? = null
 
     /**
      * Shazam's gap for the recording it [match]ed, as it was before the words were put in time by hand
-     * by moving it, and the music app's lead then, so Reset puts both back; and the line that moved it.
+     * by moving it, and the music apps' [leads] then, so Reset puts them all back; and the line that moved it.
      */
-    private data class HandGap(val match: String, val gapMs: Long?, val leadMs: Long?, val lineMs: Long)
+    private data class HandGap(val match: String, val gapMs: Long?, val leads: List<HandLead>, val lineMs: Long)
+
+    /** How far [app] was ahead, [ms], before the words were moved by hand in it; [here] till it goes on to another play of the song. */
+    private data class HandLead(val app: Following, val ms: Long, val here: Boolean = true)
     private var handGap: HandGap? = null
     private var leadTiming = LeadTiming()
     private var gapTiming = LeadTiming()
@@ -3268,7 +3276,7 @@ internal class MainViewModel(
 
     /** Words borrowed offline still need a lookup, and work in progress can be kept when it finishes. */
     private fun wordsReadyToKeep(): Boolean =
-        !lyricsFromFallback && uiState.lyrics.isNotEmpty() && !uiState.isLoadingLyrics && lyricsJob?.isActive != true &&
+        !lyricsFromFallback && found?.retryTiming != true && uiState.lyrics.isNotEmpty() && !uiState.isLoadingLyrics && lyricsJob?.isActive != true &&
             readingsJob?.isActive != true && restoreJob?.isActive != true && !uiState.learning.translating && !uiState.chords.loading
 
     /**
@@ -3328,7 +3336,10 @@ internal class MainViewModel(
         // No copy is looked for then, and they're kept for good, so none is next time either.
         if (byHand(song)) return finder.keep(song, found)
         val better = finder.retimed(song, found) as? LyricsFinder.Lyrics.Found ?: return
-        if (better.lines == found.lines) return
+        if (better.lines == found.lines) {
+            if (better.retryTiming != found.retryTiming && shown(song)) this.found = better
+            return
+        }
         // Or put in time by hand while the copies were looked for, which kept the better times meanwhile.
         if (byHand(song)) return finder.keep(song, found)
         if (!mayRetime(song)) return
@@ -3643,8 +3654,7 @@ internal class MainViewModel(
                 leadMatch = hearing.matchId
                 leadLengthMs = hearing.metadata.lengthMs
                 TimingLog.note("lead $lead from hearing at ${hearing.offsetMs}")
-                leadStore.save(shown, lead, leadLengthMs)
-                if (app.video) leadSavedLines(shown, app.appPackage, lead)
+                keepLead(shown, app, lead)
                 if (autoCalibrating) stopListeningAlong()
                 // Where the song is now known, a doubt from music alone heard where the words are timed may go.
                 doubtTiming(unheard)
@@ -4385,7 +4395,7 @@ internal class MainViewModel(
 
     /** The first line heard in [sung], [shift] off from the [lines] shown, and the points it puts them at, over [points]. Lines heard but none told where, the first is [shift] off. */
     private fun heardAt(sung: Sung, clock: PlaybackClock, lines: List<LyricLine>, shift: Long, points: List<SyncPoint>): Pair<Int, List<SyncPoint>> {
-        val placed = SungAlignment.linesMs(sung, clock::positionAt, lines, shift).ifEmpty { mapOf(lines.indexOfFirst { it.timeMs + shift >= clock.positionAt(sung.startedAtMs) }.coerceAtLeast(0) to null) }
+        val placed = SungAlignment.linesMs(sung, clock::positionAt, lines, shift).ifEmpty { mapOf(SungAlignment.firstSungFrom(lines, shift, clock.positionAt(sung.startedAtMs)) to null) }
         return placed.keys.first() to placed.entries.fold(points) { kept, (at, ms) -> LyricsSync.with(kept, SyncPoint(foundLines[at].timeMs, ms ?: (lines[at].timeMs + shift))) }
     }
 
@@ -4626,11 +4636,8 @@ internal class MainViewModel(
      */
     private fun follow(song: MusicMetadata) {
         stopFollowing()
-        leadTiming = LeadTiming()
         gapTiming = LeadTiming()
         gapMatch = null
-        calibrationAttempted = false
-        leadSpeeds.clear()
         placeHeard()
         uiState = uiState.copy(following = heardFollowing(song))
         val source = playback?.takeIf { it.hasAccess() } ?: return
@@ -4647,11 +4654,15 @@ internal class MainViewModel(
                     playedPackage = it.appPackage
                     playedSpeed = it.clock.speed
                 }
+                // Gone on to another video of the song, or to another app, it's heard and lined up again, as a new play
+                // would be: how far the last one was ahead, where the song was heard in it and where its lines were heard
+                // sung, by its clock, say nothing of this one.
+                if (playing?.let(::playsAnother) == true) switchedPlay()
                 playing?.clock?.let(::noteClock)
                 // Listening by itself only lines up what the app plays: once it plays this no more, there's
                 // nothing for it, and the microphone would hear the room, as between two songs.
                 if (playing == null && autoCalibrating) stopListeningAlong()
-                if (playing?.let(::needsLead) == true && appLeadMs == null) {
+                if (playing?.takeIf { needsLead(it) && keptFor(song, it) } != null && appLeadMs == null) {
                     // Kept for words timed otherwise, or kept wrongly, as a false answer once was, it can't be how far this one's ahead.
                     leadStore.load(song)?.takeIf { it in LeadTiming.possible(extraIn(playing)) }?.let { lead ->
                         appLeadMs = lead
@@ -4810,26 +4821,82 @@ internal class MainViewModel(
     private fun stopFollowing() {
         followJob?.cancel()
         followJob = null
+        voiceJob?.cancel()
+        newPlay()
+        appFollowing = null
+        leadPlay = null
+        playedIn = null
+        playedPackage = null
+        playedSpeed = null
+        uiState = uiState.copy(following = null)
+    }
+
+    /**
+     * Whether [app] plays another recording of the song than it did till now: another app's, or another the same app
+     * names, as another video of it. One that names none for a moment, or names one only now, plays the one it did.
+     */
+    private fun playsAnother(app: Following): Boolean {
+        val before = leadPlay
+        val recording = app.recording ?: before?.second?.takeIf { before.first == app.appPackage }
+        leadPlay = app.appPackage to recording
+        return before != null && (before.first != app.appPackage || before.second != null && before.second != recording)
+    }
+
+    /**
+     * Another video of the song, or another app, plays it now: forgets what was learnt of the last one and drops any
+     * hearing begun in it. Auto-calibration starts again below only if this play needs it; manual listening goes on afresh.
+     */
+    private fun switchedPlay() {
+        newPlay()
+        hear(null)
+        handGap = handGap?.let { hand -> hand.copy(leads = hand.leads.map { it.copy(here = false) }) }
+        if (alongJob?.isActive != true) return
+        pauseListeningAlong()
+        if (autoCalibrating) {
+            autoCalibrating = false
+            uiState = uiState.copy(listeningAlong = false)
+        } else {
+            listenAlong()
+        }
+    }
+
+    /**
+     * Forgets what was learnt of what played: where its clock was, the singing heard by it, and how far it's ahead of the
+     * words, with the hearings that was learnt by, so the next play is heard and lined up again, or its lead loaded.
+     */
+    private fun newPlay() {
+        // A while of singing heard in what played would be placed in what plays now.
         singingJob?.cancel()
         singingJob = null
-        voiceJob?.cancel()
         singingTries = 0
         clockSure = false
         lastAppClock = null
         forgetHeard()
+        unheard = false
         sungWhereTimed = false
         heardThisTime = false
         farOffMs = null
         liningUp = false
-        appFollowing = null
-        playedIn = null
-        playedPackage = null
-        playedSpeed = null
         appLeadMs = null
         guessedLeadMs = null
         leadMatch = null
         leadLengthMs = null
-        uiState = uiState.copy(following = null)
+        leadTiming = LeadTiming()
+        leadSpeeds.clear()
+        calibrationAttempted = false
+    }
+
+    /** Whether a lead kept for [song], which is kept for the recording it names, is how far what [app] plays is ahead: another video of it, or another app's, is another recording. */
+    private fun keptFor(song: MusicMetadata, app: Following) = app.recording == song.recordingId
+
+    /**
+     * [lead], how far what [app] plays is ahead of [song]'s words, kept for it and the lines saved from it, when it's the
+     * recording the words were opened for, with how long the recording Shazam placed the song in to learn it was, [lengthMs].
+     */
+    private fun keepLead(song: MusicMetadata, app: Following, lead: Long, lengthMs: Long? = leadLengthMs) {
+        if (!keptFor(song, app)) return
+        leadStore.save(song, lead, lengthMs)
+        if (app.video) leadSavedLines(song, app.appPackage, lead)
     }
 
     /** Back from Android's settings, where following music apps may have just been allowed. */
@@ -4971,7 +5038,7 @@ internal class MainViewModel(
      */
     fun syncLine(index: Int) {
         val song = uiState.lyricsFor ?: return
-        val line = foundLines.getOrNull(index) ?: return
+        val line = foundLines.getOrNull(index)?.takeIf { it.heard } ?: return
         val position = uiState.following?.clock?.positionAt(now()) ?: return
         handTimed(song)
         val point = SyncPoint(line.timeMs, position.coerceAtLeast(0L))
@@ -5008,7 +5075,7 @@ internal class MainViewModel(
 
     private fun nudge(deltaMs: Long) {
         val song = uiState.lyricsFor ?: return
-        val first = foundLines.firstOrNull() ?: return
+        val first = foundLines.firstOrNull { it.heard } ?: return
         if (syncPoints.isEmpty() && moveGap(song, deltaMs, handGap?.lineMs ?: first.timeMs)) return
         setSync(song, if (syncPoints.isEmpty()) listOf(SyncPoint(first.timeMs, first.timeMs + deltaMs)) else syncPoints.map { it.copy(songMs = it.songMs + deltaMs) })
     }
@@ -5334,7 +5401,7 @@ internal class MainViewModel(
         handGap?.let { hand ->
             handGap = null
             wordsMs?.let { words -> hand.gapMs?.let { gapStore.save(song, words, hand.match, it) } ?: gapStore.forget(words, hand.match) }
-            hand.leadMs?.let { moveLead(song, it) }
+            hand.leads.forEach { putLeadBack(song, it) }
             placeHeard()
         }
         setSync(song, emptyList())
@@ -5354,11 +5421,14 @@ internal class MainViewModel(
         val before = gapStore.load(words, match)
         val gap = (before ?: 0L) - shiftMs
         if (abs(gap) > MAX_GAP_MS) return false
-        if (handGap == null) handGap = HandGap(match, before, appLeadMs.takeIf { app != null }, lineMs)
+        val hand = handGap ?: HandGap(match, before, emptyList(), lineMs)
+        // Moved by hand in another play of the song since, its lead is put back by Reset too.
+        val lead = app?.let { played -> appLeadMs?.let { HandLead(played, it) } }?.takeIf { hand.leads.none(HandLead::here) }
+        handGap = hand.copy(leads = hand.leads + listOfNotNull(lead))
         gapStore.save(song, words, match, gap)
         TimingLog.note("gap moved by hand to $gap")
         timingAtCorrection = playedIn to currentPlayerTiming()
-        appLeadMs?.takeIf { app != null }?.let { moveLead(song, it + shiftMs) }
+        app?.let { played -> appLeadMs?.let { moveLead(song, played, it + shiftMs) } }
         placeHeard()
         uiState = uiState.copy(lyricsSynced = true, lyricsOffTake = false)
         keepInTime()
@@ -5367,12 +5437,22 @@ internal class MainViewModel(
     }
 
     /** The music app's video put [leadMs] ahead of the words, and kept so, for it and the lines saved from it. */
-    private fun moveLead(song: MusicMetadata, leadMs: Long) {
+    private fun moveLead(song: MusicMetadata, app: Following, leadMs: Long) {
         // Moved by as much as the words were, from where the video's speed is already taken from.
         appLeadMs = leadMs
-        leadStore.save(song, leadMs, leadLengthMs)
-        appFollowing?.takeIf { it.video }?.let { leadSavedLines(song, it.appPackage, leadMs) }
+        keepLead(song, app, leadMs)
         // Hearings from before were taken with the gap as it was.
+        leadTiming = LeadTiming()
+    }
+
+    /**
+     * How far an app was ahead before the words were moved by hand in it, [lead], put back: kept again for the recording
+     * it's kept for, even once the app stopped, and followed again while that play goes on; not once another plays.
+     */
+    private fun putLeadBack(song: MusicMetadata, lead: HandLead) {
+        keepLead(song, lead.app, lead.ms, leadStore.placedInMs(song))
+        if (!lead.here) return
+        appLeadMs = lead.ms
         leadTiming = LeadTiming()
     }
 
