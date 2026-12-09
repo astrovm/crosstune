@@ -13,10 +13,14 @@ import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.relocation.bringIntoView
+import androidx.compose.ui.unit.toSize
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** The scrolling page a form is on, for how much room it shows the form in; null where no page is known to scroll it. */
@@ -51,9 +55,9 @@ private data class FormToItsFoot(private val page: ScrollState?) : ModifierNodeE
  * the next one in where the caller's own gap over it makes the foot too tall: the gap is dropped only where it must be.
  * Asking for the bigger one only where it fits matters, as the page shows an ask that's too big for it anyway when it's
  * the only one it keeps, which it is where what asked is already in sight, and that would take the field's own top out
- * of sight. When the form grows taller in layout while a part inside it is still active (as when typing clears a shorter
- * error to restore a taller hint, an error appears, or a multiline field adds a line), the foot is asked for again after
- * layout so buttons pushed below the keyboard scroll back into sight on the same edit.
+ * of sight. When the form grows taller in layout while focused (as when typing clears a shorter error to restore a taller
+ * hint, an error appears, or a multiline field adds a line), the foot is asked for again after layout, and followed while
+ * it remains clipped by animated ancestors or the page viewport, until it reaches sight, shrinks, or the user scrolls away.
  */
 private class FormToItsFootNode(private var page: ScrollState?) :
     Modifier.Node(),
@@ -62,37 +66,58 @@ private class FormToItsFootNode(private var page: ScrollState?) :
     FocusEventModifierNode {
     private lateinit var form: LayoutCoordinates
     private var height = 0
-    private var maxScroll = 0
-    private var pendingGrowth = 0
+    private var scroll = 0
+    private var scrolling = 0
+    private var hasFocus = false
+    private var awaitingFoot = false
     private var active: LayoutCoordinates? = null
+    private var footJob: Job? = null
 
     override fun onFocusEvent(focusState: FocusState) {
-        if (!focusState.hasFocus) active = null
+        hasFocus = focusState.hasFocus
+        if (!hasFocus) {
+            active = null
+            resetGrowth()
+        }
     }
 
     override fun onPlaced(coordinates: LayoutCoordinates) {
         val newHeight = coordinates.size.height
         val newMax = page?.maxValue ?: 0
+        val newScroll = page?.value ?: 0
+        val externalScroll = page?.isScrollInProgress == true && scrolling == 0
         val heightDelta = newHeight - height
-        val maxDelta = newMax - maxScroll
+        val up = newScroll < scroll && newScroll < newMax
         form = coordinates
         height = newHeight
-        maxScroll = newMax
+        scroll = newScroll
         val child = active?.takeIf { it.isAttached }
-        if (heightDelta < 0 || child == null) {
-            pendingGrowth = 0
+        if (heightDelta < 0) {
+            resetGrowth()
             return
         }
-        val roomGrew = pendingGrowth > 0 && maxDelta > 0
-        if (heightDelta > 0 || roomGrew) {
-            // Ancestors like Group.animateContentSize expand page.maxValue over later frames; keep asking as that room arrives.
-            pendingGrowth = if (showFoot(child)) (pendingGrowth + heightDelta - maxOf(0, maxDelta)).coerceAtLeast(0) else 0
+        if (child == null) {
+            awaitingFoot = false
+            return
+        }
+        if (heightDelta > 0) {
+            awaitingFoot = true
+        } else if (externalScroll || up) {
+            resetGrowth()
+            return
+        }
+        if (!awaitingFoot) return
+        if (!footClipped()) {
+            resetGrowth()
+        } else if (heightDelta > 0 || footJob?.isActive != true) {
+            showFoot(child)
         }
     }
 
     /** On the page the form is on now. */
     fun at(page: ScrollState?) {
         this.page = page
+        resetGrowth()
     }
 
     override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
@@ -100,9 +125,10 @@ private class FormToItsFootNode(private var page: ScrollState?) :
         // since is answered with what it asked last, where it was, so the page finishes that one: no rectangle is
         // what Compose reads as the form's whole while the form is there, which would take the page to the form's
         // top. A child is laid out before it asks, so there is always a last one by then.
-        active = childCoordinates
+        cancelFootJob()
+        if (hasFocus) active = childCoordinates
         var last: Rect? = null
-        bringIntoView {
+        scrollTo {
             // A rectangle for a child that is gone is read in its own space, which is gone too.
             val bounds = childCoordinates.takeIf { it.isAttached }?.let { boundsProvider() }
             if (bounds == null) {
@@ -114,12 +140,42 @@ private class FormToItsFootNode(private var page: ScrollState?) :
         }
     }
 
-    private fun showFoot(child: LayoutCoordinates): Boolean {
-        val initial = foot(child) ?: return false
-        coroutineScope.launch {
-            bringIntoView { child.takeIf { it.isAttached }?.let(::foot) ?: initial }
+    private suspend fun scrollTo(bounds: () -> Rect?) {
+        scrolling++
+        try {
+            bringIntoView(bounds)
+        } finally {
+            scrolling--
         }
-        return true
+    }
+
+    private fun cancelFootJob() {
+        footJob?.cancel()
+        footJob = null
+    }
+
+    private fun resetGrowth() {
+        awaitingFoot = false
+        cancelFootJob()
+    }
+
+    private fun footClipped(): Boolean =
+        form.boundsInRoot().bottom < form.positionInRoot().y + form.size.height
+
+    private fun boundsOf(child: LayoutCoordinates) = Rect(form.localPositionOf(child, Offset.Zero), child.size.toSize())
+
+    private fun showFoot(child: LayoutCoordinates) {
+        cancelFootJob()
+        val initial = foot(child)
+        if (initial == null) {
+            awaitingFoot = false
+            return
+        }
+        footJob = coroutineScope.launch {
+            scrollTo {
+                if (!child.isAttached) initial else foot(child) ?: boundsOf(child)
+            }
+        }
     }
 
     /** From the outermost part of the form around [child] that fits the page down to the form's foot, or null if none fits. */

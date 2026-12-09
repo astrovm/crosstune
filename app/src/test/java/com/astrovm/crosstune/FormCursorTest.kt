@@ -275,7 +275,7 @@ class FormCursorTest {
     fun showingATallerErrorWhileFocusedKeepsSaveAndCancelOverTheKeyboardWhereTheyFit() {
         siteForm()
         val withoutError = form()
-        // Measure the form height with the error shown, then reopen cleanly or scroll with keyboard room that fits field + error + buttons.
+        // Measure the form height with the error shown, then clear it and raise the keyboard with room for field, error, and buttons.
         save()
         composeRule.onNode(hasText(string(R.string.frontend_address_invalid))).assertExists()
         val withError = form()
