@@ -335,6 +335,7 @@ class SyncReplayTest(private val name: String, private val index: Int) {
         private var whiles = 0
 
         override suspend fun fetchModel() = true
+        override suspend fun fetchModelIfAllowed() = false
 
         override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? = coroutineScope {
             // What's heard is where the song really is, ahead of the app's clock.

@@ -186,7 +186,8 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
             .put("destinations", JSONObject().apply {
                 entry.destinationLinks.forEach { (key, prepared) ->
                     put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
-                        .put("matchingEnabled", prepared.matchingEnabled).put("matcher", prepared.olderMatcher ?: destinationMatchVersion(entry.link.type, key))
+                        .put("matchingEnabled", prepared.matchingEnabled)
+                        .put("matcher", prepared.olderMatcher ?: destinationMatchVersion(entry.link.type, destinationService(key)))
                         .putOpt("retry", prepared.retry?.toJson()))
                 }
             })
@@ -236,32 +237,36 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val value = optJSONObject(key) ?: return@mapNotNull null
         val url = value.optString("url").ifBlank { return@mapNotNull null }
         val exact = value.optBoolean("exact")
-        // Old exact links are looked up again. So are an album's searches, as what the matcher missed for an album was
-        // once kept by its name alone; Presto's from before it could match albums; and a TIDAL artist's from before it could
-        // find an artist Deezer doesn't settle (Issue #1369).
-        val checkVersion = exact || foundAsAlbum(type) || isTidalArtistDestination(type, key)
-        val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type, key) }
+        // Old exact links are looked up again. So are old misses for albums, TIDAL artists and songs the YouTube Music search finds.
+        val service = destinationService(key)
+        val matchingEnabled = value.optBoolean("matchingEnabled")
+        val youtubeSearchMiss = isYouTubeSearchSong(service, type) && matchingEnabled
+        val checkVersion = exact || foundAsAlbum(type) || isTidalArtist(service, type) || youtubeSearchMiss
+        val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type, service) }
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
-        key to PreparedLink(url, exact, value.optBoolean("matchingEnabled"), retry, older)
+        key to PreparedLink(url, exact, matchingEnabled, retry, older)
     }.toMap()
 
     /**
-     * The matcher's version what's found for an item of [type] on the destination [key] is kept at, so what was found before
+     * The matcher's version what's found for an item of [type] on [service] is kept at, so what was found before
      * a fix for it is found again: the highest that applies. An album's, and a playlist's looked up as an album, on every
      * service, from [FIRST_LINK_ALBUM_MATCH_VERSION]; a TIDAL album's from [FIRST_TIDAL_EDITION_MATCH_VERSION]; a TIDAL
      * artist's from [FIRST_TIDAL_ARTIST_MATCH_VERSION], see [matchVersion].
      */
-    private fun destinationMatchVersion(type: ItemType, key: String): Int {
-        val service = key.substringBefore(Destination.BUILD_SEPARATOR)
-        return when {
-            type == ItemType.ALBUM && service == MusicService.TIDAL.name -> maxOf(MATCH_VERSION, FIRST_TIDAL_EDITION_MATCH_VERSION)
-            foundAsAlbum(type) -> maxOf(MATCH_VERSION, FIRST_LINK_ALBUM_MATCH_VERSION)
-            else -> matchVersion(service, type)
+    private fun destinationMatchVersion(type: ItemType, service: MusicService?): Int {
+        val floor = when {
+            isTidalAlbum(service, type) -> FIRST_TIDAL_EDITION_MATCH_VERSION
+            foundAsAlbum(type) -> FIRST_LINK_ALBUM_MATCH_VERSION
+            else -> BASE_MATCH_VERSION
         }
+        return maxOf(matchVersion(service, type), floor)
     }
 
-    private fun isTidalArtistDestination(type: ItemType, key: String): Boolean =
-        type == ItemType.ARTIST && key.substringBefore(Destination.BUILD_SEPARATOR) == MusicService.TIDAL.name
+    private fun destinationService(key: String): MusicService? {
+        if (!key.startsWith(Destination.FRONTEND_PREFIX)) return MusicService.fromName(key.substringBefore(Destination.BUILD_SEPARATOR))
+        val frontend = key.removePrefix(Destination.FRONTEND_PREFIX)
+        return Frontend.entries.firstOrNull { it.name == frontend }?.via
+    }
 
     /** An album, or a playlist, which is looked up as an album when its songs aren't known. */
     private fun foundAsAlbum(type: ItemType): Boolean = type == ItemType.ALBUM || type == ItemType.PLAYLIST

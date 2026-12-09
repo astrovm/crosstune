@@ -28,6 +28,56 @@ internal object RecordingKey {
         !it.substringAfter(':').startsWith("duration:")
     } ?: (track(song.url) != null)
 
+    /** A file URL, or the media session of a local-library player that may supply only an opaque ID. */
+    fun localFile(song: MusicMetadata): Boolean {
+        fun file(value: String) = (value.startsWith('/') && !value.startsWith("//")) ||
+            value.startsWith("file://", ignoreCase = true) || value.startsWith("content://", ignoreCase = true)
+        song.url?.takeIf(String::isNotBlank)?.let { return file(it) }
+        val id = song.recordingId
+        val app = if (id != null) id.substringBefore(':') else song.playedBy
+        return app in LOCAL_PLAYERS || (id != null && file(id.substringAfter(':', "")))
+    }
+
+    /** Local-library players whose media sessions may supply only an opaque ID rather than a file or content URI. */
+    private val LOCAL_PLAYERS = setOf(
+        "ch.blinkenlights.android.vanilla", // Vanilla Music
+        "chr_56.phonograph_plus", // Phonograph Plus
+        "code.name.monkey.retromusic", // Retro Music
+        "com.Project100Pi.themusicplayer", // Pi Music Player
+        "com.aimp.player", // AIMP
+        "com.android.music", // AOSP Music
+        "com.foobar2000.foobar2000", // foobar2000
+        "com.frolo.muse", // Frolomuse
+        "com.jetappfactory.jetaudio", // jetAudio
+        "com.jetappfactory.jetaudioplus", // jetAudio+
+        "com.jrtstudio.AnotherMusicPlayer", // Rocket Player
+        "com.kabouzeid.gramophone", // Phonograph
+        "com.kodarkooperativet.blackplayerex", // BlackPlayer EX
+        "com.kodarkooperativet.blackplayerfree", // BlackPlayer
+        "com.mardous.booming", // Booming Music
+        "com.maxmpz.audioplayer", // Poweramp
+        "com.neutroncode.mp", // Neutron Music Player
+        "com.neutroncode.mpeval", // Neutron Music Player (Eval)
+        "com.piyush.music", // Oto Music
+        "com.rhmsoft.pulsar", // Pulsar
+        "com.rhmsoft.pulsar.pro", // Pulsar Pro
+        "com.sec.android.app.music", // Samsung Music
+        "com.shaiban.audioplayer.mplayer", // Muzio Player
+        "com.simplemobiletools.musicplayer", // Simple Music Player
+        "com.sonyericsson.music", // Sony Music
+        "com.tbig.playerpro", // PlayerPro
+        "com.tbig.playerprotrial", // PlayerPro Trial
+        "gonemad.gmmp", // GoneMAD Music Player
+        "in.krosbits.musicolet", // Musicolet
+        "io.github.muntashirakon.Music", // Metro
+        "org.akanework.gramophone", // Gramophone
+        "org.fossify.musicplayer", // Fossify Music Player
+        "org.lineageos.eleven", // LineageOS Eleven
+        "org.lineageos.twelve", // LineageOS Twelve
+        "org.oxycblt.auxio", // Auxio
+        "player.phonograph.plus" // Phonograph Plus (Play)
+    )
+
     /** Words from another take can only be borrowed offline within the same instrumental album, or with none known for either. */
     fun sameInstrumentalAlbum(key: String, song: MusicMetadata): Boolean =
         key.substringAfterLast('\u0000').takeIf { it.startsWith(INSTRUMENTAL_ALBUM_PREFIX) } == instrumentalAlbumKey(song)

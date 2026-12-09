@@ -68,7 +68,11 @@ class SongCheck {
     }
 
     private suspend fun check(song: JSONObject): JSONObject {
-        val metadata = MusicMetadata(song.getString("title"), song.getString("artist"), lengthMs = song.optLong("lengthMs").takeIf { it > 0 })
+        val metadata = MusicMetadata(
+            song.getString("title"), song.getString("artist"),
+            lengthMs = song.optLong("lengthMs").takeIf { it > 0 },
+            recordingId = song.optString("recordingId").ifEmpty { null }
+        )
         val report = JSONObject(song.toString())
         val started = System.currentTimeMillis()
         val found = try {
@@ -94,6 +98,7 @@ class SongCheck {
             .put("source", found.source)
             .put("lengthMs", found.lengthMs)
             .put("words", found.words)
+            .put("timedLines", found.lines.count { it.heard })
             .put("lines", JSONArray(found.lines.map { JSONObject().put("ms", it.timeMs).put("text", it.text) }))
         null -> JSONObject().put("kind", "error")
         else -> JSONObject().put("kind", checkNotNull(found::class.simpleName) { "Expected found::class.simpleName to be non-null" }.lowercase())

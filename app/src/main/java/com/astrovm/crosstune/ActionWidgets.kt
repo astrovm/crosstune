@@ -33,8 +33,10 @@ abstract class ActionWidget : GlanceAppWidget() {
 
 
     override suspend fun provideGlance(context: Context, id: GlanceId) =
-        provideFollowing(context, setOf(MainViewModel.KEY_PALETTE), { CrosstuneWidget.widgetPalette(context) }) { palette ->
-            CrosstuneWidget.WidgetTheme(palette) { ActionContent(icon, label, intent(context)) }
+        provideFollowing(context, setOf(MainViewModel.KEY_PALETTE, AppLanguage.KEY), {
+            CrosstuneWidget.widgetPalette(context) to AppLanguage.current(context)
+        }, CrosstuneWidget.coverChanges) { (palette, language) ->
+            CrosstuneWidget.AsPicked(context, palette, language) { ActionContent(icon, label, intent(context)) }
         }
 }
 

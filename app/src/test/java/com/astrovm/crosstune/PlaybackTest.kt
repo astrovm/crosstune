@@ -1465,6 +1465,7 @@ class PlaybackTest {
         assertNull(checkNotNull(playback.nowPlaying()) { "Expected playback.nowPlaying() to be non-null" }.offsetMs)
         assertTrue(checkNotNull(playback.nowPlaying()) { "Expected playback.nowPlaying() to be non-null" }.ad)
         assertEquals("com.google.android.apps.youtube.music:duration:325474", playback.recording(raining)?.recordingId)
+        assertEquals("com.google.android.apps.youtube.music:duration:325474", seen.last()?.recording)
         assertEquals(listOf(325_474L), lengths.known("It's Raining Men", "The Weather Girls"))
         // Then the song itself starts over from 0, and plays.
         val song = MediaMetadata.Builder(music.metadata).putLong(MediaMetadata.METADATA_KEY_DURATION, 325_474).build()
@@ -3268,7 +3269,7 @@ class PlaybackTest {
         val linked = MusicMetadata("愛が止まらない ～Turn it into love～ (Original Remastered 2018)", "WINK", lengthMs = 208_000)
         assertEquals(212_903L, playback.recording(linked)?.lengthMs)
         assertEquals(true, followed(linked).last()?.clock?.playing)
-        assertEquals("com.google.android.apps.youtube.music:duration:212903", followed(linked).last()?.recordingId)
+        assertEquals("com.google.android.apps.youtube.music:duration:212903", followed(linked).last()?.recording)
     }
 
     @Test
@@ -3911,6 +3912,8 @@ class PlaybackTest {
         shadowOf(sessions).addController(controller)
         assertEquals("com.google.android.apps.youtube.music:video-one", playback.nowPlaying()?.named?.recordingId)
         assertEquals(link, playback.nowPlaying()?.named?.url)
+        // Followed, it names the same recording, so how far it's ahead is kept for it, and another one is told apart.
+        assertEquals("com.google.android.apps.youtube.music:video-one", followed(checkNotNull(playback.nowPlaying()).metadata).last()?.recording)
         val other = checkNotNull(playback.nowPlaying()) { "Expected playback.nowPlaying() to be non-null" }.metadata.copy(recordingId = "com.google.android.apps.youtube.music:video-two")
         assertNull(followed(other).last())
         val uriId = player("com.spotify.music", "Spotify", "Demo", "Band", art = mapOf(MediaMetadata.METADATA_KEY_MEDIA_ID to "spotify:track:4Z8W4fKeB5YxbusRsdQVPb"))
