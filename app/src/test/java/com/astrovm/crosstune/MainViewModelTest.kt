@@ -5372,6 +5372,41 @@ class MainViewModelTest {
         assertFalse(other.uiState.lyricsSynced)
     }
 
+    /** Letras' words, kept with times from a YouTube Music sheet that couldn't place the first line. */
+    private val partlyTimed = listOf(LyricLine.UNMATCHED_CUE to "Zero", 10_000L to "One", 20_000L to "Two", 110_000L to "Three")
+
+    private fun partlyTimedCache() = LookupCache(File.createTempFile("lyrics", ".json").apply { delete() }, Dispatchers.Unconfined).also { cache ->
+        val lines = JSONArray().apply { partlyTimed.forEach { (ms, text) -> put(JSONArray().put(ms).put(text)) } }
+        val kept = JSONObject().put("words", partlyTimed.joinToString("\n") { it.second }).put("source", "letras, timed by youtube_music")
+            .put("borrowed", true).put("lines", lines)
+        runBlocking { cache.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", kept.toString()) }
+    }
+
+    @Test
+    fun aLineTheTimingSheetCouldNotPlaceIsNeverPutInTimeByHand() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, answer = "[]", cache = partlyTimedCache())
+        appAt(playback, 12_000)
+        model.syncLine(0)
+        assertFalse(model.uiState.lyricsSynced)
+        assertEquals(partlyTimed.map { it.first }, model.uiState.lyricLines.map { it.timeMs })
+        // A line it placed is.
+        model.syncLine(1)
+        assertEquals(listOf(LyricLine.UNMATCHED_CUE, 12_000L), model.uiState.lyricLines.take(2).map { it.timeMs })
+    }
+
+    @Test
+    fun movingAllTheWordsGoesByTheFirstLineTheTimingSheetPlaced() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, answer = "[]", cache = partlyTimedCache())
+        model.nudgeSync(500)
+        assertEquals(listOf(LyricLine.UNMATCHED_CUE, 10_500L, 20_500L, 110_500L), model.uiState.lyricLines.map { it.timeMs })
+        // Then one line put in time stretches the words from there.
+        appAt(playback, 21_000)
+        model.syncLine(2)
+        assertEquals(listOf(LyricLine.UNMATCHED_CUE, 10_500L, 21_000L), model.uiState.lyricLines.take(3).map { it.timeMs })
+    }
+
     @Test
     fun aRecordingHeardPlayingFasterThanTheWordsAreTimedForGoesOnAtItsPace() {
         val playback = FakePlayback()

@@ -1,5 +1,12 @@
 package com.astrovm.crosstune
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.annotation.DrawableRes
 import androidx.annotation.VisibleForTesting
 import androidx.activity.compose.BackHandler
@@ -594,7 +601,7 @@ internal fun ContinueWithChatGpt(chatGpt: ChatGptState, actions: ScreenActions, 
             ) {
                 // OpenAI's logo starts its button, or goes over its words where a word wouldn't fit beside it.
                 LeadAndWords(lead = { AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = null, modifier = Modifier.size(20.dp)) }, gap = 10.dp) {
-                    Text(stringResource(R.string.chatgpt_continue))
+                    Text(stringResource(R.string.chatgpt_continue), autoSize = wholeWords(MaterialTheme.typography.labelLarge.fontSize))
                 }
             }
         }
@@ -1994,6 +2001,12 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
     var name by rememberSaveable { mutableStateOf("") }
     var template by rememberSaveable { mutableStateOf("https://") }
     var invalid by rememberSaveable { mutableStateOf(false) }
+    var typedIn by remember { mutableStateOf(false) }
+    // How tall the Search URL field is with its hint, as last laid out with it.
+    var tall by remember { mutableIntStateOf(0) }
+    // Two lines long, the hint steps aside while it's typed in where it would leave the field no room to show whole over
+    // the keyboard, as in a window wide and short; the field says what it's for, and a problem still shows (Issue #1554).
+    val hint = invalid || !typedIn || !keyboardLeavesLessThan(tall)
     FormColumn(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp), verticalArrangement = Arrangement.Top) {
         LabeledTextField(
             value = name,
@@ -2008,8 +2021,10 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
             value = template,
             onValueChange = { template = it; invalid = false },
             label = stringResource(R.string.custom_template_label),
-            supportingText = {
-                Text(stringResource(if (invalid) R.string.custom_template_invalid else R.string.custom_template_hint))
+            supportingText = if (hint) {
+                { Text(stringResource(if (invalid) R.string.custom_template_invalid else R.string.custom_template_hint)) }
+            } else {
+                null
             },
             isError = invalid,
             singleLine = true,
@@ -2018,12 +2033,21 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp)
+                .onFocusChanged { typedIn = it.isFocused }
+                .onSizeChanged { if (hint) tall = it.height }
         )
         Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel_button)) }
             TextButton(onClick = { invalid = !onAdd(name, template) }) { Text(stringResource(R.string.add_button)) }
         }
     }
+}
+
+/** Whether the keyboard, if up, leaves less room under the status bar than [tall] pixels: something that tall can't show whole over it. */
+@Composable
+private fun keyboardLeavesLessThan(tall: Int): Boolean {
+    val density = LocalDensity.current
+    return LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density) - WindowInsets.statusBars.getTop(density) < tall
 }
 
 @Preview(showBackground = true)

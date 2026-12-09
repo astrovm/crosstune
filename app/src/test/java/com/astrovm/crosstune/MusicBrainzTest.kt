@@ -115,6 +115,20 @@ class MusicBrainzTest {
     private fun facts(song: MusicMetadata = this.song, brainz: MusicBrainz = brainz()) = runBlocking { brainz.release(song) }
 
     @Test
+    fun aSearchAsksForTheWholeFirstNameOfTheCredit() {
+        // "FT" starts a name here, and "featuring" is one marker, not "feat" and "uring" (in every width). An "x" with no
+        // name before it is part of the name: main asked for "JAPAN". A guest's credit alone asks for the guest, as on main.
+        val credits = listOf("FTISLAND", "ＦＴＩＳＬＡＮＤ", "Fake Band featuring Corvo", "Fake Band ｆｅａｔｕｒｉｎｇ Corvo", "feat Corvo", "Ｘ ＪＡＰＡＮ feat. Corvo")
+        val asked = credits.map { credit ->
+            answering(emptyList())
+            fake.requestedUrls.clear()
+            facts(MusicMetadata("Fake Song", credit))
+            fake.requestedUrls.first().toHttpUrl().queryParameter("query").orEmpty().substringAfter("artist:\"").substringBefore('"')
+        }
+        assertEquals(listOf("FTISLAND", "ＦＴＩＳＬＡＮＤ", "Fake Band", "Fake Band", "Corvo", "Ｘ ＪＡＰＡＮ"), asked)
+    }
+
+    @Test
     fun theYearIsTheEarliestRecordingsAndTheAlbumIsThePlainOneItCameOutOn() {
         val studio = group("Canción animal", "1990-09")
         answering(
