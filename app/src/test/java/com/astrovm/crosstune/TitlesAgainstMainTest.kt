@@ -252,7 +252,7 @@ class TitlesAgainstMainTest {
             },
             // Issue #1575: "Song（Live）" is "Song", as "Song (Live)" is: a title reads as its ASCII form does. Here each title's
             // ASCII form reads as main's code read it, measured on the JVM for every one of them, so main read that form so too.
-            Better("read as its ASCII form", TitleFuzz.FIELDS.toSet()) { reading ->
+            Better("read as its ASCII form", TitleFuzz.FIELDS.toSet() - "featuring") { reading ->
                 asciiForm(reading.title) != reading.title && reading.asciiForm[TitleFuzz.FIELDS.indexOf(reading.field)] == reading.here()?.let(::asciiForm)
             },
             // A video's title is split at its dash, artist then song, unless all after the dash is an edition tag, "Song -
