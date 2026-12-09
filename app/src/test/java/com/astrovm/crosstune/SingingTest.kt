@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -30,11 +31,23 @@ import androidx.compose.ui.test.requestFocus
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
+import okio.Source
+import okio.Timeout
+import okio.buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,6 +63,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import java.io.File
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
@@ -329,6 +343,44 @@ class SingingTest {
         assertEquals(SHIFT_MS, firstLineMs())
         assertEquals(100L, followedAt() - (SystemClock.elapsedRealtime() - startedAt))
         assertEquals(3, singing.hears)
+    }
+
+    @Test
+    fun pickedUpPartwayALineTheTimingSheetCouldNotPlaceIsntWhereTheSingingStartsWhenSungLate() = pickedUpPartwayPastALineNotPlaced(500)
+
+    @Test
+    fun pickedUpPartwayALineTheTimingSheetCouldNotPlaceIsntWhereTheSingingStartsWhenSungEarly() = pickedUpPartwayPastALineNotPlaced(-700)
+
+    /** Picked up at 3 s, the lines [shiftMs] off and the second with no time, one word heard of each line after it. */
+    private fun pickedUpPartwayPastALineNotPlaced(shiftMs: Long) {
+        lines = lines + "Over the hills"
+        val times = listOf(0, 3, 6, 9, 12, 15, 18)
+        lyricsTimedFor(null, times)
+        openLyrics()
+        // Kept as a sheet timed by another one that couldn't place the second line, as the initials lookup keeps them.
+        val cache = LookupCache(File(app.cacheDir, "lyrics.json"), Dispatchers.Unconfined)
+        runBlocking {
+            val (key, kept) = cache.entries().single { (_, json) -> "syncedLyrics" !in json && "\"lines\"" in json }
+            val sheet = org.json.JSONObject(kept)
+            sheet.getJSONArray("lines").getJSONArray(1).put(0, LyricLine.UNMATCHED_CUE)
+            cache.put(key, sheet.put("borrowed", true).toString())
+        }
+        cache.save()
+        checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
+        File(app.cacheDir, "kept_words.json").delete()
+        // Heard from 3 s, one word of each line after it: how far off is told, though no one line is placed.
+        singing.answer = {
+            Sung(startedAt, (2 until lines.size).map { index -> HeardWord(lines[index].substringBefore(' '), times[index] * 1_000L + shiftMs + SungAlignment.HEARD_LATE_MS - 3_000) })
+        }
+        openLyrics()
+        assertEquals(LyricLine.UNMATCHED_CUE, model().uiState.lyricLines[1].timeMs)
+        plays(positionMs = 3_000)
+        // Heard once the next line placed is sung.
+        passes(3_000)
+        waitUntil { singing.hears == 1 }
+        composeRule.waitForIdle()
+        // The singing starts at the first line placed after it, so the lines after the one with no time move to where they're sung.
+        assertEquals(listOf(shiftMs, LyricLine.UNMATCHED_CUE) + times.drop(2).map { it * 1_000L + shiftMs }, model().uiState.lyricLines.map { it.timeMs })
     }
 
     /** Picked up partway, words timed for another take heard [offMs] off in each while: the first, then the next once the song plays on to it. */
@@ -706,6 +758,8 @@ class SingingTest {
     private class ModelDownload {
         val result = CompletableDeferred<Boolean>()
         val finished = CompletableDeferred<Unit>()
+        @Volatile
+        var cancelled = false
     }
 
     private fun withPendingSpeechModelDownload(check: (ModelDownload) -> Unit) {
@@ -717,9 +771,14 @@ class SingingTest {
             singing.missing = true
             singing.answer = { if (singing.missing) null else sung(SHIFT_MS) }
             singing.fetched = {
-                download.result.await().also { succeeded ->
-                    singing.missing = !succeeded
-                    download.finished.complete(Unit)
+                try {
+                    download.result.await().also { succeeded ->
+                        singing.missing = !succeeded
+                        download.finished.complete(Unit)
+                    }
+                } catch (e: CancellationException) {
+                    download.cancelled = true
+                    throw e
                 }
             }
             openLyrics()
@@ -751,16 +810,19 @@ class SingingTest {
     }
 
     @Test
-    fun dismissingTheSpeechModelOfferWinsOverALateFailure() = withPendingSpeechModelDownload { download ->
+    fun dismissingTheSpeechModelOfferCancelsTheDownloadAndLeavesFocusAlone() = withPendingSpeechModelDownload { download ->
+        val stays = composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button))
+        stays.requestFocus()
+        stays.assertIsFocused()
         composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
-        assertLateDownloadLeavesTheScreenAlone(download, false, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
-    }
-
-    @Test
-    fun dismissingTheSpeechModelOfferWinsOverALateSuccess() = withPendingSpeechModelDownload { download ->
-        composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
-        assertLateDownloadLeavesTheScreenAlone(download, true, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
-        assertFalse(singing.missing)
+        waitUntil { download.cancelled }
+        composeRule.runOnIdle { download.result.complete(false) }
+        composeRule.waitForIdle()
+        assertTrue(singing.missing)
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_failed))
+        assertFalse(shown(R.string.singing_model_offer))
+        stays.assertIsFocused()
     }
 
     // A late success after leaving the words, or changing songs, clears nothing that's there and starts no hearing:
@@ -787,26 +849,38 @@ class SingingTest {
     }
 
     @Test
-    fun notNowWinsOverALateSpeechModelSuccessForTheNextSong() = withPendingSpeechModelDownload { download ->
+    fun notNowCancelsTheDownloadAndKeepsTheNextSongFromOfferingIt() = withPendingSpeechModelDownload { download ->
         composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
-        // The next song misses the model too, but it was turned down, so it waits for no download.
+        waitUntil { download.cancelled }
+        // The next song misses the model too, but it was turned down, so it gets no offer.
         val next = hearTheNextSongBeforeTheSpeechModelFinishes(download)
-        assertLateDownloadLeavesTheScreenAlone(download, true, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
+        val stays = composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button))
+        stays.requestFocus()
+        stays.assertIsFocused()
+        composeRule.waitForIdle()
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_offer))
         assertEquals(next, model().uiState.lyricsFor)
+        stays.assertIsFocused()
     }
 
     @Test
-    fun notNowWinsOverALateSpeechModelSuccessForTheWordsOpenedAgain() = withPendingSpeechModelDownload { download ->
+    fun notNowCancelsTheDownloadAndKeepsTheWordsOpenedAgainFromOfferingIt() = withPendingSpeechModelDownload { download ->
         composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
+        waitUntil { download.cancelled }
         leaveLyricsForSpeechModelDownload().performClick()
         waitUntil { model().uiState.lyricLines.size == lines.size }
         val heard = singing.hears
         plays()
         waitUntil { singing.hears > heard }
         composeRule.waitForIdle()
+        val stays = composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button))
+        stays.requestFocus()
+        stays.assertIsFocused()
         assertNull(model().uiState.singingModel)
-        assertLateDownloadLeavesTheScreenAlone(download, true, composeRule.onNodeWithContentDescription(app.getString(R.string.dismiss_button)))
+        assertFalse(shown(R.string.singing_model_offer))
         assertNotNull(model().uiState.lyricsFor)
+        stays.assertIsFocused()
     }
 
     private fun changeSongWhileTheSpeechModelDownloads(): MusicMetadata {
@@ -882,11 +956,438 @@ class SingingTest {
         assertEquals(ModelOffer.FETCHING, model().uiState.singingModel)
         composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)).assertExists()
         assertFalse(shown(R.string.singing_model_download))
+        // Asking again while it's already running starts no second download.
+        composeRule.runOnIdle { model().fetchSingingModel() }
         assertEquals(1, singing.fetches)
         composeRule.runOnIdle { download.result.complete(false) }
         waitUntil { shown(R.string.singing_model_failed) }
         assertTrue(shown(R.string.singing_model_download))
         assertEquals(1, singing.fetches)
+    }
+
+    @Test
+    fun aVoiceCheckDuringADownloadByHandDoesNotOfferTheModelIfItFails() = withPendingSpeechModelDownload { download ->
+        prefs().edit().putBoolean("auto_reports", true).commit()
+        val next = MusicMetadata("Next", "Other band")
+        val words = fake.handler
+        fake.handler = { request -> if (request.url.host == "lrclib.net" && "Next" in request.url.toString()) FakeSpotify.html(request, "[]") else words(request) }
+        composeRule.runOnIdle {
+            playback.onThePhone = Heard.Song(next, null)
+            playback.playing.value = null
+        }
+        waitUntil { model().uiState.lyricsFor == next && !model().findingWords }
+        val heard = singing.hears
+        plays()
+        waitUntil { singing.hears > heard }
+        composeRule.runOnIdle { download.result.complete(false) }
+        waitUntil { download.finished.isCompleted }
+        composeRule.waitForIdle()
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_offer))
+    }
+
+    @Test
+    fun leavingLyricsWinsOverALateAutomaticSpeechModelFailure() {
+        singing.missing = true
+        val gate = CompletableDeferred<Boolean>()
+        val finished = CompletableDeferred<Unit>()
+        singing.autoFetched = { gate.await().also { finished.complete(Unit) } }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { singing.autoFetches == 1 }
+        composeRule.runOnIdle { model().dismissLyrics() }
+        composeRule.runOnIdle { gate.complete(false) }
+        waitUntil { finished.isCompleted }
+        composeRule.waitForIdle()
+        assertNull(model().uiState.singingModel)
+    }
+
+    @Test
+    fun aNewSongCanOfferTheSpeechModelAfterAnAutomaticDownloadFails() {
+        singing.missing = true
+        val gate = CompletableDeferred<Boolean>()
+        val finished = CompletableDeferred<Unit>()
+        singing.autoFetched = { gate.await().also { finished.complete(Unit) } }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { singing.autoFetches == 1 }
+        val next = changeSongWhileTheSpeechModelDownloads()
+        val heard = singing.hears
+        plays()
+        waitUntil { singing.hears > heard }
+        assertEquals(1, singing.autoFetches)
+        composeRule.runOnIdle { gate.complete(false) }
+        waitUntil { finished.isCompleted }
+        composeRule.waitForIdle()
+        assertEquals(next, model().uiState.lyricsFor)
+        assertEquals(ModelOffer.MISSING, model().uiState.singingModel)
+        assertTrue(shown(R.string.singing_model_download))
+    }
+
+    @Test
+    fun closingTheModelOfferWhileDownloadingCancelsTheDownload() {
+        singing.missing = true
+        var cancelled = false
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Boolean>()
+        singing.fetched = {
+            started.complete(Unit)
+            try {
+                gate.await()
+            } catch (e: CancellationException) {
+                cancelled = true
+                throw e
+            }
+        }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { shown(R.string.singing_model_offer) }
+        composeRule.onNodeWithText(app.getString(R.string.singing_model_download)).performClick()
+        waitUntil { started.isCompleted }
+        composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
+        gate.complete(false)
+        composeRule.waitForIdle()
+        assertTrue("Expected closing the offer to cancel the in-flight download", cancelled)
+        assertFalse(shown(R.string.singing_model_failed))
+        assertFalse(shown(R.string.singing_model_offer))
+    }
+
+    @Test
+    fun anAutomaticSpeechModelDownloadSurvivesASongChangeWithoutHoldingTheMic() {
+        val whisperDir = File(app.noBackupFilesDir, "whisper").apply { deleteRecursively() }
+        val tapClosed = java.util.concurrent.atomic.AtomicBoolean(false)
+        val downloadStarted = CountDownLatch(1)
+        val releaseDownload = CountDownLatch(1)
+        val downloadCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+        val downloadDone = CountDownLatch(1)
+        val modelFake = FakeSpotify().apply {
+            handler = { request ->
+                downloadStarted.countDown()
+                val source = object : Source {
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        try {
+                            releaseDownload.await(5, TimeUnit.SECONDS)
+                        } catch (_: InterruptedException) {
+                            downloadCancelled.set(true)
+                        }
+                        downloadDone.countDown()
+                        return -1L
+                    }
+                    override fun timeout() = Timeout.NONE
+                    override fun close() {
+                        if (releaseDownload.count > 0) downloadCancelled.set(true)
+                    }
+                }
+                Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(source.buffer().asResponseBody("application/octet-stream".toMediaType(), -1L))
+                    .build()
+            }
+        }
+        val tap = object : SoundTap {
+            override val rateHz = 44_100
+            override fun read(into: ByteArray) = 0
+            override fun close() {
+                tapClosed.set(true)
+            }
+        }
+        app.useNetwork(NETWORK_WIFI)
+        assertTrue("Expected test network to be unmetered", app.onUnmeteredNetwork())
+        MainActivity.soundTapFactory = { tap }
+        // Hearing opens its sound off the main thread, slowly here as on a busy machine, and comes back to it before the
+        // download starts: the wait below has to keep the main looper going, never block it.
+        val cleanSound = MainActivity.cleanSoundFactory
+        MainActivity.cleanSoundFactory = {
+            Microphone {
+                Thread.sleep(500)
+                null
+            }
+        }
+        val memory = android.app.ActivityManager.MemoryInfo().apply { totalMem = 4L * 1024 * 1024 * 1024 }
+        shadowOf(app.getSystemService(android.app.ActivityManager::class.java)).setMemoryInfo(memory)
+        MainActivity.singingFactory = { context, _ -> realSinging(context, modelFake.client()) }
+        try {
+            openLyrics()
+            plays(positionMs = 1_000)
+            waitUntil { downloadStarted.count == 0L }
+            assertTrue("Expected sound tap to be closed while model downloads", tapClosed.get())
+            // Changing songs or pausing following must not cancel the automatic download: it runs to its end,
+            // and leaving lyrics keeps a failed download from showing an offer after the words closed.
+            composeRule.runOnIdle { model().pauseFollowingNext() }
+            composeRule.runOnIdle { model().dismissLyrics() }
+            assertNull(model().uiState.singingModel)
+            releaseDownload.countDown()
+            assertTrue(downloadDone.await(5, TimeUnit.SECONDS))
+            waitUntil { whisperDir.listFiles().orEmpty().isEmpty() }
+            composeRule.waitForIdle()
+            assertNull(model().uiState.singingModel)
+            assertFalse("Expected automatic model download to survive song change", downloadCancelled.get())
+        } finally {
+            MainActivity.cleanSoundFactory = cleanSound
+            releaseDownload.countDown()
+            downloadDone.await(5, TimeUnit.SECONDS)
+            whisperDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun afterAnAutomaticSpeechModelDownloadLandsTheNextSongUsesIt() {
+        singing.missing = true
+        singing.answer = { sung(SHIFT_MS) }
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Boolean>()
+        var cancelled = false
+        singing.autoFetched = {
+            started.complete(Unit)
+            try {
+                val ok = gate.await()
+                if (ok) singing.missing = false
+                ok
+            } catch (e: CancellationException) {
+                cancelled = true
+                throw e
+            }
+        }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { started.isCompleted }
+        assertEquals(1, singing.autoFetches)
+        // Switching songs and leaving sight while the automatic download runs neither cancels nor duplicates it.
+        composeRule.runOnIdle { model().pauseFollowingNext() }
+        composeRule.runOnIdle { model().dismissLyrics() }
+        composeRule.runOnIdle { model().resumeFollowingNext() }
+        composeRule.runOnIdle { model().showLyrics() }
+        waitUntil { model().uiState.lyricLines.size == lines.size }
+        plays(positionMs = 1_000)
+        assertFalse("Expected automatic model download not to be cancelled across song changes", cancelled)
+        assertEquals(1, singing.autoFetches)
+        assertFalse(shown(R.string.singing_model_offer))
+        // Once the automatic download finishes, the currently playing song aligns with the model.
+        gate.complete(true)
+        waitUntil { model().uiState.lyricsSynced }
+        assertEquals(SHIFT_MS, firstLineMs())
+        assertFalse(shown(R.string.singing_model_offer))
+    }
+
+    @Test
+    fun anAutomaticDownloadThatLandsAfterEveryTryTakesTheOfferAwayAndHearsTheSong() {
+        singing.missing = true
+        singing.answer = { sung(SHIFT_MS) }
+        val gate = CompletableDeferred<Boolean>()
+        // The first fetch finds the network metered, so the model's offered; the next gets through once it isn't.
+        singing.autoFetched = { if (singing.autoFetches == 1) false else gate.await().also { if (it) singing.missing = false } }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { shown(R.string.singing_model_offer) }
+        // Missed on every try there is while the second fetch runs: each waits on it, none starts another.
+        repeat(MainViewModel.SINGING_TRIES - 1) {
+            val heard = singing.hears
+            plays(positionMs = 100)
+            waitUntil { singing.hears > heard }
+        }
+        assertEquals(2, singing.autoFetches)
+        assertTrue(shown(R.string.singing_model_offer))
+        assertFalse(model().uiState.lyricsSynced)
+        gate.complete(true)
+        // Here now, the offer goes and the song's heard again, its tries counted afresh.
+        waitUntil { model().uiState.lyricsSynced }
+        assertEquals(SHIFT_MS, firstLineMs())
+        assertNull(model().uiState.singingModel)
+        assertFalse(shown(R.string.singing_model_offer))
+        assertEquals(2, singing.autoFetches)
+    }
+
+    @Test
+    fun aDownloadByHandTakesOverFromAnAutomaticOne() {
+        singing.missing = true
+        singing.answer = { sung(SHIFT_MS) }
+        var autoCancelled = false
+        singing.autoFetched = {
+            if (singing.autoFetches == 1) {
+                false
+            } else {
+                try {
+                    awaitCancellation()
+                } catch (e: CancellationException) {
+                    autoCancelled = true
+                    throw e
+                }
+            }
+        }
+        val gate = CompletableDeferred<Boolean>()
+        singing.fetched = { gate.await().also { if (it) singing.missing = false } }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { shown(R.string.singing_model_offer) }
+        val heard = singing.hears
+        plays(positionMs = 100)
+        waitUntil { singing.hears > heard && singing.autoFetches == 2 }
+        // Asked for by hand, the automatic fetch stops: one download at a time.
+        composeRule.onNodeWithText(app.getString(R.string.singing_model_download)).performClick()
+        waitUntil { autoCancelled }
+        assertEquals(1, singing.fetches)
+        // Missed again while it comes by hand, no automatic fetch starts beside it.
+        val again = singing.hears
+        plays(positionMs = 100)
+        waitUntil { singing.hears > again }
+        assertEquals(2, singing.autoFetches)
+        assertEquals(ModelOffer.FETCHING, model().uiState.singingModel)
+        gate.complete(true)
+        waitUntil { model().uiState.lyricsSynced }
+        assertNull(model().uiState.singingModel)
+        assertEquals(1, singing.fetches)
+        assertEquals(2, singing.autoFetches)
+    }
+
+    @Test
+    fun losingSoundAfterFetchingTheSpeechModelDoesNotLoopRetrying() {
+        var opens = 0
+        var fetches = 0
+        var model: File? = null
+        val sound = Microphone {
+            opens++
+            if (opens == 1) object : Recording {
+                override fun read(buffer: ShortArray, offset: Int, count: Int) = 0
+                override fun close() = Unit
+            } else {
+                null
+            }
+        }
+        val listener = SingingListener(
+            sound = sound,
+            model = { model },
+            hearing = { null },
+            recordDispatcher = Dispatchers.Unconfined,
+            computeDispatcher = Dispatchers.Unconfined,
+            clock = SystemClock::elapsedRealtime,
+            fetchIfAllowed = {
+                fetches++
+                // Cap retries so a stale missesModel bug fails fast instead of looping forever.
+                if (fetches > 3) null else File("model").also { model = it }
+            }
+        )
+        MainActivity.singingFactory = { _, _ -> listener }
+        openLyrics()
+        plays(positionMs = 1_000)
+        composeRule.waitForIdle()
+        assertEquals("Expected the model to be fetched only once, not retried in a loop", 1, fetches)
+        assertEquals(2, opens)
+        assertFalse(listener.missesModel)
+        assertTrue(listener.heardNoSound)
+    }
+
+    @Test
+    fun aCancelledAutomaticDownloadFinishingLateDoesNotClearTheNextDownloadsOfferState() {
+        singing.missing = true
+        val finishOldCleanup = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val secondGate = CompletableDeferred<Boolean>()
+        val secondFinished = CompletableDeferred<Unit>()
+        singing.autoFetched = {
+            if (singing.autoFetches == 1) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    withContext(NonCancellable) { finishOldCleanup.await() }
+                }
+            } else {
+                secondStarted.complete(Unit)
+                secondGate.await().also { secondFinished.complete(Unit) }
+            }
+        }
+        singing.fetched = { false }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { singing.autoFetches == 1 }
+        // Take over by hand so the first automatic download is cancelled while still cleaning up,
+        // and let the manual attempt fail so a new automatic download can start.
+        composeRule.runOnIdle { model().fetchSingingModel() }
+        waitUntil { singing.fetches == 1 && shown(R.string.singing_model_failed) }
+        plays(positionMs = 100)
+        waitUntil { secondStarted.isCompleted }
+        assertEquals(2, singing.autoFetches)
+        // Old cancelled download finishes unwinding after the second download owns autoModelFetch.
+        composeRule.runOnIdle { finishOldCleanup.complete(Unit) }
+        composeRule.waitForIdle()
+        // Leaving lyrics clears the second download's offer; failing later must not re-show it.
+        composeRule.runOnIdle { model().dismissLyrics() }
+        composeRule.runOnIdle { secondGate.complete(false) }
+        waitUntil { secondFinished.isCompleted }
+        composeRule.waitForIdle()
+        assertNull(model().uiState.singingModel)
+    }
+
+    @Test
+    fun aDownloadByHandThatFailedIsOfferedAgainOnTheNextMiss() {
+        singing.missing = true
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { shown(R.string.singing_model_offer) }
+        composeRule.onNodeWithText(app.getString(R.string.singing_model_download)).performClick()
+        waitUntil { model().uiState.singingModel == ModelOffer.FAILED }
+        // Done failing, the try by hand doesn't stand in the way: missed again, the model's offered again.
+        val fetched = singing.autoFetches
+        plays(positionMs = 100)
+        waitUntil { singing.autoFetches > fetched && model().uiState.singingModel == ModelOffer.MISSING }
+        assertEquals(1, singing.fetches)
+    }
+
+    @Test
+    fun aVoiceCheckThatCantGetTheModelDoesntOfferItAgain() {
+        prefs().edit().putBoolean("auto_reports", true).commit()
+        singing.missing = true
+        openLyrics()
+        plays(positionMs = 1_000)
+        // Metered: the words' hearing offers the model.
+        waitUntil { shown(R.string.singing_model_offer) }
+        // On to a song no words are found for, where a try by hand fails.
+        val next = MusicMetadata("Next", "Other band")
+        val words = fake.handler
+        fake.handler = { request -> if (request.url.host == "lrclib.net" && "Next" in request.url.toString()) FakeSpotify.html(request, "[]") else words(request) }
+        composeRule.runOnIdle {
+            playback.onThePhone = Heard.Song(next, null)
+            playback.playing.value = null
+        }
+        waitUntil { model().uiState.lyricsFor == next && !model().findingWords }
+        composeRule.runOnIdle { model().fetchSingingModel() }
+        waitUntil { model().uiState.singingModel == ModelOffer.FAILED }
+        // Its check for a voice can't get the model either, and asked for no offer: the failure still shows.
+        val fetched = singing.autoFetches
+        plays(positionMs = 1_000)
+        waitUntil { singing.autoFetches > fetched }
+        composeRule.waitForIdle()
+        assertEquals(ModelOffer.FAILED, model().uiState.singingModel)
+    }
+
+    @Test
+    fun staleDownloadTempsAreSweptAtAppStartWithoutOpeningLyrics() {
+        val unidicDir = File(app.noBackupFilesDir, "unidic").apply { deleteRecursively(); mkdirs() }
+        val whisperDir = File(app.noBackupFilesDir, "whisper").apply { deleteRecursively(); mkdirs() }
+        val publishedUniDic = File(unidicDir, "files").apply { mkdirs() }
+        val publishedUniDicFile = File(publishedUniDic, "ok.bin").apply { writeText("keep") }
+        val staleUniDicLegacy = File(unidicDir, "unidic.jar.part").apply { writeText("stale") }
+        val staleUniDicJar = File(unidicDir, "unidic.crashed.jar").apply { writeText("stale") }
+        val staleUniDicUnpack = File(unidicDir, "files.crashed").apply { mkdirs(); File(this, "x").writeText("stale") }
+        val publishedWhisper = File(whisperDir, "ggml-tiny-q5_1.bin").apply { writeText("keep") }
+        val staleWhisperLegacy = File(whisperDir, "ggml-tiny-q5_1.bin.part").apply { writeText("stale") }
+        val staleWhisperPart = File(whisperDir, "part-ggml-tiny-q5_1.bin.1.part").apply { writeText("stale") }
+        try {
+            controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+            composeRule.waitForIdle()
+            assertFalse("Expected stale unidic.jar.part to be swept at app start", staleUniDicLegacy.exists())
+            assertFalse("Expected stale unidic jar to be swept at app start", staleUniDicJar.exists())
+            assertFalse("Expected stale unidic unpack dir to be swept at app start", staleUniDicUnpack.exists())
+            assertFalse("Expected stale whisper legacy .part to be swept at app start", staleWhisperLegacy.exists())
+            assertFalse("Expected stale whisper .part to be swept at app start", staleWhisperPart.exists())
+            assertTrue(publishedUniDicFile.isFile)
+            assertTrue(publishedWhisper.isFile)
+        } finally {
+            unidicDir.deleteRecursively()
+            whisperDir.deleteRecursively()
+        }
     }
 
     @Test
@@ -2046,6 +2547,77 @@ class SingingTest {
     }
 
     @Test
+    fun linesShownSungWhereTheyreTimedInOneVideoArentInAnotherVideoOfTheSong() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        sungWhereTimedInAVideoAsLongAsTheWords(times) {
+            // Issue #1392: a live video of the same song, longer, may have more before the song than the first, and
+            // nothing was heard sung in it yet. Naming what it plays only now, the first still plays the one it did.
+            composeRule.runOnIdle { playback.playing.value = checkNotNull(playback.playing.value).copy(recording = "video:demo") }
+            composeRule.waitForIdle()
+            assertEquals(true, model().uiState.following?.timingKnown)
+            composeRule.runOnIdle {
+                playback.playing.value = Following(PlaybackClock(3_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, video = true, durationMs = 240_000, recording = "video:live")
+            }
+            composeRule.waitForIdle()
+            assertEquals(model().uiState.following.toString(), false, model().uiState.following?.timingKnown)
+        }
+    }
+
+    @Test
+    fun theLinesHeardThisTimeArentShownWhereAnotherAppPlayingTheSongHasThem() {
+        val heard = CompletableDeferred<Sung?>()
+        singing.answer = { if (singing.hears == 1) sung(SHIFT_MS) else heard.await() }
+        openLyrics()
+        plays(positionMs = 3_000)
+        waitUntil { singing.hears == 1 && model().uiState.lyricLines[2].timeMs == 6_000 + SHIFT_MS }
+        // Issue #1392: another app plays the song on from the same place. Where the first had its lines sung, by its
+        // clock, says nothing of this one's: they're as timed till they're heard there.
+        composeRule.runOnIdle { playback.playing.value = checkNotNull(playback.playing.value).copy(app = "NewPipe", appPackage = "org.schabi.newpipe") }
+        waitUntil { singing.hears == 2 }
+        assertEquals(6_000L, model().uiState.lyricLines[2].timeMs)
+        heard.complete(null)
+    }
+
+    @Test
+    fun aWhileOfSingingBegunInTheLastAppIsntPlacedInTheNext() {
+        val heard = CompletableDeferred<Sung?>()
+        // Only the first while, begun in the first app, is answered: the next one, in the other app, never is.
+        singing.answer = { if (singing.hears == 1) heard.await() else awaitCancellation() }
+        openLyrics()
+        plays(positionMs = 3_000)
+        waitUntil { singing.hears == 1 }
+        // Another app plays the song on from there, and is heard afresh.
+        composeRule.runOnIdle { playback.playing.value = checkNotNull(playback.playing.value).copy(app = "NewPipe", appPackage = "org.schabi.newpipe") }
+        waitUntil { singing.hears == 2 }
+        assertEquals(6_000L, model().uiState.lyricLines[2].timeMs)
+        // The first while answers late, heard 1.3 s off: that was in the first app, so it moves nothing here.
+        composeRule.runOnIdle { heard.complete(sung(SHIFT_MS)) }
+        composeRule.waitForIdle()
+        assertEquals("a while heard in the first app was placed in the next", 6_000L, model().uiState.lyricLines[2].timeMs)
+    }
+
+    @Test
+    fun aDoubtFromMusicAloneInOnePlayDoesntStartHearingSingingInAnotherVideosIntro() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        lyricsTimedFor(180, times)
+        val rest = CompletableDeferred<Sung?>()
+        singing.early = { musicAlone() }
+        // Suspended off the main thread, as real audio capture is, so cancelling the first while doesn't clear the doubt before the next play is checked.
+        singing.answer = { withContext(Dispatchers.Default) { rest.await() } }
+        openLyrics()
+        plays(durationMs = 180_000)
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.following?.timingKnown == false }
+        // Another video, longer, in its intro where the song may not have started yet: singing isn't heard there.
+        composeRule.runOnIdle {
+            playback.playing.value = Following(PlaybackClock(3_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, appPackage = "com.google.android.youtube", video = true, durationMs = 240_000, recording = "video:live")
+        }
+        composeRule.waitForIdle()
+        assertEquals("started hearing singing in the next video's intro", 1, singing.hears)
+        rest.complete(null)
+    }
+
+    @Test
     fun linesShownSungWhereTheyreTimedArentOncePutInTimeByHandAndReset() {
         val times = listOf(2, 5, 8, 30, 33, 36)
         sungWhereTimedInAVideoAsLongAsTheWords(times) {
@@ -2702,6 +3274,40 @@ class SingingTest {
         assertTrue(withMemory(3L * 1024 * 1024 * 1024) is SingingListener)
     }
 
+    @Test
+    fun whatsHeardIsKeptOnlyWhileTimingIsLogged() {
+        val memory = android.app.ActivityManager.MemoryInfo().apply { totalMem = 4L * 1024 * 1024 * 1024 }
+        shadowOf(app.getSystemService(android.app.ActivityManager::class.java)).setMemoryInfo(memory)
+        // A model on the phone, though not one that loads here, and a song that's loud enough to hear.
+        val whisperDir = File(app.noBackupFilesDir, "whisper").apply { mkdirs() }
+        File(whisperDir, WhisperModel.URL.substringAfterLast('/')).writeBytes(byteArrayOf(1))
+        val cleanSound = MainActivity.cleanSoundFactory
+        MainActivity.cleanSoundFactory = {
+            Microphone {
+                object : Recording {
+                    override fun read(buffer: ShortArray, offset: Int, count: Int): Int {
+                        buffer.fill(1_000, offset, offset + count)
+                        return count
+                    }
+                    override fun close() = Unit
+                }
+            }
+        }
+        fun kept() = app.cacheDir.listFiles { file -> file.name.startsWith("heard-") }.orEmpty().onEach { it.delete() }.size
+        fun hears() = kotlinx.coroutines.runBlocking { realSinging(app, fake.client())?.hear(null, null) }
+        try {
+            kept()
+            hears()
+            assertEquals(0, kept())
+            ShadowLog.setLoggable(TIMING_LOG, Log.DEBUG)
+            hears()
+            assertEquals(1, kept())
+        } finally {
+            MainActivity.cleanSoundFactory = cleanSound
+            whisperDir.deleteRecursively()
+        }
+    }
+
     /** Words heard, none of them sung: the sound the model tells of, as it does for music alone. */
     private fun musicAlone() = Sung(SystemClock.elapsedRealtime(), listOf(HeardWord("[MUSIC]", 380)))
 
@@ -3002,6 +3608,13 @@ class SingingTest {
         @Volatile
         var fetches = 0
 
+        /** How an automatic fetch on an unmetered network goes: whether the model's there after. */
+        @Volatile
+        var autoFetched: suspend () -> Boolean = { false }
+
+        @Volatile
+        var autoFetches = 0
+
         override val missesModel get() = missing
 
         @Volatile
@@ -3012,6 +3625,11 @@ class SingingTest {
         override suspend fun fetchModel(): Boolean {
             fetches++
             return fetched()
+        }
+
+        override suspend fun fetchModelIfAllowed(): Boolean {
+            autoFetches++
+            return autoFetched()
         }
 
         /** What the first few seconds of each hearing are told to have, when they're told. */

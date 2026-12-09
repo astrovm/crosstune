@@ -77,6 +77,10 @@ internal interface FloatingHost {
  */
 class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner {
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
+
     // The words' window is in sight, and so as live as a screen in front, from when it's shown.
     private val registry = LifecycleRegistry(this)
     override val lifecycle: Lifecycle get() = registry
@@ -85,6 +89,9 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
 
     private val windows get() = getSystemService(WindowManager::class.java)
     private var view: FrameLayout? = null
+    /** The screen and language the cover window was drawn for, so a new screen or picked language draws it again. */
+    private var coverHost: FloatingHost? = null
+    private var coverLanguage: String? = null
     private val params = WindowManager.LayoutParams(
         WindowManager.LayoutParams.MATCH_PARENT,
         WindowManager.LayoutParams.WRAP_CONTENT,
@@ -190,8 +197,8 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
             null -> {
                 startForeground()
                 val cover = intent?.getBooleanExtra(EXTRA_COVER, false) == true
-                // Floated from the screen covering an app, the words float over it instead.
-                if (covering && !cover) uncover()
+                // Floated from the screen covering an app, the words float over it instead; a new screen or language draws the cover again.
+                if (covering && (!cover || coverStale(host))) uncover()
                 when {
                     host == null -> stopSelf()
                     view != null -> Unit
@@ -217,19 +224,20 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
     }
 
     private fun notification(locked: Boolean): Notification {
+        val words = AppLanguage.words(applicationContext)
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.floating_channel), NotificationManager.IMPORTANCE_LOW))
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, words.getString(R.string.floating_channel), NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, openIntent(), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_lyrics)
-            .setContentTitle(getString(R.string.floating_notification))
+            .setContentTitle(words.getString(R.string.floating_notification))
             .setContentIntent(open)
             .setOngoing(true)
             .setSilent(true)
             .apply {
-                if (locked) addAction(0, getString(R.string.floating_unlock), command(ACTION_UNLOCK))
+                if (locked) addAction(0, words.getString(R.string.floating_unlock), command(ACTION_UNLOCK))
             }
-            .addAction(0, getString(R.string.floating_close), command(ACTION_CLOSE))
+            .addAction(0, words.getString(R.string.floating_close), command(ACTION_CLOSE))
             .build()
     }
 
@@ -262,7 +270,8 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         // Taken back in Android's settings since Crosstune was left, so there's nothing to float on, and Crosstune is told.
         if (!Settings.canDrawOverlays(this)) return close()
         place(host.state.floating)
-        val content = ComposeView(this).apply {
+        val words = AppLanguage.words(applicationContext)
+        val content = ComposeView(words).apply {
             setContent {
                 val state = host.state
                 CrosstuneTheme(darkTheme = host.dark, palette = state.palette, pureBlack = state.pureBlack) {
@@ -285,7 +294,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
                 }
             }
         }
-        val view = GestureFrame(this, host).apply {
+        val view = GestureFrame(words, host).apply {
             addView(content)
             setViewTreeLifecycleOwner(this@FloatingLyricsService)
             setViewTreeSavedStateRegistryOwner(this@FloatingLyricsService)
@@ -306,12 +315,19 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         }
     }
 
+    /** Whether the cover window was drawn for another screen or language, and should be drawn again. */
+    private fun coverStale(host: FloatingHost?): Boolean =
+        host !== coverHost || AppLanguage.current(this) != coverLanguage
+
     /** All of Crosstune's screen, covering the app playing, until Back leaves Crosstune's main screen, as it would leave Crosstune. */
     private fun cover(host: FloatingHost) {
         // Not allowed any more: Crosstune is told, so it doesn't go on as if it covered the app.
         if (!Settings.canDrawOverlays(this)) return close()
         covering = true
-        val content = ComposeView(this).apply {
+        coverHost = host
+        coverLanguage = AppLanguage.current(this)
+        val words = AppLanguage.words(applicationContext)
+        val content = ComposeView(words).apply {
             setContent {
                 val state = host.state
                 CrosstuneTheme(darkTheme = host.dark, palette = state.palette, pureBlack = state.pureBlack) {
@@ -326,8 +342,12 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
             override val onBackPressedDispatcher = back
             override val lifecycle: Lifecycle = registry
         }
-        val view = BackFrame(this, back).apply {
+        val view = BackFrame(words, back).apply {
             addView(content)
+            // Said to scroll, so Android leaves the keyboard to the screen, which makes room for it itself, as in
+            // MainActivity's window. Left to choose for a window with nothing said to scroll, Android slides it up as
+            // well, so the keyboard is counted twice (Issue #1530).
+            isScrollContainer = true
             setViewTreeLifecycleOwner(this@FloatingLyricsService)
             setViewTreeSavedStateRegistryOwner(this@FloatingLyricsService)
             setViewTreeOnBackPressedDispatcherOwner(owner)
@@ -341,6 +361,8 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
     private fun uncover() {
         view?.let(windows::removeView)
         view = null
+        coverHost = null
+        coverLanguage = null
         covering = false
     }
 
@@ -376,8 +398,9 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
 
     private fun showUnlock(host: FloatingHost) {
         if (unlock != null) return
+        val words = AppLanguage.words(applicationContext)
         val size = (UNLOCK_DP * resources.displayMetrics.density).toInt()
-        val button = ImageView(this).apply {
+        val button = ImageView(words).apply {
             setImageResource(R.drawable.ic_lock)
             setColorFilter(Color.WHITE)
             background = GradientDrawable().apply {
@@ -386,7 +409,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
             }
             val inset = size / 4
             setPadding(inset, inset, inset, inset)
-            contentDescription = getString(R.string.floating_unlock)
+            contentDescription = words.getString(R.string.floating_unlock)
             setOnClickListener { host.update(host.state.floating.copy(locked = false)) }
         }
         // At the words' top right corner, over them, where it's found without covering a line.
@@ -522,9 +545,10 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
 
     private fun showCloseTarget() {
         if (closeTarget != null) return
+        val words = AppLanguage.words(applicationContext)
         val screen = resources.displayMetrics
         val size = (CLOSE_TARGET_DP * screen.density).toInt()
-        val target = ImageView(this).apply {
+        val target = ImageView(words).apply {
             setImageResource(R.drawable.ic_close)
             setColorFilter(Color.WHITE)
             background = GradientDrawable().apply {
@@ -534,7 +558,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
             }
             val inset = size / 4
             setPadding(inset, inset, inset, inset)
-            contentDescription = getString(R.string.floating_close)
+            contentDescription = words.getString(R.string.floating_close)
         }
         closeParams.width = size
         closeParams.height = size
@@ -569,9 +593,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         unregisterReceiver(leftTheApp)
         hideUnlock()
         hideCloseTarget()
-        view?.let(windows::removeView)
-        view = null
-        covering = false
+        uncover()
         registry.currentState = Lifecycle.State.DESTROYED
         super.onDestroy()
     }
@@ -630,6 +652,11 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         fun start(context: Context, host: FloatingHost, whole: Boolean = false) {
             this.host = host
             ContextCompat.startForegroundService(context, Intent(context, FloatingLyricsService::class.java).putExtra(EXTRA_COVER, whole))
+        }
+
+        /** Draws a running cover again in a language picked inside it, without replacing its host screen. */
+        fun refreshCover(context: Context) {
+            if (covering) ContextCompat.startForegroundService(context, Intent(context, FloatingLyricsService::class.java).putExtra(EXTRA_COVER, true))
         }
 
         fun stop(context: Context) {

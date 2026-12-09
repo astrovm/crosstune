@@ -1,11 +1,25 @@
 package com.astrovm.crosstune
 
+import androidx.compose.ui.node.LayoutAwareModifierNode
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.relocation.bringIntoView
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
+import androidx.compose.ui.geometry.Rect
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.annotation.VisibleForTesting
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -225,6 +239,8 @@ private fun OverlayFrame(overlay: Overlay) {
     Box(
         Modifier
             .fillMaxSize()
+            // Over the keyboard, as the window it stands in for is.
+            .imePadding()
             // Said to be a dialog, as the window it stands in for is.
             .semantics { dialog() }
             .onFocusChanged { focused = it.hasFocus }
@@ -274,11 +290,11 @@ internal fun ScreenAlert(
     opener: FocusRequester? = null
 ) {
     val overlays = LocalOverlays.current
-    val scrolled: (@Composable () -> Unit)? = text?.let { { Column(Modifier.verticalScroll(rememberScrollState())) { it() } } }
     if (overlays == null) {
+        val scrolled: (@Composable () -> Unit)? = text?.let { { Column(Modifier.verticalScroll(rememberScrollState())) { it() } } }
         AlertDialog(onDismissRequest = onDismissRequest, confirmButton = confirmButton, dismissButton = dismissButton, icon = icon, title = title, text = scrolled)
     } else {
-        InOverlay(overlays, opener) { InlineAlert(onDismissRequest, confirmButton, dismissButton, icon, title, scrolled) }
+        InOverlay(overlays, opener) { InlineAlert(onDismissRequest, confirmButton, dismissButton, icon, title, text) }
     }
 }
 
@@ -298,6 +314,14 @@ internal fun ScreenSheet(onDismiss: () -> Unit, opener: FocusRequester? = null, 
     }
 }
 
+/**
+ * An [AlertDialog] drawn in the screen. Its [text] scrolls on its own, so its buttons stay in sight over a
+ * long one. While the keyboard is up, the whole of it scrolls instead, which keeps a field typed in in
+ * sight as the room shrinks: given the room left over the keyboard first, the buttons took it all, and a
+ * field shrank to nothing (Issue #1530). The whole of it scrolls with the keyboard down too, held to the
+ * room it has: a scroll put on as the room shrinks has no size to go by yet, so it didn't follow the field
+ * where a keyboard came up in one step, or what the remote started on in a dialog opened over it.
+ */
 @Composable
 private fun InlineAlert(
     onDismiss: () -> Unit,
@@ -308,15 +332,20 @@ private fun InlineAlert(
     text: (@Composable () -> Unit)?
 ) {
     BackHandler(onBack = onDismiss)
-    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val whole = rememberScrollState()
+    val own = rememberScrollState()
+    BoxWithConstraints(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
         Scrim(onDismiss, closeLabel = null, taps = true) { 1f }
+        // The room in the Surface, inside its padding.
+        val room = maxHeight - 48.dp
         Surface(
             shape = AlertDialogDefaults.shape,
             color = AlertDialogDefaults.containerColor,
             tonalElevation = AlertDialogDefaults.TonalElevation,
             modifier = Modifier.padding(24.dp).widthIn(min = 280.dp, max = 560.dp)
         ) {
-            Column(modifier = Modifier.padding(24.dp)) {
+            Column(modifier = Modifier.verticalScroll(whole).then(if (typing) Modifier else Modifier.heightIn(max = room)).padding(24.dp)) {
                 icon?.let {
                     Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp)) {
                         CompositionLocalProvider(LocalContentColor provides AlertDialogDefaults.iconContentColor) { it() }
@@ -329,11 +358,14 @@ private fun InlineAlert(
                         }
                     }
                 }
-                // Last to give room, so the buttons stay in sight over a long list.
+                // Last to give room, so the buttons stay in sight over a long list; the same nodes either way, so
+                // what has the remote keeps it as the keyboard comes and goes.
                 text?.let {
-                    Box(Modifier.weight(1f, fill = false).padding(bottom = 24.dp)) {
-                        CompositionLocalProvider(LocalContentColor provides AlertDialogDefaults.textContentColor) {
-                            ProvideTextStyle(MaterialTheme.typography.bodyMedium) { it() }
+                    Box(Modifier.then(if (typing) Modifier else Modifier.weight(1f, fill = false)).padding(bottom = 24.dp)) {
+                        Column(Modifier.then(if (typing) Modifier else Modifier.verticalScroll(own)).then(KeepsInSight(typing))) {
+                            CompositionLocalProvider(LocalContentColor provides AlertDialogDefaults.textContentColor) {
+                                ProvideTextStyle(MaterialTheme.typography.bodyMedium) { it() }
+                            }
                         }
                     }
                 }
@@ -343,6 +375,58 @@ private fun InlineAlert(
                 }
             }
         }
+    }
+}
+
+/**
+ * Keeps in sight what in an [InlineAlert]'s text has the remote, as the field it moved to, as the keyboard
+ * comes or goes, [typing]. As it comes, the text stops scrolling on its own and the whole dialog scrolls from its top,
+ * which put a field under a long text out of sight, and Compose only keeps in sight what was in sight before the room
+ * shrank (Issue #1530).
+ */
+private data class KeepsInSight(private val typing: Boolean) : ModifierNodeElement<KeepsInSightNode>() {
+    override fun create() = KeepsInSightNode()
+
+    override fun update(node: KeepsInSightNode) = node.again()
+}
+
+private class KeepsInSightNode : Modifier.Node(), BringIntoViewModifierNode, FocusEventModifierNode, LayoutAwareModifierNode {
+    // What in the text was brought into view, as the field the remote moved to, in the text's own terms, asked for
+    // as it's needed, as a field grows as it takes the remote. Its cursor, brought into view after, overlaps it and
+    // leaves the whole field kept; another field, as in a focus group where focus stays in the text, replaces it.
+    private var shown: (() -> Rect?)? = null
+    private var focused = false
+    // Whether to show it again once the text is placed anew, for the keyboard come or gone, with what scrolls it.
+    private var again = false
+
+    override fun onFocusEvent(focusState: FocusState) {
+        focused = focusState.hasFocus
+        // Told again and again while it has it, and after the field asked to be shown.
+        if (!focused) shown = null
+    }
+
+    override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) {
+        val here = here@{
+            // None once it's gone, as when a child with its own bounds leaves before the next takes its place.
+            if (!childCoordinates.isAttached) return@here null
+            val rect = boundsProvider() ?: return@here null
+            Rect(requireLayoutCoordinates().localPositionOf(childCoordinates, rect.topLeft), rect.size)
+        }
+        val kept = shown?.invoke()
+        if (kept == null || here()?.overlaps(kept) == false) shown = here
+        bringIntoView(here)
+    }
+
+    /** The keyboard come or gone: what was last brought into view is shown again once the text is placed anew. */
+    fun again() {
+        again = true
+    }
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        if (!again) return
+        again = false
+        val field = shown ?: return
+        if (focused) coroutineScope.launch { bringIntoView(field) }
     }
 }
 

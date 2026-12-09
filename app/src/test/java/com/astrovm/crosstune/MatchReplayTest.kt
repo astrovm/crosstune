@@ -4,12 +4,15 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
-import org.junit.Assert.assertTrue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.rules.TemporaryFolder
 import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.IOException
@@ -22,6 +25,9 @@ import java.util.concurrent.ConcurrentHashMap
  */
 @RunWith(RobolectricTestRunner::class)
 class MatchReplayTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
 
     private val fake = FakeSpotify()
     private val missingLocalizations = ConcurrentHashMap.newKeySet<String>()
@@ -44,22 +50,43 @@ class MatchReplayTest {
     }
 
     @Test
+    fun probeRecordsAppQueriesByIndexAndWaitsForTheirAnswers() {
+        dir = folder.root
+        val plain = JSONObject().put("title", "Song").put("artist", "Artist").put("query", "Song Artist")
+        val edition = JSONObject(plain.toString()).put("title", "Song (2024 Remaster)")
+            .put("query", "Song (2024 Remaster) Artist")
+        val songs = listOf(plain, edition)
+        assertThrows(AssertionError::class.java) { readyQueries(songs, probe = false) }
+        val out = File(dir, "app-queries.json")
+        assertFalse(out.exists())
+        assertFalse(readyQueries(songs, probe = true))
+        val recorded = out.readText()
+        val queries = JSONObject(recorded)
+        assertEquals(setOf("1"), queries.keys().asSequence().toSet())
+        assertEquals("Song Artist", queries.getJSONObject("1").getString("app"))
+        assertEquals("Song (2024 Remaster) Artist", queries.getJSONObject("1").getString("captured"))
+
+        edition.put("capturedQuery", edition.getString("query")).put("query", "Song Artist")
+        assertTrue(readyQueries(songs, probe = true))
+        assertEquals(recorded, out.readText())
+        assertTrue(readyQueries(songs, probe = false))
+    }
+
+    @Test
     fun replay() {
         val given = System.getenv("MATCHCHECK_DIR")?.let(::File)
         assumeTrue(given != null && File(given, "replay.json").isFile)
         dir = requireNotNull(given)
-        proofs = if (System.getenv("MATCHCHECK_PROBE") == "1") JSONObject() else {
+        val probe = System.getenv("MATCHCHECK_PROBE") == "1"
+        proofs = if (probe) JSONObject() else {
             File(dir, "candidate-proofs.json").takeIf(File::isFile)?.let { JSONObject(it.readText()) } ?: JSONObject()
         }
-        aliases = if (System.getenv("MATCHCHECK_PROBE") == "1") JSONObject() else {
+        aliases = if (probe) JSONObject() else {
             File(dir, "artist-aliases.json").takeIf(File::isFile)?.let { JSONObject(it.readText()) } ?: JSONObject()
         }
         val songs = JSONArray(File(dir, "replay.json").readText()).let { all -> (0 until all.length()).map(all::getJSONObject) }
-        val wrongQueries = songs.filter { song ->
-            val query = song.optString("query")
-            query.isNotEmpty() && query != searchQuery(MusicMetadata(song.getString("title"), song.getString("artist")))
-        }.map { it.optString("query") }
-        assertTrue("captured queries differ from the app's searches: $wrongQueries", wrongQueries.isEmpty())
+        // A probe with mismatched queries only discovers what to capture, never plays back the old answers.
+        if (!readyQueries(songs, probe)) return
         // Every answer is read now, once, and served from here: one that can't be read, missing or not allowed, would be
         // taken for a lookup that failed, and every song would open nothing, the same on main and the branch, which reads
         // as a pass. Read again later, one that went away meanwhile would do the same.
@@ -77,6 +104,20 @@ class MatchReplayTest {
         File(dir, "missing-aliases.json").writeText(JSONArray(missingAliases.sorted()).toString())
         if (System.getenv("MATCHCHECK_REQUIRE_PROOFS") == "1") assertTrue("Missing candidate Apple searches: $missingProofs", missingProofs.isEmpty())
         if (System.getenv("MATCHCHECK_REQUIRE_PROOFS") == "1") assertTrue("Missing artist aliases: $missingAliases", missingAliases.isEmpty())
+    }
+
+    private fun readyQueries(songs: List<JSONObject>, probe: Boolean): Boolean {
+        val replacements = JSONObject()
+        val wrong = songs.mapIndexedNotNull { index, song ->
+            val app = searchQuery(MusicMetadata(song.getString("title"), song.getString("artist")))
+            val prepared = song.getString("query")
+            val captured = song.optString("capturedQuery", prepared)
+            if (captured != app) replacements.put(index.toString(), JSONObject().put("captured", captured).put("app", app))
+            index.takeIf { prepared != app }
+        }
+        if (probe) File(dir, "app-queries.json").writeText(replacements.toString())
+        else assertTrue("captured queries differ from the app's searches at indices $wrong: run a probe and capture-queries", wrong.isEmpty())
+        return wrong.isEmpty()
     }
 
     private fun replay(songs: List<JSONObject>, kept: List<Map<String, String?>>, appleDown: Boolean, both: Boolean) {

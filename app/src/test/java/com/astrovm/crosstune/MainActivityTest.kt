@@ -104,6 +104,11 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
+import androidx.compose.ui.unit.DpSize
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import androidx.glance.appwidget.runComposition
+import androidx.glance.ExperimentalGlanceApi
 import org.junit.Test
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
@@ -2373,6 +2378,24 @@ class MainActivityTest {
     fun aRecentAlbumFoundBeforeLinksCountedIsLookedUpAgain() =
         assertRecentAlbumOpens(storedAt = beforeLinksCounted, opened = "https://tidal.com/browse/album/8", searches = 1)
 
+    /**
+     * PR #1473: what was found before a credit's guests and separators were read in wide and styled letters, and before a
+     * separator that starts a credit was read as part of its name, as "X JAPAN", is found again, even at the last version
+     * main kept anything at.
+     */
+    @Test
+    fun aRecentAlbumFoundBeforeWideCreditsWereReadIsLookedUpAgain() =
+        assertRecentAlbumOpens(storedAt = HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, opened = "https://tidal.com/browse/album/8", searches = 1)
+
+    @Test
+    fun aRecentTidalAlbumSavedAt21IsLookedUpAgain() {
+        val expected = "https://tidal.com/browse/album/8"
+        assertRecentAlbumOpens(storedAt = 21, opened = expected, searches = 1)
+        assertEquals(MATCH_VERSION, recentRecordsVersion())
+        assertEquals(expected, openRecentRecord())
+        assertEquals(1, recordSearches())
+    }
+
     @Test
     fun aRecentAlbumFoundSinceLinksCountedOpensWhatItKept() =
         assertRecentAlbumOpens(storedAt = null, opened = "https://tidal.com/browse/album/7", searches = 0)
@@ -2509,7 +2532,7 @@ class MainActivityTest {
         val link = checkNotNull(MusicLinks.linkFor("https://soundcloud.com/band/sets/record"))
         val kept = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
         // An album's version now, on any service but TIDAL.
-        val albumsVersion = maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
+        val albumsVersion = maxOf(BASE_MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
         HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Record", "Band", ItemType.PLAYLIST), mapOf("TIDAL" to kept)))
         val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
         stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", albumsVersion)
@@ -2601,6 +2624,107 @@ class MainActivityTest {
         assertEquals("The Album", saved.metadata.album)
         assertEquals(retry, saved.destinationLinks["YOUTUBE_MUSIC"]?.retry)
         assertTrue(fake.requestedUrls.none { "music.youtube.com" in it })
+    }
+
+    private fun recentSavedByTheOldYouTubeMusicMatcher(url: String, exact: Boolean): String {
+        val source = "https://open.spotify.com/track/$TRACK_ID"
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).putString(HistoryStore.KEY_HISTORY, """[
+            {"type":"TRACK","id":"$TRACK_ID","url":"$source","title":"Song","artist":"Artist","destinations":{
+            "YOUTUBE_MUSIC":{"url":"$url","exact":$exact,"matchingEnabled":true,"matcher":18}}}]""").commit()
+        return source
+    }
+
+    private fun recentSongRow(title: String, album: String, id: String) = """{"musicResponsiveListItemRenderer":{
+        "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$title"}]}}},
+        {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Artist • $album • 1:30"}]}}}],
+        "playlistItemData":{"videoId":"$id"}}}"""
+
+    private fun answerRecentSong(request: okhttp3.Request): okhttp3.Response =
+        FakeSpotify.html(request, """{"contents":[${recentSongRow("Song", "Studio", "studio00000")}]}""")
+
+    @Test
+    fun recentReplacesTheOldKaraokeAnswerWithTheSong() {
+        val old = "https://music.youtube.com/watch?v=karaoke0000"
+        val source = recentSavedByTheOldYouTubeMusicMatcher(old, exact = true)
+        val karaoke = recentSongRow("ソング (カラオケ)", "Karaoke Picks", "karaoke0000")
+        val studio = recentSongRow("Song", "Studio", "studio00000")
+        fake.handler = { request ->
+            val response = when {
+                request.url.host == "music.youtube.com" -> """{"contents":[$karaoke,$studio]}"""
+                request.url.host == "itunes.apple.com" && request.url.queryParameter("country") == "US" ->
+                    """{"results":[{"trackId":7,"trackName":"Song","artistName":"Artist","trackTimeMillis":90000,"collectionName":"Live at Budokan"}]}"""
+                else -> """{"results":[]}"""
+            }
+            FakeSpotify.html(request, response)
+        }
+        launch()
+        fun openSong(): String? {
+            click(string(R.string.history_open, "Song"))
+            waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+            return nextStartedActivity()?.dataString
+        }
+        fun searches() = fake.requestedUrls.count { "music.youtube.com/youtubei" in it }
+
+        val expected = "https://music.youtube.com/watch?v=studio00000"
+        assertEquals(expected, openSong())
+        val searched = searches()
+        assertTrue("YouTube Music was searched again", searched > 0)
+        val saved = HistoryStore(prefs()).load().single { it.link.url == source }.destinationLinks.getValue("YOUTUBE_MUSIC")
+        assertEquals(PreparedLink(expected, exact = true, matchingEnabled = true), saved)
+        assertEquals(expected, openSong())
+        assertEquals("The replacement keeps opening without another lookup", searched, searches())
+    }
+
+    @Test
+    fun recentLooksUpAnOldYouTubeMusicMissAgain() {
+        val source = recentSavedByTheOldYouTubeMusicMatcher("https://music.youtube.com/search?q=Song+Artist", exact = false)
+        fake.handler = ::answerRecentSong
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        composeRule.runOnIdle { model.openRecent(source) }
+        waitUntil { fake.requestedUrls.any { "music.youtube.com/youtubei" in it } }
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://music.youtube.com/watch?v=studio00000", nextStartedActivity()?.dataString)
+    }
+
+    @Test
+    fun recentKeepsAnOldYouTubeMusicAnswerOfflineUntilItCanBeReplaced() {
+        val old = "https://music.youtube.com/watch?v=karaoke0000"
+        val source = recentSavedByTheOldYouTubeMusicMatcher(old, exact = true)
+        fake.handler = { throw java.io.IOException("offline") }
+        val offline = ViewModelProvider(launch())[MainViewModel::class.java]
+        composeRule.runOnIdle { offline.openRecent(source) }
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals(old, nextStartedActivity()?.dataString)
+        assertTrue(fake.requestedUrls.any { "music.youtube.com/youtubei" in it })
+        // A write unrelated to matching must not stamp the old answer with the new matcher's version.
+        HistoryStore(prefs()).update(source, MusicMetadata("Song", "Artist", artworkUrl = "https://example.com/song.png"))
+        val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
+            .getJSONObject("destinations").getJSONObject("YOUTUBE_MUSIC")
+        assertEquals(18, stored.getInt("matcher"))
+        checkNotNull(controller).destroyAndSettle()
+        fake.handler = ::answerRecentSong
+        val online = ViewModelProvider(launch())[MainViewModel::class.java]
+        composeRule.runOnIdle { online.openRecent(source) }
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://music.youtube.com/watch?v=studio00000", nextStartedActivity()?.dataString)
+        assertEquals(MATCH_VERSION, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
+            .getJSONObject("destinations").getJSONObject("YOUTUBE_MUSIC").getInt("matcher"))
+    }
+
+    @Test
+    fun anOldMissShownInCrosstuneIsNotACurrentMissWhileOffline() {
+        val search = "https://music.youtube.com/search?q=Song%20Artist"
+        val source = recentSavedByTheOldYouTubeMusicMatcher(search, exact = false)
+        prefs().edit().putBoolean("links_in_crosstune", true).putBoolean("play_right_away", false).commit()
+        fake.handler = { throw IOException("offline") }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        composeRule.runOnIdle { model.openRecent(source) }
+        waitUntil { fake.requestedUrls.any { "music.youtube.com/youtubei" in it } }
+        composeRule.runOnIdle {
+            assertFalse(model.uiState.resultMissing)
+            assertEquals(search, model.destinationUrl())
+            assertEquals(18, HistoryStore(prefs()).load().single().destinationLinks["YOUTUBE_MUSIC"]?.olderMatcher)
+        }
     }
 
     @Test
@@ -2795,7 +2919,7 @@ class MainActivityTest {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
         savePlaylist((1..51).map { MusicMetadata("Song $it", "Band") })
         // Every song was found before, so only the playlist is asked of YouTube.
-        val found = (1..51).joinToString(",") { """["find@$MATCH_VERSION|YOUTUBE_MUSIC|TRACK|Song $it|Band|","https://music.youtube.com/watch?v=video${it.toString().padStart(6, '0')}"]""" }
+        val found = (1..51).joinToString(",") { """["find@${matchVersion(MusicService.YOUTUBE_MUSIC, ItemType.TRACK)}|YOUTUBE_MUSIC|TRACK|Song $it|Band|","https://music.youtube.com/watch?v=video${it.toString().padStart(6, '0')}"]""" }
         java.io.File(app.cacheDir, "lookups.json").writeText("[$found]")
         var asked = ""
         fake.handler = { request ->
@@ -2989,6 +3113,63 @@ class MainActivityTest {
         // Android drops shortcuts hidden from the launcher, so there they use the copied link.
         assertEquals(MainActivity.ACTION_PASTE_FROM_CLIPBOARD, checkNotNull(deezer.intent) { "Expected deezer.intent to be non-null" }.action)
         assertEquals(MainActivity.PASTE_ALIAS, checkNotNull(checkNotNull(deezer.intent) { "Expected deezer.intent to be non-null" }.component) { "Expected deezer.intent.component to be non-null" }.className)
+    }
+
+    @Test
+    fun theShareSheetsShortcutsChangeLanguageWithTheApp() {
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        respondWithTrack("No Cover", "Artist · Song")
+        launch()
+        resolveTyped()
+        waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 4 }
+        fun labels() = dynamicShortcuts().sortedBy { it.rank }.map { it.shortLabel.toString() }
+        assertEquals(listOf("No Cover", "Deezer", string(R.string.share_link_button), string(R.string.show_song_short)), labels())
+
+        openSettings()
+        composeRule.onNodeWithText(string(R.string.setting_language)).performScrollTo().performClick()
+        composeRule.onNodeWithText("Deutsch").performClick()
+        waitUntil(TIMEOUT_MS) { labels() == listOf("No Cover", "Deezer", "Link teilen", "Song zeigen") }
+        AppLanguage.set(checkNotNull(controller) { "Expected controller to be non-null" }.get(), null)
+    }
+
+    @OptIn(ExperimentalGlanceApi::class)
+    @Test
+    @Config(sdk = [26])
+    fun belowAndroid13APickedLanguageIsSavedAndTheShortcutsAndAWidgetDrawingTakeIt() {
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        respondWithTrack("No Cover", "Artist · Song")
+        val activity = launch()
+        assertFalse(activity.isDestroyed)
+        resolveTyped()
+        waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 4 }
+        fun labels() = dynamicShortcuts().sortedBy { it.rank }.map { it.shortLabel.toString() }
+        val drawn = java.util.concurrent.LinkedBlockingQueue<android.widget.RemoteViews>()
+        val widget = CoroutineScope(Dispatchers.Default).launch {
+            LyricsWidget().runComposition(app, sizes = listOf(DpSize(40.dp, 40.dp))).collect { drawn.put(it) }
+        }
+        try {
+            fun says(word: String): Boolean {
+                val views = drawn.poll() ?: return false
+                return views.apply(app, android.widget.FrameLayout(app)).let { root ->
+                    generateSequence(listOf<android.view.View>(root)) { level -> level.flatMap { (it as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map(g::getChildAt) }.orEmpty() }.ifEmpty { null } }
+                        .flatten().any { it.contentDescription?.toString() == word }
+                }
+            }
+            waitUntil(TIMEOUT_MS) { says(string(R.string.widget_lyrics_label)) }
+
+            openSettings()
+            composeRule.onNodeWithText(string(R.string.setting_language)).performScrollTo().performClick()
+            composeRule.onNodeWithText("Deutsch").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(activity.isDestroyed)
+            // Saved by Crosstune, as Android 8 has nowhere to keep it.
+            assertEquals("de", prefs().getString("language", null))
+            waitUntil(TIMEOUT_MS) { labels() == listOf("No Cover", "Deezer", "Link teilen", "Song zeigen") }
+            waitUntil(TIMEOUT_MS) { says("Songtext") }
+        } finally {
+            widget.cancel()
+            prefs().edit().remove("language").commit()
+        }
     }
 
     @Test

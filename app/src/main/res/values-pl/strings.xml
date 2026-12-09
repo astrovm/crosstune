@@ -95,7 +95,7 @@
     <string name="keep_offline_label">Pobierz</string>
     <string name="keep_offline">Zachowaj offline</string>
     <string name="kept_offline">Zachowane offline. Dotknij, aby usunąć</string>
-    <string name="keeping_offline">Zapisywanie offline przez Wi-Fi</string>
+    <string name="keeping_offline">Zapisywanie offline w sieci bez limitu danych</string>
     <string name="offline_out_of_space">Brak miejsca na offline. Zwiększ limit w Ustawieniach</string>
     <string name="setting_offline_space">Miejsce na utwory offline</string>
     <string name="setting_offline_likes">Pobieraj też w aplikacji muzycznej</string>
