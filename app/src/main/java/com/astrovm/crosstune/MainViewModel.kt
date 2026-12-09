@@ -3278,7 +3278,7 @@ internal class MainViewModel(
 
     /** Words borrowed offline still need a lookup, and work in progress can be kept when it finishes. */
     private fun wordsReadyToKeep(): Boolean =
-        !lyricsFromFallback && uiState.lyrics.isNotEmpty() && !uiState.isLoadingLyrics && lyricsJob?.isActive != true &&
+        !lyricsFromFallback && found?.retryTiming != true && uiState.lyrics.isNotEmpty() && !uiState.isLoadingLyrics && lyricsJob?.isActive != true &&
             readingsJob?.isActive != true && restoreJob?.isActive != true && !uiState.learning.translating && !uiState.chords.loading
 
     /**
@@ -3338,7 +3338,10 @@ internal class MainViewModel(
         // No copy is looked for then, and they're kept for good, so none is next time either.
         if (byHand(song)) return finder.keep(song, found)
         val better = finder.retimed(song, found) as? LyricsFinder.Lyrics.Found ?: return
-        if (better.lines == found.lines) return
+        if (better.lines == found.lines) {
+            if (better.retryTiming != found.retryTiming && shown(song)) this.found = better
+            return
+        }
         // Or put in time by hand while the copies were looked for, which kept the better times meanwhile.
         if (byHand(song)) return finder.keep(song, found)
         if (!mayRetime(song)) return
@@ -4361,7 +4364,7 @@ internal class MainViewModel(
 
     /** The first line heard in [sung], [shift] off from the [lines] shown, and the points it puts them at, over [points]. Lines heard but none told where, the first is [shift] off. */
     private fun heardAt(sung: Sung, clock: PlaybackClock, lines: List<LyricLine>, shift: Long, points: List<SyncPoint>): Pair<Int, List<SyncPoint>> {
-        val placed = SungAlignment.linesMs(sung, clock::positionAt, lines, shift).ifEmpty { mapOf(lines.indexOfFirst { it.timeMs + shift >= clock.positionAt(sung.startedAtMs) }.coerceAtLeast(0) to null) }
+        val placed = SungAlignment.linesMs(sung, clock::positionAt, lines, shift).ifEmpty { mapOf(SungAlignment.firstSungFrom(lines, shift, clock.positionAt(sung.startedAtMs)) to null) }
         return placed.keys.first() to placed.entries.fold(points) { kept, (at, ms) -> LyricsSync.with(kept, SyncPoint(foundLines[at].timeMs, ms ?: (lines[at].timeMs + shift))) }
     }
 
@@ -5004,7 +5007,7 @@ internal class MainViewModel(
      */
     fun syncLine(index: Int) {
         val song = uiState.lyricsFor ?: return
-        val line = foundLines.getOrNull(index) ?: return
+        val line = foundLines.getOrNull(index)?.takeIf { it.heard } ?: return
         val position = uiState.following?.clock?.positionAt(now()) ?: return
         handTimed(song)
         val point = SyncPoint(line.timeMs, position.coerceAtLeast(0L))
@@ -5041,7 +5044,7 @@ internal class MainViewModel(
 
     private fun nudge(deltaMs: Long) {
         val song = uiState.lyricsFor ?: return
-        val first = foundLines.firstOrNull() ?: return
+        val first = foundLines.firstOrNull { it.heard } ?: return
         if (syncPoints.isEmpty() && moveGap(song, deltaMs, handGap?.lineMs ?: first.timeMs)) return
         setSync(song, if (syncPoints.isEmpty()) listOf(SyncPoint(first.timeMs, first.timeMs + deltaMs)) else syncPoints.map { it.copy(songMs = it.songMs + deltaMs) })
     }

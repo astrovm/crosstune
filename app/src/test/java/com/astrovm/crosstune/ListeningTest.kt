@@ -6314,6 +6314,48 @@ class ListeningTest {
     }
 
     @Test
+    fun lyricsOpenedAgainRetryTheLocalTimingThatDidNotAnswer() {
+        val artist = "Cloud Harbor"
+        val song = MusicMetadata("$artist - Winter X Tide", artist, lengthMs = 140_000, url = "file:///music/fake.ogg")
+        val hearing = FakeHearing()
+        listeningAlong(hearing)
+        allowMicrophone()
+        val first = "The light is low beside the water"
+        val second = "I count the boats beyond the harbor"
+        val initialsFailed = java.util.concurrent.atomic.AtomicBoolean()
+        val page = """{"contents":{"elementRenderer":{"newElement":{"type":{"componentType":{"model":{"timedLyricsModel":{"lyricsData":{"timedLyricsData":[
+            {"lyricLine":"$first","cueRange":{"startTimeMilliseconds":"2000"}},
+            {"lyricLine":"$second","cueRange":{"startTimeMilliseconds":"7000"}}]}}}}}}}}}"""
+        val row = """{"musicResponsiveListItemRenderer":{"playlistItemData":{"videoId":"fake-initials"},"flexColumns":[
+            {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"W X T"}]}}},
+            {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$artist"},{"text":" • "},{"text":"A release"}]}}}]}}"""
+        fake.handler = { request ->
+            when {
+                request.url.host == "lrclib.net" -> FakeSpotify.html(request,
+                    """[{"trackName":"Winter X Tide","artistName":"$artist","plainLyrics":"$first\n$second"}]""")
+                request.url.encodedPath == "/youtubei/v1/search" && "\"query\":\"W X T $artist\"" in FakeSpotify.bodyOf(request) ->
+                    if (!initialsFailed.getAndSet(true)) {
+                        FakeSpotify.html(request, "unavailable", code = 503)
+                    } else FakeSpotify.html(request, row)
+                request.url.encodedPath == "/youtubei/v1/next" -> FakeSpotify.html(request, """{"browseId":"MPLY_fake","panel":{"playlistPanelVideoRenderer":""" +
+                    """{"videoId":"fake-initials","title":{"runs":[{"text":"W X T"}]},"longBylineText":{"runs":[{"text":"$artist"}]},"lengthText":{"runs":[{"text":"2:20"}]},"musicVideoType":"MUSIC_VIDEO_TYPE_ATV"}}}""")
+                request.url.encodedPath == "/youtubei/v1/browse" -> FakeSpotify.html(request, page)
+                request.url.host == "music.163.com" -> FakeSpotify.html(request, """{"result":{"songs":[]}}""")
+                else -> FakeSpotify.html(request, """{"results":[]}""")
+            }
+        }
+        hearing.next.trySend(Heard.Song(song, null, 2_000, SystemClock.elapsedRealtime()))
+        launch(MainActivity.lyricsIntent(app))
+        waitForText("$first\n$second")
+        waitUntil(TIMEOUT_MS) { initialsFailed.get() && !controllerModel().findingWords }
+        assertTrue(controllerModel().uiState.lyricLines.isEmpty())
+        closeWords()
+        click(string(R.string.lyrics_button))
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricLines.map { it.timeMs } == listOf(2_000L, 7_000L) }
+        assertTrue(shown(first))
+    }
+
+    @Test
     fun theLyricsButtonOnTheMainScreenNamesTheSongAndShowsItsWords() {
         val hearing = FakeHearing()
         listeningAlong(hearing)

@@ -243,6 +243,9 @@ class TvPlayTest {
         assertEquals(0, params(floating.get()).flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         // Nothing of YouTube's video shows through it, as it would through the visuals on a TV.
         assertEquals(PixelFormat.OPAQUE, params(floating.get()).format)
+        // The keyboard is left to the screen, as in the app's own window, rather than counted twice (Issue #1530):
+        // left to choose, Android slides a window up for it unless something in it is said to scroll.
+        assertTrue(overlays(floating.get()).single().isScrollContainer)
 
         // Once it plays there, its words show over it, and Crosstune stays behind.
         playing()

@@ -22,6 +22,39 @@ class RecordingKeyTest {
         assertNull(RecordingKey.asPlayed(opened, song.copy(recordingId = "player:other")).instrumentalAlbum)
     }
 
+    @Test fun filesAndKnownLocalLibrariesNotStreamingLinksGetTheFileFallback() {
+        assertTrue(RecordingKey.localFile(song.copy(url = "/storage/music/fake.flac")))
+        assertTrue(RecordingKey.localFile(song.copy(url = "content://media/external/audio/media/1")))
+        assertTrue(RecordingKey.localFile(song.copy(recordingId = "unknown:file:///music/fake.flac")))
+        assertTrue(RecordingKey.localFile(song.copy(recordingId = "com.rhmsoft.pulsar:42")))
+        assertTrue(RecordingKey.localFile(song.copy(recordingId = "org.fossify.musicplayer:105", lengthMs = 358_999)))
+        assertTrue(RecordingKey.localFile(song.copy(url = " ", recordingId = "org.fossify.musicplayer:105")))
+        assertTrue(RecordingKey.localFile(song.copy(playedBy = "org.fossify.musicplayer")))
+        for (player in listOf(
+            "com.simplemobiletools.musicplayer", "com.maxmpz.audioplayer", "com.piyush.music", "org.oxycblt.auxio",
+            "code.name.monkey.retromusic", "com.sec.android.app.music", "org.akanework.gramophone",
+            "ch.blinkenlights.android.vanilla", "com.foobar2000.foobar2000", "com.aimp.player", "org.lineageos.twelve"
+        )) {
+            assertTrue(player, RecordingKey.localFile(song.copy(recordingId = "$player:1")))
+        }
+        assertFalse(RecordingKey.localFile(song))
+        assertFalse(RecordingKey.localFile(song.copy(url = "//example.com/music/fake.flac")))
+        assertFalse(RecordingKey.localFile(song.copy(recordingId = "com.spotify.music:42")))
+        assertFalse(RecordingKey.localFile(song.copy(playedBy = "com.spotify.music")))
+        assertFalse(RecordingKey.localFile(song.copy(recordingId = "com.spotify.music:42", playedBy = "org.fossify.musicplayer")))
+        assertFalse(RecordingKey.localFile(song.copy(recordingId = "in.krosbits.musicolet:42", url = "https://youtu.be/abcdefghijk")))
+        assertFalse(RecordingKey.localFile(song.copy(playedBy = "org.fossify.musicplayer", url = "https://youtu.be/abcdefghijk")))
+        val nonLocal = MusicService.entries.flatMap { it.appPackages } +
+            Frontend.entries.mapNotNull { it.packageName } +
+            listOf(
+                RadioGarden.PACKAGE, "com.android.chrome", "org.mozilla.firefox", "com.brave.browser",
+                "com.microsoft.emmx", "com.sec.android.app.sbrowser", "com.hiby.music", "com.extreamsd.usbaudioplayerpro"
+            )
+        for (app in nonLocal) {
+            assertFalse(app, RecordingKey.localFile(song.copy(recordingId = "$app:42")))
+        }
+    }
+
     @Test fun anAppThatGivesNoLinkLeavesTheOneTheSongWasOpenedBy() {
         val opened = song.copy(url = "https://music.youtube.com/watch?v=abcdefghijk")
         val played = RecordingKey.asPlayed(opened, song.copy(lengthMs = 200_000, recordingId = "music:duration:200000"))

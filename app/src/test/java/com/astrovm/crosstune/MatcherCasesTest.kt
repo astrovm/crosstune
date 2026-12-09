@@ -733,6 +733,13 @@ class MatcherCasesTest {
     }
 
     @Test
+    fun thePickerDoesNotTreatAnInstrumentalLiveVideoAsTheStudioInstrumental() {
+        val search = Case("live instrumental", null, title = "Fake Song (Instrumental)", picked = 0,
+            videos = listOf(video("Fake Song (Instrumental) - Live", "1:34", "Fan")))
+        assertEquals(null, find(search))
+    }
+
+    @Test
     fun thePickerCanRecognizeATranslatedTitleBeforeItsLyricsCaption() {
         val case = Case("lyrics captions", "video0", title = "Let's go travel", japan = japanese("旅に出よう"), picked = 0)
         for (caption in listOf(" Lyrics", " Lyrics　Video", " ".repeat(20_000) + "LYRICS")) {
@@ -1344,6 +1351,7 @@ class MatcherCasesTest {
         val takes = listOf(
             Triple("Fake Song (2012 Remaster)(Live)", live, "song1"),
             Triple("Fake Song (2012 Remaster)(Live)", studio, "song0"),
+            Triple("Fake Song (Live)", studio, null),
             Triple("Fake Song - Live- 2012 Remaster - Mono", live, "song0"),
             Triple("Fake Song - Live -2012 Remaster - Mono", live, "song0"),
             Triple("Fake Song - Live - 2012 Remaster - Mono", live, "song1"),

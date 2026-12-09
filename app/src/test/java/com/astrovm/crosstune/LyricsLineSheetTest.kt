@@ -61,6 +61,7 @@ import org.junit.Assert.assertEquals
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.text.style.TextDecoration
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -130,6 +131,24 @@ class LyricsLineSheetTest {
     }
 
     private val study = hasTestTag(STUDY_LINE_TAG)
+
+    @Test
+    fun whileTheWordsArePutInTimeALineWithNoTimeIsNotSaidToBeSungNow() {
+        val synced = mutableListOf<Int>()
+        val lines = listOf(LyricLine(1_000, "Night sky"), LyricLine(LyricLine.UNMATCHED_CUE, "Stars"), LyricLine(3_000, "Moon"))
+        state = base(timed = true, lyrics = "Night sky\nStars\nMoon").copy(lyricLines = lines)
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, ScreenActions(onSyncLine = { synced += it })) } }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Fix the timing").performClick()
+        compose.waitForIdle()
+        fun tapLabel(line: String) = compose.onNodeWithText(line).fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.label
+        assertEquals("Sung now", tapLabel("Moon"))
+        compose.onNodeWithText("Moon").performClick()
+        assertEquals(listOf(2), synced)
+        assertNotEquals("Sung now", tapLabel("Stars"))
+        compose.onNodeWithText("Stars").performClick()
+        assertEquals(listOf(2), synced)
+    }
 
     @Test
     fun aLineIsShownOnceWithItsWordsToTapAndSavedOrNot() {

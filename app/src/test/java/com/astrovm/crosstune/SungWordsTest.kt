@@ -78,6 +78,39 @@ class SungWordsTest {
     }
 
     @Test
+    fun linesNotTimedYetDontSayHowFarOffTheWordsAre() {
+        // A timing sheet placed only the last four lines; the others, heard all the same, have no time to be off from.
+        val untimed = song.mapIndexed { i, line -> if (i < 2) line.copy(timeMs = LyricLine.UNMATCHED_CUE) else line }
+        assertEquals(800L, SungAlignment.shiftMs(heard(song, 800), fromTheStart, untimed))
+        // Heard singing only lines it couldn't place, there's nothing to tell by, near or far.
+        val placedLast = song.mapIndexed { i, line -> if (i < 4) line.copy(timeMs = LyricLine.UNMATCHED_CUE) else line }
+        assertNull(SungAlignment.shiftMs(heard(song.take(4), 800), fromTheStart, placedLast))
+    }
+
+    @Test
+    fun singingHeardWithNoLineToldWhereStartsAtATimedLine() {
+        // A timing sheet couldn't place the first line or the last.
+        val lines = listOf(LyricLine(LyricLine.UNMATCHED_CUE, ""), LyricLine(3_000, "Blue"), LyricLine(6_000, "Green"), LyricLine(LyricLine.UNMATCHED_CUE, "Red"))
+        assertEquals(1, SungAlignment.firstSungFrom(lines, 500, 0))
+        assertEquals(2, SungAlignment.firstSungFrom(lines, 500, 4_000))
+        // A line sung just as it's picked up is the first.
+        assertEquals(1, SungAlignment.firstSungFrom(lines, 500, 3_500))
+        // Picked up as the last timed line is sung, it's that line: none timed starts after, and the first has no time.
+        assertEquals(2, SungAlignment.firstSungFrom(lines, 500, 7_000))
+        assertEquals(-1, SungAlignment.firstSungFrom(listOf(lines[0], lines[3]), 500, 0))
+    }
+
+    @Test
+    fun aLineAsFarFromTheWordsHeardAsALineMayBeIsStillPlaced() {
+        val line = listOf(LyricLine(10_000, "Under moon", words = listOf(TimedWord(10_000, "Under"), TimedWord(10_300, "moon"))))
+        // Both words heard at 12 s: a second off is as far as a line goes, before them or after.
+        val late = SungAlignment.HEARD_LATE_MS
+        val sung = Sung(0, listOf(HeardWord("Under", 12_000 + late), HeardWord("moon", 12_000 + late)))
+        assertEquals(mapOf(0 to 12_000L), SungAlignment.linesMs(sung, fromTheStart, line, 1_000))
+        assertEquals(mapOf(0 to 12_000L), SungAlignment.linesMs(sung, fromTheStart, line, 3_000))
+    }
+
+    @Test
     fun wordsAreMatchedHoweverTheyreWrittenOrHeard() {
         val written = timed("¡Corazón, sí!", "Él no sabe", "Dímelo ya", "Qué será", "Mañana es hoy", "Ven aquí")
         val heardAs = listOf("corazon", "Si.", "el", "No", "SABE", "dimelo", "ya", "que", "sera", "manana", "es", "hoy", "ven", "aqui")

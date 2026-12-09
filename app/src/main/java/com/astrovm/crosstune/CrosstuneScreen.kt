@@ -16,6 +16,8 @@ import androidx.compose.animation.core.ExperimentalTransitionApi
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -52,6 +54,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Checkbox
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -87,6 +91,7 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FabPosition
 import androidx.compose.material3.Icon
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -157,6 +162,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -754,13 +760,14 @@ private fun PageFrame(
     floatingActionButton: @Composable () -> Unit,
     body: @Composable () -> Unit
 ) {
+    val barHeight = remember { mutableIntStateOf(0) }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.surface,
         snackbarHost = snackbarHost,
         topBar = {
             if (title != null) {
-                Surface(color = MaterialTheme.colorScheme.surface) {
+                Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.givesWayTo(WindowInsets.ime, keeps = TopAppBarDefaults.windowInsets, page = ContentMaxWidth, full = barHeight)) {
                     // A large title can use another row without covering the page or losing its ending.
                     LeadAndWords(
                         lead = { Box { navigationIcon() } },
@@ -797,6 +804,33 @@ private fun PageFrame(
             body()
         }
     }
+}
+
+/**
+ * A page's top bar, out of the way while the [keyboard] leaves the page under it less room than the bar
+ * itself takes, as in a window wide and short, like a phone on its side: the field typed in shows over
+ * the keyboard rather than the title alone. Gone, it still keeps the room it [keeps] over the page, the
+ * status bar's, as the page goes under it. With the keyboard down, or room enough, it stays.
+ *
+ * Where the window is wider than the [page], the bar goes beside it instead, in the room at its start, if
+ * the bar fits there at its narrowest: its back arrow and actions stay in reach, for a remote, a keyboard
+ * or the screen reader, and its title is still read, with nothing over the page (Issue #1555).
+ */
+private fun Modifier.givesWayTo(keyboard: WindowInsets, keeps: WindowInsets, page: Dp, full: MutableIntState): Modifier = layout { measurable, constraints ->
+    val covered = keyboard.getBottom(this)
+    // How tall it is across the whole window, as it was last laid out there: once that's known, it's laid out again.
+    val tall = full.intValue
+    // The bar is given the whole window's height to fill, so what's left of it is the page's.
+    if (covered == 0 || constraints.maxHeight - covered - tall >= tall) {
+        val bar = measurable.measure(constraints)
+        full.intValue = bar.height
+        return@layout layout(bar.width, bar.height) { bar.place(0, 0) }
+    }
+    val beside = (constraints.maxWidth - page.roundToPx()) / 2
+    val fits = beside >= measurable.minIntrinsicWidth(constraints.maxHeight)
+    val bar = measurable.measure(Constraints(maxWidth = beside.coerceAtLeast(0)))
+    // Over the start of the page's room, where the page draws nothing.
+    layout(constraints.maxWidth, keeps.getTop(this)) { if (fits) bar.placeRelative(0, 0) }
 }
 
 /** Filling in a linked card's details doesn't replace the card or the control the remote is on. */
