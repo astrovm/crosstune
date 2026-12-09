@@ -3346,10 +3346,7 @@ internal class MainViewModel(
         val was = wordLines()
         // Words found in Latin letters that ChatGPT wrote in their own script stay so, each line with the line it was
         // written for, wherever the copy has it (Issue #1578).
-        restored = restored?.let { written ->
-            val now = better.lines.map { it.text }
-            MovedLines(found.lines.map { it.text }.ifEmpty { found.words.lines() }, now).from.mapIndexed { line, at -> at?.let(written::getOrNull) ?: now[line] }
-        }
+        restored = carryRestored(found, better)
         useFoundTiming(song, better)
         uiState = uiState.copy(lyricLines = shown(adjustedLines(syncPoints)), lyricsSynced = syncPoints.isNotEmpty(), lyricsTimedByEar = false, lyricsOffTake = timedForAnother(song))
         val moved = MovedLines(was, wordLines())
@@ -3365,6 +3362,12 @@ internal class MainViewModel(
         // They may end elsewhere now, so a place heard past the end of what plays may be in them, or no longer.
         keepInTime()
     }
+
+    private fun carryRestored(found: LyricsFinder.Lyrics.Found, better: LyricsFinder.Lyrics.Found): List<String>? =
+        restored?.let { written ->
+            val now = better.lines.map { it.text }
+            MovedLines(found.lines.map { it.text }.ifEmpty { found.words.lines() }, now).from.mapIndexed { line, at -> at?.let(written::getOrNull) ?: now[line] }
+        }
 
     /**
      * The words shown are in other lines now, as [moved] says, e.g. timed by another copy that leaves out their blank lines:
