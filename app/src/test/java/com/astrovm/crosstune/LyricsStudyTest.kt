@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -84,6 +86,67 @@ class LyricsStudyTest {
         compose.onNodeWithText("Practice").performClick()
         // Home again alone, line 2 now.
         assertEquals(listOf("choose [2] [] true"), calls)
+    }
+
+    @Test
+    fun untickedSavedLineStaysUntickedWhenAnotherCopyTimesIt() {
+        val untimed = kept("Walking down")
+        val untimedWord = kept("Home", line = "Home again")
+        var state by mutableStateOf(UiState(lyricsFor = song, lyrics = "Walking down\n\nHome again", savedLines = listOf(untimed, untimedWord)))
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
+        compose.onNodeWithContentDescription("Study").performClick()
+        compose.onNodeWithText("Choose lines").performClick()
+        compose.waitForIdle()
+        // Untick both the saved line and the saved word while untimed.
+        row("Walking down").performClick()
+        row("Home").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Save").assertIsEnabled()
+        // Another copy times the words without the blank line and times the saved lines too.
+        val timed = untimed.copy(startMs = 1_000L, endMs = 2_000L)
+        val timedWord = untimedWord.copy(startMs = 2_000L, endMs = 3_000L)
+        state = state.copy(
+            lyricLines = listOf(LyricLine(1_000, "Walking down"), LyricLine(2_000, "Home again")),
+            savedLines = listOf(timed, timedWord)
+        )
+        compose.waitForIdle()
+        // Both stay unticked even though SavedLine gained timestamps.
+        row("Walking down").assertIsOff()
+        row("Home").assertIsOff()
+        // Re-ticking the saved line removes it from the dropped list cleanly; only the saved word is removed.
+        row("Walking down").performClick()
+        compose.waitForIdle()
+        row("Walking down").assertIsOn()
+        compose.onNodeWithText("Save").performClick()
+        assertEquals(listOf("choose [] [Home] false"), calls)
+    }
+
+    @Test
+    fun untickedSavedLineTimedWhilePractisingKeepsPracticeCountRight() {
+        val untimed = kept("Walking down", translation = null)
+        var state by mutableStateOf(UiState(lyricsFor = song, lyrics = "Walking down\n\nHome again", savedLines = listOf(untimed)))
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
+        compose.onNodeWithContentDescription("Study").performClick()
+        compose.onNodeWithText("Practice this song").performClick()
+        compose.waitForIdle()
+        row("Walking down").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Practice").assertIsNotEnabled()
+        // Timed by another copy without the blank line, updating the kept line with timestamps.
+        val timed = untimed.copy(startMs = 1_000L, endMs = 2_000L)
+        state = state.copy(
+            lyricLines = listOf(LyricLine(1_000, "Walking down"), LyricLine(2_000, "Home again")),
+            savedLines = listOf(timed)
+        )
+        compose.waitForIdle()
+        row("Walking down").assertIsOff()
+        compose.onNodeWithText("Practice").assertIsNotEnabled()
+        // Picking the other line enables Practice and saves both changes at the new index.
+        row("Home again").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Practice").assertIsEnabled()
+        compose.onNodeWithText("Practice").performClick()
+        assertEquals(listOf("choose [1] [Walking down] true"), calls)
     }
 
     @Test

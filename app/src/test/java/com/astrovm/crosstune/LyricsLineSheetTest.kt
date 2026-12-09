@@ -226,6 +226,50 @@ class LyricsLineSheetTest {
     }
 
     @Test
+    fun aLineGoneFromTimedWordsClosesItsSheetEvenWhenUntimedLyricsHaveMoreLines() {
+        open(base(lyrics = "Night sky\n\nStars"), line = "Stars")
+        // Timed words drop Stars while state.lyrics still holds the untimed 3-line text.
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "Night sky")))
+        compose.waitForIdle()
+        compose.onAllNodes(study).assertCountEquals(0)
+    }
+
+    @Test
+    fun aLineWrittenInItsOwnScriptAndThenTimedWithoutBlankLineStaysOpen() {
+        // Untimed romaji with a blank line between verses; open line 2 ("tsuki").
+        open(base(lyrics = "yume\n\ntsuki"), line = "tsuki")
+        compose.onNode(study and hasText("tsuki")).assertExists()
+        // ChatGPT rewrites the untimed words in their own script in place.
+        state = state.copy(lyrics = "夢\n\n月", learning = state.learning.fresh(Script.JAPANESE).copy(fromRomaji = true))
+        compose.waitForIdle()
+        compose.onNode(study and hasText("月")).assertExists()
+        // Another copy then times the words without the blank line (index 2 -> 1; state.lyrics still has 3 lines).
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "夢"), LyricLine(2_000, "月")))
+        compose.waitForIdle()
+        compose.onNode(study and hasText("月")).assertExists()
+        compose.onNodeWithText("Save line").performClick()
+        assertEquals("toggle 1", calls.last())
+    }
+
+    @Test
+    fun aLineTimedWithoutBlankLineAndThenWrittenInItsOwnScriptStaysOpen() {
+        open(base(lyrics = "yume\n\ntsuki"), line = "tsuki")
+        // Another copy times the words without the blank line first (index 2 -> 1).
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "yume"), LyricLine(2_000, "tsuki")))
+        compose.waitForIdle()
+        // ChatGPT then rewrites the timed words in Japanese in place.
+        state = state.copy(
+            lyrics = "夢\n月",
+            lyricLines = listOf(LyricLine(1_000, "夢"), LyricLine(2_000, "月")),
+            learning = state.learning.fresh(Script.JAPANESE).copy(fromRomaji = true)
+        )
+        compose.waitForIdle()
+        compose.onNode(study and hasText("月")).assertExists()
+        compose.onNodeWithText("Save line").performClick()
+        assertEquals("toggle 1", calls.last())
+    }
+
+    @Test
     fun aLineKeptShowsSavedInTheSheet() {
         open(base(saved = listOf(SavedLine("Night sky", title = song.title, artist = song.artist))))
         compose.onNodeWithText("Saved").assertExists()

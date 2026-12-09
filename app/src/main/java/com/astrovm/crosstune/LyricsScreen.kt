@@ -513,8 +513,12 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         })
     }
     choosing?.let { practise -> ChooseLinesSheet(state, actions, practise, onDismiss = { choosing = null }) }
-    studying?.let { lineNowAt(it, studied, state.wordLines) }?.let { line ->
-        LineSheet(line, state, actions) {
+    val studiedLine = studying?.let { lineNowAt(it, studied, state.wordLines) }
+    if (studiedLine != null) {
+        val key = lineKeys(state.wordLines).getOrNull(studiedLine)
+        // Stay on this line if it is rewritten in place (e.g. romaji -> own script) or moves again later.
+        if (key != null && (studying != studiedLine || studied != key)) SideEffect { studying = studiedLine; studied = key }
+        LineSheet(studiedLine, state, actions) {
             studying = null
             actions.onDismissWord()
         }
@@ -1606,6 +1610,10 @@ internal fun ChooseLinesSheet(
     val ticked = { line: SongLine -> ticks[line.text] ?: (tickAll && !line.filler) }
     val picked = lines.filter(ticked).map { it.index }
     val dropped = remember(song) { mutableStateListOf<SavedLine>() }
+    // Kept lines may gain timestamps while the sheet is open, so match dropped ones by identity rather than full equality.
+    val isDropped = { saved: SavedLine -> dropped.any(saved::isSame) }
+    val drop = { saved: SavedLine, check: Boolean -> if (check) dropped.removeAll { it.isSame(saved) } else dropped.add(saved) }
+    val toDrop = kept.filter(isDropped)
     ScreenSheet(onDismiss, opener) {
         Column(modifier = Modifier.padding(bottom = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)) {
@@ -1618,13 +1626,9 @@ internal fun ChooseLinesSheet(
             LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
                 items(lines, key = { "line|${it.text}" }) { line ->
                     val saved = keptOf(line)
-                    val on = if (saved != null) saved !in dropped else ticked(line)
+                    val on = if (saved != null) !isDropped(saved) else ticked(line)
                     ChoiceRow(line.text, on, onChange = { check ->
-                        when {
-                            saved == null -> ticks[line.text] = check
-                            check -> dropped.remove(saved)
-                            else -> dropped.add(saved)
-                        }
+                        if (saved == null) ticks[line.text] = check else drop(saved, check)
                     }) {
                         if (line.newWords) {
                             AppIcon(R.drawable.ic_star, contentDescription = stringResource(R.string.learn_song_new_words), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
@@ -1641,13 +1645,13 @@ internal fun ChooseLinesSheet(
                     }
                 }
                 items(others, key = { "kept|${it.text}|${it.line}" }) { saved ->
-                    ChoiceRow(saved.text, saved !in dropped, below = saved.line, onChange = { check -> if (check) dropped.remove(saved) else dropped.add(saved) })
+                    ChoiceRow(saved.text, !isDropped(saved), below = saved.line, onChange = { check -> drop(saved, check) })
                 }
             }
             // Practised, it needs a line to practise; saved, something to change.
-            val left = kept.size - dropped.size + picked.size
-            ChooseLinesButton(practise, enabled = if (practise) left > 0 else picked.isNotEmpty() || dropped.isNotEmpty()) {
-                onSave(picked, dropped.toList())
+            val left = kept.size - toDrop.size + picked.size
+            ChooseLinesButton(practise, enabled = if (practise) left > 0 else picked.isNotEmpty() || toDrop.isNotEmpty()) {
+                onSave(picked, toDrop)
                 onDismiss()
             }
         }
@@ -3074,7 +3078,7 @@ private val WORDS = phoneRegex("""[\p{sc=Latin}\p{sc=Hangul}\p{N}'’.,!?:;&()\-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDismiss: () -> Unit) {
-    val text = state.lyricLines.getOrNull(index)?.text ?: state.lyrics.lines().getOrNull(index) ?: return
+    val text = state.wordLines.getOrNull(index) ?: return
     val learning = state.learning
     val reading = learning.lines.getOrNull(index)
     // Japanese loads its dictionary the first time, a moment better spent away from the screen. Until then, and
