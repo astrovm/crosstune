@@ -95,7 +95,7 @@
     <string name="keep_offline_label">Downloaden</string>
     <string name="keep_offline">Offline bewaren</string>
     <string name="kept_offline">Offline bewaard. Tik om te verwijderen</string>
-    <string name="keeping_offline">Wordt via wifi offline opgeslagen</string>
+    <string name="keeping_offline">Wordt via een onbeperkt netwerk offline opgeslagen</string>
     <string name="offline_out_of_space">Geen ruimte meer voor offline. Verhoog de limiet in Instellingen</string>
     <string name="setting_offline_space">Ruimte voor offline nummers</string>
     <string name="setting_offline_likes">Ook downloaden in je muziekapp</string>
