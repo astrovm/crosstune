@@ -45,6 +45,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -68,6 +69,12 @@ class MainActivity : ComponentActivity() {
 
     /** Apps that name a song playing nearby, looked up again whenever the app comes back. */
     private var recognizers by mutableStateOf(emptyList<SongRecognizer>())
+
+    /** The launcher's and share sheet's shortcuts, set as Recent changes and again in a language picked since. */
+    private lateinit var shortcuts: AppShortcuts
+
+    /** The language this screen was made in, so returning to it after picking another inside a cover makes it again. */
+    private var language: String? = null
 
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
@@ -684,6 +691,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        language = AppLanguage.current(this)
         chordWikiHost.attach(this, chordWikiFactory)
         enableEdgeToEdge()
         pendingClipboardRead = savedInstanceState?.getBoolean(STATE_PENDING_CLIPBOARD_READ) == true
@@ -696,7 +704,8 @@ class MainActivity : ComponentActivity() {
             incomingLink != null && !viewModel.uiState.handlingIncomingLink -> viewModel.resolveIncoming(incomingLink)
         }
 
-        val shortcuts = AppShortcuts(applicationContext, viewModel.artwork::load)
+        // Made here, not when first used: that can be while a screen's drawn, too late to make the view model.
+        shortcuts = AppShortcuts(applicationContext, viewModel.artwork::load)
         // What plays is watched while the screen is in sight, including when words cover another app.
         // Floating radio words also need fresh queue text, even while this activity is stopped.
         lifecycleScope.launch {
@@ -715,13 +724,7 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // Android limits how often a background app may change shortcuts, so only while shown.
                 // Converted links saved on an entry don't change its shortcut, so they don't restart it.
-                snapshotFlow {
-                    val state = viewModel.uiState
-                    // They wait for what Android says about apps, rather than drop out for a moment and come back.
-                    if (!state.systemStateKnown) return@snapshotFlow null
-                    val recent = state.history.take(AppShortcuts.MAX_RECENT).map { it.copy(destinationLinks = emptyMap()) }
-                    Triple(recent, state.shareSheetEntries, state.shareSheetApp)
-                }
+                snapshotFlow { shortcutsOf(viewModel.uiState) }
                     .filterNotNull()
                     .distinctUntilChanged()
                     .collectLatest { (recent, entries, app) -> shortcuts.update(recent, entries, app) }
@@ -955,7 +958,18 @@ class MainActivity : ComponentActivity() {
         onOfflineLikesChange = viewModel.offlineKeeping::setLikes,
         onWakesForNextSongChange = viewModel::setWakesForNextSong,
         onOnlyMusicVideosChange = viewModel::setOnlyMusicVideos,
-        onLanguageChange = { AppLanguage.set(this, it) },
+        onLanguageChange = { tag ->
+            // Covering another app, recreating this stopped screen would run onStart and drop the cover; redraw the cover now and recreate once back.
+            val covering = FloatingLyricsService.covering
+            AppLanguage.set(this, tag, recreate = !covering)
+            // The shortcuts and widgets speak it too. Not this screen's scope: the screen's made again in the new language.
+            val shown = shortcutsOf(viewModel.uiState)
+            viewModel.viewModelScope.launch {
+                shown?.let { (recent, entries, app) -> shortcuts.update(recent, entries, app) }
+                CrosstuneWidget.updateAllWidgets(applicationContext)
+            }
+            FloatingLyricsService.refreshCover(this)
+        },
         onCopySearch = ::copySearch,
         onCopyLink = ::copyLink,
         onShareSearch = ::shareSearch,
@@ -988,6 +1002,17 @@ class MainActivity : ComponentActivity() {
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
+
+    /**
+     * What the launcher's and share sheet's shortcuts show for [state]: the latest songs, whether the share
+     * sheet's are on, and its app. Null till Android has said what apps there are, so they don't drop out for
+     * a moment and come back. Converted links saved on an entry don't change its shortcut, so they're left out.
+     */
+    private fun shortcutsOf(state: UiState): Triple<List<HistoryEntry>, Boolean, MusicService?>? {
+        if (!state.systemStateKnown) return null
+        val recent = state.history.take(AppShortcuts.MAX_RECENT).map { it.copy(destinationLinks = emptyMap()) }
+        return Triple(recent, state.shareSheetEntries, state.shareSheetApp)
     }
 
     override fun onResume() {
@@ -1193,6 +1218,7 @@ class MainActivity : ComponentActivity() {
             listenAlongWhenBack = false
             withMicrophone(MicrophoneFor.LISTEN_ALONG)
         }
+        if (AppLanguage.needsRecreate(this, language)) recreate()
     }
 
     /**
@@ -1457,7 +1483,7 @@ class MainActivity : ComponentActivity() {
         getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).edit().putLong(KEY_CLIP_SEEN, System.currentTimeMillis()).apply()
         // Android 13+ shows its own confirmation whenever the clipboard changes.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            Toast.makeText(this, getString(confirmationRes), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, AppLanguage.words(applicationContext).getString(confirmationRes), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1475,7 +1501,7 @@ class MainActivity : ComponentActivity() {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, url)
         }
-        return Intent.createChooser(shareIntent, getString(R.string.share_search_link))
+        return Intent.createChooser(shareIntent, AppLanguage.words(applicationContext).getString(R.string.share_search_link))
             .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, MainActivity::class.java)))
     }
 }

@@ -4,11 +4,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.graphics.Bitmap
-import android.os.Build
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -108,28 +109,29 @@ class CrosstuneWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) =
         provideFollowing(context, FOLLOWED, {
-            // The color is read with Recent, before the covers download: read after them, a color that changed meanwhile
-            // would be drawn with Recent from before.
+            // The color and language are read with Recent, before the covers download: read after them, a change
+            // meanwhile would be drawn with Recent from before.
             val palette = widgetPalette(context)
-            Drawn(widgetSongs(context), palette)
+            val language = AppLanguage.current(context)
+            Drawn(widgetSongs(context, language), palette, language)
         }, coverChanges) { now ->
-            WidgetTheme(now.palette) { WidgetContent(now.songs) }
+            AsPicked(context, now.palette, now.language) { WidgetContent(now.songs) }
         }
 
-    /** What the widget shows: Recent's songs, in the app's color. */
-    private data class Drawn(val songs: List<WidgetSong>, val palette: Palette)
+    /** What the widget shows: Recent's songs, in the app's color and language. */
+    private data class Drawn(val songs: List<WidgetSong>, val palette: Palette, val language: String?)
 
     internal companion object {
         val PILL = DpSize(110.dp, 40.dp)
         val NARROW_LIST = DpSize(110.dp, 110.dp)
         val LIST = DpSize(260.dp, 110.dp)
 
-        /** What the widget shows comes from these: Recent, Spotify's words that come off it, and the color. */
-        private val FOLLOWED = setOf(HistoryStore.KEY_HISTORY, RecommendedWords.KEY, MainViewModel.KEY_PALETTE)
+        /** What the widget shows comes from these: Recent, Spotify's words that come off it, the color, and the language. */
+        private val FOLLOWED = setOf(HistoryStore.KEY_HISTORY, RecommendedWords.KEY, MainViewModel.KEY_PALETTE, AppLanguage.KEY)
 
         /**
          * Draws [content] with what [read] gives, read again each time one of [keys] changes in the app's preferences,
-         * or [changes] moves on (e.g. a cover changed on disk).
+         * or [changes] moves on (e.g. a cover changed on disk or the language changed on Android 13+).
          * While a widget's session runs, the app's redraw only composes it again, so the widget follows what it shows
          * itself. It listens before it first reads, so nothing that changes during that read is lost, and reads once
          * for all the sizes it's drawn at, away from the main thread. What reads the same as before draws nothing new.
@@ -138,7 +140,7 @@ class CrosstuneWidget : GlanceAppWidget() {
             context: Context,
             keys: Set<String>,
             read: suspend () -> T,
-            changes: StateFlow<Int>? = null,
+            changes: StateFlow<Int>,
             content: @Composable (T) -> Unit
         ): Nothing =
             coroutineScope {
@@ -147,7 +149,7 @@ class CrosstuneWidget : GlanceAppWidget() {
                 // Android holds a listener weakly: this one stays as long as the session does, here.
                 val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key in keys) changed.trySend(Unit) }
                 preferences.registerOnSharedPreferenceChangeListener(listener)
-                if (changes != null) launch(Dispatchers.Unconfined) { changes.drop(1).collect { changed.trySend(Unit) } }
+                launch(Dispatchers.Unconfined) { changes.drop(1).collect { changed.trySend(Unit) } }
                 // Away from the main thread: all of Recent is read and parsed, with its covers.
                 val reading = suspend { withContext(widgetReads) { read() } }
                 try {
@@ -196,6 +198,16 @@ class CrosstuneWidget : GlanceAppWidget() {
         fun widgetPalette(context: Context): Palette =
             savedPalette(widgetPreferences(context).getString(MainViewModel.KEY_PALETTE, null))
 
+        /**
+         * [content] in the language and color picked in Crosstune, where a widget would get the phone's language.
+         * Uses [language] already read off the main thread by [provideFollowing] so preferences stay off the main thread.
+         */
+        @Composable
+        fun AsPicked(context: Context, palette: Palette, language: String?, content: @Composable () -> Unit) {
+            val words = remember(language) { AppLanguage.wordsFor(context, language) }
+            CompositionLocalProvider(LocalContext provides words) { WidgetTheme(palette, content) }
+        }
+
         /** The app's colors on the home screen: the wallpaper's where it's picked and Android shares it, or else [palette]'s. */
         @Composable
         fun WidgetTheme(palette: Palette, content: @Composable () -> Unit) =
@@ -209,12 +221,12 @@ class CrosstuneWidget : GlanceAppWidget() {
             )
 
         /**
-         * How many times a cover the widget may show changed on disk. Glance doesn't start [provideGlance] again while
+         * How many times a cover or language the widget may show changed outside preferences. Glance doesn't start [provideGlance] again while
          * a session runs (about 45 s after each update), so a session that read the songs before a change follows this.
          */
         val coverChanges = MutableStateFlow(0)
 
-        /** Every Crosstune widget, drawn again, e.g. in another color or for a cover that changed, the ones with a session running as well. */
+        /** Every Crosstune widget, drawn again, e.g. in another color, language, or for a cover that changed, the ones with a session running as well. */
         suspend fun updateAllWidgets(context: Context) {
             coverChanges.update { it + 1 }
             CrosstuneWidget().updateAll(context)
@@ -243,8 +255,9 @@ class CrosstuneWidget : GlanceAppWidget() {
         }
 
         /** Recent, newest first, with the covers the app already saved, or downloads them, a few at once. */
-        suspend fun widgetSongs(context: Context): List<WidgetSong> = coroutineScope {
+        suspend fun widgetSongs(context: Context, language: String? = AppLanguage.current(context)): List<WidgetSong> = coroutineScope {
             val preferences = widgetPreferences(context)
+            val words = AppLanguage.wordsFor(context, language)
             // A cover a week old is asked about again too, as the app does, so someone who only uses the widget gets the new picture.
             application = context.applicationContext
             val checks = CoverChecks(checkScope, context::unmeteredNetwork, CheckLimits.process) { coverRedraws.changed(it) }
@@ -257,9 +270,9 @@ class CrosstuneWidget : GlanceAppWidget() {
             val downloads = Semaphore(COVERS_AT_ONCE)
             HistoryStore(preferences).load().map { entry -> async {
                 val details = listOf(
-                    if (entry.link.type == ItemType.TRACK) "" else context.getString(entry.link.type.labelRes),
+                    if (entry.link.type == ItemType.TRACK) "" else words.getString(entry.link.type.labelRes),
                     entry.metadata.artist,
-                    entry.link.service?.let { context.getString(it.labelRes) }.orEmpty()
+                    entry.link.service?.let { words.getString(it.labelRes) }.orEmpty()
                 ).filter { it.isNotBlank() }.joinToString(", ")
                 val cover = entry.metadata.artworkUrl?.let { url ->
                     downloads.withPermit { artwork.load(url) }?.let { WidgetCover(url, it.asAndroidBitmap().scale(COVER_PIXELS, COVER_PIXELS)) }
