@@ -13,6 +13,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.Transition
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -137,192 +138,38 @@ internal fun PlayerScreen(state: UiState, actions: ScreenActions) {
     val player = state.player ?: return
     val song = player.song
     // A song the app went on to often comes without a cover, which is then the result's, when it's that song.
-    val cover = song.artworkUrl ?: state.result?.takeIf { SongNames.same(it.title, song.title) && SongNames.sameArtist(it.artist, song.artist) }?.artworkUrl
+    val card = state.result?.matchesSong(song) == true
+    val cover = song.artworkUrl ?: state.result?.takeIf { card }?.artworkUrl
     val following = player.following
     // Named as Play named it: a build patched from the service by its own name.
     val app = following?.app ?: musicAppLabel(player.app)
     SwipedBack(onBack = actions.onClosePlayer)
-    // What plays next, opened from the list it plays from up top or its button under the buttons.
-    // Between one song and the next the app says nothing for a moment, so it stays as it was till it
-    // does, or a while passes without it.
-    var between by remember { mutableStateOf<Following?>(null) }
-    LaunchedEffect(following, player.stationOnly) {
-        when {
-            player.stationOnly -> between = null
-            following != null -> between = following
-            else -> {
-                delay(BETWEEN_SONGS_MS)
-                between = null
-            }
-        }
-    }
-    val listed = (following ?: between)?.takeIf { !player.stationOnly && (it.from != null || it.upNext.isNotEmpty()) }
+    val listed = rememberListedFollowing(following, player.stationOnly)
     var upNext by rememberSaveable { mutableStateOf(false) }
     // Gone with the list, it stays gone, rather than open again over the next one.
     LaunchedEffect(listed) { if (listed == null) upNext = false }
     val open = upNext && listed != null
     // Pulled down, or swiped back from, the player follows toward it put away, then carries on or goes back once let go.
     val pull = remember { UpNextPull() }
-    // Open, Back puts it away before the player.
-    PredictiveBackHandler(enabled = open) { swipe ->
-        try {
-            swipe.collect { pull.fraction = it.progress }
-            pull.fraction = null
-            upNext = false
-        } catch (e: CancellationException) {
-            pull.fraction = null
-            throw e
-        }
-    }
     val fromTop = remember { FocusRequester() }
     val openStation = remember { FocusRequester() }
-    // A station with no state has nothing else to press, so on a TV the remote starts on its one button, and keeps it as the station changes.
-    LaunchedEffect(player.stationOnly) { if (player.stationOnly && state.phone == Phone.TV) openStation.requestFocus() }
-    // Closed, the remote goes back to the station's bar, which is still there, rather than nowhere.
-    val main = LocalMainFocus.current
-    val handsBack by rememberUpdatedState(player.stationOnly && state.phone == Phone.TV)
-    DisposableEffect(main) {
-        onDispose { if (handsBack) main?.goBackTo(Screen.PLAYER) }
-    }
+    PlayerStationFocus(player.stationOnly, isTv = state.phone == Phone.TV, openStation = openStation)
     val fromTools = remember { FocusRequester() }
     // Which of them opened it, null till one did, so the remote is back there once it's put away,
     // rather than anywhere, as the song it was on went.
     var openedUpTop by remember { mutableStateOf<Boolean?>(null) }
     val openUpNext = { upTop: Boolean -> openedUpTop = upTop; upNext = true }
-    val morphing = remember { SeekableTransitionState(open) }
-    val morph = rememberTransition(morphing, label = "up next")
-    // Held, it's where the finger or the swipe back is; let go, or a tap, it carries on from there, or goes back, as screens do.
-    LaunchedEffect(open, pull.fraction) {
-        val far = pull.fraction
-        if (far != null) morphing.seekTo(far, targetState = false) else morphing.animateTo(open, Motion.rise)
-    }
-    LaunchedEffect(morph.currentState) {
-        val upTop = openedUpTop ?: return@LaunchedEffect
-        // Once it's settled, as till then the parts it's on are still on their way.
-        if (morph.currentState || open || listed == null) return@LaunchedEffect
-        (if (upTop && listed.from != null) fromTop else fromTools).requestFocus()
-    }
+    val morph = rememberUpNextMorph(open, listed, pull, openedUpTop, fromTop, fromTools) { upNext = false }
     // The words, but a video's, as its clock may be the video's; blank ones, between verses, leave the last one up.
     val words = remember(player.lines, following?.video) { player.lines.takeIf { following?.video != true }.orEmpty().filter { it.text.isNotBlank() } }
     // One whose artist is unknown can't be looked up safely, so it has no words to show; nor has what names no song.
     val hasWords = !player.songless && song.artist.isNotBlank()
-    // Its card is under the player, so what it has is a menu away, not another screen.
-    val card = state.result?.let { SongNames.same(it.title, song.title) && SongNames.sameArtist(it.artist, song.artist) } == true
     val ground = MaterialTheme.colorScheme.surface
     val tint by animateColorAsState(
         coverColor(cover, actions.loadArtwork) ?: MaterialTheme.colorScheme.primary,
         tween(durationMillis = 700),
         label = "player tint"
     )
-    val topBar: @Composable (Morph, Boolean) -> Unit = { moving, opened ->
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
-            IconButton(onClick = actions.onClosePlayer, modifier = Modifier.moves("close", moving)) {
-                AppIcon(R.drawable.ic_expand_more, contentDescription = stringResource(R.string.dismiss_button))
-            }
-            // The list it plays from, up top as music apps keep it, which opens what plays next too; open,
-            // the list is named over its songs instead.
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f)) {
-                if (!opened) listed?.from?.let { PlayingFrom(it, Modifier.focusRequester(fromTop)) { openUpNext(true) } }
-            }
-            // Its place keeps the list's name in the middle.
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp).moves("menu", moving)) {
-                // What names no song has no link to copy, share or open elsewhere.
-                if (!player.songless) PlayerMenu(ready = card && !state.isLoading && !state.isMatching, actions)
-            }
-        }
-    }
-    val coverArt: @Composable (Modifier, Morph) -> Unit = { modifier, moving ->
-        BoxWithConstraints(contentAlignment = Alignment.Center, modifier = modifier) {
-            // As big as the rest leaves room for: bigger text takes more of it, so the cover gives way,
-            // all of it once too little is left to make it out, which also leaves the swipes the whole screen.
-            val size = minOf(maxWidth, maxHeight, PLAYER_COVER_MAX)
-            if (size >= PLAYER_COVER_MIN) SwipedCover(following, actions.onPlayerSkip) { CoverArt(cover, actions.loadArtwork, size = size, modifier = it.moves("cover", moving)) }
-        }
-    }
-    // On a phone, the names fade out and back in where they go, as moving they'd cross the cover as it grows.
-    val titleRow: @Composable (Morph, Boolean, (@Composable () -> Unit)?) -> Unit = { moving, crossing, lead ->
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
-            lead?.invoke()
-            // A tap on its name opens its card, with its links, as music apps open a song's page, but for what
-            // names no song, which has none. One line each, so the cover keeps its size from song to song; a
-            // longer name scrolls by.
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .then(if (crossing) Modifier.fades(moving) else Modifier.moves("names", moving))
-                    .clip(MaterialTheme.shapes.small)
-                    .then(if (player.songless) Modifier else Modifier.clickable(interactionSource = null, indication = focusRing(MaterialTheme.shapes.small), onClickLabel = stringResource(R.string.player_song_card), onClick = actions.onPlayerCard))
-                    .padding(vertical = 8.dp)
-            ) {
-                Text(song.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, modifier = Modifier.basicMarquee())
-                Text(
-                    player.byLine,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-            following?.like?.let { LikeButton(it, following.appPackage, actions.onPlayerLike, Modifier.moves("like", moving)) }
-        }
-    }
-    val transport: @Composable (Morph) -> Unit = { moving ->
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().moves("progress", moving).padding(top = 8.dp).heightIn(min = 64.dp)) {
-            when {
-                !state.canFollowApps -> PlayerFollowOffer(actions, fixing = state.fixingInOneTap == OneTapFix.FOLLOW)
-                following != null -> PlayerProgress(following, actions.onPlayerSeek)
-                // Until the app plays it, once; stopped there after, there's nothing to wait for.
-                !player.played && app != null -> PlayerWaiting(app)
-            }
-        }
-        if (player.stationOnly) {
-            // The one thing to do here, so it's a filled button, with the app's name for a reader; the remote starts on it.
-            val openApp = stringResource(R.string.open_app_button, player.byLine)
-            Box(Modifier.fillMaxWidth().moves("buttons", moving).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                Button(
-                    onClick = actions.onPlayerOpenApp,
-                    contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
-                    modifier = Modifier.heightIn(min = 52.dp).focusRequester(openStation).semantics { contentDescription = openApp }
-                ) {
-                    AppIcon(R.drawable.ic_open_in_new, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize).testTag(OPEN_STATION_ICON_TAG))
-                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                    Text(stringResource(R.string.open_button), modifier = Modifier.testTag(OPEN_STATION_WORD_TAG))
-                }
-            }
-        } else PlayerButtons(following, actions, Modifier.moves("buttons", moving))
-    }
-    // The lesser tools, small, under the buttons: where it plays on one side, the rest on the other.
-    val tools: @Composable () -> Unit = {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            // Where it plays, by its icon, which brings that app forward. The app it's followed in, as its name says, over the one it was asked of.
-            val service = MusicService.ofPackage(following?.appPackage ?: player.app)
-            val playingIn = app?.let { stringResource(R.string.player_playing_in, it) }
-            if (service != null) IconButton(onClick = actions.onPlayerOpenApp, modifier = Modifier.then(if (playingIn != null) Modifier.semantics { contentDescription = playingIn } else Modifier)) {
-                DestinationIcon(Destination.Service(service), setOf(service), size = 24.dp)
-            }
-            Spacer(Modifier.weight(1f))
-            // With no line to show, the words are a button here instead.
-            if (hasWords && words.isEmpty()) IconButton(onClick = actions.onPlayerLyrics, modifier = Modifier.returnsFocus(Screen.LYRICS)) {
-                AppIcon(R.drawable.ic_lyrics, contentDescription = stringResource(R.string.lyrics_button))
-            }
-            if (!player.stationOnly) SleepButton(state.sleep, songEnds = following?.durationMs != null, actions)
-            if (listed != null) IconButton(onClick = { openUpNext(false) }, modifier = Modifier.focusRequester(fromTools)) {
-                AppIcon(R.drawable.ic_queue_music, contentDescription = stringResource(R.string.player_up_next))
-            }
-        }
-        if (hasWords && words.isNotEmpty()) LyricsPeek(words, player.linesByEar, following?.ahead(state.linesEarlyMs), tint, actions.onPlayerLyrics, Modifier.padding(top = 8.dp))
-    }
-    val queue: @Composable (Modifier, Morph) -> Unit = { modifier, moving ->
-        // Only while it's open, which its list being there says.
-        if (listed != null) {
-            UpNextList(
-                player, cover, listed, actions, pull, onClose = { upNext = false },
-                // All the way, so pulled down, it goes with the finger.
-                modifier = with(moving.content) { modifier.animateEnterExit(enter = slideInVertically(tween(MORPH_MS, easing = LinearEasing)) { it }, exit = slideOutVertically(tween(MORPH_MS, easing = LinearEasing)) { it }) }
-            )
-        }
-    }
     Surface(color = ground, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(
             modifier = Modifier
@@ -344,51 +191,325 @@ internal fun PlayerScreen(state: UiState, actions: ScreenActions) {
                     modifier = Modifier.fillMaxSize()
                 ) { opened ->
                     val moving = Morph(this@SharedTransitionLayout, this)
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.fillMaxSize().widthIn(max = if (beside) PLAYER_BESIDE_MAX_WIDTH else ContentMaxWidth)
-                    ) {
-                        topBar(moving, opened)
-                        when {
-                            beside -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).padding(horizontal = 24.dp)) {
-                                coverArt(Modifier.weight(1f).fillMaxHeight(), moving)
-                                Column(modifier = Modifier.weight(1f).padding(start = 24.dp).then(if (opened) Modifier.fillMaxHeight() else Modifier)) {
-                                    titleRow(moving, false, null)
-                                    transport(moving)
-                                    if (opened) queue(Modifier.weight(1f), moving) else tools()
-                                }
-                            }
-                            // The cover beside the song's name, small, with what plays next under the buttons; a tap on it puts that away.
-                            opened -> Column(modifier = Modifier.weight(1f).padding(horizontal = 24.dp).widthIn(max = PLAYER_COVER_MAX)) {
-                                titleRow(moving, true) {
-                                    CoverArt(
-                                        cover, actions.loadArtwork, size = PLAYER_COVER_SMALL,
-                                        modifier = Modifier
-                                            .moves("cover", moving)
-                                            .clip(MaterialTheme.shapes.small)
-                                            .clickable(interactionSource = null, indication = focusRing(MaterialTheme.shapes.small), onClickLabel = stringResource(R.string.dismiss_button)) { upNext = false }
-                                    )
-                                    Spacer(Modifier.width(16.dp))
-                                }
-                                transport(moving)
-                                queue(Modifier.weight(1f), moving)
-                            }
-                            else -> {
-                                coverArt(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp), moving)
-                                // As wide as the cover can be, so its edges, the progress bar's and the times' line up.
-                                Column(modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = PLAYER_COVER_MAX)) {
-                                    titleRow(moving, true, null)
-                                    transport(moving)
-                                    tools()
-                                    Spacer(Modifier.size(16.dp))
-                                }
-                            }
-                        }
-                    }
+                    PlayerBody(
+                        beside = beside,
+                        opened = opened,
+                        moving = moving,
+                        state = state,
+                        player = player,
+                        cover = cover,
+                        following = following,
+                        app = app,
+                        listed = listed,
+                        hasWords = hasWords,
+                        words = words,
+                        tint = tint,
+                        ready = card && !state.isLoading && !state.isMatching,
+                        fromTop = fromTop,
+                        fromTools = fromTools,
+                        openStation = openStation,
+                        pull = pull,
+                        onOpenUpNext = openUpNext,
+                        onCloseUpNext = { upNext = false },
+                        actions = actions
+                    )
                 }
             }
         }
     }
+}
+
+private fun MusicMetadata.matchesSong(other: MusicMetadata) =
+    SongNames.same(title, other.title) && SongNames.sameArtist(artist, other.artist)
+
+@Composable
+private fun rememberListedFollowing(following: Following?, stationOnly: Boolean): Following? {
+    // What plays next, opened from the list it plays from up top or its button under the buttons.
+    // Between one song and the next the app says nothing for a moment, so it stays as it was till it
+    // does, or a while passes without it.
+    var between by remember { mutableStateOf<Following?>(null) }
+    LaunchedEffect(following, stationOnly) {
+        when {
+            stationOnly -> between = null
+            following != null -> between = following
+            else -> {
+                delay(BETWEEN_SONGS_MS)
+                between = null
+            }
+        }
+    }
+    return (following ?: between)?.takeIf { !stationOnly && (it.from != null || it.upNext.isNotEmpty()) }
+}
+
+@Composable
+private fun PlayerStationFocus(stationOnly: Boolean, isTv: Boolean, openStation: FocusRequester) {
+    // A station with no state has nothing else to press, so on a TV the remote starts on its one button, and keeps it as the station changes.
+    LaunchedEffect(stationOnly) { if (stationOnly && isTv) openStation.requestFocus() }
+    // Closed, the remote goes back to the station's bar, which is still there, rather than nowhere.
+    val main = LocalMainFocus.current
+    val handsBack by rememberUpdatedState(stationOnly && isTv)
+    DisposableEffect(main) {
+        onDispose { if (handsBack) main?.goBackTo(Screen.PLAYER) }
+    }
+}
+
+@Composable
+private fun rememberUpNextMorph(
+    open: Boolean,
+    listed: Following?,
+    pull: UpNextPull,
+    openedUpTop: Boolean?,
+    fromTop: FocusRequester,
+    fromTools: FocusRequester,
+    onClose: () -> Unit
+): Transition<Boolean> {
+    // Open, Back puts it away before the player.
+    PredictiveBackHandler(enabled = open) { swipe ->
+        try {
+            swipe.collect { pull.fraction = it.progress }
+            pull.fraction = null
+            onClose()
+        } catch (e: CancellationException) {
+            pull.fraction = null
+            throw e
+        }
+    }
+    val morphing = remember { SeekableTransitionState(open) }
+    val morph = rememberTransition(morphing, label = "up next")
+    // Held, it's where the finger or the swipe back is; let go, or a tap, it carries on from there, or goes back, as screens do.
+    LaunchedEffect(open, pull.fraction) {
+        val far = pull.fraction
+        if (far != null) morphing.seekTo(far, targetState = false) else morphing.animateTo(open, Motion.rise)
+    }
+    LaunchedEffect(morph.currentState) {
+        val upTop = openedUpTop ?: return@LaunchedEffect
+        // Once it's settled, as till then the parts it's on are still on their way.
+        if (morph.currentState || open || listed == null) return@LaunchedEffect
+        (if (upTop && listed.from != null) fromTop else fromTools).requestFocus()
+    }
+    return morph
+}
+
+@Composable
+private fun PlayerBody(
+    beside: Boolean,
+    opened: Boolean,
+    moving: Morph,
+    state: UiState,
+    player: PlayerState,
+    cover: String?,
+    following: Following?,
+    app: String?,
+    listed: Following?,
+    hasWords: Boolean,
+    words: List<LyricLine>,
+    tint: Color,
+    ready: Boolean,
+    fromTop: FocusRequester,
+    fromTools: FocusRequester,
+    openStation: FocusRequester,
+    pull: UpNextPull,
+    onOpenUpNext: (Boolean) -> Unit,
+    onCloseUpNext: () -> Unit,
+    actions: ScreenActions
+) {
+    val queue: @Composable (Modifier) -> Unit = { modifier ->
+        // Only while it's open, which its list being there says.
+        if (listed != null) {
+            UpNextList(
+                player, cover, listed, actions, pull, onClose = onCloseUpNext,
+                // All the way, so pulled down, it goes with the finger.
+                modifier = with(moving.content) { modifier.animateEnterExit(enter = slideInVertically(tween(MORPH_MS, easing = LinearEasing)) { it }, exit = slideOutVertically(tween(MORPH_MS, easing = LinearEasing)) { it }) }
+            )
+        }
+    }
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxSize().widthIn(max = if (beside) PLAYER_BESIDE_MAX_WIDTH else ContentMaxWidth)
+    ) {
+        PlayerTopBar(moving, opened, listed, player.songless, ready = ready, fromTop, { onOpenUpNext(true) }, actions)
+        when {
+            beside -> Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).padding(horizontal = 24.dp)) {
+                PlayerCoverArt(cover, following, actions, moving, Modifier.weight(1f).fillMaxHeight())
+                Column(modifier = Modifier.weight(1f).padding(start = 24.dp).then(if (opened) Modifier.fillMaxHeight() else Modifier)) {
+                    PlayerTitleRow(player, following, actions, moving, crossing = false)
+                    PlayerTransport(state, player, following, app, openStation, actions, moving)
+                    if (opened) queue(Modifier.weight(1f))
+                    else PlayerTools(state, player, following, app, listed, hasWords, words, tint, fromTools, { onOpenUpNext(false) }, actions)
+                }
+            }
+            // The cover beside the song's name, small, with what plays next under the buttons; a tap on it puts that away.
+            opened -> Column(modifier = Modifier.weight(1f).padding(horizontal = 24.dp).widthIn(max = PLAYER_COVER_MAX)) {
+                PlayerTitleRow(player, following, actions, moving, crossing = true) {
+                    CoverArt(
+                        cover, actions.loadArtwork, size = PLAYER_COVER_SMALL,
+                        modifier = Modifier
+                            .moves("cover", moving)
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(interactionSource = null, indication = focusRing(MaterialTheme.shapes.small), onClickLabel = stringResource(R.string.dismiss_button), onClick = onCloseUpNext)
+                    )
+                    Spacer(Modifier.width(16.dp))
+                }
+                PlayerTransport(state, player, following, app, openStation, actions, moving)
+                queue(Modifier.weight(1f))
+            }
+            else -> {
+                PlayerCoverArt(cover, following, actions, moving, Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp))
+                // As wide as the cover can be, so its edges, the progress bar's and the times' line up.
+                Column(modifier = Modifier.padding(horizontal = 24.dp).widthIn(max = PLAYER_COVER_MAX)) {
+                    PlayerTitleRow(player, following, actions, moving, crossing = true)
+                    PlayerTransport(state, player, following, app, openStation, actions, moving)
+                    PlayerTools(state, player, following, app, listed, hasWords, words, tint, fromTools, { onOpenUpNext(false) }, actions)
+                    Spacer(Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerTopBar(
+    moving: Morph,
+    opened: Boolean,
+    listed: Following?,
+    songless: Boolean,
+    ready: Boolean,
+    fromTop: FocusRequester,
+    onOpenUpNext: () -> Unit,
+    actions: ScreenActions
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
+        IconButton(onClick = actions.onClosePlayer, modifier = Modifier.moves("close", moving)) {
+            AppIcon(R.drawable.ic_expand_more, contentDescription = stringResource(R.string.dismiss_button))
+        }
+        // The list it plays from, up top as music apps keep it, which opens what plays next too; open,
+        // the list is named over its songs instead.
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.weight(1f)) {
+            if (!opened) listed?.from?.let { PlayingFrom(it, Modifier.focusRequester(fromTop), onOpenUpNext) }
+        }
+        // Its place keeps the list's name in the middle.
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(48.dp).moves("menu", moving)) {
+            // What names no song has no link to copy, share or open elsewhere.
+            if (!songless) PlayerMenu(ready = ready, actions)
+        }
+    }
+}
+
+@Composable
+private fun PlayerCoverArt(cover: String?, following: Following?, actions: ScreenActions, moving: Morph, modifier: Modifier) {
+    BoxWithConstraints(contentAlignment = Alignment.Center, modifier = modifier) {
+        // As big as the rest leaves room for: bigger text takes more of it, so the cover gives way,
+        // all of it once too little is left to make it out, which also leaves the swipes the whole screen.
+        val size = minOf(maxWidth, maxHeight, PLAYER_COVER_MAX)
+        if (size >= PLAYER_COVER_MIN) SwipedCover(following, actions.onPlayerSkip) { CoverArt(cover, actions.loadArtwork, size = size, modifier = it.moves("cover", moving)) }
+    }
+}
+
+// On a phone, the names fade out and back in where they go, as moving they'd cross the cover as it grows.
+@Composable
+private fun PlayerTitleRow(
+    player: PlayerState,
+    following: Following?,
+    actions: ScreenActions,
+    moving: Morph,
+    crossing: Boolean,
+    lead: (@Composable () -> Unit)? = null
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
+        lead?.invoke()
+        // A tap on its name opens its card, with its links, as music apps open a song's page, but for what
+        // names no song, which has none. One line each, so the cover keeps its size from song to song; a
+        // longer name scrolls by.
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .then(if (crossing) Modifier.fades(moving) else Modifier.moves("names", moving))
+                .clip(MaterialTheme.shapes.small)
+                .then(if (player.songless) Modifier else Modifier.clickable(interactionSource = null, indication = focusRing(MaterialTheme.shapes.small), onClickLabel = stringResource(R.string.player_song_card), onClick = actions.onPlayerCard))
+                .padding(vertical = 8.dp)
+        ) {
+            Text(player.song.title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, modifier = Modifier.basicMarquee())
+            Text(
+                player.byLine,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+        following?.like?.let { LikeButton(it, following.appPackage, actions.onPlayerLike, Modifier.moves("like", moving)) }
+    }
+}
+
+@Composable
+private fun PlayerTransport(
+    state: UiState,
+    player: PlayerState,
+    following: Following?,
+    app: String?,
+    openStation: FocusRequester,
+    actions: ScreenActions,
+    moving: Morph
+) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxWidth().moves("progress", moving).padding(top = 8.dp).heightIn(min = 64.dp)) {
+        when {
+            !state.canFollowApps -> PlayerFollowOffer(actions, fixing = state.fixingInOneTap == OneTapFix.FOLLOW)
+            following != null -> PlayerProgress(following, actions.onPlayerSeek)
+            // Until the app plays it, once; stopped there after, there's nothing to wait for.
+            !player.played && app != null -> PlayerWaiting(app)
+        }
+    }
+    if (player.stationOnly) {
+        // The one thing to do here, so it's a filled button, with the app's name for a reader; the remote starts on it.
+        val openApp = stringResource(R.string.open_app_button, player.byLine)
+        Box(Modifier.fillMaxWidth().moves("buttons", moving).padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Button(
+                onClick = actions.onPlayerOpenApp,
+                contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
+                modifier = Modifier.heightIn(min = 52.dp).focusRequester(openStation).semantics { contentDescription = openApp }
+            ) {
+                AppIcon(R.drawable.ic_open_in_new, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize).testTag(OPEN_STATION_ICON_TAG))
+                Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                Text(stringResource(R.string.open_button), modifier = Modifier.testTag(OPEN_STATION_WORD_TAG))
+            }
+        }
+    } else PlayerButtons(following, actions, Modifier.moves("buttons", moving))
+}
+
+// The lesser tools, small, under the buttons: where it plays on one side, the rest on the other.
+@Composable
+private fun PlayerTools(
+    state: UiState,
+    player: PlayerState,
+    following: Following?,
+    app: String?,
+    listed: Following?,
+    hasWords: Boolean,
+    words: List<LyricLine>,
+    tint: Color,
+    fromTools: FocusRequester,
+    onOpenUpNext: () -> Unit,
+    actions: ScreenActions
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        // Where it plays, by its icon, which brings that app forward. The app it's followed in, as its name says, over the one it was asked of.
+        val service = MusicService.ofPackage(following?.appPackage ?: player.app)
+        val playingIn = app?.let { stringResource(R.string.player_playing_in, it) }
+        if (service != null) IconButton(onClick = actions.onPlayerOpenApp, modifier = Modifier.then(if (playingIn != null) Modifier.semantics { contentDescription = playingIn } else Modifier)) {
+            DestinationIcon(Destination.Service(service), setOf(service), size = 24.dp)
+        }
+        Spacer(Modifier.weight(1f))
+        // With no line to show, the words are a button here instead.
+        if (hasWords && words.isEmpty()) IconButton(onClick = actions.onPlayerLyrics, modifier = Modifier.returnsFocus(Screen.LYRICS)) {
+            AppIcon(R.drawable.ic_lyrics, contentDescription = stringResource(R.string.lyrics_button))
+        }
+        if (!player.stationOnly) SleepButton(state.sleep, songEnds = following?.durationMs != null, actions)
+        if (listed != null) IconButton(onClick = onOpenUpNext, modifier = Modifier.focusRequester(fromTools)) {
+            AppIcon(R.drawable.ic_queue_music, contentDescription = stringResource(R.string.player_up_next))
+        }
+    }
+    if (hasWords && words.isNotEmpty()) LyricsPeek(words, player.linesByEar, following?.ahead(state.linesEarlyMs), tint, actions.onPlayerLyrics, Modifier.padding(top = 8.dp))
 }
 
 /** The scopes the player's parts move in, from where they were to where they go, as what plays next opens or closes. */
@@ -424,6 +545,22 @@ private class UpNextPull {
         val far = fraction ?: return false
         fraction = null
         return velocity >= flick || (velocity > -flick && far >= PULL_COMMIT)
+    }
+
+    /** Down past the top of its songs, it's pulled, and back up, it's let back before they scroll again. */
+    fun pastTop(letGo: (Float) -> Unit) = object : NestedScrollConnection {
+        override fun onPreScroll(available: Offset, source: NestedScrollSource) =
+            if (available.y < 0f && fraction != null) Offset(0f, by(available.y)) else Offset.Zero
+
+        override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
+            if (available.y > 0f && source == NestedScrollSource.UserInput) Offset(0f, by(available.y)) else Offset.Zero
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            val far = fraction ?: return Velocity.Zero
+            letGo(available.y)
+            // Pushed all the way back, the songs fling on as ever.
+            return if (far > 0f) available else Velocity.Zero
+        }
     }
 }
 
@@ -665,7 +802,7 @@ private fun UpNextList(player: PlayerState, cover: String?, following: Following
     val haptics = LocalHapticFeedback.current
     // The app's songs move among themselves, and a list's still to ask for among theirs.
     fun move(from: Int, to: Int): Boolean {
-        if (to !in rows.indices || (rows[from].id == null) != (rows[to].id == null)) return false
+        if (to !in rows.indices || !sameQueueGroup(rows[from], rows[to])) return false
         rows = rows.toMutableList().apply { add(to, removeAt(from)) }
         actions.onPlayerMoveQueued(from, to)
         return true
@@ -682,54 +819,13 @@ private fun UpNextList(player: PlayerState, cover: String?, following: Following
         withFrameNanos {}
         first.requestFocus()
     }
-    val dismiss = stringResource(R.string.dismiss_button)
     val moveUp = stringResource(R.string.player_move_up)
     val moveDown = stringResource(R.string.player_move_down)
     val flick = with(LocalDensity.current) { PULL_FLICK.toPx() }
     val letGo = { velocity: Float -> if (pull.letGo(velocity, flick)) onClose() }
-    // Down past the top of its songs, it's pulled, and back up, it's let back before they scroll again.
-    val pastTop = remember(pull, flick) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource) =
-                if (available.y < 0f && pull.fraction != null) Offset(0f, pull.by(available.y)) else Offset.Zero
-
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource) =
-                if (available.y > 0f && source == NestedScrollSource.UserInput) Offset(0f, pull.by(available.y)) else Offset.Zero
-
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                val far = pull.fraction ?: return Velocity.Zero
-                letGo(available.y)
-                // Pushed all the way back, the songs fling on as ever.
-                return if (far > 0f) available else Velocity.Zero
-            }
-        }
-    }
+    val pastTop = remember(pull, flick) { pull.pastTop(letGo) }
     Column(modifier = modifier.fillMaxWidth().onSizeChanged { pull.height = it.height.toFloat().coerceAtLeast(1f) }.nestedScroll(pastTop)) {
-        Column(
-            modifier = Modifier.draggable(
-                rememberDraggableState { pull.by(it) },
-                Orientation.Vertical,
-                onDragStopped = { letGo(it) }
-            )
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(28.dp)
-                    .clickable(onClickLabel = dismiss, onClick = onClose)
-                    .semantics { contentDescription = dismiss }
-            ) {
-                Box(Modifier.size(width = 32.dp, height = 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape))
-            }
-            val from = following.from
-            if (from != null) {
-                Text(stringResource(R.string.player_playing_from), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(from, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            } else {
-                Text(stringResource(R.string.player_up_next), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            }
-        }
+        UpNextHeader(following.from, pull, letGo, onClose)
         LazyColumn(state = list, contentPadding = PaddingValues(top = 8.dp, bottom = 16.dp), modifier = Modifier.weight(1f)) {
             item(key = PLAYING_KEY) { PlayingRow(player, cover, actions.loadArtwork) }
             itemsIndexed(rows, key = { index, _ -> keys[index] }) { index, next ->
@@ -738,8 +834,8 @@ private fun UpNextList(player: PlayerState, cover: String?, following: Following
                     QueuedRow(
                         next, dragging, asked = asked == keys[index], actions.loadArtwork,
                         moves = listOfNotNull(
-                            CustomAccessibilityAction(moveUp) { move(index, index - 1) }.takeIf { index > 0 && (rows[index - 1].id == null) == (id == null) },
-                            CustomAccessibilityAction(moveDown) { move(index, index + 1) }.takeIf { index < rows.lastIndex && (rows[index + 1].id == null) == (id == null) }
+                            CustomAccessibilityAction(moveUp) { move(index, index - 1) }.takeIf { index > 0 && sameQueueGroup(rows[index - 1], next) },
+                            CustomAccessibilityAction(moveDown) { move(index, index + 1) }.takeIf { index < rows.lastIndex && sameQueueGroup(rows[index + 1], next) }
                         ),
                         modifier = if (index == 0) Modifier.focusRequester(first) else Modifier
                     ) {
@@ -749,6 +845,37 @@ private fun UpNextList(player: PlayerState, cover: String?, following: Following
                     }
                 }
             }
+        }
+    }
+}
+
+private fun sameQueueGroup(first: Queued, second: Queued): Boolean = (first.id == null) == (second.id == null)
+
+@Composable
+private fun UpNextHeader(from: String?, pull: UpNextPull, letGo: (Float) -> Unit, onClose: () -> Unit) {
+    val dismiss = stringResource(R.string.dismiss_button)
+    Column(
+        modifier = Modifier.draggable(
+            rememberDraggableState { pull.by(it) },
+            Orientation.Vertical,
+            onDragStopped = { letGo(it) }
+        )
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .clickable(onClickLabel = dismiss, onClick = onClose)
+                .semantics { contentDescription = dismiss }
+        ) {
+            Box(Modifier.size(width = 32.dp, height = 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape))
+        }
+        if (from != null) {
+            Text(stringResource(R.string.player_playing_from), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(from, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else {
+            Text(stringResource(R.string.player_up_next), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         }
     }
 }

@@ -25,6 +25,7 @@ import java.math.BigInteger
 import java.net.BindException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.security.KeyFactory
 import java.security.MessageDigest
@@ -234,24 +235,7 @@ internal class ChatGpt(
         val callback = withContext(ioDispatcher) { Callback.open(callbackPort, appPackage) }
         val query = try {
             val redirectUri = "http://127.0.0.1:${callback.port}$CALLBACK_PATH"
-            val url = AUTHORIZE_URL.toHttpUrl().newBuilder()
-                .addQueryParameter("client_id", clientId ?: DYNAMIC_CLIENT)
-                .apply { if (clientId == null) addQueryParameter("agent_name_hint", AGENT_NAME) }
-                .addQueryParameter("ext_agent_host_id", account.getString(HOST_ID))
-                .apply { account.optString(ID_TOKEN).ifEmpty { null }?.let { addQueryParameter("id_token_hint", it) } }
-                .apply { account.optString(EMAIL).ifEmpty { null }?.let { addQueryParameter("login_hint", it) } }
-                // Asked again after it wasn't allowed, the plan's use is asked for again too.
-                .apply { if (account.optBoolean(DECLINED)) addQueryParameter("prompt", "consent") }
-                .addQueryParameter("response_type", "code")
-                .addQueryParameter("redirect_uri", redirectUri)
-                .addQueryParameter("scope", SCOPES)
-                .addQueryParameter("resource", RESOURCE)
-                .addQueryParameter("state", state)
-                .addQueryParameter("nonce", nonce)
-                .addQueryParameter("code_challenge_method", "S256")
-                .addQueryParameter("code_challenge", base64Url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray())))
-                .build()
-            open(url.toString())
+            open(authorizeUrl(account, clientId, redirectUri, state, nonce, verifier).toString())
             withTimeoutOrNull(timeoutMs) { withContext(ioDispatcher) { callback.await() } }?.let { it to redirectUri }
         } finally {
             callback.close()
@@ -264,36 +248,60 @@ internal class ChatGpt(
         val issued = answer.queryParameter("client_id")
         val registration = clientId ?: issued ?: return ChatGptSignInResult.FAILED
         if (issued != null && issued != registration) return ChatGptSignInResult.FAILED
-        return try {
-            val form = FormBody.Builder()
-                .add("grant_type", "authorization_code")
-                .add("client_id", registration)
-                .add("code", code)
-                .add("code_verifier", verifier)
-                .add("redirect_uri", redirectUri)
-                .add("resource", RESOURCE)
-                .build()
-            val response = JSONObject(post(form) ?: return ChatGptSignInResult.FAILED)
-            val idToken = response.getString("id_token")
-            val claims = verified(idToken, registration, nonce) ?: return ChatGptSignInResult.FAILED
-            // The registration is the account's: signed in again, it must be the same account.
-            if (account.has(SUBJECT) && account.getString(SUBJECT) != claims.getString("sub")) return ChatGptSignInResult.FAILED
-            tokens.withLock {
-                account.put(CLIENT_ID, registration).put(SUBJECT, claims.getString("sub")).put(EMAIL, claims.optString("email")).put(ID_TOKEN, idToken)
-                val usesPlan = PLAN_SCOPE in response.optString("scope").split(" ")
-                if (usesPlan) keep(account, response) else forget(account)
-                if (usesPlan) account.remove(DECLINED) else account.put(DECLINED, true)
-                write(account)
-                if (usesPlan) ChatGptSignInResult.SIGNED_IN else ChatGptSignInResult.DECLINED
-            }
-        } catch (_: IOException) {
-            ChatGptSignInResult.FAILED
-        } catch (_: JSONException) {
-            ChatGptSignInResult.FAILED
-        } catch (_: IllegalArgumentException) {
-            // Not base64, so not a token OpenAI made.
-            ChatGptSignInResult.FAILED
+        return exchangeCode(account, registration, code, verifier, redirectUri, nonce)
+    }
+
+    private fun authorizeUrl(
+        account: JSONObject, clientId: String?, redirectUri: String, state: String, nonce: String, verifier: String
+    ): HttpUrl = AUTHORIZE_URL.toHttpUrl().newBuilder()
+        .addQueryParameter("client_id", clientId ?: DYNAMIC_CLIENT)
+        .apply { if (clientId == null) addQueryParameter("agent_name_hint", AGENT_NAME) }
+        .addQueryParameter("ext_agent_host_id", account.getString(HOST_ID))
+        .apply { account.optString(ID_TOKEN).ifEmpty { null }?.let { addQueryParameter("id_token_hint", it) } }
+        .apply { account.optString(EMAIL).ifEmpty { null }?.let { addQueryParameter("login_hint", it) } }
+        // Asked again after it wasn't allowed, the plan's use is asked for again too.
+        .apply { if (account.optBoolean(DECLINED)) addQueryParameter("prompt", "consent") }
+        .addQueryParameter("response_type", "code")
+        .addQueryParameter("redirect_uri", redirectUri)
+        .addQueryParameter("scope", SCOPES)
+        .addQueryParameter("resource", RESOURCE)
+        .addQueryParameter("state", state)
+        .addQueryParameter("nonce", nonce)
+        .addQueryParameter("code_challenge_method", "S256")
+        .addQueryParameter("code_challenge", base64Url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray())))
+        .build()
+
+    private suspend fun exchangeCode(
+        account: JSONObject, registration: String, code: String, verifier: String, redirectUri: String, nonce: String
+    ): ChatGptSignInResult = try {
+        val form = FormBody.Builder()
+            .add("grant_type", "authorization_code")
+            .add("client_id", registration)
+            .add("code", code)
+            .add("code_verifier", verifier)
+            .add("redirect_uri", redirectUri)
+            .add("resource", RESOURCE)
+            .build()
+        val response = JSONObject(post(form) ?: return ChatGptSignInResult.FAILED)
+        val idToken = response.getString("id_token")
+        val claims = verified(idToken, registration, nonce) ?: return ChatGptSignInResult.FAILED
+        // The registration is the account's: signed in again, it must be the same account.
+        if (account.has(SUBJECT) && account.getString(SUBJECT) != claims.getString("sub")) return ChatGptSignInResult.FAILED
+        tokens.withLock {
+            account.put(CLIENT_ID, registration).put(SUBJECT, claims.getString("sub")).put(EMAIL, claims.optString("email")).put(ID_TOKEN, idToken)
+            val usesPlan = PLAN_SCOPE in response.optString("scope").split(" ")
+            if (usesPlan) keep(account, response) else forget(account)
+            if (usesPlan) account.remove(DECLINED) else account.put(DECLINED, true)
+            write(account)
+            if (usesPlan) ChatGptSignInResult.SIGNED_IN else ChatGptSignInResult.DECLINED
         }
+    } catch (_: IOException) {
+        ChatGptSignInResult.FAILED
+    } catch (_: JSONException) {
+        ChatGptSignInResult.FAILED
+    } catch (_: IllegalArgumentException) {
+        // Not base64, so not a token OpenAI made.
+        ChatGptSignInResult.FAILED
     }
 
     /**
@@ -398,7 +406,7 @@ internal class ChatGpt(
         if (!valid) return null
         val claims = JSONObject(String(base64UrlDecode(parts[1])))
         val audience = claims.opt("aud")
-        val forUs = audience == clientId || audience is JSONArray && (0 until audience.length()).any { audience.optString(it) == clientId }
+        val forUs = audience == clientId || audience is JSONArray && clientId in audience.strings()
         return claims.takeIf {
             it.optString("iss") == ISSUER && forUs && it.optString("nonce") == nonce && it.optLong("exp") * 1000 > now()
         }
@@ -456,24 +464,25 @@ internal class ChatGpt(
                 } catch (_: SocketTimeoutException) {
                     continue
                 }
-                val url = socket.use {
-                    try {
-                        socket.soTimeout = ACCEPT_TIMEOUT_MS
-                        val target = socket.getInputStream().bufferedReader().readLine()?.split(" ")?.getOrNull(1)
-                        val url = target?.let { "http://127.0.0.1$it".toHttpUrlOrNull() }?.takeIf { it.encodedPath == CALLBACK_PATH }
-                        val (status, page) = if (url != null) "200 OK" to backPage() else "404 Not Found" to ""
-                        val body = page.toByteArray()
-                        socket.getOutputStream().apply {
-                            write("HTTP/1.1 $status\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
-                            write(body)
-                        }
-                        url
-                    } catch (_: IOException) {
-                        // Maybe the browser connecting ahead of time, saying nothing.
-                        null
-                    }
+                handle(socket)?.let { return it }
+            }
+        }
+
+        private fun handle(socket: Socket): HttpUrl? = socket.use {
+            try {
+                socket.soTimeout = ACCEPT_TIMEOUT_MS
+                val target = socket.getInputStream().bufferedReader().readLine()?.split(" ")?.getOrNull(1)
+                val url = target?.let { "http://127.0.0.1$it".toHttpUrlOrNull() }?.takeIf { it.encodedPath == CALLBACK_PATH }
+                val (status, page) = if (url != null) "200 OK" to backPage() else "404 Not Found" to ""
+                val body = page.toByteArray()
+                socket.getOutputStream().apply {
+                    write("HTTP/1.1 $status\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
+                    write(body)
                 }
-                if (url != null) return url
+                url
+            } catch (_: IOException) {
+                // Maybe the browser connecting ahead of time, saying nothing.
+                null
             }
         }
 

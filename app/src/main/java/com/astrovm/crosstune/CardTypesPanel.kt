@@ -13,7 +13,6 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,16 +20,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -38,8 +34,6 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import java.text.NumberFormat
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,10 +63,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 
 /** How a kind of card is called: the name it was given, else what the app calls it. */
 @Composable
@@ -106,44 +98,64 @@ internal fun CardTypesPanel(line: SavedLine, types: List<CardType>, turned: Bool
         shadowElevation = 6.dp,
         modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().then(if (inside) Modifier else Modifier.goingAway(goingBack, TransformOrigin(1f, 0f))).testTag("practice-card-options")
     ) {
-        Column {
         Column(Modifier.heightIn(max = maxHeight).verticalScroll(scroll).then(if (inside) Modifier.goingAway(goingBack, TransformOrigin.Center) else Modifier).padding(16.dp)) {
-            if (fixing) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { fixing = false }) { AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button)) }
-                    Text(stringResource(R.string.practice_fix_reading), style = MaterialTheme.typography.titleSmall)
-                }
-                CompositionLocalProvider(LocalFormPage provides scroll) {
-                    ReadingFields(line, onSave = { readings -> actions.onReadCardAs(readings); fixing = false }, onCancel = { fixing = false })
-                }
-            } else if (type == null) {
-                val last = types.count { it.on } == 1
-                types.forEach { kind -> KindRow(kind, line, last, onToggle = { on -> change(types.map { if (it.id == kind.id) it.copy(on = on) else it }, true) }, onEdit = { editing = kind.id }) }
-                if (turned && line.readable.isNotEmpty()) {
-                    TextButton(onClick = { fixing = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        AppIcon(R.drawable.ic_edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.practice_fix_reading))
+            when {
+                fixing -> {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        BackButton { fixing = false }
+                        Text(stringResource(R.string.practice_fix_reading), style = MaterialTheme.typography.titleSmall)
+                    }
+                    CompositionLocalProvider(LocalFormPage provides scroll) {
+                        ReadingFields(line, onSave = { readings -> actions.onReadCardAs(readings); fixing = false }, onCancel = { fixing = false })
                     }
                 }
-                KindFrame(on = false, modifier = Modifier.clickable {
-                    val id = generateSequence(1) { it + 1 }.map { "type$it" }.first { id -> types.none { it.id == id } }
-                    change(types + CardType(id, null, true, types.first().options), true)
-                    editing = id
-                }) {
-                    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { AppIcon(R.drawable.ic_add, contentDescription = null, modifier = Modifier.size(24.dp)) }
-                    Text(stringResource(R.string.card_type_new), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                }
-            } else {
-                CardTypeEditor(type, onPreview, change = { value, save -> change(types.map { if (it.id == type.id) value else it }, save) }, onBack = { editing = null }, onDelete = {
-                    change(types.filterNot { it.id == type.id }, true)
-                    editing = null
-                }, preset = DEFAULT_CARD_TYPES.firstOrNull { it.id == type.id }, onReset = { preset ->
-                    change(types.map { if (it.id == type.id) preset else it }, true)
-                })
+                type == null -> CardTypesList(line, types, turned, change, onEdit = { editing = it }, onFix = { fixing = true })
+                else -> CardTypeEditor(
+                    type, onPreview,
+                    change = { value, save -> change(types.replacing(type.id, value), save) },
+                    onBack = { editing = null },
+                    onDelete = {
+                        change(types.filterNot { it.id == type.id }, true)
+                        editing = null
+                    },
+                    preset = DEFAULT_CARD_TYPES.firstOrNull { it.id == type.id },
+                    onReset = { preset -> change(types.replacing(type.id, preset), true) }
+                )
             }
         }
+    }
+}
+
+private fun List<CardType>.replacing(id: String, value: CardType): List<CardType> =
+    map { if (it.id == id) value else it }
+
+@Composable
+private fun CardTypesList(
+    line: SavedLine,
+    types: List<CardType>,
+    turned: Boolean,
+    change: (List<CardType>, Boolean) -> Unit,
+    onEdit: (String) -> Unit,
+    onFix: () -> Unit
+) {
+    val last = types.count { it.on } == 1
+    types.forEach { kind ->
+        KindRow(kind, line, last, onToggle = { on -> change(types.replacing(kind.id, kind.copy(on = on)), true) }, onEdit = { onEdit(kind.id) })
+    }
+    if (turned && line.readable.isNotEmpty()) {
+        TextButton(onClick = onFix, modifier = Modifier.heightIn(min = 48.dp)) {
+            AppIcon(R.drawable.ic_edit, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.practice_fix_reading))
         }
+    }
+    KindFrame(on = false, modifier = Modifier.clickable {
+        val id = generateSequence(1) { it + 1 }.map { "type$it" }.first { id -> types.none { it.id == id } }
+        change(types + CardType(id, null, true, types.first().options), true)
+        onEdit(id)
+    }) {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) { AppIcon(R.drawable.ic_add, contentDescription = null, modifier = Modifier.size(24.dp)) }
+        Text(stringResource(R.string.card_type_new), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
     }
 }
 
@@ -209,7 +221,7 @@ private fun CardTypeEditor(type: CardType, onPreview: (CardPreview?) -> Unit, ch
     var back by remember(type.id) { mutableStateOf(false) }
     LaunchedEffect(type, back) { onPreview(CardPreview(type, back)) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onBack) { AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button)) }
+        BackButton(onBack)
         LabeledTextField(
             value = type.name ?: title, onValueChange = { change(type.copy(name = it), true) }, singleLine = true,
             label = stringResource(R.string.card_type_name), shape = MaterialTheme.shapes.small, modifier = Modifier.weight(1f),
@@ -251,25 +263,24 @@ internal fun CardSideEditor(line: SavedLine, side: CardSide, lyrics: Learning, o
     // Readings go over the words as written, in Japanese or Chinese.
     if ((script == Script.JAPANESE || script == Script.CHINESE) && shows == WordsAs.WRITTEN) {
         CardLayer(R.string.lyrics_readings, side.readings, { onChange(side.copy(readings = it)) }, side.readingScale, MIN_READING_SCALE..MAX_READING_SCALE, { onChange(side.copy(readingScale = it)) }) {
-            Text(line.reading ?: stringResource(R.string.lyrics_readings), style = small.copy(fontSize = small.fontSize * side.readingScale, lineHeight = small.lineHeight * side.readingScale).writing(line.reading.orEmpty()))
+            Text(line.reading ?: stringResource(R.string.lyrics_readings), style = small.scaled(side.readingScale).writing(line.reading.orEmpty()))
         }
     }
     WordsLayer(line, side, wordsAs, shows, lyrics, onChange)
     if (script != null && shows != WordsAs.LATIN) {
         CardLayer(R.string.lyrics_romanized, side.latin, { onChange(side.copy(latin = it)) }, side.wordsScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, { onChange(side.copy(wordsScale = it)) }) {
-            Text(line.latin(lyrics.romajiTyped) ?: stringResource(R.string.lyrics_romanized), style = small.copy(fontSize = small.fontSize * side.wordsScale, lineHeight = small.lineHeight * side.wordsScale))
+            Text(line.latin(lyrics.romajiTyped) ?: stringResource(R.string.lyrics_romanized), style = small.scaled(side.wordsScale))
         }
     }
     CardLayer(R.string.lyrics_translation, side.translation, { onChange(side.copy(translation = it)) }, side.translationScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, { onChange(side.copy(translationScale = it)) }) {
-        val title = MaterialTheme.typography.titleLarge
-        Text(line.translation ?: stringResource(R.string.lyrics_translation), style = title.copy(fontSize = title.fontSize * side.translationScale, lineHeight = title.lineHeight * side.translationScale))
+        Text(line.translation ?: stringResource(R.string.lyrics_translation), style = MaterialTheme.typography.titleLarge.scaled(side.translationScale))
     }
 }
 
 /** The words as a layer of the side, written as it [shows] them; held, it picks one of [wordsAs] for the side, or back to as the lyrics write them. */
 @Composable
 private fun WordsLayer(line: SavedLine, side: CardSide, wordsAs: List<WordsAs>, shows: WordsAs, lyrics: Learning, onChange: (CardSide) -> Unit) {
-    val words = MaterialTheme.typography.headlineMedium.let { it.copy(fontSize = it.fontSize * side.wordsScale, lineHeight = it.lineHeight * side.wordsScale, fontWeight = FontWeight.Bold) }
+    val words = MaterialTheme.typography.headlineMedium.scaled(side.wordsScale).copy(fontWeight = FontWeight.Bold)
     var formats by remember { mutableStateOf(false) }
     val original = stringResource(R.string.lyrics_display_original)
     val kana = stringResource(R.string.lyrics_display_kana)

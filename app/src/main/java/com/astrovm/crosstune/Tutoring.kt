@@ -87,6 +87,47 @@ internal class Tutoring(
 
     private var explanationJob: Job? = null
 
+    private fun updateLearning(change: Learning.() -> Learning) {
+        uiState = uiState.copy(learning = uiState.learning.change())
+    }
+
+    private fun streamExplanation(
+        index: Int,
+        keepJob: (Job) -> Unit,
+        isWriting: () -> Boolean,
+        apply: (LineExplanation) -> Unit,
+        ask: suspend ((String) -> Unit) -> ChatGptReply,
+        onDone: ((LineExplanation) -> Unit)? = null
+    ) {
+        apply(LineExplanation(index))
+        scope.launchKept(keepJob) {
+            val reply = ask { text ->
+                // Written as it comes, unless it's done by the time this is shown.
+                asWritten { if (isWriting()) apply(LineExplanation(index, text)) }
+            }
+            val explanation = explained(index, reply)
+            apply(explanation)
+            if (explanation.done) onDone?.invoke(explanation)
+        }
+    }
+
+    private fun streamQuestion(
+        asked: String,
+        before: List<LineQuestion>,
+        keepJob: (Job) -> Unit,
+        isWriting: () -> Boolean,
+        apply: (List<LineQuestion>) -> Unit,
+        ask: suspend (List<Pair<String, String>>, (String) -> Unit) -> ChatGptReply
+    ) {
+        apply(before + LineQuestion(asked))
+        scope.launchKept(keepJob) {
+            val reply = ask(before.map { it.question to it.answer }) { text ->
+                asWritten { if (isWriting()) apply(before + LineQuestion(asked, text)) }
+            }
+            apply(before + answered(asked, reply))
+        }
+    }
+
     /** Has ChatGPT explain line [index]: what it means in the song, its grammar and references. */
     fun explainLine(index: Int) {
         val tutor = tutor ?: return
@@ -94,17 +135,15 @@ internal class Tutoring(
         val lines = uiState.wordLines
         val line = lines.getOrNull(index) ?: return
         explanationJob?.cancel()
-        setExplanation(LineExplanation(index))
-        scope.launchKept({ explanationJob = it }) {
-            val reply = tutor.explain(song, lines, index, into()) { text ->
-                // Written as it comes, unless it's done by the time this is shown.
-                asWritten { if (uiState.learning.explanation?.let { it.index == index && it.writing } == true) setExplanation(LineExplanation(index, text)) }
-            }
-            val explanation = explained(index, reply)
-            setExplanation(explanation)
+        streamExplanation(
+            index = index,
+            keepJob = { explanationJob = it },
+            isWriting = { uiState.learning.explanation?.let { it.index == index && it.writing } == true },
+            apply = { updateLearning { copy(explanation = it) } },
+            ask = { onText -> tutor.explain(song, lines, index, into(), onText) },
             // A line kept already keeps its explanation too.
-            if (explanation.done) uiState = uiState.copy(savedLines = savedLines.explain(line, song.title, song.artist, explanation.text))
-        }
+            onDone = { uiState = uiState.copy(savedLines = savedLines.explain(line, song.title, song.artist, it.text)) }
+        )
     }
 
     private var questionJob: Job? = null
@@ -119,19 +158,14 @@ internal class Tutoring(
         val before = if (learning.questionsAbout == index) learning.questions.filter { it.done } else emptyList()
         val explanation = learning.explanation?.takeIf { it.index == index && it.done }?.text
         questionJob?.cancel()
-        setQuestions(index, before + LineQuestion(asked))
-        scope.launchKept({ questionJob = it }) {
-            val reply = tutor.askAboutLine(song, uiState.wordLines, index, explanation, before.map { it.question to it.answer }, asked, into()) { text ->
-                asWritten {
-                    if (uiState.learning.questions.lastOrNull()?.writing == true) setQuestions(index, before + LineQuestion(asked, text))
-                }
-            }
-            setQuestions(index, before + answered(asked, reply))
-        }
-    }
-
-    private fun setQuestions(index: Int, questions: List<LineQuestion>) {
-        uiState = uiState.copy(learning = uiState.learning.copy(questionsAbout = index, questions = questions))
+        streamQuestion(
+            asked = asked,
+            before = before,
+            keepJob = { questionJob = it },
+            isWriting = { uiState.learning.questions.lastOrNull()?.writing == true },
+            apply = { questions -> updateLearning { copy(questionsAbout = index, questions = questions) } },
+            ask = { earlier, onText -> tutor.askAboutLine(song, uiState.wordLines, index, explanation, earlier, asked, into(), onText) }
+        )
     }
 
     private var songExplanationJob: Job? = null
@@ -145,13 +179,13 @@ internal class Tutoring(
         // Already explained, or on its way, it's just shown.
         if (uiState.learning.songExplanation?.let { it.done || it.writing } == true) return
         songExplanationJob?.cancel()
-        setSongExplanation(LineExplanation(MainViewModel.SONG))
-        scope.launchKept({ songExplanationJob = it }) {
-            val reply = tutor.explainSong(song, lines, into()) { text ->
-                asWritten { if (uiState.learning.songExplanation?.writing == true) setSongExplanation(LineExplanation(MainViewModel.SONG, text)) }
-            }
-            setSongExplanation(explained(MainViewModel.SONG, reply))
-        }
+        streamExplanation(
+            index = MainViewModel.SONG,
+            keepJob = { songExplanationJob = it },
+            isWriting = { uiState.learning.songExplanation?.writing == true },
+            apply = { updateLearning { copy(songExplanation = it) } },
+            ask = { onText -> tutor.explainSong(song, lines, into(), onText) }
+        )
     }
 
     private var songFactsJob: Job? = null
@@ -162,7 +196,7 @@ internal class Tutoring(
         if (uiState.learning.songFacts != null || songFactsJob?.isActive == true) return
         scope.launchKept({ songFactsJob = it }) {
             val facts = tutor.songFacts(song) ?: return@launchKept
-            if (shown(song)) uiState = uiState.copy(learning = uiState.learning.copy(songFacts = facts))
+            if (shown(song)) updateLearning { copy(songFacts = facts) }
         }
     }
 
@@ -176,17 +210,14 @@ internal class Tutoring(
         val before = uiState.learning.songQuestions.filter { it.done }
         val explanation = uiState.learning.songExplanation?.takeIf { it.done }?.text
         songQuestionJob?.cancel()
-        setSongQuestions(before + LineQuestion(asked))
-        scope.launchKept({ songQuestionJob = it }) {
-            val reply = tutor.askAboutSong(song, uiState.wordLines, explanation, before.map { it.question to it.answer }, asked, into()) { text ->
-                asWritten { if (uiState.learning.songQuestions.lastOrNull()?.writing == true) setSongQuestions(before + LineQuestion(asked, text)) }
-            }
-            setSongQuestions(before + answered(asked, reply))
-        }
-    }
-
-    private fun setSongQuestions(questions: List<LineQuestion>) {
-        uiState = uiState.copy(learning = uiState.learning.copy(songQuestions = questions))
+        streamQuestion(
+            asked = asked,
+            before = before,
+            keepJob = { songQuestionJob = it },
+            isWriting = { uiState.learning.songQuestions.lastOrNull()?.writing == true },
+            apply = { questions -> updateLearning { copy(songQuestions = questions) } },
+            ask = { earlier, onText -> tutor.askAboutSong(song, uiState.wordLines, explanation, earlier, asked, into(), onText) }
+        )
     }
 
     private var wordsToKnowJob: Job? = null
@@ -197,15 +228,11 @@ internal class Tutoring(
         val song = uiState.lyricsFor ?: return
         val lines = uiState.wordLines.takeIf { it.isNotEmpty() } ?: return
         if (uiState.learning.wordsToKnow?.failed == false) return
-        setWordsToKnow(Asking())
+        updateLearning { copy(wordsToKnow = Asking()) }
         scope.launchKept({ wordsToKnowJob = it }) {
             val words = tutor.wordsToKnow(song, lines, into())
-            setWordsToKnow(Asking(words, failed = words == null))
+            updateLearning { copy(wordsToKnow = Asking(words, failed = words == null)) }
         }
-    }
-
-    private fun setWordsToKnow(asking: Asking<List<KeyWord>>) {
-        uiState = uiState.copy(learning = uiState.learning.copy(wordsToKnow = asking))
     }
 
     /** Keeps [word], one of the song's words to know, to practise with the saved lines, or lets it go. */
@@ -224,17 +251,13 @@ internal class Tutoring(
         val tutor = tutor ?: return
         val song = uiState.lyricsFor ?: return
         if (uiState.learning.artist?.let { it.done || it.writing } == true) return
-        setArtist(LineExplanation(MainViewModel.SONG))
-        scope.launchKept({ artistJob = it }) {
-            val reply = tutor.aboutArtist(song, into()) { text ->
-                asWritten { if (uiState.learning.artist?.writing == true) setArtist(LineExplanation(MainViewModel.SONG, text)) }
-            }
-            setArtist(explained(MainViewModel.SONG, reply))
-        }
-    }
-
-    private fun setArtist(explanation: LineExplanation) {
-        uiState = uiState.copy(learning = uiState.learning.copy(artist = explanation))
+        streamExplanation(
+            index = MainViewModel.SONG,
+            keepJob = { artistJob = it },
+            isWriting = { uiState.learning.artist?.writing == true },
+            apply = { updateLearning { copy(artist = it) } },
+            ask = { onText -> tutor.aboutArtist(song, into(), onText) }
+        )
     }
 
     private var examplesJob: Job? = null
@@ -246,15 +269,11 @@ internal class Tutoring(
         val word = uiState.word?.word ?: return
         val line = uiState.wordLines.getOrNull(index) ?: return
         examplesJob?.cancel()
-        setExamples(WordExamples(word, index))
+        updateLearning { copy(examples = WordExamples(word, index)) }
         scope.launchKept({ examplesJob = it }) {
             val examples = tutor.examples(word.lookup, line, song, into())
-            setExamples(WordExamples(word, index, Asking(examples, failed = examples == null)))
+            updateLearning { copy(examples = WordExamples(word, index, Asking(examples, failed = examples == null))) }
         }
-    }
-
-    private fun setExamples(examples: WordExamples?) {
-        uiState = uiState.copy(learning = uiState.learning.copy(examples = examples))
     }
 
     /** A question [asked], answered as [reply] says. */
@@ -269,14 +288,6 @@ internal class Tutoring(
         is ChatGptReply.Answer -> LineExplanation(index, reply.text.trim(), done = true)
         ChatGptReply.LimitReached -> LineExplanation(index, limitReached = true)
         ChatGptReply.Failed -> LineExplanation(index, failed = true)
-    }
-
-    private fun setSongExplanation(explanation: LineExplanation) {
-        uiState = uiState.copy(learning = uiState.learning.copy(songExplanation = explanation))
-    }
-
-    private fun setExplanation(explanation: LineExplanation) {
-        uiState = uiState.copy(learning = uiState.learning.copy(explanation = explanation))
     }
 
     /**
