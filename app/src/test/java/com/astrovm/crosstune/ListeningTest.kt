@@ -6078,7 +6078,8 @@ class ListeningTest {
         }
         hearing.next.trySend(Heard.Song(song, null, 2_000, SystemClock.elapsedRealtime()))
         launch(MainActivity.lyricsIntent(app))
-        waitForText("$first\n$second")
+        waitForText(first)
+        assertTrue(shown(second))
         waitUntil(TIMEOUT_MS) { initialsFailed.get() && !controllerModel().findingWords }
         assertTrue(controllerModel().uiState.lyricLines.isEmpty())
         closeWords()
