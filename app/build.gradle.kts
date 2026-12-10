@@ -257,7 +257,7 @@ dependencies {
     testImplementation("androidx.test.espresso:espresso-core:3.7.0")
     testImplementation("androidx.glance:glance-appwidget-testing:1.2.0")
     // Glance draws a placed widget through WorkManager, so a test that places one starts it, as Glance's version of it.
-    testImplementation("androidx.work:work-testing:2.7.1")
+    testImplementation("androidx.work:work-testing:2.12.0")
 
     pitest(project(":pitest-changed-lines"))
 
