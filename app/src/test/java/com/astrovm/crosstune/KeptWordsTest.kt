@@ -68,6 +68,20 @@ class KeptWordsTest {
     }
 
     @Test
+    fun humanRubyThatAgreedWithTheDictionaryStillProtectsTheWordAfterReopening() {
+        val line = all.learning.lines.single()
+        val base = line.copy(parts = line.parts.map { it.copy(by = null) })
+        val kept = all.copy(
+            learning = all.learning.copy(lines = listOf(base)),
+            humanReadings = listOf(ReadingFix(0, "日", "ひ", Reader.SUNG)),
+        )
+        val restored = checkNotNull(KeptWords.from(kept.json()))
+        assertEquals(kept, restored)
+        val heard = HeardReading(0, "晴れた".length, "日", "ひ", "にち")
+        assertEquals(listOf(base), withHeardReadings(restored.learning.lines, listOf(heard), restored.humanReadings))
+    }
+
+    @Test
     fun aSheetKeptBeforeSheetsWereReadAsTheyAreNowIsLookedUpAgain() {
         // Kept by a version that read sheets otherwise, or before the version was kept: the words stay, the chords go.
         for (older in listOf<Int?>(ChordFinder.CACHE_VERSION - 1, null)) {
@@ -114,6 +128,18 @@ class KeptWordsTest {
         assertEquals(true, KeptWords.from(before)?.learning?.readingsUnfinished)
         // Kept since, they're as they were left.
         assertEquals(false, KeptWords.from(all.json())?.learning?.readingsUnfinished)
+    }
+
+    @Test
+    fun onlyFinishedJapaneseReadingsOfTheSameKindOfSheetCanBeReusedWithoutChatGpt() {
+        val song = MusicMetadata("Demo", "Band")
+        val finished = all.learning.copy(fromRomaji = false)
+        for (notReusable in listOf(all.learning, finished.copy(script = null), finished.copy(readingsUnfinished = true), finished.copy(lines = emptyList()))) {
+            assertNull(keptReadingsWithoutChatGpt(song, notReusable))
+        }
+        assertEquals(listOf(LyricsFinder.cacheVersion(song), Readings.VERSION).toString(), keptReadingsWithoutChatGpt(song, finished))
+        val instrumental = song.copy(album = "Demo (Instrumentals)")
+        assertEquals(listOf(LyricsFinder.cacheVersion(instrumental), Readings.VERSION).toString(), keptReadingsWithoutChatGpt(instrumental, finished))
     }
 
     @Test

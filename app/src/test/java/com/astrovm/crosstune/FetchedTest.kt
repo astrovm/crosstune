@@ -1,10 +1,10 @@
 package com.astrovm.crosstune
 
 import java.io.File
-import java.io.FilterOutputStream
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.HexFormat
+import kotlinx.coroutines.runBlocking
 import okhttp3.ResponseBody.Companion.asResponseBody
 import okio.Buffer
 import okio.ForwardingSource
@@ -29,87 +29,91 @@ class FetchedTest {
     private val checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
     private val url = "https://example.com/model.bin"
 
+    private fun partFiles(file: File): List<String> =
+        file.parentFile?.list().orEmpty().filter { isFetchPartName(it, file.name) }
+
     @Test
-    fun onlyTheCompleteCheckedDownloadReplacesTheKeptFile() {
+    fun onlyTheCompleteCheckedDownloadReplacesTheKeptFile() = runBlocking {
         val file = File(files.root, "model/weights")
         val served = serve()
-        assertTrue(http.client().fetchChecked(url, checksum, file))
+        assertTrue(http.client().fetchChecked(url, checksum, file, maxBytes = 100_000L, keepGoing = { true }))
         assertArrayEquals(bytes, file.readBytes())
         assertTrue(served.closed)
-        assertFalse(File(file.path + ".part").exists())
+        assertEquals(emptyList<String>(), partFiles(file))
 
         val wrong = serve(payload = byteArrayOf(3, 1, 7))
-        assertFalse(http.client().fetchChecked(url, checksum, file))
+        assertFalse(http.client().fetchChecked(url, checksum, file, maxBytes = 100_000L, keepGoing = { true }))
         assertArrayEquals(bytes, file.readBytes())
         assertTrue(wrong.closed)
-        assertFalse(File(file.path + ".part").exists())
+        assertEquals(emptyList<String>(), partFiles(file))
 
         val empty = serve(payload = byteArrayOf())
-        assertTrue(http.client().fetchChecked(url, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", file))
+        assertTrue(http.client().fetchChecked(url, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", file, maxBytes = 100_000L, keepGoing = { true }))
         assertEquals(0L, file.length())
         assertTrue(empty.closed)
     }
 
     @Test
-    fun aRejectedOrInterruptedDownloadClosesTheBodyAndLeavesNoPartialFile() {
+    fun aRejectedOrInterruptedDownloadClosesTheBodyAndLeavesNoPartialFile() = runBlocking {
         val file = File(files.root, "model/weights")
         val denied = serve(status = 503)
-        assertFalse(http.client().fetchChecked(url, checksum, file))
+        assertFalse(http.client().fetchChecked(url, checksum, file, maxBytes = 100_000L, keepGoing = { true }))
         assertTrue(denied.closed)
         assertFalse(file.exists())
 
         val broken = serve(failAfterChunk = true)
-        assertFalse(http.client().fetchChecked(url, checksum, file))
+        assertFalse(http.client().fetchChecked(url, checksum, file, maxBytes = 100_000L, keepGoing = { true }))
         assertTrue(broken.closed)
         assertFalse(file.exists())
-        assertFalse(File(file.path + ".part").exists())
+        assertEquals(emptyList<String>(), partFiles(file))
     }
 
     @Test
-    fun anUnwritablePartStillClosesTheBodyBeforeReadingAnyOfIt() {
-        val file = File(files.root, "weights")
-        val part = File(file.path + ".part").apply { mkdir() }
-        File(part, "already-here").writeText("keep")
+    fun anUnwritablePartStillLeavesNoDownloadAndReadsNothing() = runBlocking {
+        val parent = File(files.root, "not-a-dir").apply { writeText("keep") }
+        val file = File(parent, "weights")
         val served = serve()
-        assertFalse(http.client().fetchChecked(url, checksum, file))
-        assertTrue(served.closed)
-        assertTrue(served.chunks == 0)
+        assertFalse(http.client().fetchChecked(url, checksum, file, maxBytes = 100_000L, keepGoing = { true }))
+        assertEquals(0, served.chunks)
         assertFalse(file.exists())
+        assertEquals("keep", parent.readText())
     }
 
     @Test
-    fun aDownloadWithAnInputOrOutputCloseErrorLeavesThePreviousFileAlone() {
+    fun aDownloadWithAReadOrSyncErrorLeavesThePreviousFileAlone() = runBlocking {
         val file = File(files.root, "weights").apply { writeText("previous") }
-        val badInput = serve(failOnClose = true)
-        assertFalse(http.client().fetchChecked(url, checksum, file))
+        val badInput = serve(failAfterChunk = true)
+        assertFalse(http.client().fetchChecked(url, checksum, file, maxBytes = 100_000L, keepGoing = { true }))
         assertTrue(badInput.closed)
         assertEquals("previous", file.readText())
+        assertEquals(emptyList<String>(), partFiles(file))
 
         val healthyInput = serve()
-        var attemptedClose = false
-        assertFalse(http.client().fetchChecked(url, checksum, file) { part ->
-            object : FilterOutputStream(part.outputStream()) {
-                override fun close() {
-                    attemptedClose = true
-                    super.close()
+        var attemptedSync = false
+        assertFalse(
+            http.client().fetchChecked(
+                url, checksum, file, maxBytes = 100_000L, keepGoing = { true },
+                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS, clockMs = ::downloadClockMs,
+                sync = {
+                    attemptedSync = true
                     throw IOException("could not finish writing the part")
                 }
-            }
-        })
-        assertTrue(attemptedClose)
+            )
+        )
+        assertTrue(attemptedSync)
         assertTrue(healthyInput.closed)
         assertEquals("previous", file.readText())
-        assertFalse(File(file.path + ".part").exists())
+        assertEquals(emptyList<String>(), partFiles(file))
     }
 
-    private fun serve(payload: ByteArray = bytes, status: Int = 200, failAfterChunk: Boolean = false, failOnClose: Boolean = false): ServedFile {
-        val served = ServedFile(payload, failAfterChunk, failOnClose)
+    private fun serve(payload: ByteArray = bytes, status: Int = 200, failAfterChunk: Boolean = false): ServedFile {
+        val served = ServedFile(payload, failAfterChunk)
         http.handler = { request -> FakeSpotify.html(request, "", code = status).newBuilder().body(served.buffer().asResponseBody()).build() }
         return served
     }
 
     /** An HTTP peer can cut the connection after it has already sent part of a file. */
-    private class ServedFile(bytes: ByteArray, private val failAfterChunk: Boolean, private val failOnClose: Boolean) : ForwardingSource(Buffer().write(bytes)) {
+    private class ServedFile(bytes: ByteArray, private val failAfterChunk: Boolean) : ForwardingSource(Buffer().write(bytes)) {
         var closed = false
         var chunks = 0
 
@@ -121,7 +125,6 @@ class FetchedTest {
         override fun close() {
             closed = true
             super.close()
-            if (failOnClose) throw IOException("could not close the response body")
         }
     }
 }

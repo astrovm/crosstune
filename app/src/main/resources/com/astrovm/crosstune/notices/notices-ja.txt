@@ -4,8 +4,8 @@
 # and gives the new from: to set once the block is translated again.
 
 JMdict
-from: f901e670c4a4
-note: Crosstune が JMdict から作った単語リストは変更されています。読み：JMdict が一通りにしか読まず、Crosstune が別の読み方をする語だけ。かなの語：旧仮名遣いを見分けるための語と、検索に使う小さい仮名を含むよく使う語。意味：読みによって別の語になるよく使う語の、読みごとの最初の英語の意味。これらも CC BY-SA 4.0 です。下に Group のライセンス (https://www.edrdg.org/edrdg/licence.html)、CC BY-SA 4.0 ライセンス、JMdict のドキュメントがあります。
+from: 1536dc0496d8
+note: Crosstune が JMdict から作った単語リストは変更されています。よく使われる別の読み：Crosstune が歌声と照らし合わせる漢字の語の読み。読み：JMdict が一通りにしか読まず、Crosstune が別の読み方をする語だけ。かなの語：旧仮名遣いを見分けるための語と、検索に使う小さい仮名を含むよく使う語。意味：読みによって別の語になるよく使う語の、読みごとの最初の英語の意味。これらも CC BY-SA 4.0 です。下に Group のライセンス (https://www.edrdg.org/edrdg/licence.html)、CC BY-SA 4.0 ライセンス、JMdict のドキュメントがあります。
 
 Kuromoji
 from: 962013f376a7

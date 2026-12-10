@@ -164,4 +164,117 @@ class SongNamesVersionTest {
         assertEquals("(Intro)", SongNames.bareTitle("(Intro)"))
         assertEquals("Song", SongNames.bareTitle("  Song  "))
     }
+
+    @Test
+    fun aVersionInWideBracketsOrAfterALongDashIsReadAsInPlainOnes() {
+        // Issue #1575: full-width brackets, 【】 and 〔〕, and an em dash with or without spaces, as Chinese, Japanese and
+        // typeset titles write them. Each one read otherwise is listed, so a failure names every shape at once.
+        val titles = listOf("Song（Live）", "Song【Remix】", "Song［Acoustic］", "Song〔Live〕", "Song — Acoustic", "Song—Acoustic", "Song —Acoustic",
+            "Song – Acoustic", "Song — Part 2", "Song (Live)【Remix】", "Song【Live】 — Remastered", "Song（Live)")
+        assertEquals(emptyMap<String, String>(), titles.associateWith(SongNames::bareTitle).filterValues { it != "Song" })
+        val versions = mapOf(
+            "Song（Live at Home） of Song" to SongNames.releasesOfOneSong(MusicMetadata("Song（Live at Home）", "Band"), MusicMetadata("Song", "Band")),
+            "Song — Live at Home of Song【Remix】" to SongNames.releasesOfOneSong(MusicMetadata("Song — Live at Home", "Band"), MusicMetadata("Song【Remix】", "Band")),
+            "Song【Remix】 is Song (2022 Remix)" to SongNames.sameVersion("Song【Remix】", "Song (2022 Remix)"),
+            "Song — Remix is Song on Summer Remix" to SongNames.sameVersion("Song — Remix", "Song", "Summer Remix"),
+            "Song【Remix】 isn't Song" to !SongNames.sameVersion("Song【Remix】", "Song"),
+            // A note after an em dash gives a name no word of its own, spaced or not.
+            "愛 —Live isn't 恋 —Live" to !SongNames.wordsMatch("愛 —Live", "恋 —Live"),
+            "愛 — Live isn't 恋 — Live" to !SongNames.wordsMatch("愛 — Live", "恋 — Live"),
+            "Hello World—Live is Hello World" to SongNames.wordsMatch("Hello World—Live", "Hello World")
+        )
+        assertEquals(emptySet<String>(), versions.filterValues { !it }.keys)
+    }
+
+    @Test
+    fun eachVersionBracketIsWrittenAsTheAsciiOneOfItsShape() {
+        assertEquals("Song(Live)[2011][A](B) 「C」『D』", TitleDelimiters.asciiBrackets("Song（Live）［2011］【A】〔B〕 「C」『D』"))
+    }
+
+    @Test
+    fun aNameWithWideBracketsOrADashOfItsOwnStaysWhole() {
+        // As with plain ones: a bracket that doesn't end the name, a dash that joins two words, and a title that's only a tag.
+        for (title in listOf("（I Can't Get No）Satisfaction", "【Live】", "—Intro", "——Live", "—Remastered 2011", "Song—", "Song —", "Rock–Paper", "1984–85", "Song –Live", "Song– Live",
+            // Japanese quotes a name inside a name in 「」 and 『』: no tag, unlike a bracket.
+            "曲「カバー」", "曲『タイトル』", "YOASOBI「アイドル」")) {
+            assertEquals(title, title, SongNames.bareTitle(title))
+            assertEquals(title, title, SongNames.withoutEditionTag(title))
+        }
+        assertFalse(SongNames.releasesOfOneSong(MusicMetadata("曲「カバー」", "Band"), MusicMetadata("曲", "Band")))
+    }
+
+    @Test
+    fun anEmDashJoinsTwoWordsUnlessWhatFollowsSaysWhichRecordingItIs() {
+        // Unspaced on a side, an em dash joins words, as "Love—Hate", as an unspaced hyphen does. It sets a tag apart
+        // only when what follows it is a recording note or an edition: "Song—Live", "Song—Remastered 2011".
+        val read = listOf(
+            "Love—Hate", "Rock—Paper—Scissors", "Live—Evil", "Love —Hate", "Love— Hate", "Love—Hate (Live)", "Love—Hate—Live",
+            "Song—Live (Remix)", "Song—Live at Wembley", "Song—Album Version", "Song—主題歌",
+            // An em dash that joins words is a letter of the name, so the tag before it is read as main read it, and a
+            // trailing one hides none.
+            "Song - Live—", "Song - Love—Hate",
+            // Chinese writes a dash as two em dashes: the tag starts at the first.
+            "后来——Live", "Song——Live", "Song —— Live", "Song——Remastered 2011",
+        ).associateWith(SongNames::bareTitle)
+        assertEquals(
+            mapOf(
+                "Love—Hate" to "Love—Hate", "Rock—Paper—Scissors" to "Rock—Paper—Scissors", "Live—Evil" to "Live—Evil", "Love —Hate" to "Love —Hate",
+                "Love— Hate" to "Love— Hate", "Love—Hate (Live)" to "Love—Hate", "Love—Hate—Live" to "Love—Hate",
+                "Song—Live (Remix)" to "Song", "Song—Live at Wembley" to "Song", "Song—Album Version" to "Song", "Song—主題歌" to "Song",
+                "Song - Live—" to "Song", "Song - Love—Hate" to "Song",
+                "后来——Live" to "后来", "Song——Live" to "Song", "Song —— Live" to "Song", "Song——Remastered 2011" to "Song",
+            ),
+            read,
+        )
+        // The edition cut reads the double dash the same way.
+        assertEquals("Song", SongNames.withoutEditionTag("Song——Remastered 2011"))
+        val releases = mapOf(
+            "Love—Hate isn't Love" to !SongNames.releasesOfOneSong(MusicMetadata("Love—Hate", "Band"), MusicMetadata("Love", "Band")),
+            "Love—Hate is Love-Hate" to SongNames.releasesOfOneSong(MusicMetadata("Love—Hate", "Band"), MusicMetadata("Love-Hate", "Band")),
+            "Love—Hate is Love Hate" to SongNames.releasesOfOneSong(MusicMetadata("Love—Hate", "Band"), MusicMetadata("Love Hate", "Band")),
+            "Song - Live— is Song" to SongNames.releasesOfOneSong(MusicMetadata("Song - Live—", "Band"), MusicMetadata("Song", "Band")),
+        )
+        assertEquals(emptySet<String>(), releases.filterValues { !it }.keys)
+    }
+
+    @Test
+    fun anEditionGuestOrMarkInWideBracketsOrAfterALongDashIsLeftOut() {
+        val titles = listOf("Song（2011 Remaster）", "Song【Remastered 2011】", "Song〔Mono〕", "Song — Remastered 2011", "Song—Remastered 2011",
+            "Song —Remastered", "Song（feat. A）", "Song【ft. A】", "Song［M/V］", "Song【M/V】")
+        assertEquals(emptyMap<String, String>(), titles.associateWith(SongNames::withoutEditionTag).filterValues { it != "Song" })
+        val read = listOf(
+            "Song (Live)" to SongNames.withoutEditionTag("Song (Live)（2011 Remaster）"),
+            // A guest written out ends at a wide bracket too, and a tag that names another recording stays.
+            "Song【Live】" to SongNames.withoutEditionTag("Song ft. A【Live】"),
+            "Song〔Live; 2013 Remaster〕" to SongNames.withoutEditionTag("Song〔Live; 2013 Remaster〕"),
+            "Song — Live, Remastered" to SongNames.withoutEditionTag("Song — Live, Remastered"),
+            // The tag after an em dash holds no other one, as after a plain dash.
+            "Song — Mono — Live" to SongNames.withoutEditionTag("Song — Mono — Live"),
+            "Song—Live" to SongNames.withoutEditionTag("Song—Live—Remastered"),
+            "Song (Live)" to SongNames.withoutEditionTag("Song (Live)—Remastered"),
+            // A guest in a guest is cut a pass at a time, and the outer bracket, more than ten letters before the inner
+            // one, is read again once the inner guest goes, as with plain brackets.
+            "Song" to SongNames.withoutEditionTag("Song（feat. Somebody Longname（feat. Other））"),
+            "Song" to SongNames.withoutEditionTag("Song (feat. Somebody Longname (feat. Other))"),
+            "Band feat. A" to SongNames.withGuests("Band", "Song（feat. A）"),
+            "Band feat. B" to SongNames.withGuests("Band", "Song【feat. B】"),
+            "true" to SongNames.same("Song（2011 Remaster）", "Song — Remastered").toString()
+        )
+        assertEquals(emptyList<Pair<String, String>>(), read.filter { (wanted, got) -> wanted != got })
+    }
+
+    @Test
+    fun aCoverInWideBracketsOrAfterALongDashNamesItsSong() {
+        val covers = listOf("Song（Piano Cover）", "Song〔歌ってみた〕", "Song［Cover］", "Song — Acoustic Cover", "Song—Acoustic Cover", "Song —Cover", "Song— Cover")
+        assertEquals(emptyMap<String, SongNames.Covered?>(), covers.associateWith(SongNames::coverOf).filterValues { it != SongNames.Covered("Song", null) })
+        assertEquals(SongNames.Covered("Song", "Artist"), SongNames.coverOf("Song（In the Style of Artist）"))
+        assertEquals(SongNames.Covered("Song", "Artist"), SongNames.coverOf("Song〔Originally Performed by Artist〕［Karaoke］"))
+        // A name quoted in 「」 is no cover's tag, and a cover's song is the name before the dash, not one that's only the tag.
+        for (own in listOf("曲「カバー」", "—Cover", "——Cover", "Cover—", "Song–Cover")) assertNull(own, SongNames.coverOf(own))
+        // Chinese writes a dash as two em dashes, and the cover's tag starts at the first.
+        assertEquals(SongNames.Covered("Song", null), SongNames.coverOf("Song——Cover"))
+        assertEquals(SongNames.Covered("Song", null), SongNames.coverOf("Song ——Cover"))
+        // A leading em dash names no song before it, so the tag after a later dash still reads as the cover's.
+        assertEquals(SongNames.Covered("—Cover", null), SongNames.coverOf("—Cover - Acoustic Cover"))
+    }
 }

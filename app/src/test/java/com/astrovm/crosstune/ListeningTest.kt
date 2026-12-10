@@ -2066,7 +2066,7 @@ class ListeningTest {
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).performClick()
         waitForDescription(string(R.string.lyrics_button))
         click(string(R.string.lyrics_button))
-        waitForText("Night sky\nStars")
+        waitForText("Night sky")
         // Shown from what was kept: the sites the words come from were each asked once.
         assertEquals(1, fake.requestedUrls.count { it.startsWith("https://music.163.com/") })
         // Named by the app, nothing was listened to.
@@ -2236,7 +2236,7 @@ class ListeningTest {
     @Test
     fun theWordsPulledDownALittleAndLetGoStay() {
         wordsOf(null, "Night sky\\nStars")
-        waitUntil(TIMEOUT_MS) { shown("Night sky\nStars") }
+        waitUntil(TIMEOUT_MS) { shown("Night sky") }
         composeRule.onRoot().performTouchInput {
             down(center)
             moveBy(Offset(0f, 150f))
@@ -2246,7 +2246,7 @@ class ListeningTest {
             up()
         }
         composeRule.waitForIdle()
-        assertTrue(shown("Night sky\nStars"))
+        assertTrue(shown("Night sky"))
     }
 
     @Test
@@ -2641,6 +2641,19 @@ class ListeningTest {
         music.playing.value = demoFollowed(liked = false)
         composeRule.waitForIdle()
         assertEquals(1, music.liked)
+    }
+
+    @Test
+    fun keepingOneSongOfflineDoesNotLikeTheDifferentSongThatIsPlaying() {
+        val music = appPlayingDemo(playing = false)
+        demoCard()
+        music.onThePhone = Heard.Song(MusicMetadata("Another", "Band"), null, 1_000, SystemClock.elapsedRealtime())
+        music.playing.value = demoFollowed(liked = false)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.playingNow?.song?.title == "Another" }
+        assertEquals("Demo", controllerModel().uiState.result?.title)
+        click(string(R.string.keep_offline))
+        waitForKeeping(R.string.kept_offline)
+        assertEquals(0, music.liked)
     }
 
     @Test
@@ -3129,7 +3142,8 @@ class ListeningTest {
 
     @Test
     fun aSongKeptOfflineKeepsItsTranslationWhenSwitchedOn() {
-        assertTrue(hostsAskedKeepingWith("lyrics_translation").any { "translate" in it || "mymemory" in it })
+        prefs().edit().putString("translate_into", "de").commit()
+        assertTrue(hostsAskedKeepingWith("lyrics_translation").any { GOOGLE_TRANSLATE_HOST in it && "tl=de" in it })
     }
 
     @Test
@@ -3886,6 +3900,29 @@ class ListeningTest {
     }
 
     @Test
+    fun anotherReleaseNamedInWideBracketsOrAfterALongDashKeepsItsWordsToo() {
+        // Issue #1575: Shazam may write the release's tag in full-width brackets, 【】 or after an em dash.
+        val hearing = FakeHearing()
+        demoWords(hearing)
+        hearing.song("Demo", 41.0)
+        hearing.song("Demo", 41.0)
+        waitUntil(TIMEOUT_MS) { lit("Demo three") }
+        val asked = fake.requestedUrls.size
+        listOf("Demo（Live at Home）", "Demo【Live at Home】", "Demo〔Live at Home〕", "Demo — Live at Home", "Demo—Live at Home").forEachIndexed { at, release ->
+            hearing.song(release, 42.0 + at)
+        }
+        // Two listens for the song, then one each: the next listen is asked once the last is taken.
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 9 }
+        composeRule.waitForIdle()
+        assertTrue(lit("Demo three"))
+        assertTrue(fake.requestedUrls.drop(asked).none { "Live" in java.net.URLDecoder.decode(it, "UTF-8") })
+        assertEquals("Demo", HistoryStore(prefs()).load().first().metadata.title)
+        // A name quoted in 「」 is another song, not a release of it.
+        hearing.song("Demo「Live at Home」", 48.0)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "Demo「Live at Home」" }
+    }
+
+    @Test
     fun anotherSongHeardNearWhereTheSongShownIsTakesOverAsItsNoReleaseOfIt() {
         // As on a phone: a song in the room was named, then the one the phone plays was heard again and
         // again, well into it and 6 seconds from where the one shown had got to.
@@ -4065,18 +4102,22 @@ class ListeningTest {
     }
 
     @Test
-    fun aVersionNamedInBracketsOrAfterADashTheTitleReaderDoesntReadTakesOverAsBefore() {
-        // The title reader only reads ASCII brackets and the first two dashes: a known issue, as on main.
+    fun aVersionNamedInWideBracketsOrAfterAnEmDashWhileTheSongShownStillPlaysIsKeptToo() {
+        // Issue #1575: versions named in full-width brackets, 【】, 〔〕 or after an em dash are read as versions of the song shown.
         val hearing = FakeHearing()
         versionsWords(hearing, 36.0)
-        hearing.song("$LANTERNS（Night Remix）", 81.0, lengthMs = 336_000)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS（Night Remix）" }
-        // The song itself again, heard twice as a skip is believed, takes the words back the same way.
-        hearing.song(LANTERNS, 36.0, lengthMs = LANTERNS_MS)
-        hearing.song(LANTERNS, 36.0, lengthMs = LANTERNS_MS)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == LANTERNS && hearing.listens >= 7 }
-        hearing.song("$LANTERNS — Night Remix", 81.0, lengthMs = 336_000)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS — Night Remix" }
+        val asked = fake.requestedUrls.size
+        val versions = listOf(
+            "$LANTERNS（Night Remix）", "$LANTERNS【Night Remix】", "$LANTERNS〔Night Remix〕",
+            "$LANTERNS — Night Remix", "$LANTERNS—Remix",
+        )
+        versions.forEachIndexed { at, version ->
+            hearing.heard(version, 81.0 + at, listens = 5 + at, lengthMs = 336_000)
+        }
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        // A name quoted in 「」 is another song, not a version of the song shown.
+        hearing.song("$LANTERNS「Night Remix」", 86.0, lengthMs = 336_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS「Night Remix」" }
     }
 
     @Test
@@ -4673,6 +4714,7 @@ class ListeningTest {
         recording: String? = "video:demo",
         opened: String? = "video:demo",
         appPackage: String? = null,
+        appLengthMs: Long? = null,
     ): FakePlayback {
         listeningAlong(hearing)
         fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"$synced"}]""" else "{}") }
@@ -4680,7 +4722,7 @@ class ListeningTest {
         val phone = FakePlayback().apply {
             access = true
             // A music app says where it is; a video's app can't.
-            onThePhone = if (video) Heard.Song(song.copy(title = "デモ - Demo"), null) else Heard.Song(song, null, 12_000, SystemClock.elapsedRealtime())
+            onThePhone = if (video) Heard.Song(song.copy(title = "デモ - Demo", lengthMs = appLengthMs), null) else Heard.Song(song, null, 12_000, SystemClock.elapsedRealtime())
             playing.value = Following(PlaybackClock(12_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, appPackage = appPackage, video = video, durationMs = durationMs, recording = recording)
         }
         MainActivity.playbackFactory = { phone }
@@ -4954,6 +4996,89 @@ class ListeningTest {
             assertTrue(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following).timingKnown)
         }
         assertEquals(3, hearing.listens)
+    }
+
+    @Test
+    fun aVideoLinedUpOnlyByAGuessIsOfferedTheTimingOnceListeningGivesUp() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // The first hearing gives a guess of how far the video is ahead; the next ones don't agree with it or each other.
+        for ((index, lead) in listOf(10_000L, 3_000L, 7_000L, 1_000L, 9_000L).withIndex()) {
+            composeRule.runOnIdle {
+                val position = 2_000L + index * 10_000
+                phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position + lead, SystemClock.elapsedRealtime()))
+                hearing.song("Demo", position / 1000.0)
+            }
+            waitUntil(TIMEOUT_MS) { hearing.listens == index + 2 || !controllerModel().uiState.listeningAlong }
+            // Not while it's lined up by ear.
+            if (controllerModel().uiState.listeningAlong) assertFalse("The timing was offered while the video was being lined up", shown(string(R.string.lyrics_sync_hint)))
+        }
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        val ui = controllerModel().uiState
+        assertTrue("The clock isn't the guess: ${ui.following}", ui.following?.timingKnown == true)
+        assertTrue("The words aren't taken as off", ui.lyricsOffTake)
+        // Given up with no lead it trusts, the words are offered to put in time by hand.
+        waitForText(string(R.string.lyrics_sync_hint))
+    }
+
+    @Test
+    fun anAdWhileAVideoIsLinedUpByAGuessNeitherOffersTheTimingNorUsesTheOfferUp() {
+        val hearing = FakeHearing()
+        // Its app says how long the video is, as YouTube does, so the song keeps that length once the app plays it no more.
+        val phone = videoWithWords(hearing, appLengthMs = 62_000)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        // The first hearing gives a guess of how far the video is ahead, and the clock goes by it.
+        hearIntro(phone, hearing, 0..0)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.timingKnown == true }
+        // An ad: the app plays the song no more, which stops lining it up.
+        composeRule.runOnIdle { phone.playing.value = null }
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        composeRule.waitForIdle()
+        assertFalse("The words were taken as off as the ad played", controllerModel().uiState.lyricsOffTake)
+        assertFalse("The timing was offered as the ad played", shown(string(R.string.lyrics_sync_hint)))
+        // The song back, it's lined up again; the hearings don't agree, so it gives up, and only then is the timing offered.
+        val listened = hearing.listens
+        composeRule.runOnIdle {
+            phone.playing.value = Following(PlaybackClock(32_000, SystemClock.elapsedRealtime()), "YouTube", canSeek = true, video = true, durationMs = 62_000)
+        }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.listeningAlong && hearing.listens > listened }
+        assertFalse("The timing was offered as the video was lined up again", shown(string(R.string.lyrics_sync_hint)))
+        for ((index, lead) in listOf(3_000L, 7_000L, 1_000L, 9_000L, 5_000L, 2_000L).withIndex()) {
+            composeRule.runOnIdle {
+                val position = 22_000L + index * 10_000
+                phone.playing.value = checkNotNull(phone.playing.value) { "Expected phone.playing.value to be non-null" }.copy(clock = PlaybackClock(position + lead, SystemClock.elapsedRealtime()))
+                hearing.song("Demo", position / 1000.0)
+            }
+            waitUntil(TIMEOUT_MS) { hearing.listens > listened + index + 1 || !controllerModel().uiState.listeningAlong }
+            if (!controllerModel().uiState.listeningAlong) break
+        }
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        waitForText(string(R.string.lyrics_sync_hint))
+    }
+
+    @Test
+    fun aSongWhoseLiningUpAnAdCutShortIsOfferedTheTimingWhenOpenedAgainAndHeardByHand() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, appLengthMs = 62_000)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        hearIntro(phone, hearing, 0..0)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.timingKnown == true }
+        // An ad cuts lining it up short, and the words are closed.
+        composeRule.runOnIdle { phone.playing.value = null }
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        composeRule.runOnIdle { controllerModel().dismissLyrics() }
+        // Opened again with its app playing nothing, it's heard by hand where it plays nearby: the words are timed for a
+        // recording of another length, so the timing is offered.
+        click(string(R.string.lyrics_button))
+        composeRule.waitForIdle()
+        val listened = hearing.listens
+        composeRule.runOnIdle { controllerModel().listenAlong() }
+        waitUntil(TIMEOUT_MS) { hearing.listens > listened }
+        composeRule.runOnIdle { hearing.song("Demo", 20.0) }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.timingKnown == true }
+        assertTrue("The words aren't taken as off", controllerModel().uiState.lyricsOffTake)
+        waitForText(string(R.string.lyrics_sync_hint))
     }
 
     @Test
@@ -5497,11 +5622,12 @@ class ListeningTest {
         override val heardNoSound = false
 
         override suspend fun fetchModel() = true
+        override suspend fun fetchModelIfAllowed() = false
 
-        override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung {
+        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung {
             if (hears >= answers) kotlinx.coroutines.awaitCancellation()
             hears++
-            return Sung(0, listOf(HeardWord("[Music]", 0)))
+            return Sung(0, listOf(HeardWord("[Music]", 0))).also { readings?.invoke(it) }
         }
     }
 
@@ -6346,7 +6472,7 @@ class ListeningTest {
         }
         hearing.next.trySend(Heard.Song(song, null, 2_000, SystemClock.elapsedRealtime()))
         launch(MainActivity.lyricsIntent(app))
-        waitForText("$first\n$second")
+        waitForText(first)
         waitUntil(TIMEOUT_MS) { initialsFailed.get() && !controllerModel().findingWords }
         assertTrue(controllerModel().uiState.lyricLines.isEmpty())
         closeWords()
@@ -8065,14 +8191,14 @@ class ListeningTest {
     @Test
     fun theWordsAreClosedByASwipeDownFromTheTopNotByPullingThemDown() {
         wordsOf(null, "Night sky\\nStars")
-        waitUntil(TIMEOUT_MS) { shown("Night sky\nStars") }
+        waitUntil(TIMEOUT_MS) { shown("Night sky") }
         // Pulled down from the first line, they only scroll, which they can't: they stay.
-        composeRule.onNode(hasText("Night sky\nStars")).performTouchInput { swipeDown() }
+        composeRule.onNode(hasText("Night sky")).performTouchInput { swipeDown() }
         composeRule.waitForIdle()
-        assertTrue(shown("Night sky\nStars"))
+        assertTrue(shown("Night sky"))
         // From the top of the screen, it closes them.
         composeRule.onRoot().performTouchInput { swipeDown() }
-        waitUntil(TIMEOUT_MS) { !shown("Night sky\nStars") }
+        waitUntil(TIMEOUT_MS) { !shown("Night sky") }
     }
 
     @Test
@@ -8784,6 +8910,37 @@ class ListeningTest {
     }
 
     @Test
+    fun unidicMakesTheReadingsFreshWhenItFinishesWhileReadingsAreOff() {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        MainActivity.uniDicFactory = { _, client -> UniDic(client, File(app.noBackupFilesDir, "unidic"), mayFetch = { true }, room = 0) }
+        val ready = CountDownLatch(1)
+        val jar = TestUniDic.jar.readBytes()
+        try {
+            wordsOf(null, "君が溢した涙", sites = { request ->
+                when {
+                    request.url.toString() == UniDic.URL -> {
+                        check(ready.await(UNIDIC_MS, TimeUnit.MILLISECONDS))
+                        FakeSpotify.image(request, jar)
+                    }
+                    request.url.host == "utaten.com" -> utaTenHasNone(request)
+                    else -> null
+                }
+            })
+            waitUntil(TIMEOUT_MS) { readingShown("なみだ") && utatenRequests() > 0 }
+            settle()
+            composeRule.runOnIdle { controllerModel().setReadings(false) }
+            assertTrue(controllerModel().uiState.learning.lines.isNotEmpty())
+        } finally {
+            ready.countDown()
+        }
+        waitUntil(UNIDIC_MS) { Readings.uniDic != null }
+        composeRule.waitForIdle()
+        assertTrue(controllerModel().uiState.learning.lines.isEmpty())
+        composeRule.runOnIdle { controllerModel().setReadings(true) }
+        waitUntil(TIMEOUT_MS) { readingShown("こぼ") }
+    }
+
+    @Test
     fun uniDicOnThePhoneReadsTheWordsFromTheStartAndIsntFetchedAgain() {
         prefs().edit().putBoolean("lyrics_readings", true).commit()
         TestUniDic.files.copyRecursively(File(app.noBackupFilesDir, "unidic/files"))
@@ -9270,7 +9427,7 @@ class ListeningTest {
     @Test
     fun chordsSwitchedOnShowOverTheWordsFromNowOn() {
         wordsOf(null, "Walking down the river road\\nSinging to the morning light")
-        waitForText("Walking down the river road\nSinging to the morning light")
+        waitForText("Walking down the river road")
         val words = fake.handler
         var up = false
         val page = { content: String ->
@@ -9748,7 +9905,7 @@ class ListeningTest {
     @Test
     fun wordsKeptBeforeTheirHeadingWasLeftOutShowWithoutIt() {
         wordsOf(null, "Walking down the river road\\nSinging to the morning light")
-        waitForText("Walking down the river road\nSinging to the morning light")
+        waitForText("Walking down the river road")
         // Kept once they're timed, by a second copy from LRCLIB, which may still be on its way when the app's left.
         composeRule.runOnIdle { checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop() }
         waitUntil(TIMEOUT_MS) { File(app.cacheDir, "kept_words.json").let { it.isFile && "river road" in it.readText() } }
@@ -9790,7 +9947,7 @@ class ListeningTest {
     /** Words kept, then changed as they would have been before a fix, by [before] in what they were worked out with read as [after]: they're worked out again. */
     private fun keptBeforeAFix(before: String, after: String) {
         wordsOf(null, "Walking down the river road\\nSinging to the morning light")
-        waitForText("Walking down the river road\nSinging to the morning light")
+        waitForText("Walking down the river road")
         composeRule.runOnIdle { checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop() }
         waitUntil(TIMEOUT_MS) { File(app.cacheDir, "kept_words.json").let { it.isFile && "river road" in it.readText() } }
         composeRule.settle(checkNotNull(controller) { "Expected controller to be non-null" }.get())
@@ -9818,7 +9975,7 @@ class ListeningTest {
     @Test
     fun chordsSwitchedOffStopBeingLookedUp() {
         wordsOf(null, "Walking down the river road\\nSinging to the morning light")
-        waitForText("Walking down the river road\nSinging to the morning light")
+        waitForText("Walking down the river road")
         val words = fake.handler
         val searches = java.util.concurrent.atomic.AtomicInteger()
         val page = { content: String ->
@@ -10229,6 +10386,26 @@ class ListeningTest {
         language = "es"
         controllerModel().setUntranslated(setOf("en"))
         waitUntil(TIMEOUT_MS) { shown("[Stars]") }
+    }
+
+    @Test
+    fun aReopenedJapaneseSheetDoesNotKeepTheTitleInAnUnwantedTranslation() {
+        MainActivity.lyricsLanguageFactory = { LyricsLanguage { "ja" } }
+        MainActivity.uniDicFactory = { _, _ -> null }
+        prefs().edit().putBoolean("lyrics_translation", true).putBoolean("lyrics_readings", true)
+            .putString("translate_into", "en").commit()
+        wordsOf(null, "都会の夜", sites = { request -> if (request.url.host == "utaten.com") utaTenHasNone(request) else null })
+        waitUntil(TIMEOUT_MS) {
+            composeRule.runOnIdle { controllerModel().uiState.learning.titleMeaning == "[Demo]" && !controllerModel().uiState.learning.readingsUnfinished }
+        }
+        composeRule.runOnIdle { controllerModel().keep() }
+        composeRule.runOnIdle {
+            controllerModel().dismissLyrics()
+            controllerModel().setUntranslated(setOf("ja"))
+            controllerModel().showLyrics()
+        }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.learning.translations == listOf(null) }
+        assertNull(controllerModel().uiState.learning.titleMeaning)
     }
 
     @Test

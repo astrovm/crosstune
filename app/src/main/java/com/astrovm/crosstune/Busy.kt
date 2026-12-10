@@ -16,7 +16,7 @@ internal object Busy {
     val now: Boolean get() = working.get() > 0
 
     /** [work], with the phone busy while it runs. */
-    fun <T> during(work: () -> T): T {
+    inline fun <T> during(work: () -> T): T {
         working.incrementAndGet()
         try {
             return work()

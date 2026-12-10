@@ -192,6 +192,7 @@ class MainActivity : ComponentActivity() {
                     keptOnDisk = LookupCache(File(cacheDir, "kept_words.json"), lookupDispatcher, maxEntries = MainViewModel.KEPT_SONGS),
                     // What was heard of songs whose words have no timing, so they're timed from the start when played again.
                     heardUntimed = LookupCache(File(cacheDir, "heard_untimed.json"), lookupDispatcher, maxEntries = MainViewModel.KEPT_SONGS),
+                    heardReadings = HeardReadingStore(cache("heard_readings.json", maxEntries = MainViewModel.KEPT_SONGS)),
                     lookAhead = lookAheadLyrics,
                     playQueue = queue,
                     queueOrder = order,
@@ -199,7 +200,11 @@ class MainActivity : ComponentActivity() {
                     qobuzNumbers = qobuzNumbers(applicationContext, matcher),
                     offline = OfflineSongs(File(noBackupFilesDir, "$KEPT_OFFLINE_DIR/songs.json"), caches, artwork, lookupDispatcher),
                     newLinePlayer = { linePlayerFactory(applicationContext) },
-                    practiceClockLog = PracticeClockLog.of(applicationContext)
+                    practiceClockLog = PracticeClockLog.of(applicationContext),
+                    sweepStaleDownloads = {
+                        UniDic.sweepStale(File(noBackupFilesDir, "unidic"))
+                        WhisperModel.sweepStale(File(noBackupFilesDir, "whisper"))
+                    }
                 )
             }
         }
@@ -628,10 +633,11 @@ class MainActivity : ComponentActivity() {
             val model = whisperModel(context, client)
             return SingingListener(
                 sound,
-                model::file,
+                model::ready,
                 NativeWhisper::open,
                 fetch = model::fetchAnyway,
-                keepTo = context.cacheDir.takeIf { Log.isLoggable(TIMING_LOG, Log.DEBUG) }
+                keepTo = context.cacheDir.takeIf { Log.isLoggable(TIMING_LOG, Log.DEBUG) },
+                fetchIfAllowed = model::file
             ).takeIf { memory.totalMem >= SINGING_MEMORY }
         }
 

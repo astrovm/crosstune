@@ -17,7 +17,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.res.pluralStringResource
@@ -32,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -116,6 +116,7 @@ internal fun PracticeScreen(state: UiState, actions: ScreenActions) {
     val ground = MaterialTheme.colorScheme.surface
     Surface(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0f to tint.copy(alpha = 0.5f), 0.55f to tint.copy(alpha = 0.12f), 1f to ground))) {
+            // The keyboard takes its room off the screen, so the card's options, which are as tall as 42% of it, shrink to what's left over it.
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().widthIn(max = ContentMaxWidth).align(Alignment.TopCenter)) {
                 // All caught up, the kinds of card can still be set, shown on a line kept.
                 val optionLine = practice.line ?: state.savedLines.firstOrNull { it.practisable }.takeIf { practice.total == 0 }
@@ -367,7 +368,7 @@ internal fun ReadingFields(line: SavedLine, onSave: (List<String>) -> Unit, onCa
         parts.map { it.reading.orEmpty() }.toMutableStateList()
     }
     val kana = readings.all { reading -> reading.isNotBlank() && reading.trim().all(Readings::isKana) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    FormColumn(modifier = Modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEachIndexed { index, part ->
             LabeledTextField(
                 value = readings[index],

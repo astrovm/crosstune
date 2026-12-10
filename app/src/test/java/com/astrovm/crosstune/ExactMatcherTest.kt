@@ -316,24 +316,24 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun anUpgradeOnlyLooksUpOldYouTubeSearchSongCacheEntriesAgain() = runBlocking {
+    fun anUpgradeLooksUpOldCacheEntriesAgain() = runBlocking {
         val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
         try {
             val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
             val stale = "https://music.youtube.com/watch?v=karaoke0000"
             val fresh = "https://music.youtube.com/watch?v=studio00000"
-            // Kept at the version every kind has: current, but for the songs the YouTube Music search finds.
-            cache.put("find@$BASE_MATCH_VERSION|YOUTUBE_MUSIC|TRACK|Song|Artist|", stale)
+            val previous = MATCH_VERSION - 1
+            // Entries kept at the previous matcher version are looked up again; current ones stay cached.
+            cache.put("find@$previous|YOUTUBE_MUSIC|TRACK|Song|Artist|", stale)
             cache.put("find@$BASE_MATCH_VERSION|YOUTUBE_MUSIC|ALBUM|Album|Artist|", "https://music.youtube.com/browse/album")
-            // YouTube's songs are found by the same search, so its old answer may be the karaoke row too.
-            cache.put("find@$BASE_MATCH_VERSION|YOUTUBE|TRACK|Song|Artist|", "https://www.youtube.com/watch?v=karaoke0000")
+            cache.put("find@$previous|YOUTUBE|TRACK|Song|Artist|", "https://www.youtube.com/watch?v=karaoke0000")
             cache.put("find@$BASE_MATCH_VERSION|DEEZER|TRACK|Song|Artist|", "https://www.deezer.com/track/1")
             val matcher = ExactMatcher(fake.client(), "US", Dispatchers.Unconfined, cache)
             namesAndTabs(songs = listOf(youTubeMusicRow("Song", "Artist • Studio • 1:30", videoId = "studio00000")))
             val song = MusicMetadata("Song", "Artist")
             assertEquals(fresh, matcher.find(MusicService.YOUTUBE_MUSIC, song))
             assertEquals("https://www.youtube.com/watch?v=studio00000", matcher.find(MusicService.YOUTUBE, song))
-            fake.handler = { error("The new and unaffected answers should be cached") }
+            fake.handler = { error("The new and current answers should be cached") }
             assertEquals(fresh, matcher.find(MusicService.YOUTUBE_MUSIC, song))
             assertEquals("https://www.youtube.com/watch?v=studio00000", matcher.find(MusicService.YOUTUBE, song))
             assertEquals("https://music.youtube.com/browse/album", matcher.find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Album", "Artist", ItemType.ALBUM)))
@@ -1572,6 +1572,115 @@ class ExactMatcherTest {
         assertNull(find(row("Café 〇", "mark0000000")))
         // Another song by the artist, as long, with nothing to say it isn't, opens: no evidence takes it away (Issues #945, #983).
         assertEquals(url("other000000"), find(row("魂のルフラン", "other000000", length = "4:04")))
+    }
+
+    @Test
+    fun anAlbumOrANameThatSaysOneTakeLetsOnlyThatTakeIn() {
+        val angel = MusicMetadata("A Cruel Angel's Thesis", "Yoko Takahashi")
+        fun find(row: String, album: String, linkAlbum: String? = null) = runBlocking {
+            val rows = listOf(youTubeMusicRow(row, "Yoko Takahashi • 残酷な天使のテーゼ • 4:06", videoId = "take0000000"))
+            namesAndTabs(songs = rows, apple = mapOf("AR" to appleSong("A Cruel Angel's Thesis", "Yoko Takahashi", 245_000, album = album)))
+            matcher().find(MusicService.YOUTUBE_MUSIC, angel.copy(album = linkAlbum))
+        }
+        // Issue #1552: Apple's album says which take the song is, and a row of another take is another recording.
+        for ((album, row) in listOf(
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (Remix)",
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (Instrumental)",
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (オフ・ヴォーカル)",
+            "残酷な天使のテーゼ (Instrumental)" to "残酷な天使のテーゼ (カラオケ)",
+            "残酷な天使のテーゼ (Cover)" to "残酷な天使のテーゼ (Remix)",
+            "残酷な天使のテーゼ (Remix)" to "残酷な天使のテーゼ (Cover)",
+            "Live at Budokan" to "残酷な天使のテーゼ (カラオケ)",
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (ライブ)",
+            "MTV Unplugged" to "残酷な天使のテーゼ (カラオケ)",
+            "MTV Unplugged" to "残酷な天使のテーゼ (Remix)"
+        )) {
+            assertNull("$row on $album", find(row, album))
+        }
+        // A row of the album's take is the song, however it writes that take.
+        for ((album, row) in listOf(
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (Karaoke)",
+            "残酷な天使のテーゼ (Karaoke Version)" to "残酷な天使のテーゼ (カラオケ)",
+            "残酷な天使のテーゼ (Instrumental)" to "残酷な天使のテーゼ (オフ・ヴォーカル)",
+            "残酷な天使のテーゼ (Remix)" to "残酷な天使のテーゼ (リミックス)",
+            "残酷な天使のテーゼ (Cover)" to "残酷な天使のテーゼ (カバー)",
+            "Live at Budokan" to "残酷な天使のテーゼ (ライブ)",
+            "MTV Unplugged" to "残酷な天使のテーゼ (Unplugged)",
+            "MTV Unplugged in New York" to "残酷な天使のテーゼ (Unplugged in New York)",
+            "Quiet Rooms (MTV Unplugged)" to "残酷な天使のテーゼ (アンプラグド)",
+            "MTV Unplugged" to "残酷な天使のテーゼ (ライブ)"
+        )) {
+            assertEquals("$row on $album", "https://music.youtube.com/watch?v=take0000000", find(row, album))
+        }
+        // So does the song's own name, by its tag; a word no tag places may name any take, as before.
+        fun named(title: String, row: String) = runBlocking {
+            val rows = listOf(youTubeMusicRow(row, "Yoko Takahashi • 残酷な天使のテーゼ • 4:06", videoId = "take0000000"))
+            namesAndTabs(songs = rows, apple = mapOf("AR" to appleSong(title, "Yoko Takahashi", 245_000, album = "Album")))
+            matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata(title, "Yoko Takahashi"))
+        }
+        for ((title, row) in listOf(
+            "A Cruel Angel's Thesis (Karaoke Version)" to "残酷な天使のテーゼ (Remix)",
+            "A Cruel Angel's Thesis (Karaoke Version)" to "残酷な天使のテーゼ (Cover)",
+            "A Cruel Angel's Thesis (Remix)" to "残酷な天使のテーゼ (カラオケ)",
+            "A Cruel Angel's Thesis (Live)" to "残酷な天使のテーゼ (カラオケ)",
+            "A Cruel Angel's Thesis Live ver." to "残酷な天使のテーゼ (カラオケ)",
+            "A Cruel Angel's Thesis Live ver." to "残酷な天使のテーゼ (Remix)"
+        )) {
+            assertNull("$row for $title", named(title, row))
+        }
+        for ((title, row) in listOf(
+            "A Cruel Angel's Thesis (Karaoke Version)" to "残酷な天使のテーゼ (カラオケ)",
+            "A Cruel Angel's Thesis (Remix)" to "残酷な天使のテーゼ (Remix)",
+            "A Cruel Angel's Thesis Remix" to "残酷な天使のテーゼ (Remix)",
+            "A Cruel Angel's Thesis (Live)" to "残酷な天使のテーゼ (ライブ)",
+            "A Cruel Angel's Thesis Live ver." to "残酷な天使のテーゼ (ライブ)"
+        )) {
+            assertEquals("$row for $title", "https://music.youtube.com/watch?v=take0000000", named(title, row))
+        }
+        // The link's own album, as Spotify's, says its take the same way, where Apple's says none.
+        assertNull(find("残酷な天使のテーゼ (Remix)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ (Karaoke Version)"))
+        assertEquals("https://music.youtube.com/watch?v=take0000000",
+            find("残酷な天使のテーゼ (カラオケ)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ (Karaoke Version)"))
+        assertEquals("https://music.youtube.com/watch?v=take0000000",
+            find("残酷な天使のテーゼ (Unplugged)", "残酷な天使のテーゼ", linkAlbum = "MTV Unplugged"))
+        assertNull(find("残酷な天使のテーゼ (Remix)", "残酷な天使のテーゼ", linkAlbum = "MTV Unplugged"))
+        // A link's live album is read past its trailing credit or edition, where liveAlbum alone rejects it.
+        assertEquals("https://music.youtube.com/watch?v=take0000000",
+            find("残酷な天使のテーゼ (ライブ)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ Live Ver. feat. Guest"))
+        assertNull(find("残酷な天使のテーゼ (ライブ)", "残酷な天使のテーゼ", linkAlbum = "残酷な天使のテーゼ Live Wire feat. Guest"))
+        // The picker also holds a live row to an album that says live, not another take on the same album.
+        val stayWithMe = MusicMetadata("Stay With Me", "Miki Matsubara")
+        val picker = ExactMatcher(fake.client(), "AR", pick = { _, _, _ -> 0 })
+        fun pickLiveOn(album: String) = runBlocking {
+            val rows = listOf(youTubeMusicRow("真夜中のドア (ライブ)", "松原みき • $album • 5:18", videoId = "live0000000"))
+            namesAndTabs(songs = rows, apple = mapOf("AR" to appleSong("Stay With Me", "Miki Matsubara", 312_000, album = album)))
+            picker.find(MusicService.YOUTUBE_MUSIC, stayWithMe)
+        }
+        assertNull(pickLiveOn("Pocket Park (Remix)"))
+        assertEquals("https://music.youtube.com/watch?v=live0000000", pickLiveOn("Pocket Park (Live)"))
+    }
+
+    @Test
+    fun anOffLengthOtherTakeRowStillGuardsVideoFallback() = runBlocking {
+        // An off-length other-script row of another take still flags a conflicting length so mismatched videos do not open.
+        val editions = appleSong("Ballade", "Fake Band", 90_000, album = "Fake Album") + "," +
+            appleSong("Ballade", "Fake Band", 180_000, id = 8, album = "Live at Budokan")
+        val offVocal = youTubeMusicRow("こころ (オフ・ヴォーカル)", "Fake Band • Live Best • 1:32", videoId = "song0000000")
+        val fan = youTubeMusicRow("Fake Band - Ballade (Full Version)", "Fan • 1M views • 3:00", videoId = "fan00000000")
+        namesAndTabs(songs = listOf(offVocal), videos = listOf(fan), apple = mapOf("AR" to editions))
+        assertNull(matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Ballade", "Fake Band", lengthMs = 30_000)))
+
+        val longOffVocal = youTubeMusicRow("君と僕 (オフ・ヴォーカル)", "Fake Band • Live Best • 3:00", videoId = "song0000001")
+        val otherVideo = youTubeMusicRow("さようなら", "Fake Band - Topic • 1M views • 1:34", videoId = "vid00000000")
+        namesAndTabs(songs = listOf(longOffVocal), videos = listOf(otherVideo), apple = mapOf("AR" to editions))
+        val picker = ExactMatcher(fake.client(), "AR", pick = { _, _, _ -> 0 })
+        assertNull(picker.find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Ballade", "Fake Band", lengthMs = 90_000)))
+
+        val acoustic = youTubeMusicRow("さくら (Acoustic)", "Fake Band • Fake Album • 1:32", videoId = "song0000002")
+        val shortVideo = youTubeMusicRow("Fake Song (Instrumental) (Full Version)", "Fake Band • 1M views • 0:30", videoId = "vid00000001")
+        namesAndTabs(songs = listOf(acoustic), videos = listOf(shortVideo),
+            apple = mapOf("AR" to appleSong("Fake Song (Instrumental)", "Fake Band", 90_000, album = "Fake Album")))
+        assertNull(matcher().find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Fake Song (Instrumental)", "Fake Band", lengthMs = 180_000)))
     }
 
     @Test

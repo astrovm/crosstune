@@ -139,13 +139,13 @@ class LyricsAlignmentTest {
     @Test
     fun wordsWithNoTimingsAreAPageAlignedTheSame() {
         show(state(Learning(centered = true), timed = false))
-        assertCentered("Walking down\nRiver road")
+        assertCentered("Walking down")
     }
 
     @Test
     fun wordsOnAPageStartAtTheStartOtherwise() {
         show(state(timed = false))
-        assertStart("Walking down\nRiver road")
+        assertStart("Walking down")
     }
 
     @Test

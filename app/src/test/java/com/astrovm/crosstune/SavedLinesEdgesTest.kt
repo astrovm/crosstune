@@ -34,6 +34,70 @@ class SavedLinesEdgesTest {
     }
 
     @Test
+    fun aRepeatFromAnotherSourceNeedsDistinctNeighboursOrAUniqueCloseTime() {
+        val text = "Take me home"
+        val old = listOf(text, "The stars are bright", text)
+        val kept = SavedRepeat.of(old, 2, 1, 2)
+        val now = listOf(text, "", text, text)
+        val matches = listOf(0, 2, 3)
+        val timed = listOf(LyricLine(9_000, text), LyricLine(10_000, ""), LyricLine(13_000, text), LyricLine(25_000, text))
+        assertEquals(2, kept.find(old, listOf(0, 2), emptyList(), null))
+        assertEquals(2, kept.find(now, matches, timed, 15_000))
+        assertNull(kept.find(now, matches, timed, 15_001))
+        assertNull(kept.find(now, matches, timed, 11_000))
+        assertNull(kept.find(now, matches, timed, null))
+        assertNull(kept.find(now, matches, timed.dropLast(1), 13_000))
+        assertNull(kept.find(now, emptyList(), timed, 13_000))
+    }
+
+    @Test
+    fun eitherNeighbourIdentifiesTheSameRepeatWhenAnotherSourceChangesTheCount() {
+        val repeat = "Bring me home"
+        val left = "The road bends"
+        val right = "After dark"
+        val original = listOf("Before dawn", repeat, left, repeat, right)
+        val kept = SavedRepeat(1, 2, wordsSheetId(original),
+            "fa425d1c400b57765577405d8ba0fed4ef5da54043785e7c7807e59b23a5ce2f",
+            "1c45d3dcd04022840cafcd03cc519c0484c8ff38c123c4de3ba1283250b9ea3d")
+        assertEquals(kept, SavedRepeat.of(original, 3, 1, 2))
+        for (remaining in listOf(listOf(left, repeat, ""), listOf("", repeat, right))) {
+            val replacement = listOf(repeat, "A turn to take", repeat) + remaining
+            assertEquals(4, kept.find(replacement, listOf(0, 2, 4), emptyList(), null))
+        }
+    }
+
+    @Test
+    fun aSoleRepeatWithoutItsNeighboursIsNotAConfidentMatch() {
+        val repeat = "Bring me home"
+        val original = listOf("Before dawn", repeat, "The road bends", repeat, "After dark")
+        val replacement = listOf("Wake me up", repeat, "Before we go")
+        val kept = SavedRepeat.of(original, 3, 1, 2)
+        assertNull(kept.find(replacement, listOf(1), emptyList(), null))
+    }
+
+    @Test
+    fun theSameSheetKnowsWhichRepeatWasKeptEvenWithIdenticalNeighboursAndNoTimes() {
+        val verse = listOf("After dark", "Bring me home", "Before dawn")
+        val lyrics = verse + verse
+        val kept = SavedRepeat.of(lyrics, 4, 1, 2)
+        assertEquals(4, kept.find(lyrics, listOf(1, 4), emptyList(), null))
+        assertNull(kept.copy(sheet = null).find(lyrics, listOf(1, 4), emptyList(), null))
+    }
+
+    @Test
+    fun cardStorageIgnoresAnInvalidDictionaryVersionOrRepeatPosition() {
+        val raw = JSONArray()
+        for ((index, count, version) in listOf(Triple(0, 2, 1), Triple(0, 1, 0), Triple(0, 0, -1), Triple(2, 2, 32))) {
+            raw.put(JSONObject().put("text", "An example line $count $index").put("readWith", version)
+                .put("repeat", JSONArray(listOf(index, count, "sheet", "left", "right"))))
+        }
+        prefs.edit().putString("saved_lines", raw.toString()).commit()
+        val cards = SavedLinesStore(prefs).load()
+        assertEquals(listOf(1, null, null, 32), cards.map(SavedLine::readWith))
+        assertEquals(listOf(SavedRepeat(0, 2, "sheet", "left", "right"), null, null, null), cards.map(SavedLine::repeat))
+    }
+
+    @Test
     fun aLineKeptWithItsReadingOverKanaAmongKanjiLoadsWithItOverTheKanjiOnly() {
         val old = SavedLine(
             "窓辺からやがて飛び立つ", reading = "まどべからやがてとびたつ", romanized = "madobe", title = "Demo", artist = "Band",

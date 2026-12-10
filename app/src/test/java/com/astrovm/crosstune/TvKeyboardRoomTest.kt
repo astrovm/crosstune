@@ -81,7 +81,7 @@ class TvKeyboardRoomTest {
         shown.get().setContent {
             view = LocalView.current
             CrosstuneTheme {
-                WithOverlays(inside = true, rememberOverlays { false }) {
+                WithOverlays(inside = true, rememberOverlays { false }, touch = false) {
                     // A page, which makes room for the keyboard as the app's do, so the keyboard is heard before a dialog opens.
                     Box(Modifier.fillMaxSize().imePadding())
                     content()

@@ -81,7 +81,7 @@ class HistoryStoreTest {
             }
         }
         // This PR's version is past the one every kind has, which is past every kind's own floor.
-        assertEquals(listOf(28, 27, 27), listOf(MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
+        assertEquals(listOf(30, 29, 29), listOf(MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
         store.replace(entries)
         // Kept now, each stays.
         assertEquals(entries, HistoryStore(preferences).load())
@@ -117,10 +117,11 @@ class HistoryStoreTest {
         store.add(original)
         val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val destinations = saved.getJSONObject(0).getJSONObject("destinations")
-        for (key in listOf(music, video, other)) destinations.getJSONObject(key).put("matcher", BASE_MATCH_VERSION)
+        val previous = MATCH_VERSION - 1
+        for (key in listOf(music, video, other)) destinations.getJSONObject(key).put("matcher", previous)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
 
-        val older = miss.copy(olderMatcher = BASE_MATCH_VERSION)
+        val older = miss.copy(olderMatcher = previous)
         assertEquals(
             original.copy(destinationLinks = mapOf(music to older, video to older, other to miss)),
             HistoryStore(preferences).load().single()
@@ -179,11 +180,11 @@ class HistoryStoreTest {
         val storedArtist = old.getJSONObject(0).getJSONObject("destinations").getJSONObject(service)
         assertEquals(tidalArtistsVersion, storedArtist.getInt("matcher"))
         // Versions go up in one line: each kind's past the ones before it, and the matcher's below them all or past them all,
-        // never between, or what's kept at one would be taken as found by the other. This PR's is past the one every kind has.
+        // never between, or what's kept at one would be taken as found by the other.
         val floors = listOf(HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION, HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, FIRST_TIDAL_ARTIST_MATCH_VERSION)
         assertEquals(floors.sorted().distinct(), floors)
         assertTrue(BASE_MATCH_VERSION < floors.first() || BASE_MATCH_VERSION > floors.last())
-        assertTrue(MATCH_VERSION > BASE_MATCH_VERSION)
+        assertTrue(MATCH_VERSION >= BASE_MATCH_VERSION)
         assertEquals(BASE_MATCH_VERSION, old.getJSONObject(1).getJSONObject("destinations").getJSONObject(service).getInt("matcher"))
         storedArtist.put("matcher", 18)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }

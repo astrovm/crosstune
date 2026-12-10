@@ -54,16 +54,18 @@ class ActivityFactoriesTest {
         withSound(samples = 1) {
             fun listener(context: Context) = checkNotNull(MainActivity.singingFactory(context, fake.inlineClient()))
             assertNull(listener(noNetwork).hear(null, null))
+            assertFalse(listener(noNetwork).fetchModelIfAllowed())
             val active = listener(app)
             app.useNetwork(NETWORK_MOBILE)
             assertNull(active.hear(null, null))
+            assertFalse(active.fetchModelIfAllowed())
             assertEquals(emptyList<String>(), fake.requestedUrls)
 
             assertFalse(active.fetchModel())
             assertEquals(listOf(WhisperModel.URL), fake.requestedUrls)
 
             app.useNetwork(NETWORK_WIFI)
-            assertNull(active.hear(null, null))
+            assertFalse(active.fetchModelIfAllowed())
             assertEquals(listOf(WhisperModel.URL, WhisperModel.URL), fake.requestedUrls)
 
             val saved = savedModel()

@@ -203,6 +203,8 @@ class CutTitleTest {
             "guests, words, tags" to { n -> "(feat. a".repeat(n / 18) + ")".repeat(n / 18) + " x".repeat(n / 4) + " - Remastered".repeat(n / 52) },
             "a guest, then tags" to { n -> "Song ft. a" + " - Remaster)".repeat(n / 12) },
             "tags" to { n -> " - Remastered 2012".repeat(n / 18) },
+            // An em dash sets a tag apart however it's spaced, and is counted as a dash, so each pass reads the last two.
+            "tags after em dashes" to { n -> "—Remastered 2012".repeat(n / 16) },
             "guests written out" to { n -> " ft. a  ".repeat(n / 8) + ")" },
             "guests after digits" to { n -> "2  ft. a".repeat(n / 8) },
         )

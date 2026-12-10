@@ -1387,14 +1387,18 @@ class FlashcardsTest {
     fun linesKeptBeforeTheyCouldBeTimedAreTimedOnceTheirWordsShow() {
         saved(
             """{"text":"Stars","translation":"Estrellas","title":"Demo","artist":"Band"}""",
+            """{"text":"la","title":"Demo","artist":"Band","line":"La la la"}""",
             """{"text":"sky","translation":"cielo","title":"Demo","artist":"Band","line":"Night sky"}""",
             """{"text":"Not sung","translation":"No cantada","title":"Demo","artist":"Band"}"""
         )
         wordsOfDemo()
+        waitUntil { savedLine("Stars").timed && savedLine("la").timed }
         assertEquals(10_000L to 20_000L, savedLine("Stars").let { it.startMs to it.endMs })
         assertEquals(20_000L, savedLine("Stars").nextMs)
         // A word, by the line it's sung in.
-        assertEquals(0L, savedLine("sky").startMs)
+        assertEquals(30_000L, savedLine("la").startMs)
+        // An old word card with neither a time nor an occurrence can't pick between two copies.
+        assertNull(savedLine("sky").startMs)
         assertFalse(savedLine("Not sung").timed)
     }
 

@@ -103,6 +103,22 @@ class SavedLinesRereadTest {
     }
 
     @Test
+    fun aCardFollowsTheSheetWhenItWithdrawsAHeardReading() {
+        val line = kept("明日の空", Ruby("明日", "あす", Reader.HEARD), Ruby("の"), Ruby("空", "そら"))
+        val dictionary = now(line)
+        assertEquals(Ruby("明日", "あした"), dictionary.read().first())
+        assertEquals(dictionary, line.rereadAs(dictionary, Script.JAPANESE))
+        assertEquals(line.read(), dictionary.rereadAs(line, Script.JAPANESE).read())
+    }
+
+    @Test
+    fun aHeardReadingDoesNotReplaceACorrectionKeptOnTheCard() {
+        val line = kept("明日の空", Ruby("明日", "あす", Reader.CHATGPT), Ruby("の"), Ruby("空", "そら"))
+        val sheet = kept("明日の空", Ruby("明日", "みょうにち", Reader.HEARD), Ruby("の"), Ruby("空", "そら"))
+        assertEquals(line.read(), line.rereadAs(sheet, Script.JAPANESE).read())
+    }
+
+    @Test
     fun aReadingTheUserPutRightWinsOverOneSungNow() {
         val line = kept("都会の夜", Ruby("都会", "とかい"), Ruby("の"), Ruby("夜", "よ", Reader.USER)).copy(readByHand = true)
         val now = line.copy(reading = "まちのよる", ruby = listOf(Ruby("都会", "まち", Reader.SUNG), Ruby("の"), Ruby("夜", "よる", Reader.SUNG)), readWith = Readings.VERSION)

@@ -3362,6 +3362,7 @@ class PlaybackTest {
         val linked = MusicMetadata("愛が止まらない ～Turn it into love～ (Original Remastered 2018)", "WINK", lengthMs = 208_000)
         assertEquals(212_903L, playback.recording(linked)?.lengthMs)
         assertEquals(true, followed(linked).last()?.clock?.playing)
+        assertEquals("com.google.android.apps.youtube.music:duration:212903", followed(linked).last()?.recording)
     }
 
     @Test

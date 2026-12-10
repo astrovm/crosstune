@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,10 +16,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Badge
@@ -32,13 +35,28 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
@@ -54,6 +72,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.filterNotNull
 
 internal const val FIX_BAR_TAG = "fix_bar"
 
@@ -212,7 +231,7 @@ private fun UiState.tests(need: Need): Boolean =
 
 /** At the bottom of the main screen while something is known to be broken: how many, and a tap to fix them. It can't be closed. */
 @Composable
-internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier) {
     Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Surface(
             onClick = onClick,
@@ -241,6 +260,172 @@ internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier = Modifi
             }
         }
     }
+}
+
+/**
+ * Where [FixBar] goes on the main screen: pinned at the bottom, unless there it would leave the page under a third of
+ * the window, as at the biggest font in a narrow window, where Recent couldn't be reached. Then it's the first thing
+ * on the page, still in sight when the screen opens, and scrolls away with it.
+ */
+@Stable
+internal class FixBarPlace(private val scroll: ScrollState) {
+    var inPage by mutableStateOf(false)
+        private set
+
+    /** Whether the bar has its place yet. Until then it's pinned to be measured, but not placed: not drawn, read out, tapped or reached by the remote. */
+    var placed by mutableStateOf(false)
+        private set
+
+    /** How tall the bar is, wherever it is, as [bar] says. */
+    var height by mutableIntStateOf(0)
+        private set
+
+    /** How tall the page is under the top bar, whatever's at the bottom, as [page] says. */
+    var room by mutableIntStateOf(0)
+        private set
+
+    /** How wide the page is between the window's sides, as [page] says, which is as wide as the bar is pinned. */
+    private var roomWidth by mutableIntStateOf(0)
+
+    /** How tall the bar of what's playing is, whole as it comes in, with the navigation bar under it, as [PlayingMeasured] says; 0 while it's not there. */
+    var playingHeight by mutableIntStateOf(0)
+        private set
+
+    /** Whether the remote is on the bar, wherever it is. */
+    var focused = false
+        private set
+
+    /** Set as the bar moves with the remote on it, until its new place has the remote. */
+    private var carrying = false
+
+    /** Whether the page had the bar as it was last composed. */
+    private var pageHadIt = false
+
+    /** Where the bar starts in the page, under the room at its top, and the top bar where the page scrolls that too, as [top] says. */
+    private var start = 0
+
+    /** Whether the page gets the bar (true) or loses it (false) in the layout to come, or neither (null). */
+    private var change: Boolean? = null
+
+    private val focus = FocusRequester()
+
+    val bar: Modifier = Modifier.onSizeChanged { height = it.height }.onFocusChanged { focused = it.hasFocus }.focusRequester(focus)
+
+    /** Pinned at the bottom, once it's known to stay there. Until then it's measured, and takes its room, but isn't placed. */
+    val pinnedBar: Modifier get() = if (placed) bar else unplaced.then(bar)
+
+    /**
+     * In the page, out over its gutters, as wide as the page between the window's sides, centered where the page's
+     * column is narrower: as wide as pinned, and so as tall, or the two places wouldn't agree on where it goes.
+     */
+    val inPageBar: Modifier = Modifier.asWideAs { roomWidth }.then(bar)
+
+    /** On the room at the top of the page, which the bar comes in right under. */
+    val top: Modifier = Modifier.onPlaced { start = it.positionInParent().y.roundToInt() + it.size.height }
+
+    val page: Modifier = Modifier.onSizeChanged {
+        room = it.height
+        roomWidth = it.width
+    }
+
+    /**
+     * Laid out around the page's scroll. Where it scrolls to is worked out from where it was, before the page is measured
+     * with the bar or without it: measured shorter, it's already held to the new end. Once measured, it knows that end, so
+     * it can scroll there, before anything's placed. Scrolled before, at the end, it would stop at the old end.
+     */
+    val scrolling: Modifier = Modifier.layout { measurable, constraints ->
+        val to = change?.let { gets -> scrollWithBar(scroll.value, start, height, gets) }
+        change = null
+        val placeable = measurable.measure(constraints)
+        if (to != null) scroll.dispatchRawDelta((to - scroll.value).toFloat())
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+
+    fun measurePlaying(height: Int) {
+        playingHeight = height
+    }
+
+    /** The room what's playing takes from the page, while it's [playing]: none while it isn't, and null until it's measured. */
+    fun playingRoom(playing: Boolean): Int? = if (!playing) 0 else playingHeight.takeIf { it > 0 }
+
+    /** Puts the bar in the page or at the bottom, and the remote with it if it's on it, so it never lands just anywhere. */
+    fun move(toPage: Boolean) {
+        placed = true
+        if (toPage == inPage) return
+        carrying = focused
+        inPage = toPage
+    }
+
+    /** Notes whether the page gets the bar or loses it, by a move or the last fix, as that's composed, for [scrolling] to keep in sight. */
+    fun keepInSight(shown: Boolean) {
+        val has = shown && inPage
+        if (has != pageHadIt) change = has
+        pageHadIt = has
+    }
+
+    /** Once the bar is in its new place, gives it the remote it had. */
+    fun carryFocus() {
+        if (!carrying) return
+        carrying = false
+        focus.requestFocus()
+    }
+}
+
+/** Laid out, so it's measured and takes its room, but not placed, so it's not drawn, read out, tapped or reached by the remote. */
+private val unplaced = Modifier.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    layout(placeable.width, placeable.height) {}
+}
+
+/**
+ * Where a page scrolled to [scroll] scrolls as it gets the bar or loses it, [height] tall, [top] from its start. Gone, or
+ * come in all above what's in sight, the bar moves what's in sight by its height, so the page scrolls as much, to keep that
+ * still. Come in where it would show, even in part, it shows whole instead.
+ */
+internal fun scrollWithBar(scroll: Int, top: Int, height: Int, gets: Boolean): Int = when {
+    !gets -> scroll - height
+    scroll >= top + height -> scroll + height
+    else -> minOf(scroll, top)
+}
+
+/** What's playing, measured whole as it comes in, so the bar of things to fix knows at once the room it takes, and forgotten once it's gone. */
+@Composable
+internal fun PlayingMeasured(place: FixBarPlace, content: @Composable () -> Unit) {
+    DisposableEffect(place) { onDispose { place.measurePlaying(0) } }
+    Column(Modifier.onSizeChanged { place.measurePlaying(it.height) }) { content() }
+}
+
+/**
+ * Whether the bar goes in the page: pinned at the bottom, it would leave the page under a third of the [window], and the
+ * page has room for all of it. [room] is the page's without the bar, under the top bar and over what's playing. Pinned,
+ * the bar takes its [bar] height from it, and the navigation bar [under] it when nothing's playing. None of it depends
+ * on where the bar is, so it never goes back and forth, and it's known on the first frame the bar is laid out.
+ * Null until then: it waits, rather than move.
+ */
+internal fun fixBarInPage(room: Int, window: Int, bar: Int, under: Int): Boolean? =
+    if (bar == 0) null else room >= bar && (room - bar - under) * 3 < window
+
+/**
+ * The place of the bar of things to fix, which is [shown] while there's something to fix, over the bar of what's
+ * [playing] if there is one. Fixed with the remote on it, it goes, and the remote goes [next] rather than nowhere.
+ */
+@Composable
+internal fun rememberFixBarPlace(shown: Boolean, playing: Boolean, scroll: ScrollState, next: FocusRequester): FixBarPlace {
+    val place = remember { FixBarPlace(scroll) }
+    val window = LocalWindowInfo.current.containerSize.height
+    val under = if (playing) 0 else WindowInsets.navigationBars.getBottom(LocalDensity.current)
+    LaunchedEffect(place, window, under, playing) {
+        // What's playing is measured whole as it comes in, and not at all as it goes, so this needn't wait for it to settle.
+        snapshotFlow { place.playingRoom(playing)?.let { fixBarInPage(place.room - it, window, place.height, under) } }
+            .filterNotNull()
+            .collect(place::move)
+    }
+    SideEffect { place.keepInSight(shown) }
+    // After the move is drawn, so the bar the remote was on is gone and the one it goes to is there.
+    LaunchedEffect(place, place.inPage) { place.carryFocus() }
+    val leaving = !shown && place.focused
+    LaunchedEffect(leaving) { if (leaving) next.requestFocus() }
+    return place
 }
 
 /** Everything Android has to allow, each marked, with one way to do it all: in one tap with Shizuku or root, or one by one. */

@@ -487,7 +487,7 @@ class FixStepsTest {
         composeRule.setContent {
             CrosstuneTheme {
                 colors = MaterialTheme.colorScheme
-                FixBar(2, onClick = {})
+                FixBar(2, onClick = {}, modifier = Modifier)
             }
         }
         composeRule.waitForIdle()

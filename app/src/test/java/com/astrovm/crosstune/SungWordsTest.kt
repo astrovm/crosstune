@@ -3,7 +3,9 @@ package com.astrovm.crosstune
 import android.content.Context
 import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -596,6 +598,22 @@ class SungWordsTest {
     }
 
     @Test
+    fun correctingTheSpellingCarriesTheTimingButNotTheOldReadingPass() {
+        val store = SungStore(prefs)
+        val demo = MusicMetadata("Demo", "Band", recordingId = "player:one", lengthMs = 200_000)
+        val found = listOf(LyricLine(2_000, "Estoy aqu"))
+        val fixed = listOf(LyricLine(2_000, "Estoy aquí"))
+        store.saveScores(demo, found)
+        store.carry(demo, wordsFingerprint(found), fixed)
+        assertFalse(store.heard(demo, fixed))
+        store.save(demo, found)
+        store.carry(demo, wordsFingerprint(found), fixed)
+        assertTrue(store.heard(demo, fixed))
+        assertTrue(store.scored(demo, found))
+        assertFalse(store.scored(demo, fixed))
+    }
+
+    @Test
     fun onlyTheLatestSongsHeardAreKept() {
         val store = SungStore(prefs)
         repeat(301) { store.save(MusicMetadata("Song $it", "Band"), song) }
@@ -650,7 +668,232 @@ class SungWordsTest {
     @Test
     fun whatsHeardStartedWhenThePhonesClockSays() = runBlocking {
         val listener = SingingListener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, { File("model") }, { FakeWords(listOf(HeardWord("Oh", 320))) }, Dispatchers.Unconfined, Dispatchers.Unconfined)
-        assertEquals(SystemClock.elapsedRealtime(), listener.hear(null, null)?.startedAtMs)
+        assertEquals(SystemClock.elapsedRealtime(), listener.hear(null)?.startedAtMs)
+    }
+
+    @Test
+    fun readingsUseThatSameModelsFullWindowThenItsSilenceReference() = runBlocking {
+        val calls = mutableListOf<String>()
+        val decoder = object : WordHearing, ReadingScorer, Closeable {
+            override fun words(samples: FloatArray, language: String?): List<HeardWord> {
+                calls += "${samples.size}:$language"
+                return listOf(HeardWord("First", 700), HeardWord("明日", 1100), HeardWord("last", 1600))
+            }
+
+            override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
+                calls += "${lines.joinToString()}:$silence"
+                received(lines[0], -17f)
+                received(lines[1], -24f)
+                return true
+            }
+
+            override fun close() { calls += "close" }
+        }
+        val alternatives = AmbiguousReadings.Word(0, "明日", "あした", listOf("あした", "あす"))
+        val texts = alternatives.prompts("明日を")
+        val result = listener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, hearing = decoder)
+            .hear("en", readings = { sung ->
+                assertEquals(1_234L, sung.startedAtMs)
+                assertEquals(listOf("First", "明日", "last"), sung.words.map(HeardWord::text))
+                calls += "timed"
+                ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts)
+            })
+        assertEquals(listOf("320000:en", "timed", "あしたを, あすを:false", "あしたを, あすを:true", "close"), calls)
+        assertEquals(mapOf("あしたを" to -17f, "あすを" to -24f), result?.readings?.audio)
+    }
+
+    @Test
+    fun aSeparateReadingJobOwnsTheDecoderOnlyIfItAcceptsTheWork() = runBlocking {
+        for (accepted in listOf(true, false)) {
+            var closed = 0
+            var score: (suspend () -> ReadingScores?)? = null
+            var release: (() -> Unit)? = null
+            val decoder = object : WordHearing, ReadingScorer, Closeable {
+                override fun words(samples: FloatArray, language: String?) = listOf(HeardWord("明日", 700))
+
+                override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
+                    assertEquals(0, closed)
+                    for (line in lines) received(line, if (silence) -30f else -10f)
+                    return true
+                }
+
+                override fun close() { closed++ }
+            }
+            val alternatives = AmbiguousReadings.Word(0, "明日", "あした", listOf("あした", "あす"))
+            val texts = alternatives.prompts("明日を")
+            val delivery = ReadingDelivery { decode, close, _ ->
+                if (accepted) {
+                    score = { decode(ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts)) }
+                    release = close
+                }
+                if (accepted) ReadingOffer.STARTED else ReadingOffer.DROPPED
+            }
+            val result = listener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, hearing = decoder)
+                .hear("ja", readings = { ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts, delivery = delivery) })
+            assertEquals(Sung(1_234, listOf(HeardWord("明日", 700))), result)
+            if (accepted) {
+                assertEquals(0, closed)
+                assertEquals(-10f, checkNotNull(score).invoke()?.audio?.get("あすを"))
+                checkNotNull(release).invoke()
+            }
+            assertEquals(1, closed)
+        }
+    }
+
+    @Test
+    fun aQueuedReadingClosesTheOriginalDecoderAndEncodesTheSameSoundInAFreshOne() = runBlocking {
+        val alternatives = AmbiguousReadings.Word(0, "明日", "あした", listOf("あした", "あす"))
+        val texts = alternatives.prompts("明日を")
+        val window = ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts)
+        for (mode in listOf("encodes", "bad audio", "no model", "no encoder", "score fails")) {
+            val calls = mutableListOf<String>()
+            var recorded = floatArrayOf()
+            val original = object : WordHearing, ReadingScorer, Closeable {
+                override fun words(samples: FloatArray, language: String?): List<HeardWord> {
+                    calls += "words"
+                    recorded = samples
+                    assertEquals(320_000, samples.size)
+                    return listOf(HeardWord("明日", 700))
+                }
+
+                override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean =
+                    error("The original decoder is closed before queued scoring")
+
+                override fun close() { calls += "close original" }
+            }
+            val fresh = object : WordHearing, ReadingEncoder, Closeable {
+                override fun words(samples: FloatArray, language: String?): List<HeardWord> =
+                    error("A queued reading must not transcribe again")
+
+                override fun encode(samples: FloatArray): Boolean {
+                    assertTrue(samples.contentEquals(recorded))
+                    calls += "encode"
+                    return mode != "bad audio"
+                }
+
+                override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
+                    calls += if (silence) "silence" else "score"
+                    check(mode != "score fails") { "The next decoder failed" }
+                    lines.forEach { received(it, if (silence) -30f else -10f) }
+                    return true
+                }
+
+                override fun close() { calls += "close fresh" }
+            }
+            val next = when (mode) {
+                "no model" -> null
+                "no encoder" -> object : WordHearing, Closeable {
+                    override fun words(samples: FloatArray, language: String?): List<HeardWord> = error("Do not transcribe queued audio")
+                    override fun close() { calls += "close fresh" }
+                }
+                else -> fresh
+            }
+            var queued: (suspend (ReadingWindow) -> ReadingScores?)? = null
+            val delivery = ReadingDelivery { _, _, later ->
+                queued = later
+                ReadingOffer.QUEUED
+            }
+            val hearing = listOf(original, next).iterator()
+            val recorder = SingingListener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) },
+                { File("model") }, { hearing.next() }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L })
+            assertEquals(Sung(1_234, listOf(HeardWord("明日", 700))), recorder.hear("en", readings = { window.copy(delivery = delivery) }))
+            assertEquals(listOf("words", "close original"), calls)
+            val result = runCatching { checkNotNull(queued).invoke(window.copy(reference = ReadingSilence())) }
+            when (mode) {
+                "encodes" -> {
+                    assertEquals(-10f, result.getOrThrow()?.audio?.get("あすを"))
+                    assertEquals(listOf("words", "close original", "encode", "score", "silence", "close fresh"), calls)
+                }
+                "bad audio" -> {
+                    assertNull(result.getOrThrow())
+                    assertEquals(listOf("words", "close original", "encode", "close fresh"), calls)
+                }
+                "score fails" -> {
+                    assertEquals("The next decoder failed", result.exceptionOrNull()?.message)
+                    assertEquals(listOf("words", "close original", "encode", "score", "close fresh"), calls)
+                }
+                "no encoder" -> {
+                    assertNull(result.getOrThrow())
+                    assertEquals(listOf("words", "close original", "close fresh"), calls)
+                }
+                else -> {
+                    assertNull(result.getOrThrow())
+                    assertEquals(listOf("words", "close original"), calls)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun scoringEncodesSilenceOnlyForTheFirstOfItsUtf8Prompts() = runBlocking {
+        val prompts = listOf("あした", "あす", "みょうにち")
+        for (silence in listOf(false, true)) {
+            val encoded = mutableListOf<Pair<String, Boolean>>()
+            val received = mutableListOf<Pair<String, Float>>()
+            assertTrue(scoreReadings(prompts, silence, { text, score -> received += text to score }) { bytes, quiet ->
+                encoded += bytes.decodeToString() to quiet
+                floatArrayOf(-encoded.size.toFloat())
+            })
+            assertEquals(prompts.mapIndexed { i, text -> text to (silence && i == 0) }, encoded)
+            assertEquals(prompts.mapIndexed { i, text -> text to -(i + 1).toFloat() }, received)
+        }
+    }
+
+    @Test
+    fun scoringTimeIsReportedOnlyForACompletedBatchWhenEnabled() = runBlocking {
+        val prompts = listOf("one", "two")
+        for (completed in listOf(false, true)) {
+            for (enabled in listOf(false, true)) {
+                val received = mutableListOf<String>()
+                val toSilence = mutableListOf<Boolean>()
+                val times = mutableListOf<Triple<Int, Boolean, Long>>()
+                var elapsed = 100L
+                var checks = 0
+                val scorer = TimedReadingScorer(
+                    clock = { elapsed },
+                    logging = { checks++; enabled },
+                    report = { count, silence, ms -> times += Triple(count, silence, ms) },
+                ) { bytes, encodeSilence ->
+                    toSilence += encodeSilence
+                    elapsed += 20
+                    if (completed || bytes.decodeToString() == "one") floatArrayOf(-5f) else null
+                }
+                assertEquals(completed, scorer.score(prompts, true) { text, _ -> received += text })
+                assertEquals(if (completed) prompts else prompts.take(1), received)
+                assertEquals(listOf(true, false), toSilence)
+                assertEquals(if (completed) 1 else 0, checks)
+                assertEquals(if (completed && enabled) listOf(Triple(2, true, 40L)) else emptyList(), times)
+            }
+        }
+    }
+
+    @Test
+    fun aFailedPromptKeepsOnlyTheScoresAlreadyReceived() = runBlocking {
+        for (failed in listOf(null, floatArrayOf(), floatArrayOf(-5f, -10f))) {
+            val received = mutableListOf<String>()
+            val asked = mutableListOf<String>()
+            assertFalse(scoreReadings(listOf("one", "two", "three"), false, { text, _ -> received += text }) { bytes, _ ->
+                val text = bytes.decodeToString()
+                asked += text
+                if (text == "one") floatArrayOf(-5f) else failed
+            })
+            assertEquals(listOf("one", "two"), asked)
+            assertEquals(listOf("one"), received)
+        }
+    }
+
+    @Test
+    fun cancelingAfterOnePromptDoesNotDecodeTheNext() = runBlocking {
+        val asked = mutableListOf<String>()
+        val job = launch {
+            scoreReadings(listOf("one", "two"), false, { _, _ -> cancel() }) { bytes, _ ->
+                asked += bytes.decodeToString()
+                floatArrayOf(-5f)
+            }
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(listOf("one"), asked)
     }
 
     @Test
@@ -786,6 +1029,22 @@ class SungWordsTest {
     }
 
     @Test
+    fun missingTheModelIsClearedWhenTheNextTryGetsNoSound() = runBlocking {
+        var open = true
+        val recording = FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }
+        val microphone = Microphone { if (open) recording.open() else null }
+        val listener = SingingListener(microphone, { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L })
+        assertNull(listener.hear(null, null))
+        assertTrue(listener.missesModel)
+        assertFalse(listener.heardNoSound)
+        // Sound stops opening on the next try: no sound, not a missing model.
+        open = false
+        assertNull(listener.hear(null, null))
+        assertFalse(listener.missesModel)
+        assertTrue(listener.heardNoSound)
+    }
+
+    @Test
     fun whatsHeardIsKeptWhereTheTimingCheckAsks() = runBlocking<Unit> {
         val dir = createTempDirectory().toFile()
         val listener = SingingListener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, { File("model") }, { FakeWords(listOf(HeardWord("Oh", 320))) }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L }, keepTo = dir)
@@ -800,12 +1059,16 @@ class SungWordsTest {
 
     @Test
     fun theModelIsFetchedByHandThroughTheListener() = runBlocking {
-        val fetched = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { File("model") })
+        val fetched = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { File("model") }, fetchIfAllowed = { File("model") })
         assertTrue(fetched.fetchModel())
-        val failed = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { null })
+        assertTrue(fetched.fetchModelIfAllowed())
+        val failed = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { null }, fetchIfAllowed = { null })
         assertFalse(failed.fetchModel())
+        assertFalse(failed.fetchModelIfAllowed())
         // Without a way to fetch it, nothing is.
-        assertFalse(SingingListener(FakeMicrophone(), { null }, { null }).fetchModel())
+        val none = SingingListener(FakeMicrophone(), { null }, { null })
+        assertFalse(none.fetchModel())
+        assertFalse(none.fetchModelIfAllowed())
     }
 
     @Test
@@ -929,7 +1192,10 @@ class SungWordsTest {
     @Test
     fun theModelIsFetchedOnceAndKept() = runBlocking {
         val fake = serving()
+        assertNull(whisper(fake).ready())
+        assertEquals(emptyList<String>(), fake.requestedUrls)
         val file = checkNotNull(whisper(fake).file()) { "Expected whisper(fake).file() to be non-null" }
+        assertEquals(file, whisper(fake, mayFetch = false).ready())
         assertEquals(String(modelBytes), file.readText())
         assertEquals(listOf("https://models.test/tiny.bin"), fake.requestedUrls)
         assertEquals(listOf("ggml-tiny-q5_1.bin"), checkNotNull(checkNotNull(file.parentFile) { "Expected file.parentFile to be non-null" }.list()) { "Expected file.parentFile.list() to be non-null" }.toList())
@@ -974,6 +1240,7 @@ class SungWordsTest {
     fun theModelIsWhisperCppsTinyOne() {
         assertEquals("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin", WhisperModel.URL)
         assertEquals("818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", WhisperModel.SHA256)
+        assertEquals(32_152_673L, WhisperModel.SIZE)
     }
 
     @Test
