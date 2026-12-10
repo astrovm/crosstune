@@ -359,6 +359,7 @@ val songCheck = tasks.register<Test>("songCheck") {
     systemProperty("songcheck.dir", providers.gradleProperty("songcheckDir").getOrElse(rootProject.file("build/songcheck").path))
     // Where ReadingsAudit writes the readings: scripts/readingsaudit/readingsaudit.py names a new folder for each run.
     providers.gradleProperty("readingsauditOut").orNull?.let { systemProperty("readingsaudit.out", it) }
+    providers.gradleProperty("liveDryRun").orNull?.let { systemProperty("live.dryRun", it) }
     testLogging.showStandardStreams = true
     outputs.upToDateWhen { false }
 }

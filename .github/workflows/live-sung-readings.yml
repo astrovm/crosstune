@@ -1,0 +1,86 @@
+name: Live sung readings
+
+on:
+  schedule:
+    - cron: "17 7 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/live-sung-readings.yml
+      - app/src/main/java/com/astrovm/crosstune/SungReadings.kt
+      - app/src/test/java/com/astrovm/crosstune/songcheck/LiveSungReadings.kt
+
+permissions:
+  contents: read
+
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
+concurrency:
+  group: live-sung-readings-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 25
+    outputs:
+      report: ${{ steps.check.outputs.report }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/jdk
+        with:
+          gradle: read-only
+      - name: Check live UtaTen sung readings
+        id: check
+        env:
+          DRY_RUN: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' || github.repository != 'astrovm/crosstune' }}
+        run: |
+          out="${RUNNER_TEMP}/live-sung-readings"
+          mkdir -p "$out"
+          ./gradlew :app:songCheck \
+            -PsongcheckTest=com.astrovm.crosstune.songcheck.LiveSungReadings \
+            -PsongcheckDir="$out"
+          printf 'report=%s\n' "$(jq -c . "$out/report.json")" >> "$GITHUB_OUTPUT"
+
+  # The check reads live UtaTen pages with a read-only token. Only a run on main can reach this
+  # job, which does not check out or run any repository code.
+  report:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.repository == 'astrovm/crosstune'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the live sung readings issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPORT: ${{ needs.check.outputs.report }}
+        run: |
+          status=$(jq -er '.status | select(. == "healthy" or . == "regression")' <<< "$REPORT")
+          title=$(jq -er '.title' <<< "$REPORT")
+          body=$(jq -er '.body' <<< "$REPORT")
+          # Find our own open issue by its marker, even if someone has changed its title.
+          issues=$(gh api --paginate "repos/$GH_REPO/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (has("pull_request") | not) and (.body // "" | contains("<!-- crosstune-live-sung-readings -->"))) | {number, body}')
+          issue=$(jq -ers 'if length > 1 then error("More than one open live sung readings issue. No issue was changed.") else .[0].number // "" end' <<< "$issues")
+          if [[ "$status" == healthy ]]; then
+            if [[ -n "$issue" ]]; then
+              gh issue close "$issue" --reason completed --comment "$body"
+            fi
+          elif [[ -n "$issue" ]]; then
+            songs_key=$(jq -er '.songsKey | select(test("^[0-9a-f]{64}$"))' <<< "$REPORT")
+            previous=$(jq -ers '.[0].body' <<< "$issues")
+            if [[ "$previous" != *"<!-- crosstune-live-sung-readings-key: $songs_key -->"* ]]; then
+              printf 'The set of songs that lost sung readings changed.\n\n%s\n' "$body" | gh issue comment "$issue" --body-file -
+            fi
+            printf '%s\n' "$body" | gh issue edit "$issue" --body-file -
+          else
+            printf '%s\n' "$body" | gh issue create --title "$title" --body-file -
+          fi

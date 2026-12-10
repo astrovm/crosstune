@@ -9,6 +9,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONException
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
  * How a Japanese song's kanji are sung, from UtaTen, a lyrics site that writes the kana over them
@@ -22,6 +23,8 @@ internal class SungReadings(
     private val cache: LookupCache? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
+    private val utatenClient: OkHttpClient = clientFor(client)
+
     /**
      * The readings sung in [song]'s [lines], [read] as the dictionary reads them, that UtaTen has,
      * line by line; empty when it has none, null when it couldn't be asked.
@@ -84,14 +87,21 @@ internal class SungReadings(
         val ours = lines.count { line -> line.any(Readings::isHan) }
         if (ours == 0) return emptyList()
         val asked = mutableSetOf<String>()
-        // The song by its singer first, then by its name alone, for a singer named otherwise there.
-        for ((title, artist) in titlesOf(song.title).flatMap { listOf(it to song.artist, it to "") }) {
+        val titles = titlesOf(song.title)
+        val queries = (if (song.artist.isNotBlank()) titles.map { it to song.artist } else emptyList()) + titles.map { it to "" }
+        // The song by its singer under each of its names first, then by each name alone, for a singer named otherwise there.
+        for ((title, artist) in queries) {
             for (page in songsFound(title, artist, song.artist, stillWanted) ?: return null) {
                 if (!asked.add(page)) continue
                 val html = get(page, stillWanted) ?: return null
                 // A page without the words isn't one of its songs': it couldn't be asked, rather than it has none.
                 if (words.firstIn(html) == null) throw IOException("UtaTen's page for a song has no words")
-                val fixes = matched(lines, read, linesOf(html))
+                val theirs = linesOf(html)
+                // UtaTen writes kana over every kanji in its hiragana block: kanji with no readings at all means its ruby markup changed.
+                if (theirs.any { line -> line.any { it.text.any(Readings::isHan) } } && theirs.none { line -> line.any { it.reading != null } }) {
+                    throw IOException("UtaTen's page has kanji with no readings")
+                }
+                val fixes = matched(lines, read, theirs)
                 // Enough lines alike: it's this song. Pages alike in fewer say nothing, and after a few it isn't there.
                 if (linesFixed(fixes) * 3 >= ours) return fixes
                 if (asked.size >= MAX_PAGES) return emptyList()
@@ -129,7 +139,7 @@ internal class SungReadings(
         if (!stillWanted()) return null
         // Its search answers nothing to a request that doesn't say it came from its own pages.
         val request = Request.Builder().url(url).header("User-Agent", BROWSER).header("Referer", "$SITE_URL/").get().build()
-        return client.newCall(request).answer(ioDispatcher) { response ->
+        return utatenClient.newCall(request).answer(ioDispatcher) { response ->
             if (!response.isSuccessful) throw IOException("UtaTen returned ${response.code}")
             response.body.stringAtMost()
         }
@@ -145,7 +155,19 @@ internal class SungReadings(
     internal companion object {
         const val SITE_URL = "https://utaten.com"
         const val SEARCH_URL = "$SITE_URL/search"
-        const val TIMEOUT_MS = 10_000L
+
+        /** Per-request connect, read and call timeout: UtaTen's server often takes 15-25 s to answer, well over OkHttp's 10 s default. */
+        const val REQUEST_TIMEOUT_MS = 35_000L
+
+        /** Whole lookup budget across search tries and song pages; runs in the background after dictionary readings show. */
+        const val TIMEOUT_MS = 90_000L
+
+        /** Derives a client for UtaTen whose timeouts allow slow answers without changing the shared client. */
+        internal fun clientFor(client: OkHttpClient): OkHttpClient = client.newBuilder()
+            .connectTimeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .callTimeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .build()
 
         /** How many of UtaTen's pages are read at most for a song. */
         const val MAX_PAGES = 3
