@@ -395,20 +395,24 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         }
     }
 
+    private fun circleBadge(words: Context, icon: Int, size: Int, description: String, strokePx: Int = 0): ImageView = ImageView(words).apply {
+        setImageResource(icon)
+        setColorFilter(Color.WHITE)
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(UNLOCK_BACKGROUND)
+            if (strokePx > 0) setStroke(strokePx, Color.WHITE)
+        }
+        val inset = size / 4
+        setPadding(inset, inset, inset, inset)
+        contentDescription = description
+    }
+
     private fun showUnlock(host: FloatingHost) {
         if (unlock != null) return
         val words = AppLanguage.words(applicationContext)
         val size = (UNLOCK_DP * resources.displayMetrics.density).toInt()
-        val button = ImageView(words).apply {
-            setImageResource(R.drawable.ic_lock)
-            setColorFilter(Color.WHITE)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(UNLOCK_BACKGROUND)
-            }
-            val inset = size / 4
-            setPadding(inset, inset, inset, inset)
-            contentDescription = words.getString(R.string.floating_unlock)
+        val button = circleBadge(words, R.drawable.ic_lock, size, words.getString(R.string.floating_unlock)).apply {
             setOnClickListener { host.update(host.state.floating.copy(locked = false)) }
         }
         // At the words' top right corner, over them, where it's found without covering a line.
@@ -447,6 +451,12 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
             return true
         }
 
+        private fun startPinch(event: MotionEvent) {
+            pinchFrom = spread(event)
+            scaleFrom = host.state.floating.scale
+            gesture = Gesture.PINCH
+        }
+
         override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -457,9 +467,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
                     gesture = if (editor?.contains(event.x.toInt(), event.y.toInt()) == true) Gesture.EDITOR else Gesture.NONE
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> if (gesture != Gesture.EDITOR) {
-                    pinchFrom = spread(event)
-                    scaleFrom = host.state.floating.scale
-                    gesture = Gesture.PINCH
+                    startPinch(event)
                     return true
                 }
                 // Past a tap's wobble it's a drag: the words' own taps are let go, and they move from here.
@@ -475,11 +483,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
             when (event.actionMasked) {
-                MotionEvent.ACTION_POINTER_DOWN -> {
-                    pinchFrom = spread(event)
-                    scaleFrom = host.state.floating.scale
-                    gesture = Gesture.PINCH
-                }
+                MotionEvent.ACTION_POINTER_DOWN -> startPinch(event)
                 MotionEvent.ACTION_MOVE -> drag(event)
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     val dropped = gesture == Gesture.MOVE && overClose && event.actionMasked == MotionEvent.ACTION_UP
@@ -549,18 +553,7 @@ class FloatingLyricsService : Service(), LifecycleOwner, SavedStateRegistryOwner
         val words = AppLanguage.words(applicationContext)
         val screen = resources.displayMetrics
         val size = (CLOSE_TARGET_DP * screen.density).toInt()
-        val target = ImageView(words).apply {
-            setImageResource(R.drawable.ic_close)
-            setColorFilter(Color.WHITE)
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(UNLOCK_BACKGROUND)
-                setStroke((2 * screen.density).toInt(), Color.WHITE)
-            }
-            val inset = size / 4
-            setPadding(inset, inset, inset, inset)
-            contentDescription = words.getString(R.string.floating_close)
-        }
+        val target = circleBadge(words, R.drawable.ic_close, size, words.getString(R.string.floating_close), strokePx = (2 * screen.density).toInt())
         closeParams.width = size
         closeParams.height = size
         closeParams.x = (screen.widthPixels - size) / 2

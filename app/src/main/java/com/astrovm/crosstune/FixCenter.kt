@@ -434,11 +434,7 @@ internal fun FixesPage(state: UiState, actions: ScreenActions) {
     SwipedBack(onBack = actions.onCloseFixes)
     Page(
         title = stringResource(R.string.fix_title),
-        navigationIcon = {
-            IconButton(onClick = actions.onCloseFixes) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        }
+        navigationIcon = { BackButton(actions.onCloseFixes) }
     ) {
         // What's listed is what Android says, so a page restored before that's known waits for it.
         if (!state.systemStateKnown) return@Page
@@ -546,7 +542,7 @@ private fun Fixes(state: UiState, actions: ScreenActions, asks: Boolean = false)
 @Composable
 internal fun FixList(checks: List<Check>, asks: Boolean = false, onOpen: (Need) -> Unit) {
     Group {
-        checks.forEachIndexed { index, check ->
+        checks.forEach { check ->
             FixRow(check, asks, onOpen)
         }
     }
@@ -779,106 +775,118 @@ private fun AnnotatedString.Builder.emphasizeWords(text: String, words: Array<ou
  * them; on other phones, and Android's older pages, words only.
  */
 @Composable
-internal fun fixSteps(need: Need, state: UiState, actions: ScreenActions): List<FixStep> {
+internal fun fixSteps(need: Need, state: UiState, actions: ScreenActions): List<FixStep> = when (need) {
     // The manual path allows the exact minute on Android's alarms and reminders page.
-    if (need == Need.Exact) return listOf(FixStep(AnnotatedString(stringResource(R.string.practice_reminder_late))))
+    Need.Exact -> listOf(FixStep(AnnotatedString(stringResource(R.string.practice_reminder_late))))
+    Need.Microphone -> microphoneSteps(state.phone)
+    Need.Follow -> followSteps(state, actions)
+    Need.Float -> floatSteps(state.phone)
+    else -> linkSteps(need, state)
+}
+
+// Only turned down for good does the microphone have steps: while Android still asks, it's asked.
+@Composable
+private fun microphoneSteps(phone: Phone): List<FixStep> {
+    val newer = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+    val permissions = stringResource(if (phone == Phone.XIAOMI) R.string.android_app_permissions else R.string.android_permissions)
+    val microphone = stringResource(R.string.android_microphone)
+    if (!newer) return listOf(inWords(R.string.fix_step_tap, permissions), inWords(R.string.fix_step_tap, microphone), inWords(R.string.fix_step_pick, stringResource(R.string.allow_button)))
+    return listOf(
+        phone.step(R.string.fix_step_tap, permissions) { AndroidPictures.PermissionsRow(phone) },
+        phone.step(R.string.fix_step_tap, microphone) { AndroidPictures.MicrophoneRow() },
+        phone.step(R.string.fix_step_pick, stringResource(R.string.android_allow_while_using)) { AndroidPictures.MicrophoneChoices() }
+    )
+}
+
+@Composable
+private fun followSteps(state: UiState, actions: ScreenActions): List<FixStep> {
     val phone = state.phone
-    val tap = R.string.fix_step_tap
-    val pick = R.string.fix_step_pick
-    val turnOn = R.string.fix_step_turn_on
-    // Only turned down for good does the microphone have steps: while Android still asks, it's asked.
-    if (need == Need.Microphone) {
-        val newer = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
-        val permissions = stringResource(if (phone == Phone.XIAOMI) R.string.android_app_permissions else R.string.android_permissions)
-        val microphone = stringResource(R.string.android_microphone)
-        if (!newer) return listOf(inWords(tap, permissions), inWords(tap, microphone), inWords(pick, stringResource(R.string.allow_button)))
-        return listOf(
-            phone.step(tap, permissions) { AndroidPictures.PermissionsRow(phone) },
-            phone.step(tap, microphone) { AndroidPictures.MicrophoneRow() },
-            phone.step(pick, stringResource(R.string.android_allow_while_using)) { AndroidPictures.MicrophoneChoices() }
-        )
-    }
-    if (need == Need.Follow) {
-        // Before Android 11, the list names the listener service. Samsung and TV name its app.
-        val older = Build.VERSION.SDK_INT < Build.VERSION_CODES.R
-        val access = stringResource(when {
-            phone == Phone.SAMSUNG || phone == Phone.TV -> R.string.app_name
-            older -> R.string.lyrics_sync_service
-            else -> R.string.android_allow_notification_access
-        })
-        val allow = stringResource(R.string.allow_button)
-        if (!state.followRestricted) {
-            // Google TV's page, opened straight away, can leave the remote stuck outside its list, as on
-            // the Chromecast, so a TV is taken to its list of apps and goes from there. Its switch asks nothing more.
-            if (phone == Phone.TV) {
-                return listOf(
-                    inWords(R.string.fix_step_pick, stringResource(R.string.android_special_app_access)),
-                    inWords(R.string.fix_step_pick, stringResource(R.string.android_notification_access)),
-                    inWords(turnOn, access)
-                )
-            }
-            if (older) return listOf(inWords(turnOn, access), inWords(tap, allow))
-            return listOf(phone.step(turnOn, access) { AndroidPictures.AccessSwitch(phone) }, phone.step(tap, allow) { AndroidPictures.AllowDialog() })
+    // Before Android 11, the list names the listener service. Samsung and TV name its app.
+    val older = Build.VERSION.SDK_INT < Build.VERSION_CODES.R
+    val access = stringResource(when {
+        phone == Phone.SAMSUNG || phone == Phone.TV -> R.string.app_name
+        older -> R.string.lyrics_sync_service
+        else -> R.string.android_allow_notification_access
+    })
+    val allow = stringResource(R.string.allow_button)
+    if (!state.followRestricted) {
+        // Google TV's page, opened straight away, can leave the remote stuck outside its list, as on
+        // the Chromecast, so a TV is taken to its list of apps and goes from there. Its switch asks nothing more.
+        if (phone == Phone.TV) {
+            return listOf(
+                inWords(R.string.fix_step_pick, stringResource(R.string.android_special_app_access)),
+                inWords(R.string.fix_step_pick, stringResource(R.string.android_notification_access)),
+                inWords(R.string.fix_step_turn_on, access)
+            )
         }
-        // Android turns the first try down for an app installed from a file, and only then offers
-        // to allow restricted settings, in App info, after which the access turns on.
-        return listOf(
-            phone.step(R.string.fix_step_try_then, access, stringResource(R.string.android_close)) {
-                Column {
-                    AndroidPictures.AccessSwitch(phone)
-                    PictureGap()
-                    AndroidPictures.DeniedDialog()
-                }
-            },
-            phone.step(R.string.fix_step_menu, stringResource(R.string.android_allow_restricted), button = stringResource(R.string.follow_help_app_info) to actions.onOpenAppInfo) {
-                AndroidPictures.RestrictedMenu()
-            },
-            phone.step(R.string.fix_step_turn_on_then, access, allow) {
-                Column {
-                    AndroidPictures.AccessSwitch(phone)
-                    PictureGap()
-                    AndroidPictures.AllowDialog()
-                }
+        if (older) return listOf(inWords(R.string.fix_step_turn_on, access), inWords(R.string.fix_step_tap, allow))
+        return listOf(phone.step(R.string.fix_step_turn_on, access) { AndroidPictures.AccessSwitch(phone) }, phone.step(R.string.fix_step_tap, allow) { AndroidPictures.AllowDialog() })
+    }
+    // Android turns the first try down for an app installed from a file, and only then offers
+    // to allow restricted settings, in App info, after which the access turns on.
+    return listOf(
+        phone.step(R.string.fix_step_try_then, access, stringResource(R.string.android_close)) {
+            Column {
+                AndroidPictures.AccessSwitch(phone)
+                PictureGap()
+                AndroidPictures.DeniedDialog()
             }
-        )
-    }
-    if (need == Need.Float) {
-        val overApps = stringResource(R.string.android_display_over_apps)
-        // Before 11 Android opens Crosstune's own page; from 11, the list of apps, which Samsung and TVs switch right there.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return listOf(phone.step(turnOn, overApps) { AndroidPictures.OverlaySwitch() })
-        val crosstune = stringResource(R.string.app_name)
-        if (phone == Phone.SAMSUNG || phone == Phone.TV) return listOf(phone.step(turnOn, crosstune) { AndroidPictures.OverlayRow(phone) })
-        return listOf(phone.step(tap, crosstune) { AndroidPictures.OverlayRow(phone) }, phone.step(turnOn, overApps) { AndroidPictures.OverlaySwitch() })
-    }
-    // Links, Crosstune's or another app's. Before Android 12 they're one choice in App info, which a test link checks.
+        },
+        phone.step(R.string.fix_step_menu, stringResource(R.string.android_allow_restricted), button = stringResource(R.string.follow_help_app_info) to actions.onOpenAppInfo) {
+            AndroidPictures.RestrictedMenu()
+        },
+        phone.step(R.string.fix_step_turn_on_then, access, allow) {
+            Column {
+                AndroidPictures.AccessSwitch(phone)
+                PictureGap()
+                AndroidPictures.AllowDialog()
+            }
+        }
+    )
+}
+
+@Composable
+private fun floatSteps(phone: Phone): List<FixStep> {
+    val overApps = stringResource(R.string.android_display_over_apps)
+    // Before 11 Android opens Crosstune's own page; from 11, the list of apps, which Samsung and TVs switch right there.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return listOf(phone.step(R.string.fix_step_turn_on, overApps) { AndroidPictures.OverlaySwitch() })
+    val crosstune = stringResource(R.string.app_name)
+    if (phone == Phone.SAMSUNG || phone == Phone.TV) return listOf(phone.step(R.string.fix_step_turn_on, crosstune) { AndroidPictures.OverlayRow(phone) })
+    return listOf(phone.step(R.string.fix_step_tap, crosstune) { AndroidPictures.OverlayRow(phone) }, phone.step(R.string.fix_step_turn_on, overApps) { AndroidPictures.OverlaySwitch() })
+}
+
+// Links, Crosstune's or another app's. Before Android 12 they're one choice in App info, which a test link checks.
+@Composable
+private fun linkSteps(need: Need, state: UiState): List<FixStep> {
+    val phone = state.phone
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
         val choice = stringResource(if (need is Need.StopApp) R.string.android_dont_open_in_this_app else R.string.android_open_in_this_app)
         return listOf(
-            inWords(tap, stringResource(R.string.android_open_by_default)),
+            inWords(R.string.fix_step_tap, stringResource(R.string.android_open_by_default)),
             inWords(R.string.fix_step_set, stringResource(R.string.android_open_supported_links), choice),
-            inWords(tap, stringResource(R.string.fix_try_link))
+            inWords(R.string.fix_step_tap, stringResource(R.string.fix_try_link))
         )
     }
     val supported = stringResource(R.string.android_open_supported_links)
     if (need is Need.StopApp) {
         if (phone == Phone.SAMSUNG) return listOf(phone.step(R.string.fix_step_turn_off, supported) { AndroidPictures.SamsungLinks(switchOn = true, ringSwitch = true) })
-        return listOf(phone.step(pick, stringResource(R.string.android_in_your_browser)) { AndroidPictures.InTheAppOrBrowser(phone, inTheApp = false) })
+        return listOf(phone.step(R.string.fix_step_pick, stringResource(R.string.android_in_your_browser)) { AndroidPictures.InTheAppOrBrowser(phone, inTheApp = false) })
     }
     val hosts = state.hostsToTick()
     return buildList {
         // Set to open in the browser, Android hides the links to tick, so switching back comes first.
         if (state.ownLinksOff && phone == Phone.SAMSUNG) {
-            add(phone.step(turnOn, supported) { AndroidPictures.SamsungLinks(switchOn = false, ringSwitch = true) })
+            add(phone.step(R.string.fix_step_turn_on, supported) { AndroidPictures.SamsungLinks(switchOn = false, ringSwitch = true) })
         } else if (state.ownLinksOff) {
-            add(phone.step(pick, stringResource(R.string.android_in_the_app)) { AndroidPictures.InTheAppOrBrowser(phone, inTheApp = true) })
+            add(phone.step(R.string.fix_step_pick, stringResource(R.string.android_in_the_app)) { AndroidPictures.InTheAppOrBrowser(phone, inTheApp = true) })
         }
         if (phone == Phone.SAMSUNG) {
-            add(phone.step(tap, stringResource(R.string.android_supported_web_addresses)) { AndroidPictures.SamsungLinks(switchOn = true, ringSwitch = false) })
+            add(phone.step(R.string.fix_step_tap, stringResource(R.string.android_supported_web_addresses)) { AndroidPictures.SamsungLinks(switchOn = true, ringSwitch = false) })
             add(phone.step(R.string.fix_step_switches) { AndroidPictures.TickLinks(phone, hosts) })
         } else if (phone == Phone.XIAOMI) {
             add(phone.step(R.string.fix_step_tick_under, stringResource(R.string.android_links_to_open)) { AndroidPictures.TickLinks(phone, hosts) })
         } else {
-            add(phone.step(tap, stringResource(R.string.android_add_link)) { AndroidPictures.AddLink() })
+            add(phone.step(R.string.fix_step_tap, stringResource(R.string.android_add_link)) { AndroidPictures.AddLink() })
             add(phone.step(R.string.fix_step_tick_then, stringResource(R.string.android_add)) { AndroidPictures.TickLinks(phone, hosts) })
         }
     }

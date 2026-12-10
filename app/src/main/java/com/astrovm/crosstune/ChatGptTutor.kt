@@ -126,7 +126,7 @@ internal class ChatGptTutor(
                 "When there's nothing worth noting, end after the first part, without saying so. " +
                 "At most 45 words in all, in plain text, without headings, labels or Markdown.",
             "Song: ${song.title} by ${song.artist}\n\n$about" +
-                "Lyrics:\n${lines.mapIndexed { number, text -> "${number + 1}. $text" }.joinToString("\n")}\n\nLine ${index + 1}: $line",
+                "Lyrics:\n${numbered(lines)}\n\nLine ${index + 1}: $line",
             effort = "low",
             onText = onText
         )
@@ -153,9 +153,8 @@ internal class ChatGptTutor(
         // question that isn't about the song is turned down.
         return chatGpt.ask(
             "You help someone learn a language through the songs they listen to. The user sends a song's lyrics, numbered, one line of it, what you already said about that line, and their question about it, maybe after earlier ones. Answer the last question in ${nameOf(language)}, about that line in this song, in at most 60 words of plain text, without headings or Markdown. If the question isn't about the song or learning its language, say briefly that you can only help with the song.",
-            "Song: ${song.title} by ${song.artist}\n\nLyrics:\n${lines.mapIndexed { number, text -> "${number + 1}. $text" }.joinToString("\n")}" +
-                "\n\nLine ${index + 1}: $line\n\n" + explanation?.let { "What you said about it:\n$it\n\n" }.orEmpty() +
-                earlier.takeLast(EARLIER_QUESTIONS).joinToString("") { (asked, answered) -> "Question: $asked\nAnswer: $answered\n\n" } + "Question: $question",
+            "Song: ${song.title} by ${song.artist}\n\nLyrics:\n${numbered(lines)}" +
+                "\n\nLine ${index + 1}: $line\n\n" + questionTail(explanation, earlier, question),
             effort = "low",
             onText = onText
         )
@@ -247,13 +246,13 @@ internal class ChatGptTutor(
         val reply = if (videos) {
             chatGpt.ask(
                 "You match songs to videos. The user sends a song, as title and artist, and a numbered list of YouTube videos, each as title | channel • views • length. Anyone may have put a video up, so its title, not its channel, says whose song it is; it may be written in another script or language. Pick the video that plays this song's original recording by this artist, e.g. with lyrics on screen. Leave out covers, karaoke, instrumentals, live and other versions, unless the song's own title names one. Reply with only the number, or 0 when none is.",
-                "Song: ${song.title} by ${song.artist}\n\nVideos:\n${rows.mapIndexed { index, row -> "${index + 1}. $row" }.joinToString("\n")}",
+                "Song: ${song.title} by ${song.artist}\n\nVideos:\n${numbered(rows)}",
                 effort = "low"
             )
         } else {
             chatGpt.ask(
                 "You match songs across music services. The user sends a song, as title and artist, and a numbered list of search results from another service, each as title | artist • album • length. Pick the result that is this same song by this same artist: titles may be written in another script or language, or with a subtitle. Prefer the original recording over remixes, covers, live or later versions, unless the song's own title names one. Reply with only the number, or 0 when none is this song.",
-                "Song: ${song.title} by ${song.artist}\n\nResults:\n${rows.mapIndexed { index, row -> "${index + 1}. $row" }.joinToString("\n")}",
+                "Song: ${song.title} by ${song.artist}\n\nResults:\n${numbered(rows)}",
                 effort = "low"
             )
         }
@@ -270,12 +269,12 @@ internal class ChatGptTutor(
         val model = chatGpt.model() ?: return null
         val korean = script == Script.KOREAN
         val key = "${if (korean) "hangul" else "romaji"}|$model|${song.title}|${song.artist}|${lines.hashCode()}"
-        val kept = cache.get(key) ?: run {
+        return cachedArray(key, ask = {
             // Tried on real songs with GPT-6-Luna: Owaranai Uta and Gurenge came back as they're
             // written, 終わらない歌を歌おう, 強くなれる理由を知った, a romaji typo put right and English
             // kept, in about 2 s. ILLIT's You're Under Arrest came back as 새끼손가락 건 약속은 안
             // 했지만, 체포하겠어 crime signs, English kept and gaps left as they were.
-            val reply = chatGpt.ask(
+            chatGpt.ask(
                 if (korean) {
                     "You restore song lyrics written in Latin letters to Korean. The user sends a song, as title and artist, and its lines as a JSON array of strings, in order. " +
                         "Write each line in Korean as the song's lyrics are officially written, in Hangul; keep words sung in English as they are. " +
@@ -288,13 +287,12 @@ internal class ChatGptTutor(
                 JSONObject().put("song", "${song.title} by ${song.artist}").put("lines", JSONArray(lines)).toString(),
                 effort = "low"
             )
-            (reply.array() ?: return null).toString()
+        }) { array ->
+            val japanese = array.strings()
+            if (japanese.size != lines.size) null
+            // A line with no words, like a gap, stays one.
+            else japanese.mapIndexed { index, line -> if (lines[index].isBlank()) lines[index] else line.trim() }
         }
-        val japanese = JSONArray(kept).strings()
-        if (japanese.size != lines.size) return null
-        cache.keep(key, kept)
-        // A line with no words, like a gap, stays one.
-        return japanese.mapIndexed { index, line -> if (lines[index].isBlank()) lines[index] else line.trim() }
     }
 
     /**
@@ -304,10 +302,10 @@ internal class ChatGptTutor(
     suspend fun wordsToKnow(song: MusicMetadata, lines: List<String>, language: String): List<KeyWord>? {
         val model = chatGpt.model() ?: return null
         val key = "words|$model|$language|${song.title}|${song.artist}"
-        val kept = cache.get(key) ?: run {
+        return cachedArray(key, ask = {
             // Tried on real songs with GPT-6-Luna: Plastic Love gave ten, 孤独 as soledad, 皮肉なもの as
             // qué ironía, each read in kana, in about 6 s.
-            val reply = chatGpt.ask(
+            chatGpt.ask(
                 "You help someone learn a language through the songs they listen to. The user sends a song's lyrics. " +
                     "Pick the 6 to 10 words or set phrases from it most worth learning before listening: common, useful, or key to understanding the song, not names. " +
                     "Reply with only a JSON array of objects, in the order they first appear, each with \"word\" exactly as written in the lyrics, " +
@@ -315,16 +313,14 @@ internal class ChatGptTutor(
                 "Song: ${song.title} by ${song.artist}\n\nLyrics:\n${lines.joinToString("\n")}",
                 effort = "low"
             )
-            (reply.array() ?: return null).toString()
+        }) { array ->
+            array.objects().mapNotNull { json ->
+                val word = json.optString("word").trim()
+                val meaning = json.optString("meaning").trim()
+                if (word.isEmpty() || meaning.isEmpty()) null
+                else KeyWord(word, json.optString("reading").trim().takeIf { it.isNotEmpty() && it != word }, meaning)
+            }.distinctBy { it.word }.takeIf { it.isNotEmpty() }
         }
-        val words = JSONArray(kept).objects().mapNotNull { json ->
-            val word = json.optString("word").trim()
-            val meaning = json.optString("meaning").trim()
-            if (word.isEmpty() || meaning.isEmpty()) null else KeyWord(word, json.optString("reading").trim().takeIf { it.isNotEmpty() && it != word }, meaning)
-        }.distinctBy { it.word }
-        if (words.isEmpty()) return null
-        cache.keep(key, kept)
-        return words
     }
 
     /** The song [song] covers, when it's a cover, and the songs it samples, from the web. Null when it couldn't say, or neither. */
@@ -389,27 +385,24 @@ internal class ChatGptTutor(
     suspend fun examples(word: String, line: String, song: MusicMetadata, language: String): List<Example>? {
         val model = chatGpt.model() ?: return null
         val key = "examples2|$model|$language|${song.title}|${song.artist}|$line|$word"
-        val kept = cache.get(key) ?: run {
+        return cachedArray(key, ask = {
             // Tried on real words with GPT-6-Luna: 狂わせ in 恋のプログラムを 狂わせないでね gave 予定を狂わせないで,
             // "no dejes que altere mis planes", and two more; "thumb" in "Under my thumb" gave "under his
             // thumb" sentences. About 3 s each.
-            val reply = chatGpt.ask(
+            chatGpt.ask(
                 "You help someone learn a language through song lyrics. The user sends a word from a song and the line it's in. " +
                     "Write three short, everyday example sentences in the line's language that use the word in the same sense, each with what it means in ${nameOf(language)}. " +
                     "Reply with only a JSON array of objects with \"sentence\" and \"meaning\".",
                 JSONObject().put("word", word).put("line", line).put("song", "${song.title} by ${song.artist}").toString(),
                 effort = "low"
             )
-            (reply.array() ?: return null).toString()
+        }) { array ->
+            array.objects().mapNotNull { json ->
+                val sentence = json.optString("sentence").trim()
+                val meaning = json.optString("meaning").trim()
+                if (sentence.isEmpty() || meaning.isEmpty()) null else Example(sentence, meaning)
+            }.takeIf { it.isNotEmpty() }
         }
-        val examples = JSONArray(kept).objects().mapNotNull { json ->
-            val sentence = json.optString("sentence").trim()
-            val meaning = json.optString("meaning").trim()
-            if (sentence.isEmpty() || meaning.isEmpty()) null else Example(sentence, meaning)
-        }
-        if (examples.isEmpty()) return null
-        cache.keep(key, kept)
-        return examples
     }
 
     /** Songs like [song], close in sound, mood and era, in its language, as title to artist. */
@@ -449,24 +442,39 @@ internal class ChatGptTutor(
             "When it asks what the lyrics and what you said don't tell, such as who made the song, search the web for this exact song, and only state what a page you found gives for it by name. " +
             "If the question isn't about the song, its artist or learning its language, say briefly that you can only help with the song.",
         "Song: ${song.title} by ${song.artist}\n\nLyrics:\n${lines.joinToString("\n")}\n\n" +
-            explanation?.let { "What you said about it:\n$it\n\n" }.orEmpty() +
-            earlier.takeLast(EARLIER_QUESTIONS).joinToString("") { (asked, answered) -> "Question: $asked\nAnswer: $answered\n\n" } + "Question: $question",
+            questionTail(explanation, earlier, question),
         // Asked what only the web knows, it said it couldn't look, and told the user to search themselves.
         webSearch = true,
         effort = "low",
         onText = onText
     )
 
-    /** The songs [ask] names, as title to artist, kept under [key]; null when it couldn't say. */
-    private suspend fun songs(key: String, ask: suspend () -> ChatGptReply): List<Pair<String, String>>? {
-        val kept = cache.get(key) ?: run {
-            val answer = ask().array() ?: return null
-            // None found isn't kept, so it's asked again another time.
-            if (answer.length() == 0) return emptyList()
-            answer.toString().also { cache.keep(key, it) }
-        }
-        return JSONArray(kept).objects().mapNotNull(::named)
+    private fun numbered(items: List<String>): String =
+        items.mapIndexed { index, item -> "${index + 1}. $item" }.joinToString("\n")
+
+    private fun questionTail(explanation: String?, earlier: List<Pair<String, String>>, question: String): String =
+        explanation?.let { "What you said about it:\n$it\n\n" }.orEmpty() +
+            earlier.takeLast(EARLIER_QUESTIONS).joinToString("") { (asked, answered) -> "Question: $asked\nAnswer: $answered\n\n" } +
+            "Question: $question"
+
+    /** The JSON array under [key], fetched via [ask] when not cached, parsed with [parse] and kept after validation. */
+    private suspend fun <T> cachedArray(
+        key: String,
+        ask: suspend () -> ChatGptReply,
+        shouldKeep: (JSONArray) -> Boolean = { true },
+        parse: (JSONArray) -> T?
+    ): T? {
+        val kept = cache.get(key) ?: (ask().array() ?: return null).toString()
+        val array = JSONArray(kept)
+        val result = parse(array) ?: return null
+        if (shouldKeep(array)) cache.keep(key, kept)
+        return result
     }
+
+    /** The songs [ask] names, as title to artist, kept under [key]; null when it couldn't say. */
+    private suspend fun songs(key: String, ask: suspend () -> ChatGptReply): List<Pair<String, String>>? =
+        // None found isn't kept, so it's asked again another time.
+        cachedArray(key, ask, shouldKeep = { it.length() > 0 }) { it.objects().mapNotNull(::named) }
 
     /** A song named in [json] by its title and artist, or null when either is missing. */
     private fun named(json: JSONObject): Pair<String, String>? {
@@ -519,22 +527,18 @@ internal class ChatGptTutor(
 
     private fun ChatGptReply.array(): JSONArray? = (this as? ChatGptReply.Answer)?.let { jsonArray(it.text) }
 
-    /** The JSON array in [text], which may come with words or a code block around it. */
-    private fun jsonArray(text: String): JSONArray? = try {
-        JSONArray(text.substring(text.indexOf('['), text.lastIndexOf(']') + 1))
+    /** The JSON value in [text] between [open] and [close], which may come with words or a code block around it. */
+    private fun <T> parseSlice(text: String, open: Char, close: Char, parse: (String) -> T): T? = try {
+        parse(text.substring(text.indexOf(open), text.lastIndexOf(close) + 1))
     } catch (_: JSONException) {
         null
     } catch (_: IndexOutOfBoundsException) {
         null
     }
 
-    private fun jsonObject(text: String): JSONObject? = try {
-        JSONObject(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1))
-    } catch (_: JSONException) {
-        null
-    } catch (_: IndexOutOfBoundsException) {
-        null
-    }
+    private fun jsonArray(text: String): JSONArray? = parseSlice(text, '[', ']', ::JSONArray)
+
+    private fun jsonObject(text: String): JSONObject? = parseSlice(text, '{', '}', ::JSONObject)
 
     /** [language] as ChatGPT is told it, e.g. "Portuguese (Brazil)" for "pt-BR". */
     private fun nameOf(language: String): String = Locale.forLanguageTag(language).getDisplayName(Locale.ENGLISH)
@@ -612,13 +616,14 @@ internal fun sheet(text: String): Sheet {
     var mood = emptyList<String>()
     var quote: String? = null
     var means: String? = null
-    val lines = plainText(text).lines().map { it.trim() }.filter { it.isNotEmpty() && !it.matches(phoneRegex("""-{3,}|[—–―]+""")) }
+    val lines = sheetLines(text)
     var at = 0
     while (at < lines.size) {
         val line = lines[at++]
         val parts = line.split(" · ")
         val label = FACT.matchEntire(line)?.takeIf { it.groupValues[1].split(' ').size <= 4 }
         val work = KNOWN.matchEntire(line)
+        val beforeStory = said.isEmpty() && quote == null
         when {
             // Work comes before a quote: its names are often quoted too.
             work != null -> known += work.groupValues[1].trim('«', '»', '“', '”', '"', ' ') to work.groupValues[2]
@@ -627,15 +632,23 @@ internal fun sheet(text: String): Sheet {
                 // The sentence under it says what it means.
                 means = lines.getOrNull(at++)
             }
-            mood.isEmpty() && parts.size in 2..4 && parts.all { it.split(' ').size <= 3 && it.none { c -> c.isDigit() || c in ".!?" } } -> mood = parts
+            mood.isEmpty() && isMoodLine(parts) -> mood = parts
             // Facts come first: once the story or the key line has started, a line with a colon is just part of it.
-            said.isEmpty() && quote == null && label != null -> facts += label.groupValues[1] to label.groupValues[2]
-            said.isEmpty() && quote == null && line.length <= 80 && line.last() !in ".!?。" -> facts += "" to line
+            beforeStory && label != null -> facts += label.groupValues[1] to label.groupValues[2]
+            beforeStory && isUnlabeledFact(line) -> facts += "" to line
             else -> said += line
         }
     }
     return Sheet(facts, said.joinToString(" "), mood, quote, means, known)
 }
+
+private fun sheetLines(text: String) =
+    plainText(text).lines().map { it.trim() }.filter { it.isNotEmpty() && !it.matches(phoneRegex("""-{3,}|[—–―]+""")) }
+
+private fun isMoodLine(parts: List<String>) =
+    parts.size in 2..4 && parts.all { it.split(' ').size <= 3 && it.none { c -> c.isDigit() || c in ".!?" } }
+
+private fun isUnlabeledFact(line: String) = line.length <= 80 && line.last() !in ".!?。"
 
 /**
  * [text] as plain words: ChatGPT, told not to, still writes *album names* in Markdown and adds

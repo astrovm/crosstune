@@ -9,7 +9,9 @@ import android.os.SystemClock
 import androidx.core.content.edit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -256,26 +258,27 @@ internal class PlayedSound(
     private val now: () -> Long = SystemClock::elapsedRealtime,
     private val sleep: (Long) -> Unit = Thread::sleep
 ) : Microphone {
-    override fun open(): Recording? {
-        val sound = tap() ?: return null
-        val step = sound.rateHz.toDouble() / ShazamSignature.SAMPLE_RATE
-        val window = ByteArray(OutputMixTap.SAMPLES)
-        var last: IntArray? = null
-        var lastAt = now()
-        // Once the phone has shared its sound, silence is just a quiet moment, like a video's start.
-        var heardAny = preferences?.getBoolean(KEY_SHARES, false) == true
-        var waited = 0L
-        // How long sound has held on, in samples up to its last sound, and how much quiet has come since.
-        val gap = sound.rateHz * GAP_MS / 1000
-        val holdsOn = sound.rateHz * HOLDS_ON_MS / 1000
-        var run = 0
-        var quiet = 0
-        // What's new and not yet made 16 kHz, and how far into it the next sample made starts.
-        val fresh = ArrayList<Int>()
-        var from = 0.0
-        val ready = ArrayDeque<Short>()
+    override fun open(): Recording? = tap()?.let(::TapRecording)
 
-        fun take(samples: IntArray, start: Int) {
+    private inner class TapRecording(private val sound: SoundTap) : Recording {
+        private val step = sound.rateHz.toDouble() / ShazamSignature.SAMPLE_RATE
+        private val window = ByteArray(OutputMixTap.SAMPLES)
+        private var last: IntArray? = null
+        private var lastAt = now()
+        // Once the phone has shared its sound, silence is just a quiet moment, like a video's start.
+        private var heardAny = preferences?.getBoolean(KEY_SHARES, false) == true
+        private var waited = 0L
+        // How long sound has held on, in samples up to its last sound, and how much quiet has come since.
+        private val gap = sound.rateHz * GAP_MS / 1000
+        private val holdsOn = sound.rateHz * HOLDS_ON_MS / 1000
+        private var run = 0
+        private var quiet = 0
+        // What's new and not yet made 16 kHz, and how far into it the next sample made starts.
+        private val fresh = ArrayList<Int>()
+        private var from = 0.0
+        private val ready = ArrayDeque<Short>()
+
+        private fun take(samples: IntArray, start: Int) {
             for (index in start until samples.size) {
                 fresh += samples[index]
                 if (abs(samples[index]) > QUIET) {
@@ -295,44 +298,44 @@ internal class PlayedSound(
             from -= used
         }
 
-        return object : Recording {
-            override fun read(buffer: ShortArray, offset: Int, count: Int): Int {
-                // Silence is held back until there's sound: a phone that won't share its sound gives
-                // only silence, and the microphone hears instead.
-                while (ready.isEmpty() || !heardAny) {
-                    // Sound that's started may still turn out to hold on, so it's waited for.
-                    if (!heardAny && waited >= SILENT_MS && run == 0) return 0
-                    val read = sound.read(window)
-                    val readAt = now()
-                    if (read > 0) {
-                        val samples = IntArray(read) { (window[it].toInt() and 0xFF) - 128 }
-                        // The first read is what played before listening started.
-                        last?.let { before ->
-                            val expected = ((readAt - lastAt) * sound.rateHz / 1000).toInt()
-                            val new = newIn(before, samples, expected)
-                            // Reads too far apart to overlap missed some sound, kept as silence so what's heard stays in time.
-                            if (new == read && expected > read) take(IntArray(expected - read), 0)
-                            take(samples, read - new)
-                            if (!heardAny && run >= holdsOn) {
-                                heardAny = true
-                                preferences?.edit { putBoolean(KEY_SHARES, true) }
-                            }
-                        }
-                        last = samples
-                        lastAt = readAt
-                    }
-                    if (ready.isEmpty() || !heardAny) {
-                        sleep(POLL_MS)
-                        waited += POLL_MS
-                    }
+        private fun ingest(read: Int, readAt: Long) {
+            val samples = IntArray(read) { (window[it].toInt() and 0xFF) - 128 }
+            // The first read is what played before listening started.
+            last?.let { before ->
+                val expected = ((readAt - lastAt) * sound.rateHz / 1000).toInt()
+                val new = newIn(before, samples, expected)
+                // Reads too far apart to overlap missed some sound, kept as silence so what's heard stays in time.
+                if (new == read && expected > read) take(IntArray(expected - read), 0)
+                take(samples, read - new)
+                if (!heardAny && run >= holdsOn) {
+                    heardAny = true
+                    preferences?.edit { putBoolean(KEY_SHARES, true) }
                 }
-                val count = min(count, ready.size)
-                repeat(count) { buffer[offset + it] = ready.removeFirst() }
-                return count
             }
-
-            override fun close() = sound.close()
+            last = samples
+            lastAt = readAt
         }
+
+        override fun read(buffer: ShortArray, offset: Int, count: Int): Int {
+            // Silence is held back until there's sound: a phone that won't share its sound gives
+            // only silence, and the microphone hears instead.
+            while (ready.isEmpty() || !heardAny) {
+                // Sound that's started may still turn out to hold on, so it's waited for.
+                if (!heardAny && waited >= SILENT_MS && run == 0) return 0
+                val read = sound.read(window)
+                val readAt = now()
+                if (read > 0) ingest(read, readAt)
+                if (ready.isEmpty() || !heardAny) {
+                    sleep(POLL_MS)
+                    waited += POLL_MS
+                }
+            }
+            val count = min(count, ready.size)
+            repeat(count) { buffer[offset + it] = ready.removeFirst() }
+            return count
+        }
+
+        override fun close() = sound.close()
     }
 
     /**
@@ -446,54 +449,21 @@ internal class SongListener(
 ) : SongHearing {
     private data class Progress(val recorded: Int, val done: Boolean, val failed: Boolean = false)
 
+    private class ListenState(var tried: Int = 0, var offline: Heard.Unsent? = null)
+
     override suspend fun listen(): Heard = coroutineScope {
         val audio = ShortArray(ShazamSignature.SAMPLES)
         val progress = MutableStateFlow(Progress(0, done = false))
         // When the sound starts, once open: opening can take a moment, as when the sound's asked for.
         var startedAt = clock()
         // It opens the microphone itself, so whatever it opens it closes, even when stopped meanwhile.
-        val recorder = launch(recordDispatcher) {
-            var recorded = 0
-            try {
-                microphone.open()?.use { recording ->
-                    startedAt = clock()
-                    while (isActive && recorded < audio.size) {
-                        // Stopping interrupts a read that's waiting for sound.
-                        val read = runInterruptible { recording.read(audio, recorded, min(CHUNK, audio.size - recorded)) }
-                        if (read <= 0) break
-                        recorded += read
-                        progress.value = Progress(recorded, done = false)
-                    }
-                }
-            } catch (e: IllegalStateException) {
-                // Being stopped is one too, and isn't the microphone failing.
-                if (e is CancellationException) throw e
-                progress.value = Progress(recorded, done = true, failed = true)
-                return@launch
-            }
-            progress.value = Progress(recorded, done = true)
-        }
-        var tried = 0
+        val recorder = startRecorder(audio, progress) { startedAt = it }
+        val state = ListenState()
         var heard: Heard? = null
-        // The network failing for a moment is asked again with more sound, but not twice in a row.
-        var offline: Heard.Unsent? = null
         while (heard == null) {
             // Asked again once there's another step's worth, or whatever's left when recording ends.
-            val now = progress.first { it.done || it.recorded >= tried + STEP }
-            heard = if (now.failed) {
-                Heard.Failed(AppError.MICROPHONE)
-            } else if (now.recorded == tried) {
-                // A microphone that can't open, or gives no sound at all, isn't working.
-                if (tried == 0) Heard.Failed(AppError.MICROPHONE) else offline ?: Heard.Nothing
-            } else {
-                tried = now.recorded
-                // Not named yet, it's asked again with more, and what the last ask says is the
-                // answer; Shazam saying it's busy is believed at once.
-                val answer = shazam.recognize(audio.copyOf(tried), tried, keepIfOffline = true)
-                val failedAgain = answer is Heard.Unsent && offline != null
-                offline = answer as? Heard.Unsent
-                answer.takeIf { it is Heard.Song || it is Heard.Failed || failedAgain || tried == audio.size }
-            }
+            val now = progress.first { it.done || it.recorded >= state.tried + STEP }
+            heard = stepListen(audio, now, state)
         }
         recorder.cancelAndJoin()
         // What's sent starts where the recording did.
@@ -503,6 +473,45 @@ internal class SongListener(
             Heard.Unsent { started(send()) }
         } else {
             started(heard)
+        }
+    }
+
+    private fun CoroutineScope.startRecorder(
+        audio: ShortArray, progress: MutableStateFlow<Progress>, onStarted: (Long) -> Unit
+    ): Job = launch(recordDispatcher) {
+        var recorded = 0
+        try {
+            microphone.open()?.use { recording ->
+                onStarted(clock())
+                while (isActive && recorded < audio.size) {
+                    // Stopping interrupts a read that's waiting for sound.
+                    val read = runInterruptible { recording.read(audio, recorded, min(CHUNK, audio.size - recorded)) }
+                    if (read <= 0) break
+                    recorded += read
+                    progress.value = Progress(recorded, done = false)
+                }
+            }
+        } catch (e: IllegalStateException) {
+            // Being stopped is one too, and isn't the microphone failing.
+            if (e is CancellationException) throw e
+            progress.value = Progress(recorded, done = true, failed = true)
+            return@launch
+        }
+        progress.value = Progress(recorded, done = true)
+    }
+
+    private suspend fun stepListen(audio: ShortArray, now: Progress, state: ListenState): Heard? = when {
+        now.failed -> Heard.Failed(AppError.MICROPHONE)
+        // A microphone that can't open, or gives no sound at all, isn't working.
+        now.recorded == state.tried -> if (state.tried == 0) Heard.Failed(AppError.MICROPHONE) else state.offline ?: Heard.Nothing
+        else -> {
+            state.tried = now.recorded
+            // Not named yet, it's asked again with more, and what the last ask says is the
+            // answer; Shazam saying it's busy is believed at once.
+            val answer = shazam.recognize(audio.copyOf(state.tried), state.tried, keepIfOffline = true)
+            val failedAgain = answer is Heard.Unsent && state.offline != null
+            state.offline = answer as? Heard.Unsent
+            answer.takeIf { it is Heard.Song || it is Heard.Failed || failedAgain || state.tried == audio.size }
         }
     }
 

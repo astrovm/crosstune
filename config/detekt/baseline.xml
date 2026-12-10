@@ -2,76 +2,20 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
-    <ID>ComplexCondition:LayerSwipe.kt$downFromTop &amp;&amp; amount &gt; 0f &amp;&amp; !swipe.swiping &amp;&amp; !atTop[0]</ID>
-    <ID>ComplexCondition:LinkResolver.kt$LinkResolver$(response.code == 401 || response.code == 403) &amp;&amp; link.service == MusicService.SOUNDCLOUD &amp;&amp; link.type == ItemType.TRACK</ID>
-    <ID>ComplexCondition:LyricsFinder.kt$LyricsFinder$first is Lyrics.Found &amp;&amp; romanized == null &amp;&amp; !untimed &amp;&amp; !otherTake</ID>
-    <ID>ComplexCondition:LyricsFinder.kt$line.isNotEmpty() &amp;&amp; (label == null || label.none(Char::isLetter) || sungPart.matches(label) || label.split(' ').size &gt; 3)</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$!chords.on || uiState.lyrics.isEmpty() || chords.loading || chords.tried</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$(learning.readings || learning.romanized || learning.wordsAs != WordsAs.WRITTEN) &amp;&amp; script != null &amp;&amp; learning.lines.isEmpty() &amp;&amp; readingsJob?.isActive != true</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$asked &amp;&amp; (!sees || withTimeoutOrNull(LOAD_SONG_MS) { source.follow(song).first { it != null &amp;&amp; sameApp(app, it.appPackage, interception::isInstalled) } } != null)</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$at != null &amp;&amp; clock != null &amp;&amp; clock.playing &amp;&amp; heardSong?.let { sameSong(it, shown) } == true &amp;&amp; clock.positionAt(now()) &gt;= SAME_RECORDING_AFTER_MS &amp;&amp; abs(at.positionAt(now()) - clock.positionAt(now())) &lt;= SAME_RECORDING_MS</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$entry.metadata.type == ItemType.PLAYLIST &amp;&amp; entry.metadata.tracks.isNotEmpty() &amp;&amp; (service == MusicService.YOUTUBE_MUSIC || service == MusicService.YOUTUBE)</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$if (clockSure) (uiState.lyricsSynced &amp;&amp; !liningUp) || timedByHand || handGap != null || sungStore.heard(song, lines) else heardThisTime</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$learning.translation &amp;&amp; uiState.lyrics.isNotEmpty() &amp;&amp; learning.translations.isEmpty() &amp;&amp; !learning.translating</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$pendingOpen &amp;&amp; uiState.selectedDestination == null &amp;&amp; !opensWhole &amp;&amp; uiState.result?.type == ItemType.PLAYLIST &amp;&amp; uiState.result?.tracks.orEmpty().isNotEmpty()</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$playing != null &amp;&amp; playing.clock.playing &amp;&amp; (lines || learnsGap(playing)) &amp;&amp; !calibrationAttempted &amp;&amp; mayCalibrate()</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$playing?.video == true &amp;&amp; appLeadMs == null &amp;&amp; !calibrationAttempted &amp;&amp; syncPoints.isEmpty()</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$syncPoints.isEmpty() &amp;&amp; (hand == null || hand.lineMs == line.timeMs) &amp;&amp; moveGap(song, point.songMs - point.lineMs, line.timeMs)</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$timedByHand &amp;&amp; (syncPoints.isNotEmpty() || handGap != null) &amp;&amp; autoReports.allowed == true</ID>
-    <ID>ComplexCondition:MainViewModel.kt$MainViewModel$worked &amp;&amp; follow &amp;&amp; playback?.hasAccess() != true &amp;&amp; waits++ &lt; FOLLOW_WAITS</ID>
     <ID>ComplexCondition:MetadataParsers.kt$MetadataParsers$!first.substring(artist).all { japanese(it) || it.isWhitespace() || it == '・' } || title.substring(dash).none(::japanese)</ID>
-    <ID>ComplexCondition:PlayQueue.kt$PlayQueue$numbered &amp;&amp; !queue.bySong &amp;&amp; named &gt;= 0 &amp;&amp; index in part.indices &amp;&amp; !sameEntry(part[index], now.song)</ID>
-    <ID>ComplexCondition:SettingsScreen.kt$(item.on || item.onToggle == null) &amp;&amp; item.rule != null &amp;&amp; !item.notAllowed &amp;&amp; !item.locked</ID>
     <ID>ComplexCondition:UniDic.kt$UniDic$files.isDirectory || (fetch &amp;&amp; mayFetch() &amp;&amp; fetched())</ID>
-    <ID>CyclomaticComplexMethod:CardTypesPanel.kt$@Composable internal fun CardTypesPanel(line: SavedLine, types: List&lt;CardType&gt;, turned: Boolean, actions: ScreenActions, onClose: () -&gt; Unit, onPreview: (CardPreview?) -&gt; Unit = {})</ID>
-    <ID>CyclomaticComplexMethod:ChatGpt.kt$ChatGpt$suspend fun signIn(open: suspend (String) -&gt; Unit, timeoutMs: Long = SIGN_IN_TIMEOUT_MS): ChatGptSignInResult</ID>
-    <ID>CyclomaticComplexMethod:ChatGptTutor.kt$internal fun sheet(text: String): Sheet</ID>
-    <ID>CyclomaticComplexMethod:Chords.kt$ChordSheets$private fun placeIn(sheet: ChordSheet, texts: List&lt;String&gt;): List&lt;LineChords&gt;?</ID>
-    <ID>CyclomaticComplexMethod:CrosstuneScreen.kt$@Composable @OptIn(ExperimentalTransitionApi::class) internal fun CrosstuneScreen(state: UiState, actions: ScreenActions)</ID>
-    <ID>CyclomaticComplexMethod:CrosstuneScreen.kt$@Composable private fun LinkField(state: UiState, actions: ScreenActions)</ID>
-    <ID>CyclomaticComplexMethod:CrosstuneScreen.kt$@Composable private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: () -&gt; Unit, onOpenPractice: () -&gt; Unit)</ID>
-    <ID>CyclomaticComplexMethod:CrosstuneScreen.kt$@Composable private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenActions, onMainButtonShown: (Boolean) -&gt; Unit = {})</ID>
     <ID>CyclomaticComplexMethod:ExactMatcher.kt$ExactMatcher$private suspend fun findOnAudiomack(metadata: MusicMetadata): String?</ID>
     <ID>CyclomaticComplexMethod:ExactMatcher.kt$ExactMatcher$private suspend fun findOnYouTubeMusic(metadata: MusicMetadata, watchUrl: String, loosely: Boolean): Answer</ID>
-    <ID>CyclomaticComplexMethod:FixCenter.kt$@Composable internal fun fixSteps(need: Need, state: UiState, actions: ScreenActions): List&lt;FixStep&gt;</ID>
-    <ID>CyclomaticComplexMethod:FloatingLyrics.kt$@Composable internal fun FloatingLyrics(state: UiState, modifier: Modifier)</ID>
-    <ID>CyclomaticComplexMethod:LinkResolver.kt$LinkResolver$private suspend fun resolveLink(link: MusicLink): Resolution</ID>
-    <ID>CyclomaticComplexMethod:LyricsFinder.kt$LyricsFinder$private suspend fun best(metadata: MusicMetadata, timeoutMs: Long): Best</ID>
-    <ID>CyclomaticComplexMethod:LyricsFinder.kt$LyricsFinder$private suspend fun fromLetras(metadata: MusicMetadata, timeoutMs: Long): Lyrics</ID>
-    <ID>CyclomaticComplexMethod:LyricsFinder.kt$LyricsFinder$private suspend fun fromNetEase(metadata: MusicMetadata, lengthMs: Long?, timeoutMs: Long, alsoBy: String = metadata.artist): Lyrics</ID>
-    <ID>CyclomaticComplexMethod:LyricsFinder.kt$LyricsFinder$private suspend fun underName(metadata: MusicMetadata, timeoutMs: Long): Lyrics</ID>
     <ID>CyclomaticComplexMethod:LyricsScreen.kt$@Composable internal fun LyricsScreen(state: UiState, actions: ScreenActions)</ID>
-    <ID>CyclomaticComplexMethod:LyricsScreen.kt$@Composable private fun LyricsActions( state: UiState, actions: ScreenActions, syncing: Boolean, onOnlyVisuals: () -&gt; Unit, onSync: () -&gt; Unit, /** Opens the song's lines to choose from, to practise after when true. */ onChooseLines: (Boolean) -&gt; Unit, menu: BarMenu?, onMenuChange: (BarMenu?) -&gt; Unit, /** Where a TV remote lands on the bar. */ focus: FocusRequester, modifier: Modifier = Modifier )</ID>
-    <ID>CyclomaticComplexMethod:LyricsScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable internal fun ChooseLinesSheet( song: MusicMetadata, texts: List&lt;String&gt;, words: List&lt;String&gt;, kept: List&lt;SavedLine&gt;, loadArtwork: suspend (String) -&gt; ImageBitmap?, practise: Boolean, onSave: (add: List&lt;Int&gt;, remove: List&lt;SavedLine&gt;) -&gt; Unit, onDismiss: () -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:LyricsScreen.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class) @Composable private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDismiss: () -&gt; Unit)</ID>
     <ID>CyclomaticComplexMethod:MainActivity.kt$MainActivity$override fun onCreate(savedInstanceState: Bundle?)</ID>
-    <ID>CyclomaticComplexMethod:MainViewModel.kt$MainViewModel$private fun follow(song: MusicMetadata)</ID>
-    <ID>CyclomaticComplexMethod:MainViewModel.kt$MainViewModel$private fun hearSinging()</ID>
-    <ID>CyclomaticComplexMethod:MainViewModel.kt$MainViewModel$private fun heardAlong(hearing: Heard.Song)</ID>
-    <ID>CyclomaticComplexMethod:MainViewModel.kt$MainViewModel$private fun learn()</ID>
-    <ID>CyclomaticComplexMethod:MainViewModel.kt$MainViewModel$private fun showLyricsFor(requested: MusicMetadata, playing: Boolean = false)</ID>
-    <ID>CyclomaticComplexMethod:MainViewModel.kt$MainViewModel$private suspend fun prepareResult()</ID>
-    <ID>CyclomaticComplexMethod:MainViewModel.kt$MainViewModel$private suspend fun urlForHistory(entry: HistoryEntry, destination: Destination): String?</ID>
     <ID>CyclomaticComplexMethod:MetadataParsers.kt$MetadataParsers$fun youtubeMusicPage(json: JSONObject, type: ItemType): MusicMetadata?</ID>
     <ID>CyclomaticComplexMethod:Milkdrop.kt$GlThread$private fun draw()</ID>
-    <ID>CyclomaticComplexMethod:MusicLinks.kt$MusicLinks$fun fromUrl(url: HttpUrl): MusicLink?</ID>
-    <ID>CyclomaticComplexMethod:MusicLinks.kt$MusicLinks$private fun serviceForHost(host: String): MusicService?</ID>
-    <ID>CyclomaticComplexMethod:MusicLinks.kt$MusicLinks$private fun youtubeWatch(service: MusicService, url: HttpUrl, segments: List&lt;String&gt;): MusicLink?</ID>
-    <ID>CyclomaticComplexMethod:PlayQueue.kt$PlayQueue$private suspend fun heard(now: AppPlays)</ID>
-    <ID>CyclomaticComplexMethod:PlayerScreen.kt$@Composable private fun UpNextList(player: PlayerState, cover: String?, following: Following, actions: ScreenActions, pull: UpNextPull, onClose: () -&gt; Unit, modifier: Modifier)</ID>
-    <ID>CyclomaticComplexMethod:PlayerScreen.kt$@OptIn(ExperimentalSharedTransitionApi::class) @Composable internal fun PlayerScreen(state: UiState, actions: ScreenActions)</ID>
-    <ID>CyclomaticComplexMethod:PracticeScreen.kt$@Composable internal fun PracticeScreen(state: UiState, actions: ScreenActions)</ID>
     <ID>CyclomaticComplexMethod:Readings.kt$Readings$fun romaji(kana: String, typed: Boolean = false): String</ID>
     <ID>CyclomaticComplexMethod:Readings.kt$Readings$private fun grouped(pieces: List&lt;Piece&gt;): List&lt;List&lt;Piece&gt;&gt;</ID>
     <ID>CyclomaticComplexMethod:Readings.kt$Readings$private fun joined(end: String, start: Char, vowel: String): Pair&lt;String, Char&gt;</ID>
     <ID>CyclomaticComplexMethod:Readings.kt$Readings$private fun together(pieces: List&lt;Piece&gt;): List&lt;Piece&gt;</ID>
-    <ID>CyclomaticComplexMethod:SavedLines.kt$SavedLinesStore.Companion$fun answered(line: SavedLine, grade: Grade, now: Long): SavedLine</ID>
-    <ID>CyclomaticComplexMethod:SongListener.kt$SongListener$override suspend fun listen(): Heard</ID>
-    <ID>CyclomaticComplexMethod:Translator.kt$Translator$private suspend fun google(lines: List&lt;String&gt;, target: String, onFound: suspend (String, String) -&gt; Unit): Boolean</ID>
-    <ID>NestedBlockDepth:ChatGpt.kt$ChatGpt.Callback$suspend fun await(): HttpUrl</ID>
-    <ID>NestedBlockDepth:LinkResolver.kt$LinkResolver$private fun metadataUrl(link: MusicLink): String</ID>
     <ID>NestedBlockDepth:Milkdrop.kt$GlThread$private fun draw()</ID>
     <ID>NestedBlockDepth:Readings.kt$Readings$private fun readAs(parts: List&lt;Ruby&gt;): LineReading</ID>
-    <ID>NestedBlockDepth:SongListener.kt$PlayedSound$override fun open(): Recording?</ID>
   </CurrentIssues>
 </SmellBaseline>

@@ -288,13 +288,16 @@ internal class PracticeCards(
         return candidates
     }
 
+    private fun lineWindow(line: SavedLine, state: Following?): LineWindow =
+        LineWindow.of(line, lead = if (state?.video == true) line.leadMs else 0L)
+
     /**
      * False when [app] stopped short in [song] before [line] ends, see [stoppedAt]: it would stop inside the line, and the
      * line be heard cut and then again from the player. So is a line from a little before where it stopped, as apps round.
      */
     private fun reaches(app: String?, song: MusicMetadata, state: Following?, line: SavedLine): Boolean {
         val stop = app?.let { stoppedAt[it to song] } ?: return true
-        val window = LineWindow.of(line, lead = if (state?.video == true) line.leadMs else 0L)
+        val window = lineWindow(line, state)
         return window.start < stop - LineWindow.SEEK_SLACK_MS && window.end <= stop
     }
 
@@ -307,7 +310,7 @@ internal class PracticeCards(
     }
 
     private fun fits(state: Following?, line: SavedLine): Boolean =
-        state == null || LineWindow.of(line, lead = if (state.video) line.leadMs else 0L).within(state.durationMs) != null
+        state == null || lineWindow(line, state).within(state.durationMs) != null
 
     private fun pauseOthers(targets: List<NativeTarget>, chosen: Pair<String?, Int>?, song: MusicMetadata, line: SavedLine) {
         targets.filter { it.key != chosen }.forEach { target ->
@@ -339,7 +342,7 @@ internal class PracticeCards(
     private suspend fun playLine(target: NativeTarget, song: MusicMetadata, line: SavedLine, explicit: Boolean, following: () -> Following?): Boolean {
         val app = target.app
         // What the app plays may end before the line does, as TIDAL's 30 s preview without an account: it's paused at its end, before it goes on to its next song.
-        val window = LineWindow.of(line, lead = if (following()?.video == true) line.leadMs else 0L).within(following()?.durationMs)
+        val window = lineWindow(line, following()).within(following()?.durationMs)
             ?: return notThere(target, song, wantsSound(line, explicit))
         val (reached, playing) = reachAsAsked(target, song, line, window, explicit, following)
         val at = reached ?: return notThere(target, song, playing)
@@ -583,7 +586,7 @@ internal class PracticeCards(
         // Stop at the next line when it starts inside the tail, so that line is not heard.
         val end = LineWindow.playedUntil(start, line.endMs ?: start, line.nextMs)
         val now = wantsSound(line, explicit)
-        val practice = uiState.practice?.takeIf { it.line?.let { shown -> shown.isSame(line) && shown.cardType == line.cardType } == true } ?: return
+        val practice = activePractice(line) ?: return
         uiState = uiState.copy(practice = practice.copy(video = video, sound = if (now) LineSound.PLAYING else LineSound.PLAYED))
         val version = audioVersion
         player.show(video, start, end, expectedMs, now) { ended ->
@@ -607,7 +610,7 @@ internal class PracticeCards(
 
     /** [line]'s video can't be played: it has no sound, and the player's gone from its card. */
     private fun noVideo(line: SavedLine) {
-        val practice = uiState.practice?.takeIf { it.line?.let { shown -> shown.isSame(line) && shown.cardType == line.cardType } == true } ?: return
+        val practice = activePractice(line) ?: return
         uiState = uiState.copy(practice = practice.copy(video = null, sound = LineSound.NONE))
     }
 
@@ -678,9 +681,12 @@ internal class PracticeCards(
         return started
     }
 
+    private fun activePractice(line: SavedLine): Practice? =
+        uiState.practice?.takeIf { it.line?.let { shown -> shown.isSame(line) && shown.cardType == line.cardType } == true }
+
     /** How [line] sounds, unless another card's shown by now. */
     private fun setSound(line: SavedLine, sound: LineSound) {
-        val practice = uiState.practice?.takeIf { it.line?.let { shown -> shown.isSame(line) && shown.cardType == line.cardType } == true } ?: return
+        val practice = activePractice(line) ?: return
         uiState = uiState.copy(practice = practice.copy(sound = sound))
     }
 

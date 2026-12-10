@@ -6,17 +6,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -119,50 +115,69 @@ internal fun FloatingLyrics(state: UiState, modifier: Modifier) {
         LineRoom(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Alignment.Center) {
             // Each line rises in as it's sung.
             AnimatedContent(targetState = sung, transitionSpec = { rise(up = true) }, label = "floating line") { line ->
-                // A line going out may be from the song before, whose words are gone.
-                val current = lines.getOrNull(line)
-                // As the words are set to show: as written, or in kana or Latin letters.
-                val learning = state.learning
-                fun shown(lyric: LyricLine, index: Int) = (learning.insteadOf(index) ?: lyric.text).ifBlank { "♪" }
-                fun shown(index: Int) = lines.getOrNull(index)?.let { shown(it, index) }
-                val (first, second) = if (current != null) {
-                    shown(current, line) to shown(line + 1)
-                } else {
-                    song?.title.orEmpty() to song?.artist
-                }
-                val before = shown(line - 1)?.takeIf { options.previousLine }
-                // What helps read the line being sung, as switched on for the words: its reading, and its translation.
-                // Hangul's reading is its Latin letters, shown once.
-                val help = state.learning.helpFor(line).takeIf { line >= 0 }
-                val reading = help?.reading
-                // Shown as written, the readings sit over the kanji they're for, as in the lyrics.
-                val ruby = reading?.parts?.takeIf { help.readings && it.any { part -> part.reading != null } && it.joinToString("") { part -> part.text } == first }
-                val helps = listOfNotNull(
-                    reading?.reading?.takeIf { help.readings && ruby == null && it != first },
-                    help?.latin?.takeIf { help.romanized && it.isNotBlank() && it != first },
-                    help?.translation
-                ).distinct()
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    before?.let { Line(it, lit = false, options.scale * learning.wordsScale, ink, outline) }
-                    val scale = options.scale * if (current != null) learning.wordsScale else 1f
-                    if (ruby != null) {
-                        RubyLine(ruby, lineStyle(lit = true, scale, outline), help.readingScale, ink, ink.copy(alpha = DIM_ALPHA))
-                    } else {
-                        Line(first, lit = true, scale, ink, outline)
-                    }
-                    helps.forEach { text ->
-                        val layerScale = when (text) {
-                            reading?.reading -> help.readingScale / READING_SCALE
-                            help?.translation -> help.translationScale
-                            else -> learning.wordsScale
-                        }
-                        Line(text, lit = false, options.scale * layerScale, ink, outline)
-                    }
-                    // Set to, it brightens a moment before it's sung.
-                    if (options.nextLine) second?.let { Line(it, lit = false, options.scale * learning.wordsScale, ink, outline, coming = current != null && coming > line) }
-                }
+                FloatingLineContent(song, lines, line, coming, options, state.learning, ink, outline)
             }
         }
+    }
+}
+
+@Composable
+private fun FloatingLineContent(
+    song: MusicMetadata?,
+    lines: List<LyricLine>,
+    line: Int,
+    coming: Int,
+    options: FloatingOptions,
+    learning: Learning,
+    ink: Color,
+    outline: Shadow?
+) {
+    // A line going out may be from the song before, whose words are gone.
+    val current = lines.getOrNull(line)
+    // As the words are set to show: as written, or in kana or Latin letters.
+    fun shown(lyric: LyricLine, index: Int) = (learning.insteadOf(index) ?: lyric.text).ifBlank { "♪" }
+    fun shown(index: Int) = lines.getOrNull(index)?.let { shown(it, index) }
+    val (first, second) = if (current != null) {
+        shown(current, line) to shown(line + 1)
+    } else {
+        song?.title.orEmpty() to song?.artist
+    }
+    val before = shown(line - 1)?.takeIf { options.previousLine }
+    // What helps read the line being sung, as switched on for the words: its reading, and its translation.
+    // Hangul's reading is its Latin letters, shown once.
+    val help = learning.helpFor(line).takeIf { line >= 0 }
+    val ruby = help?.rubyFor(first)
+    val layers = help?.floatingLayers(first, hasRuby = ruby != null, wordsScale = learning.wordsScale).orEmpty()
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        before?.let { Line(it, lit = false, options.scale * learning.wordsScale, ink, outline) }
+        val scale = options.scale * if (current != null) learning.wordsScale else 1f
+        if (ruby != null) {
+            RubyLine(ruby, lineStyle(lit = true, scale, outline), help.readingScale, ink, ink.copy(alpha = DIM_ALPHA))
+        } else {
+            Line(first, lit = true, scale, ink, outline)
+        }
+        layers.forEach { (text, layerScale) ->
+            Line(text, lit = false, options.scale * layerScale, ink, outline)
+        }
+        // Set to, it brightens a moment before it's sung.
+        if (options.nextLine) second?.let { Line(it, lit = false, options.scale * learning.wordsScale, ink, outline, coming = current != null && coming > line) }
+    }
+}
+
+/** Shown as written, the readings sit over the kanji they're for, as in the lyrics. */
+private fun LineHelp.rubyFor(first: String): List<Ruby>? =
+    reading?.parts?.takeIf { readings && it.any { part -> part.reading != null } && it.joinToString("") { part -> part.text } == first }
+
+private fun LineHelp.floatingLayers(first: String, hasRuby: Boolean, wordsScale: Float): List<Pair<String, Float>> {
+    val readingText = reading?.reading?.takeIf { readings && !hasRuby && it != first }
+    val latinText = latin?.takeIf { romanized && it.isNotBlank() && it != first }
+    return listOfNotNull(readingText, latinText, translation).distinct().map { text ->
+        val layerScale = when (text) {
+            reading?.reading -> readingScale / READING_SCALE
+            translation -> translationScale
+            else -> wordsScale
+        }
+        text to layerScale
     }
 }
 
@@ -321,7 +336,7 @@ private fun FloatingSettings(state: UiState, actions: FloatingActions, onLock: (
             .verticalScroll(rememberScrollState()).padding(16.dp)) {
             if (words) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { words = false }) { AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button)) }
+                    BackButton { words = false }
                     Text(stringResource(R.string.lyrics_learn), style = MaterialTheme.typography.titleSmall)
                 }
                 Text(stringResource(R.string.floating_shared), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

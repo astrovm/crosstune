@@ -43,7 +43,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import android.os.Build
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -70,7 +69,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -80,7 +78,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -160,7 +157,7 @@ internal fun SettingsScreen(
         if (key == CHATGPT_PAGE) {
             ChatGptPage(state, actions, onBack = back)
         } else if (key == ABOUT_PAGE) {
-            AboutPage(state, actions, aboutScroll, onBack = back, onOpen = onOpenSource, backFrom)
+            AboutPage(aboutScroll, onBack = back, onOpen = onOpenSource, backFrom)
         } else if (key == VISUALS_PAGE) {
             VisualsPage(state.visualsSettings, actions, onBack = back)
         } else if (key == OFFLINE_PAGE) {
@@ -206,11 +203,6 @@ private fun pageOpeners(pages: List<String>, backFrom: String?): (String) -> Mod
     val openers = remember { pages.associateWith { FocusRequester() } }
     LaunchedEffect(backFrom) { openers[backFrom.orEmpty()]?.requestFocus() }
     return { page -> Modifier.focusRequester(openers.getValue(page)) }
-}
-
-@Composable
-private fun BackButton(onBack: () -> Unit) = IconButton(onClick = onBack) {
-    AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
 }
 
 /** Once there's been a session to take the time from; the time is set from the bell on the practice list. */
@@ -417,7 +409,7 @@ private fun ChatGptPage(state: UiState, actions: ScreenActions, onBack: () -> Un
 
 /** The version, the privacy policy, the licences, and where the code is. */
 @Composable
-private fun AboutPage(state: UiState, actions: ScreenActions, scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
+private fun AboutPage(scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
     val openWebPage = rememberWebOpener()
     val opener = pageOpeners(listOf(LICENSES_PAGE), backFrom)
     val githubUrl = stringResource(R.string.github_repo_url)
@@ -785,11 +777,7 @@ private fun SummaryValue(shown: String, mark: (@Composable () -> Unit)?) {
 private fun SourcesPage(state: UiState, actions: ScreenActions, sources: List<SourceSettings>, scroll: ScrollState, onOpen: (String) -> Unit, onBack: () -> Unit) {
     Page(
         title = stringResource(if (state.phone == Phone.TV) R.string.settings_custom_title else R.string.settings_links_title),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
+        navigationIcon = { BackButton(onBack) },
         scrollState = scroll
     ) {
         // A TV has nowhere to allow links in, so no source's links can open here.
@@ -857,11 +845,7 @@ private fun LicensesPage(cache: LicenseCache?, onBack: () -> Unit) {
     }
     LazyPage(
         title = stringResource(R.string.settings_licenses),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
+        navigationIcon = { BackButton(onBack) },
         listState = pageListState
     ) {
         if (shown != null) {
@@ -1263,11 +1247,7 @@ private fun VisualsList(
     val names = kinds.flatMap { it.second }
     Page(
         title = stringResource(R.string.settings_visuals_title),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
+        navigationIcon = { BackButton(onBack) },
         scrollState = scroll
     ) {
         Group(modifier = Modifier.padding(top = 8.dp)) {
@@ -1285,7 +1265,7 @@ private fun VisualsList(
                 description = stringResource(R.string.visuals_list_summary, inKind.count(settings::shows), inKind.size)
             )
             Group {
-                inKind.forEachIndexed { index, name ->
+                inKind.forEach { name ->
                     VisualRow(name, settings, canTurnOff(name), actions, onSee = { onSee(names.indexOf(name)) })
                 }
             }
@@ -1370,11 +1350,7 @@ internal fun VisualsPager(
                         Text(stringResource(kindName(kind)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-                    }
-                },
+                navigationIcon = { BackButton(onBack) },
                 actions = {
                     Text(
                         stringResource(R.string.visuals_position, pager.currentPage + 1, names.size),
@@ -1699,7 +1675,7 @@ internal fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) 
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 2.dp).size(16.dp).flipWhen(expanded))
+                ValueChevron(expanded)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 AppLanguage.untranslatedTags.forEach { tag ->
@@ -1829,6 +1805,11 @@ private fun SourceSettings.trouble(): String? = when {
  * One source in the list: its name, what needs attention or where its links go, and its switch.
  * Tapping the name opens the rest of its options.
  */
+private val SourceSettings.showsRule: Boolean get() {
+    if (notAllowed || locked) return false
+    return on || onToggle == null
+}
+
 @Composable
 private fun SourceSummaryRow(item: SourceSettings, installed: Set<MusicService>, onOpen: () -> Unit) {
     Row(
@@ -1848,10 +1829,10 @@ private fun SourceSummaryRow(item: SourceSettings, installed: Set<MusicService>,
             DestinationIcon(item.icon, installed)
             Column(modifier = Modifier.weight(1f, fill = false).padding(start = 16.dp)) {
             Text(item.label, style = MaterialTheme.typography.bodyLarge)
-            if ((item.on || item.onToggle == null) && item.rule != null && !item.notAllowed && !item.locked) {
+            item.rule?.takeIf { item.showsRule }?.let { rule ->
                 // Only when it differs from the default, so the list stays quiet.
                 Text(
-                    stringResource(R.string.rule_opens_in, item.rule.label()),
+                    stringResource(R.string.rule_opens_in, rule.label()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1900,11 +1881,7 @@ private fun SourcePage(
 ) {
     Page(
         title = item.label,
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        }
+        navigationIcon = { BackButton(onBack) }
     ) {
         Group(modifier = Modifier.padding(top = 8.dp)) {
             val onToggle = item.onToggle
@@ -1944,7 +1921,7 @@ private fun SourcePage(
                 description = stringResource(R.string.settings_link_owners_description)
             )
             Group {
-                owners.entries.forEachIndexed { index, (app, opensThem) ->
+                owners.entries.forEach { (app, opensThem) ->
                     LinkOwnerRow(app, opensThem = opensThem, onClick = { actions.onOpenAppLinkSettings(app) })
                 }
             }

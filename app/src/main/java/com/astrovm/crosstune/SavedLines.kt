@@ -532,16 +532,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
 
         /** [line] once answered as [grade] at [now], with when it's next due: Anki's steps of 1 and 10 minutes, then days. */
         fun answered(line: SavedLine, grade: Grade, now: Long): SavedLine {
-            val learning = line.interval == 0 || line.step == 1
-            if (learning) {
-                val first = line.interval == 0 && line.step == 0
-                return when (grade) {
-                    Grade.AGAIN -> line.copy(step = if (line.interval == 0) 0 else 1, due = now + if (line.interval == 0) MINUTE_MS else 10 * MINUTE_MS)
-                    Grade.HARD -> line.copy(due = now + if (first) 11 * MINUTE_MS / 2 else 10 * MINUTE_MS)
-                    Grade.GOOD -> if (first) line.copy(step = 1, due = now + 10 * MINUTE_MS) else line.copy(interval = maxOf(line.interval, 1), step = 0, due = now + maxOf(line.interval, 1) * DAY_MS)
-                    Grade.EASY -> (if (line.interval == 0) 4 else line.interval + 1).let { line.copy(interval = it, step = 0, due = now + it * DAY_MS) }
-                }
-            }
+            if (line.interval == 0 || line.step == 1) return answeredLearning(line, grade, now)
             val hard = maxOf(line.interval + 1, (line.interval * 1.2).roundToInt())
             val good = maxOf(hard + 1, (line.interval * line.ease / 100.0).roundToInt())
             val easy = maxOf(good + 1, (line.interval * line.ease * 1.3 / 100.0).roundToInt())
@@ -551,6 +542,16 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
                 Grade.HARD -> line.copy(ease = maxOf(MIN_EASE, line.ease - 15)).returnsIn(hard, now)
                 Grade.GOOD -> line.returnsIn(good, now)
                 Grade.EASY -> line.copy(ease = line.ease + 15).returnsIn(easy, now)
+            }
+        }
+
+        private fun answeredLearning(line: SavedLine, grade: Grade, now: Long): SavedLine {
+            val first = line.interval == 0 && line.step == 0
+            return when (grade) {
+                Grade.AGAIN -> line.copy(step = if (line.interval == 0) 0 else 1, due = now + if (line.interval == 0) MINUTE_MS else 10 * MINUTE_MS)
+                Grade.HARD -> line.copy(due = now + if (first) 11 * MINUTE_MS / 2 else 10 * MINUTE_MS)
+                Grade.GOOD -> if (first) line.copy(step = 1, due = now + 10 * MINUTE_MS) else line.copy(interval = maxOf(line.interval, 1), step = 0, due = now + maxOf(line.interval, 1) * DAY_MS)
+                Grade.EASY -> (if (line.interval == 0) 4 else line.interval + 1).let { line.copy(interval = it, step = 0, due = now + it * DAY_MS) }
             }
         }
 
