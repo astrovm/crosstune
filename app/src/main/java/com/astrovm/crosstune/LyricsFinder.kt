@@ -863,14 +863,18 @@ internal class LyricsFinder(
         val current = keptAt(metadata, version)
         if (current != null) return SavedLook(current, null)
         val earlier = keptEarlier(metadata)
-        if (version != INITIALS_CACHE_VERSION) return SavedLook(null, earlier)
+        if (version != INITIALS_CACHE_VERSION && version != LEAD_ARTIST_CACHE_VERSION) return SavedLook(null, earlier)
         val prior = keptAt(metadata, CACHE_VERSION)
         // Keep existing sheets that might have corrections. Plain words are still useful if a new search has none.
         // NetEase's words from before its checks aren't among them: main's recheck drops them when the services have none.
         val unchecked = earlier?.first?.source?.startsWith(NETEASE) == true
-        return SavedLook(prior?.takeIf { it.first.lines.isNotEmpty() },
-            earlier?.takeIf { it.first.lines.isNotEmpty() }, unchecked, prior?.first ?: earlier?.first?.takeUnless { unchecked })
+        return SavedLook(prior?.takeIf { keptBeforeUpgrade(version, it.first, metadata) },
+            earlier?.takeIf { keptBeforeUpgrade(version, it.first, metadata) }, unchecked, prior?.first ?: earlier?.first?.takeUnless { unchecked })
     }
+
+    /** Whether a sheet kept before [version] is already good enough to skip the upgrade lookup. */
+    private fun keptBeforeUpgrade(version: Int, words: Lyrics.Found, metadata: MusicMetadata): Boolean =
+        if (version == LEAD_ARTIST_CACHE_VERSION) timing(words) >= WELL_TIMED && fits(words, metadata) else words.lines.isNotEmpty()
 
     private suspend fun keptAt(metadata: MusicMetadata, version: Int) = cache?.get(cacheKey(metadata, version))?.let(::fromCache)
 
@@ -938,7 +942,7 @@ internal class LyricsFinder(
 
     /** The sheets on the phone for [song]. The reading cache keys use the whole sheet as shown, timed or plain. */
     suspend fun cachedLineSets(song: MusicMetadata): List<List<String>> {
-        val names = cachedNames(song, FIRST_SUNG_LYRICS_CACHE..INITIALS_CACHE_VERSION)
+        val names = cachedNames(song, FIRST_SUNG_LYRICS_CACHE..LEAD_ARTIST_CACHE_VERSION)
         return cache?.entries().orEmpty().flatMap { (key, json) ->
             if (!key.isCachedUnder(names)) return@flatMap emptyList()
             val found = fromCache(json)?.first ?: return@flatMap emptyList()
@@ -1563,20 +1567,55 @@ internal class LyricsFinder(
 
     /**
      * A song LRCLIB is busy for is asked about again, a moment later, as it asks, since it often turns
-     * away many lookups in a row; an answer of "none" is final. All the tries together get
+     * away many lookups in a row; an answer of "none" is final. When a multi-artist credit has no
+     * well-timed copy fitting the recording under the full credit, LRCLIB is also asked under the lead
+     * artist while still checking every answer against the full [metadata]. All the tries together get
      * [LRCLIB_TIMEOUT_MS], so the other places still get their turn.
      */
-    private suspend fun fromLrclib(metadata: MusicMetadata, timeoutMs: Long): Lyrics =
-        withTimeoutOrNull(LRCLIB_TIMEOUT_MS) { lrclib(metadata, timeoutMs) } ?: Lyrics.Unavailable
+    private suspend fun fromLrclib(metadata: MusicMetadata, timeoutMs: Long): Lyrics {
+        var kept: Lyrics.Found? = null
+        return withTimeoutOrNull(LRCLIB_TIMEOUT_MS) {
+            val first = lrclib(metadata, metadata, timeoutMs) ?: return@withTimeoutOrNull Lyrics.Unavailable
+            kept = first as? Lyrics.Found
+            if (!needsLeadArtist(first, metadata)) return@withTimeoutOrNull first
+            val lead = SongNames.leadArtist(metadata.artist) ?: return@withTimeoutOrNull first
+            val fallbackMarks = Marks()
+            val fallback = withContext(fallbackMarks) {
+                lrclib(metadata.copy(artist = lead), metadata, timeoutMs)
+            } ?: Lyrics.Unavailable
+            val chosen = betterLrclib(first, fallback, metadata)
+            if (chosen === fallback && fallbackMarks.marked) currentCoroutineContext()[Marks]?.marked = true
+            chosen
+        } ?: kept ?: Lyrics.Unavailable
+    }
 
-    /** LRCLIB's answer, or null when it was busy for every try. */
-    private suspend fun lrclib(metadata: MusicMetadata, timeoutMs: Long): Lyrics? {
+    /** Whether LRCLIB's answer for a multi-artist credit still leaves room for a timed copy under its lead artist. */
+    private fun needsLeadArtist(first: Lyrics, metadata: MusicMetadata): Boolean = when (first) {
+        is Lyrics.None -> true
+        is Lyrics.Found -> timing(first) < WELL_TIMED || !fits(first, metadata)
+        else -> false
+    }
+
+    /**
+     * Between LRCLIB's answer for the full credit and for the lead artist alone: with none for the
+     * full credit, the lead artist's stands (including when LRCLIB wouldn't answer for it); with
+     * words already found, only a well-timed copy fitting the recording replaces them, and another
+     * take only gives way to a copy whose own length fits.
+     */
+    private fun betterLrclib(first: Lyrics, fallback: Lyrics, metadata: MusicMetadata): Lyrics {
+        if (first !is Lyrics.Found) return fallback
+        if (fallback !is Lyrics.Found || timing(fallback) < WELL_TIMED || !fits(fallback, metadata)) return first
+        return if (timing(first) < WELL_TIMED || fallback.lengthMs != null) fallback else first
+    }
+
+    /** LRCLIB's answer for [query], checked against [metadata], or null when it was busy for every try. */
+    private suspend fun lrclib(query: MusicMetadata, metadata: MusicMetadata, timeoutMs: Long): Lyrics? {
         for (pause in generateSequence(0L) { busyPauseMs }.take(TRIES)) {
             delay(pause)
             val answer = withTimeoutOrNull(timeoutMs) {
                 answeredOr(Lyrics.Unavailable) {
                     // No list at all means it wouldn't answer, which is not a song without words.
-                    val answers = answersFor(metadata) ?: return@answeredOr Lyrics.Unavailable
+                    val answers = answersFor(query) ?: return@answeredOr Lyrics.Unavailable
                     wordsOf(answers, metadata) { withTimeoutOrNull(timeoutMs) { inStore(metadata) }?.lengthMs } ?: Lyrics.None
                 }
             } ?: Lyrics.Unavailable
@@ -2359,9 +2398,12 @@ internal class LyricsFinder(
         private const val INSTRUMENTAL_ALBUM_CACHE_VERSION = 21
         // Check titles likely to have an initialed release again, even when their words were already kept untimed.
         private const val INITIALS_CACHE_VERSION = 22
+        // Check multi-artist credits again when saved words were untimed or for another take, before querying the lead artist on LRCLIB.
+        private const val LEAD_ARTIST_CACHE_VERSION = 23
         fun cacheVersion(song: MusicMetadata) = when {
             song.instrumentalAlbum != null -> INSTRUMENTAL_ALBUM_CACHE_VERSION
             localInitials(song) != null -> INITIALS_CACHE_VERSION
+            SongNames.leadArtist(song.artist) != null -> LEAD_ARTIST_CACHE_VERSION
             else -> CACHE_VERSION
         }
 
@@ -2374,8 +2416,8 @@ internal class LyricsFinder(
 
         /** Every version words are kept under that's still shown, offline, the newest first. */
         private val keptVersions = listOf(
-            INITIALS_CACHE_VERSION, INSTRUMENTAL_ALBUM_CACHE_VERSION, CACHE_VERSION, BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS,
-            BEFORE_NETEASE_LETTERS, BEFORE_NETEASE_ARTIST_CHECK, 16, 15
+            LEAD_ARTIST_CACHE_VERSION, INITIALS_CACHE_VERSION, INSTRUMENTAL_ALBUM_CACHE_VERSION, CACHE_VERSION,
+            BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_LETTERS, BEFORE_NETEASE_ARTIST_CHECK, 16, 15
         )
 
         /** The versions [song]'s words may be kept under from before, the newest first: NetEase's are checked again, others still do. */
