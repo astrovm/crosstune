@@ -377,3 +377,55 @@ test("Genius's title in the song's own script is matched by the Latin name after
   // A title with letters other than a to z can't be told apart one letter at a time.
   assert.deepEqual(await find({ title: "Paper Boats 舟", artist: "River Band" }, asked([hit("종이배 (Paper Boats 舟)", credited, "/paper")])), { kind: "none" });
 });
+
+test("LRCLIB falls back to the lead artist for multi-artist credits without weakening checks", async () => {
+  const credit = "Nonpalidece, Fito Páez, Fabiana Cantilo & Dean Fraser";
+  const song: Song = { title: "Love Song", artist: credit, lengthMs: 267_000 };
+  const shortTake = { trackName: "Love Song", artistName: "Nonpalidece", duration: 238, syncedLyrics: "[00:05.00] Short take" };
+  const rightTake = { trackName: "Love Song", artistName: "Nonpalidece", duration: 266, syncedLyrics: "[00:10.00] Escucha bien" };
+  const net = internet([
+    [LRCLIB, (url) => {
+      const artist = new URL(url).searchParams.get("artist_name");
+      if (artist === credit) return "[]";
+      if (artist === "Nonpalidece") return JSON.stringify([shortTake, rightTake]);
+      return "[]";
+    }],
+    ...nothing.slice(1),
+  ]);
+  const lyrics = found(await find(song, net));
+  assert.equal(lyrics.source, "lrclib");
+  assert.equal(lyrics.lengthMs, 266_000);
+  assert.deepEqual(lyrics.lines, [{ timeMs: 10_000, text: "Escucha bien" }]);
+  assert.deepEqual(net.asked.map((url) => new URL(url).searchParams.get("artist_name")), [credit, "Nonpalidece"]);
+
+  // Full-artist untimed match is upgraded by a timed fitting lead-artist copy, and kept when lead-artist has none.
+  const fullPlain = { trackName: "Love Song", artistName: credit, plainLyrics: "Plain full credit" };
+  const upgradedNet = internet([
+    [LRCLIB, (url) => JSON.stringify([new URL(url).searchParams.get("artist_name") === credit ? fullPlain : rightTake])],
+    ...nothing.slice(1),
+  ]);
+  assert.equal(found(await find(song, upgradedNet)).words, "Escucha bien");
+
+  const keptNet = internet([
+    [LRCLIB, (url) => (new URL(url).searchParams.get("artist_name") === credit ? JSON.stringify([fullPlain]) : "[]")],
+    ...nothing.slice(1),
+  ]);
+  assert.equal(found(await find(song, keptNet)).words, "Plain full credit");
+
+  // Failure on first call returns unavailable without querying the lead artist.
+  const failedFirst = internet([[LRCLIB, { status: 503 }], ...nothing.slice(1)]);
+  assert.deepEqual(await find(song, failedFirst), { kind: "unavailable" });
+  assert.ok(failedFirst.asked.filter((url) => url.startsWith(LRCLIB)).every((url) => new URL(url).searchParams.get("artist_name") === credit));
+
+  // Empty full credit + failed lead artist returns unavailable rather than none.
+  const failedLead = internet([
+    [LRCLIB, (url) => (new URL(url).searchParams.get("artist_name") === credit ? "[]" : { status: 503 })],
+    ...nothing.slice(1),
+  ]);
+  assert.deepEqual(await find(song, failedLead), { kind: "unavailable" });
+
+  // Single-artist credit makes only one LRCLIB request.
+  const single = internet([...nothing]);
+  assert.deepEqual(await find({ title: "Love Song", artist: "  Nonpalidece  ", lengthMs: 267_000 }, single), { kind: "none" });
+  assert.equal(single.asked.filter((url) => url.startsWith(LRCLIB)).length, 1);
+});

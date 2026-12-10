@@ -4581,6 +4581,285 @@ class LyricsFinderTest {
         assertTrue(fake.requestedUrls.none { it.startsWith("https://itunes.apple.com/lookup") })
     }
 
+    @Test
+    fun aMultiArtistCreditFindsTimedLyricsUnderItsLeadArtist() {
+        val credit = "Nonpalidece, Fito Páez, Fabiana Cantilo & Dean Fraser"
+        val song = MusicMetadata("Love Song", credit, lengthMs = 267_000)
+        val shortTake = lasting(answer("Love Song", "Nonpalidece", "", synced = "[00:05.00] Short take one\n[00:15.00] Short take two"), 238.0)
+        val rightTake = lasting(answer("Love Song", "Nonpalidece", "", synced = "[00:10.00] Escucha bien\n[00:20.00] Esta canción de amor"), 266.0)
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host == "lrclib.net" && url.queryParameter("artist_name") == credit -> FakeSpotify.html(request, "[]")
+                url.host == "lrclib.net" && url.queryParameter("artist_name") == "Nonpalidece" -> FakeSpotify.html(request, "[$shortTake,$rightTake]")
+                else -> FakeSpotify.html(request, "{}")
+            }
+        }
+        val result = found(song) as Lyrics.Found
+        assertEquals(LyricsFinder.LRCLIB, result.source)
+        assertEquals(266_000L, result.lengthMs)
+        assertEquals(listOf(LyricLine(10_000, "Escucha bien"), LyricLine(20_000, "Esta canción de amor")), result.lines)
+        val asked = fake.requestedUrls.filter { it.startsWith("https://lrclib.net/") }.map { it.toHttpUrl().queryParameter("artist_name") }
+        assertEquals(listOf(credit, "Nonpalidece"), asked)
+    }
+
+    @Test
+    fun fullArtistWellTimedAndFittingMatchSkipsLeadArtistRequest() {
+        val credit = "Nonpalidece, Fito Páez, Fabiana Cantilo & Dean Fraser"
+        val song = MusicMetadata("Love Song", credit, lengthMs = 267_000)
+        val full = lasting(answer("Love Song", credit, "", synced = "[00:10.00] Full credit one\n[00:20.00] Full credit two"), 266.0)
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host == "lrclib.net" && url.queryParameter("artist_name") == credit -> FakeSpotify.html(request, "[$full]")
+                else -> FakeSpotify.html(request, "{}")
+            }
+        }
+        val result = found(song) as Lyrics.Found
+        assertEquals(listOf(LyricLine(10_000, "Full credit one"), LyricLine(20_000, "Full credit two")), result.lines)
+        val asked = fake.requestedUrls.filter { it.startsWith("https://lrclib.net/") }.map { it.toHttpUrl().queryParameter("artist_name") }
+        assertEquals(listOf(credit), asked)
+    }
+
+    @Test
+    fun fullArtistUntimedOrOtherTakeIsUpgradedByLeadArtistOnlyWhenBetter() {
+        val credit = "Nonpalidece, Fito Páez & Fabiana Cantilo"
+        val song = MusicMetadata("Love Song", credit, lengthMs = 267_000)
+        val fullUntimed = lasting(answer("Love Song", credit, "Plain full credit"), 267.0)
+        val fullRushed = lasting(
+            answer(
+                "Love Song", credit, "",
+                synced = "[00:43.48] 金色のブレス\n[00:44.64] きらめいたピアス\n[00:45.20] Ah ブローした髪を\n[02:14.35] たそがれのワイン\n[02:14.99] Ah 振りまわす恋を\n[02:22.20] 楽しんで 罪さ"
+            ),
+            267.0
+        )
+        val fullOtherTake = lasting(answer("Love Song", credit, "", synced = "[00:05.00] Other take one\n[00:15.00] Other take two"), 238.0)
+        val leadTimed = lasting(answer("Love Song", "Nonpalidece", "", synced = "[00:10.00] Timed lead one\n[00:20.00] Timed lead two"), 266.0)
+        val leadTimedNoLength = answer("Love Song", "Nonpalidece", "", synced = "[00:10.00] Timed no length one\n[00:20.00] Timed no length two")
+        val leadWrongTake = lasting(answer("Love Song", "Nonpalidece", "", synced = "[00:03.00] Wrong take one\n[00:13.00] Wrong take two"), 210.0)
+        val leadUntimed = lasting(answer("Love Song", "Nonpalidece", "Plain lead credit"), 266.0)
+
+        fun ask(fullBody: String, leadBody: String?): Lyrics {
+            fake.requestedUrls.clear()
+            fake.handler = { request ->
+                val url = request.url
+                when {
+                    url.host == "lrclib.net" && url.queryParameter("artist_name") == credit -> FakeSpotify.html(request, fullBody)
+                    url.host == "lrclib.net" && url.queryParameter("artist_name") == "Nonpalidece" ->
+                        leadBody?.let { FakeSpotify.html(request, it) } ?: throw IOException("lead down")
+                    url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{}}""")
+                    else -> FakeSpotify.html(request, """{"results":[]}""")
+                }
+            }
+            return found(song)
+        }
+
+        // Untimed full-artist upgraded by well-timed fitting lead-artist.
+        val upgradedUntimed = ask("[$fullUntimed]", "[$leadTimed]") as Lyrics.Found
+        assertEquals(266_000L, upgradedUntimed.lengthMs)
+        assertEquals("Timed lead one\nTimed lead two", upgradedUntimed.words)
+
+        // Rushed full-artist upgraded by well-timed fitting lead-artist.
+        val upgradedRushed = ask("[$fullRushed]", "[$leadTimed]") as Lyrics.Found
+        assertEquals("Timed lead one\nTimed lead two", upgradedRushed.words)
+
+        // Untimed full-artist upgraded even when lead-artist has no duration (still fits).
+        val upgradedNoLength = ask("[$fullUntimed]", "[$leadTimedNoLength]") as Lyrics.Found
+        assertEquals("Timed no length one\nTimed no length two", upgradedNoLength.words)
+
+        // Untimed full-artist kept when lead-artist returns none, untimed, wrong take, or fails.
+        for (leadBody in listOf("[]", "[$leadUntimed]", "[$leadWrongTake]", null)) {
+            val kept = ask("[$fullUntimed]", leadBody) as Lyrics.Found
+            assertEquals("Plain full credit", kept.words)
+            assertTrue(kept.lines.isEmpty())
+        }
+
+        // Other-take full-artist upgraded by well-timed fitting lead-artist with matching length.
+        val upgradedOtherTake = ask("[$fullOtherTake]", "[$leadTimed]") as Lyrics.Found
+        assertEquals(266_000L, upgradedOtherTake.lengthMs)
+        assertEquals("Timed lead one\nTimed lead two", upgradedOtherTake.words)
+
+        // Other-take full-artist kept when lead-artist returns untimed, wrong take, or unknown-length timed copy.
+        for (leadBody in listOf("[$leadUntimed]", "[$leadWrongTake]", "[$leadTimedNoLength]", "[]")) {
+            val kept = ask("[$fullOtherTake]", leadBody) as Lyrics.Found
+            assertEquals(238_000L, kept.lengthMs)
+            assertEquals("Other take one\nOther take two", kept.words)
+        }
+
+        // Full-artist instrumental skips lead-artist request.
+        val instrumental = """{"trackName":"Love Song","artistName":${quote(credit)},"instrumental":true,"plainLyrics":null,"syncedLyrics":null}"""
+        assertEquals(Lyrics.Instrumental, ask("[$instrumental]", "[$leadTimed]"))
+        assertEquals(listOf(credit), fake.requestedUrls.filter { it.startsWith("https://lrclib.net/") }.map { it.toHttpUrl().queryParameter("artist_name") })
+    }
+
+    @Test
+    fun singleArtistCreditMakesOnlyOneLrclibRequest() {
+        fake.handler = { request ->
+            when {
+                request.url.host == "lrclib.net" -> FakeSpotify.html(request, "[]")
+                request.url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{}}""")
+                else -> FakeSpotify.html(request, """{"results":[]}""")
+            }
+        }
+        for (artist in listOf("Nonpalidece", "  Nonpalidece  ", "&TEAM", "X JAPAN", "!!!")) {
+            fake.requestedUrls.clear()
+            assertEquals(Lyrics.None, found(MusicMetadata("Unknown", artist)))
+            assertEquals(artist, 1, fake.requestedUrls.count { it.startsWith("https://lrclib.net/") })
+        }
+    }
+
+    @Test
+    fun leadArtistFallbackPreservesUnavailableAndRejectsWrongArtists() {
+        val credit = "Nonpalidece, Fito Páez & Dean Fraser"
+        val song = MusicMetadata("Love Song", credit, lengthMs = 267_000)
+
+        // Failure on the first LRCLIB call returns Unavailable without querying the lead artist.
+        fake.handler = { request ->
+            when {
+                request.url.host == "lrclib.net" -> throw IOException("lrclib down")
+                request.url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{}}""")
+                else -> FakeSpotify.html(request, """{"results":[]}""")
+            }
+        }
+        fake.requestedUrls.clear()
+        assertEquals(Lyrics.Unavailable, found(song))
+        assertTrue(fake.requestedUrls.filter { it.startsWith("https://lrclib.net/") }.all { it.toHttpUrl().queryParameter("artist_name") == credit })
+
+        // Empty list on full credit + failure on lead artist returns Unavailable rather than None.
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host == "lrclib.net" && url.queryParameter("artist_name") == credit -> FakeSpotify.html(request, "[]")
+                url.host == "lrclib.net" && url.queryParameter("artist_name") == "Nonpalidece" -> throw IOException("lead down")
+                url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{}}""")
+                else -> FakeSpotify.html(request, """{"results":[]}""")
+            }
+        }
+        assertEquals(Lyrics.Unavailable, found(song))
+
+        // Wrong artist returned under the lead artist query is rejected by belongsTo.
+        val wrongArtist = lasting(answer("Love Song", "Sara Bareilles", "", synced = "[00:10.00] Not this song\n[00:20.00] Wrong artist"), 267.0)
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host == "lrclib.net" && url.queryParameter("artist_name") == credit -> FakeSpotify.html(request, "[]")
+                url.host == "lrclib.net" && url.queryParameter("artist_name") == "Nonpalidece" -> FakeSpotify.html(request, "[$wrongArtist]")
+                url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{}}""")
+                else -> FakeSpotify.html(request, """{"results":[]}""")
+            }
+        }
+        assertEquals(Lyrics.None, found(song))
+    }
+
+    @Test
+    fun multiArtistCachedUntimedLyricsAreUpgradedWhileTimedOnesStayCached() {
+        val credit = "Nonpalidece, Fito Páez & Dean Fraser"
+        val song = MusicMetadata("Love Song", credit, lengthMs = 267_000)
+        val timed = lasting(answer("Love Song", "Nonpalidece", "", synced = "[00:10.00] Escucha bien\n[00:20.00] Esta canción"), 266.0)
+        val file = File.createTempFile("lyrics-lead-cache", ".json").apply { delete(); deleteOnExit() }
+        try {
+            val cache = LookupCache(file, Dispatchers.Unconfined)
+            val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
+            val oldKey = "${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(song)}"
+            runBlocking {
+                // Already well-timed and fitting at CACHE_VERSION: kept with no network call.
+                cache.put(oldKey, """{"words":"Cached one\nCached two","length":266000,"lines":[[10000,"Cached one"],[20000,"Cached two"]]}""")
+                fake.requestedUrls.clear()
+                assertEquals("Cached one\nCached two", (finder.firstLook(song).lyrics as Lyrics.Found).words)
+                assertTrue(fake.requestedUrls.isEmpty())
+
+                // Untimed at CACHE_VERSION: rechecked and upgraded via lead artist.
+                cache.put(oldKey, """{"words":"Old untimed","lines":[]}""")
+                fake.handler = { request ->
+                    val url = request.url
+                    when {
+                        url.host == "lrclib.net" && url.queryParameter("artist_name") == credit -> FakeSpotify.html(request, "[]")
+                        url.host == "lrclib.net" && url.queryParameter("artist_name") == "Nonpalidece" -> FakeSpotify.html(request, "[$timed]")
+                        else -> FakeSpotify.html(request, "{}")
+                    }
+                }
+                val upgraded = finder.firstLook(song).lyrics as Lyrics.Found
+                assertEquals(LyricsFinder.LRCLIB, upgraded.source)
+                assertEquals(listOf(LyricLine(10_000, "Escucha bien"), LyricLine(20_000, "Esta canción")), upgraded.lines)
+
+                // Other-take timed sheet at CACHE_VERSION is also rechecked; a miss still keeps it.
+                val otherSong = MusicMetadata("Other Song", credit, lengthMs = 267_000)
+                cache.put(
+                    "${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(otherSong)}",
+                    """{"words":"Other take","length":238000,"lines":[[10000,"Other take"]]}"""
+                )
+                fake.handler = { request ->
+                    when {
+                        request.url.host == "lrclib.net" -> FakeSpotify.html(request, "[]")
+                        request.url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{}}""")
+                        else -> FakeSpotify.html(request, """{"results":[]}""")
+                    }
+                }
+                val preserved = finder.firstLook(otherSong).lyrics as Lyrics.Found
+                assertEquals("Other take", preserved.words)
+
+                // Earlier (v18) non-NetEase well-timed fitting sheet is kept with no network call.
+                val earlierSong = MusicMetadata("Earlier Song", credit, lengthMs = 267_000)
+                cache.put(
+                    "18\u0000${RecordingKey.of(earlierSong)}",
+                    """{"words":"Earlier one\nEarlier two","length":266000,"source":"lrclib","lines":[[10000,"Earlier one"],[20000,"Earlier two"]]}"""
+                )
+                fake.requestedUrls.clear()
+                assertEquals("Earlier one\nEarlier two", (finder.firstLook(earlierSong).lyrics as Lyrics.Found).words)
+                assertTrue(fake.requestedUrls.isEmpty())
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun lrclibTimeoutDuringLeadArtistFallbackKeepsFullArtistWords() = kotlinx.coroutines.test.runTest {
+        val credit = "Nonpalidece, Fito Páez & Dean Fraser"
+        val song = MusicMetadata("Love Song", credit, lengthMs = 267_000)
+        val fullUntimed = lasting(answer("Love Song", credit, "Plain full credit"), 267.0)
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host == "lrclib.net" && url.queryParameter("artist_name") == credit -> FakeSpotify.html(request, "[$fullUntimed]")
+                url.host == "lrclib.net" -> FakeSpotify.html(request, """{"message":"The server is busy","statusCode":503}""")
+                url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{}}""")
+                else -> FakeSpotify.html(request, """{"results":[]}""")
+            }
+        }
+        val clock = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        val finder = LyricsFinder(fake.inlineClient(), "test", clock, busyPauseMs = 5_000, matching = clock)
+        val kept = finder.lyricsOf(song) as Lyrics.Found
+        assertEquals("Plain full credit", kept.words)
+
+        // When the outer timeout fires on the first call with nothing found yet, it stays Unavailable.
+        fake.handler = { request ->
+            when {
+                request.url.host == "lrclib.net" -> FakeSpotify.html(request, """{"message":"The server is busy","statusCode":503}""")
+                request.url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{}}""")
+                else -> FakeSpotify.html(request, """{"results":[]}""")
+            }
+        }
+        assertEquals(Lyrics.Unavailable, finder.lyricsOf(song))
+    }
+
+    @Test
+    fun leadArtistExtractsFirstArtistOnlyWhenCreditNamesMoreThanOne() {
+        assertEquals("Nonpalidece", SongNames.leadArtist("Nonpalidece, Fito Páez, Fabiana Cantilo & Dean Fraser"))
+        assertEquals("Band", SongNames.leadArtist("Band feat. Guest"))
+        assertEquals("Band", SongNames.leadArtist("Band (feat. Guest)"))
+        assertEquals("Artist A", SongNames.leadArtist("Artist A with Artist B"))
+        assertEquals("Zion", SongNames.leadArtist("Zion y Lennox"))
+        assertNull(SongNames.leadArtist("Nonpalidece"))
+        assertNull(SongNames.leadArtist("  Nonpalidece  "))
+        assertNull(SongNames.leadArtist("&TEAM"))
+        assertNull(SongNames.leadArtist("X JAPAN"))
+        assertNull(SongNames.leadArtist(""))
+        assertNull(SongNames.leadArtist("&"))
+        assertNull(SongNames.leadArtist("!!! & Band"))
+    }
+
     private companion object {
         /** Marc Strain's "Smalltown Boy" in the iTunes Store, and Bronski Beat's. */
         const val MARC_STRAIN = 1741946001L

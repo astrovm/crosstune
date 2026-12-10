@@ -1555,6 +1555,16 @@ internal object SongNames {
      */
     private const val SIGN = '\uE000'
 
+    /**
+     * The first artist credited in [credit], when it names more than one; null when [credit] names
+     * one artist or none.
+     */
+    fun leadArtist(credit: String): String? {
+        val lead = firstOf(asList(withoutGuests(credit))).firstOrNull() ?: return null
+        val key = normalize(lead)
+        return lead.takeIf { key.isNotEmpty() && key != normalize(credit) }
+    }
+
     /** One name as [artists] reads it. */
     private fun artistName(name: String) = normalize(name.replace(leadingArticle, ""))
 }

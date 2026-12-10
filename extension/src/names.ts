@@ -79,6 +79,17 @@ export function artistNames(credit: string): string[] {
   return credit.split(artistSeparator).map((name) => name.trim()).filter((name) => name !== "");
 }
 
+const laterNameJoin = /\s+(?:with|versus|vs\.?|con|×)\s+/i;
+
+/** The first artist credited in [credit], when it names more than one; undefined when [credit] names one or none. */
+export function leadArtist(credit: string): string | undefined {
+  const withoutGuests = credit.replace(featuring, "");
+  const listed = withoutGuests.replace(laterNameJoin, ",");
+  const first = artistNames(listed)[0]?.split(conjunction)[0]?.trim() ?? "";
+  const key = normalize(first);
+  return key !== "" && key !== normalize(credit) ? first : undefined;
+}
+
 /** The same name, whatever punctuation, spacing, accents or case write it. */
 export function same(one: string, other: string): boolean {
   return normalize(withoutEditionTag(one)) === normalize(withoutEditionTag(other));
