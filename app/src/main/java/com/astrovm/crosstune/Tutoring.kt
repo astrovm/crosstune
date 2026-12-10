@@ -98,7 +98,7 @@ internal class Tutoring(
         scope.launchKept({ explanationJob = it }) {
             val reply = tutor.explain(song, lines, index, into()) { text ->
                 // Written as it comes, unless it's done by the time this is shown.
-                scope.launch { if (uiState.learning.explanation?.let { it.index == index && it.writing } == true) setExplanation(LineExplanation(index, text)) }
+                asWritten { if (uiState.learning.explanation?.let { it.index == index && it.writing } == true) setExplanation(LineExplanation(index, text)) }
             }
             val explanation = explained(index, reply)
             setExplanation(explanation)
@@ -122,7 +122,7 @@ internal class Tutoring(
         setQuestions(index, before + LineQuestion(asked))
         scope.launchKept({ questionJob = it }) {
             val reply = tutor.askAboutLine(song, uiState.wordLines, index, explanation, before.map { it.question to it.answer }, asked, into()) { text ->
-                scope.launch {
+                asWritten {
                     if (uiState.learning.questions.lastOrNull()?.writing == true) setQuestions(index, before + LineQuestion(asked, text))
                 }
             }
@@ -148,7 +148,7 @@ internal class Tutoring(
         setSongExplanation(LineExplanation(MainViewModel.SONG))
         scope.launchKept({ songExplanationJob = it }) {
             val reply = tutor.explainSong(song, lines, into()) { text ->
-                scope.launch { if (uiState.learning.songExplanation?.writing == true) setSongExplanation(LineExplanation(MainViewModel.SONG, text)) }
+                asWritten { if (uiState.learning.songExplanation?.writing == true) setSongExplanation(LineExplanation(MainViewModel.SONG, text)) }
             }
             setSongExplanation(explained(MainViewModel.SONG, reply))
         }
@@ -179,7 +179,7 @@ internal class Tutoring(
         setSongQuestions(before + LineQuestion(asked))
         scope.launchKept({ songQuestionJob = it }) {
             val reply = tutor.askAboutSong(song, uiState.wordLines, explanation, before.map { it.question to it.answer }, asked, into()) { text ->
-                scope.launch { if (uiState.learning.songQuestions.lastOrNull()?.writing == true) setSongQuestions(before + LineQuestion(asked, text)) }
+                asWritten { if (uiState.learning.songQuestions.lastOrNull()?.writing == true) setSongQuestions(before + LineQuestion(asked, text)) }
             }
             setSongQuestions(before + answered(asked, reply))
         }
@@ -227,7 +227,7 @@ internal class Tutoring(
         setArtist(LineExplanation(MainViewModel.SONG))
         scope.launchKept({ artistJob = it }) {
             val reply = tutor.aboutArtist(song, into()) { text ->
-                scope.launch { if (uiState.learning.artist?.writing == true) setArtist(LineExplanation(MainViewModel.SONG, text)) }
+                asWritten { if (uiState.learning.artist?.writing == true) setArtist(LineExplanation(MainViewModel.SONG, text)) }
             }
             setArtist(explained(MainViewModel.SONG, reply))
         }
@@ -279,6 +279,15 @@ internal class Tutoring(
         uiState = uiState.copy(learning = uiState.learning.copy(explanation = explanation))
     }
 
+    /**
+     * [show]s what's written of an answer so far, which is read on the network's thread. The answer's own job shows
+     * it, so what's still on its way when the answer is dropped, as when another question is asked, never lands on
+     * what's asked next.
+     */
+    private fun CoroutineScope.asWritten(show: () -> Unit) {
+        launch { show() }
+    }
+
     /** Stops everything being asked, as the words are left. */
     fun stop() {
         listOf(wordJob, explanationJob, songExplanationJob, songFactsJob, questionJob, songQuestionJob, wordsToKnowJob, artistJob, examplesJob).forEach { it?.cancel() }
@@ -315,10 +324,11 @@ internal class Tutoring(
         return null
     }
 
-    /** Stops the explanations being written, as another model is picked to write them. */
+    /** Stops the explanations and the artist's answer being written, as another model is picked to write them. */
     fun stopExplaining() {
         explanationJob?.cancel()
         songExplanationJob?.cancel()
+        artistJob?.cancel()
     }
 
     private companion object {

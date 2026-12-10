@@ -56,7 +56,7 @@ class SyncedLyricsTest {
     fun aBlankLineStaysOnlyWhereNothingIsSungForAWhile() {
         val lines = listOf(
             LyricLine(0, ""),
-            LyricLine(6_000, "After an intro"),
+            LyricLine(5_000, "After an intro"),
             LyricLine(8_000, ""),
             LyricLine(9_000, "Right after"),
             LyricLine(10_000, ""),
@@ -65,7 +65,7 @@ class SyncedLyricsTest {
             LyricLine(32_000, "")
         )
         assertEquals(
-            listOf(LyricLine(0, ""), LyricLine(6_000, "After an intro"), LyricLine(9_000, "Right after"), LyricLine(11_000, ""), LyricLine(30_000, "After a solo")),
+            listOf(LyricLine(0, ""), LyricLine(5_000, "After an intro"), LyricLine(9_000, "Right after"), LyricLine(11_000, ""), LyricLine(30_000, "After a solo")),
             SyncedLyrics.withPauses(lines)
         )
     }

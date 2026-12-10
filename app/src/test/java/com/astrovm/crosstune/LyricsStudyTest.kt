@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import org.junit.Assert.assertTrue
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
@@ -62,14 +65,36 @@ class LyricsStudyTest {
     fun withNoLinesKeptTheMenuOnlyOffersToPractiseAndThatChoosesThemFirst() {
         open()
         compose.onAllNodesWithText("Choose lines").assertCountEquals(0)
+        val song = listOf("River Road", "The Walkers")
+        fun named() = song.map { compose.onAllNodesWithText(it).fetchSemanticsNodes().size }
+        val before = named()
         compose.onNodeWithText("Practice this song").performClick()
         compose.waitForIdle()
+        // The sheet says whose song it is.
+        assertEquals(before.map { it + 1 }, named())
         // Each line once, the sounds-only one not picked to start with.
         row("Walking down").assertExists()
         row("Home again").assertExists()
         compose.onNodeWithContentDescription("Sung 2 times").assertExists()
+        // Sung once, there's nothing to say.
+        compose.onAllNodesWithText("×1").assertCountEquals(0)
         compose.onNodeWithText("Practice").performClick()
         assertEquals(listOf("choose [0, 3] [] true"), calls)
+    }
+
+    @Test
+    fun aLinePickedHasItsBoxChecked() {
+        open()
+        compose.onNodeWithText("Practice this song").performClick()
+        compose.waitForIdle()
+        // The theme's violet fills a checked box; an empty one is a grey outline.
+        fun colored(text: String): Int {
+            val image = row(text).captureToImage().asAndroidBitmap()
+            val pixels = IntArray(image.width * image.height).also { image.getPixels(it, 0, image.width, 0, 0, image.width, image.height) }
+            return pixels.count { pixel -> listOf(16, 8, 0).map { (pixel shr it) and 0xFF }.let { it.max() - it.min() > 50 } }
+        }
+        assertTrue(colored("Walking down") > 20)
+        assertEquals(0, colored("la la la"))
     }
 
     @Test
@@ -210,7 +235,7 @@ class LyricsStudyTest {
         compose.onNodeWithText("Choose lines").performClick()
         compose.waitForIdle()
         // A word kept is below the lines, with the line it's sung in under it.
-        row("Home").assertExists()
+        compose.onNode(hasText("Home") and hasText("Home again") and isToggleable()).assertExists()
         compose.onNodeWithText("Save").assertIsNotEnabled()
         row("Walking down").assertExists()
         row("Walking down").performClick()
@@ -246,10 +271,16 @@ class LyricsStudyTest {
     @Test
     fun linesKeptWithNothingToRecallAreNotPractisedSoTheyAreChosenFirst() {
         open(saved = listOf(kept("Walking down", translation = null)))
+        // Nothing is due, so there's no count to show.
         compose.onAllNodesWithText("1 due").assertCountEquals(0)
+        compose.onAllNodesWithText("0 due").assertCountEquals(0)
         compose.onNodeWithText("Practice this song").performClick()
         compose.waitForIdle()
-        // Practised, a line kept leaves the button on.
+        // Practised, a line kept leaves the button on, and letting go of it leaves nothing to practise.
+        compose.onNodeWithText("Practice").assertIsEnabled()
+        row("Walking down").performClick()
+        compose.onNodeWithText("Practice").assertIsNotEnabled()
+        row("Walking down").performClick()
         compose.onNodeWithText("Practice").assertIsEnabled()
         compose.onNodeWithText("Practice").performClick()
         assertEquals(listOf("choose [] [] true"), calls)

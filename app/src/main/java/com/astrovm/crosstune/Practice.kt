@@ -782,9 +782,8 @@ internal class PracticeCards(
         val source = playback ?: return
         stop()
         if (before.songless) return source.playPause(before.song, true, before.app)
+        // A card may have stopped it a moment ago: stopping practice has let it play.
         scope.launchKept({ soundJob = it }) {
-            // A card may have stopped it a moment ago: it's let play.
-            letGo(before.app)
             inApp(source, before.song, before.app, orOpen = true) {
                 source.seekTo(before.song, before.positionMs, before.app)
                 source.playPause(before.song, true, before.app)

@@ -71,7 +71,7 @@ class ChordsScreenTest {
 
     /** The chords drawn over [line], once they're worked out. */
     private fun chordsOver(line: String): List<String>? {
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText(line, useUnmergedTree = true).fetchSemanticsNodes().any { it.config.contains(ChordsShown) } }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithText(line, useUnmergedTree = true).fetchSemanticsNodes().any { it.config.contains(ChordsShown) } }
         return composeRule.onAllNodesWithText(line, useUnmergedTree = true).fetchSemanticsNodes().firstNotNullOfOrNull { it.config.getOrElseNullable(ChordsShown) { null } }
     }
 
@@ -148,7 +148,7 @@ class ChordsScreenTest {
         // With readings: room for them as well, on top of the chords' room, so neither runs into the
         // other or the words; without them that room isn't kept.
         state = state.copy(learning = state.learning.copy(readings = true))
-        composeRule.waitUntil(5_000) { readingsOver(text) != null }
+        composeRule.waitUntilRunningMain { readingsOver(text) != null }
         assertEquals(listOf("よぞら", "ほし"), readingsOver(text))
         val both = layoutOf(text).firstRow() - wordsRow
         assertTrue("$both px over a row for chords and readings, ${both - chordsOnly} px for $readingLetters px readings", both - chordsOnly >= readingLetters)
@@ -169,6 +169,33 @@ class ChordsScreenTest {
         assertEquals(listOf("G", "C", "Em", "D", "D7"), chordsOver(lines[0].text))
         assertEquals(-1, lineOf(lines[0].text).config[ChordLit])
         assertEquals(lines[0].text.length, litLetters(lines[0].text))
+    }
+
+    @Test
+    fun onlyTheChordPlayedIsDrawnInTheChordColor() {
+        var following by mutableStateOf<Following?>(null)
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(state(ChordsState(on = true, sheet = sheet), following), ScreenActions()) } }
+        val drawn = hasText(lines[0].text) and SemanticsMatcher.keyIsDefined(ChordsShown)
+        val line = composeRule.onNode(drawn, useUnmergedTree = true)
+        // The chord color is the theme's deep violet, far bluer than green; the words, the dimmed chords and the pale ground behind them aren't.
+        fun chordPixels(): Int {
+            val image = line.captureToImage().asAndroidBitmap()
+            val pixels = IntArray(image.width * image.height).also { image.getPixels(it, 0, image.width, 0, 0, image.width, image.height) }
+            return pixels.count { (it and 0xFF) - ((it shr 8) and 0xFF) > 110 }
+        }
+        // Not followed, every chord is drawn in it. A line not yet on the screen can't be captured, and a busy machine
+        // can draw the screen without it at first, so the capture waits for the line.
+        composeRule.waitForIdle()
+        composeRule.waitUntilRunningMain(5_000) {
+            composeRule.onAllNodes(drawn, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() && chordPixels() > 0
+        }
+        val all = chordPixels()
+        // Into "Walking", the G is played: only it is.
+        following = pausedAt(1_200)
+        composeRule.waitUntilRunningMain(5_000) { lineOf(lines[0].text).config[ChordLit] == 0 }
+        composeRule.waitForIdle()
+        val played = chordPixels()
+        assertTrue("$played of $all chord pixels", played in 1 until all / 2)
     }
 
     @Test
@@ -287,9 +314,31 @@ class ChordsScreenTest {
         val sheet = ChordSheet(listOf(SheetLine("", listOf(Chord(0, "Am"))), SheetLine(text, emptyList())), capo = 0, site = ChordSite.ULTIMATE_GUITAR, url = "https://tabs.ultimate-guitar.com/tab/x-1")
         composeRule.setContent { CrosstuneTheme { LyricsScreen(japanese(LyricLine(1_000, text), sheet), ScreenActions()) } }
         // The chord shows once the words are drawn, which a busy machine may take a moment more for.
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Am", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
-        composeRule.waitUntil(5_000) { readingsOver(text) != null }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithText("Am", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain { readingsOver(text) != null }
         assertEquals(listOf("よぞら", "ほし"), readingsOver(text))
+    }
+
+    @Test
+    fun aChordedLineSpacesOutAPieceWhoseReadingIsWiderThanIt() {
+        val text = "承る星を見上げて君を想う夜"
+        // Five kana over one kanji: it's spaced out so they fit over it.
+        val learning = Learning(readings = true, script = Script.JAPANESE, lines = listOf(LineReading(listOf(Ruby("承", "うけたまわ"), Ruby("る星を見上げて君を想う夜")), "うけたまわるほしをみあげてきみをおもうよる", "uketamawaru hoshi")))
+        val sheet = ChordSheet(listOf(SheetLine(text, listOf(Chord(0, "C")))), capo = 0, site = ChordSite.ULTIMATE_GUITAR, url = "https://tabs.ultimate-guitar.com/tab/x-1")
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(UiState(lyricsFor = song, lyrics = text, lyricLines = listOf(LyricLine(1_000, text)), canFollowApps = true, chords = ChordsState(on = true, sheet = sheet), learning = learning), ScreenActions()) } }
+        assertEquals(listOf("C"), chordsOver(text))
+        val spaced = lineOf(text).config[SemanticsProperties.Text].first().spanStyles.filter { it.item.letterSpacing.isEm && it.item.letterSpacing.value > 0f }
+        assertEquals(listOf(0 to 1), spaced.map { it.start to it.end })
+    }
+
+    @Test
+    fun aLineWithChordsOnlyBeforeItKeepsItsWords() {
+        val text = "夜空の星を見上げて君を想う夜"
+        val sheet = ChordSheet(listOf(SheetLine("", listOf(Chord(0, "Am"))), SheetLine(text, emptyList())), capo = 0, site = ChordSite.ULTIMATE_GUITAR, url = "https://tabs.ultimate-guitar.com/tab/x-1")
+        val state = japanese(LyricLine(1_000, text), sheet).let { it.copy(learning = it.learning.copy(readings = false)) }
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(state, ScreenActions()) } }
+        composeRule.waitUntilRunningMain(5_000) { composeRule.onAllNodesWithText("Am", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText(text, useUnmergedTree = true).assertExists()
     }
 
     @Test
@@ -340,7 +389,7 @@ class ChordsScreenTest {
         assertEquals(listOf("F"), chordsOver(lines[2].text))
         assertEquals(2, fake.requestedUrls.count { "/busca.php" in it })
         composeRule.onNodeWithText(string(R.string.lyrics_chords)).performClick()
-        composeRule.waitUntil(5_000) { composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(ChordsShown), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(ChordsShown), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
@@ -372,8 +421,8 @@ class ChordsScreenTest {
         chords = chords.copy(sheet = sheet)
         composeRule.onNodeWithText(string(R.string.lyrics_capo, 2)).assertExists()
         chords = chords.copy(on = false)
-        composeRule.waitUntil(5_000) { composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(ChordsShown), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText(string(R.string.lyrics_capo, 2)).fetchSemanticsNodes().isEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(ChordsShown), useUnmergedTree = true).fetchSemanticsNodes().isEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithText(string(R.string.lyrics_capo, 2)).fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
@@ -389,11 +438,11 @@ class ChordsScreenTest {
         assertEquals(1, asked)
         // Looked up again, or switched off, there's nothing left to say.
         chords = ChordsState(on = true, loading = true)
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText(string(R.string.lyrics_chords_failed)).fetchSemanticsNodes().isEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithText(string(R.string.lyrics_chords_failed)).fetchSemanticsNodes().isEmpty() }
         chords = ChordsState(on = true, tried = true, failed = true)
         composeRule.onNodeWithText(string(R.string.lyrics_chords_failed)).assertExists()
         chords = ChordsState(on = false, failed = true)
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText(string(R.string.lyrics_chords_failed)).fetchSemanticsNodes().isEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithText(string(R.string.lyrics_chords_failed)).fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
@@ -411,14 +460,14 @@ class ChordsScreenTest {
         assertEquals(1, asked)
         // The other reason replaces it. There is no control that answers the check.
         chords = ChordsState(on = true, loading = true)
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText(string(R.string.lyrics_chords_wiki_timeout)).fetchSemanticsNodes().isEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithText(string(R.string.lyrics_chords_wiki_timeout)).fetchSemanticsNodes().isEmpty() }
         chords = ChordsState(on = true, tried = true, failed = true, failure = ChordFailure.WIKI_CHECK)
         composeRule.onNodeWithText(string(R.string.lyrics_chords_wiki_check)).assertExists()
         composeRule.onNodeWithText(string(R.string.lyrics_chords_wiki_timeout)).assertDoesNotExist()
         composeRule.onNodeWithText(string(R.string.retry_button)).performClick()
         assertEquals(2, asked)
         chords = ChordsState(on = false, failed = true, failure = ChordFailure.WIKI_CHECK)
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText(string(R.string.lyrics_chords_wiki_check)).fetchSemanticsNodes().isEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithText(string(R.string.lyrics_chords_wiki_check)).fetchSemanticsNodes().isEmpty() }
     }
 
     @Test
@@ -447,6 +496,6 @@ class ChordsScreenTest {
             fun near(a: Int, b: Int, shift: Int) = kotlin.math.abs(((a shr shift) and 0xFF) - ((b shr shift) and 0xFF)) <= 8
             return pixels.count { (it ushr 24) == 0xFF && near(it, error, 16) && near(it, error, 8) && near(it, error, 0) }
         }
-        composeRule.waitUntil(5_000) { errorPixels() > 20 }
+        composeRule.waitUntilRunningMain { errorPixels() > 20 }
     }
 }

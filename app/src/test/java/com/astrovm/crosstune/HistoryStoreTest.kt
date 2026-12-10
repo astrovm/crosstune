@@ -427,6 +427,28 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun punctuationAloneDoesNotNameARecording() {
+        val first = entry(1).let { it.copy(metadata = MusicMetadata("...", "Band")) }
+        val second = entry(2, service = MusicService.SPOTIFY).let { it.copy(metadata = MusicMetadata("!!!", "Band")) }
+        store.add(first)
+        store.add(second)
+        assertEquals(listOf(second, first), HistoryStore(preferences).load())
+    }
+
+    @Test
+    fun aRecordingStillMatchesWhenOnlyOneLinkSaysItsLength() {
+        val first = entry(1).let { it.copy(metadata = MusicMetadata("Night Sky", "Band")) }
+        val second = entry(2, service = MusicService.SPOTIFY).let { it.copy(metadata = first.metadata.copy(lengthMs = 180_000)) }
+        for ((older, newer) in listOf(first to second, second to first)) {
+            store.clear()
+            store.add(older)
+            // The in-memory list reaches the screen before a reload can remove a duplicate.
+            assertEquals(listOf(newer), store.add(newer))
+            assertEquals(listOf(newer), HistoryStore(preferences).load())
+        }
+    }
+
+    @Test
     fun keepsNewestFirstWithoutDuplicatesAndCapsAtTwenty() {
         (1..25).forEach { store.add(entry(it)) }
         store.add(entry(10))
@@ -680,26 +702,43 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun aCatalogueRefreshFillsAnEmptyListAndKeepsTheKnownTotal() {
+        val entry = entry(1, type = ItemType.PLAYLIST).let { it.copy(metadata = it.metadata.copy(trackCount = 150)) }
+        val shownTracks = listOf(MusicMetadata("Night Sky", "Band"))
+        val refreshed = entry.afterAlbumLookup(entry.metadata.copy(tracks = shownTracks, trackCount = null))
+        assertEquals(shownTracks, refreshed.metadata.tracks)
+        assertEquals(150, refreshed.metadata.trackCount)
+        val unknownTotal = entry.copy(metadata = entry.metadata.copy(trackCount = null))
+        assertEquals(150, unknownTotal.afterAlbumLookup(entry.metadata).metadata.trackCount)
+    }
+
+    @Test
     fun aCatalogueRefreshKeepsUnlinkedTracksWithDifferentVersionsOrLengths() {
         val version = MusicMetadata("Song (Take 1-2)", "Band", lengthMs = 100_000)
         val longer = MusicMetadata("Another Song", "Band", lengthMs = 100_000)
         val same = MusicMetadata("  Third Song ", " BAND ", lengthMs = 100_000)
         val close = MusicMetadata("Fourth Song", "Band", lengthMs = 100_000)
-        val metadata = MusicMetadata("Mix", "", ItemType.PLAYLIST, tracks = listOf(version, longer, same, close))
+        val unmeasured = MusicMetadata("Fifth Song", "Band", lengthMs = 100_000)
+        val metadata = MusicMetadata("Mix", "", ItemType.PLAYLIST, tracks = listOf(version, longer, same, close, unmeasured))
         val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/playlist/123"))
         val entry = HistoryEntry(link, metadata, albumChecked = false)
         val album = "Album (Instrumentals)"
         val sameUrl = "https://www.deezer.com/track/3"
         val closeUrl = "https://www.deezer.com/track/4"
+        val unmeasuredUrl = "https://www.deezer.com/track/5"
         val latest = metadata.copy(tracks = listOf(
             version.copy(title = "Song (Take 12)", url = "https://www.deezer.com/track/1", album = album),
             longer.copy(lengthMs = 102_001, url = "https://www.deezer.com/track/2", album = album),
             same.copy(title = "Third Song", artist = "Band", url = sameUrl, album = album),
-            close.copy(lengthMs = 102_000, url = closeUrl, album = album)
+            close.copy(lengthMs = 102_000, url = closeUrl, album = album),
+            unmeasured.copy(lengthMs = null, url = unmeasuredUrl, album = album)
         ))
 
         assertEquals(
-            listOf(version, longer, same.copy(url = sameUrl, album = album), close.copy(url = closeUrl, album = album)),
+            listOf(
+                version, longer, same.copy(url = sameUrl, album = album),
+                close.copy(url = closeUrl, album = album), unmeasured.copy(url = unmeasuredUrl, album = album)
+            ),
             entry.afterAlbumLookup(latest).metadata.tracks
         )
     }

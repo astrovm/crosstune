@@ -156,7 +156,7 @@ internal class SteadyClock(
  * or less each time. All it says after, even just now, goes on from that late clock, till it plays
  * the song from elsewhere, or another song. A screen that starts following then would be that late.
  */
-internal data class LateClock(val clock: PlaybackClock, val lagMs: Long) {
+internal data class LateClock(val clock: PlaybackClock, private val lagMs: Long) {
     /** [other] moved on by [lagMs] of the song when it goes on from this clock; null when it doesn't. */
     fun ahead(other: PlaybackClock): PlaybackClock? = other.takeIf {
         it.playing && it.speed == clock.speed && abs(clock.positionAt(it.atMs) - it.positionMs) <= SAME_CLOCK_MS
@@ -211,7 +211,7 @@ internal data class Following(
  * with, an [icon] of the app's, there. For a like, [liked] says whether the song's liked there already;
  * null when that can't be told, so it's never pressed blind.
  */
-internal data class AppAction(val action: String, val name: String, val icon: Int, val liked: Boolean? = null)
+internal data class AppAction(private val action: String, val name: String, val icon: Int, val liked: Boolean? = null)
 
 /**
  * A song waiting to play: [id] is the app's number for it in its queue, to play it now; none for one
@@ -611,8 +611,8 @@ internal class MediaSessionPlayback(
     private fun MediaController.clockMatches(state: PlaybackState): Boolean {
         val id = state.activeQueueItemId
         if (id == MediaSession.QueueItem.UNKNOWN_ID.toLong()) return true
-        synchronized(queueWatchers) {
-            if (sessionToken !in queueWatchers) return true
+        return synchronized(queueWatchers) {
+            if (sessionToken !in queueWatchers) return@synchronized true
             val metadata = metadataNow
             val first = QueueMetadata(id, metadata?.getString(MediaMetadata.METADATA_KEY_TITLE), metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST))
             val previous = queueMetadata[sessionToken]
@@ -622,11 +622,10 @@ internal class MediaSessionPlayback(
                 known.id == id -> known.copy(waitingId = null)
                 known.waitingId == null -> known.copy(waitingId = id, waitingAt = time)
                 time - known.waitingAt >= queueGraceMs -> known.copy(id = id, waitingId = null)
-                known.waitingId != id -> known.copy(waitingId = id)
-                else -> known
+                else -> known.copy(waitingId = id)
             }
             queueMetadata[sessionToken] = next
-            return next.id == id
+            next.id == id
         }
     }
 
@@ -1644,14 +1643,14 @@ internal class MediaSessionPlayback(
         val sounding = object : AudioManager.AudioPlaybackCallback() {
             override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>) = shared.soon(told)
         }
+        // A state flow, so it also says what plays first, even when Android won't let the sessions be watched.
         launch { radioNotices.collect { shared.soon(told) } }
         // Heard without access too, so once it's back, a follower started without it hears what plays: see SharedSessions.allowedAgain.
         audio.registerAudioPlaybackCallback(sounding, handler)
-        val watching = runCatching {
+        runCatching {
             shared.listenForSessions(changed, listener)
             watch(activeSessions())
-        }.isSuccess
-        if (!watching) update()
+        }
         awaitClose {
             guard.close {
                 coverChanges.cancel()

@@ -63,6 +63,7 @@ class UntimedSingingTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         MainActivity.httpClientFactory = { fake.client() }
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
@@ -108,7 +109,7 @@ class UntimedSingingTest {
     private fun state() = model().uiState
 
     private fun waitUntil(condition: () -> Boolean) =
-        composeRule.waitUntil(TIMEOUT_MS) { shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
+        composeRule.waitUntilRunningMain(TIMEOUT_MS, condition)
 
     /** LRCLIB has the six lines with no timing, for a recording [seconds] long when it says; the song's cover is [artworkUrl]. */
     private fun untimedWords(seconds: Int? = null, artworkUrl: String? = null) {

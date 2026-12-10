@@ -106,8 +106,8 @@ internal fun PracticeScreen(state: UiState, actions: ScreenActions) {
     val practice = state.practice ?: return
     SwipedBack(onBack = actions.onStopPractice)
     var optionsOpen by rememberSaveable { mutableStateOf(false) }
-    var preview by remember { mutableStateOf<CardPreview?>(null) }
-    LaunchedEffect(optionsOpen) { if (!optionsOpen) preview = null }
+    // The side being set, which shows on the card; opening or putting away the options starts it clear.
+    var preview by remember(optionsOpen) { mutableStateOf<CardPreview?>(null) }
     val optionLineKey = practice.line?.let { "${it.text}|${it.title}|${it.artist}" }
     // A new card starts clear. The menu stays open only while this one is on screen.
     LaunchedEffect(optionLineKey) { optionsOpen = false }
@@ -122,7 +122,7 @@ internal fun PracticeScreen(state: UiState, actions: ScreenActions) {
                 val optionLine = practice.line ?: state.savedLines.firstOrNull { it.practisable }.takeIf { practice.total == 0 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)) {
                     IconButton(onClick = actions.onStopPractice) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.floating_close)) }
-                    if (practice.total > 0 && practice.line != null) Progress(practice, Modifier.weight(1f).padding(start = 8.dp))
+                    if (practice.line != null) Progress(practice, Modifier.weight(1f).padding(start = 8.dp))
                     else Spacer(Modifier.weight(1f))
                     if (optionLine != null) {
                         IconButton(onClick = { optionsOpen = !optionsOpen }) {
@@ -133,7 +133,7 @@ internal fun PracticeScreen(state: UiState, actions: ScreenActions) {
                 if (optionsOpen && optionLine != null) {
                     CardTypesPanel(optionLine, state.cardTypes, practice.turned, actions, onClose = { optionsOpen = false }, onPreview = { preview = it })
                 }
-                val editing = preview.takeIf { optionsOpen }
+                val editing = preview
                 val onSide = { side: CardSide ->
                     // Edits go to the kind as it is now, not as the preview last saw it.
                     actions.onCardTypesChange(state.cardTypes.map { kind ->

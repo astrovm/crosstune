@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -62,6 +63,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
+import org.junit.After
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -78,6 +80,7 @@ class ScreenOverlaysTest {
     val compose = createAndroidComposeRule<ComponentActivity>()
 
     private var alert by mutableStateOf(true)
+    private var contentShown by mutableStateOf(true)
     private var dismissed = 0
     private var confirmed = 0
 
@@ -85,7 +88,13 @@ class ScreenOverlaysTest {
         // The remote's, as a TV is: Robolectric starts as a touch screen, where buttons take no focus.
         val keys = LocalInputModeManager.current
         remember { keys.requestInputMode(InputMode.Keyboard) }
-        CrosstuneTheme { WithOverlays(inside, rememberOverlays { false }, touch) { Box { content() } } }
+        CrosstuneTheme { WithOverlays(inside, rememberOverlays { false }, touch) { Box { if (contentShown) content() } } }
+    }
+
+    @After
+    fun putAwayTheFixtureBeforeRemovingItsScreen() {
+        compose.runOnIdle { contentShown = false }
+        compose.waitForIdle()
     }
 
     @Test
@@ -119,6 +128,9 @@ class ScreenOverlaysTest {
                 icon = { Text("Icon") }, title = { Text("Title") }, text = { Text("Words") })
         }
         listOf("Behind", "Icon", "Title", "Words", "Yes", "No").forEach { compose.onNodeWithText(it).assertExists() }
+        val icon = compose.onNodeWithText("Icon").getBoundsInRoot()
+        val title = compose.onNodeWithText("Title").getBoundsInRoot()
+        assertEquals((icon.left.value + icon.right.value) / 2, (title.left.value + title.right.value) / 2, 1f)
         compose.onNodeWithText("No").performClick()
         assertEquals(1, dismissed)
         compose.onNodeWithText("Yes").performClick()
@@ -136,9 +148,12 @@ class ScreenOverlaysTest {
     @Test
     fun anAlertWithATitleAndNoIconStartsItAtTheStart() {
         screen(inside = true) {
-            ScreenAlert({ dismissed++ }, { Button(onClick = {}) { Text("Ok") } }, title = { Text("Title") })
+            ScreenAlert({ dismissed++ }, { Button(onClick = {}) { Text("Ok") } },
+                title = { Text("Title") }, text = { Text("Words") })
         }
-        compose.onNodeWithText("Title").assertExists()
+        val title = compose.onNodeWithText("Title").getBoundsInRoot()
+        val words = compose.onNodeWithText("Words").getBoundsInRoot()
+        assertEquals(words.left.value, title.left.value, 1f)
     }
 
     @Test

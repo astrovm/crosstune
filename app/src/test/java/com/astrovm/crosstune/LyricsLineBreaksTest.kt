@@ -671,7 +671,7 @@ class LyricsLineBreaksTest {
         // Quotes and a bracket keep a word with what's around it in one piece, which starts at the quote, or holds two words.
         studyPieces(listOf(Ruby("\"Hello\" Yeah(yeah) "), Ruby("君", "きみ"), Ruby("に")), ScreenActions(onLookUpWord = { word, _ -> looked += word.text }))
         fun piece(text: String) = hasAnyAncestor(hasTestTag(STUDY_LINE_TAG)) and hasText(text)
-        compose.waitUntil(5_000L) { linksIn(piece("君")).isNotEmpty() }
+        compose.waitUntilRunningMain(5_000L) { linksIn(piece("君")).isNotEmpty() }
         assertEquals(listOf("Hello" to "Hello"), linksIn(piece("\"Hello\" ")))
         assertEquals(listOf("Yeah" to "Yeah", "yeah" to "yeah"), linksIn(piece("Yeah(yeah) ")))
         // A word that ends where a piece starts, or starts where one ends, is no link in it.

@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import kotlin.coroutines.CoroutineContext
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -28,7 +29,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.yield
@@ -72,7 +75,7 @@ class PracticeCardsTest {
 
     /** Runs [ask] on the cards' thread, see [later], and waits for it. */
     private fun <T> onCards(ask: () -> T): T = try {
-        later(ask).get(60, TimeUnit.SECONDS)
+        later(ask).get(PATIENCE_SECONDS, TimeUnit.SECONDS)
     } catch (failed: ExecutionException) {
         throw failed.cause ?: failed
     }
@@ -150,7 +153,7 @@ class PracticeCardsTest {
     private val practice get() = screen.value.practice
 
     /** Waits for [until], as long as a busy machine may take: what's being waited for is exact, and how soon it came is checked apart, where it matters. */
-    private fun waitFor(what: String, seconds: Long = 60, until: () -> Boolean) {
+    private fun waitFor(what: String, seconds: Long = PATIENCE_SECONDS, until: () -> Boolean) {
         val deadline = System.currentTimeMillis() + seconds * 1_000
         while (!until()) {
             crashed.get()?.let { throw AssertionError("A card's work failed while waiting for: $what", it) }
@@ -160,7 +163,7 @@ class PracticeCardsTest {
     }
 
     /** Waits for the small player to be on the line, and fails at once when the card settles on no sound, as it then never will be. */
-    private fun waitForThePlayer(what: String = "the player is on the line", seconds: Long = 60) {
+    private fun waitForThePlayer(what: String = "the player is on the line", seconds: Long = PATIENCE_SECONDS) {
         waitFor(what, seconds) { player.shown.isNotEmpty() || practice?.sound == LineSound.NONE }
         check(player.shown.isNotEmpty()) { "The card has no sound, so never got to: $what" }
     }
@@ -225,12 +228,14 @@ class PracticeCardsTest {
             assertTrue(attempt.all { it.getString("app") == request.getString("app") && it.getInt("session") == request.getInt("session") })
             assertEquals("reached", attempt.single { it.getString("event") == "reach_result" }.getString("result"))
             assertEquals("used", attempt.single { it.getString("event") == "native_result" }.getString("result"))
+            // The app could be moved to the line, so it was tried there.
+            assertEquals("line_attempt", attempt.single { it.getString("event") == "native_result" }.getString("reason"))
         }
     }
 
     @Test
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    fun clockEvidenceSaysWhenThePendingSeekIsCancelled() = runTest {
+    fun clockEvidenceSaysWhenThePendingSeekIsCancelled() = runTest(timeout = PATIENCE_SECONDS.seconds) {
         ShadowLog.setLoggable("CrosstuneClock", Log.DEBUG)
         replays(ytMusic, start = 43_270, from = 10_000, fromPlaying = false)
         val requested = CompletableDeferred<Unit>()
@@ -317,7 +322,7 @@ class PracticeCardsTest {
         cards.start(null, before = null)
         cards.readAs(listOf("よ", "そら"))
         // Asked, it's read on the dispatcher given, the dictionary loading there the first time, and not before it runs.
-        val read = checkNotNull(held.poll(60, TimeUnit.SECONDS))
+        val read = checkNotNull(held.poll(PATIENCE_SECONDS, TimeUnit.SECONDS))
         assertEquals("よるのそら", store.load().single().reading)
         read.run()
         waitFor("the line read again") { store.load().single().reading == "よのそら" }
@@ -342,14 +347,14 @@ class PracticeCardsTest {
         cards.start(null, before = null)
         // The first edit puts 夜 right, the second, made on the card as shown before the first is read, 空.
         cards.readAs(listOf("よ", "そら", "うみ"))
-        val first = checkNotNull(held.poll(60, TimeUnit.SECONDS))
+        val first = checkNotNull(held.poll(PATIENCE_SECONDS, TimeUnit.SECONDS))
         cards.readAs(listOf("よる", "から", "うみ"))
         // Meanwhile UtaTen puts 海 right, as it's sung.
         shows { it.copy(savedLines = store.reread(listOf(kept.copy(reading = "よるのそらとわだつみ", ruby = listOf(Ruby("夜", "よる"), Ruby("の"), Ruby("空", "そら"), Ruby("と"), Ruby("海", "わだつみ", Reader.SUNG)))))) }
         // Whatever the dispatcher runs first, the later edit's or the earlier's, all three stay.
         held.poll(2, TimeUnit.SECONDS)?.run()
         first.run()
-        val deadline = System.currentTimeMillis() + 60_000
+        val deadline = System.currentTimeMillis() + PATIENCE_SECONDS * 1_000
         while (store.load().single().ruby?.any { it.by == Reader.USER && it.text == "空" } != true && System.currentTimeMillis() < deadline) {
             held.poll(100, TimeUnit.MILLISECONDS)?.run()
         }
@@ -526,7 +531,7 @@ class PracticeCardsTest {
     }
 
     @Test
-    fun gradingGoesOnAndAMissedCardComesBack() = runTest {
+    fun gradingGoesOnAndAMissedCardComesBack() = runTest(timeout = PATIENCE_SECONDS.seconds) {
         keep(line("One"), line("Two"))
         // UI actions and sound callbacks share one thread in the app. This test checks grades, not audio.
         val cards = cards(source = null, player = null, cardScope = this)
@@ -601,7 +606,7 @@ class PracticeCardsTest {
         }
         val cards = cards()
         cards.start(null, before = null)
-        assertTrue(entered.await(60, TimeUnit.SECONDS))
+        assertTrue(entered.await(PATIENCE_SECONDS, TimeUnit.SECONDS))
         cards.stop()
         assertEquals(ytMusic, playback.playedApps.last())
         assertEquals(false, playback.plays.last())
@@ -616,7 +621,7 @@ class PracticeCardsTest {
         val cards = cards(source = null)
         cards.start(null, before = null)
         try {
-            assertTrue(entered.await(60, TimeUnit.SECONDS))
+            assertTrue(entered.await(PATIENCE_SECONDS, TimeUnit.SECONDS))
             val pending = checkNotNull(scope.coroutineContext[Job]) { "Expected scope.coroutineContext[Job] to be non-null" }.children.toList()
             cards.background()
             assertEquals(LineSound.PLAYED, practice?.sound)
@@ -927,7 +932,7 @@ class PracticeCardsTest {
             val cards = cards()
             cards.start(null, before = null)
             try {
-                assertTrue(entered.await(60, TimeUnit.SECONDS))
+                assertTrue(entered.await(PATIENCE_SECONDS, TimeUnit.SECONDS))
                 val pending = checkNotNull(scope.coroutineContext[Job]) { "Expected scope.coroutineContext[Job] to be non-null" }.children.filter { it.isActive }.toList()
                 assertTrue("the failed app has no repeated stop to test", pending.size >= 2)
                 leave(cards)
@@ -1029,7 +1034,7 @@ class PracticeCardsTest {
             cards.start(null, before = null)
             try {
                 if (native) waitFor("the held native preparation") { playback.followed.isNotEmpty() }
-                else assertTrue(entered.await(60, TimeUnit.SECONDS))
+                else assertTrue(entered.await(PATIENCE_SECONDS, TimeUnit.SECONDS))
                 cards.turn()
             } finally {
                 release.countDown()
@@ -1111,12 +1116,12 @@ class PracticeCardsTest {
         val held = HeldWrite(screen) { was, next -> was.practice?.sound == LineSound.PLAYING && next.practice?.sound == LineSound.PLAYING && !next.practice.turned }
         val cards = cards(state = held)
         cards.start(null, before = null)
-        assertTrue(held.holding.await(60, TimeUnit.SECONDS))
+        assertTrue(held.holding.await(PATIENCE_SECONDS, TimeUnit.SECONDS))
         // The user turns the card and grades it meanwhile: the taps wait their turn, as on the app's main thread.
         val taps = cards.later({ turn() }, { grade(Grade.GOOD) })
         held.go.countDown()
-        taps.get(60, TimeUnit.SECONDS)
-        assertTrue(held.written.await(60, TimeUnit.SECONDS))
+        taps.get(PATIENCE_SECONDS, TimeUnit.SECONDS)
+        assertTrue(held.written.await(PATIENCE_SECONDS, TimeUnit.SECONDS))
         assertEquals("Other", practice?.line?.title)
         assertEquals(MusicMetadata("Demo", "Band") to false, playback.playedSongs.last() to playback.plays.last())
         assertFalse(requireNotNull(playback.playing.value).clock.playing)
@@ -1133,14 +1138,14 @@ class PracticeCardsTest {
         sites.handler = { request ->
             if (request.url.host == "music.youtube.com") {
                 entered.countDown()
-                check(release.await(60, TimeUnit.SECONDS)) { "The held lookup was not released" }
+                check(release.await(PATIENCE_SECONDS, TimeUnit.SECONDS)) { "The held lookup was not released" }
             }
             answer(request)
         }
         val cards = cards()
         cards.start(null, before = null)
         try {
-            assertTrue(entered.await(60, TimeUnit.SECONDS))
+            assertTrue(entered.await(PATIENCE_SECONDS, TimeUnit.SECONDS))
             // The user starts the same song elsewhere while the embedded player's lookup waits.
             appPlays(spotify, speed = 1f)
             playback.plays.clear()
@@ -1190,7 +1195,9 @@ class PracticeCardsTest {
         playback.plays.clear()
         cards.backToBefore()
         assertNull(practice)
-        waitFor("it went back") { playback.seeks == listOf(4_000L) && playback.plays == listOf(true) }
+        waitFor("it asked the player to go back", seconds = 5) { playback.seeks.isNotEmpty() && playback.plays.isNotEmpty() }
+        assertEquals(listOf(4_000L), playback.seeks.toList())
+        assertEquals(listOf(true), playback.plays.toList())
     }
 
     @Test
@@ -1229,6 +1236,34 @@ class PracticeCardsTest {
         waitFor("it went back") { playback.seeks == listOf(4_000L) && playback.plays == listOf(true) }
         Thread.sleep(200)
         assertEquals(listOf(true), playback.plays.toList())
+    }
+
+    @Test
+    fun returningToAnAppWaitsForSeekingAndStopsFollowingWhenTheWaitEnds() = runTest(timeout = 5.seconds) {
+        keep(line())
+        val app = MusicService.TIDAL.packageName
+        val previous = MusicMetadata("Before", "Band")
+        for (eventuallySeeks in listOf(true, false)) {
+            val phone = FakePlayback().apply { access = true }
+            val cards = cards(source = phone, player = null, songLoadMs = 300, cardScope = this)
+            cards.start(null, before = Before(previous, 4_000, app))
+            cards.backToBefore()
+            delay(401)
+            assertEquals(listOf(previous to app), phone.songsAsked)
+            assertNull(practice)
+            val notReady = Following(PlaybackClock(0, 0), "TIDAL", canSeek = false, appPackage = app)
+            phone.playing.value = notReady
+            delay(150)
+            assertTrue(phone.seeks.isEmpty())
+            assertTrue(phone.plays.isEmpty())
+
+            if (eventuallySeeks) phone.playing.value = notReady.copy(canSeek = true)
+            delay(400)
+            assertEquals(if (eventuallySeeks) listOf(4_000L) else emptyList(), phone.seeks)
+            assertEquals(if (eventuallySeeks) listOf(true) else emptyList(), phone.plays)
+            assertTrue(phone.opened.isEmpty())
+            assertEquals(0, phone.playing.subscriptionCount.value)
+        }
     }
 
     @Test
@@ -1272,48 +1307,57 @@ class PracticeCardsTest {
     }
 
     @Test
-    fun backToBeforeInAnAppThatWontStartFromBehindKeepsItPausedAndOpensNothing() {
+    fun backToBeforeInAnAppThatWontStartFromBehindKeepsItPausedAndOpensNothing() = runTest(timeout = 5.seconds) {
         keep(line())
         val tidal = MusicService.TIDAL.packageName
         playback.access = true
         playback.startsInBackground = false
-        val cards = cards(songLoadMs = 300)
+        val cards = cards(player = null, songLoadMs = 300, cardScope = this)
         cards.start(null, before = Before(MusicMetadata("Before", "Band"), 4_000, tidal))
         cards.backToBefore()
         // TIDAL has no link of its own to open, so it is only kept paused, as it may start a moment later.
-        waitFor("it's kept paused") { tidal in playback.pausedApps }
+        delay(401)
+        assertEquals(listOf(tidal), playback.pausedApps)
+        delay(100)
+        assertTrue(playback.pausedApps.size > 1)
+        assertTrue(playback.pausedApps.all { it == tidal })
         assertTrue(playback.opened.isEmpty())
         assertTrue(playback.seeks.isEmpty())
     }
 
     @Test
-    fun backToBeforeInYouTubeMusicThatWontStartFromBehindOpensItOnTheSongsLinkOnlyOnceCrosstuneCanComeBack() {
+    fun backToBeforeInYouTubeMusicThatWontStartFromBehindOpensItOnTheSongsLinkOnlyOnceCrosstuneCanComeBack() = runTest(timeout = 10.seconds) {
         youTubeHasTheSong()
         keep(line())
         playback.access = true
         playback.startsInBackground = false
         playback.comesBackByItself = false
-        // Opened, it's given the whole wait to start, as on a phone.
-        val cards = cards()
+        val matcher = ExactMatcher(sites.inlineClient(), "AR", ioDispatcher = StandardTestDispatcher(testScheduler))
+        val cards = cards(matcher = matcher, cardScope = this)
         cards.start(null, before = Before(MusicMetadata("Demo", "Band"), 4_000, ytMusic))
-        waitForThePlayer()
+        delay(501)
+        assertTrue(player.shown.isNotEmpty())
         cards.backToBefore()
         // It can't come back over YouTube Music, so YouTube Music isn't opened: it's only kept paused.
-        waitFor("it's kept paused") { ytMusic in playback.pausedApps }
-        Thread.sleep(400)
+        delay(501)
+        assertTrue(ytMusic in playback.pausedApps)
         assertTrue(playback.opened.isEmpty())
         assertEquals(0, playback.cameBack)
 
-        // Once it can, YouTube Music is opened on the song's own link, and Crosstune comes back once it can move there.
+        // When Crosstune can come back, YouTube Music can be opened on the song's own link.
         playback.comesBackByItself = true
         keep(line("Another"))
         cards.start(null, before = Before(MusicMetadata("Demo", "Band"), 4_000, ytMusic))
         cards.backToBefore()
-        waitFor("it's opened") { playback.opened.isNotEmpty() }
-        assertEquals(ytMusic, playback.opened.single().first)
-        assertTrue(playback.opened.single().second, "demo0000000" in playback.opened.single().second)
-        playback.playing.value = Following(PlaybackClock(0, System.currentTimeMillis()), "YouTube Music", canSeek = true, appPackage = ytMusic, durationMs = 200_000)
-        waitFor("it went back") { playback.seeks == listOf(4_000L) && playback.plays.lastOrNull() == true }
+        delay(401)
+        assertEquals(listOf(ytMusic to "https://music.youtube.com/watch?v=demo0000000"), playback.opened.toList())
+        // Kept paused once asking it gave nothing, it's let play once it's opened.
+        val paused = playback.pausedApps.size
+        playback.playing.value = Following(PlaybackClock(0, 0), "YouTube Music", canSeek = true, appPackage = ytMusic, durationMs = 200_000)
+        delay(100)
+        assertEquals(paused, playback.pausedApps.size)
+        assertEquals(listOf(4_000L), playback.seeks)
+        assertEquals(true, playback.plays.lastOrNull())
         // Without Premium, YouTube Music plays only in front, so it's left there.
         assertEquals(0, playback.cameBack)
         assertTrue(playback.songsAsked.isEmpty())
@@ -2899,6 +2943,13 @@ class PracticeCardsTest {
 
 private const val SPOTIFY_ID = "1demoAAAAAAAAAAAAAAAAA"
 
+/**
+ * How long a wait for the cards lasts, a [runTest] too: as long as a busy machine may take. In a mutation run, PIT stops a test
+ * after 30 s and more, so there it's shorter: a mutant that keeps a state from coming fails the test, rather than
+ * outlast it and show as timed out. A run has only PIT on the machine, and the states come in well under a second.
+ */
+private val PATIENCE_SECONDS = if (System.getProperty("crosstune.mutationRun") == "true") 15L else 60L
+
 /** A step's offset from the line's start, as a card logs where an app played it from. */
 private val PLAYED_FROM = Regex("played the line from ([+-]?\\d+) ms")
 
@@ -2918,7 +2969,7 @@ private class HeldWrite(private val screen: MutableState<UiState>, private val h
             val hold = holds(screen.value, next) && armed.compareAndSet(true, false)
             if (hold) {
                 holding.countDown()
-                check(go.await(60, TimeUnit.SECONDS)) { "The held write was never let go" }
+                check(go.await(PATIENCE_SECONDS, TimeUnit.SECONDS)) { "The held write was never let go" }
             }
             screen.value = next
             if (hold) written.countDown()

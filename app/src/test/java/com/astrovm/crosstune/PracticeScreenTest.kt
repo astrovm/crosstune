@@ -1,10 +1,34 @@
 package com.astrovm.crosstune
 
 import android.content.Context
-import androidx.compose.ui.test.SemanticsMatcher
+import android.graphics.Bitmap
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.time.Duration.Companion.seconds
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -20,6 +44,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -34,8 +59,10 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "w411dp-h891dp-xxhdpi")
 class PracticeScreenTest {
 
+    // Bounded well under the 60 s Compose waits by default: a screen that throws as it's drawn leaves it waiting to the
+    // end, and these take a few seconds each.
     @get:Rule
-    val composeRule = createComposeRule()
+    val composeRule = createComposeRule(ComposeUiTestConfig(testTimeout = 20.seconds))
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private lateinit var rootView: android.view.View
@@ -44,10 +71,21 @@ class PracticeScreenTest {
 
     private val line = SavedLine("夜空を見上げて", reading = "よぞらをみあげて", romanized = "yozora o miagete", translation = "Looking up at the night sky", title = "Night Song", artist = "The Band", startMs = 1_000, endMs = 4_000)
 
-    private fun show(state: UiState, actions: ScreenActions = ScreenActions(), dark: Boolean = false) {
-        composeRule.setContent { rootView = androidx.compose.ui.platform.LocalView.current; CrosstuneTheme(darkTheme = dark) { PracticeScreen(state, actions) } }
+    private fun show(state: UiState, actions: ScreenActions = ScreenActions(), dark: Boolean = false, haptics: HapticFeedback? = null) {
+        composeRule.setContent {
+            rootView = androidx.compose.ui.platform.LocalView.current
+            CrosstuneTheme(darkTheme = dark) {
+                CompositionLocalProvider(LocalHapticFeedback provides (haptics ?: LocalHapticFeedback.current)) { PracticeScreen(state, actions) }
+            }
+        }
         composeRule.waitForIdle()
     }
+
+    private val density get() = context.resources.displayMetrics.density
+
+    private fun px(dp: Dp) = (dp.value * density).toInt()
+
+    private fun screen(): Bitmap = composeRule.onRoot().captureToImage().asAndroidBitmap()
 
     private fun practice(turned: Boolean = false, sound: LineSound = LineSound.NONE) =
         Practice(queue = listOf(line), total = 3, done = 1, turned = turned, sound = sound)
@@ -68,12 +106,31 @@ class PracticeScreenTest {
 
     private fun gradedByEachButton(dark: Boolean) {
         val graded = mutableListOf<Grade>()
-        show(UiState(practice = practice(turned = true), cardTypes = DEFAULT_CARD_TYPES), ScreenActions(onGradePractice = { graded += it }), dark)
-        listOf(R.string.practice_again to Grade.AGAIN, R.string.practice_hard to Grade.HARD, R.string.practice_good to Grade.GOOD, R.string.practice_easy to Grade.EASY).forEach { (label, grade) ->
-            composeRule.onNodeWithText(string(label)).performClick()
+        val felt = mutableListOf<HapticFeedbackType>()
+        val haptics = object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                felt += hapticFeedbackType
+            }
+        }
+        show(UiState(practice = practice(turned = true), cardTypes = DEFAULT_CARD_TYPES), ScreenActions(onGradePractice = { graded += it }), dark, haptics)
+        val image = screen()
+        val locale = context.resources.configuration.locales[0]
+        // AnkiDroid's fill for each grade, in light and in dark.
+        val fills = if (dark) listOf(0xFF462828, 0xFF4E3122, 0xFF2C3B2C, 0xFF223946) else listOf(0xFFFFCDD2, 0xFFFFE0B2, 0xFFC8E6C9, 0xFFB3E5FC)
+        listOf(R.string.practice_again to Grade.AGAIN, R.string.practice_hard to Grade.HARD, R.string.practice_good to Grade.GOOD, R.string.practice_easy to Grade.EASY).forEachIndexed { index, (label, grade) ->
+            val button = composeRule.onNodeWithText(string(label))
+            val bounds = button.getBoundsInRoot()
+            val fill = image.getPixel(px(bounds.left + 8.dp), px((bounds.top + bounds.bottom) / 2))
+            assertEquals(string(label), fills[index].toInt(), fill)
+            // Each says when the line's back after it.
+            button.assert(hasText(waitText(SavedLinesStore.waitFor(line, grade), locale)))
+            button.performClick()
             assertEquals(grade, graded.last())
+            // Missed is felt apart from the rest.
+            assertEquals(if (grade == Grade.AGAIN) HapticFeedbackType.Reject else HapticFeedbackType.Confirm, felt.last())
         }
         assertEquals(4, graded.size)
+        assertEquals(4, felt.size)
     }
 
     @Test
@@ -248,9 +305,11 @@ class PracticeScreenTest {
 
     @Test
     fun whenDoneItOffersTheMusicThatPlayedBeforeUnlessPracticeLeftOffThere() {
-        val before = Before(MusicMetadata("Old Song", "Old Band"), 5_000, "com.example.music")
+        val before = Before(MusicMetadata("Old Song", "Old Band", artworkUrl = "https://img.example/old.jpg"), 5_000, "com.example.music")
         val backs = mutableListOf<Unit>()
-        show(UiState(practice = Practice(total = 3, done = 3, before = before)), ScreenActions(onBackToBefore = { backs += Unit }))
+        val asked = mutableListOf<String>()
+        show(UiState(practice = Practice(total = 3, done = 3, before = before)), ScreenActions(onBackToBefore = { backs += Unit }, loadArtwork = { asked += it; null }))
+        assertEquals(listOf("https://img.example/old.jpg"), asked)
         composeRule.onNodeWithText(context.resources.getQuantityString(R.plurals.practice_done, 3, 3)).assertExists()
         composeRule.onNodeWithText(string(R.string.practice_back_to, "Old Song")).performClick()
         assertEquals(1, backs.size)
@@ -276,8 +335,180 @@ class PracticeScreenTest {
     fun caughtUpShowsItAndOffersTheCardOptionsOnALineKept() {
         show(UiState(practice = Practice(), savedLines = listOf(line), cardTypes = DEFAULT_CARD_TYPES))
         composeRule.onNodeWithText(string(R.string.practice_caught_up)).assertExists()
-        composeRule.onNodeWithContentDescription(string(R.string.practice_card_options)).assertExists()
+        // At the bar's end, where it is over a card: the button's 40dp in its 48dp touch target, in the bar's 4dp.
+        val options = composeRule.onNodeWithContentDescription(string(R.string.practice_card_options)).getBoundsInRoot()
+        assertEquals((composeRule.onRoot().getBoundsInRoot().right - 8.dp).value, options.right.value, 1f)
     }
+
+    @Test
+    fun theProgressHasABarForEachCardWithTheOnesDoneLitAndThisOneBrighterThanTheRest() {
+        var primary = Color.Unspecified
+        composeRule.setContent {
+            CrosstuneTheme {
+                primary = MaterialTheme.colorScheme.primary
+                PracticeScreen(UiState(practice = Practice(queue = listOf(line, line.copy(text = "次の行")), total = 4, done = 2), cardTypes = DEFAULT_CARD_TYPES), ScreenActions())
+            }
+        }
+        composeRule.waitForIdle()
+        val bounds = composeRule.onNodeWithContentDescription(string(R.string.practice_progress, 2, 4)).getBoundsInRoot()
+        val image = screen()
+        val y = px((bounds.top + bounds.bottom) / 2)
+        val ground = image.getPixel(px((bounds.left + bounds.right) / 2), px(bounds.top) - px(4.dp))
+        fun away(pixel: Int) = listOf(16, 8, 0).maxOf { shift -> kotlin.math.abs((pixel shr shift and 0xFF) - (ground shr shift and 0xFF)) }
+        // The bars, read along the row: where it's off the ground, and the middle of each.
+        val bars = mutableListOf<IntRange>()
+        var start = -1
+        for (x in px(bounds.left)..px(bounds.right)) {
+            val on = away(image.getPixel(x, y)) > 8
+            if (on && start < 0) start = x
+            if (!on && start >= 0) { bars += start until x; start = -1 }
+        }
+        if (start >= 0) bars += start..px(bounds.right)
+        assertEquals("bars $bars", 4, bars.size)
+        val middles = bars.map { image.getPixel((it.first + it.last) / 2, y) }
+        assertEquals(primary.toArgb(), middles[0])
+        assertEquals(primary.toArgb(), middles[1])
+        assertTrue("this card's bar isn't brighter than the rest: $middles", away(middles[2]) > away(middles[3]))
+        assertTrue(middles[2] != primary.toArgb())
+    }
+
+    @Test
+    fun theProgressShowsOnlyWhileThereIsACard() {
+        var state by mutableStateOf(UiState(practice = practice(), cardTypes = DEFAULT_CARD_TYPES, savedLines = listOf(line)))
+        composeRule.setContent { CrosstuneTheme { PracticeScreen(state, ScreenActions()) } }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(string(R.string.practice_progress, 1, 3)).assertExists()
+        // Done, and caught up, there's no card to count.
+        state = state.copy(practice = Practice(total = 3, done = 3))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(string(R.string.practice_progress, 3, 3)).assertDoesNotExist()
+        state = state.copy(practice = Practice())
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription(string(R.string.practice_progress, 0, 0)).assertDoesNotExist()
+    }
+
+    @Test
+    fun aNewCardAndACardMissedSlideInButATurnDoesNot() {
+        var state by mutableStateOf(UiState(practice = practice(), cardTypes = DEFAULT_CARD_TYPES))
+        composeRule.setContent { CrosstuneTheme { PracticeScreen(state, ScreenActions()) } }
+        composeRule.waitForIdle()
+        // Halfway through a slide, the card going and the one coming are both there.
+        fun slides(next: Practice): Boolean {
+            composeRule.mainClock.autoAdvance = false
+            state = state.copy(practice = next)
+            // A frame at a time, through the start of the slide.
+            val cards = (1..6).maxOf {
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.onAllNodesWithTag(PRACTICE_CARD_TAG).fetchSemanticsNodes().size
+            }
+            composeRule.mainClock.autoAdvance = true
+            composeRule.waitForIdle()
+            return cards == 2
+        }
+        val now = practice()
+        assertFalse(slides(now.copy(turned = true)))
+        assertTrue(slides(now.copy(queue = listOf(line.copy(text = "次の行")), done = 2)))
+        // The same card missed comes back as a new one.
+        assertTrue(slides(checkNotNull(state.practice).copy(missed = 1)))
+    }
+
+    @Test
+    fun theScreenAndTheSongTakeTheCardsCoverNotTheLastSongs() {
+        val asked = mutableListOf<String>()
+        val red = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.RED) }.asImageBitmap()
+        val card = line.copy(artworkUrl = "https://img.example/card.jpg")
+        val last = line.copy(title = "Old Song", artworkUrl = "https://img.example/old.jpg")
+        show(UiState(practice = Practice(queue = listOf(card), total = 2, lastSong = last), cardTypes = DEFAULT_CARD_TYPES), ScreenActions(loadArtwork = { url -> asked += url; red.takeIf { url == card.artworkUrl } }))
+        fun reddish(pixel: Int) = (pixel shr 16 and 0xFF) > (pixel shr 8 and 0xFF) + 60
+        // The top of the screen in the cover's color.
+        composeRule.waitUntilRunningMain(5_000) { reddish(screen().getPixel(screen().width / 2, 1)) }
+        assertFalse(last.artworkUrl in asked)
+        // And the cover itself beside the song's name.
+        val title = composeRule.onNodeWithText("Night Song", useUnmergedTree = true).getBoundsInRoot()
+        val cover = screen().getPixel(px(title.left - 8.dp - 12.dp), px((title.top + title.bottom) / 2))
+        assertTrue("no cover beside the song: ${Integer.toHexString(cover)}", reddish(cover))
+    }
+
+    @Test
+    fun aLinesFrontIsBiggerThanItsBackAndAWordKeptIsBiggestOfAll() {
+        val both = READ_IT.copy(options = CardOptions(front = CardSide(), back = CardSide()))
+        var state by mutableStateOf(UiState(practice = practice(turned = true), cardTypes = listOf(both)))
+        var type = androidx.compose.material3.Typography()
+        composeRule.setContent { CrosstuneTheme { type = MaterialTheme.typography; PracticeScreen(state, ScreenActions()) } }
+        composeRule.waitForIdle()
+        fun sizes(text: String) = composeRule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
+            mutableListOf<TextLayoutResult>().also { checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action).invoke(it) }.single().layoutInput.style.fontSize
+        }
+        assertEquals(listOf(type.headlineMedium, type.headlineSmall).map(TextStyle::fontSize), sizes(line.text))
+        // A word kept, with the whole line under it.
+        val word = line.copy(text = "夜空", line = "夜空を見上げて")
+        state = state.copy(practice = Practice(queue = listOf(word), total = 3, done = 1, turned = true))
+        composeRule.waitForIdle()
+        assertEquals(listOf(type.displaySmall, type.displaySmall).map(TextStyle::fontSize), sizes(word.text))
+    }
+
+    @Test
+    fun whileTheLinePlaysItsRingFillsOverTheLinesLength() {
+        composeRule.mainClock.autoAdvance = false
+        show(UiState(practice = Practice(queue = listOf(heard), total = 2, sound = LineSound.PLAYING), cardTypes = hearing))
+        val ring = SemanticsMatcher("a ring that fills") { node ->
+            node.config.getOrElseNullable(SemanticsProperties.ProgressBarRangeInfo) { null }.let { it != null && it != ProgressBarRangeInfo.Indeterminate }
+        }
+        fun filled() = composeRule.onNode(ring).fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
+        composeRule.mainClock.advanceTimeBy(1_500)
+        assertEquals(0.5f, filled(), 0.05f)
+        composeRule.mainClock.advanceTimeBy(2_000)
+        assertEquals(1f, filled(), 0.001f)
+    }
+
+    @Test
+    fun whileTheLinePlaysBarsAreDrawnInItsButtonAndOnceItStopsThereAreNone() {
+        composeRule.mainClock.autoAdvance = false
+        var sound by mutableStateOf(LineSound.PLAYING)
+        var bar = Color.Unspecified
+        composeRule.setContent {
+            CrosstuneTheme {
+                bar = MaterialTheme.colorScheme.onPrimaryContainer
+                PracticeScreen(UiState(practice = Practice(queue = listOf(heard), total = 2, sound = sound), cardTypes = hearing), ScreenActions())
+            }
+        }
+        composeRule.mainClock.advanceTimeBy(200)
+        val stop = composeRule.onNodeWithContentDescription(string(R.string.practice_stop))
+        val bounds = stop.getBoundsInRoot()
+        val image = screen()
+        val color = bar.toArgb()
+        // The bars, in the button's own ink, where the play glyph would be.
+        val drawn = (px(bounds.left) until px(bounds.right)).sumOf { x ->
+            (px(bounds.top) until px(bounds.bottom)).count { y -> image.getPixel(x, y) == color }
+        }
+        assertTrue("no bars", drawn > px(3.dp) * px(3.dp))
+        sound = LineSound.PLAYED
+        composeRule.mainClock.advanceTimeBy(200)
+        stop.assertDoesNotExist()
+    }
+
+    /** How many of the points round the line's button, where its ring would be, show something over the card. */
+    private fun ringAround(sound: LineSound): Int {
+        show(UiState(practice = Practice(queue = listOf(heard), total = 2, sound = sound), cardTypes = hearing))
+        val button = composeRule.onNodeWithContentDescription(string(R.string.practice_play)).getBoundsInRoot()
+        val x = px((button.left + button.right) / 2)
+        val y = px((button.top + button.bottom) / 2)
+        val image = screen()
+        // In the ring's box, past its corner, is the card under it.
+        val ground = image.getPixel(x + px(26.dp), y + px(26.dp))
+        // The ring's 3dp stroke turns 25 to 28dp out.
+        val band = px(26.5.dp)
+        return (0 until 360).count { degree ->
+            val angle = Math.toRadians(degree.toDouble())
+            image.getPixel(x + (band * kotlin.math.cos(angle)).toInt(), y + (band * kotlin.math.sin(angle)).toInt()) != ground
+        }
+    }
+
+    @Test
+    fun whileTheLineIsFoundARingTurnsAroundItsButton() = assertTrue(ringAround(LineSound.LOADING) > 0)
+
+    @Test
+    fun aLinePlayedHasNoRingAroundItsButton() = assertEquals(0, ringAround(LineSound.PLAYED))
 
     @Test
     fun caughtUpWithNothingKeptHasNoOptionsToSet() {
@@ -339,13 +570,30 @@ class PracticeScreenTest {
         // Not kana: flagged, and nothing to save.
         composeRule.onNodeWithText("夜").performTextClearance()
         composeRule.onNodeWithText("夜").performTextInput("yoru")
+        composeRule.onNodeWithText("夜").assert(flagged)
         composeRule.onNodeWithText(string(R.string.save_button)).assertIsNotEnabled()
-        // Blank: nothing to save either.
+        // Blank: nothing to save either, but nothing wrong yet.
         composeRule.onNodeWithText("夜").performTextClearance()
+        composeRule.onNodeWithText("夜").assert(!flagged)
         composeRule.onNodeWithText(string(R.string.save_button)).assertIsNotEnabled()
         composeRule.onNodeWithText("夜").performTextInput("よ")
+        composeRule.onNodeWithText("夜").assert(!flagged)
         composeRule.onNodeWithText(string(R.string.save_button)).assertIsEnabled().performClick()
         assertTrue(saved.toString(), saved == listOf("よ", "そら"))
+    }
+
+    private val flagged = SemanticsMatcher.keyIsDefined(SemanticsProperties.Error)
+
+    @Test
+    fun readingsTypedSoFarAreKeptOnATurn() {
+        val ruby = SavedLine("夜空", title = "T", artist = "A", ruby = listOf(Ruby("夜", "よる"), Ruby("の"), Ruby("空", "そら")), line = "夜の空")
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent { CrosstuneTheme { ReadingFields(ruby, {}, {}) } }
+        composeRule.onNodeWithText("夜").performTextClearance()
+        composeRule.onNodeWithText("夜").performTextInput("よ")
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.onNodeWithText("夜").assert(hasText("よ"))
+        composeRule.onNodeWithText("空").assert(hasText("そら"))
     }
 
     @Test

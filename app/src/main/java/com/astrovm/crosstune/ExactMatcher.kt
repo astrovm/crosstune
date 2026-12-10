@@ -3012,7 +3012,8 @@ internal class ExactMatcher(
         val latin = title.lowercase(Locale.ROOT)
         val withO = latin.replace('ø', 'o')
         val writtenOut = latin.replace("ø", "oe").replace("ō", "ou").replace("ū", "uu").replace("ü", "ue")
-        val spellings = listOf(withO, writtenOut).filter { it != latin }.flatMap { listOf(it, withoutLatinCredit(it)) }.distinct()
+        // A row named only by its credit leaves a blank spelling, which is no title: it would match a blank one.
+        val spellings = listOf(withO, writtenOut).filter { it != latin }.flatMap { listOf(it, withoutLatinCredit(it)) }.filter(String::isNotBlank).distinct()
         if (names.titles.any { known -> spellings.any { SongNames.same(known, it) } }) return true
         val macron = 'ō' in latin || 'ū' in latin
         return macron && names.romanizedJapanese?.let { known -> spellings.any { SongNames.same(known, it) } } == true

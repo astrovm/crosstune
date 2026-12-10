@@ -1,11 +1,14 @@
 package com.astrovm.crosstune
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import org.json.JSONArray
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -220,5 +223,22 @@ class LookupCacheTest {
         cache.keep("song", "")
         // Kept on purpose, nothing to say is kept too.
         assertEquals("", cache().get("song"))
+    }
+
+    @Test
+    fun aCancelledLookupLeavesTheKeyAvailableForTheNextAnswer() = runBlocking {
+        val cache = cache()
+        val cancelled = CancellationException("lookup stopped")
+        val answer = runCatching {
+            cache.getOrAsk("song") {
+                yield()
+                throw cancelled
+            }
+        }
+        assertSame(cancelled, answer.exceptionOrNull())
+        assertNull(cache.peek("song"))
+
+        assertEquals("found later", cache.getOrAsk("song") { "found later" })
+        assertEquals("found later", cache().peek("song"))
     }
 }

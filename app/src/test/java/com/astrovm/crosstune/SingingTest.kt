@@ -108,6 +108,7 @@ class SingingTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         MainActivity.httpClientFactory = { fake.client() }
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
@@ -158,7 +159,7 @@ class SingingTest {
     private fun model() = ViewModelProvider(checkNotNull(controller) { "Expected controller to be non-null" }.get())[MainViewModel::class.java]
 
     private fun waitUntil(condition: () -> Boolean) =
-        composeRule.waitUntil(TIMEOUT_MS) { shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
+        composeRule.waitUntilRunningMain(TIMEOUT_MS, condition)
 
     /** LRCLIB has the six lines, three seconds apart or at [times] seconds, timed for a recording [seconds] long, when it says. */
     private fun lyricsTimedFor(
@@ -483,10 +484,11 @@ class SingingTest {
     }
 
     /** Lines at [times] seconds, each heard sung [offMs] later, from where the song is as it's heard, for as long as it is, or its first [seconds]. */
-    private fun sungAt(times: List<Int>, offMs: List<Long>, seconds: Int = SingingListener.SECONDS) = SystemClock.elapsedRealtime().let { now ->
-        val at = now - startedAt + startedFromMs
-        Sung(now, lines.indices.filter { times[it] * 1_000L + offMs[it] in at until at + seconds * 1_000L }.flatMap { index ->
-            lines[index].split(' ').mapIndexed { word, text -> HeardWord(text, times[index] * 1_000L + offMs[index] + SungAlignment.HEARD_LATE_MS + word * 300L - at) }
+    private fun sungAt(times: List<Int>, offMs: List<Long>, seconds: Int = SingingListener.SECONDS, speed: Float = 1f) = SystemClock.elapsedRealtime().let { now ->
+        // Played at [speed], a while hears that much of the song, and each word comes that much later or sooner.
+        val at = ((now - startedAt) * speed).toLong() + startedFromMs
+        Sung(now, lines.indices.filter { times[it] * 1_000L + offMs[it] in at until at + (seconds * 1_000L * speed).toLong() }.flatMap { index ->
+            lines[index].split(' ').mapIndexed { word, text -> HeardWord(text, ((times[index] * 1_000L + offMs[index] + SungAlignment.HEARD_LATE_MS + word * 300L - at) / speed).toLong()) }
         })
     }
 
@@ -511,6 +513,24 @@ class SingingTest {
         assertTrue(prefs().contains("sung_heard"))
         passes(30_000)
         assertEquals(2, singing.hears)
+    }
+
+    @Test
+    fun atHalfSpeedAWhileHearsHalfAsMuchOfTheSongSoTheLinesAfterItAreHeardNext() {
+        // A while's 20 seconds hear 10 of the song: lines 2 to 8 in the first, 13 to 19 in the next, a little further off.
+        val times = listOf(2, 5, 8, 13, 16, 19)
+        lyricsTimedFor(null, times)
+        singing.answer = { sungAt(times, listOf(1_000L, 1_000L, 1_000L, 1_300L, 1_300L, 1_300L), speed = 0.5f) }
+        openLyrics()
+        plays(speed = 0.5f)
+        // Heard from just before the first line, which half speed takes twice as long to reach.
+        passes(1_000)
+        waitUntil { singing.hears == 1 && model().uiState.lyricsSynced }
+        assertFalse(prefs().contains("sung_heard"))
+        passes(30_000)
+        waitUntil { singing.hears == 2 && model().uiState.lyricLines[3].timeMs == 14_300L }
+        assertEquals(listOf(3_000L, 6_000L, 9_000L, 14_300L, 17_300L, 20_300L), model().uiState.lyricLines.map { it.timeMs })
+        assertTrue(prefs().contains("sung_heard"))
     }
 
     @Test
@@ -623,6 +643,22 @@ class SingingTest {
     }
 
     @Test
+    fun aLineInTheFirstSecondsHeardALittleLessOffThanTheRestGoesWithThem() {
+        val times = listOf(2, 5, 8, 30, 33, 36)
+        lyricsTimedFor(null, times)
+        val rest = CompletableDeferred<Sung?>()
+        // The lines heard are a nudge off as a whole, and the third 50 ms less: too little to be off by itself.
+        singing.early = { sungAt(times, listOf(150L, 150L, 100L, 150L, 150L, 150L), SingingListener.FIRST_SECONDS) }
+        singing.answer = { rest.await() }
+        openLyrics()
+        plays()
+        passes(500)
+        waitUntil { singing.hears == 1 && model().uiState.lyricLines[0].timeMs != 2_000L }
+        assertEquals(TimingLog.lastMinute(), listOf(2_150L, 5_150L, 8_150L), model().uiState.lyricLines.take(3).map { it.timeMs })
+        rest.complete(null)
+    }
+
+    @Test
     fun movedWhileTheFirstSecondsAreHeardTheyTellNothing() {
         val times = listOf(2, 5, 8, 30, 33, 36)
         lyricsTimedFor(null, times)
@@ -721,6 +757,43 @@ class SingingTest {
         waitUntil { singing.hears == 1 }
         composeRule.waitForIdle()
         assertFalse(model().uiState.lyricsSynced)
+    }
+
+    @Test
+    fun aStartSaidJustLateEnoughIsStillSure() {
+        // The app says it started from the start, as late as Crosstune can still take it for the start.
+        singing.answer = { sung(SHIFT_MS) }
+        openLyrics()
+        startedAt = SystemClock.elapsedRealtime() - MainViewModel.SURE_START_MS
+        startedFromMs = 0
+        playback.playing.value = Following(PlaybackClock(0, startedAt), "YouTube Music", canSeek = true)
+        waitUntil { singing.hears == 1 }
+        composeRule.waitForIdle()
+        assertTrue(model().uiState.lyricsSynced)
+    }
+
+    @Test
+    fun aStartSaidJustFarEnoughInIsStillSure() {
+        // The app says it starts as far into the song as Crosstune still takes for the start.
+        singing.answer = { sung(SHIFT_MS) }
+        openLyrics()
+        plays(positionMs = MainViewModel.SURE_START_MS)
+        waitUntil { singing.hears == 1 }
+        composeRule.waitForIdle()
+        assertTrue(model().uiState.lyricsSynced)
+    }
+
+    @Test
+    fun aClockSaidJustCloseEnoughToWhereItPlayedOnToHasntJumped() {
+        singing.answer = { sung(SHIFT_MS) }
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { model().uiState.lyricsSynced }
+        passes(5_000)
+        // Said again, as far ahead of where it played on to as can still be the same clock: the singing isn't heard again.
+        plays(positionMs = startedFromMs + (SystemClock.elapsedRealtime() - startedAt) + MainViewModel.SAME_CLOCK_MS)
+        passes(1_000)
+        assertEquals(1, singing.hears)
     }
 
     @Test
@@ -2781,6 +2854,18 @@ class SingingTest {
     }
 
     @Test
+    fun aLineKeptFromOtherWordsMovesToWhereItsSungOnceCopiesTimeTheWordsAnew() {
+        remixWithCopies({ true })
+        // Kept from words since changed: only where it was sung says which line it is, and no line is there till they're timed anew.
+        SavedLinesStore(prefs()).addAll(listOf(SavedLine("Far from any words", title = "Demo (2018 Remix)", artist = "Band", startMs = 13_000)))
+        openLyrics()
+        assertEquals("Demo (2018 Remix)", model().uiState.lyricsFor?.title)
+        waitUntil { !model().findingWords && keptForGood() }
+        assertEquals(10_000L, model().uiState.lyricLines.first().timeMs)
+        waitUntil { model().uiState.savedLines.singleOrNull()?.text == "Under the yellow moon" }
+    }
+
+    @Test
     fun wordsPutInTimeByHandWhileCopiesAreLookedForStayAsTheyAre() {
         val asked = CountDownLatch(1)
         val answer = CountDownLatch(1)
@@ -3264,6 +3349,31 @@ class SingingTest {
         passes(5_000)
         composeRule.waitForIdle()
         assertEquals(0, singing.hears)
+        shazam.next.trySend(Heard.Failed(AppError.MICROPHONE))
+    }
+
+    @Test
+    fun listenedAlongByHandTheSingingIsHeardOnceShazamFindsTheLead() {
+        // Timed for another release of the song: Shazam tells how far off it is first, and listens on after, as asked.
+        val times = listOf(20, 23, 26, 29, 32, 35)
+        lyricsTimedFor(90, times)
+        val shazam = FakeHearing()
+        MainActivity.hearingFactory = { shazam }
+        singing.answer = { sungAt(times, times.map { 1_000L }) }
+        openLyrics()
+        composeRule.runOnIdle { model().listenAlong() }
+        plays(durationMs = 60_000)
+        // Three hearings five seconds apart, each with the words two seconds ahead of the app.
+        for (index in 1..3) {
+            waitUntil { shazam.listens == index }
+            val now = SystemClock.elapsedRealtime()
+            shazam.next.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, checkNotNull(playback.playing.value) { "Expected playback.playing.value to be non-null" }.clock.positionAt(now) + 2_000, now, "reference"))
+            passes(5_000)
+        }
+        // On to where the words are sung.
+        passes(5_000)
+        waitUntil { singing.hears == 1 }
+        assertTrue(model().uiState.listeningAlong)
         shazam.next.trySend(Heard.Failed(AppError.MICROPHONE))
     }
 

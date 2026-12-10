@@ -60,7 +60,10 @@ class KeptWordsTest {
     fun wordsKeptOnDiskReadBackAsTheyWereLeft() {
         for (canPreview in listOf(null, false, true)) {
             val words = all.copy(canPreview = canPreview)
-            assertEquals(words, KeptWords.from(words.json()))
+            val back = checkNotNull(KeptWords.from(words.json()))
+            assertEquals(words, back)
+            // The lyrics screen reads this list when it puts the restored Japanese back in time.
+            assertEquals(listOf("晴れた日に"), back.japanese)
         }
     }
 

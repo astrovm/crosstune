@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import android.Manifest
 import android.app.AppOpsManager
 import android.app.Application
 import android.app.KeyguardManager
@@ -113,6 +114,7 @@ class TvPlayTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         // Answered at once on the thread that asks, and asked and matched in step with the screen, so the song and its
         // words are in before a test looks: no thread of their own that a busy machine can hold past a wait.
         MainActivity.httpClientFactory = { fake.inlineClient() }
@@ -228,7 +230,7 @@ class TvPlayTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         watchersBehindTheCover = playback.nowPlayingWatchers
         ShadowSettings.setCanDrawOverlays(canDraw)
-        return Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1).also { composeRule.waitForIdle() }
+        return Robolectric.buildService(FloatingLyricsService::class.java, started).create().startSettled().also { composeRule.waitForIdle() }
     }
 
     private fun overlays(service: FloatingLyricsService): List<View> =
@@ -486,6 +488,10 @@ class TvPlayTest {
         afterBack { !onPlayer() }
         composeRule.waitForIdle()
         composeRule.onNode(hasContentDescription(play) and hasClickAction()).assertIsFocused()
+        // The remote's other keys are the cover's, and one it has no use for, as play, goes on to Android, for the app playing.
+        val cover = overlays(floating.get()).single()
+        assertTrue(cover.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)))
+        assertFalse(cover.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)))
     }
 
     @Test
@@ -788,7 +794,7 @@ class TvPlayTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         ShadowSettings.setCanDrawOverlays(true)
         // The words float already, so the service keeps them rather than cover the app.
-        val floating = Robolectric.buildService(FloatingLyricsService::class.java, Intent(app, FloatingLyricsService::class.java)).create().startCommand(0, 1)
+        val floating = Robolectric.buildService(FloatingLyricsService::class.java, Intent(app, FloatingLyricsService::class.java)).create().startSettled()
         floating.get().onStartCommand(cover, 0, 2)
         composeRule.waitForIdle()
         assertFalse(FloatingLyricsService.covering)
@@ -964,12 +970,50 @@ class TvPlayTest {
         val floating = playCovered()
         playing()
         waitUntil { shown("Demo one") }
-        floating.get().onStartCommand(Intent(app, FloatingLyricsService::class.java), 0, 2)
+        floating.startSettled(Intent(app, FloatingLyricsService::class.java), 2)
         composeRule.waitForIdle()
         // A window of their own, which lets the remote's keys go on to YouTube.
         assertTrue(params(floating.get()).flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
         // The cover gone, closing the words closes nothing else.
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
+    @Test
+    fun bringingCrosstuneForwardEndsItsCoverOfTheMusicApp() {
+        launch()
+        val cover = playCovered()
+        try {
+            assertTrue(model().uiState.coveringApp)
+            checkNotNull(controller).restart().resume()
+
+            assertFalse(model().uiState.coveringApp)
+            assertNull(FloatingLyricsService.host)
+        } finally {
+            cover.destroy()
+        }
+    }
+
+    @Test
+    fun theFloatButtonLeavesOnlyTheLyricsOverTheMusicApp() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        launch()
+        val cover = playCovered()
+        try {
+            playing()
+            waitUntil { shown("Demo one") }
+            assertTrue(model().uiState.coveringApp)
+
+            click(string(R.string.floating_float))
+
+            assertFalse(model().uiState.coveringApp)
+            val started = checkNotNull(shadowOf(app).nextStartedService)
+            assertFalse(started.getBooleanExtra(FloatingLyricsService.EXTRA_COVER, false))
+            cover.startSettled(started, 2)
+            composeRule.waitForIdle()
+            assertTrue(params(cover.get()).flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+        } finally {
+            cover.destroy()
+        }
     }
 
     @Test

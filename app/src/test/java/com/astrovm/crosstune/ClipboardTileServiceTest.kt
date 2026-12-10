@@ -27,6 +27,7 @@ class ClipboardTileServiceTest {
     }
 
     @Test
+    @Config(sdk = [34])
     fun tileOpensCrosstuneToReadTheClipboard() {
         val service = Robolectric.buildService(ClipboardTileService::class.java).create().get()
         // Android 14+ hands a PendingIntent to the system's hidden Quick Settings service,

@@ -274,6 +274,31 @@ class PlayQueueTest {
     }
 
     @Test
+    fun theSecondSongCanBeRenumberedBelowTheOldFirstNumber() {
+        queue().playing()
+        plays(2, 101)
+        plays(2, 99)
+        plays(3, 100)
+        assertTrue(file.exists())
+
+        plays(50, 147)
+        plays(51, 148)
+        assertEquals(listOf(music to "https://music.youtube.com/watch?v=Song 51&list=TL"), phone.listsAsked)
+    }
+
+    @Test
+    fun aSongWithoutANumberOnlyAdvancesWhenItIsNotAmongThePartsSongs() {
+        val queue = queue()
+        runBlocking { queue.play(tracks.take(3), MusicService.YOUTUBE_MUSIC, music, 1, tracks.take(1)) }
+        plays(1, 100)
+        // The app can stop reporting a number. A named match at index zero is still the same song.
+        plays(1)
+        assertTrue(phone.listsAsked.isEmpty())
+        plays("Radio")
+        assertEquals(listOf(music to "https://music.youtube.com/watch?v=Song 2&list=TL"), phone.listsAsked)
+    }
+
+    @Test
     fun aSongTheAppGivesNoNumberIsFollowedByItsNameOnceNumbersWereSeen() {
         queue().playing()
         plays(1, 100)
@@ -446,6 +471,9 @@ class PlayQueueTest {
         val queue = queue()
         val songs = tracks.take(4)
         runBlocking { queue.play(songs, MusicService.TIDAL, tidal, 1, songs.take(1)) }
+        runBlocking { queue.playFrom(-1) }
+        assertTrue(phone.songsAsked.isEmpty())
+        assertTrue(file.exists())
         // Three are still to ask for: one past the last is nowhere, and leaves the list as it was.
         runBlocking { queue.playFrom(3) }
         assertTrue(phone.songsAsked.isEmpty())
@@ -697,6 +725,29 @@ class PlayQueueTest {
         spotifyPlays("Album", 6)
         assertEquals(1, phone.woken)
         assertEquals(listOf(false), phone.plays)
+    }
+
+    @Test
+    fun theDefaultQueueDoesNotWakeTheScreenForSpotify() {
+        val queue = PlayQueue(phone, { _, _ -> null }, { _, song -> linkOf(song) }, file, scope, Dispatchers.Unconfined)
+        runBlocking { queue.play(tracks.take(2), MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
+        spotifyPlays("Song 1", 3)
+        phone.unlocked = false
+        phone.lockless = true
+        spotifyPlays("Album", 4)
+        assertEquals(0, phone.woken)
+        assertEquals(listOf(spotify to "https://open.spotify.com/track/Song 2"), phone.opened)
+        assertEquals(listOf(false), phone.plays)
+    }
+
+    @Test
+    fun theDefaultQueueLetsTheTvAppStandInForYouTubeMusic() {
+        phone.playing.value = Following(PlaybackClock(0, 0), "YouTube", canSeek = true, appPackage = "com.google.android.youtube.tv")
+        val queue = queue()
+        runBlocking { queue.play(tracks.take(3), MusicService.YOUTUBE_MUSIC, music, 1, tracks.take(1), "Live set") }
+        val followed = runBlocking { queue.skipping(phone).follow(tracks.first()).first() }
+        assertEquals("Live set", followed?.from)
+        assertEquals(listOf("Song 2", "Song 3"), followed?.upNext?.map(Queued::title))
     }
 
     @Test
@@ -1004,6 +1055,23 @@ class PlayQueueTest {
     private fun PlaybackSource.canSkipOn(number: Int) = runBlocking { follow(MusicMetadata("Song $number", "Band")).first() }?.canSkipNext
 
     private fun PlaybackSource.skipFrom(number: Int, next: Boolean = true) = skip(MusicMetadata("Song $number", "Band"), next)
+
+    @Test
+    fun afterStoppingTheLastSongUsesTheAppsOwnSkipAgain() {
+        val queue = queue()
+        val playback = queue.skipping(phone)
+        phone.playing.value = Following(PlaybackClock(0, 0), "YouTube Music", canSeek = true, appPackage = music)
+        runBlocking { queue.play(tracks.take(3), MusicService.YOUTUBE_MUSIC, music, 1, tracks.take(1)) }
+        plays(1, 100)
+        assertEquals(true, playback.canSkipOn(1))
+
+        queue.stop()
+
+        assertEquals(false, playback.canSkipOn(1))
+        playback.skipFrom(1)
+        assertEquals(listOf(true), phone.skips)
+        assertTrue(phone.listsAsked.isEmpty())
+    }
 
     @Test
     fun skippingOnFromAPartsLastSongPlaysTheNextPartAtOnce() {

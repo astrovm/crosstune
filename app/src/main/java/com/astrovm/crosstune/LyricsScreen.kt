@@ -92,6 +92,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Button
+import androidx.compose.material3.ColorScheme
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -2529,7 +2531,7 @@ internal class LineHelp(
     /** How big [readings] are beside the words they're over. */
     val readingScale: Float = READING_SCALE,
     /** Whether romaji is spelled as typed rather than as said. */
-    val romajiTyped: Boolean = false,
+    private val romajiTyped: Boolean = false,
     /** How big [translation] is, beside how it starts. */
     val translationScale: Float = 1f
 ) {
@@ -2651,13 +2653,14 @@ private fun LyricLineText(
 
 /** A line of [text]'s style, as big as [look] and the words' [scale] make it: on a [page], as it is while the song isn't followed, a little smaller. */
 internal fun lineStyle(headline: TextStyle, look: WordsLook, page: Boolean, scale: Float, centered: Boolean, text: String): TextStyle {
-    // Words with no timings, a page to read rather than lines to follow, are a little smaller.
-    val size = look.size * (if (page) 22f / 26f else 1f) * scale
+    // Words with no timings, a page to read rather than lines to follow, are a little smaller and lighter.
+    val (sizeBy, weight) = if (page) 22f / 26f to FontWeight.SemiBold else 1f to FontWeight.Bold
+    val size = look.size * sizeBy * scale
     return headline.copy(
         fontSize = size,
         // Rows of a line close together and lines further apart, so a line that wraps still reads as one.
         lineHeight = size * WORDS_ROWS,
-        fontWeight = if (page) FontWeight.SemiBold else FontWeight.Bold,
+        fontWeight = weight,
         // Rows of about even length, broken between words, so no word or kana is left alone on the last.
         lineBreak = LineBreak.Heading,
         textAlign = alignment(centered)
@@ -2735,10 +2738,12 @@ private fun LineWords(
     help: LineHelp?,
     style: TextStyle
 ) {
+    val reading = help?.reading
     val ruby = help?.rubyFor(text, chords)
     val readingScale = help?.readingScale ?: READING_SCALE
-    if (instead != null) {
-        LineInstead(LyricLine(timeMs, text), instead, nextMs, chords, help, style)
+    // Shown in kana or Latin letters, those are worked out from its reading.
+    if (instead != null && reading != null) {
+        LineInstead(LyricLine(timeMs, text), instead, nextMs, chords, reading.parts, style)
     } else if (chords != null && !chords.isEmpty) {
         // Chords sit over the letters they're played on, above the readings when those show too.
         ChordedLine(LyricLine(timeMs, text, words), nextMs, chords, sung, style, ruby, readingScale)
@@ -2761,11 +2766,12 @@ private fun drawnLine(text: String, instead: String?, help: LineHelp?, chords: L
 private fun LineHelp.rubyFor(text: String, chords: LineChords?): List<Ruby>? =
     reading?.parts?.takeIf { readings && it.any { part -> part.reading != null } && (chords == null || chords.isEmpty || it.joinToString("") { part -> part.text } == text) }
 
-/** A [line] shown in kana or Latin letters [instead]: its chords move with the words they're over. */
+/** A [line] shown in kana or Latin letters [instead], read as [parts]: its chords move with the words they're over. */
 @Composable
-private fun LineInstead(line: LyricLine, instead: String, nextMs: Long?, chords: LineChords?, help: LineHelp?, style: TextStyle) {
-    val moved = chords?.takeUnless { it.isEmpty }?.let { ChordSheets.onto(it, line.text, instead, help?.reading?.parts) }
-    if (moved != null) ChordedLine(LyricLine(line.timeMs, instead), nextMs, moved, null, style, null, help?.readingScale ?: READING_SCALE)
+private fun LineInstead(line: LyricLine, instead: String, nextMs: Long?, chords: LineChords?, parts: List<Ruby>, style: TextStyle) {
+    val moved = chords?.takeUnless { it.isEmpty }?.let { ChordSheets.onto(it, line.text, instead, parts) }
+    // No readings go over them, so how big those would be doesn't matter.
+    if (moved != null) ChordedLine(LyricLine(line.timeMs, instead), nextMs, moved, null, style, null, READING_SCALE)
     else Text(instead, style = style, color = MaterialTheme.colorScheme.onSurface)
 }
 
@@ -3918,11 +3924,12 @@ private fun SongMeaning(state: UiState, actions: ScreenActions) {
  */
 @Composable
 private fun WordsToKnow(state: UiState, actions: ScreenActions) {
-    val asking = state.learning.wordsToKnow
-    val found = asking?.value
+    // Not asked for yet, they show as being found.
+    val asking = state.learning.wordsToKnow ?: Asking()
+    val found = asking.value
     val song = state.lyricsFor
     when {
-        asking?.failed == true -> {
+        asking.failed -> {
             Text(stringResource(R.string.lyrics_words_to_know_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
             OutlinedButton(onClick = actions.onFindWordsToKnow, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.retry_button)) }
         }
@@ -3938,10 +3945,8 @@ private fun WordsToKnow(state: UiState, actions: ScreenActions) {
                     Text(word.meaning, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 }
                 IconButton(onClick = { actions.onToggleSavedWord(word) }) {
-                    AppIcon(
-                        if (saved) R.drawable.ic_bookmark_added else R.drawable.ic_bookmark,
-                        contentDescription = stringResource(if (saved) R.string.lyrics_word_saved else R.string.lyrics_save_word, word.word)
-                    )
+                    val (icon, label) = if (saved) R.drawable.ic_bookmark_added to R.string.lyrics_word_saved else R.drawable.ic_bookmark to R.string.lyrics_save_word
+                    AppIcon(icon, contentDescription = stringResource(label, word.word))
                 }
             }
         }
@@ -3951,15 +3956,15 @@ private fun WordsToKnow(state: UiState, actions: ScreenActions) {
 /** Who the song's artist is, as ChatGPT writes it from the web; or that it couldn't, with a way to ask again. */
 @Composable
 private fun AboutArtist(state: UiState, actions: ScreenActions) {
-    val about = state.learning.artist
+    // Not asked for yet, it shows as being written.
+    val about = state.learning.artist ?: LineExplanation(MainViewModel.SONG)
     Text(state.lyricsFor?.artist.orEmpty(), style = MaterialTheme.typography.titleMedium)
-    if (about?.failed != true) {
-        ExplanationCard(about ?: LineExplanation(MainViewModel.SONG)) { SheetView(sheet(it)) }
-    }
-    if (about?.failed == true) {
+    if (about.failed) {
         Text(stringResource(R.string.lyrics_about_artist_failed), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+    } else {
+        ExplanationCard(about) { SheetView(sheet(it)) }
     }
-    if (about?.mayAskAgain == true) {
+    if (about.mayAskAgain) {
         OutlinedButton(onClick = actions.onAboutArtist, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.retry_button)) }
     }
 }

@@ -112,7 +112,7 @@ internal class MainViewModel(
     /** Where a song's words are translated; nullable so tests need no translation service. */
     private val translator: Translator? = null,
     /** The language words are translated into: the app's. */
-    private val translationLanguage: () -> String = { Translator.languageOf(java.util.Locale.getDefault()) },
+    private val translationLanguage: () -> String,
     /** The ChatGPT account the AI features use; nullable so tests need none. */
     private val chatGpt: ChatGpt? = null,
     /** What the AI features ask ChatGPT, with that account. */
@@ -134,7 +134,7 @@ internal class MainViewModel(
     /** Where a newer Crosstune is looked for; null for a copy an app store updates. */
     private val updates: UpdateChecker? = null,
     /** Calibration may use the microphone only when its permission has already been granted. */
-    private val mayCalibrate: () -> Boolean = { false },
+    private val mayCalibrate: () -> Boolean,
     /** Whether Shizuku or root let Crosstune hear the phone's own sound cleanly, as playback capture. */
     private val mayCapture: () -> Boolean,
     /** Keeps the phone's own sound to hear under a cover, see [hearUnderCover]; nullable so tests need none. */
@@ -166,8 +166,8 @@ internal class MainViewModel(
     private val qobuzNumbers: QobuzNumbers? = null,
     /** The songs, albums and playlists kept for offline; nullable so tests need none. */
     private val offline: OfflineSongs? = null,
-    /** Makes the small YouTube player a card's line plays in when its music app can't move to it; nullable so tests need none. */
-    newLinePlayer: (() -> LinePlayer)? = null,
+    /** Makes the small YouTube player a card's line plays in when its music app can't move to it; null when a test needs none. */
+    newLinePlayer: (() -> LinePlayer)?,
     practiceClockLog: PracticeClockLog = PracticeClockLog(false),
     /** Deletes leftover download temp files at app start, off the main thread; nullable so tests need none. */
     private val sweepStaleDownloads: (() -> Unit)? = null
@@ -646,14 +646,14 @@ internal class MainViewModel(
         uiState = uiState.copy(chatGpt = uiState.chatGpt.copy(models = models, model = model))
     }
 
-    /** Asks [slug] from now on: the words are translated again, and lines explained again, by it. */
+    /** Asks [slug] from now on: the words are translated again, and lines, the song and its artist explained again, by it. */
     fun pickChatGptModel(slug: String) {
         val account = chatGpt ?: return
         preferences.edit { putString(KEY_CHATGPT_MODEL, slug) }
         account.picked = slug
         tutoring.stopExplaining()
         uiState = uiState.copy(chatGpt = uiState.chatGpt.copy(model = slug))
-        translateAgain(uiState.learning.copy(explanation = null, songExplanation = null))
+        translateAgain(uiState.learning.copy(explanation = null, songExplanation = null, artist = null))
     }
 
     fun signOutOfChatGpt() {
@@ -674,7 +674,7 @@ internal class MainViewModel(
     private var pendingPlay = false
 
     /** What was last looked up, and how, for Try again. */
-    private data class Request(val input: LinkInput, val openWhenReady: Boolean, val destination: Destination?, val here: Boolean)
+    private class Request(val input: LinkInput, val openWhenReady: Boolean, val destination: Destination?, val here: Boolean)
 
     /**
      * The user's choices and which sources Crosstune opens, which are quick to read, so anything
@@ -897,7 +897,7 @@ internal class MainViewModel(
      * link had been pasted.
      */
     fun chooseSong(song: MusicMetadata) {
-        dismissSongSearch()
+        // Resolving it closes the search.
         // The field shows the link about to be resolved, so a chosen song reads like a pasted one.
         song.url?.let { MusicLinks.parse(it) }?.let { parsed ->
             uiState = uiState.copy(linkText = (parsed as? LinkInput.Link)?.link?.url ?: song.url)
@@ -1041,9 +1041,9 @@ internal class MainViewModel(
     }
 
     fun retry() {
-        val (input, openWhenReady, destination, here) = lastRequest ?: return
+        val request = lastRequest ?: return
         val fromAnotherApp = uiState.fromAnotherApp
-        resolve(input, openWhenReady, destination, here = here)
+        resolve(request.input, request.openWhenReady, request.destination, here = request.here)
         // Tried again, a link from another app still goes back there with Back.
         uiState = uiState.copy(fromAnotherApp = fromAnotherApp)
     }
@@ -1643,7 +1643,8 @@ internal class MainViewModel(
     private suspend fun untilByEar() {
         while (now() < nextByEarAtMs) {
             val with = unheardWith ?: return delay(nextByEarAtMs - now())
-            delay(minOf(EARS_CHECK_MS, nextByEarAtMs - now()))
+            // Never a wait of nothing, which would check the ears again and again with no time gone by.
+            delay(minOf(EARS_CHECK_MS, nextByEarAtMs - now()).coerceAtLeast(1))
             if (with != earsNow()) {
                 quietByEar = 0
                 nextByEarAtMs = now()
@@ -1977,7 +1978,7 @@ internal class MainViewModel(
      * it in Recent, so it shows them all straight away next time.
      */
     private fun loadTrackCovers() {
-        coverJob?.cancel()
+        // No covers are being looked for here: what shows a link stopped the ones before first, in cancelContentWork.
         val link = uiState.link ?: return
         val result = uiState.result?.takeIf { it.type == ItemType.PLAYLIST } ?: return
         val missing = result.tracks.indices.filter { result.tracks[it].artworkUrl == null }.take(MAX_COVER_LOOKUPS)
@@ -2008,10 +2009,10 @@ internal class MainViewModel(
 
     /** A destination or exact-match preference change prepares the current result again. */
     private fun prepareResultDestination() {
+        // Stopping the track work also says nothing is being matched any more.
         cancelTrackWork()
         if (uiState.result == null || uiState.showDestinationPicker) return
         job?.cancel()
-        uiState = uiState.copy(isMatching = false)
         viewModelScope.launchKept({ job = it }) { prepareResult() }
     }
 
@@ -3261,8 +3262,9 @@ internal class MainViewModel(
      * them is worked out, as it still is while Android lets the app run, e.g. timing them better.
      */
     fun keep() {
-        val busy = listOfNotNull(lyricsJob, readingsJob, restoreJob, translationJob, chordsJob).filter { it.isActive }
-        if (busy.isEmpty()) keepShown() else viewModelScope.launch { busy.joinAll(); keep() }
+        // One at a time, as one that ends can start another, e.g. the translation once the words are found.
+        val busy = listOfNotNull(lyricsJob, readingsJob, restoreJob, translationJob, chordsJob).firstOrNull { it.isActive }
+        if (busy == null) keepShown() else viewModelScope.launch { busy.join(); keep() }
     }
 
     /**
@@ -3759,8 +3761,8 @@ internal class MainViewModel(
      */
     private fun learnsGap(app: Following): Boolean {
         val words = wordsMs ?: return false
-        val shown = uiState.lyricsFor ?: return false
-        return !app.video && app.durationMs != null && found?.timedFor(app.durationMs) == true && syncPoints.isEmpty() && !gapStore.knows(shown, words)
+        return !app.video && app.durationMs != null && found?.timedFor(app.durationMs) == true && syncPoints.isEmpty() &&
+            uiState.lyricsFor?.let { !gapStore.knows(it, words) } == true
     }
 
     /** How long the recording the words are timed for is, when they're timed and say. */
@@ -6560,7 +6562,7 @@ internal class MainViewModel(
 
     /** Asks for the translation again, after it couldn't be done. */
     fun retryTranslation() {
-        uiState = uiState.copy(learning = uiState.learning.copy(translationFailed = false))
+        // The translation starts at once, and says it's no longer failed as it does.
         learn()
     }
 

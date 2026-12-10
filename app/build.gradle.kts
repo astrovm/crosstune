@@ -1,4 +1,6 @@
 import java.lang.management.ManagementFactory
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.zip.ZipFile
 import kotlinx.kover.gradle.plugin.dsl.CoverageUnit
 import org.gradle.api.artifacts.FileCollectionDependency
@@ -359,6 +361,95 @@ val songCheck = tasks.register<Test>("songCheck") {
     providers.gradleProperty("readingsauditOut").orNull?.let { systemProperty("readingsaudit.out", it) }
     testLogging.showStandardStreams = true
     outputs.upToDateWhen { false }
+}
+
+// The census of the app's mutants (ExcludedLinesTest, in tools/pitest-changed-lines) reads the classes the Kotlin compiler
+// leaves. They're the app's code only if the compile ran on what it reads now and nothing changed them since. So the compile
+// itself notes a hash of all it read, each file by its path and bytes and the settings that change what it writes (the
+// compiler's flags, its plugins' options, the JDK's version), and a hash of the classes it wrote. kotlinInputsNow hashes
+// what it would read now, without compiling. A compile left out (-x), or taken as up to date when it wasn't, leaves an
+// older note, which the census then fails on. The compile makes each of its outputs a folder before it runs, so its note
+// is a file in one. What runs as the tasks run holds only files, file lists and lazy values, and the hashing lives in an
+// object, so the configuration cache can store them.
+object CompileNote {
+    fun inputs(files: Set<File>, root: File, settings: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        // Files in the checkout by their path in it, so a copy of the checkout reads the same; the rest, as the Gradle
+        // cache's jars, by name, as their path there differs from one machine to another.
+        files.flatMap { if (it.isDirectory) it.walk().filter(File::isFile).toList() else listOf(it) }.filter(File::isFile)
+            .map { (if (it.startsWith(root)) it.relativeTo(root).invariantSeparatorsPath else it.name) to it }
+            .sortedWith(compareBy({ it.first }, { it.second.path })).forEach { (name, file) -> add(digest, name, file) }
+        digest.update(settings.toByteArray())
+        return HexFormat.of().formatHex(digest.digest())
+    }
+
+    // Each file under [dir] by its path in it and its bytes, as ExcludedLinesTest.treeHash reads them again.
+    fun tree(dir: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        dir.walk().filter(File::isFile).map { it.relativeTo(dir).invariantSeparatorsPath to it }.sortedBy { it.first }
+            .forEach { (name, file) -> add(digest, name, file) }
+        return HexFormat.of().formatHex(digest.digest())
+    }
+
+    private fun add(digest: MessageDigest, name: String, file: File) {
+        digest.update(name.toByteArray())
+        digest.update(0)
+        digest.update(file.readBytes())
+        digest.update(0)
+    }
+
+    // The compile's settings that change the classes it writes, one a line, an unset one empty.
+    fun settings(task: org.jetbrains.kotlin.gradle.tasks.KotlinCompile): Provider<String> {
+        val options = task.compilerOptions
+        val parts: List<Provider<String>> = listOf(
+            options.freeCompilerArgs.map { "freeCompilerArgs=$it" },
+            options.optIn.map { "optIn=$it" },
+            options.jvmTarget.map { "jvmTarget=$it" },
+            options.jvmDefault.map { "jvmDefault=$it" },
+            options.languageVersion.map { "languageVersion=$it" },
+            options.apiVersion.map { "apiVersion=$it" },
+            options.javaParameters.map { "javaParameters=$it" },
+            options.progressiveMode.map { "progressiveMode=$it" },
+            options.moduleName.map { "moduleName=$it" },
+            task.kotlinJavaToolchain.javaVersion.map { "jdk=$it" },
+            task.pluginOptions.map { configs ->
+                "plugins=" + configs.flatMap { config -> config.allOptions().flatMap { (plugin, options) -> options.map { "$plugin:${it.key}=${it.value}" } } }.sorted()
+            },
+        )
+        return parts.map { it.orElse("") }.reduce { all, part -> all.zip(part) { a, b -> "$a\n$b" } }
+    }
+}
+
+val kotlinCompiled = layout.buildDirectory.dir("crosstune/kotlin-compiled")
+val kotlinInputsNowFile = layout.buildDirectory.file("crosstune/kotlin-inputs-now.txt")
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.name == "compileDebugKotlin" }.configureEach {
+    outputs.dir(kotlinCompiled).withPropertyName("crosstuneCompiled")
+    val note = kotlinCompiled.get().file("note.txt").asFile
+    val classes = destinationDirectory
+    val read = inputs.files
+    val settings = CompileNote.settings(this)
+    val checkout = rootDir
+    doLast {
+        note.parentFile.mkdirs()
+        note.writeText("inputs ${CompileNote.inputs(read.files, checkout, settings.get())}\nclasses ${CompileNote.tree(classes.get().asFile)}\n")
+    }
+}
+
+tasks.register("kotlinInputsNow") {
+    val compile = tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().getByName("compileDebugKotlin")
+    // What makes the files the compile reads, as resources' R classes, runs first; the compile itself doesn't.
+    val read = compile.inputs.files
+    inputs.files(read).withPropertyName("read")
+    val settings = CompileNote.settings(compile)
+    val checkout = rootDir
+    val now = kotlinInputsNowFile.get().asFile
+    outputs.file(now)
+    outputs.upToDateWhen { false }
+    doLast {
+        now.parentFile.mkdirs()
+        now.writeText(CompileNote.inputs(read.files, checkout, settings.get()) + "\n")
+    }
 }
 
 // Robolectric's Android runtimes, one for each SDK level the tests run on, fetched by Gradle and kept

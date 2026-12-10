@@ -62,7 +62,7 @@ class LyricsWordKeptTest {
         if (restoring == null) compose.setContent(screen) else restoring.setContent(screen)
         compose.waitForIdle()
         compose.onNodeWithText("Night sky").performTouchInput { longClick() }
-        compose.waitUntil(5_000) { runCatching { compose.onNode(card).performFirstLinkClick() }.isSuccess }
+        compose.waitUntilRunningMain(5_000) { runCatching { compose.onNode(card).performFirstLinkClick() }.isSuccess }
         compose.waitForIdle()
         assertTrue("The word isn't shown", shown("the heavens"))
     }

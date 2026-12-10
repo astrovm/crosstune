@@ -401,7 +401,8 @@ internal object SungAlignment {
         val from = heard.first().second - LINE_OFF_MS
         val to = latestMs(heard) + LINE_OFF_MS
         val near = lines.indices.filter { lines[it].heard && lines[it].timeMs + shiftMs in from..to }
-        val timed = near.flatMapIndexed { at, line -> wordsOf(lines[line], near.getOrNull(at + 1)?.let { lines[it].timeMs }, line) }
+        // When a line's later words are guessed to be sung tells nothing here, so the next line's start isn't needed.
+        val timed = near.flatMap { line -> wordsOf(lines[line], null, line) }
         val pairs = matched(heard.map { it.first }, timed.map { it.text })
         val matchedHeard = pairs.map { it.first }.toSet()
         return pairs.groupBy { (_, t) -> timed[t].line }.mapNotNull { (line, its) ->
@@ -481,6 +482,7 @@ internal object SungAlignment {
         val timed = lines.indices.flatMap { line -> wordsOf(lines[line], lines.getOrNull(line + 1)?.timeMs, line) }
         val tries = heard.flatMap { (text, at) -> timed.filter { it.text == text }.map { at - it.guessMs } }.map { it / FAR_STEP_MS * FAR_STEP_MS }.distinct()
         val found = tries.mapNotNull { offset ->
+            // Near reads only when lines and their words start, so their ends stay.
             near(heard, lines.map { it.copy(timeMs = it.timeMs + offset, words = it.words.map { word -> word.copy(timeMs = word.timeMs + offset) }) }, starts)
                 ?.let { (shift, matching) -> offset + shift to matching }
         }.sortedByDescending { it.second }
@@ -497,7 +499,8 @@ internal object SungAlignment {
         val here = lines.filterIndexed { index, line ->
             line.timeMs <= lastMs && (lines.getOrNull(index + 1)?.timeMs ?: Long.MAX_VALUE) > heard.first().second
         }
-        val timed = here.indices.flatMap { line -> wordsOf(here[line], here.getOrNull(line + 1)?.timeMs, line) }
+        // Which words only: not when, nor which line.
+        val timed = here.flatMap { wordsOf(it, null, 0) }
         return matched(heard.map { it.first }, timed.map { it.text }).size
     }
 
@@ -555,7 +558,7 @@ internal object SungAlignment {
     /** Which of [heard] match which of [timed], in order, as many as can: index pairs. */
     private fun matched(heard: List<String>, timed: List<String>): List<Pair<Int, Int>> {
         val most = Array(heard.size + 1) { IntArray(timed.size + 1) }
-        for (h in heard.indices.reversed()) for (t in timed.indices.reversed()) {
+        for (h in heard.lastIndex downTo 0) for (t in timed.lastIndex downTo 0) {
             most[h][t] = if (heard[h] == timed[t]) most[h + 1][t + 1] + 1 else maxOf(most[h + 1][t], most[h][t + 1])
         }
         val pairs = mutableListOf<Pair<Int, Int>>()

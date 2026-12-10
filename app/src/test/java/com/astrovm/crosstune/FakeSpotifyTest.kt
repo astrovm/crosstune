@@ -5,10 +5,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
+@RunWith(RobolectricTestRunner::class)
 class FakeSpotifyTest {
     @Test
     fun aHandlerReadsItsOwnRequestsBodyEvenWhenAnotherArrivesMeanwhile() {

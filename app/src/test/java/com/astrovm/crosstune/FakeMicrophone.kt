@@ -34,6 +34,8 @@ internal class FakeMicrophone(private val works: Boolean = true) : Microphone {
             private var at = 0
 
             override fun read(buffer: ShortArray, offset: Int, count: Int): Int {
+                // Like the phone's own, asked for no sound it gives none at once, rather than wait for more.
+                if (count == 0) return 0
                 if (at == chunk.size) {
                     chunk = sound.take()
                     at = 0

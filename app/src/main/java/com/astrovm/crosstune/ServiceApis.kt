@@ -75,11 +75,13 @@ internal class ServiceApis(
     suspend fun tidalTracks(type: ItemType, id: String): List<MusicMetadata> {
         val path = if (type == ItemType.ALBUM) "albums/$id/tracks" else "playlists/$id/tracks"
         val tracks = mutableListOf<MusicMetadata>()
-        while (tracks.size < MAX_TRACKS) {
-            val page = tidal(path, mapOf("limit" to PAGE.toString(), "offset" to tracks.size.toString()))
+        // Each page starts after the last one's songs, those with no name too, so none is asked for twice.
+        repeat(MAX_TRACKS / PAGE) { index ->
+            val offset = index * PAGE
+            val page = tidal(path, mapOf("limit" to PAGE.toString(), "offset" to offset.toString()))
             val items = page.optJSONArray("items").objects()
             tracks += items.mapNotNull(::tidalTrack)
-            if (items.size < PAGE || tracks.size >= page.optInt("totalNumberOfItems")) break
+            if (items.size < PAGE || offset + items.size >= page.optInt("totalNumberOfItems")) return tracks
         }
         return tracks
     }
@@ -197,7 +199,8 @@ internal class ServiceApis(
             "oauth_timestamp" to nowSeconds().toString(),
             "oauth_version" to "1.0"
         )
-        val normalized = all.entries.map { encode(it.key) to encode(it.value) }.sortedWith(compareBy({ it.first }, { it.second }))
+        // By name alone: a map's names are each there once.
+        val normalized = all.entries.map { encode(it.key) to encode(it.value) }.sortedBy { it.first }
             .joinToString("&") { "${it.first}=${it.second}" }
         val base = listOf(method, encode(url), encode(normalized)).joinToString("&")
         val mac = Mac.getInstance("HmacSHA1").apply { init(SecretKeySpec("${encode(AUDIOMACK_SECRET)}&".toByteArray(), "HmacSHA1")) }

@@ -2,6 +2,10 @@ package com.astrovm.crosstune
 
 import android.app.Application
 import android.app.AlarmManager
+import android.content.ComponentName
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -10,6 +14,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowAlarmManager
 import java.io.ByteArrayInputStream
@@ -19,6 +24,12 @@ import java.io.ByteArrayInputStream
 class OneTapSetupTest {
 
     private val app: Application = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun theAppOffersShizukuBeforeRootWhenEitherCanSetItUp() {
+        // One-tap setup takes the first ready adapter. The app must offer the non-root choice first.
+        assertEquals(listOf(false, true), MainActivity.shellFactory().map(Shell::root))
+    }
 
     @Test
     fun aCommandsOutputIsReadToItsEnd() {
@@ -49,11 +60,29 @@ class OneTapSetupTest {
     }
 
     @Test
+    @Config(sdk = [33])
     fun floatingLyricsAskAboutNotificationsOnlyWhereAndroidDoes() = runBlocking {
         val shell = FakeShell()
         assertTrue(OneTapSetup(app, listOf(shell)).setUp(emptyList(), links = false, follow = false, microphone = false, floating = true, exact = false))
         assertEquals(listOf("appops", "appops", "pm"), shell.ran.map { it.first() })
         assertTrue(shell.ran.last().contains(android.Manifest.permission.POST_NOTIFICATIONS))
+    }
+
+    @Test
+    @Config(sdk = [30, 31])
+    fun aStoppedShizukuIsOnlyOfferedOnAndroid12AndLater() {
+        val shell = FakeShell(ready = false)
+        val setup = OneTapSetup(app, listOf(shell))
+        assertFalse(setup.shizukuStopped())
+        val name = OneTapSetup.SHIZUKU_PACKAGE
+        val pm = shadowOf(app.packageManager)
+        pm.installPackage(installedApp(name, "Shizuku"))
+        val launcher = ComponentName(name, "$name.Launcher")
+        pm.addActivityIfNotPresent(launcher)
+        pm.addIntentFilterForActivity(launcher, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        assertEquals(Build.VERSION.SDK_INT == 31, setup.shizukuStopped())
+        shell.ready = true
+        assertFalse(setup.shizukuStopped())
     }
 
     @Test

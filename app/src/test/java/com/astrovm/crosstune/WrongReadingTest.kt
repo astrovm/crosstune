@@ -131,7 +131,7 @@ class WrongReadingTest {
     fun aWordTappedInALineUtaTenPutRightReadsAsTheLineShowsIt() {
         val sung = LineReading(listOf(Ruby("花", "はな", Reader.SUNG), Ruby("の"), Ruby("空", "そら")), "はなのそら", "hana no sora")
         open(with(null, listOf(sung)))
-        compose.waitUntil(5_000) { runCatching { compose.onAllNodes(hasText("花")).onLast().performFirstLinkClick() }.isSuccess }
+        compose.waitUntilRunningMain { runCatching { compose.onAllNodes(hasText("花")).onLast().performFirstLinkClick() }.isSuccess }
         assertEquals(Word("花", "はな", "hana", by = listOf(Reader.SUNG), lookupKana = "はな"), looked.last())
     }
 

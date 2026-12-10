@@ -684,7 +684,7 @@ class LyricsFocusOnTvTest {
         focus(line(text))
         press(Key.ShiftLeft)
         line(text).performSemanticsAction(SemanticsActions.OnLongClick)
-        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntilRunningMain(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
         wordsOfTheCard().onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
         rule.waitForIdle()
         wordsOfTheCard().onFirst().assertIsFocused()
@@ -706,7 +706,7 @@ class LyricsFocusOnTvTest {
         focus(line("The third made up line"))
         press(Key.ShiftLeft)
         line("The third made up line").performSemanticsAction(SemanticsActions.OnLongClick)
-        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntilRunningMain(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         // The card starts on the first of the words, as it's for them; the word the remote's on shows it, as it moves.
         assertOnlyFocused(wordsOfTheCard().onFirst())
@@ -749,7 +749,7 @@ class LyricsFocusOnTvTest {
         } finally {
             held.countDown()
         }
-        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntilRunningMain(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         assertOnlyFocused(wordsOfTheCard().onFirst())
     }
@@ -768,7 +768,7 @@ class LyricsFocusOnTvTest {
         focus(line("The third made up line"))
         press(Key.ShiftLeft)
         line("The third made up line").performSemanticsAction(SemanticsActions.OnLongClick)
-        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntilRunningMain(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         letGoOfTheSelectHeld()
         assertEquals("Pressed in the card", emptyList<String>(), pressedInTheCard)
@@ -793,7 +793,7 @@ class LyricsFocusOnTvTest {
         } finally {
             held.countDown()
         }
-        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntilRunningMain(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         assertOnlyFocused(wordsOfTheCard().onFirst())
     }
@@ -812,7 +812,7 @@ class LyricsFocusOnTvTest {
         } finally {
             held.countDown()
         }
-        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntilRunningMain(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         assertOnlyFocused(saveLine)
     }
@@ -829,7 +829,7 @@ class LyricsFocusOnTvTest {
         show(following = null)
         studyAWordOf("The first made up line")
         change { written(it, 0, "A first line written again") }
-        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntilRunningMain(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
         rule.waitForIdle()
         assertTrue("The card closed", cardOpen())
         assertOnlyFocused(saveLine)
@@ -967,7 +967,7 @@ class LyricsFocusOnTvTest {
         show(following = null)
         studyAWordOf("The third made up line")
         change { written(it, 2, "A third line written again") }
-        rule.waitUntil(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntilRunningMain(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
         back()
         assertOnlyFocused(line("A third line written again"))
     }
