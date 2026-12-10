@@ -3002,6 +3002,11 @@ internal class MainViewModel(
     private var gapMatch: String? = null
     private var autoCalibrating = false
     private var calibrationAttempted = false
+    /**
+     * The song whose lining up by itself was stopped as the app played it no more, as for an ad. That isn't giving up: while the
+     * song stays open, its words aren't taken as off, and it starts again once the song plays.
+     */
+    private var liningCutShort: MusicMetadata? = null
 
     private var nextJob: Job? = null
 
@@ -4571,10 +4576,14 @@ internal class MainViewModel(
      */
     private fun needsLead(app: Following) = app.video || found?.timedFor(app.durationMs) == false
 
-    /** Whether [song]'s lines are timed for a recording not as long as the one playing (the app's own, for a video), so likely off, and not put right yet. */
+    /**
+     * Whether [song]'s lines are timed for a recording not as long as the one playing (the app's own, for a video), so likely off, and
+     * not put right yet. Not while Shazam lines them up, a music app's release or a video by itself: once it's done without a lead
+     * it trusts, as a video lined up by a guess from one hearing is, they are, and putting them in time by hand is offered then.
+     */
     private fun timedForAnother(song: MusicMetadata) =
         foundLines.isNotEmpty() && syncPoints.isEmpty() && handGap == null && appLeadMs == null && found?.timedFor(song.lengthMs ?: appFollowing?.durationMs) == false &&
-            !(lining && alongJob?.isActive == true)
+            !((lining || autoCalibrating) && alongJob?.isActive == true) && liningCutShort != song.identity
 
     /** Whether how far [app]'s video is ahead may still be guessed: not lined up yet, by hearings or the singing, and well into its song. */
     private fun mayGuessLead(app: Following) = app.video && appLeadMs == null && shownPoints.isEmpty() && !songMayNotHaveStarted()
@@ -4683,7 +4692,11 @@ internal class MainViewModel(
                 playing?.clock?.let(::noteClock)
                 // Listening by itself only lines up what the app plays: once it plays this no more, there's
                 // nothing for it, and the microphone would hear the room, as between two songs.
-                if (playing == null && autoCalibrating) stopListeningAlong()
+                if (playing == null && autoCalibrating) {
+                    liningCutShort = song.identity
+                    calibrationAttempted = false
+                    stopListeningAlong()
+                }
                 if (playing?.takeIf { needsLead(it) && keptFor(song, it) } != null && appLeadMs == null) {
                     // Kept for words timed otherwise, or kept wrongly, as a false answer once was, it can't be how far this one's ahead.
                     leadStore.load(song)?.takeIf { it in LeadTiming.possible(extraIn(playing)) }?.let { lead ->
@@ -4699,6 +4712,7 @@ internal class MainViewModel(
                 val lines = playing?.let(::needsLead) == true && appLeadMs == null && syncPoints.isEmpty()
                 if (playing != null && playing.clock.playing && (lines || learnsGap(playing)) && !calibrationAttempted && mayCalibrate()) {
                     calibrationAttempted = true
+                    liningCutShort = null
                     if (!uiState.listeningAlong) autoCalibrating = true
                     listenAlong()
                 }
@@ -4906,6 +4920,7 @@ internal class MainViewModel(
         leadTiming = LeadTiming()
         leadSpeeds.clear()
         calibrationAttempted = false
+        liningCutShort = null
     }
 
     /** Whether a lead kept for [song], which is kept for the recording it names, is how far what [app] plays is ahead: another video of it, or another app's, is another recording. */
