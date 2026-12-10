@@ -1,1 +1,5 @@
-Settings are simpler: one short list, and one question for what a link does. Pure black is now a theme. Offline has its own page. Translation choices and "Show lines early" moved to the lyrics, in the "Readings and translation" menu, where what you set once folds under "More". When a song isn't found, "Don't ask again" keeps your answer.
+Simpler Settings, a Pure black theme, an Offline page, and lyrics choices in the lyrics menu.
+Japanese readings pick what's sung for kanji read more than one way, and tapped words show that reading's meaning.
+Lyrics open on the sung line, keep timing and readings across fixes, show chords at once, and skip ads.
+Better matching for TIDAL, live and karaoke takes, and bracketed titles.
+Cover sheets drag down, forms stay over the keyboard, big fonts wrap whole, and TV focus stays put.
