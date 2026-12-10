@@ -118,6 +118,7 @@ class MainViewModelTest {
         listener: SongHearing = SongHearing { Heard.Nothing },
         queueOrder: QueueOrder? = null,
         offline: OfflineSongs? = null,
+        heardReadings: HeardReadingStore? = null,
         qobuzNumbers: QobuzNumbers? = null,
         playQueue: PlayQueue? = null,
         lookAhead: Boolean = true,
@@ -130,7 +131,8 @@ class MainViewModelTest {
         translator: Translator? = null,
         lyricsLanguage: LyricsLanguage? = null,
         resolverClient: OkHttpClient? = null,
-        matchCache: LookupCache? = null
+        matchCache: LookupCache? = null,
+        uniDic: UniDic? = null
     ): MainViewModel {
         val client = fake.client()
         return MainViewModel(
@@ -158,8 +160,10 @@ class MainViewModelTest {
             lookAhead = lookAhead,
             qobuzNumbers = qobuzNumbers,
             offline = offline,
+            heardReadings = heardReadings,
             reminders = reminders,
             sungReadings = sungReadings,
+            uniDic = uniDic,
             mayCalibrate = mayCalibrate,
             mayCapture = mayCapture,
             coverSound = coverSound,
@@ -256,6 +260,70 @@ class MainViewModelTest {
         idle()
         assertEquals(listOf(true), model.uiState.keptOffline.map { it.done })
         File(app.cacheDir, "kept-no-lyrics").deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun keepingTheDisplayedSongOfflinePreservesTheReadingItAlreadyHeard() = runBlocking {
+        val dir = File(app.cacheDir, "kept-heard-reading").apply { deleteRecursively() }
+        val file = File(dir, "heard.json")
+        fun cache() = LookupCache(file, Dispatchers.Unconfined, maxEntries = 1)
+        val onDisk = cache()
+        val store = HeardReadingStore(onDisk)
+        val kept = OfflineSongs(File(dir, "songs.json"), listOf(onDisk), null, Dispatchers.Unconfined)
+        val lines = listOf("明日の予定")
+        val fix = listOf(HeardReading(0, 0, "明日", "あした", "あす"))
+        val playback = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(song, null, app = "com.spotify")
+            playing.value = following(playing = false)
+        }
+        val model = model(playback = playback, offline = kept, heardReadings = store, lookAhead = false)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        until("the song is on the bar") { model.uiState.playingNow != null }
+        model.openPlayingNow()
+        until("the song card is open") { model.uiState.result != null }
+        val shown = checkNotNull(model.uiState.result)
+        store.save(shown, lines, fix)
+        model.offlineKeeping.keep()
+        until("the song is kept offline") { model.uiState.keptOffline.isNotEmpty() }
+        val reopened = HeardReadingStore(cache())
+        reopened.save(MusicMetadata("Another", "Band"), lines, fix)
+        assertEquals(fix, reopened.load(shown, lines))
+        dir.deleteRecursively()
+        Unit
+    }
+
+    @Test
+    fun keepingALinkAlsoPinsThePlaybackRecordingThatSuppliedTheReading() = runBlocking {
+        val dir = File(app.cacheDir, "kept-linked-reading").apply { deleteRecursively() }
+        val file = File(dir, "heard.json")
+        fun cache() = LookupCache(file, Dispatchers.Unconfined, maxEntries = 1)
+        val onDisk = cache()
+        val store = HeardReadingStore(onDisk)
+        val kept = OfflineSongs(File(dir, "songs.json"), listOf(onDisk), null, Dispatchers.Unconfined)
+        val linked = song.copy(url = "https://open.spotify.com/track/6rqhFgbbKwnb9MLmUQDhG6")
+        val played = linked.copy(recordingId = "com.spotify.music:the-recording", lengthMs = 60_000)
+        val lines = listOf("明日の予定")
+        val fix = listOf(HeardReading(0, 0, "明日", "あした", "あす"))
+        val playback = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(linked, null, app = "com.spotify")
+            playing.value = following(playing = false)
+        }
+        val model = model(playback = playback, offline = kept, heardReadings = store, lookAhead = false)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        until("the song is on the bar") { model.uiState.playingNow != null }
+        model.openPlayingNow()
+        until("the linked song card is open") { model.uiState.result?.url == linked.url }
+        assertTrue(RecordingKey.of(checkNotNull(model.uiState.result)) != RecordingKey.of(played))
+        store.save(played, lines, fix)
+        model.offlineKeeping.keep()
+        until("the linked song is kept offline") { model.uiState.keptOffline.isNotEmpty() }
+        val reopened = HeardReadingStore(cache())
+        reopened.save(MusicMetadata("Another", "Band"), lines, fix)
+        assertEquals(fix, reopened.load(played, lines))
+        dir.deleteRecursively()
         Unit
     }
 
@@ -464,11 +532,11 @@ class MainViewModelTest {
         Following(PlaybackClock(1_000, android.os.SystemClock.elapsedRealtime(), playing = playing), "Spotify", seek, app, canSkipNext = skipNext, canSkipPrevious = skipPrevious, shuffle = shuffle, repeat = repeat, like = like, upNext = upNext)
 
     /** A model whose music app plays [song], offered as playing now, with the player open on it when [open]. */
-    private fun playingModel(playback: FakePlayback, open: Boolean = true, sleepTimer: SleepTimer? = null, phone: Phone = Phone.OTHER, lyricsFinder: LyricsFinder? = null, keptOnDisk: LookupCache? = null, reports: ReportSender? = null, listener: SongHearing = SongHearing { Heard.Nothing }, queueOrder: QueueOrder? = null, playQueue: PlayQueue? = null, lookAhead: Boolean = true, sungReadings: SungReadings? = null, translator: Translator? = null, lyricsLanguage: LyricsLanguage? = null, systemDispatcher: CoroutineDispatcher = Dispatchers.Unconfined, chatGpt: ChatGpt? = null, tutor: ChatGptTutor? = null): MainViewModel {
+    private fun playingModel(playback: FakePlayback, open: Boolean = true, sleepTimer: SleepTimer? = null, phone: Phone = Phone.OTHER, lyricsFinder: LyricsFinder? = null, keptOnDisk: LookupCache? = null, reports: ReportSender? = null, listener: SongHearing = SongHearing { Heard.Nothing }, queueOrder: QueueOrder? = null, playQueue: PlayQueue? = null, lookAhead: Boolean = true, sungReadings: SungReadings? = null, heardReadings: HeardReadingStore? = null, translator: Translator? = null, lyricsLanguage: LyricsLanguage? = null, systemDispatcher: CoroutineDispatcher = Dispatchers.Unconfined, chatGpt: ChatGpt? = null, tutor: ChatGptTutor? = null, uniDic: UniDic? = null): MainViewModel {
         playback.access = true
         playback.onThePhone = Heard.Song(song, null, app = "com.spotify")
         val ordered = queueOrder?.ordering(playback) ?: playback
-        val model = model(playback = playQueue?.skipping(ordered) ?: ordered, sleepTimer = sleepTimer, phone = phone, lyricsFinder = lyricsFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener, queueOrder = queueOrder, playQueue = playQueue, lookAhead = lookAhead, sungReadings = sungReadings, translator = translator, lyricsLanguage = lyricsLanguage, systemDispatcher = systemDispatcher, chatGpt = chatGpt, tutor = tutor)
+        val model = model(playback = playQueue?.skipping(ordered) ?: ordered, sleepTimer = sleepTimer, phone = phone, lyricsFinder = lyricsFinder, keptOnDisk = keptOnDisk, reports = reports, listener = listener, queueOrder = queueOrder, playQueue = playQueue, lookAhead = lookAhead, sungReadings = sungReadings, heardReadings = heardReadings, translator = translator, lyricsLanguage = lyricsLanguage, systemDispatcher = systemDispatcher, chatGpt = chatGpt, tutor = tutor, uniDic = uniDic)
         model.viewModelScope.launch { model.watchPlayingNow() }
         idle()
         if (open) {
@@ -4355,6 +4423,352 @@ class MainViewModelTest {
     }
 
     @Test
+    fun heardReadingsAndHumanRubyMoveWithTheirLinesWhenAnotherCopyTimesTheWords() {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        Readings.uniDic = null
+        val untimed = listOf("都会の夜", "", "明日の海")
+        val copying = CountDownLatch(1)
+        val ruby = """<span class="ruby"><span class="rb">海</span><span class="rt">かい</span></span>"""
+        fake.handler = { request ->
+            when (request.url.host) {
+                "lrclib.net" -> {
+                    copying.await(10, TimeUnit.SECONDS)
+                    FakeSpotify.html(request, """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:03.00] 都会の夜\n[00:09.00] 明日の海"}]""")
+                }
+                "utaten.com" -> {
+                    if (request.url.encodedPath == "/search") FakeSpotify.html(request, """<p class="searchResult__title"><a href="/lyric/ab0001/">Hush</a></p></td><td class="searchResult__artist"><p><a href="/artist/1/">Band</a>""")
+                    else FakeSpotify.html(request, """<div class="hiragana" >都会の夜<br /><br />明日の${ruby}<br /></div>""")
+                }
+                else -> FakeSpotify.html(request, "")
+            }
+        }
+        val dir = File(app.cacheDir, "moved-heard-readings").apply { deleteRecursively() }
+        val lyrics = LookupCache(File(dir, "lyrics.json"), Dispatchers.Unconfined)
+        val kept = JSONObject().put("words", untimed.joinToString("\n")).put("provisional", true).put("source", "lrclib").put("lines", JSONArray())
+        runBlocking { lyrics.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", kept.toString()) }
+        val heardOnDisk = File(dir, "heard.json")
+        runBlocking { HeardReadingStore(LookupCache(heardOnDisk, Dispatchers.Unconfined)).save(song, untimed, listOf(HeardReading(2, 0, "明日", "あした", "あす"))) }
+        val finder = LyricsFinder(fake.client(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined, cache = lyrics)
+        val playback = FakePlayback().apply { playing.value = following() }
+        val model = playingModel(
+            playback, lyricsFinder = finder, lookAhead = false,
+            sungReadings = SungReadings(fake.client(), ioDispatcher = Dispatchers.Unconfined),
+            heardReadings = HeardReadingStore(LookupCache(heardOnDisk, Dispatchers.Unconfined))
+        )
+        try {
+            model.playerLyrics()
+            until("heard and human readings loaded on untimed lines") {
+                model.uiState.learning.lines.size == 3 &&
+                    model.uiState.learning.lines[2].parts.first() == Ruby("明日", "あす", Reader.HEARD) &&
+                    model.uiState.learning.lines[2].parts.last() == Ruby("海", "かい", Reader.SUNG)
+            }
+            copying.countDown()
+            until("the words timed by the other copy") { model.uiState.lyricLines.size == 2 }
+            assertEquals(listOf("都会の夜", "明日の海"), model.uiState.wordLines)
+            assertEquals(Ruby("明日", "あす", Reader.HEARD), model.uiState.learning.lines[1].parts.first())
+            assertEquals(Ruby("海", "かい", Reader.SUNG), model.uiState.learning.lines[1].parts.last())
+            val sheet = checkNotNull(MainViewModel::class.java.getDeclaredField("heardReadingSheet").apply { isAccessible = true }.get(model))
+            assertEquals(listOf("都会の夜", "明日の海"), sheet.javaClass.getDeclaredMethod("getLines").invoke(sheet))
+            assertEquals(listOf(HeardReading(1, 0, "明日", "あした", "あす")), sheet.javaClass.getDeclaredMethod("getFixes").invoke(sheet))
+            val movedHuman = (sheet.javaClass.getDeclaredMethod("getHuman").invoke(sheet) as List<*>).filterIsInstance<ReadingFix>()
+            assertTrue(movedHuman.any { it.line == 1 && it.kanji == "海" && it.reading == "かい" })
+            val movedBase = (sheet.javaClass.getDeclaredMethod("getBase").invoke(sheet) as List<*>).filterIsInstance<LineReading>()
+            assertEquals(2, movedBase.size)
+            assertEquals(Ruby("明日", "あした"), movedBase[1].parts.first())
+            assertEquals(Ruby("海", "かい", Reader.SUNG), movedBase[1].parts.last())
+            assertEquals(model.uiState.learning.lines, sheet.javaClass.getDeclaredMethod("shown").invoke(sheet))
+        } finally {
+            copying.countDown()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun readingsHeardStillLoadingWhenAnotherCopyTimesTheWordsLandOnTheirMovedLines() {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        Readings.uniDic = null
+        val untimed = listOf("都会の夜", "", "明日の海")
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        val ruby = """<span class="ruby"><span class="rb">海</span><span class="rt">かい</span></span>"""
+        fake.handler = { request ->
+            when (request.url.host) {
+                "lrclib.net" -> {
+                    check(asked.await(5, TimeUnit.SECONDS)) { "The heard-readings store was never asked" }
+                    FakeSpotify.html(request, """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:03.00] 都会の夜\n[00:09.00] 明日の海"}]""")
+                }
+                "utaten.com" -> {
+                    if (request.url.encodedPath == "/search") FakeSpotify.html(request, """<p class="searchResult__title"><a href="/lyric/ab0001/">Hush</a></p></td><td class="searchResult__artist"><p><a href="/artist/1/">Band</a>""")
+                    else FakeSpotify.html(request, """<div class="hiragana" >都会の夜<br /><br />明日の${ruby}<br /></div>""")
+                }
+                else -> FakeSpotify.html(request, "")
+            }
+        }
+        val dir = File(app.cacheDir, "late-heard-readings").apply { deleteRecursively() }
+        val lyrics = LookupCache(File(dir, "lyrics.json"), Dispatchers.Unconfined)
+        val kept = JSONObject().put("words", untimed.joinToString("\n")).put("provisional", true).put("source", "lrclib").put("lines", JSONArray())
+        runBlocking { lyrics.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", kept.toString()) }
+        val heardOnDisk = File(dir, "heard.json")
+        runBlocking { HeardReadingStore(LookupCache(heardOnDisk, Dispatchers.Unconfined)).save(song, untimed, listOf(HeardReading(2, 0, "明日", "あした", "あす"))) }
+        val heardIo = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                asked.countDown()
+                Thread { answer.await(10, TimeUnit.SECONDS); block.run() }.start()
+            }
+        }
+        val finder = LyricsFinder(fake.client(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined, cache = lyrics)
+        val playback = FakePlayback().apply { playing.value = following() }
+        val model = playingModel(
+            playback, lyricsFinder = finder, lookAhead = false,
+            sungReadings = SungReadings(fake.client(), ioDispatcher = Dispatchers.Unconfined),
+            heardReadings = HeardReadingStore(LookupCache(heardOnDisk, heardIo))
+        )
+        try {
+            model.playerLyrics()
+            until("the words timed by the other copy") { model.uiState.lyricLines.size == 2 }
+            assertEquals(listOf("都会の夜", "明日の海"), model.uiState.wordLines)
+            val readings = MainViewModel::class.java.getDeclaredField("readingsJob").apply { isAccessible = true }.get(model) as Job
+            assertTrue("The heard-readings load must still be on its way", readings.isActive)
+            answer.countDown()
+            until("the heard and human readings landed on their moved line") {
+                readings.isCompleted &&
+                    model.uiState.learning.lines.getOrNull(1)?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.HEARD) &&
+                    model.uiState.learning.lines.getOrNull(1)?.parts?.lastOrNull() == Ruby("海", "かい", Reader.SUNG)
+            }
+            val sheet = checkNotNull(MainViewModel::class.java.getDeclaredField("heardReadingSheet").apply { isAccessible = true }.get(model))
+            assertEquals(listOf("都会の夜", "明日の海"), sheet.javaClass.getDeclaredMethod("getLines").invoke(sheet))
+            assertEquals(listOf(HeardReading(1, 0, "明日", "あした", "あす")), sheet.javaClass.getDeclaredMethod("getFixes").invoke(sheet))
+            val movedHuman = (sheet.javaClass.getDeclaredMethod("getHuman").invoke(sheet) as List<*>).filterIsInstance<ReadingFix>()
+            assertTrue(movedHuman.any { it.line == 1 && it.kanji == "海" && it.reading == "かい" })
+            assertTrue(movedHuman.none { it.line == 2 })
+        } finally {
+            answer.countDown()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun readingsHeardForChangedWordsStayOffThem() = lateReadingsForChangedWords(LateReadings.HEARD)
+
+    @Test
+    fun utaTensReadingsForChangedWordsStayOffThem() = lateReadingsForChangedWords(LateReadings.UTATEN)
+
+    @Test
+    fun chatGptsReadingsForChangedWordsStayOffThem() = lateReadingsForChangedWords(LateReadings.CHATGPT)
+
+    private enum class LateReadings { HEARD, UTATEN, CHATGPT }
+
+    /**
+     * Words are shown while [late] (heard readings on disk, UtaTen, or ChatGPT) is still answering. Meanwhile the
+     * same song's shown lines change text so a line no longer matches any line [late] was asked about. Once [late]
+     * answers, it leaves the shown readings, heard-readings sheet, saved cards, and later reading sources untouched.
+     */
+    private fun lateReadingsForChangedWords(late: LateReadings) {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        Readings.uniDic = null
+        val original = listOf("都会の夜", "明日の海")
+        val changed = listOf(LyricLine(3_000L, "都会の夜"), LyricLine(9_000L, "別の海"))
+        val savedBefore = SavedLine(
+            "都会の夜", reading = "みやこのよる", title = song.title, artist = song.artist,
+            ruby = listOf(Ruby("都会", "みやこ"), Ruby("の"), Ruby("夜", "よる"))
+        )
+        SavedLinesStore(prefs()).addAll(listOf(savedBefore))
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        val heardLoads = java.util.concurrent.atomic.AtomicInteger(0)
+        val chatGptCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val ruby = """<span class="ruby"><span class="rb">都会</span><span class="rt">まち</span></span>"""
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        openAi.reply = {
+            chatGptCalls.incrementAndGet()
+            if (late == LateReadings.CHATGPT && asked.count > 0) {
+                asked.countDown()
+                answer.await(10, TimeUnit.SECONDS)
+            }
+            200 to FakeOpenAi.stream("""[{"line":1,"kanji":"都会","reading":"まち"}]""")
+        }
+        val chatGpt = if (late != LateReadings.HEARD) account(openAi, accountFile(), signedIn = true) else null
+        fake.handler = { request ->
+            openAi.answer(request) ?: when (request.url.host) {
+                "utaten.com" -> {
+                    if (late == LateReadings.UTATEN && asked.count > 0) {
+                        asked.countDown()
+                        answer.await(10, TimeUnit.SECONDS)
+                    }
+                    if (late == LateReadings.CHATGPT) {
+                        FakeSpotify.html(request, "歌詞が見つかりませんでした")
+                    } else if (request.url.encodedPath == "/search") {
+                        FakeSpotify.html(request, """<p class="searchResult__title"><a href="/lyric/ab0001/">Hush</a></p></td><td class="searchResult__artist"><p><a href="/artist/1/">Band</a>""")
+                    } else {
+                        FakeSpotify.html(request, """<div class="hiragana" >${ruby}の夜<br />明日の海<br /></div>""")
+                    }
+                }
+                else -> FakeSpotify.html(request, "")
+            }
+        }
+        val dir = File(app.cacheDir, "changed-words-${late.name.lowercase()}").apply { deleteRecursively() }
+        val lyrics = LookupCache(File(dir, "lyrics.json"), Dispatchers.Unconfined)
+        val kept = JSONObject().put("words", original.joinToString("\n")).put("provisional", false).put("source", "lrclib").put("lines", JSONArray())
+        runBlocking { lyrics.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", kept.toString()) }
+        val heardOnDisk = File(dir, "heard.json")
+        if (late == LateReadings.HEARD) {
+            runBlocking { HeardReadingStore(LookupCache(heardOnDisk, Dispatchers.Unconfined)).save(song, original, listOf(HeardReading(0, 0, "都会", "とかい", "まち"))) }
+        }
+        val heardIo = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                heardLoads.incrementAndGet()
+                if (late == LateReadings.HEARD) {
+                    asked.countDown()
+                    Thread { answer.await(10, TimeUnit.SECONDS); block.run() }.start()
+                } else {
+                    block.run()
+                }
+            }
+        }
+        val finder = LyricsFinder(fake.client(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined, cache = lyrics)
+        val playback = FakePlayback().apply { playing.value = following() }
+        val model = playingModel(
+            playback, lyricsFinder = finder, lookAhead = false,
+            sungReadings = SungReadings(fake.client(), ioDispatcher = Dispatchers.Unconfined),
+            heardReadings = HeardReadingStore(LookupCache(heardOnDisk, heardIo)),
+            chatGpt = chatGpt,
+            tutor = chatGpt?.let { ChatGptTutor(it, LookupCache(File(dir, "tutor.json"), Dispatchers.Unconfined)) }
+        )
+        try {
+            model.playerLyrics()
+            until("waiting for $late") { asked.count == 0L }
+            val readings = MainViewModel::class.java.getDeclaredField("readingsJob").apply { isAccessible = true }.get(model) as Job
+            assertTrue("The late source must still be on its way", readings.isActive)
+            // Same song stays shown, while a line's text changes so MovedLines(original, now).from contains null.
+            MainViewModel::class.java.getDeclaredMethod("setUiState", UiState::class.java)
+                .apply { isAccessible = true }
+                .invoke(model, model.uiState.copy(lyricLines = changed))
+            assertEquals(listOf("都会の夜", "別の海"), model.uiState.wordLines)
+            val heardLoadsBeforeAnswer = heardLoads.get()
+            answer.countDown()
+            until("the late source answered") { readings.isCompleted }
+            idle()
+            assertEquals(Ruby("都会", "とかい"), model.uiState.learning.lines.first().parts.first())
+            assertTrue(model.uiState.learning.lines.flatMap { it.parts }.none { it.reading == "まち" })
+            assertEquals("みやこのよる", model.uiState.savedLines.single().reading)
+            when (late) {
+                LateReadings.HEARD -> {
+                    assertNull(MainViewModel::class.java.getDeclaredField("heardReadingSheet").apply { isAccessible = true }.get(model))
+                    assertEquals(0, fake.requestedUrls.count { "utaten.com" in it })
+                }
+                LateReadings.UTATEN -> {
+                    assertEquals(heardLoadsBeforeAnswer, heardLoads.get())
+                    assertEquals(0, chatGptCalls.get())
+                }
+                LateReadings.CHATGPT -> {
+                    assertEquals(heardLoadsBeforeAnswer, heardLoads.get())
+                    assertEquals(1, chatGptCalls.get())
+                }
+            }
+        } finally {
+            answer.countDown()
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun priorHumanRubyStaysOnItsMovedLineWhenRereadingSuspendsAcrossRetime() {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        Readings.uniDic = null
+        val untimed = listOf("", "海の夜", "明日の海")
+        val copying = CountDownLatch(1)
+        val uniDicFetch = CountDownLatch(1)
+        val readingSuspended = CountDownLatch(1)
+        val resumeReading = CountDownLatch(1)
+        val holdReading = java.util.concurrent.atomic.AtomicBoolean(false)
+        val utatenSearchCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        val ruby = """<span class="ruby"><span class="rb">海</span><span class="rt">かい</span></span>"""
+        val jar = TestUniDic.jar.readBytes()
+        fake.handler = { request ->
+            when {
+                request.url.toString() == "https://maven.test/unidic.jar" -> {
+                    uniDicFetch.await(10, TimeUnit.SECONDS)
+                    FakeSpotify.image(request, jar)
+                }
+                request.url.host == "lrclib.net" -> {
+                    copying.await(10, TimeUnit.SECONDS)
+                    FakeSpotify.html(request, """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:03.00] 海の夜\n[00:09.00] 明日の海"}]""")
+                }
+                request.url.host == "utaten.com" -> {
+                    if (request.url.encodedPath == "/search") {
+                        if (utatenSearchCalls.incrementAndGet() == 1) {
+                            FakeSpotify.html(request, """<p class="searchResult__title"><a href="/lyric/ab0001/">Hush</a></p></td><td class="searchResult__artist"><p><a href="/artist/1/">Band</a>""")
+                        } else {
+                            FakeSpotify.html(request, "歌詞が見つかりませんでした")
+                        }
+                    } else {
+                        FakeSpotify.html(request, """<div class="hiragana" ><br />海の夜<br />明日の${ruby}<br /></div>""")
+                    }
+                }
+                else -> FakeSpotify.html(request, "")
+            }
+        }
+        val dir = File(app.cacheDir, "prior-human-reread-retime").apply { deleteRecursively() }
+        val lyrics = LookupCache(File(dir, "lyrics.json"), Dispatchers.Unconfined)
+        val kept = JSONObject().put("words", untimed.joinToString("\n")).put("provisional", true).put("source", "lrclib").put("lines", JSONArray())
+        runBlocking { lyrics.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", kept.toString()) }
+        val heardOnDisk = File(dir, "heard.json")
+        val systemDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                if (holdReading.compareAndSet(true, false)) {
+                    Thread {
+                        readingSuspended.countDown()
+                        resumeReading.await(10, TimeUnit.SECONDS)
+                        block.run()
+                    }.start()
+                } else {
+                    block.run()
+                }
+            }
+        }
+        val finder = LyricsFinder(fake.client(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined, cache = lyrics)
+        val playback = FakePlayback().apply { playing.value = following() }
+        val model = playingModel(
+            playback, lyricsFinder = finder, lookAhead = false,
+            sungReadings = SungReadings(fake.client(), ioDispatcher = Dispatchers.Unconfined),
+            heardReadings = HeardReadingStore(LookupCache(heardOnDisk, Dispatchers.Unconfined)),
+            systemDispatcher = systemDispatcher,
+            uniDic = UniDic(fake.client(), File(dir, "unidic"), mayFetch = { true }, ioDispatcher = Dispatchers.IO, url = "https://maven.test/unidic.jar", room = 0)
+        )
+        try {
+            model.playerLyrics()
+            until("initial untimed readings with human ruby loaded") {
+                model.uiState.learning.lines.size == 3 &&
+                    model.uiState.learning.lines[2].parts.last() == Ruby("海", "かい", Reader.SUNG)
+            }
+            holdReading.set(true)
+            uniDicFetch.countDown()
+            until("reread suspended on systemDispatcher") { readingSuspended.count == 0L }
+            copying.countDown()
+            until("the words timed by the other copy while reread is suspended") { model.uiState.lyricLines.size == 2 }
+            resumeReading.countDown()
+            val readingsField = MainViewModel::class.java.getDeclaredField("readingsJob").apply { isAccessible = true }
+            until("reread finished") {
+                val job = readingsField.get(model) as? Job
+                job != null && job.isCompleted && !model.uiState.learning.readingsUnfinished && model.uiState.learning.lines.size == 2
+            }
+            assertEquals(listOf("海の夜", "明日の海"), model.uiState.wordLines)
+            assertEquals(Ruby("海", "うみ"), model.uiState.learning.lines[0].parts.first())
+            assertEquals(Ruby("海", "かい", Reader.SUNG), model.uiState.learning.lines[1].parts.last())
+            val sheet = checkNotNull(MainViewModel::class.java.getDeclaredField("heardReadingSheet").apply { isAccessible = true }.get(model))
+            val movedHuman = (sheet.javaClass.getDeclaredMethod("getHuman").invoke(sheet) as List<*>).filterIsInstance<ReadingFix>()
+            assertTrue(movedHuman.any { it.line == 1 && it.kanji == "海" && it.reading == "かい" })
+            assertTrue(movedHuman.none { it.line == 0 })
+        } finally {
+            copying.countDown()
+            uniDicFetch.countDown()
+            resumeReading.countDown()
+            Readings.uniDic = null
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun aLateLyricsAnswerCannotReplaceTheNextSongsWords() = lateLyrics { model, playback ->
         val next = MusicMetadata("Moon", "Luna")
         playback.playing.value = null
@@ -5406,6 +5820,47 @@ class MainViewModelTest {
         // Another session whose services have nothing shows the words it kept.
         val second = lyricsModel(FakePlayback(), answer = "[]", keptOnDisk = LookupCache(disk, Dispatchers.Unconfined))
         assertEquals("One\nTwo\nThree", second.uiState.lyrics)
+    }
+
+    @Test
+    fun aFinishedJapaneseSheetKeepsChatGptsReadingAfterSignOut() {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        val kept = SavedLinesStore(prefs())
+        kept.addAll(listOf(SavedLine("明日を描こう", title = song.title, artist = song.artist)))
+        val openAi = FakeOpenAi(System::currentTimeMillis).apply {
+            reply = { 200 to FakeOpenAi.stream("""[{"line":1,"kanji":"明日","reading":"あす"}]""") }
+        }
+        val account = account(openAi, accountFile(), signedIn = true)
+        fake.handler = { request ->
+            openAi.answer(request) ?: FakeSpotify.html(request, if (request.url.host == "lrclib.net") {
+                """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:03.00] 明日を描こう"}]"""
+            } else "")
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0)
+        val playback = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(song, null, app = "com.spotify")
+            playing.value = following(playing = false)
+        }
+        val tutor = ChatGptTutor(account, LookupCache(File(app.cacheDir, "kept-chatgpt.json").apply { delete() }, Dispatchers.Unconfined))
+        val model = model(playback = playback, lyricsFinder = finder, chatGpt = account, tutor = tutor, lookAhead = false)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        until("read the account") { model.uiState.chatGpt.email != null }
+        model.peekPlayingNow()
+        idle()
+        model.playerLyrics()
+        val correction = Ruby("明日", "あす", Reader.CHATGPT)
+        until("show ChatGPT's correction") { model.uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == correction }
+        until("the practice card has ChatGPT's correction") { kept.load().single().ruby?.firstOrNull() == correction }
+        val asked = lrclibAsked()
+        model.dismissLyrics()
+        model.signOutOfChatGpt()
+        model.playerLyrics()
+        idle()
+        assertEquals(correction, model.uiState.learning.lines.single().parts.first())
+        assertEquals(asked, lrclibAsked())
+        assertEquals(1, openAi.asked.size)
     }
 
     @Test

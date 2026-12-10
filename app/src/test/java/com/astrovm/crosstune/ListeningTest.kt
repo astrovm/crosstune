@@ -2570,6 +2570,19 @@ class ListeningTest {
     }
 
     @Test
+    fun keepingOneSongOfflineDoesNotLikeTheDifferentSongThatIsPlaying() {
+        val music = appPlayingDemo(playing = false)
+        demoCard()
+        music.onThePhone = Heard.Song(MusicMetadata("Another", "Band"), null, 1_000, SystemClock.elapsedRealtime())
+        music.playing.value = demoFollowed(liked = false)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.playingNow?.song?.title == "Another" }
+        assertEquals("Demo", controllerModel().uiState.result?.title)
+        click(string(R.string.keep_offline))
+        waitForKeeping(R.string.kept_offline)
+        assertEquals(0, music.liked)
+    }
+
+    @Test
     fun aSongKeptOfflineIsLikedInItsAppTheNextTimeItPlays() {
         val music = appPlayingDemo(playing = false)
         demoCard()
@@ -3047,7 +3060,8 @@ class ListeningTest {
 
     @Test
     fun aSongKeptOfflineKeepsItsTranslationWhenSwitchedOn() {
-        assertTrue(hostsAskedKeepingWith("lyrics_translation").any { "translate" in it || "mymemory" in it })
+        prefs().edit().putString("translate_into", "de").commit()
+        assertTrue(hostsAskedKeepingWith("lyrics_translation").any { GOOGLE_TRANSLATE_HOST in it && "tl=de" in it })
     }
 
     @Test
@@ -5393,10 +5407,10 @@ class ListeningTest {
         override suspend fun fetchModel() = true
         override suspend fun fetchModelIfAllowed() = false
 
-        override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung {
+        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung {
             if (hears >= answers) kotlinx.coroutines.awaitCancellation()
             hears++
-            return Sung(0, listOf(HeardWord("[Music]", 0)))
+            return Sung(0, listOf(HeardWord("[Music]", 0))).also { readings?.invoke(it) }
         }
     }
 
@@ -8355,6 +8369,37 @@ class ListeningTest {
     }
 
     @Test
+    fun unidicMakesTheReadingsFreshWhenItFinishesWhileReadingsAreOff() {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        MainActivity.uniDicFactory = { _, client -> UniDic(client, File(app.noBackupFilesDir, "unidic"), mayFetch = { true }, room = 0) }
+        val ready = CountDownLatch(1)
+        val jar = TestUniDic.jar.readBytes()
+        try {
+            wordsOf(null, "君が溢した涙", sites = { request ->
+                when {
+                    request.url.toString() == UniDic.URL -> {
+                        check(ready.await(UNIDIC_MS, TimeUnit.MILLISECONDS))
+                        FakeSpotify.image(request, jar)
+                    }
+                    request.url.host == "utaten.com" -> utaTenHasNone(request)
+                    else -> null
+                }
+            })
+            waitUntil(TIMEOUT_MS) { readingShown("なみだ") && utatenRequests() > 0 }
+            settle()
+            composeRule.runOnIdle { controllerModel().setReadings(false) }
+            assertTrue(controllerModel().uiState.learning.lines.isNotEmpty())
+        } finally {
+            ready.countDown()
+        }
+        waitUntil(UNIDIC_MS) { Readings.uniDic != null }
+        composeRule.waitForIdle()
+        assertTrue(controllerModel().uiState.learning.lines.isEmpty())
+        composeRule.runOnIdle { controllerModel().setReadings(true) }
+        waitUntil(TIMEOUT_MS) { readingShown("こぼ") }
+    }
+
+    @Test
     fun uniDicOnThePhoneReadsTheWordsFromTheStartAndIsntFetchedAgain() {
         prefs().edit().putBoolean("lyrics_readings", true).commit()
         TestUniDic.files.copyRecursively(File(app.noBackupFilesDir, "unidic/files"))
@@ -9757,6 +9802,26 @@ class ListeningTest {
         language = "es"
         controllerModel().setUntranslated(setOf("en"))
         waitUntil(TIMEOUT_MS) { shown("[Stars]") }
+    }
+
+    @Test
+    fun aReopenedJapaneseSheetDoesNotKeepTheTitleInAnUnwantedTranslation() {
+        MainActivity.lyricsLanguageFactory = { LyricsLanguage { "ja" } }
+        MainActivity.uniDicFactory = { _, _ -> null }
+        prefs().edit().putBoolean("lyrics_translation", true).putBoolean("lyrics_readings", true)
+            .putString("translate_into", "en").commit()
+        wordsOf(null, "都会の夜", sites = { request -> if (request.url.host == "utaten.com") utaTenHasNone(request) else null })
+        waitUntil(TIMEOUT_MS) {
+            composeRule.runOnIdle { controllerModel().uiState.learning.titleMeaning == "[Demo]" && !controllerModel().uiState.learning.readingsUnfinished }
+        }
+        composeRule.runOnIdle { controllerModel().keep() }
+        composeRule.runOnIdle {
+            controllerModel().dismissLyrics()
+            controllerModel().setUntranslated(setOf("ja"))
+            controllerModel().showLyrics()
+        }
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.learning.translations == listOf(null) }
+        assertNull(controllerModel().uiState.learning.titleMeaning)
     }
 
     @Test

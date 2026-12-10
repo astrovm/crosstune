@@ -156,7 +156,7 @@
     ],
     [
       "p",
-      "Markierst du in den Details eines Wortes seine Lesung als falsch, schickt Crosstune dem Server des Entwicklers, wenn du auf Senden tippst, das Wort, die angezeigte Lesung, was sie erstellt hat (etwa ein Wörterbuch auf deinem Handy, der Songtext selbst oder ChatGPT), die ganze Zeile des Songtexts, in der es steht, seine Schrift, die richtige Lesung, falls du eine eingibst, Titel und Interpret des Songs, woher sein Text stammt, die Versionen von Crosstune und Android und eine zufällige ID, nur für diese Meldung gemacht. Sie wird wie die Meldungen oben aufbewahrt und gelesen."
+      "Markierst du in den Details eines Wortes seine Lesung als falsch, schickt Crosstune dem Server des Entwicklers, wenn du auf Senden tippst, das Wort, die angezeigte Lesung, was sie erstellt hat (etwa ein Wörterbuch auf deinem Handy, der Songtext selbst oder ChatGPT), die ganze Zeile des Songtexts, in der es steht, seine Schrift, die richtige Lesung, falls du eine eingibst, Titel und Interpret des Songs, woher sein Text stammt, die Versionen von Crosstune und Android und eine zufällige ID, nur für diese Meldung gemacht. Sie wird wie die Meldungen oben aufbewahrt und gelesen. Wurde die Lesung anhand des Gesangs ausgewählt, enthält die Meldung beim Tippen auf Senden auch das gewählte Kana und die Quelle whisper. Die Meldung enthält weder den Ton noch die Bewertungen des Modells."
     ],
     [
       "h2",

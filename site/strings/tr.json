@@ -156,7 +156,7 @@
     ],
     [
       "p",
-      "Bir kelimenin ayrıntılarında okunuşunu yanlış olarak işaretleyip Gönder'e dokunduğunuzda aynı sunucuya kelime, gösterilen okunuş, onu neyin oluşturduğu (telefonunuzdaki bir sözlük, sözlerin kendisi ya da ChatGPT gibi), kelimenin geçtiği satırın tamamı, yazı sistemi, yazarsanız doğru okunuş, şarkının adı ve sanatçısı, sözlerin nereden geldiği, Crosstune ve Android sürümleri ve yalnızca o bildirim için oluşturulan rastgele bir kimlik gönderilir. Yukarıdaki bildirimler gibi saklanır ve okunur."
+      "Bir kelimenin ayrıntılarında okunuşunu yanlış olarak işaretleyip Gönder'e dokunduğunuzda aynı sunucuya kelime, gösterilen okunuş, onu neyin oluşturduğu (telefonunuzdaki bir sözlük, sözlerin kendisi ya da ChatGPT gibi), kelimenin geçtiği satırın tamamı, yazı sistemi, yazarsanız doğru okunuş, şarkının adı ve sanatçısı, sözlerin nereden geldiği, Crosstune ve Android sürümleri ve yalnızca o bildirim için oluşturulan rastgele bir kimlik gönderilir. Yukarıdaki bildirimler gibi saklanır ve okunur. Okunuş şarkı dinlenerek seçildiyse Gönder’e dokunduğunuzda seçilen kana yazımı ve whisper kaynak bilgisi de bildirime eklenir. Bildirim ses kaydını veya model puanlarını içermez."
     ],
     [
       "h2",

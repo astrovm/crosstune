@@ -156,7 +156,7 @@
     ],
     [
       "p",
-      "Oznaczenie czytania słowa jako błędnego, w szczegółach słowa, wysyła na ten sam serwer, gdy dotkniesz Wyślij, to słowo, pokazane czytanie, co je utworzyło (np. słownik na telefonie, sam tekst albo ChatGPT), cały wiersz tekstu, w którym jest, jego pismo, poprawne czytanie, jeśli je wpiszesz, tytuł i wykonawcę utworu, skąd pochodzi tekst, wersje Crosstune i Androida oraz losowy identyfikator, zrobiony tylko dla tego zgłoszenia. Jest przechowywane i czytane jak zgłoszenia powyżej."
+      "Oznaczenie czytania słowa jako błędnego, w szczegółach słowa, wysyła na ten sam serwer, gdy dotkniesz Wyślij, to słowo, pokazane czytanie, co je utworzyło (np. słownik na telefonie, sam tekst albo ChatGPT), cały wiersz tekstu, w którym jest, jego pismo, poprawne czytanie, jeśli je wpiszesz, tytuł i wykonawcę utworu, skąd pochodzi tekst, wersje Crosstune i Androida oraz losowy identyfikator, zrobiony tylko dla tego zgłoszenia. Jest przechowywane i czytane jak zgłoszenia powyżej. Jeśli odczyt dobrano ze słuchu, po dotknięciu Wyślij zgłoszenie zawiera też wybrany zapis kana i jego źródło whisper. Zgłoszenie nie zawiera nagrania ani ocen modelu."
     ],
     [
       "h2",

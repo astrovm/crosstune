@@ -689,6 +689,98 @@ class UntimedSingingTest {
     }
 
     @Test
+    fun aSavedRepeatStaysPutWhileOnlyTheEarlierOneHasBeenHeard() {
+        lines = lines.dropLast(1) + lines.first()
+        untimedWords()
+        val preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        SavedLinesStore(preferences).addAll(listOf(
+            SavedLine(lines.last(), title = "Demo", artist = "Band", startMs = 30_000, endMs = 33_000)
+        ))
+        playsOn(mapOf(0 to 2_000L, 1 to 5_000L, 2 to 8_000L, 3 to 23_000L, 4 to 26_000L))
+        singing.most = 2
+        openLyrics()
+        assertEquals(30_000L, state().savedLines.single().startMs)
+        plays()
+        waitUntil { singing.hears == 3 }
+        assertEquals(2_000L, lineStarts().first())
+        assertEquals(LyricLine.NOT_HEARD, lineStarts().last())
+        assertEquals(30_000L, state().savedLines.single().startMs)
+    }
+
+    @Test
+    fun aRepeatSavedWithoutTimesIsTimedOnlyWhenItsOwnOccurrenceIsHeard() = timesTheSavedRepeat(legacy = false)
+
+    @Test
+    fun aLegacyRepeatIsRetimedOnceBothStartsCanBeCompared() = timesTheSavedRepeat(legacy = true)
+
+    @Test
+    fun aRepeatKeptWithoutTimesFollowsItsNeighboursWhenAnotherSourceAddsARepeat() = repeatAcrossSources(addRepeat = true)
+
+    @Test
+    fun replacingAnEarlierRepeatDoesNotMoveTheCardToAnotherOccurrence() = repeatAcrossSources(addRepeat = false)
+
+    private fun repeatAcrossSources(addRepeat: Boolean) {
+        val repeat = "Sing to me tonight"
+        val before = "I hear a distant bell"
+        val after = "Still waiting by the window"
+        lines = listOf("Open your eyes", repeat, "The lantern in the window", "Walk into the daylight", before, repeat, after, "The final train")
+        untimedWords()
+        openLyrics()
+        composeRule.runOnIdle { model().toggleSavedLine(5) }
+        val kept = state().savedLines.single()
+        assertEquals(repeat, kept.text)
+        assertEquals(null, kept.startMs)
+        checkNotNull(controller).destroyAndSettle()
+        listOf("lookups.json", "lyrics.json", "kept_words.json", "heard_untimed.json").forEach { File(app.cacheDir, it).delete() }
+
+        val extra = listOf("Sail the wide ocean", repeat, "Lift your flag to the sky")
+        lines = if (addRepeat) extra + lines else lines.mapIndexed { index, line ->
+            if (index == 1) "Do not close the door" else line
+        } + extra
+        val lrc = lines.mapIndexed { index, line -> "[00:%02d.00] %s".format((index + 1) * 3, line) }.joinToString("\n")
+        val synced = JSONObject().put("trackName", "Demo").put("artistName", "Band").put("syncedLyrics", lrc)
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[$synced]" else """{"title":"Demo","author_name":"Band"}""")
+        }
+        openLyrics()
+        assertEquals(lines.indices.map { (it + 1) * 3_000L }, lineStarts())
+        val occurrence = lines.windowed(3).indexOf(listOf(before, repeat, after)) + 1
+        assertEquals((occurrence + 1) * 3_000L, state().savedLines.single().startMs)
+    }
+
+    private fun timesTheSavedRepeat(legacy: Boolean) {
+        lines = lines.dropLast(1) + lines.first()
+        untimedWords()
+        playsOn(mapOf(0 to 2_000L, 1 to 5_000L, 2 to 8_000L, 3 to 23_000L, 4 to 26_000L, 5 to 31_000L))
+        val beforeSecondWindow = CompletableDeferred<Unit>()
+        val answer = singing.answer
+        singing.answer = {
+            if (singing.hears == 2) beforeSecondWindow.await()
+            answer()
+        }
+        singing.most = 2
+        val preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val store = SavedLinesStore(preferences)
+        val keptAt = 30_000L.takeIf { legacy }
+        if (legacy) store.addAll(listOf(SavedLine(lines.last(), title = "Demo", artist = "Band", startMs = keptAt, endMs = 33_000L)))
+        openLyrics()
+        if (!legacy) composeRule.runOnIdle { model().toggleSavedLine(lines.lastIndex) }
+        val second = SavedRepeat.of(lines, lines.lastIndex, 1, 2)
+        assertEquals(second.takeUnless { legacy }, store.load().single().repeat)
+        assertEquals(keptAt, store.load().single().startMs)
+        plays()
+        waitUntil { singing.hears == 2 }
+        assertEquals(2_000L, lineStarts().first())
+        assertEquals(LyricLine.NOT_HEARD, lineStarts().last())
+        assertEquals(keptAt, store.load().single().startMs)
+        beforeSecondWindow.complete(Unit)
+        waitUntil { lineStarts().lastOrNull() != LyricLine.NOT_HEARD }
+        assertEquals(31_000L, lineStarts().last())
+        assertEquals(31_000L, store.load().single().startMs)
+        assertEquals(second, store.load().single().repeat)
+    }
+
+    @Test
     fun aVideoTimedByEarGoesByItsClock() {
         singing.answer = { sung(count = 4) }
         openLyrics()
@@ -766,10 +858,10 @@ class UntimedSingingTest {
         override suspend fun fetchModel() = false
         override suspend fun fetchModelIfAllowed() = false
 
-        override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung? {
+        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? {
             languages += language
             if (hears > most) awaitCancellation()
-            return if (missing) null else answer()
+            return if (missing) null else answer()?.also { readings?.invoke(it) }
         }
     }
 
