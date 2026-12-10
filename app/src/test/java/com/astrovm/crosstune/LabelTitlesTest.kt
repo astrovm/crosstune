@@ -19,10 +19,50 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class LabelTitlesTest {
     @Test
+    fun aTakeTagInTheTitleBlocksInitialsEvenWhenTheArtistNameHasIt() {
+        assertNull(LabelTitles.initials("Live Harbor - Winter X Tide (Live)", "Live Harbor"))
+    }
+
+    @Test
     fun aLabelsTitleIsReadInParts() {
         assertEquals(listOf("Fake Song", "Fake Film", "Fake Singer"), LabelTitles.parts("Fake Song | Fake Film |  | Fake Singer "))
         assertEquals(listOf("Fake Song|Fake Film"), LabelTitles.parts("Fake Song|Fake Film"))
         assertEquals(emptyList<String>(), LabelTitles.parts(" | "))
+    }
+
+    @Test
+    fun anInitialedReleaseIsTriedOnlyForTheArtistAndWithoutAnotherTake() {
+        val artist = "Cloud Harbor"
+        assertEquals("W X T", LabelTitles.initials("Cloud Harbor - Winter × Tide (Night Drive)", artist))
+        assertNull(LabelTitles.initials("Winter X Tide", artist))
+        assertNull(LabelTitles.initials("Cloud Harbor - Winter X Tide", "A Different Band"))
+        assertNull(LabelTitles.initials("? - Winter X Tide", "?"))
+        assertNull(LabelTitles.initials("Cloud Harbor - Winter Tide", artist))
+        assertNull(LabelTitles.initials("Cloud Harbor - Winter X Tide (Club Remix)", artist))
+    }
+
+    @Test
+    fun onlyAWholeVideoNoteAtTheEndOfTheTitleIsRemoved() {
+        assertEquals("Fake Song", LabelTitles.withoutVideoNote("Fake Song  (VIDEO LYRIC) "))
+        assertEquals("Fake Song (Lyric Video) Again", LabelTitles.withoutVideoNote("Fake Song (Lyric Video) Again"))
+        assertEquals("Fake Song(Official Video)", LabelTitles.withoutVideoNote("Fake Song(Official Video)"))
+        assertEquals("Fake Song (Remix)", LabelTitles.withoutVideoNote("Fake Song (Remix)"))
+        // A title that is only the note, after a space, leaves nothing.
+        assertEquals("", LabelTitles.withoutVideoNote(" (Lyric Video)"))
+    }
+
+    @Test
+    fun aVideoFileNamesTheArtistAndSongOnlyWhenBothHaveLettersOrDigits() {
+        assertEquals("Cloud Harbor" to "Silver Kite", LabelTitles.videoFileNames("Cloud Harbor - Silver Kite (Lyric Video)"))
+        assertEquals("4 Seasons" to "1999", LabelTitles.videoFileNames("4 Seasons - 1999 (Official Video)"))
+        assertNull(LabelTitles.videoFileNames("!! - Silver Kite (Lyric Video)"))
+        assertNull(LabelTitles.videoFileNames("Cloud Harbor - ?! (Lyric Video)"))
+        assertNull(LabelTitles.videoFileNames("Cloud Harbor - Silver Kite"))
+    }
+
+    @Test
+    fun aOneLetterArtistBeforeTheDashCanHaveAnInitialedRelease() {
+        assertEquals("W X T", LabelTitles.initials("A - Winter X Tide", "A"))
     }
 
     @Test

@@ -6,7 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import collect
@@ -20,6 +20,109 @@ LYRICS_VIDEO = {"id": "Kl5G4bAwpOg", "name": "Lemon - 米津玄師｜歌詞あ�
 
 
 class RightIdsTest(unittest.TestCase):
+    def test_an_album_can_name_the_rows_recording_even_when_the_title_does_not(self):
+        song = {"title": "Song", "artist": "Artist", "album": "Studio", "native": []}
+        studio = {"id": "studio", "name": "Song", "details": ["Artist", "Studio", "4:00"]}
+        live = dict(studio, id="live", details=["Artist", "Live at Budokan", "4:00"])
+        karaoke = dict(studio, id="karaoke", details=["Artist", "Karaoke Classics", "4:00"])
+        mixed = dict(studio, id="mixed", details=["Artist", "Live at Budokan (Karaoke)", "4:00"])
+        rows = [studio, live, karaoke, mixed]
+        self.assertEqual(["studio"], replay.right_ids(song, rows, []))
+        self.assertEqual(["live"], replay.right_ids(dict(song, album="Live at Budokan"), rows, []))
+        self.assertEqual(["karaoke"], replay.right_ids(dict(song, album="Karaoke Classics"), rows, []))
+        self.assertEqual([], replay.right_ids(song, [karaoke], [dict(karaoke, details=["Artist", "10K views", "4:00"])]))
+
+    def test_an_album_says_a_take_only_as_the_matcher_reads_one(self):
+        # A live word in an album's name is a note only as ExactMatcher reads one: "Live at", a tag, after a colon.
+        song = {"title": "Song", "artist": "Artist", "album": "Greatest Hits", "native": []}
+        row = {"id": "row", "name": "Song", "details": ["Artist", "", "4:00"]}
+        for album, right in [("Live Like Comets (Original Motion Picture Soundtrack)", ["row"]), ("Vivo", ["row"]), ("Directo", ["row"]),
+                             ("En Vivo", []), ("Live", []), ("ライブ", []), ("现场", ["row"]), ("Acoustic Hits", ["row"]),
+                             ("Live at Budokan", []), ("Hits (Live)", []), ("Hits: En Vivo", []), ("Hits (Remix)", []),
+                             ("ライブ・ベスト (ライブ)", []), ("Karaoke Hits", [])]:
+            self.assertEqual(right, replay.right_ids(song, [dict(row, details=["Artist", album, "4:00"])], []), album)
+        self.assertEqual({"live"}, replay.album_takes("Live in Tokyo", "Song"))
+        self.assertEqual(set(), replay.album_takes("Live Forever", "Song"))
+        # PR #1590: an unplugged concert album is live, tagged or untagged, unless another tag says another take.
+        for album in ("Quiet Rooms (MTV Unplugged)", "Quiet Rooms (Unplugged)", "MTV Unplugged", "Band: MTV Unplugged in New York",
+                      "Unplugged in Tokyo", "Quiet Rooms （ＭＴＶ　Ｕｎｐｌｕｇｇｅｄ）"):
+            self.assertEqual({"live"}, replay.album_takes(album, "Song", "Band"), album)
+        self.assertEqual({"unplugged", "remix"}, replay.album_takes("Quiet Rooms (MTV Unplugged) [Remix]", "Song", "Band"))
+        self.assertEqual({"unplugged"}, replay.album_takes("Quiet Rooms (Unplugged Version)", "Song", "Band"))
+        self.assertEqual(set(), replay.album_takes("Unplugged Hearts", "Song", "Band"))
+        self.assertEqual(set(), replay.album_takes("Unplugged", "Song", "Unplugged"))
+
+    def test_an_album_named_only_a_live_word_is_live_but_for_its_own_single(self):
+        # Main's live labels alone name a live album; "Vivo", "Directo" or "现场" alone is a name, as in Takes.namesOnlyLive.
+        for album in ("Live", "Live Ver.", "En Vivo", "Ao Vivo", "ライブ", "ライヴ", "现场版", "라이브", "라이브버전"):
+            self.assertEqual({"live"}, replay.album_takes(album, "Song"), album)
+        for album in ("Vivo", "Directo", "En Directo", "现场", "演唱会", "ライブ版", "Live Forever"):
+            self.assertEqual(set(), replay.album_takes(album, "Song"), album)
+        # The app doesn't fold width there: a wide "ＬＩＶＥ" album is no live label, nor "(ＬＩＶＥ)" a live tag.
+        self.assertEqual(set(), replay.album_takes("ＬＩＶＥ", "Song"))
+        self.assertEqual(set(), replay.album_takes("Hits (ＬＩＶＥ)", "Song"))
+        # A single named after its song, "Live" on "Live", is no live album, in wide letters too.
+        for title in ("Live", "ＬＩＶＥ", "Live (feat. Guest)", "Live™", "Live ℠"):
+            self.assertEqual(set(), replay.album_takes("Live", title), title)
+        # The row's own album is the single's, where the link names a compilation: right only as a single.
+        single = {"title": "Live", "artist": "Artist", "album": "Grandes Exitos", "native": []}
+        own = {"id": "own", "name": "Live", "details": ["Artist", "Live", "4:00"]}
+        self.assertEqual(["own"], replay.right_ids(single, [own], []))
+        self.assertEqual([], replay.right_ids(dict(single, title="Song"), [dict(own, name="Song")], []))
+
+    def test_a_name_is_read_narrow_as_the_app_reads_it(self):
+        # SongNames.narrowName: a sign is a space, a letter written another way is the letter, and wide letters are narrow.
+        for text, read in [("Live™", "live"), ("Live ℠", "live"), ("ⓘLive", "ilive"), ("ＬＩＶＥ", "live"), ("Live", "live")]:
+            self.assertEqual(read, replay.normalized(replay.narrow_name(text)), text)
+
+    def test_a_letter_in_brackets_is_a_sign_as_in_the_app(self):
+        # Java calls the letters in a circle or a square alphabetic, and a letter in brackets ("⒜", "🄐", "🄪", "🄫", "🄬") a sign,
+        # so the app reads "Live🄬" as the album "Live" and the judge must too.
+        for code in [*range(0x249C, 0x24B6), *range(0x1F110, 0x1F12D)]:
+            self.assertTrue(replay.is_sign(chr(code)), hex(code))
+        for code in [0x24B6, 0x24D8, 0x24E9, 0x1F130, 0x1F149, 0x1F150, 0x1F169, 0x1F170, 0x1F189]:
+            self.assertFalse(replay.is_sign(chr(code)), hex(code))
+        self.assertEqual(set(), replay.album_takes("Live", "Live🄬"))
+        self.assertEqual(set(), replay.album_takes("Live", "Live⒜"))
+        # Between the ranges sit signs the app reads as spaces too: "🅊" (SQUARED HV) to "🅏" and "🅪" (RAISED MC SIGN) to "🅬".
+        for code in [*range(0x1F14A, 0x1F150), *range(0x1F16A, 0x1F16D)]:
+            self.assertTrue(replay.is_sign(chr(code)), hex(code))
+        self.assertEqual(set(), replay.album_takes("Live", "Live🅊"))
+
+    def test_without_edition_tag_cuts_as_the_app_cuts(self):
+        # SongNames.withoutEditionTag's guests, written out or in brackets, its "(M/V)" and its edition tags.
+        for title, cut in [("Live ft. Guest (2019 Remaster)", "Live"), ("Live feat. Guest - Remastered", "Live"), ("Live (M/V)", "Live"),
+                           ("Live M/V (Mono)", "Live"), ("Hits (feat. Guest) (Live)", "Hits (Live)"), ("6 ft. Under", "6 ft. Under"),
+                           ("Hits (Live Remaster)", "Hits (Live Remaster)"), ("(2019 Remaster)", "(2019 Remaster)")]:
+            self.assertEqual(cut, replay.without_edition_tag(title), title)
+
+    def test_a_live_note_in_guillemets_is_closed(self):
+        # Takes.liveAtEnd reads what's between the last « and the » after it, so "Song «Vivo" says nothing.
+        self.assertTrue(replay.says_live("Song «Vivo»"))
+        self.assertFalse(replay.says_live("Song «Vivo"))
+        self.assertTrue(replay.says_live("Song: Vivo"))
+
+    def test_the_links_album_is_read_without_its_edition_tag_as_the_app_reads_it(self):
+        # ExactMatcher.liveRelease reads the link's album as it is and without a trailing edition tag, as SongNames.withoutEditionTag
+        # cuts one: a remaster, mono, stereo or "Album Version". "Deluxe Edition" is no such tag, so it stays.
+        for album in ("Live (2019 Remaster)", "En Vivo - Remastered 2012", "Live (Album Version)", "Live [Mono]", "Live (feat. Guest) (Stereo)",
+                      "Live ft. Guest (2019 Remaster)", "Live feat. Guest - Remastered", "Live (M/V)", "Live M/V", "Live featuring Guest"):
+            self.assertEqual({"live"}, replay.album_takes(album, "Song", release=True), album)
+            self.assertEqual(set(), replay.album_takes(album, "Song"), album)
+        # A guest after a number is a measure, "6 ft. Under", so it stays.
+        for album in ("Live (Deluxe Edition)", "Live (Live Remaster)", "Live (Expanded Edition)", "Live 6 ft. Under (2019 Remaster)"):
+            self.assertEqual(set(), replay.album_takes(album, "Song", release=True), album)
+        # A row on the live album "Live" is the song of a link whose album is "Live (2019 Remaster)", and not of "Live (Deluxe Edition)".
+        row = {"id": "row", "name": "Song", "details": ["Artist", "Live", "4:00"]}
+        song = {"title": "Song", "artist": "Artist", "native": []}
+        self.assertEqual(["row"], replay.right_ids(dict(song, album="Live (2019 Remaster)"), [row], []))
+        self.assertEqual([], replay.right_ids(dict(song, album="Live (Deluxe Edition)"), [row], []))
+
+    def test_an_unmarked_compilation_does_not_prove_the_tracks_take(self):
+        song = {"title": "Song", "artist": "Artist", "album": "Cover Collection", "native": []}
+        row = {"id": "same", "name": "Song", "details": ["Artist", "Greatest Hits", "4:00"]}
+        self.assertEqual(["same"], replay.right_ids(song, [row], []))
+
     def test_artist_alias_capture_rejects_ambiguity_and_search_hints(self):
         one = {"artists": [{"id": "artist-1", "name": "米津玄師", "aliases": [{"name": "Kenshi Yonezu", "type": "Artist name"},
                                                           {"name": "Other", "type": "Search hint"}]}]}
@@ -371,8 +474,139 @@ class RightIdsTest(unittest.TestCase):
             self.assertEqual(own, replay.own_channel(channel, ["YOASOBI"]), channel)
         self.assertTrue(replay.own_channel("Beyoncé", ["Beyonce"]))
 
+    def test_a_credit_is_split_as_the_app_splits_it(self):
+        # SongNames.artists: a separator that starts a name is part of it, "featuring" and "FTISLAND" are whole words,
+        # and a wide credit reads as the plain one.
+        self.assertEqual({"xjapan"}, replay.credited("X JAPAN"))
+        self.assertEqual({"ftisland"}, replay.credited("FTISLAND"))
+        self.assertEqual({"fakeband", "corvo", "fakebandfeaturingcorvo"}, replay.credited("Fake Band featuring Corvo"))
+        self.assertEqual({"fakeband", "corvo", "fakebandfeatcorvo"}, replay.credited("Ｆａｋｅ Ｂａｎｄ ｆｅａｔ． Corvo"))
+        self.assertFalse(replay.own_channel("JAPAN", ["X JAPAN"]))
+        self.assertTrue(replay.own_channel("Fake Band - Topic", ["Ｆａｋｅ Ｂａｎｄ ｆｅａｔ． Corvo"]))
+
+    def test_a_credit_with_no_name_before_a_guest_or_only_separators_reads_as_the_app_reads_it(self):
+        self.assertEqual({"corvo", "featcorvo"}, replay.credited("feat. Corvo"))
+        self.assertEqual(set(), replay.credited("&"))
+        self.assertEqual({"band", "guest", "bandguest"}, replay.credited("Band & Guest"))
+        self.assertEqual({"band"}, replay.credited("Band &"))
+        # A separator with a mark on it is no separator.
+        self.assertEqual({"bandguest"}, replay.credited("Band &\u0301 Guest"))
+        # A guest's marker that starts a credit says a guest, dotted or not, as the app reads it; an "x" there is a name's.
+        self.assertEqual({"corvo", "featcorvo"}, replay.credited("feat Corvo"))
+        self.assertEqual({"corvo", "featuringcorvo"}, replay.credited("featuring Corvo"))
+        self.assertEqual({"island", "ftisland"}, replay.credited("FT Island"))
+
+    def test_a_separator_is_one_only_between_characters_as_the_app_sees_them(self):
+        # The app's answers (NarrowText.breaksAt, Java's grapheme clusters): nothing joins a separator after it, a mark,
+        # a joiner, a variation selector, a tag or a skin tone, nor before it, an Arabic number sign.
+        whole = ["Band &\u200d Guest", "Band &\u200c Guest", "Band &\u093e Guest", "Band &\ufe0f Guest", "Band &\U000e0061 Guest",
+                 "Band x\U0001f3fd Guest", "Band\u0600& Guest", "Band \u0600& Guest", "Band\u0605 & Guest", "Band & \u0301Guest"]
+        for credit in whole:
+            self.assertEqual({"bandguest" if "x" not in credit else "bandxguest"}, replay.credited(credit), ascii(credit))
+        # A joiner joins the character before it, not the one after it, and a Hangul vowel after "&" is a letter of its own.
+        self.assertEqual({"band", "guest", "bandguest"}, replay.credited("Band\u200d& Guest"))
+        self.assertEqual({"band", "\u1160guest", "band\u1160guest"}, replay.credited("Band &\u1160 Guest"))
+        self.assertEqual({"guest"}, replay.credited("\u0600& Guest"))
+        self.assertEqual({"band"}, replay.credited("Band &\U0001f3fb"))
+        # A sign is a space, as "™" in "Band™".
+        self.assertEqual({"band", "guest", "bandguest"}, replay.credited("Band™ & Guest"))
+
 
 class PrepareTest(unittest.TestCase):
+    def test_a_comparison_can_prepare_after_an_interrupted_app_query_capture(self):
+        with tempfile.TemporaryDirectory() as out:
+            captured, app = "Lemon (Remastered) Kenshi Yonezu", "Lemon Kenshi Yonezu"
+            song = dict(LEMON, id=1, album="Lemon", lengthMs=255_000, editionsMs=[], query=captured, deezerArtistsAnswered=True)
+            os.mkdir(os.path.join(out, "raw"))
+
+            def keep(url, body, answer):
+                key = hashlib.sha256((url + json.dumps(body, sort_keys=True)).encode()).hexdigest()[:24]
+                with open(os.path.join(out, "raw", key + ".json"), "w", encoding="utf-8") as saved:
+                    json.dump(answer, saved)
+
+            for name, data in (("songs.json", [song]), ("app-queries.json", {"0": {"captured": captured, "app": app}})):
+                with open(os.path.join(out, name), "w", encoding="utf-8") as saved:
+                    json.dump(data, saved)
+            existing = collect.ytm_body(app, collect.YTM_SONGS)
+            keep(collect.YTM_SEARCH, existing, {"contents": []})
+            fetched = []
+
+            def fetch(folder, url, body=None, pause=0):
+                kept = replay.raw_path(folder, url, body)
+                if kept:
+                    return replay.read_json(kept)
+                fetched.append((url, body))
+                answer = {"contents": []} if url == collect.YTM_SEARCH else {"data": []}
+                keep(url, body, answer)
+                return answer
+
+            with patch("replay.collect.fetch", side_effect=fetch), patch.object(sys, "argv", ["replay.py", "prepare", out, "--require-answers", "--resume-queries"]), contextlib.redirect_stderr(io.StringIO()):
+                replay.main()
+                self.assertEqual(5, len(fetched))
+                self.assertNotIn((collect.YTM_SEARCH, existing), fetched)
+                replay.main()
+                self.assertEqual(5, len(fetched))
+            self.assertEqual(app, replay.read_json(os.path.join(out, "replay.json"))[0]["query"])
+
+    @patch("replay.collect.fetch", return_value={"contents": []})
+    def test_captures_the_probes_exact_search_in_every_replay_variant(self, fetch):
+        with tempfile.TemporaryDirectory() as out:
+            queries = {"0": {"captured": "Song (2024 Remaster) Artist", "app": "Song Artist"}}
+            with open(os.path.join(out, "app-queries.json"), "w", encoding="utf-8") as kept:
+                json.dump(queries, kept)
+            with patch("replay.collect.deezer", return_value=[]) as tracks, contextlib.redirect_stderr(io.StringIO()):
+                replay.capture_queries(out)
+            self.assertEqual([
+                call(out, collect.YTM_SEARCH,
+                     {"context": {"client": collect.YTM_CLIENT | {"hl": language}}, "query": "Song Artist", "params": params}, pause=0.5)
+                for language, params in (("en", collect.YTM_SONGS), ("en", collect.YTM_VIDEOS),
+                                         ("ja", collect.YTM_SONGS), ("ko", collect.YTM_SONGS), ("zh-TW", collect.YTM_SONGS))
+            ], fetch.call_args_list)
+            tracks.assert_called_once_with(out, "Song Artist")
+
+    @patch("replay.collect.fetch", return_value={"error": {}})
+    def test_a_failed_app_search_is_not_an_empty_answer(self, fetch):
+        with tempfile.TemporaryDirectory() as out:
+            with open(os.path.join(out, "app-queries.json"), "w", encoding="utf-8") as kept:
+                json.dump({"3": {"captured": "Old", "app": "New"}}, kept)
+            with self.assertRaisesRegex(ValueError, "YouTube Music did not answer app search at index 3"):
+                replay.capture_queries(out)
+
+    def test_prepares_corrected_answers_only_for_the_matching_index_and_original_query(self):
+        with tempfile.TemporaryDirectory() as out:
+            captured = "Lemon (Remastered) Kenshi Yonezu"
+            app = "Lemon Kenshi Yonezu"
+            song = dict(LEMON, id=1, album="Lemon", lengthMs=255_000, editionsMs=[], query=captured,
+                        deezer=[{"title": "Old"}], deezerArtistsAnswered=True)
+            with open(os.path.join(out, "songs.json"), "w", encoding="utf-8") as kept:
+                json.dump([song, song], kept)
+            with open(os.path.join(out, "app-queries.json"), "w", encoding="utf-8") as kept:
+                json.dump({"1": {"captured": captured, "app": app}}, kept)
+            with self.assertRaisesRegex(ValueError, "capture-queries"):
+                replay.prepare(out)
+            os.mkdir(os.path.join(out, "raw"))
+            for language, params in (("en", collect.YTM_SONGS), ("en", collect.YTM_VIDEOS),
+                                     ("ja", collect.YTM_SONGS), ("ko", collect.YTM_SONGS), ("zh-TW", collect.YTM_SONGS)):
+                body = {"context": {"client": collect.YTM_CLIENT | {"hl": language}}, "query": app, "params": params}
+                key = hashlib.sha256((collect.YTM_SEARCH + json.dumps(body, sort_keys=True)).encode()).hexdigest()[:24]
+                with open(os.path.join(out, "raw", key + ".json"), "w", encoding="utf-8") as kept:
+                    json.dump({"contents": []}, kept)
+            tracks = [{"title": "New"}]
+            with patch("replay.cached_deezer", return_value=tracks), contextlib.redirect_stderr(io.StringIO()):
+                replay.prepare(out)
+            original, corrected = replay.read_json(os.path.join(out, "replay.json"))
+            self.assertEqual(captured, original["query"])
+            self.assertIsNone(original["songs"])
+            self.assertEqual(app, corrected["query"])
+            self.assertEqual(captured, corrected["capturedQuery"])
+            self.assertEqual([replay.deezer_row(tracks[0])], corrected["deezer"])
+            for kind in ("songs", "videos", "songs-ja", "songs-ko", "songs-zh-TW"):
+                self.assertTrue(os.path.isfile(os.path.join(out, corrected[kind])))
+            with open(os.path.join(out, "songs.json"), "w", encoding="utf-8") as kept:
+                json.dump([song, dict(song, query="Unrelated")], kept)
+            with self.assertRaisesRegex(ValueError, "does not match index 1"):
+                replay.prepare(out)
+
     def test_deezer_keeps_artist_names_from_raw_and_compact_captures(self):
         with tempfile.TemporaryDirectory() as out:
             raw = {"title": "Peace Sign", "title_short": "Peace Sign", "artist": {"id": 5289039, "name": "Kenshi Yonezu"}, "duration": 237}
@@ -473,6 +707,8 @@ class RunTest(unittest.TestCase):
             with open(os.path.join(out, "candidate-proofs.json"), encoding="utf-8") as kept:
                 self.assertEqual({"JP|ジェラス 八神純子": [{"trackId": 17}]}, json.load(kept))
             self.assertIn("country=JP", fetch.call_args.args[1])
+            self.assertIn("%20", fetch.call_args.args[1])
+            self.assertNotIn("+", fetch.call_args.args[1])
             with contextlib.redirect_stderr(io.StringIO()):
                 replay.capture_proofs(out)
             self.assertEqual(1, fetch.call_count)
