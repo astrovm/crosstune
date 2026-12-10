@@ -14,14 +14,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.relocation.bringIntoView
 import androidx.compose.ui.unit.toSize
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 
 /** The scrolling page a form is on, for how much room it shows the form in; null where no page is known to scroll it. */
 internal val LocalFormPage = staticCompositionLocalOf<ScrollState?> { null }
@@ -81,13 +80,20 @@ private class FormToItsFootNode(private var page: ScrollState?) :
         }
     }
 
+    override fun onDetach() {
+        // Compose cancels coroutineScope on detach; clear state and references in case the node is reused.
+        awaitingFoot = false
+        footJob = null
+        active = null
+        hasFocus = false
+    }
+
     override fun onPlaced(coordinates: LayoutCoordinates) {
         val newHeight = coordinates.size.height
         val newMax = page?.maxValue ?: 0
         val newScroll = page?.value ?: 0
-        val externalScroll = page?.isScrollInProgress == true && scrolling == 0
         val heightDelta = newHeight - height
-        val up = newScroll < scroll && newScroll < newMax
+        val away = scrolledAway(newScroll, newMax)
         form = coordinates
         height = newHeight
         scroll = newScroll
@@ -102,14 +108,23 @@ private class FormToItsFootNode(private var page: ScrollState?) :
         }
         if (heightDelta > 0) {
             awaitingFoot = true
-        } else if (externalScroll || up) {
+        } else if (away) {
             resetGrowth()
             return
         }
-        if (!awaitingFoot) return
+        if (awaitingFoot) followFoot(child)
+    }
+
+    private fun scrolledAway(newScroll: Int, newMax: Int): Boolean {
+        val externalScroll = page?.isScrollInProgress == true && scrolling == 0
+        val up = newScroll < scroll && newScroll < newMax
+        return externalScroll || up
+    }
+
+    private fun followFoot(child: LayoutCoordinates) {
         if (!footClipped()) {
             resetGrowth()
-        } else if (heightDelta > 0 || footJob?.isActive != true) {
+        } else if (footJob?.isActive != true && scrolling == 0) {
             showFoot(child)
         }
     }
@@ -128,15 +143,20 @@ private class FormToItsFootNode(private var page: ScrollState?) :
         cancelFootJob()
         if (hasFocus) active = childCoordinates
         var last: Rect? = null
-        scrollTo {
-            // A rectangle for a child that is gone is read in its own space, which is gone too.
-            val bounds = childCoordinates.takeIf { it.isAttached }?.let { boundsProvider() }
-            if (bounds == null) {
-                last
-            } else {
-                val asked = Rect(form.localPositionOf(childCoordinates, bounds.topLeft), bounds.size)
-                (foot(childCoordinates, asked.top) ?: asked).also { last = it }
+        try {
+            scrollTo {
+                // A rectangle for a child that is gone is read in its own space, which is gone too.
+                val bounds = childCoordinates.takeIf { it.isAttached }?.let { boundsProvider() }
+                if (bounds == null) {
+                    last
+                } else {
+                    val asked = Rect(form.localPositionOf(childCoordinates, bounds.topLeft), bounds.size)
+                    (foot(childCoordinates, asked.top) ?: asked).also { last = it }
+                }
             }
+        } catch (e: CancellationException) {
+            awaitingFoot = false
+            throw e
         }
     }
 
@@ -159,21 +179,23 @@ private class FormToItsFootNode(private var page: ScrollState?) :
         cancelFootJob()
     }
 
-    private fun footClipped(): Boolean =
-        form.boundsInRoot().bottom < form.positionInRoot().y + form.size.height
+    private fun footClipped(): Boolean {
+        val bounds = form.boundsInRoot()
+        if (bounds.isEmpty) return false
+        return bounds.bottom + 0.5f < form.localToRoot(Offset(0f, form.size.height.toFloat())).y
+    }
 
     private fun boundsOf(child: LayoutCoordinates) = Rect(form.localPositionOf(child, Offset.Zero), child.size.toSize())
 
     private fun showFoot(child: LayoutCoordinates) {
-        cancelFootJob()
         val initial = foot(child)
         if (initial == null) {
             awaitingFoot = false
             return
         }
-        footJob = coroutineScope.launch {
+        coroutineScope.launchKept({ footJob = it }) {
             scrollTo {
-                if (!child.isAttached) initial else foot(child) ?: boundsOf(child)
+                if (!child.isAttached) initial else foot(child) ?: boundsOf(child).also { awaitingFoot = false }
             }
         }
     }

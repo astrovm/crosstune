@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.relocation.bringIntoView
@@ -89,6 +90,9 @@ class FormColumnTest {
     private var keepChildSlot by mutableStateOf(false)
     private var withAltPage by mutableStateOf(false)
     private var useAltPage by mutableStateOf(false)
+    private var scaleY by mutableStateOf(1f)
+    private var shiftY by mutableStateOf(0f)
+    private var topBar by mutableStateOf(0.dp)
     private lateinit var focusManager: FocusManager
     private lateinit var scrollState: ScrollState
     private lateinit var altScrollState: ScrollState
@@ -104,41 +108,54 @@ class FormColumnTest {
             val formPage = if (!known) null else if (useAltPage) altPage else page
             if (withAltPage) Box(Modifier.height(pageHeight).verticalScroll(altPage)) { Spacer(Modifier.height(1000.dp)) }
             CompositionLocalProvider(LocalFormPage provides formPage) {
-                Column(Modifier.height(pageHeight).fillMaxWidth().verticalScroll(page)) {
-                    Spacer(Modifier.height(300.dp))
-                    Box(Modifier.bringIntoViewRequester(outside).size(40.dp).testTag("outside"))
-                    Spacer(Modifier.height(above))
-                    if (formThere) {
-                        val form = @Composable {
-                            FormColumn(modifier = Modifier.padding(top = padding).then(if (formAsks) Modifier.bringIntoViewRequester(requester) else Modifier), verticalArrangement = Arrangement.spacedBy(gap)) {
-                                if (askAtOnce) LaunchedEffect(Unit) { requester.bringIntoView() }
-                                if (header > 0.dp) Spacer(Modifier.height(header))
-                                val asker = @Composable {
-                                    if (labelled) {
-                                        var text by remember { mutableStateOf("") }
-                                        OutlinedTextField(text, { text = it }, label = { Text("Name") }, modifier = Modifier.testTag("child"))
-                                    } else if (keepChildSlot) {
-                                        // Separate recompose scope so removing the child detaches it without re-laying out FormColumn or clearing focus.
-                                        ChildSlot({ childThere }, requester)
-                                    } else if (childThere) {
-                                        Box(
-                                            Modifier
-                                                .focusable()
-                                                .bringIntoViewRequester(requester)
-                                                .then(if (answersAlways) AnswersAlways { answering = it } else Modifier)
-                                                .size(40.dp)
-                                                .testTag("child")
-                                        )
+                Column {
+                    if (topBar > 0.dp) Spacer(Modifier.height(topBar))
+                    Column(Modifier.height(pageHeight).fillMaxWidth().verticalScroll(page)) {
+                        Spacer(Modifier.height(300.dp))
+                        Box(Modifier.bringIntoViewRequester(outside).size(40.dp).testTag("outside"))
+                        Spacer(Modifier.height(above))
+                        if (formThere) {
+                            val form = @Composable {
+                                FormColumn(modifier = Modifier.padding(top = padding).then(if (formAsks) Modifier.bringIntoViewRequester(requester) else Modifier), verticalArrangement = Arrangement.spacedBy(gap)) {
+                                    if (askAtOnce) LaunchedEffect(Unit) { requester.bringIntoView() }
+                                    if (header > 0.dp) Spacer(Modifier.height(header))
+                                    val asker = @Composable {
+                                        if (labelled) {
+                                            var text by remember { mutableStateOf("") }
+                                            OutlinedTextField(text, { text = it }, label = { Text("Name") }, modifier = Modifier.testTag("child"))
+                                        } else if (keepChildSlot) {
+                                            // Separate recompose scope so removing the child detaches it without re-laying out FormColumn or clearing focus.
+                                            ChildSlot({ childThere }, requester)
+                                        } else if (childThere) {
+                                            Box(
+                                                Modifier
+                                                    .focusable()
+                                                    .bringIntoViewRequester(requester)
+                                                    .then(if (answersAlways) AnswersAlways { answering = it } else Modifier)
+                                                    .size(40.dp)
+                                                    .testTag("child")
+                                            )
+                                        }
                                     }
+                                    if (nested) Box(Modifier.padding(top = 20.dp)) { asker() } else asker()
+                                    Spacer(Modifier.height(below))
+                                    Box(Modifier.size(40.dp).testTag("foot"))
                                 }
-                                if (nested) Box(Modifier.padding(top = 20.dp)) { asker() } else asker()
-                                Spacer(Modifier.height(below))
-                                Box(Modifier.size(40.dp).testTag("foot"))
                             }
+                            val wrapped = @Composable {
+                                if (scaleY != 1f || shiftY != 0f) {
+                                    Box(Modifier.graphicsLayer {
+                                        this.scaleY = this@FormColumnTest.scaleY
+                                        this.translationY = this@FormColumnTest.shiftY
+                                    }) { form() }
+                                } else {
+                                    form()
+                                }
+                            }
+                            if (animated) Column(Modifier.animateContentSize()) { wrapped() } else wrapped()
                         }
-                        if (animated) Column(Modifier.animateContentSize()) { form() } else form()
+                        if (belowForm > 0.dp) Spacer(Modifier.height(belowForm))
                     }
-                    if (belowForm > 0.dp) Spacer(Modifier.height(belowForm))
                 }
             }
         }
@@ -403,8 +420,8 @@ class FormColumnTest {
         composeRule.onNodeWithTag("child").performTextInput("a\nb")
         composeRule.waitForIdle()
         assertEquals("the foot still at the page's foot after newline", 200f, bottom("foot").value, 0.5f)
-        // Push the form below the page without scrolling up; awaitingFoot must already be cleared by bringIntoView.
-        above = 600.dp
+        // Push the foot below the page while keeping the form's top visible; awaitingFoot must already be cleared.
+        above = 320.dp
         composeRule.waitForIdle()
         assertEquals("the foot stayed off screen after multiline growth settled", false, shown("foot"))
     }
@@ -433,8 +450,7 @@ class FormColumnTest {
         below = 20.dp
         setContent()
         ask()
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
-        composeRule.waitForIdle()
+        // Grow while the form stays visible so footClipped() is true; without focus, active must stay null and not scroll.
         below = 80.dp
         composeRule.waitForIdle()
         assertEquals("the foot stayed off screen after an unfocused ask", false, shown("foot"))
@@ -550,8 +566,8 @@ class FormColumnTest {
         below = 60.dp
         composeRule.waitForIdle()
         assertEquals("the foot at the page's foot", 200f, bottom("foot").value, 0.5f)
-        // Push the form below the page without scrolling up; awaitingFoot must already be cleared by finishFootScroll.
-        above = 600.dp
+        // Push the foot below the page while keeping the form's top visible; awaitingFoot must already be cleared once unclipped.
+        above = 320.dp
         composeRule.waitForIdle()
         assertEquals("the foot stayed off screen when space above grew later", false, shown("foot"))
     }
@@ -736,7 +752,9 @@ class FormColumnTest {
         below = 80.dp
         Snapshot.sendApplyNotifications()
         repeat(2) { composeRule.mainClock.advanceTimeByFrame() }
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        // Scroll slightly up so the form stays partially visible while its foot sits below the viewport.
+        val upShift = with(composeRule.density) { 60.dp.toPx() }
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -upShift) }
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
         assertEquals("the foot stayed off screen after the user scrolled up", false, shown("foot"))
@@ -755,11 +773,12 @@ class FormColumnTest {
         below = 80.dp
         Snapshot.sendApplyNotifications()
         repeat(2) { composeRule.mainClock.advanceTimeByFrame() }
-        // Instant scrollTo while footJob is active completes before the next frame; finishFootScroll sees scrolledUp.
-        composeRule.runOnIdle { scope.launch { scrollState.scrollTo(0) } }
+        // Instant scrollTo while footJob is active completes before the next frame; keep the form partially visible so only away's resetGrowth stops it.
+        val target = (scrollState.value - with(composeRule.density) { 60.dp.roundToPx() }).coerceAtLeast(0)
+        composeRule.runOnIdle { scope.launch { scrollState.scrollTo(target) } }
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
-        assertEquals("the foot stayed off screen after an instant jump to the top", false, shown("foot"))
+        assertEquals("the foot stayed off screen after an instant jump up", false, shown("foot"))
     }
 
     @Test
@@ -778,8 +797,9 @@ class FormColumnTest {
         below = 60.dp
         Snapshot.sendApplyNotifications()
         repeat(2) { composeRule.mainClock.advanceTimeByFrame() }
-        // footJob is already done while awaitingFoot is true; jumping to 0 now is caught by onPlaced's scrolledUp check.
-        composeRule.runOnIdle { scope.launch { scrollState.scrollTo(0) } }
+        // footJob is already done while awaitingFoot is true; jumping up (keeping the form partially visible) is caught by onPlaced's upward-jump check.
+        val target = (scrollState.value - with(composeRule.density) { 160.dp.roundToPx() }).coerceAtLeast(0)
+        composeRule.runOnIdle { scope.launch { scrollState.scrollTo(target) } }
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
         assertEquals("the foot stayed off screen after jumping up between animated frames", false, shown("foot"))
@@ -851,6 +871,132 @@ class FormColumnTest {
         above = 320.dp
         composeRule.waitForIdle()
         assertEquals("the foot stayed off screen once the wrapper unclipped", false, shown("foot"))
+    }
+
+    @Test
+    fun cancellingAScrollingChildAskMidGrowthNeitherLaunchesACompetingFootScrollNorResurrectsIt() {
+        known = true
+        header = 60.dp
+        below = 20.dp
+        setContent()
+        focusAndAsk()
+        composeRule.mainClock.autoAdvance = false
+        below = 100.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the foot dropped below the page while growth scrolls", true, bottom("foot").value > 200f)
+        // Start a child ask (cancelling footJob while awaitingFoot is still true) and let it scroll enough frames to trigger onPlaced mid-scroll.
+        val childAsk = scope.launch { requester.bringIntoView() }
+        val beforeScroll = top("outside")
+        repeat(3) { composeRule.mainClock.advanceTimeByFrame() }
+        val midScroll = top("outside")
+        assertEquals("the child ask scrolled the page", true, midScroll.value < beforeScroll.value - 1f)
+        assertEquals("the foot is still below the page mid-scroll", true, bottom("foot").value > 200f)
+        // Cancelling the child ask mid-scroll must not leave a competing footJob running.
+        childAsk.cancel()
+        composeRule.mainClock.advanceTimeByFrame()
+        val afterCancel = top("outside")
+        repeat(10) { composeRule.mainClock.advanceTimeByFrame() }
+        val settled = top("outside")
+        assertEquals("the page stayed where it was after the scrolling child ask cancelled", afterCancel.value, settled.value, 0.5f)
+        // A later layout placement while the foot is still below the page must not resurrect the cancelled ask.
+        above = 280.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed below the page on a later placement", true, bottom("foot").value > 200f)
+    }
+
+    @Test
+    fun shrinkingThePageWhileChildIsAlreadyInViewClearsPendingGrowthWithoutHijackingLater() {
+        known = true
+        header = 40.dp
+        pageHeight = 240.dp
+        below = 20.dp
+        setContent()
+        focusAndAsk()
+        // Scroll so the child sits at 60..100 dp (already well inside a 160 dp shrunken viewport).
+        val shift = with(composeRule.density) { 80.dp.toPx() }
+        composeRule.runOnIdle { scope.launch { scrollState.scrollBy(shift) } }
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        // Grow so child..foot (220 dp) fits the 240 dp page and drops foot to 240..280 dp, launching footJob.
+        below = 140.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the foot dropped below the page while growth scrolls", true, bottom("foot").value > 240f)
+        assertEquals("the child is already inside the shrunken viewport", true, top("child").value >= 0f && bottom("child").value <= 160f)
+        // Shrink the page so foot(child) becomes null inside footJob's boundsProvider while child needs 0 px scroll.
+        val beforeShrinkScroll = scrollState.value
+        pageHeight = 160.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the child stayed in view with 0 px scroll", beforeShrinkScroll, scrollState.value)
+        // Grow the page back on the next frame; awaitingFoot must already be cleared by boundsProvider so showFoot does not hijack scroll.
+        pageHeight = 240.dp
+        above = 280.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen when the page grew back", false, shown("foot"))
+    }
+
+    @Test
+    fun growingAFormInsideAScaledAncestorClearsPendingGrowthOnceInSight() {
+        known = true
+        scaleY = 0.9f
+        below = 20.dp
+        setContent()
+        focusAndAsk()
+        // Grow inside a scaled ancestor (as in CardTypesPanel's Modifier.goingAway): once the scaled foot fits in sight,
+        // footClipped() must compare against the transformed bottom, not unscaled positionInRoot().y + height.
+        below = 60.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot shown inside the page", true, shown("foot"))
+        // Push the foot below the page while keeping the scaled form partially visible so footClipped() is true on re-placement.
+        above = 320.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen when space above grew later", false, shown("foot"))
+    }
+
+    @Test
+    fun growingAFormScrolledCompletelyAboveATopBarDoesNotHijackScroll() {
+        known = true
+        topBar = 100.dp
+        pageHeight = 200.dp
+        below = 20.dp
+        setContent()
+        focusAndAsk()
+        // Scroll down past the form (content 600..700 dp) so it sits at root -20..+80 dp: completely above the 100 dp top bar
+        // (boundsInRoot is empty with bottom == 0), while its unclipped bottom (+80 dp) is still positive.
+        val scrollTarget = with(composeRule.density) { 720.dp.roundToPx() }
+        composeRule.runOnIdle { scope.launch { scrollState.scrollTo(scrollTarget) } }
+        composeRule.waitForIdle()
+        assertEquals("the foot is clipped above the top bar", false, shown("foot"))
+        assertEquals("the unclipped foot bottom is positive above the top bar", true, bottom("foot").value in 1f..99f)
+        // Growing the form slightly (unclipped bottom +90 dp, still above the 100 dp top bar) must not hijack scroll back.
+        below = 30.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed clipped above the top bar", false, shown("foot"))
+        assertEquals("the page scroll stayed where it was", scrollTarget, scrollState.value)
+    }
+
+    @Test
+    fun growingAFormAtTheSubPixelFootClipToleranceClearsPendingGrowth() {
+        known = true
+        shiftY = 0.5f
+        below = 20.dp
+        setContent()
+        focusAndAsk()
+        // At 0.5 px sub-pixel shift, boundsInRoot().bottom + 0.5f equals unclipped bottom (strict '<' treats it as unclipped).
+        below = 60.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot shown inside the page", true, shown("foot"))
+        // Push the foot below the page while keeping the form partially visible so a stuck awaitingFoot would scroll it back.
+        above = 320.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen when space above grew later", false, shown("foot"))
     }
 }
 
