@@ -78,13 +78,15 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 28 looks up songs found by the YouTube Music search again, so a live album cannot keep an old karaoke answer:
  * YouTube Music's, and YouTube's, which the same search finds and alternative apps such as Metrolist and NewPipe open.
  * It also replaces TIDAL album answers kept at an older version.
+ * Version 29 reads a version tag in full-width brackets, 【】, 〔〕 or after an em dash, as in plain ones (Issue #1575), so
+ * "Song（Live）" is searched as "Song" and its version checked: what was kept for such a title, found or not, is looked up again.
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
 // at those stay: it keeps each kind's at the higher of this and its own.
-internal const val MATCH_VERSION = 28
-/** The latest version that applies to every kind of answer: 27, when wide and styled credit markers and separators were read. */
-internal const val BASE_MATCH_VERSION = 27
+internal const val MATCH_VERSION = 29
+/** The latest version that applies to every kind of answer: 29, when wide-bracket and em-dash version tags were read. */
+internal const val BASE_MATCH_VERSION = 29
 
 /** A song on [service] is found by the YouTube Music search, as ExactMatcher looks for both: YouTube Music's and YouTube's. */
 internal fun isYouTubeSearchSong(service: MusicService?, type: ItemType): Boolean =
