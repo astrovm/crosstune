@@ -542,10 +542,10 @@ class ScreenOverlaysTest {
         val open = top("Line 0")
         val lines = compose.onNode(hasScrollAction())
         // A little way down the lines, then up again by a screen reader, farther than they went.
-        lines.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 30f) }
+        lines.performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, 30f)) }
         compose.waitForIdle()
         assertTrue(top("Line 0") < open)
-        lines.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -500f) }
+        lines.performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -500f)) }
         compose.waitForIdle()
         assertEquals(open, top("Line 0"))
         assertEquals(0, dismissed)
@@ -683,11 +683,11 @@ class ScreenOverlaysTest {
         coverSheet()
         val open = top("Line 0")
         val lines = compose.onNode(hasScrollAction())
-        lines.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 30f) }
+        lines.performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, 30f)) }
         compose.waitForIdle()
         compose.onNodeWithText("Line 5").performTouchInput { down(center); up() }
         compose.waitForIdle()
-        lines.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -500f) }
+        lines.performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -500f)) }
         compose.waitForIdle()
         assertEquals(open, top("Line 0"))
     }

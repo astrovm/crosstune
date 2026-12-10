@@ -29,9 +29,9 @@ final class AppMutationExclusions {
     private static final Set<String> LABELLED_LYRIC_ICONS = Set.of(
         "SizeSlider", "VisualsMenu$lambda$1", "MenuAction", "MenuSwitch", "LineAction$lambda$1", "SongsNamed",
         // The songs-like button's glyph, beside its label, and those beside Yes on the offer to report and Download on the speech model's.
-        "lambda__688929502$lambda$0", "lambda__2130154271$lambda$0", "lambda__157414285$lambda$0",
+        "_get_lambda__688929502_$lambda$0", "_get_lambda__2130154271_$lambda$0", "_get_lambda__157414285_$lambda$0",
         // The translation chip's glyph, over its label.
-        "lambda__2020745791$lambda$0");
+        "_get_lambda__2020745791_$lambda$0");
     private static final Set<String> BAR_TOOL_LOOKS = Set.of(
         "ListenAlongButton$lambda$1", "ListenAlongButton$lambda$3$0", "BreathingButton$lambda$0", "BreathingButton$lambda$2$0$0$0",
         "LitButton$lambda$0", "LitButton$lambda$1");
@@ -39,7 +39,7 @@ final class AppMutationExclusions {
         "LinkOwnerRow", "FrontendSiteRow", "LanguageMark", "ChatGptRow", "ManageUsageRow", "StepsRow-0vH8DBg", "PageRow", "NoticeLink",
         "ExactReminderRow$lambda$0$0");
     private static final Set<String> MAIN_SCREEN_GLYPHS = Set.of(
-        "lambda_603765026$lambda$0", "lambda__521640490$lambda$0", "lambda_1205451222$lambda$0", "lambda__1712586204$lambda$0");
+        "_get_lambda_603765026_$lambda$0", "_get_lambda__521640490_$lambda$0", "_get_lambda_1205451222_$lambda$0", "_get_lambda__1712586204_$lambda$0");
 
     private AppMutationExclusions() {
     }
@@ -75,12 +75,12 @@ final class AppMutationExclusions {
         place("AndroidPictures.kt", "AndroidPicturesKt", "AndroidAppIcon", 170, 174, "internal fun AndroidAppIcon() {", "}", "055ab206e2fa"),
         place("AndroidPictures.kt", "AndroidPicturesKt", "ControlFor", 113, 132, "private fun ControlFor(control: Control) {", "}", "554ee7a14a50"),
         place("AndroidPictures.kt", "AndroidPicturesKt", "PictureGap", 290, "internal fun PictureGap() = Spacer(Modifier.size(10.dp))", "3f4d6ae44562"),
-        place("AndroidPictures.kt", "ComposableSingletons$AndroidPicturesKt", "lambda_1444673093$lambda$0", 224, "AndroidRow(stringResource(R.string.app_name), Control.SWITCH", "9f9923f0925a"),
-        place("AndroidPictures.kt", "ComposableSingletons$AndroidPicturesKt", "lambda__1093355589$lambda$0", 172, "Box(contentAlignment = Alignment.Center) { AppLogo(size = 20", "7e23ff3a2ca4"),
-        place("AndroidPictures.kt", "ComposableSingletons$AndroidPicturesKt", "lambda__1704756082$lambda$0", 277, "leading = { AndroidAppIcon() }", "8b007b019ac9"),
+        place("AndroidPictures.kt", "ComposableSingletons$AndroidPicturesKt", "_get_lambda_1444673093_$lambda$0", 224, "AndroidRow(stringResource(R.string.app_name), Control.SWITCH", "9f9923f0925a"),
+        place("AndroidPictures.kt", "ComposableSingletons$AndroidPicturesKt", "_get_lambda__1093355589_$lambda$0", 172, "Box(contentAlignment = Alignment.Center) { AppLogo(size = 20", "7e23ff3a2ca4"),
+        place("AndroidPictures.kt", "ComposableSingletons$AndroidPicturesKt", "_get_lambda__1704756082_$lambda$0", 277, "leading = { AndroidAppIcon() }", "8b007b019ac9"),
         place("BorrowedTimings.kt", "BorrowedTimings", "timeAt", 110, 113, "val after = anchors.indexOfFirst { it.first > at }", "after < 0 -> (lastTime + (at - lastAt) * perLetter).toLong()", "377194ee4b69"),
-        place("CardTypesPanel.kt", "ComposableSingletons$CardTypesPanelKt", "lambda_1897824761$lambda$0", 134, "Box(Modifier.size(40.dp), contentAlignment = Alignment.Cente", "d512fa5d4ae5"),
-        place("CardTypesPanel.kt", "ComposableSingletons$CardTypesPanelKt", "lambda__367918779$lambda$0", 124, 125, "AppIcon(R.drawable.ic_edit, contentDescription = null, modif", "Spacer(Modifier.width(8.dp))", "a333f56496de"),
+        place("CardTypesPanel.kt", "ComposableSingletons$CardTypesPanelKt", "_get_lambda_1897824761_$lambda$0", 134, "Box(Modifier.size(40.dp), contentAlignment = Alignment.Cente", "d512fa5d4ae5"),
+        place("CardTypesPanel.kt", "ComposableSingletons$CardTypesPanelKt", "_get_lambda__367918779_$lambda$0", 124, 125, "AppIcon(R.drawable.ic_edit, contentDescription = null, modif", "Spacer(Modifier.width(8.dp))", "a333f56496de"),
         place("ChatGptSignInService.kt", "ChatGptSignInService$Companion", "stop", 39, "fun stop(context: Context) = context.stopService(Intent(cont", "4e7587410019"),
         place("Choices.kt", "ChoicesKt", "PackageIcon-rAjV9yQ", 53, 59, "internal fun PackageIcon(packageName: String, size: Dp = 32.", "}", "81d44c90d973"),
         place("Choices.kt", "ChoicesKt", "appsToStop", 72, "val known = seen.split(',').filter { it.isNotEmpty() }", "3b060e8b48d1"),
@@ -88,10 +88,10 @@ final class AppMutationExclusions {
         place("Chords.kt", "ChordSheets", "letterAt", 412, 414, "val nearer = distance < bestDistance - JTOTAL_TIE_DISTANCE", "if (nearer || (tied && start > bestStart + JTOTAL_TIE_DISTAN", "02ecc0e686d2"),
         place("Chords.kt", "ChordSheets$Letters", "key", 933, "val plain = if (letter in '！'..'～') letter - 0xFEE0 else let", "6fc981bec7f8"),
         place("ClipboardTileService.kt", "ClipboardTileService", "onClick", 19, "super.onClick()", "0cb1f1d49072"),
-        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda_1205451222$lambda$0", 2418, "AppIcon(R.drawable.ic_play, contentDescription = null, modif", "49395f6a016f"),
-        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda_603765026$lambda$0", 1554, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "60223f21cd85"),
-        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda__1712586204$lambda$0", 2506, "leadingIcon = { Box(Modifier.size(32.dp), contentAlignment =", "8029f0bd81e5"),
-        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda__521640490$lambda$0", 2248, "leadingIcon = { AppIcon(R.drawable.ic_search, contentDescrip", "8ac88ee9f4a0"),
+        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "_get_lambda_1205451222_$lambda$0", 2418, "AppIcon(R.drawable.ic_play, contentDescription = null, modif", "49395f6a016f"),
+        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "_get_lambda_603765026_$lambda$0", 1554, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "60223f21cd85"),
+        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "_get_lambda__1712586204_$lambda$0", 2506, "leadingIcon = { Box(Modifier.size(32.dp), contentAlignment =", "8029f0bd81e5"),
+        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "_get_lambda__521640490_$lambda$0", 2248, "leadingIcon = { AppIcon(R.drawable.ic_search, contentDescrip", "8ac88ee9f4a0"),
         place("CrosstuneScreen.kt", "CrosstuneScreenKt", "DestinationPicker$lambda$1", 2589, "Box(Modifier.size(32.dp), contentAlignment = Alignment.Cente", "c5a37278832b"),
         place("CrosstuneScreen.kt", "CrosstuneScreenKt", "ErrorCard$lambda$1", 1626, "AppIcon(R.drawable.ic_error, contentDescription = null, modi", "7a80dacbfa4c"),
         place("CrosstuneScreen.kt", "CrosstuneScreenKt", "Handoff$lambda$0$0$1", 1307, "AppLogo(size = 64.dp)", "bec43148a84a"),
@@ -111,7 +111,7 @@ final class AppMutationExclusions {
         place("ExactMatcher.kt", "ExactMatcher", "pickedFrom", 2426, "val off = row.lengthMs?.let { length -> search.names.lengths", "12178e5a0917"),
         place("ExactMatcher.kt", "ExactMatcher", "titleIn", 3176, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
         place("ExactMatcher.kt", "ExactMatcher", "withoutLatinCredit", 3025, 3028, "if (open < 1 || !title.endsWith(')')) return title", "if (')' in credit) return title", "d1fb5e6de38c"),
-        place("Feedback.kt", "ComposableSingletons$FeedbackKt", "lambda__799765584$lambda$0", 410, "icon = { AppIcon(R.drawable.ic_feedback, contentDescription ", "272452b6a07a"),
+        place("Feedback.kt", "ComposableSingletons$FeedbackKt", "_get_lambda__799765584_$lambda$0", 410, "icon = { AppIcon(R.drawable.ic_feedback, contentDescription ", "272452b6a07a"),
         place("Feedback.kt", "FeedbackKt", "SendDialog$lambda$2$1", 534, 535, "else AppIcon(R.drawable.ic_send, contentDescription = null, ", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "6c4be8956ddf"),
         place("Feedback.kt", "Report", "getComment", 81, "val comment: String = \"\",", "836aaa691467"),
         place("Feedback.kt", "Report", "getLengthMs", 83, "val lengthMs: Long? = null,", "578bac993950"),
@@ -131,12 +131,12 @@ final class AppMutationExclusions {
         place("FixCenter.kt", "FixCenterKt", "emphasizeWords", 773, "if (at >= 0) addStyle(SpanStyle(fontWeight = FontWeight.Semi", "6773e20bff0f"),
         place("FixCenter.kt", "FixCenterKt", "fixSteps$lambda$2", 829, "PictureGap()", "ef0f518dd933"),
         place("FixCenter.kt", "FixCenterKt", "fixSteps$lambda$3", 839, "PictureGap()", "ef0f518dd933"),
-        place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "lambda_1975554855$lambda$0", 292, "IconButton(onClick = onSettings) { AppIcon(R.drawable.ic_tun", "2ed7d167bb81"),
-        place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "lambda_21004624$lambda$0", 293, "IconButton(onClick = actions.onClose) { AppIcon(R.drawable.i", "9bd5ed4ff41c"),
-        place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "lambda_750546797$lambda$0", 347, "AppIcon(R.drawable.ic_lock, contentDescription = null)", "4d23b7e8b22e"),
-        place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "lambda__1069953870$lambda$0", 324, "IconButton(onClick = { words = false }) { AppIcon(R.drawable", "f813de7579fe"),
-        place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "lambda__1239393033$lambda$0", 357, "AppIcon(R.drawable.ic_open_in_new, contentDescription = null", "4fb0267512d9"),
-        place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "lambda__1490515018$lambda$0", 331, 333, "AppIcon(R.drawable.ic_translate, contentDescription = null)", "AppIcon(R.drawable.ic_chevron_right, contentDescription = nu", "7d70fdbfcd9f"),
+        place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "_get_lambda_1975554855_$lambda$0", 292, "IconButton(onClick = onSettings) { AppIcon(R.drawable.ic_tun", "2ed7d167bb81"),
+        place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "_get_lambda_21004624_$lambda$0", 293, "IconButton(onClick = actions.onClose) { AppIcon(R.drawable.i", "9bd5ed4ff41c"),
+        place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "_get_lambda_750546797_$lambda$0", 347, "AppIcon(R.drawable.ic_lock, contentDescription = null)", "4d23b7e8b22e"),
+        place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "_get_lambda__1069953870_$lambda$0", 324, "IconButton(onClick = { words = false }) { AppIcon(R.drawable", "f813de7579fe"),
+        place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "_get_lambda__1239393033_$lambda$0", 357, "AppIcon(R.drawable.ic_open_in_new, contentDescription = null", "4fb0267512d9"),
+        place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "_get_lambda__1490515018_$lambda$0", 331, 333, "AppIcon(R.drawable.ic_translate, contentDescription = null)", "AppIcon(R.drawable.ic_chevron_right, contentDescription = nu", "7d70fdbfcd9f"),
         place("FloatingLyrics.kt", "FloatingLyricsKt", "EmptyFloatingPanel", 250, "private fun EmptyFloatingPanel() = Box(Modifier.fillMaxWidth", "3c7d3a427476"),
         place("FloatingLyrics.kt", "FloatingLyricsKt", "FloatingOverApps$lambda$3$2", 231, "FloatingPanel.NONE -> EmptyFloatingPanel()", "d587c6d1efc1"),
         place("FloatingLyrics.kt", "FloatingLyricsKt", "controlOutline", 255, "if (controls) border(2.dp, MaterialTheme.colorScheme.primary", "6c14e7c8db97"),
@@ -151,16 +151,16 @@ final class AppMutationExclusions {
         place("LayerSwipe.kt", "LayerSwipe", "getFlick", 62, "var flick = 1f", "9463f5d46681"),
         place("LayerSwipe.kt", "LayerSwipe", "getUp", 56, "var up: Layer? = null", "ab128280da4e"),
         place("LayerSwipe.kt", "LayerSwipeKt", "goingAway_L8ZKh_E$lambda$0", 246, 250, "alpha = 1f - gone", "}", "b775cee164bc"),
-        place("ListeningScreen.kt", "ComposableSingletons$ListeningScreenKt", "lambda_318421735$lambda$0", 84, "AppIcon(R.drawable.ic_recognize, contentDescription = null, ", "9b808b77fe21"),
+        place("ListeningScreen.kt", "ComposableSingletons$ListeningScreenKt", "_get_lambda_318421735_$lambda$0", 84, "AppIcon(R.drawable.ic_recognize, contentDescription = null, ", "9b808b77fe21"),
         place("ListeningScreen.kt", "ListeningScreenKt", "Waves", 57, 88, "private fun Waves() {", "}", "2120a6ceb422"),
         place("ListeningScreen.kt", "ListeningScreenKt", "Waves$lambda$1$0", 77, 79, "drawCircle(color.copy(alpha = 0.3f * (1 - grown)), radius = ", "},", "a2dcc0e73ae1"),
         place("LyricsFinder.kt", "LyricsFinderKt", "inCaseOf", 552, "written.first().isUpperCase() -> replaceFirstChar(Char::uppe", "a5bc277de6ff"),
         place("LyricsFinder.kt", "LyricsFinderKt", "isLostLetter", 537, "letter.code > 0x7F && letter.isLetter() && Character.Unicode", "5728dc484129"),
-        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__2020745791$lambda$0", 1480, "AppIcon(R.drawable.ic_translate, contentDescription = null, ", "070d44032e96"),
-        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__157414285$lambda$0", 1310, 1311, "AppIcon(R.drawable.ic_download, contentDescription = null, m", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "dc39e185ba16"),
-        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__2089500128$lambda$0", 529, "LyricsMessage(Modifier.semantics { contentDescription = load", "ac16c7d9ea57"),
-        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__2130154271$lambda$0", 1264, 1265, "AppIcon(R.drawable.ic_check, contentDescription = null, modi", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "919b973ddae5"),
-        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__688929502$lambda$0", 3724, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "729a5b909474"),
+        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "_get_lambda__2020745791_$lambda$0", 1480, "AppIcon(R.drawable.ic_translate, contentDescription = null, ", "070d44032e96"),
+        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "_get_lambda__157414285_$lambda$0", 1310, 1311, "AppIcon(R.drawable.ic_download, contentDescription = null, m", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "dc39e185ba16"),
+        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "_get_lambda__2089500128_$lambda$0", 529, "LyricsMessage(Modifier.semantics { contentDescription = load", "ac16c7d9ea57"),
+        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "_get_lambda__2130154271_$lambda$0", 1264, 1265, "AppIcon(R.drawable.ic_check, contentDescription = null, modi", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "919b973ddae5"),
+        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "_get_lambda__688929502_$lambda$0", 3724, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "729a5b909474"),
         place("LyricsScreen.kt", "LyricsScreenKt", "BreathingButton$lambda$0", 2129, "val breath by transition.animateFloat(1f, 0.35f, infiniteRep", "c3ef9e2795db"),
         place("LyricsScreen.kt", "LyricsScreenKt", "BreathingButton$lambda$2$0$0$0", 2132, "Icon(painterResource(icon), contentDescription = stringResou", "d3be53198c32"),
         place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$18", 1781, "CoverArt(song.artworkUrl, loadArtwork, size = 40.dp)", "422a622f2df6"),
@@ -259,7 +259,7 @@ final class AppMutationExclusions {
         place("OpenSongActivity.kt", "OpenSongActivity", "onCreate", 16, "super.onCreate(savedInstanceState)", "eb4f52b99eca"),
         place("Playback.kt", "MediaSessionPlayback", "scheduleQueueRefresh", 644, "}.filter { it > after }.minOrNull()", "afec12a433a5"),
         place("PlayerScreen.kt", "PlayerScreenKt", "PlayerScreen$lambda$28", 212, "val tint by animateColorAsState(", "507741bda656"),
-        place("PracticeList.kt", "ComposableSingletons$PracticeListKt", "lambda_1726700978$lambda$0", 83, "AppIcon(R.drawable.ic_school, contentDescription = null, tin", "2f8375c7aac7"),
+        place("PracticeList.kt", "ComposableSingletons$PracticeListKt", "_get_lambda_1726700978_$lambda$0", 83, "AppIcon(R.drawable.ic_school, contentDescription = null, tin", "2f8375c7aac7"),
         place("PracticeList.kt", "PracticeListKt", "PracticeList$lambda$19", 85, "HorizontalDivider(modifier = Modifier.padding(vertical = 4.d", "73c8b1f535c0"),
         place("PracticeScreen.kt", "PracticeScreenKt", "Bars-kHDZbjc", 457, 458, "repeat(BARS) { index ->", "val level by beat.animateFloat(0.25f, 1f, infiniteRepeatable", "5c7d44e39552"),
         place("PracticeScreen.kt", "PracticeScreenKt", "Bars_kHDZbjc$lambda$0$0$0", 458, "val level by beat.animateFloat(0.25f, 1f, infiniteRepeatable", "8a066b73d256"),
@@ -284,8 +284,8 @@ final class AppMutationExclusions {
         place("ReminderBell.kt", "ReminderBellKt", "ReminderBell$lambda$6", 77, 78, "AppIcon(icon, contentDescription = null, modifier = Modifier", "Spacer(Modifier.width(8.dp))", "384f9f44cd59"),
         place("RootShell.kt", "RootShell", "getRoot", 18, "override val root = true", "3d9a5a215633"),
         place("RootShell.kt", "RootShell$1", "invoke", 13, "private val fileExists: (File) -> Boolean = File::exists,", "ec783a143f0d"),
-        place("SettingsScreen.kt", "ComposableSingletons$SettingsScreenKt", "lambda__1104828535$lambda$0", 537, "AppIcon(if (chatGpt) R.drawable.ic_translator_chatgpt else R", "37c41901ef11"),
-        place("SettingsScreen.kt", "ComposableSingletons$SettingsScreenKt", "lambda__631025737$lambda$0", 1224, "AppIcon(R.drawable.ic_add, contentDescription = null, modifi", "6940ae76d5d5"),
+        place("SettingsScreen.kt", "ComposableSingletons$SettingsScreenKt", "_get_lambda__1104828535_$lambda$0", 537, "AppIcon(if (chatGpt) R.drawable.ic_translator_chatgpt else R", "37c41901ef11"),
+        place("SettingsScreen.kt", "ComposableSingletons$SettingsScreenKt", "_get_lambda__631025737_$lambda$0", 1224, "AppIcon(R.drawable.ic_add, contentDescription = null, modifi", "6940ae76d5d5"),
         place("SettingsScreen.kt", "SettingsScreenKt", "ChatGptRow", 559, "if (email != null) AppIcon(R.drawable.ic_translator_chatgpt,", "ed370b1714f7"),
         place("SettingsScreen.kt", "SettingsScreenKt", "ChoiceRow_PfoAEA0$lambda$1$0", 1512, ") = MenuRow(label, shown, inset = inset, shownMark = mark?.l", "638cb7a59e02"),
         place("SettingsScreen.kt", "SettingsScreenKt", "ExactReminderRow$lambda$0$0", 263, "AppIcon(R.drawable.ic_open_in_new, contentDescription = null", "21eb2bf48956"),
@@ -483,7 +483,7 @@ final class AppMutationExclusions {
                     // Code 0x7F is DEL, which is no letter, so a letter past plain ASCII is found the same from it or past it.
                     method.equals("isLostLetter") && mutation.getLineNumber() == 537 ||
                     // A spelling is a word the pattern matched, never empty, so its first letter is always there to capitalize.
-                    method.equals("inCaseOf") && mutation.getLineNumber() == 552 && mutation.getId().getFirstIndex() == 184);
+                    method.equals("inCaseOf") && mutation.getLineNumber() == 552 && mutation.getId().getFirstIndex() == 187);
             case "Readings.kt" -> equivalentReadingsMutant(mutation.getClassName().asInternalName(), method, change,
                 mutation.getLineNumber(), mutation.getId().getFirstIndex());
             // Equivalent mutants of the YouTube Music matcher.
@@ -510,7 +510,7 @@ final class AppMutationExclusions {
             // A changed kana never starts a word, as that is turned down above, so the word before never ends there.
             case "knownToday" -> change.equals(boundary) && line == 971;
             // These change only a word said starting with a long mark, or with a ず or じ spelled づ or ぢ, and no word is.
-            case "spelled" -> change.equals(boundary) && (line == 1124 && index == 57 || line == 1127 && index == 110);
+            case "spelled" -> change.equals(boundary) && (line == 1124 && index == 57 || line == 1127 && index == 98);
             // What is left after a reading's cut joins the brackets before it, written with no reading.
             // Each given reading ends a part, as the pieces are cut there, so the cut is the whole part either way: only the
             // first and last subtractions of the cut. The middle one, what is cut already, makes the cut too short.
@@ -696,14 +696,14 @@ final class AppMutationExclusions {
         return change.equals("Replaced integer addition with subtraction") && (owner.equals(screen + "$2$1$1") && method.equals("invokeSuspend") ||
                 owner.equals(screen + "$3$1") && method.equals("invoke-ZmokQxo")) ||
             // The grey lines drawn while the words load. What a screen reader is told of it stays in scope.
-            owner.equals("com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt") && method.equals("lambda__2089500128$lambda$0") &&
+            owner.equals("com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt") && method.equals("_get_lambda__2089500128_$lambda$0") &&
                 change.equals(CALL + "com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines");
     }
 
     private static boolean practiceListDecoration(MutationDetails mutation, String method, String change) {
         String owner = mutation.getClassName().asInternalName();
         // The glyph beside the all songs row's words, and the rule under that row. The rows and their taps stay in scope.
-        return owner.equals("com/astrovm/crosstune/ComposableSingletons$PracticeListKt") && method.equals("lambda_1726700978$lambda$0") && appIcon(change) ||
+        return owner.equals("com/astrovm/crosstune/ComposableSingletons$PracticeListKt") && method.equals("_get_lambda_1726700978_$lambda$0") && appIcon(change) ||
             owner.equals("com/astrovm/crosstune/PracticeListKt") && method.startsWith("PracticeList$lambda$") &&
                 change.equals(CALL + "androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo");
     }
@@ -728,7 +728,7 @@ final class AppMutationExclusions {
     private static boolean cardKindDecoration(String owner, String method, String change) {
         // The glyphs beside Fix reading and New kind, and the space after the first. Their words and taps stay in scope.
         return owner.equals("com/astrovm/crosstune/ComposableSingletons$CardTypesPanelKt") &&
-            (method.equals("lambda__367918779$lambda$0") || method.equals("lambda_1897824761$lambda$0")) &&
+            (method.equals("_get_lambda__367918779_$lambda$0") || method.equals("_get_lambda_1897824761_$lambda$0")) &&
             (appIcon(change) || change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer"));
     }
 
@@ -753,7 +753,7 @@ final class AppMutationExclusions {
     private static boolean feedbackDecoration(String owner, String method, String change) {
         // These are the unlabelled dialog icon and the decoration beside Send, not a title, status or action.
         return owner.equals("com/astrovm/crosstune/ComposableSingletons$FeedbackKt") &&
-            method.equals("lambda__799765584$lambda$0") && appIcon(change) ||
+            method.equals("_get_lambda__799765584_$lambda$0") && appIcon(change) ||
             owner.equals("com/astrovm/crosstune/FeedbackKt") && method.equals("SendDialog$lambda$2$1") &&
                 (appIcon(change) || change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer"));
     }
@@ -764,7 +764,7 @@ final class AppMutationExclusions {
         return method.equals("SettingsList$lambda$1") && change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
             method.equals("SourceSummaryRow") && change.startsWith(CALL + "com/astrovm/crosstune/CrosstuneScreenKt::DestinationIcon-") ||
             owner.endsWith("/ComposableSingletons$SettingsScreenKt") &&
-                (method.equals("lambda__631025737$lambda$0") || method.equals("lambda__1104828535$lambda$0")) && appIcon(change) ||
+                (method.equals("_get_lambda__631025737_$lambda$0") || method.equals("_get_lambda__1104828535_$lambda$0")) && appIcon(change) ||
             // Compose's own record of which arguments changed. The menu's choices and picks stay in scope.
             method.equals("ChoiceRow_PfoAEA0$lambda$1$0") && (change.equals("Replaced bitwise AND with OR") ||
                 change.equals("Replaced bitwise OR with AND") || change.equals("Replaced Shift Right with Shift Left")) ||

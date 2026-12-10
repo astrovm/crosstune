@@ -159,7 +159,7 @@ class FormButtonsTest {
         width = wide + 20.dp + 20.dp + 8.dp
         composeRule.waitForIdle()
         val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNode(hasText("追加"), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        check(composeRule.onNode(hasText("追加"), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts) == true)
         assertEquals("追加's lines in a ${width} button", 1, layouts.single().lineCount)
     }
 }

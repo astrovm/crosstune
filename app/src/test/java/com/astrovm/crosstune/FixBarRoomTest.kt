@@ -181,7 +181,7 @@ class FixBarRoomTest {
     private fun song(i: Int) = compose.onNode(hasText("Song $i") and hasClickAction())
 
     private fun scrollPage(by: Float) {
-        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, by) }
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, by)) }
         compose.waitForIdle()
     }
 

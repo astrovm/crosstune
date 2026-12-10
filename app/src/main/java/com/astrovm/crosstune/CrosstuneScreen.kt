@@ -2082,7 +2082,7 @@ private fun RemoteBackAfterMatch(state: UiState, buttons: List<MainAction>, focu
         }
         // Each match sets it as it starts, so nothing else has to clear it.
         val key = back ?: return@LaunchedEffect
-        listOf(key, MAIN_FOCUS).any { focus?.focusOn(it) == true }
+        if (focus?.focusOn(key) != true) focus?.focusOn(MAIN_FOCUS)
     }
 }
 

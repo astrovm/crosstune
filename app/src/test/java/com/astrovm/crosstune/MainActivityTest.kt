@@ -404,7 +404,7 @@ class MainActivityTest {
         fun shown() = resultActionText(text).let { action ->
             composeRule.onAllNodesWithTextCount(action) > 0 || composeRule.onAllNodes(hasContentDescription(action)).fetchSemanticsNodes().isNotEmpty()
         }
-        runCatching { composeRule.waitUntilRunningMain(TIMEOUT_MS) { shown() } }
+        try { composeRule.waitUntilRunningMain(TIMEOUT_MS) { shown() } } catch (_: Throwable) {}
         assertTrue("'$text' not shown", shown())
     }
 

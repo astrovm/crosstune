@@ -104,7 +104,7 @@ class SettingsWholeValuesTest {
             useUnmergedTree = true
         )
             .fetchSemanticsNode().let { node ->
-                mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single()
+                mutableListOf<TextLayoutResult>().also { check(node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) == true) }.single()
             }
     private fun linesOf(value: String): List<String> = linesOf(layoutOf(value))
 

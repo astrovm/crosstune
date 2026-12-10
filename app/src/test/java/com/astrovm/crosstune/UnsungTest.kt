@@ -1530,7 +1530,7 @@ class UnsungTest {
             before()
             // A while takes time to hear, in which what the music app says gets through.
             yield()
-            return if (missing || noSound) null else heard?.also { readings?.invoke(it) }
+            return if (missing || noSound) null else heard?.also { readings?.invoke(it).let {} }
         }
     }
 

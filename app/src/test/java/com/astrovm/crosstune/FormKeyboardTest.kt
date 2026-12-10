@@ -92,7 +92,7 @@ class FormKeyboardTest {
 
         // Out of the field, nothing is typed in, so the page stays where it's scrolled to as the keyboard changes.
         composeRule.runOnIdle { focus.clearFocus() }
-        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -100_000f)) }
         composeRule.waitForIdle()
         assertTrue("Add still shown, scrolled to the top", !button(R.string.add_button).over(0.dp))
         keyboard(280.dp)
@@ -184,7 +184,7 @@ class FormKeyboardTest {
         frontendSiteForm()
         // The form's foot at the window's, nothing typed in.
         val foot = composeRule.onRoot().getUnclippedBoundsInRoot().bottom - button(R.string.cancel_button).getUnclippedBoundsInRoot().bottom
-        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -with(composeRule.density) { foot.toPx() }) }
+        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -with(composeRule.density) { foot.toPx() })) }
         composeRule.waitForIdle()
         val window = composeRule.onRoot().getUnclippedBoundsInRoot().bottom
         val cancelFoot = button(R.string.cancel_button).getUnclippedBoundsInRoot().bottom
@@ -211,7 +211,7 @@ class FormKeyboardTest {
         composeRule.waitForIdle()
         // The page scrolled so the error, once it shows again, starts just over the page's top.
         val by = address.getUnclippedBoundsInRoot().top + inField - (page().top - 5.dp)
-        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, with(composeRule.density) { by.toPx() }) }
+        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, with(composeRule.density) { by.toPx() })) }
         composeRule.waitForIdle()
         button(R.string.save_button).performClick()
         composeRule.waitForIdle()
@@ -226,7 +226,7 @@ class FormKeyboardTest {
         address.performTextInput("x")
         composeRule.waitForIdle()
         val down = address.getUnclippedBoundsInRoot().top + inField - (keyboardTop(204.dp) - 10.dp)
-        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, with(composeRule.density) { down.toPx() }) }
+        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, with(composeRule.density) { down.toPx() })) }
         composeRule.waitForIdle()
         button(R.string.save_button).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
@@ -271,7 +271,7 @@ class FormKeyboardTest {
         composeRule.waitForIdle()
         // The page scrolled so the error, once it shows again, starts just over the page's top.
         val by = address.getUnclippedBoundsInRoot().top + inField - (page().top - 5.dp)
-        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, with(composeRule.density) { by.toPx() }) }
+        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, with(composeRule.density) { by.toPx() })) }
         composeRule.waitForIdle()
         save.performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
@@ -287,7 +287,7 @@ class FormKeyboardTest {
         frontendSiteForm()
         // The form's foot at the window's, nothing typed in.
         val foot = composeRule.onRoot().getUnclippedBoundsInRoot().bottom - button(R.string.cancel_button).getUnclippedBoundsInRoot().bottom
-        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -with(composeRule.density) { foot.toPx() }) }
+        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -with(composeRule.density) { foot.toPx() })) }
         composeRule.waitForIdle()
         // Save, and the keyboard coming up a little each frame as the error shows: each step asks again,
         // stopping the one before, and the last one still shows the error with the buttons.
@@ -324,7 +324,7 @@ class FormKeyboardTest {
         composeRule.waitForIdle()
         error(R.string.custom_template_invalid).assertExists()
         keyboard(300.dp)
-        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -100_000f)) }
         composeRule.waitForIdle()
         assertTrue("Add still shown, scrolled to the top", !button(R.string.add_button).over(0.dp))
         keyboard(280.dp)
@@ -347,7 +347,7 @@ class FormKeyboardTest {
         assertTrue("Add at ${button(R.string.add_button).getUnclippedBoundsInRoot()}, under the keyboard", button(R.string.add_button).over(256.dp))
         // Again with the keyboard coming up a little each frame, as Gboard's does, from the field taking the remote.
         keyboard(0.dp)
-        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -100_000f)) }
         composeRule.waitForIdle()
         composeRule.mainClock.autoAdvance = false
         field(R.string.custom_template_label).requestFocus()

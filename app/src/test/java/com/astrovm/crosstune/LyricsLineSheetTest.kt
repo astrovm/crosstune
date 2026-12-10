@@ -432,7 +432,7 @@ class LyricsLineSheetTest {
         openMixed("空の下 المسافرون تحت السماء الزرقاء", readings = mapOf("空" to "そら", "下" to "した"))
         fun linesOf(text: String): Int {
             val node = compose.onNode(hasText(text) and hasAnyAncestor(study), useUnmergedTree = true).fetchSemanticsNode()
-            return mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single().lineCount
+            return mutableListOf<TextLayoutResult>().also { check(node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) == true) }.single().lineCount
         }
         // Negative letter spacing on headlineSmall made Compose's intrinsic width 1 px narrower than StaticLayout needed for Arabic without a trailing space, breaking الزرقاء into الزرقا / ء.
         for (piece in listOf("空", "の", "下", "المسافرون ", "تحت ", "السماء ", "الزرقاء")) {
@@ -473,7 +473,7 @@ class LyricsLineSheetTest {
     fun aSpaceAfterAWordInARunOfArabicIsOneSpaceWideWhereTheLinePutsIt() {
         openMixed("夜の تحت الى ab")
         fun piece(text: String) = compose.onNode(hasText(text) and hasAnyAncestor(study), useUnmergedTree = true).fetchSemanticsNode()
-        val drawn = mutableListOf<TextLayoutResult>().also { piece("الى ").config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single().layoutInput
+        val drawn = mutableListOf<TextLayoutResult>().also { check(piece("الى ").config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) == true) }.single().layoutInput
         val space = Paragraph(" ", drawn.style, Constraints(), drawn.density, drawn.fontFamilyResolver, drawn.defaultLocaleList).maxIntrinsicWidth.roundToInt()
         // الى is drawn first, its space on its left, over the end of の's. The space after the run is between تحت and ab.
         assertEquals(space.toFloat(), piece("の ").boundsInRoot.right - piece("الى ").boundsInRoot.left, 0.5f)

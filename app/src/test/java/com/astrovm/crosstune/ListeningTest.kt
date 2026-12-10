@@ -5627,7 +5627,7 @@ class ListeningTest {
         override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung {
             if (hears >= answers) kotlinx.coroutines.awaitCancellation()
             hears++
-            return Sung(0, listOf(HeardWord("[Music]", 0))).also { readings?.invoke(it) }
+            return Sung(0, listOf(HeardWord("[Music]", 0))).also { readings?.invoke(it).let {} }
         }
     }
 
@@ -10187,7 +10187,7 @@ class ListeningTest {
         fun learning() = controllerModel().uiState.learning
         fun changeSize(label: Int, value: Float) {
             composeRule.onNode(hasContentDescription(string(label)) and sliders).performScrollTo()
-                .performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
+                .performSemanticsAction(SemanticsActions.SetProgress) { check(it(value)) }
             composeRule.waitForIdle()
         }
         try {

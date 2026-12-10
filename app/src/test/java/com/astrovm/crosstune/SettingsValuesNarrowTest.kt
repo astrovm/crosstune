@@ -57,7 +57,7 @@ class SettingsValuesNarrowTest {
             value to checkNotNull(row)
         }
         val (value, row) = rows.single { (_, row) -> row.hasText(theme) }
-        val drawn = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { value.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single()
+        val drawn = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { check(value.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) == true) }.single()
         val style = drawn.layoutInput.style
         val room = row.size.width - with(density) { 20.dp.roundToPx() * 2 + 18.dp.roundToPx() }
         fun widest(style: TextStyle) = name.replace("-", "- ").split(' ').maxOf { measurer.measure(it, style).size.width }
@@ -81,7 +81,7 @@ class SettingsValuesNarrowTest {
                 var row: SemanticsNode? = value
                 while (row != null && SemanticsProperties.Role !in row.config) row = row.parent
                 val title = listOf(R.string.setting_theme, R.string.setting_language).map(testApp::getString).single { row?.hasText(it) == true }
-                val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { value.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single()
+                val layout = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { check(value.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) == true) }.single()
                 sizes.getOrPut(title) { mutableListOf() } += layout.layoutInput.style.fontSize.value
             }
         }
@@ -101,7 +101,7 @@ class SettingsValuesNarrowTest {
             while (row != null && SemanticsProperties.Role !in row.config) row = row.parent
             row?.hasText(language) == true
         }
-        val drawn = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { value.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single()
+        val drawn = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { check(value.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) == true) }.single()
         assertEquals("the value is not in the smallest size", 7f, drawn.layoutInput.style.fontSize.value, 0.01f)
         assertEquals("the value may not be hyphenated at the smallest size", androidx.compose.ui.text.style.Hyphens.Auto, drawn.layoutInput.style.hyphens)
         assertTrue("$name is on ${drawn.lineCount} line, not hyphenated", drawn.lineCount > 1)
@@ -129,7 +129,7 @@ class SettingsValuesNarrowTest {
                 while (row != null && SemanticsProperties.Role !in row.config) row = row.parent
                 row?.hasText(language) == true
             }
-            return mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { value.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single().layoutInput.style.fontSize.value
+            return mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { check(value.config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) == true) }.single().layoutInput.style.fontSize.value
         }
         // At the usual font a value is never drawn smaller than its own size, so it keeps it, and the largest font, where it has to shrink, takes it down.
         assertEquals(14f, size(), 0.01f)

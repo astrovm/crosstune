@@ -128,7 +128,7 @@ class LyricsLineBreaksTest {
 
     private fun layoutOf(node: SemanticsNode): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
-        checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action) { "no text layout" }(results)
+        check(checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action) { "no text layout" }(results))
         return results.single()
     }
 

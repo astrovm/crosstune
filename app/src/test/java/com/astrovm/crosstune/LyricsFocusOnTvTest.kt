@@ -695,7 +695,7 @@ class LyricsFocusOnTvTest {
     /** The words of the line open to study that stand out from the rest, as the one the remote is on does. */
     private fun wordsStandingOut(): List<String> {
         val results = mutableListOf<TextLayoutResult>()
-        rule.onNode(hasTestTag(STUDY_LINE_TAG), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results)
+        check(rule.onNode(hasTestTag(STUDY_LINE_TAG), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(results) == true)
         val text = results.single().layoutInput.text
         return text.spanStyles.filter { it.item.background != Color.Unspecified }.map { text.text.substring(it.start, it.end) }
     }

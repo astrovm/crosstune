@@ -518,7 +518,7 @@ class SettingsScreenTest {
             list.performScrollToNode(hasText(unit.text))
             val node = composeRule.onNodeWithText(unit.text).fetchSemanticsNode()
             val layout = mutableListOf<TextLayoutResult>()
-            checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action).invoke(layout)
+            check(checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action).invoke(layout))
             val spacing = (if (unit.starts) 4 else 0) + (if (at == pieces.lastIndex) 16 else if (unit.ends) 4 else 0)
             assertEquals(unit.text, spacing * dp, node.boundsInRoot.height - layout.single().size.height, 1f)
         }

@@ -98,7 +98,7 @@ class ReadingFieldsInViewTest {
     fun typingInAReadingShowsSaveUnderTheFieldsWhereTheyFitTogether() {
         fixReading()
         // The panel's top, with Save under its foot.
-        composeRule.onAllNodes(hasScrollAction())[0].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.onAllNodes(hasScrollAction())[0].performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -100_000f)) }
         composeRule.waitForIdle()
         val together = save().getUnclippedBoundsInRoot().bottom - second().getUnclippedBoundsInRoot().top
         assertTrue("Save at ${save().getUnclippedBoundsInRoot()} in sight, at the panel ${panel()}", !save().getUnclippedBoundsInRoot().inPanel())
@@ -116,7 +116,7 @@ class ReadingFieldsInViewTest {
     fun typingInAReadingScrolledPartlyAwayShowsItsLabelOverTheBoxInThePanel() {
         fixReading()
         // The panel's foot, so the first field's top, with its label, is over the panel's.
-        composeRule.onAllNodes(hasScrollAction())[0].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        composeRule.onAllNodes(hasScrollAction())[0].performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, 100_000f)) }
         composeRule.waitForIdle()
         val first = composeRule.onAllNodes(hasSetTextAction())[0]
         assertTrue("the field at ${first.getUnclippedBoundsInRoot()} has its top in the panel at ${panel()} already", first.getUnclippedBoundsInRoot().top < panel().top)
@@ -134,7 +134,7 @@ class ReadingFieldsInViewTest {
         fixReading()
         val keyboard = 300.dp
         keyboard(keyboard, statusBar = 24.dp)
-        composeRule.onAllNodes(hasScrollAction())[0].performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.onAllNodes(hasScrollAction())[0].performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -100_000f)) }
         composeRule.waitForIdle()
         second().requestFocus()
         second().performTextInput("あ")

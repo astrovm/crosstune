@@ -1647,9 +1647,11 @@ internal class MediaSessionPlayback(
         launch { radioNotices.collect { shared.soon(told) } }
         // Heard without access too, so once it's back, a follower started without it hears what plays: see SharedSessions.allowedAgain.
         audio.registerAudioPlaybackCallback(sounding, handler)
-        runCatching {
+        try {
             shared.listenForSessions(changed, listener)
             watch(activeSessions())
+        } catch (_: RuntimeException) {
+            // Without notification access Android refuses session watching; radio notices still flow above.
         }
         awaitClose {
             guard.close {

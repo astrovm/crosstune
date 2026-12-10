@@ -540,7 +540,7 @@ class FixStepsTest {
     /** The color [text] is drawn in. */
     private fun textColor(text: String): Color {
         val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNode(hasText(text), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        composeRule.onNode(hasText(text), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
         return layouts.single().layoutInput.style.color
     }
 
