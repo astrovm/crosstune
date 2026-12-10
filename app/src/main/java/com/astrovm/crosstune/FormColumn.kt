@@ -90,14 +90,13 @@ private class FormToItsFootNode(private var page: ScrollState?) :
 
     override fun onPlaced(coordinates: LayoutCoordinates) {
         val newHeight = coordinates.size.height
-        val newMax = page?.maxValue ?: 0
         val newScroll = page?.value ?: 0
         val heightDelta = newHeight - height
-        val away = scrolledAway(newScroll, newMax)
+        val away = scrolledAway()
         form = coordinates
         height = newHeight
         scroll = newScroll
-        val child = active?.takeIf { it.isAttached }
+        val child = activeChild
         if (heightDelta < 0) {
             resetGrowth()
             return
@@ -115,8 +114,14 @@ private class FormToItsFootNode(private var page: ScrollState?) :
         if (awaitingFoot) followFoot(child)
     }
 
-    private fun scrolledAway(newScroll: Int, newMax: Int): Boolean {
-        val externalScroll = page?.isScrollInProgress == true && scrolling == 0
+    private val activeChild get() = active?.takeIf { it.isAttached }
+
+    private val ownScroll get() = scrolling > 0 || footJob?.isActive == true
+
+    private fun scrolledAway(): Boolean {
+        val externalScroll = page?.isScrollInProgress == true && !ownScroll
+        val newScroll = page?.value ?: 0
+        val newMax = page?.maxValue ?: 0
         val up = newScroll < scroll && newScroll < newMax
         return externalScroll || up
     }
@@ -124,8 +129,17 @@ private class FormToItsFootNode(private var page: ScrollState?) :
     private fun followFoot(child: LayoutCoordinates) {
         if (!footClipped()) {
             resetGrowth()
-        } else if (footJob?.isActive != true && scrolling == 0) {
+        } else if (!ownScroll) {
             showFoot(child)
+        }
+    }
+
+    private fun resumeFoot(cancelled: Boolean) {
+        val child = activeChild
+        if (child == null || (!cancelled && scrolledAway())) {
+            resetGrowth()
+        } else {
+            followFoot(child)
         }
     }
 
@@ -155,8 +169,9 @@ private class FormToItsFootNode(private var page: ScrollState?) :
                     (foot(childCoordinates, asked.top) ?: asked).also { last = it }
                 }
             }
+            if (awaitingFoot) resumeFoot(cancelled = false)
         } catch (e: CancellationException) {
-            if (inForm) awaitingFoot = false
+            if (inForm) awaitingFoot = false else if (awaitingFoot) resumeFoot(cancelled = true)
             throw e
         }
     }
@@ -195,7 +210,7 @@ private class FormToItsFootNode(private var page: ScrollState?) :
             return
         }
         coroutineScope.launchKept({ footJob = it }) {
-            scrollTo {
+            bringIntoView {
                 if (!child.isAttached) initial else foot(child) ?: boundsOf(child).also { awaitingFoot = false }
             }
         }

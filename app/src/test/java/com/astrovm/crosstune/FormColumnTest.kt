@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.scrollBy
@@ -21,6 +22,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,9 +49,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.launch
+import kotlin.coroutines.CoroutineContext
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -72,6 +79,7 @@ class FormColumnTest {
     private val formRequester = BringIntoViewRequester()
     private val outside = BringIntoViewRequester()
     private var padding by mutableStateOf(0.dp)
+    private var bottomPadding by mutableStateOf(0.dp)
     private var gap by mutableStateOf(0.dp)
     private lateinit var scope: CoroutineScope
     private var known by mutableStateOf(false)
@@ -91,6 +99,7 @@ class FormColumnTest {
     private var belowForm by mutableStateOf(600.dp)
     private var animated by mutableStateOf(false)
     private var keepChildSlot by mutableStateOf(false)
+    private var onChildDispose: (() -> Unit)? = null
     private var withAltPage by mutableStateOf(false)
     private var useAltPage by mutableStateOf(false)
     private var scaleY by mutableStateOf(1f)
@@ -121,7 +130,7 @@ class FormColumnTest {
                             val form = @Composable {
                                 FormColumn(
                                     modifier = Modifier
-                                        .padding(top = padding)
+                                        .padding(top = padding, bottom = bottomPadding)
                                         .then(if (formAsks) Modifier.bringIntoViewRequester(requester) else Modifier)
                                         .then(if (withFormRequester) Modifier.bringIntoViewRequester(formRequester) else Modifier),
                                     verticalArrangement = Arrangement.spacedBy(gap)
@@ -134,7 +143,7 @@ class FormColumnTest {
                                             OutlinedTextField(text, { text = it }, label = { Text("Name") }, modifier = Modifier.testTag("child"))
                                         } else if (keepChildSlot) {
                                             // Separate recompose scope so removing the child detaches it without re-laying out FormColumn or clearing focus.
-                                            ChildSlot({ childThere }, requester)
+                                            ChildSlot({ childThere }, requester) { onChildDispose?.invoke() }
                                         } else if (childThere) {
                                             Box(
                                                 Modifier
@@ -1057,14 +1066,266 @@ class FormColumnTest {
         assertEquals("the foot back at the page's foot after cancelling form self-ask", 200f, bottom("foot").value, 0.5f)
         assertEquals("the child still shown", true, shown("child"))
     }
+
+    @Test
+    fun cancellingAFormSelfAskMidNonAnimatedGrowthStillFollowsTheFootAndClearsPendingGrowth() {
+        known = true
+        animated = false
+        withFormRequester = true
+        header = 60.dp
+        below = 20.dp
+        setContent()
+        focusAndAsk()
+        assertEquals("the foot at the page's foot before growth", 200f, bottom("foot").value, 0.5f)
+        composeRule.mainClock.autoAdvance = false
+        below = 100.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the foot dropped below the page while growth scrolls", true, bottom("foot").value > 200f)
+        // Start a form self-ask (cancelling footJob) and cancel it mid-scroll during non-animated growth:
+        // no further animateContentSize placements follow, so bringIntoView must resume followFoot itself.
+        val selfAsk = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val topPx = with(composeRule.density) { 60.dp.toPx() }
+            val footPx = with(composeRule.density) { 240.dp.toPx() }
+            formRequester.bringIntoView(Rect(0f, topPx, 10f, footPx))
+        }
+        repeat(2) { composeRule.mainClock.advanceTimeByFrame() }
+        assertEquals("the form self-ask is still active mid-scroll", true, selfAsk.isActive)
+        assertEquals("the foot is still below the page mid-scroll", true, bottom("foot").value > 200f)
+        selfAsk.cancel()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("the foot back at the page's foot after cancelling form self-ask", 200f, bottom("foot").value, 0.5f)
+        assertEquals("the child still shown", true, shown("child"))
+        // Pending growth must be cleared once the foot reaches sight: later space above must not hijack scroll.
+        above = 320.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen when space above grew later", false, shown("foot"))
+    }
+
+    @Test
+    fun aFormSelfAskInsideBottomPaddingDuringGrowthFinishesTheFootAndClearsPendingGrowth() {
+        known = true
+        withFormRequester = true
+        bottomPadding = 8.dp
+        header = 60.dp
+        below = 20.dp
+        setContent()
+        focusAndAsk()
+        assertEquals("the foot above the 8 dp bottom padding before growth", 192f, bottom("foot").value, 0.5f)
+        composeRule.mainClock.autoAdvance = false
+        below = 100.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the foot dropped below its rested spot while growth scrolls", true, bottom("foot").value > 192f)
+        // FormInView sits inside padding(bottom = 8.dp), so its self-ask stops 8 dp short of FormColumn's foot.
+        // Hold its resume once scrolling starts (matching Android Choreographer running onPlaced before Handler
+        // delivers the resumed continuation) so scrolling stays > 0 during the final onPlaced and drops to 0 afterward.
+        val deferred = QueuedDispatcher()
+        val selfAsk = scope.launch(deferred, start = CoroutineStart.UNDISPATCHED) {
+            val topPx = with(composeRule.density) { 60.dp.toPx() }
+            val innerFootPx = with(composeRule.density) { 240.dp.toPx() }
+            formRequester.bringIntoView(Rect(0f, topPx, 10f, innerFootPx))
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the form self-ask suspended while scrolling", true, selfAsk.isActive)
+        deferred.hold = true
+        repeat(200) { if (!deferred.hasPending()) composeRule.mainClock.advanceTimeByFrame() }
+        assertEquals("the form self-ask queued its completion", true, deferred.hasPending())
+        // Advance one extra frame so the final layout/onPlaced runs while scrolling is still > 0, then release.
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.runOnIdle { deferred.release() }
+        assertEquals("the form self-ask completed after release", false, selfAsk.isActive)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("the foot finished including the 8 dp bottom padding", 192f, bottom("foot").value, 0.5f)
+        assertEquals("the child still shown", true, shown("child"))
+        // Pending growth must not leak after the form self-ask finishes.
+        above = 320.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen when space above grew later", false, shown("foot"))
+    }
+
+    @Test
+    fun completingAnAskWhenTheFormNoLongerFitsThePageClearsPendingGrowth() {
+        known = true
+        header = 40.dp
+        pageHeight = 240.dp
+        below = 20.dp
+        setContent()
+        focusAndAsk()
+        // Scroll so the child sits at 60..100 dp (already inside the 160 dp shrunken viewport).
+        val shift = with(composeRule.density) { 80.dp.toPx() }
+        composeRule.runOnIdle { scope.launch { scrollState.scrollBy(shift) } }
+        composeRule.waitForIdle()
+        composeRule.mainClock.autoAdvance = false
+        // Grow so child..foot (220 dp) fits the 240 dp page and starts growth tracking.
+        below = 140.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the foot dropped below the page while growth scrolls", true, bottom("foot").value > 240f)
+        // Start a child ask (cancelling footJob while awaitingFoot is true), then shrink the page while scrolling > 0
+        // so foot(child) becomes null and the ask completes after the final onPlaced pass.
+        val deferred = QueuedDispatcher()
+        val childAsk = scope.launch(deferred, start = CoroutineStart.UNDISPATCHED) { requester.bringIntoView() }
+        assertEquals("the child ask suspended while scrolling", true, childAsk.isActive)
+        deferred.hold = true
+        pageHeight = 160.dp
+        Snapshot.sendApplyNotifications()
+        repeat(200) { if (!deferred.hasPending()) composeRule.mainClock.advanceTimeByFrame() }
+        assertEquals("the child ask queued its completion", true, deferred.hasPending())
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.runOnIdle { deferred.release() }
+        assertEquals("the child ask completed after release", false, childAsk.isActive)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen while the form is too tall", false, shown("foot"))
+        // Restoring room and re-placing must not hijack scroll from a leaked awaitingFoot.
+        composeRule.runOnIdle {
+            pageHeight = 240.dp
+            above = 280.dp
+        }
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen when the page grew back", false, shown("foot"))
+    }
+
+    @Test
+    fun cancellingAFormSelfAskImmediatelyDuringNonAnimatedGrowthStillFollowsTheFoot() {
+        known = true
+        animated = false
+        withFormRequester = true
+        header = 60.dp
+        below = 20.dp
+        setContent()
+        focusAndAsk()
+        assertEquals("the foot at the page's foot before growth", 200f, bottom("foot").value, 0.5f)
+        composeRule.mainClock.autoAdvance = false
+        below = 100.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the foot dropped below the page while growth scrolls", true, bottom("foot").value > 200f)
+        // Cancel the form self-ask immediately after it cancels footJob (before footJob unwinds on the dispatcher):
+        // footJob is already null/inactive, so resumeFoot must relaunch followFoot at once.
+        val selfAsk = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val topPx = with(composeRule.density) { 60.dp.toPx() }
+            val footPx = with(composeRule.density) { 240.dp.toPx() }
+            formRequester.bringIntoView(Rect(0f, topPx, 10f, footPx))
+        }
+        assertEquals("the form self-ask suspended while scrolling", true, selfAsk.isActive)
+        selfAsk.cancel()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("the foot back at the page's foot after immediate cancel", 200f, bottom("foot").value, 0.5f)
+        assertEquals("the child still shown", true, shown("child"))
+    }
+
+    @Test
+    fun scrollingUpDuringAFormSelfAskStopsFollowingGrowth() {
+        known = true
+        withFormRequester = true
+        header = 60.dp
+        below = 20.dp
+        setContent()
+        focusAndAsk()
+        composeRule.mainClock.autoAdvance = false
+        below = 100.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        val deferred = QueuedDispatcher()
+        val selfAsk = scope.launch(deferred, start = CoroutineStart.UNDISPATCHED) {
+            val topPx = with(composeRule.density) { 60.dp.toPx() }
+            val footPx = with(composeRule.density) { 240.dp.toPx() }
+            formRequester.bringIntoView(Rect(0f, topPx, 10f, footPx))
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the form self-ask is active mid-scroll", true, selfAsk.isActive)
+        deferred.hold = true
+        // A user scroll interrupts the page and holds scrollInProgress with 0 px moved (so no onPlaced runs):
+        // BringIntoViewResponderNode returns normally, and resumeFoot must see scrolledAway and resetGrowth.
+        val userHold = CompletableDeferred<Unit>()
+        scope.launch { scrollState.scroll(MutatePriority.UserInput) { userHold.await() } }
+        repeat(10) { if (!deferred.hasPending()) composeRule.mainClock.advanceTimeByFrame() }
+        assertEquals("the user scroll is in progress", true, scrollState.isScrollInProgress)
+        assertEquals("the form self-ask queued its completion", true, deferred.hasPending())
+        composeRule.runOnIdle { deferred.release() }
+        assertEquals("the form self-ask completed after release", false, selfAsk.isActive)
+        userHold.complete(Unit)
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen after user scroll interrupted form self-ask", false, shown("foot"))
+        above = 320.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen when space above grew later", false, shown("foot"))
+    }
+
+    @Test
+    fun aChildDetachingDuringAFormSelfAskClearsPendingGrowth() {
+        known = true
+        keepChildSlot = true
+        withFormRequester = true
+        header = 60.dp
+        below = 20.dp
+        setContent()
+        composeRule.onNodeWithTag("focusSlot").requestFocus()
+        ask()
+        composeRule.mainClock.autoAdvance = false
+        below = 100.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the foot dropped below the page while growth scrolls", true, bottom("foot").value > 200f)
+        val selfAsk = scope.launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            val topPx = with(composeRule.density) { 60.dp.toPx() }
+            val footPx = with(composeRule.density) { 240.dp.toPx() }
+            formRequester.bringIntoView(Rect(0f, topPx, 10f, footPx))
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the form self-ask is active mid-scroll", true, selfAsk.isActive)
+        // Cancel selfAsk in the child's onDispose (during composition apply, after the child detaches and before
+        // measure/onPlaced runs) so resumeFoot sees awaitingFoot == true with activeChild == null.
+        onChildDispose = { selfAsk.cancel() }
+        childThere = false
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("the foot stayed off screen after active child detached", false, shown("foot"))
+    }
+
+    @Test
+    fun cancellingAFormSelfAskWithoutGrowthDoesNotScrollTheFoot() {
+        known = true
+        withFormRequester = true
+        header = 60.dp
+        below = 100.dp
+        setContent()
+        composeRule.mainClock.autoAdvance = false
+        // Form is off screen with no pending growth (awaitingFoot == false): cancelling a form self-ask leaves the page put.
+        val selfAsk = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val topPx = with(composeRule.density) { 60.dp.toPx() }
+            val footPx = with(composeRule.density) { 240.dp.toPx() }
+            formRequester.bringIntoView(Rect(0f, topPx, 10f, footPx))
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the form self-ask is active mid-scroll", true, selfAsk.isActive)
+        selfAsk.cancel()
+        composeRule.mainClock.advanceTimeByFrame()
+        val then = top("outside")
+        repeat(10) { composeRule.mainClock.advanceTimeByFrame() }
+        val now = top("outside")
+        composeRule.mainClock.autoAdvance = true
+        assertEquals("the page stayed put when cancelling a form self-ask without growth", then.value, now.value, 0.5f)
+    }
 }
 
 @Composable
-private fun ChildSlot(present: () -> Boolean, requester: BringIntoViewRequester) {
+private fun ChildSlot(present: () -> Boolean, requester: BringIntoViewRequester, onDispose: () -> Unit) {
     // Fixed constraints on the inner Box make it a relayout boundary so detaching the child does not re-place FormColumn.
     Box(Modifier.size(40.dp).focusable().testTag("focusSlot"), propagateMinConstraints = true) {
         Box(Modifier.fillMaxSize()) {
-            if (present()) Box(Modifier.bringIntoViewRequester(requester).size(40.dp).testTag("child"))
+            if (present()) {
+                DisposableEffect(Unit) { onDispose(onDispose) }
+                Box(Modifier.bringIntoViewRequester(requester).size(40.dp).testTag("child"))
+            }
         }
     }
 }
@@ -1084,4 +1345,21 @@ private class AnswersAlways(private val onNode: (AnswersAlwaysNode) -> Unit) : M
 
 private class AnswersAlwaysNode : Modifier.Node() {
     suspend fun ask() = bringIntoView { Rect(0f, 0f, 10f, 10f) }
+}
+
+/** Queues coroutine resumes while [hold] is true, matching Choreographer running layout/onPlaced before Handler delivers them. */
+private class QueuedDispatcher : CoroutineDispatcher() {
+    private val queue = ArrayDeque<Runnable>()
+    var hold = false
+
+    override fun dispatch(context: CoroutineContext, block: Runnable) {
+        if (hold) queue.addLast(block) else block.run()
+    }
+
+    fun hasPending() = queue.isNotEmpty()
+
+    fun release() {
+        hold = false
+        while (queue.isNotEmpty()) queue.removeFirst().run()
+    }
 }
