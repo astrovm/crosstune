@@ -57,7 +57,8 @@ class HistoryStoreTest {
 
     @Test
     fun eachDestinationKeepsTheHighestVersionThatApplies() {
-        // Version 29 applies to every kind of answer: older entries on every service and item type are refreshed.
+        // Older albums and playlists are refreshed. Of songs and artists, only the songs the YouTube Music search finds, on
+        // YouTube Music, YouTube and the apps that open them, and TIDAL artists are.
         val kinds = listOf(ItemType.ALBUM, ItemType.PLAYLIST, ItemType.TRACK, ItemType.ARTIST)
         val services = listOf(
             MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE, MusicService.APPLE_MUSIC, MusicService.QOBUZ
@@ -79,14 +80,14 @@ class HistoryStoreTest {
                 }
             }
         }
-        // This PR's version applies to every kind of answer, past every kind's own floor.
-        assertEquals(listOf(29, 29, 29), listOf(MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
+        // This PR's version is past the one every kind has, which is past every kind's own floor.
+        assertEquals(listOf(30, 29, 29), listOf(MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
         store.replace(entries)
         // Kept now, each stays.
         assertEquals(entries, HistoryStore(preferences).load())
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
-        // Albums and playlists as kept before answers were kept by their link; songs and artists one version behind.
-        val kept = kinds.map { if (it == ItemType.ALBUM || it == ItemType.PLAYLIST) beforeLinksCounted else MATCH_VERSION - 1 }
+        // Albums and playlists as kept before answers were kept by their link; songs and artists at the version every kind has.
+        val kept = kinds.map { if (it == ItemType.ALBUM || it == ItemType.PLAYLIST) beforeLinksCounted else BASE_MATCH_VERSION }
         for (index in 0 until old.length()) {
             val destinations = old.getJSONObject(index).getJSONObject("destinations")
             for ((service, current) in versions[index]) {
@@ -98,7 +99,7 @@ class HistoryStoreTest {
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
-        // Each is old where it's kept below its version now: every destination for every kind.
+        // Each is old where it's kept below its version now: every album and playlist, and the songs the YouTube Music search finds.
         assertEquals(
             versions.mapIndexed { index, current -> current.mapValues { (_, version) -> kept[index].takeIf { it != version } } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }
