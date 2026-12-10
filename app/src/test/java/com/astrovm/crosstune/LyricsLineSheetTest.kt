@@ -42,6 +42,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -157,6 +158,26 @@ class LyricsLineSheetTest {
         // Not signed in, a line can't be explained, and not followed, it can't be repeated.
         compose.onAllNodesWithText("Explain this line").assertCountEquals(0)
         compose.onAllNodesWithText("Repeat this line").assertCountEquals(0)
+    }
+
+    @Test
+    fun aTimedLineOpensAsItsTimedWordsSayItNotAsThePlainWordsAtThatPlace() {
+        // Timed words drawn from their own lines, which needn't match the plain words line for line.
+        val timed = base(timed = true)
+        open(timed.copy(lyricLines = listOf(LyricLine(1_000, "Night sky above"), LyricLine(2_000, "Stars"))), line = "Night sky above")
+        compose.onNode(study and hasText("Night sky above")).assertExists()
+        compose.onAllNodes(study and hasText("Night sky")).assertCountEquals(0)
+    }
+
+    @Test
+    fun onAPhoneTheCardPutAwayPutsItsWordAwayAndMovesNoFocus() {
+        open(base(timed = true))
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
+        compose.waitForIdle()
+        compose.onAllNodes(study).assertCountEquals(0)
+        assertEquals(listOf("dismissed"), calls)
+        // A finger leaves nothing to focus: the line the remote goes back to takes it only from a key.
+        compose.onAllNodes(isFocused()).assertCountEquals(0)
     }
 
     @Test

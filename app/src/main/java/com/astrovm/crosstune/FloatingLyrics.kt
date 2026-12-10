@@ -117,7 +117,8 @@ internal fun FloatingLyrics(state: UiState, modifier: Modifier) {
             LocalVisuals.current(state.visualsPlay.copy(ceiling = VISUALS_CEILING), Modifier.matchParentSize())
             Box(Modifier.matchParentSize().background(shade))
         }
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+        // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
+        LineRoom(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Alignment.Center) {
             // Each line rises in as it's sung.
             AnimatedContent(targetState = sung, transitionSpec = { rise(up = true) }, label = "floating line") { line ->
                 // A line going out may be from the song before, whose words are gone.
@@ -169,7 +170,7 @@ internal fun FloatingLyrics(state: UiState, modifier: Modifier) {
 
 @Composable
 private fun Line(text: String, lit: Boolean, scale: Float, ink: Color, outline: Shadow?, coming: Boolean = false) {
-    Text(text, style = lineStyle(lit, scale, outline), color = ink.copy(alpha = if (lit) 1f else if (coming) COMING_ALPHA else DIM_ALPHA), modifier = Modifier.fillMaxWidth())
+    Text(text, style = rememberFittingStyle(text, lineStyle(lit, scale, outline)), color = ink.copy(alpha = if (lit) 1f else if (coming) COMING_ALPHA else DIM_ALPHA), modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
