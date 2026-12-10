@@ -3365,12 +3365,55 @@ internal class MainViewModel(
         // Or put in time by hand while the copies were looked for, which kept the better times meanwhile.
         if (byHand(song)) return finder.keep(song, found)
         if (!mayRetime(song)) return
+        val was = wordLines()
+        // Words found in Latin letters that ChatGPT wrote in their own script stay so, each line with the line it was
+        // written for, wherever the copy has it (Issue #1578).
+        restored = carryRestored(found, better)
         useFoundTiming(song, better)
-        uiState = uiState.copy(lyricLines = adjustedLines(syncPoints), lyricsSynced = syncPoints.isNotEmpty(), lyricsTimedByEar = false, lyricsOffTake = timedForAnother(song))
+        uiState = uiState.copy(lyricLines = shown(adjustedLines(syncPoints)), lyricsSynced = syncPoints.isNotEmpty(), lyricsTimedByEar = false, lyricsOffTake = timedForAnother(song))
+        val moved = MovedLines(was, wordLines())
+        if (wordLines() != was) linesMoved(moved)
+        // A line repeated is played from where the copy times it now.
+        uiState.repeating?.let { line ->
+            stopRepeating()
+            moved.of(line)?.let(::repeatLine)
+        }
         followSavedLines(song)
+        // Lines kept while the words had no timing are timed by the copy's.
+        timeSavedLines(song)
         // They may end elsewhere now, so a place heard past the end of what plays may be in them, or no longer.
         keepInTime()
     }
+
+    private fun carryRestored(found: LyricsFinder.Lyrics.Found, better: LyricsFinder.Lyrics.Found): List<String>? =
+        restored?.let { written ->
+            val now = better.lines.map { it.text }
+            MovedLines(found.lines.map { it.text }.ifEmpty { found.words.lines() }, now).from.mapIndexed { line, at -> at?.let(written::getOrNull) ?: now[line] }
+        }
+
+    /**
+     * The words shown are in other lines now, as [moved] says, e.g. timed by another copy that leaves out their blank lines:
+     * what was worked out line by line moves with its line (Issue #1578). What's still being worked out goes on, as asking
+     * again costs data, and moves with its line once it's done, see [forShown].
+     */
+    private fun linesMoved(moved: MovedLines) {
+        val learning = uiState.learning
+        uiState = uiState.copy(learning = learning.copy(lines = moved.carried(learning.lines).orEmpty(), translations = moved.carried(learning.translations).orEmpty()))
+        heardReadingSheet?.let { sheet ->
+            val now = wordLines()
+            val carried = moved.carried(sheet.base)
+            replaceReadingSheet(carried?.let { HeardReadingSheet(sheet.song, now, sheet.human.movedBy(moved), it, sheet.fixes.movedBy(moved)) })
+        }
+        tutoring.linesMoved(moved::of)
+        // What a line now never had, or failed to get, as a translation asked offline, is asked for again.
+        learn()
+    }
+
+    /**
+     * [done], worked out line by line for [lines], for the lines shown now, which another copy of the song may have timed
+     * meanwhile, leaving some out; null when a line shown now isn't one of those.
+     */
+    private fun <T> forShown(lines: List<String>, done: List<T>): List<T>? = MovedLines(lines, wordLines()).carried(done)
 
     /** Whether [song]'s words may still be timed anew: they're still shown, and no one has put them in time, by hand or by the singing. */
     private fun mayRetime(song: MusicMetadata) = shown(song) && syncPoints.isEmpty() && handGap == null
@@ -5694,13 +5737,14 @@ internal class MainViewModel(
         val lines = wordLines()
         viewModelScope.launchKept({ restoreJob = it }) {
             val written = tutor?.fromRomaji(song, lines, script) ?: return@launchKept
-            if (uiState.lyricsFor != song || wordLines() != lines) return@launchKept
-            restored = written
+            if (uiState.lyricsFor != song) return@launchKept
+            val forNow = forShown(lines, written) ?: return@launchKept
+            restored = forNow
             stopLearning()
             uiState = uiState.copy(
-                lyrics = written.joinToString("\n"),
+                lyrics = forNow.joinToString("\n"),
                 lyricLines = shown(uiState.lyricLines),
-                learning = uiState.learning.fresh(Readings.displayScriptOf(written)).copy(fromRomaji = true),
+                learning = uiState.learning.fresh(Readings.displayScriptOf(forNow)).copy(fromRomaji = true),
                 chords = uiState.chords.fresh()
             )
             followSavedLines(song)
@@ -6192,7 +6236,7 @@ internal class MainViewModel(
                 // the language it'd be translated into, in whatever variety: a Spanish song into Argentina's.
                 val sung = lyricsLanguage?.of(lines)
                 if (sung != null && (sung in learning.untranslated || sung == AppLanguage.untranslatedTag(language))) {
-                    uiState = uiState.copy(learning = uiState.learning.copy(translations = lines.map { null }, titleMeaning = null, translating = false))
+                    uiState = uiState.copy(learning = uiState.learning.copy(translations = wordLines().map { null }, titleMeaning = null, translating = false))
                     return@launchKept
                 }
                 // ChatGPT, signed in, translates the song as a whole; the usual way when it can't.
@@ -6201,7 +6245,7 @@ internal class MainViewModel(
                         tutor?.translate(lines, language, uiState.lyricsFor) { so ->
                             // Shown line by line as they come, while it's still translating these words.
                             viewModelScope.launch {
-                                if (uiState.learning.translating && wordLines() == lines) uiState = uiState.copy(learning = uiState.learning.copy(translations = so))
+                                if (uiState.learning.translating) forShown(lines, so)?.let { uiState = uiState.copy(learning = uiState.learning.copy(translations = it)) }
                             }
                         }
                     } else {
@@ -6210,7 +6254,7 @@ internal class MainViewModel(
                     ) ?: translator.translate(lines, language)
                 uiState = uiState.copy(
                     learning = uiState.learning.copy(
-                        translations = translated.orEmpty(), translating = false, translationFailed = translated == null
+                        translations = forShown(lines, translated.orEmpty()).orEmpty(), translating = false, translationFailed = translated == null
                     )
                 )
                 uiState.lyricsFor?.let(::retranslateSavedLines)
@@ -6243,7 +6287,8 @@ internal class MainViewModel(
             val coming = puttingRight(script, song)
             val priorHuman = human.ifEmpty { hearingReadings(song, foundLines)?.human.orEmpty() }
             val base = keeping(kept, Readings.corrected(read, priorHuman), coming + Reader.CHATGPT)
-            uiState = uiState.copy(learning = uiState.learning.copy(lines = base, names = names, readingsUnfinished = withoutUniDic))
+            val shown = forShown(lines, base) ?: return@launchKept
+            uiState = uiState.copy(learning = uiState.learning.copy(lines = shown, names = names, readingsUnfinished = withoutUniDic))
             // Lines kept with no reading, as ones once written otherwise, are read as they are now; all of them, but
             // for what was put right in them, once the dictionary's readings are all there are, as for Japanese once
             // UtaTen's are known, since Japanese ones kept before UtaTen's were marked can't be told from the dictionary's.
@@ -6299,23 +6344,35 @@ internal class MainViewModel(
         readingScoreJob?.cancel()
     }
 
-    private fun showingReadingWords(song: MusicMetadata, lines: List<String>) = shown(song) && wordLines() == lines
+    @JvmName("moveReadingFixes")
+    private fun List<ReadingFix>.movedBy(moved: MovedLines): List<ReadingFix> =
+        mapNotNull { fix -> moved.of(fix.line)?.let { fix.copy(line = it) } }
+
+    @JvmName("moveHeardReadings")
+    private fun List<HeardReading>.movedBy(moved: MovedLines): List<HeardReading> =
+        mapNotNull { fix -> moved.of(fix.line)?.let { fix.copy(line = it) } }
+
+    private fun showingReadingWords(song: MusicMetadata, lines: List<String>) = shown(song) && MovedLines(lines, wordLines()).from.none { it == null }
 
     /** Only the displayed copy takes the heard readings. UtaTen and ChatGPT still get the dictionary's. */
     private suspend fun showReadingSource(song: MusicMetadata, lines: List<String>, base: List<LineReading>, human: List<ReadingFix>) {
-        if (showingReadingWords(song, lines)) {
-            val existing = heardReadingSheet?.takeIf { sameSong(it.song, song) && it.lines == lines }
-            val fixes = if (existing != null) existing.fixes else heardReadings?.load(song, lines)
-            if (showingReadingWords(song, lines)) {
-                val displayed = fixes?.let {
-                    val sheet = existing?.takeIf { it.base == base && it.human == human } ?: HeardReadingSheet(song, lines, human, base, fixes)
-                    replaceReadingSheet(sheet)
-                    sheet.shown()
-                } ?: base
-                uiState = uiState.copy(learning = uiState.learning.copy(lines = displayed))
-                hearSinging()
-            }
-        }
+        val target = wordLines()
+        if (!shown(song) || MovedLines(lines, target).carried(base) == null) return
+        val existing = heardReadingSheet?.takeIf { sameSong(it.song, song) && it.lines == target }
+        val fixes = if (existing != null) existing.fixes else heardReadings?.load(song, target)
+        val now = wordLines()
+        val moved = MovedLines(lines, now)
+        val shownBase = moved.carried(base)?.takeIf { shown(song) } ?: return
+        val shownHuman = human.movedBy(moved)
+        val displayed = fixes?.let { loaded ->
+            val shownFixes = loaded.movedBy(MovedLines(target, now))
+            val current = heardReadingSheet?.takeIf { sameSong(it.song, song) && it.lines == now }
+            val sheet = current?.takeIf { it.base == shownBase && it.human == shownHuman } ?: HeardReadingSheet(song, now, shownHuman, shownBase, shownFixes)
+            replaceReadingSheet(sheet)
+            sheet.shown()
+        } ?: shownBase
+        uiState = uiState.copy(learning = uiState.learning.copy(lines = displayed))
+        hearSinging()
     }
 
     /**

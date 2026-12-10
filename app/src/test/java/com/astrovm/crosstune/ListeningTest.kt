@@ -3758,6 +3758,29 @@ class ListeningTest {
     }
 
     @Test
+    fun anotherReleaseNamedInWideBracketsOrAfterALongDashKeepsItsWordsToo() {
+        // Issue #1575: Shazam may write the release's tag in full-width brackets, 【】 or after an em dash.
+        val hearing = FakeHearing()
+        demoWords(hearing)
+        hearing.song("Demo", 41.0)
+        hearing.song("Demo", 41.0)
+        waitUntil(TIMEOUT_MS) { lit("Demo three") }
+        val asked = fake.requestedUrls.size
+        listOf("Demo（Live at Home）", "Demo【Live at Home】", "Demo〔Live at Home〕", "Demo — Live at Home", "Demo—Live at Home").forEachIndexed { at, release ->
+            hearing.song(release, 42.0 + at)
+        }
+        // Two listens for the song, then one each: the next listen is asked once the last is taken.
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 9 }
+        composeRule.waitForIdle()
+        assertTrue(lit("Demo three"))
+        assertTrue(fake.requestedUrls.drop(asked).none { "Live" in java.net.URLDecoder.decode(it, "UTF-8") })
+        assertEquals("Demo", HistoryStore(prefs()).load().first().metadata.title)
+        // A name quoted in 「」 is another song, not a release of it.
+        hearing.song("Demo「Live at Home」", 48.0)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "Demo「Live at Home」" }
+    }
+
+    @Test
     fun anotherSongHeardNearWhereTheSongShownIsTakesOverAsItsNoReleaseOfIt() {
         // As on a phone: a song in the room was named, then the one the phone plays was heard again and
         // again, well into it and 6 seconds from where the one shown had got to.
@@ -3937,18 +3960,22 @@ class ListeningTest {
     }
 
     @Test
-    fun aVersionNamedInBracketsOrAfterADashTheTitleReaderDoesntReadTakesOverAsBefore() {
-        // The title reader only reads ASCII brackets and the first two dashes: a known issue, as on main.
+    fun aVersionNamedInWideBracketsOrAfterAnEmDashWhileTheSongShownStillPlaysIsKeptToo() {
+        // Issue #1575: versions named in full-width brackets, 【】, 〔〕 or after an em dash are read as versions of the song shown.
         val hearing = FakeHearing()
         versionsWords(hearing, 36.0)
-        hearing.song("$LANTERNS（Night Remix）", 81.0, lengthMs = 336_000)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS（Night Remix）" }
-        // The song itself again, heard twice as a skip is believed, takes the words back the same way.
-        hearing.song(LANTERNS, 36.0, lengthMs = LANTERNS_MS)
-        hearing.song(LANTERNS, 36.0, lengthMs = LANTERNS_MS)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == LANTERNS && hearing.listens >= 7 }
-        hearing.song("$LANTERNS — Night Remix", 81.0, lengthMs = 336_000)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS — Night Remix" }
+        val asked = fake.requestedUrls.size
+        val versions = listOf(
+            "$LANTERNS（Night Remix）", "$LANTERNS【Night Remix】", "$LANTERNS〔Night Remix〕",
+            "$LANTERNS — Night Remix", "$LANTERNS—Remix",
+        )
+        versions.forEachIndexed { at, version ->
+            hearing.heard(version, 81.0 + at, listens = 5 + at, lengthMs = 336_000)
+        }
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        // A name quoted in 「」 is another song, not a version of the song shown.
+        hearing.song("$LANTERNS「Night Remix」", 86.0, lengthMs = 336_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS「Night Remix」" }
     }
 
     @Test
