@@ -149,7 +149,6 @@ import android.app.Activity
 import android.util.LruCache
 import android.view.WindowManager
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.animation.animateContentSize
 import androidx.core.view.WindowCompat
@@ -240,17 +239,16 @@ internal const val STUDY_LINE_TAG = "study-line"
  */
 @Composable
 internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
-    val song = state.lyricsFor ?: return
+    val lyricsFor = state.lyricsFor ?: return
     // Named by the app playing it, a song often comes without a cover, which is then found for the result.
-    val cover = song.artworkUrl ?: state.lyricsPlaybackCover ?: state.result?.takeIf { SongNames.same(it.title, song.title) && SongNames.sameArtist(it.artist, song.artist) }?.artworkUrl
+    val cover = lyricsFor.artworkUrl ?: state.lyricsPlaybackCover ?: state.result?.takeIf { SongNames.same(it.title, lyricsFor.title) && SongNames.sameArtist(it.artist, lyricsFor.artist) }?.artworkUrl
+    // What's open for the song is kept until it's another song. A song heard comes with no cover, which is found by its name
+    // after: the same song, so it neither closes a menu or the line open to study, nor offers the timing again (Issues #1485, #1490).
+    val song = lyricsFor.identity
     // The line open to study, over the words.
     var studying by rememberSaveable(song) { mutableStateOf<Int?>(null) }
     // Which line it is, so it stays open on that line when lines before it go, e.g. a blank one, as another copy times the words.
     var studied by rememberSaveable(song) { mutableStateOf<Pair<String, Int>?>(null) }
-    val openLine = { line: Int ->
-        studying = line
-        studied = lineKeys(state.wordLines).getOrNull(line)
-    }
     // The sheet about the whole song, open at what it means, its words to know, or its artist.
     var songTab by rememberSaveable(song) { mutableStateOf<SongTab?>(null) }
     // A problem with the words being reported.
@@ -271,6 +269,11 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     var practised by rememberSaveable(song) { mutableStateOf(false) }
     if (state.practice != null) {
         SideEffect { practised = true }
+        // Drawn in the words' place, it closes a line open to study for good, and the word looked up in it.
+        LaunchedEffect(Unit) {
+            studying = null
+            actions.onDismissWord()
+        }
         PracticeScreen(state, actions)
         return
     }
@@ -300,9 +303,12 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // Putting the words in time: a line tapped is the one being sung. Only while something says where the song is.
     var syncingAsked by rememberSaveable(song) { mutableStateOf(false) }
     val syncing = syncingAsked && state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar
-    // Words timed for another take of the song are likely off, so putting them in time is offered once, as soon as there's a clock.
+    // Words timed for another take of the song are likely off, so putting them in time is offered once for each song, as soon as
+    // there's a clock. Keyed on the song too: the next song's words can be timed for another take as well, with nothing between.
+    // Not on the clock coming to say where the song is: a video's does as a hearing lines it up, while the words aren't taken as off;
+    // once that's done, they're taken as off again only if it found no lead it trusts.
     var offered by rememberSaveable(song) { mutableStateOf(false) }
-    LaunchedEffect(state.lyricsOffTake, state.following != null) {
+    LaunchedEffect(song, state.lyricsOffTake, state.following != null) {
         if (state.lyricsOffTake && state.following?.timingKnown == true && !offered) {
             offered = true
             syncingAsked = true
@@ -319,6 +325,12 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         tween(durationMillis = 700),
         label = "lyrics tint"
     )
+    // A menu or sheet opened from them gives the remote back to the tool that opened it as it's put away, so they're there to
+    // take it, and stay as long as after a key: Back, which put it away, went to the menu or sheet, not to them.
+    val wake = {
+        awake = true
+        touches += 1
+    }
     // Counted from when they start to follow too, so playing doesn't hide them the moment it starts.
     LaunchedEffect(touches, state.following?.clock?.playing == true) {
         awake = true
@@ -326,45 +338,112 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         awake = false
     }
     var barMenu by remember(song) { mutableStateOf<BarMenu?>(null) }
+    // Whether the remote is on the timing card.
+    var onTiming by remember { mutableStateOf(false) }
     val bar = remember { FocusRequester() }
-    val study = remember { FocusRequester() }
-    val visuals = remember { FocusRequester() }
-    var infoFocused by remember { mutableStateOf(false) }
-    // What the song's info and its report open on a TV give the remote back to.
-    val info = remember { FocusRequester() }
-    val reportButton = remember { FocusRequester() }
-    var barFocused by remember { mutableStateOf(false) }
     var modelOfferFocused by remember { mutableStateOf(false) }
+    // What the song's info and its report open on a TV give the remote back to.
+    val info = remote.requester(LyricsTool.INFO)
+    val reportButton = remember { FocusRequester() }
+    // The line being sung, which the remote is handed to as the tools go, and the words, for when that line takes no key.
+    val sungLine = remember { FocusRequester() }
+    val wordsList = remember { FocusRequester() }
+    // The line last open to study, which the remote goes back to as its card goes.
+    var lastStudied by rememberSaveable(song) { mutableStateOf<Int?>(null) }
+    val studiedLine = remember { FocusRequester() }
+    val shownLines = shownWordLines(state)
+    val openLine = { line: Int ->
+        studying = line
+        studied = lineKeys(shownLines).getOrNull(line)
+        lastStudied = line
+    }
+    // Where the line open to study is in the words shown now, following it when lines before it go.
+    val studyingAt = studying?.let { lineNowAt(it, studied, shownLines) }
+    // However the card goes, put away, its line gone from the words, or another song come, the screen hands the remote to the
+    // first thing on it, Dismiss, which the next Select would press, so it goes back to that line; else to the line being sung,
+    // or the words, where that line's gone or out of sight; else to the bar. A phone's keyboard too, where the card's window
+    // gives it back to a line that may be gone; a finger leaves nothing to focus.
+    val cardOpen = studyingAt != null && shownLines.getOrNull(studyingAt) != null
+    // Whether a card has been open here, so the effect's first run, with none open yet, closes nothing.
+    var cardOpened by remember { mutableStateOf(false) }
+    val handBack = { if (!studiedLine.requestFocus() && !sungLine.requestFocus() && !wordsList.requestFocus()) bar.requestFocus() }
+    LaunchedEffect(cardOpen) {
+        if (cardOpen) cardOpened = true
+        // A card kept while the screen was away, as under a fix step, whose line went meanwhile, is closed on the first run.
+        if (cardOpen || !cardOpened && studying == null) return@LaunchedEffect
+        // A line the words no longer have, as when they're written again shorter, closes for good, and the word looked up in it
+        // goes with it. The screen left with the card open keeps it, with the card, for when it comes back; the app puts it away
+        // once it starts the words afresh instead.
+        studying = null
+        actions.onDismissWord()
+        handBack()
+    }
     // They only go while timed words follow a song that's playing, where the words move on by themselves; paused, or read at
     // one's own pace, the tools stay. They also stay while there's something to do with them: a menu open, the words being put
-    // in time, or a screen reader that can't tap to bring them back. The remote resting on them doesn't keep them, as on a TV
-    // it starts there; each key it presses does.
+    // in time, a sheet opened from them, which gives the remote back to the tool that opened it as it goes, or a screen reader
+    // that can't tap to bring them back. The remote resting on them doesn't keep them, as on a TV it starts there; each key it
+    // presses does.
     val following = state.following
     val gliding = state.lyricLines.isNotEmpty() && following != null && following.timingKnown && following.clock.playing
     val reader = rememberScreenReaderOn()
-    val toolsShown = awake || !gliding || barMenu != null || syncing || reader || modelOfferFocused
+    // The song's report opens over its sheet, which can't close under it, so the sheet keeps the tools for it too.
+    val sheetOpen = songTab != null || choosing != null
+    val toolsShown = awake || !gliding || barMenu != null || sheetOpen || syncing || reader || modelOfferFocused
     if (state.singingModel == null && modelOfferFocused) SideEffect {
         // Keep the bar awake and put the remote back before it can act on another control.
-        awake = true
-        touches++
+        wake()
+        remote.land(null)
         bar.requestFocus()
     }
-    // Going, they hand the remote to the words, where any key brings them back.
-    val focusManager = LocalFocusManager.current
+    // Going, they hand the remote to the words, to the line being sung by name. Moved Up or Down from where it was, it could
+    // land on Dismiss, which the next Select would press (Issue #1483). Coming back, by a key or by themselves as the song is
+    // paused, they take it back to the tool it was on, rather than leave it on a line it never chose.
+    val toTheWords = { if (!sungLine.requestFocus()) wordsList.requestFocus() }
     LaunchedEffect(toolsShown) {
-        if (!toolsShown && barFocused) focusManager.moveFocus(FocusDirection.Up)
-        if (!toolsShown && infoFocused) focusManager.moveFocus(FocusDirection.Down)
+        if (toolsShown) {
+            remote.away?.let(remote::land)
+            remote.away = null
+        } else if (remote.onTool) {
+            remote.away = remote.last
+            toTheWords()
+        }
+    }
+    // Put away with the remote on it, by Done, Back or a swipe, the timing card leaves the remote on Fix the timing, which opens
+    // and closes it, whether that opened it or the card opened by itself, rather than on the tool the remote was last on. Gone by
+    // itself as the tools go too, as when the words come to be timed by ear, it leaves it on the words, not on the fading bar, where
+    // Android would hand it to Dismiss. Fix the timing goes then too, so there's no tool to come back to: a key brings the bar's first.
+    LaunchedEffect(syncing) {
+        if (syncing || !onTiming) return@LaunchedEffect
+        if (toolsShown) remote.land(LyricsTool.SYNC) else toTheWords()
     }
     // The remote's key on the words, when the tools were away, only brings them back: the words took its focus as the tools
     // went, so it isn't aimed at a line. A tap is, so it does what a tap on that line does, and brings them back too.
     val toolsAway by rememberUpdatedState(!toolsShown)
-    // Again once the words arrive, which put their own tools first on it; not while the bar is away, where it would only pull the remote back.
-    if (tv) LaunchedEffect(state.lyrics.isEmpty()) { if (toolsShown && !modelOfferFocused) remote.focusBar = true }
+    // The words arriving put their own tools first on the bar, so a remote no key has moved yet, which the screen put there,
+    // goes to the first of them. One a key moved stays where it is, as the words come and go (Issue #1484).
+    if (tv) LaunchedEffect(state.lyrics.isEmpty()) { if (remote.untouched) remote.land(null) }
+    // Where the remote lands on the bar: Study back from Practice, which opened it, while the words show it; else the tool it's
+    // sent back to, while that's there, or the bar's first.
+    val landing = { remote.landOn(practised && state.lyrics.isNotEmpty(), toolsIn(state), bar) }
+    // A line open to study puts the remote on its own first tool as its words are written again, so the bar leaves it there.
+    val barTakesTheRemote = tv && toolsShown && studying == null
     WithVisuals(state, onlyVisuals, wordsBack, barMenu != null, onShowWords = showWords) { ground ->
     Surface(color = ground, contentColor = MaterialTheme.colorScheme.onSurface, modifier = Modifier.fillMaxSize()) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // What the remote was on gone, e.g. Floating as the words go back to loading, Android hands it to the first thing on the
+            // screen, Dismiss, which the next Select would press (Issue #1484). While the tools show, the bar takes it instead: the
+            // tool it was last on, while that's there. The screen's own requests come in to what they ask for.
+            .focusProperties {
+                onEnter = {
+                    if (barTakesTheRemote && requestedFocusDirection != FocusDirection.Enter) {
+                        remote.goBack()
+                        landing().requestFocus()
+                    }
+                }
+            }
+            .focusGroup()
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -377,7 +456,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                     touches++
                     // The words send the remote to Study each time until it's used: they do more than once as they come back.
                     practised = false
-                    remote.fromVisuals = false
+                    remote.untouched = false
                 }
                 false
             }
@@ -409,8 +488,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         ) {
             // The song opens to what it's about, or, without ChatGPT, to the way to sign in for it.
             LyricsHeader(
-                song.copy(artworkUrl = cover), actions, state.canSkipNext, state.canSkipPrevious, toolsShown,
-                onAbout = { openTab(SongTab.MEANING) }, onPlayer = actions.onLyricsToPlayer, onAboutFocus = { infoFocused = it }, info = info
+                lyricsFor.copy(artworkUrl = cover), actions, state.canSkipNext, state.canSkipPrevious, toolsShown,
+                onAbout = { openTab(SongTab.MEANING) }, onPlayer = actions.onLyricsToPlayer, about = Modifier.remoteOn(remote, LyricsTool.INFO)
             )
             TranslationStatus(state.learning, state.offline, actions)
             ChordsStatus(state.chords, state.offline, actions)
@@ -423,7 +502,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
             AnimatedVisibility(visible = followOffered && state.lyricLines.isNotEmpty() && !state.canFollowApps) {
                 FollowOffer(actions, fixing = state.fixingInOneTap == OneTapFix.FOLLOW, onDismiss = { followOffered = false })
             }
-            AnimatedVisibility(visible = syncing, modifier = Modifier.goingAway(unsyncing, TransformOrigin(0.5f, 0f))) {
+            AnimatedVisibility(visible = syncing, modifier = Modifier.goingAway(unsyncing, TransformOrigin(0.5f, 0f)).onFocusChanged { onTiming = it.hasFocus }) {
                 SyncStrip(state.lyricsSynced, actions, onDone = { syncingAsked = false })
             }
             Box(
@@ -436,7 +515,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                         tv && it.type == KeyEventType.KeyDown && when {
                             toolsAway && it.key in SELECT_KEYS -> true
                             it.key != Key.DirectionRight -> false
-                            toolsAway -> { remote.focusBar = true; true }
+                            toolsAway -> { remote.land(null); true }
                             else -> bar.requestFocus()
                         }
                     }
@@ -467,10 +546,10 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                             )
                         }
                     } else if (shown == LyricsShown.TIMED) {
-                        TimedLyrics(state, actions, timedList, syncing, onStudy = openLine)
+                        TimedLyrics(state, actions, timedList, syncing, onStudy = openLine, sungLine = sungLine, words = wordsList, studied = lastStudied, studiedLine = studiedLine)
                     } else if (state.learning.shows || (state.chords.on && state.chords.sheet != null)) {
                         // Read line by line, each with what helps read it, or its chords.
-                        LyricLines(state, onStudy = openLine)
+                        LyricLines(state, onStudy = openLine, studied = lastStudied, studiedLine = studiedLine, words = wordsList)
                     } else {
                         PlainLyrics(state.lyrics, state.learning.wordsScale, state.wordsCentered)
                     }
@@ -496,33 +575,53 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
             state, actions, toolsShown, syncing, onOnlyVisuals = { visualsOnly = true },
             onSync = { syncingAsked = !syncing },
             onChooseLines = { practise -> choosing = practise },
-            menu = barMenu, onMenuChange = { barMenu = it }, focus = bar, study = study,
-            // Study is on the bar only with the words.
-            visuals = visuals, landOn = remote.landOn(practised && state.lyrics.isNotEmpty(), study, visuals, bar),
-            focusBar = remote.focusBar, onFocusBar = { remote.focusBar = it }, onBarFocus = { barFocused = it },
+            menu = barMenu,
+            onMenuChange = {
+                if (it == null) wake()
+                barMenu = it
+            },
+            bar = bar, remote = remote, landOn = landing,
             onModelOfferFocus = { modelOfferFocused = tv && it },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
         )
     }
     }
     }
-    songTab?.let { tab -> SongSheet(state, actions, tab, onTab = openTab, onReport = { reporting = true }, onDismiss = { songTab = null }, opener = info, reportButton = reportButton) }
+    songTab?.let { tab ->
+        SongSheet(
+            state, actions, tab, onTab = openTab, onReport = { reporting = true },
+            onDismiss = {
+                songTab = null
+                wake()
+            },
+            opener = info, reportButton = reportButton
+        )
+    }
     if (reporting) {
         SongReportDialog(state.report, onSend = actions.onSendReport, opener = reportButton, onDismiss = {
             reporting = false
+            wake()
             actions.onCloseReport()
         })
     }
-    choosing?.let { practise -> ChooseLinesSheet(state, actions, practise, onDismiss = { choosing = null }) }
-    val studiedLine = studying?.let { lineNowAt(it, studied, state.wordLines) }
-    if (studiedLine != null) {
-        val key = lineKeys(state.wordLines).getOrNull(studiedLine)
-        // Stay on this line if it is rewritten in place (e.g. romaji -> own script) or moves again later.
-        if (key != null && (studying != studiedLine || studied != key)) SideEffect { studying = studiedLine; studied = key }
-        LineSheet(studiedLine, state, actions) {
-            studying = null
-            actions.onDismissWord()
+    // Opened from the Study menu, it gives the remote back to Study.
+    choosing?.let { practise ->
+        ChooseLinesSheet(state, actions, practise, opener = remote.requester(LyricsTool.STUDY)) {
+            choosing = null
+            wake()
         }
+    }
+    if (studyingAt != null) {
+        val key = lineKeys(shownLines).getOrNull(studyingAt)
+        // Stay on this line if it is rewritten in place (e.g. romaji -> own script) or moves again later.
+        if (key != null && (studying != studyingAt || studied != key)) {
+            SideEffect {
+                studying = studyingAt
+                studied = key
+                lastStudied = studyingAt
+            }
+        }
+        LineSheet(studyingAt, state, actions) { studying = null }
     }
 }
 
@@ -630,8 +729,8 @@ private fun LyricsHeader(
     onAbout: () -> Unit,
     /** A tap on the song, which goes down to its player, as a swipe down does. */
     onPlayer: () -> Unit,
-    onAboutFocus: (Boolean) -> Unit,
-    info: FocusRequester
+    /** The info button's place, which a TV's remote is sent back to by name. */
+    about: Modifier
 ) {
     // How far the song is swiped; the next one comes in from the side it went out to.
     val swiped = remember { Animatable(0f) }
@@ -662,7 +761,7 @@ private fun LyricsHeader(
             AppIcon(R.drawable.ic_expand_more, contentDescription = stringResource(R.string.dismiss_button))
         }
         // The next song heard swaps in for the last.
-        val about = stringResource(R.string.lyrics_about_song)
+        val aboutLabel = stringResource(R.string.lyrics_about_song)
         AnimatedContent(
             targetState = song,
             transitionSpec = { skippedNext?.let { slide(forward = it) } ?: swap() },
@@ -716,7 +815,7 @@ private fun LyricsHeader(
         ) { shown ->
             HeaderSong(shown, actions.loadArtwork)
         }
-        AboutButton(showAbout, about, onAbout, onAboutFocus, info)
+        AboutButton(showAbout, aboutLabel, onAbout, about)
     }
 }
 
@@ -780,8 +879,8 @@ private val UNREADABLE = listOf(
 
 /** The song's info button. It fades out of its place rather than leave it, so the song doesn't move. */
 @Composable
-private fun AboutButton(shown: Boolean, label: String, onClick: () -> Unit, onFocus: (Boolean) -> Unit, requester: FocusRequester) {
-    Box(modifier = Modifier.size(48.dp).focusRequester(requester).onFocusChanged { onFocus(it.hasFocus) }) {
+private fun AboutButton(shown: Boolean, label: String, onClick: () -> Unit, modifier: Modifier) {
+    Box(modifier = modifier.size(48.dp)) {
         AnimatedVisibility(visible = shown, enter = fadeIn(tween(TOOLS_FADE_MS)), exit = fadeOut(tween(TOOLS_FADE_MS))) {
             IconButton(onClick = onClick) { AppIcon(R.drawable.ic_info, contentDescription = label) }
         }
@@ -806,28 +905,22 @@ private fun LyricsActions(
     menu: BarMenu?,
     onMenuChange: (BarMenu?) -> Unit,
     /** The bar, for a TV remote, which lands on its first tool. */
-    focus: FocusRequester,
-    /** Study, on the bar. */
-    study: FocusRequester,
-    /** Visuals, on the bar. */
-    visuals: FocusRequester,
-    /** Where the remote lands when it's sent to the bar: [focus], or [study] back from Practice. */
-    landOn: FocusRequester,
-    /** Whether the remote is to land on the bar once it's there to take it. */
-    focusBar: Boolean,
-    onFocusBar: (Boolean) -> Unit,
-    onBarFocus: (Boolean) -> Unit,
+    bar: FocusRequester,
+    /** Where a TV's remote goes on the bar, and each tool by name. */
+    remote: RemoteOnBar,
+    /**
+     * Where the remote lands when it's sent to the bar: the tool it's sent back to, [bar], or Study back from Practice. Asked as
+     * it lands, as it can be sent there after the screen was last drawn.
+     */
+    landOn: () -> FocusRequester,
     onModelOfferFocus: (Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // A menu put away with the remote in it hands the remote back to the bar button that opened it, rather than to nowhere, where it lands
-    // on the first thing on the screen. It's asked for before the menu goes, which is when its place is still there to leave.
-    val learn = remember { FocusRequester() }
     val ends = remember { MenuEnds() }
-    val openers = mapOf(BarMenu.LEARN to learn, BarMenu.STUDY to study, BarMenu.VISUALS to visuals)
-    var menuFocused by remember(menu) { mutableStateOf(false) }
+    var menuFocused by remember { mutableStateOf(false) }
+    // A menu put away with the remote in it gives focus back to the button that opened it, even if a click opened it without focusing it.
     val close = {
-        if (menuFocused) menu?.let { openers.getValue(it) }?.requestFocus()
+        if (menuFocused) menu?.let { remote.requester(it.tool).requestFocus() }
         onMenuChange(null)
     }
     // The readings page handles back first, while it's open, and returns to its card.
@@ -846,7 +939,8 @@ private fun LyricsActions(
                     Column(Modifier.weight(1f, fill = false).goingAway(closing, TransformOrigin(0.5f, 1f)).onFocusChanged { menuFocused = it.hasFocus }) {
                         LearnMenu(menu == BarMenu.LEARN && state.lyrics.isNotEmpty(), state, actions, ends.last)
                         StudyMenu(menu == BarMenu.STUDY && state.lyrics.isNotEmpty(), state, actions, onChooseLines, close, ends.last)
-                        VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close, last = ends.last)
+                        // Off, the visuals take the screen drawn over them with them, so the remote is sent back to their button.
+                        VisualsMenu(menu == BarMenu.VISUALS && state.visuals, state, actions, onOnlyVisuals, close, onHide = { remote.land(LyricsTool.VISUALS) }, last = ends.last)
                     }
                     state.singingModel?.let {
                         SingingModelOffer(it, actions, ends.offer, ends.fromOffer(menu), tv = state.phone == Phone.TV, onFocus = onModelOfferFocus)
@@ -858,18 +952,18 @@ private fun LyricsActions(
                 ReportOffer(
                     state.reportOfferFor, actions,
                     // Answered with the remote on it, the remote goes back to the bar rather than nowhere.
-                    onAnswered = { if (offerFocused) onFocusBar(true) },
+                    onAnswered = { if (offerFocused) remote.land(null) },
                     modifier = Modifier.onFocusChanged { offerFocused = it.hasFocus }
                 )
             }
             val place = with(LocalDensity.current) { barHeight.toDp() }
-            Column(Modifier.heightIn(min = place).onFocusChanged { onBarFocus(it.hasFocus) }) {
+            Column(Modifier.heightIn(min = place)) {
                 AnimatedVisibility(visible = shown, enter = fadeIn(tween(TOOLS_FADE_MS)), exit = fadeOut(tween(TOOLS_FADE_MS))) {
                     // Only while the bar is there to take it.
-                    LaunchedEffect(focusBar) {
-                        if (focusBar) {
-                            onFocusBar(false)
-                            landOn.requestFocus()
+                    LaunchedEffect(remote.focusBar) {
+                        if (remote.focusBar) {
+                            remote.focusBar = false
+                            landOn().requestFocus()
                         }
                     }
                     Surface(
@@ -878,7 +972,7 @@ private fun LyricsActions(
                         shadowElevation = 6.dp,
                         modifier = Modifier.onSizeChanged { barHeight = maxOf(barHeight, it.height) }
                     ) {
-                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, focus, study, barScroll, learn, visuals, ends)
+                        BarTools(state, actions, syncing, menu, onMenuChange, onSync, bar, remote, barScroll, ends)
                     }
                 }
             }
@@ -886,33 +980,91 @@ private fun LyricsActions(
     }
 }
 
-private enum class BarMenu { LEARN, STUDY, VISUALS }
+private enum class BarMenu(val tool: LyricsTool) { LEARN(LyricsTool.LEARN), STUDY(LyricsTool.STUDY), VISUALS(LyricsTool.VISUALS) }
+
+/** What a TV's remote can be on among the tools that come and go with the bar: the bar's own and the song's info. */
+private enum class LyricsTool { INFO, LEARN, STUDY, VISUALS, FLOAT, SYNC, SOURCE, PLAY }
+
+/** The tools [state] shows, which the remote can be sent back to. */
+private fun toolsIn(state: UiState): Set<LyricsTool> = buildSet {
+    add(LyricsTool.INFO)
+    add(LyricsTool.VISUALS)
+    add(LyricsTool.SOURCE)
+    // The song's lines are learned, and lines kept are studied.
+    if (state.lyrics.isNotEmpty()) addAll(listOf(LyricsTool.LEARN, LyricsTool.STUDY))
+    // Floating shows the line being sung, which only timed words have.
+    if (state.lyricLines.isNotEmpty()) add(LyricsTool.FLOAT)
+    // Putting the words in time needs to know where the song is, and words timed by ear time themselves.
+    if (state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar) add(LyricsTool.SYNC)
+    if (playFrom(state) != null) add(LyricsTool.PLAY)
+}
+
+/** Not playing anywhere yet, the song's app, which starts it from the bar. */
+private fun playFrom(state: UiState) = (state.resultDestination as? Destination.Service)?.takeIf { state.canPlayFromLyrics }
 
 /**
- * Where a TV's remote goes when the screen sends it to the bar: whether it's asked to land there once the bar is there to take it
- * ([focusBar]), and on which button.
+ * Where a TV's remote goes as the tools come and go, and as what they show changes: whether it's to land on the bar once the
+ * bar is there to take it ([focusBar]), and on which tool. Each tool is asked for by name, as the one the remote was on is a
+ * new one each time the bar comes back, grows, or is drawn afresh, as it is when the visuals go off or on.
  */
 private class RemoteOnBar(private val tv: Boolean) {
     /** Whether the remote is to land on the bar once it's there to take it; a TV's starts there, rather than walk every line to reach it. */
     var focusBar by mutableStateOf(tv)
 
-    /** The words are back from the visuals alone, which the bar's visuals button sent the remote away from. */
-    var fromVisuals by mutableStateOf(false)
+    /** Whether no key has moved the remote since the screen put it on the bar. */
+    var untouched = tv
 
-    /** The words back from the visuals alone give the remote to the bar's visuals button, which sent it away, rather than to nowhere. */
-    fun wordsBack() {
-        if (!tv) return
-        fromVisuals = true
+    /** The tool the remote went to the words from, as the tools went, which the next key takes it back to. */
+    var away: LyricsTool? = null
+
+    /** The tool the remote is on, or was on last. */
+    var last: LyricsTool? = null
+        private set
+
+    /** Whether the remote is on one of the tools. */
+    var onTool = false
+        private set
+
+    /** The tool the remote is to land on, or null for the bar's first. */
+    private var to: LyricsTool? = null
+
+    private val requesters = LyricsTool.entries.associateWith { FocusRequester() }
+
+    fun requester(tool: LyricsTool) = requesters.getValue(tool)
+
+    fun focused(tool: LyricsTool, focused: Boolean) {
+        if (focused) {
+            last = tool
+            onTool = true
+        } else if (last == tool) {
+            onTool = false
+        }
+    }
+
+    /** Sends the remote to [tool], or with null to the bar's first tool, once the bar is there. */
+    fun land(tool: LyricsTool?) {
+        to = tool
         focusBar = true
     }
 
-    /** Study back from Practice, which opened it; the visuals' button back from the visuals alone; else the bar's first tool. */
-    fun landOn(fromPractice: Boolean, study: FocusRequester, visuals: FocusRequester, bar: FocusRequester): FocusRequester = when {
-        fromPractice -> study
-        fromVisuals -> visuals
-        else -> bar
+    /** The words back from the visuals alone give the remote to the bar's visuals button, which sent it away, rather than to nowhere. */
+    fun wordsBack() {
+        if (tv) land(LyricsTool.VISUALS)
     }
+
+    /** Sends the remote back to the tool it was last on, unless it's already being sent somewhere. */
+    fun goBack() {
+        if (!focusBar) land(last)
+    }
+
+    /** Study back from Practice, which opened it; else the tool it's sent to, while it's there; else the bar's first tool. */
+    fun landOn(fromPractice: Boolean, shown: Set<LyricsTool>, bar: FocusRequester): FocusRequester =
+        if (fromPractice) requester(LyricsTool.STUDY) else to?.takeIf { it in shown }?.let(::requester) ?: bar
 }
+
+/** The remote's place on [tool], asked for by name, which [remote] keeps as the last tool it was on. */
+private fun Modifier.remoteOn(remote: RemoteOnBar, tool: LyricsTool): Modifier =
+    focusRequester(remote.requester(tool)).onFocusChanged { remote.focused(tool, it.hasFocus) }
 
 /**
  * Where the remote goes Up while a menu is open, which its own search for what's above would miss: the card's last row, which can lie
@@ -935,7 +1087,6 @@ private class MenuEnds {
     /** From the offer: the card's last row, with a menu open. */
     fun fromOffer(menu: BarMenu?): FocusRequester = if (menu == null) FocusRequester.Default else last
 }
-
 
 internal const val LYRICS_BAR_TAG = "lyrics-bar"
 
@@ -1014,14 +1165,13 @@ private fun BarTools(
     menu: BarMenu?,
     onMenuChange: (BarMenu?) -> Unit,
     onSync: () -> Unit,
-    focus: FocusRequester,
-    study: FocusRequester,
+    bar: FocusRequester,
+    remote: RemoteOnBar,
     scroll: ScrollState,
-    learn: FocusRequester,
-    visuals: FocusRequester,
     /** Where Up from the bar goes while a menu is open. */
     menuEnds: MenuEnds
 ) {
+    val tools = toolsIn(state)
     // In a window too narrow for every tool, the bar scrolls rather than squeeze its last ones below a finger's width (Issue #1404).
     // It fades out at an end with more tools past it, where the next tool peeks out from under the fade, so it's seen to be there.
     val ends = BarEnds(start = scroll.canScrollBackward, end = scroll.canScrollForward)
@@ -1039,28 +1189,36 @@ private fun BarTools(
                 room,
                 Modifier.fadedEnds(ends).horizontalScroll(scroll)
                     // Set Up on the buttons inside the scroll, not on the scroll container's own focus target.
-                    .focusRequester(focus).focusGroup()
+                    .focusRequester(bar).focusGroup()
                     .focusProperties { up = menuEnds.fromBar(menu, state.singingModel) }
             ) {
                 // Offline, what needs the internet waits for it: said once, here, rather than by each part failing.
                 if (state.offline) Offline(Modifier.size(48.dp))
-                if (state.lyrics.isNotEmpty()) {
-                    BreathingButton(state.learning.translating, R.drawable.ic_translate, R.string.lyrics_learn, selected = menu == BarMenu.LEARN, modifier = Modifier.focusRequester(learn), onClick = { onMenuChange(if (menu == BarMenu.LEARN) null else BarMenu.LEARN) })
+                if (LyricsTool.LEARN in tools) {
+                    BreathingButton(state.learning.translating, R.drawable.ic_translate, R.string.lyrics_learn, selected = menu == BarMenu.LEARN, modifier = Modifier.remoteOn(remote, LyricsTool.LEARN), onClick = { onMenuChange(if (menu == BarMenu.LEARN) null else BarMenu.LEARN) })
                 }
-                // The song's lines are learned, and lines kept are studied.
-                if (state.lyrics.isNotEmpty()) {
-                    BreathingButton(state.chords.loading, R.drawable.ic_school, R.string.lyrics_study, selected = menu == BarMenu.STUDY, modifier = Modifier.focusRequester(study), onClick = { onMenuChange(if (menu == BarMenu.STUDY) null else BarMenu.STUDY) })
+                if (LyricsTool.STUDY in tools) {
+                    BreathingButton(state.chords.loading, R.drawable.ic_school, R.string.lyrics_study, selected = menu == BarMenu.STUDY, modifier = Modifier.remoteOn(remote, LyricsTool.STUDY), onClick = { onMenuChange(if (menu == BarMenu.STUDY) null else BarMenu.STUDY) })
                 }
-                VisualsButton(state.visuals, selected = menu == BarMenu.VISUALS, hears = state.visualsPlay.hears, modifier = Modifier.focusRequester(visuals), onClick = { if (state.visuals) onMenuChange(if (menu == BarMenu.VISUALS) null else BarMenu.VISUALS) else actions.onVisualsChange(true) })
-                // Floating shows the line being sung, which only timed words have.
-                if (state.lyricLines.isNotEmpty()) {
-                    IconButton(onClick = actions.onFloat) { AppIcon(R.drawable.ic_float, contentDescription = stringResource(R.string.floating_float)) }
+                VisualsButton(
+                    state.visuals, selected = menu == BarMenu.VISUALS, hears = state.visualsPlay.hears, modifier = Modifier.remoteOn(remote, LyricsTool.VISUALS),
+                    onClick = {
+                        if (state.visuals) {
+                            onMenuChange(if (menu == BarMenu.VISUALS) null else BarMenu.VISUALS)
+                        } else {
+                            // On, they draw the screen afresh over them, so the remote is sent back to their button.
+                            remote.land(LyricsTool.VISUALS)
+                            actions.onVisualsChange(true)
+                        }
+                    }
+                )
+                if (LyricsTool.FLOAT in tools) {
+                    IconButton(onClick = actions.onFloat, modifier = Modifier.remoteOn(remote, LyricsTool.FLOAT)) { AppIcon(R.drawable.ic_float, contentDescription = stringResource(R.string.floating_float)) }
                 }
-                // Putting the words in time needs to know where the song is, and words timed by ear time themselves.
-                if (state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar) {
-                    LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), modifier = Modifier, onClick = onSync)
+                if (LyricsTool.SYNC in tools) {
+                    LitButton(syncing, R.drawable.ic_timer, stringResource(R.string.lyrics_sync), Modifier.remoteOn(remote, LyricsTool.SYNC), onClick = onSync)
                 }
-                SyncSource(state, actions)
+                SyncSource(state, actions, remote)
             }
         }
     }
@@ -1569,13 +1727,13 @@ private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onC
 
 /** The lines of the song whose words show, to choose which to learn; practised after when [practise]. */
 @Composable
-private fun ChooseLinesSheet(state: UiState, actions: ScreenActions, practise: Boolean, onDismiss: () -> Unit) {
+private fun ChooseLinesSheet(state: UiState, actions: ScreenActions, practise: Boolean, opener: FocusRequester, onDismiss: () -> Unit) {
     val song = state.lyricsFor ?: return
     val texts = state.lyricLines.map { it.text }.ifEmpty { state.lyrics.lines() }
     val words = state.learning.wordsToKnow?.value.orEmpty().map { it.word }
     ChooseLinesSheet(
         song, texts, words, state.savedLines.filter { it.isOf(song) }, actions.loadArtwork, practise,
-        onSave = { add, remove -> actions.onChooseLines(add, remove, practise) }, onDismiss = onDismiss
+        onSave = { add, remove -> actions.onChooseLines(add, remove, practise) }, onDismiss = onDismiss, opener = opener
     )
 }
 
@@ -1870,23 +2028,27 @@ private fun CapoStatus(chords: ChordsState) {
  * plays nearby and there to tap when it doesn't.
  */
 @Composable
-private fun SyncSource(state: UiState, actions: ScreenActions) {
+private fun SyncSource(state: UiState, actions: ScreenActions, remote: RemoteOnBar) {
     val app = state.following?.takeIf { it.app != null }
-    AnimatedContent(targetState = app?.app to app?.appPackage, transitionSpec = { swap() }, label = "sync source") { (name, packageName) ->
+    AnimatedContent(targetState = app?.app to app?.appPackage, transitionSpec = { swap() }, label = "sync source", modifier = Modifier.remoteOn(remote, LyricsTool.SOURCE)) { (name, packageName) ->
         if (name != null) {
-            AppSource(stringResource(R.string.lyrics_following_app, name), packageName, playing = state.following?.clock?.playing == true, onClick = actions.onPlayPause)
+            AppSource(
+                stringResource(R.string.lyrics_following_app, name), packageName, playing = state.following?.clock?.playing == true, enabled = true,
+                modifier = Modifier, onClick = actions.onPlayPause
+            )
         } else {
             ListenAlongButton(state.listeningAlong, state.microphone == MicAccess.ALLOWED, actions)
         }
     }
     // Not playing anywhere yet, the song's app starts it from here, last, as Play on its card does, and the words then follow it.
-    val start = (state.resultDestination as? Destination.Service)?.takeIf { state.canPlayFromLyrics }
+    val start = playFrom(state)
     if (start != null) {
         AppSource(
             stringResource(R.string.play_in_background, start.label()),
             start.packageName,
             playing = false,
             enabled = !state.playingResult,
+            modifier = Modifier.remoteOn(remote, LyricsTool.PLAY),
             onClick = actions.onPlayResult
         )
     }
@@ -1897,7 +2059,7 @@ private fun SyncSource(state: UiState, actions: ScreenActions) {
  * one to play them in. Tapped, it plays or pauses the song there, which a small badge on it shows.
  */
 @Composable
-private fun AppSource(description: String, packageName: String?, playing: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun AppSource(description: String, packageName: String?, playing: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val context = LocalContext.current
     val icon = remember(packageName) {
         packageName?.let { runCatching { context.packageManager.getApplicationIcon(it).toBitmap(96, 96).asImageBitmap() }.getOrNull() }
@@ -1905,7 +2067,7 @@ private fun AppSource(description: String, packageName: String?, playing: Boolea
     // Not an IconButton, which clips to a circle and would cut the badge off at its corner.
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier
+        modifier = modifier
             .size(48.dp)
             .clip(CircleShape)
             .clickable(interactionSource = null, indication = focusRing(CircleShape), enabled = enabled, role = Role.Button, onClick = onClick)
@@ -2000,7 +2162,7 @@ private fun LitButton(on: Boolean, icon: Int, description: String, modifier: Mod
  * each shows, from swapping fast to staying on one, the next, never this one again, them alone, or off.
  */
 @Composable
-private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, onOnlyVisuals: () -> Unit, onClose: () -> Unit, last: FocusRequester) {
+private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, onOnlyVisuals: () -> Unit, onClose: () -> Unit, onHide: () -> Unit, last: FocusRequester) {
     if (!open) return
     MenuCard("lyrics-visuals-options") {
         // Without the microphone they can't hear the music, so they don't move to it.
@@ -2053,6 +2215,7 @@ private fun VisualsMenu(open: Boolean, state: UiState, actions: ScreenActions, o
         }
         MenuAction(R.drawable.ic_close, R.string.visuals_hide, trailing = null, accent = false, modifier = Modifier.focusRequester(last)) {
             onClose()
+            onHide()
             actions.onVisualsChange(false)
         }
     }
@@ -2223,7 +2386,14 @@ private fun TimedLyrics(
     actions: ScreenActions,
     list: LazyListState,
     syncing: Boolean,
-    onStudy: (Int) -> Unit
+    onStudy: (Int) -> Unit,
+    /** The line being sung, which a TV's remote is handed to as the tools go. */
+    sungLine: FocusRequester,
+    /** The words, for the remote when the line being sung takes no key, as a gap with nowhere to jump to doesn't. */
+    words: FocusRequester,
+    /** The line last open to study, which the remote goes back to as its card goes, by [studiedLine]. */
+    studied: Int?,
+    studiedLine: FocusRequester
 ) {
     val lines = state.lyricLines
     val following = state.following?.ahead(state.linesEarlyMs)
@@ -2241,7 +2411,7 @@ private fun TimedLyrics(
         if (active >= 0) list.bringToThird(active, third)
     }
     val ahead = rememberLinesAhead(remember(lines) { lines.map { it.text } }, chords, state.learning, look, page = following == null, state.wordsCentered)
-    WordsList(lines, ahead, list, look, top = 24.dp, bottom = 160.dp) { index, line ->
+    WordsList(lines, ahead, list, look, top = 24.dp, bottom = 160.dp, Modifier.focusRequester(words)) { index, line ->
         LyricLineText(
             line.text,
             words = line.words,
@@ -2264,7 +2434,9 @@ private fun TimedLyrics(
             help = state.learning.helpFor(index),
             textScale = state.learning.wordsScale,
             centered = state.wordsCentered,
-            look = look
+            look = look,
+            // Before the first line, the first.
+            modifier = Modifier.focusIf(index == maxOf(active, 0), sungLine).focusIf(index == studied, studiedLine)
         )
     }
 }
@@ -2281,22 +2453,29 @@ private suspend fun LazyListState.bringToThird(index: Int, third: Int) {
 
 /** Words with no timings, line by line, when each has something under it to help read it. */
 @Composable
-private fun LyricLines(state: UiState, onStudy: (Int) -> Unit) {
+private fun LyricLines(state: UiState, onStudy: (Int) -> Unit, studied: Int?, studiedLine: FocusRequester, words: FocusRequester) {
     val lines = state.lyrics.lines()
     val chords = rememberChords(state.chords, lines)
     val list = rememberLazyListState()
     val look = WordsLook.on(state.phone)
-    WordsList(lines, rememberLinesAhead(lines, chords, state.learning, look, page = true, state.wordsCentered), list, look, top = 16.dp, bottom = BAR_ROOM) { index, line ->
+    WordsList(lines, rememberLinesAhead(lines, chords, state.learning, look, page = true, state.wordsCentered), list, look, top = 16.dp, bottom = BAR_ROOM, Modifier.focusRequester(words)) { index, line ->
         LyricLineText(
             line, place = null, chords = chords.getOrNull(index), onSeek = null, onStudy = { onStudy(index) }, help = state.learning.helpFor(index),
-            textScale = state.learning.wordsScale, centered = state.wordsCentered, look = look
+            textScale = state.learning.wordsScale, centered = state.wordsCentered, look = look, modifier = Modifier.focusIf(index == studied, studiedLine)
         )
     }
 }
 
+/** Attaches [requester] when [here] is true, as to the line being sung or the line last open to study. */
+private fun Modifier.focusIf(here: Boolean, requester: FocusRequester): Modifier = if (here) focusRequester(requester) else this
+
+/** The lines of the words shown, or empty when there are none, as while loading; timed words don't fall back to plain ones. */
+private fun shownWordLines(state: UiState): List<String> =
+    if (state.lyricLines.isEmpty() && state.lyrics.isEmpty()) emptyList() else state.wordLines
+
 /** A song's [lines] down the screen, each no wider than reads well and fading out at the list's edges. */
 @Composable
-private fun <T> WordsList(lines: List<T>, ahead: List<FitLine>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, line: @Composable (Int, T) -> Unit) {
+private fun <T> WordsList(lines: List<T>, ahead: List<FitLine>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, modifier: Modifier, line: @Composable (Int, T) -> Unit) {
     // Each line fitted to the room a line has, away from the screen, so lines scrolled to are fitted by then.
     var room by remember { mutableIntStateOf(Constraints.Infinity) }
     FitAhead(ahead, room)
@@ -2305,7 +2484,7 @@ private fun <T> WordsList(lines: List<T>, ahead: List<FitLine>, list: LazyListSt
         contentPadding = PaddingValues(start = LINE_MARGIN, end = LINE_MARGIN, top = top, bottom = bottom),
         verticalArrangement = Arrangement.spacedBy(look.gap),
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxSize()
+        modifier = modifier.fillMaxSize()
     ) {
         itemsIndexed(lines) { index, one ->
             // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
@@ -2436,7 +2615,8 @@ private fun LyricLineText(
     seekLabel: Int = R.string.lyrics_jump,
     textScale: Float,
     centered: Boolean,
-    look: WordsLook
+    look: WordsLook,
+    modifier: Modifier
 ) {
     val lit = place == 0
     // Shown in kana or Latin letters instead, as set.
@@ -2449,7 +2629,7 @@ private fun LyricLineText(
     Column(
         // The rows of a line are centered by their style; this centers the line where it's shorter than the screen.
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .testTag(LYRIC_LINE_TAG)
             .semantics(mergeDescendants = true) { selected = lit }
@@ -3185,7 +3365,7 @@ private val NO_ROW_START = setOf(UCharacter.LineBreak.CONDITIONAL_JAPANESE_START
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDismiss: () -> Unit) {
-    val text = state.wordLines.getOrNull(index) ?: return
+    val text = shownWordLines(state).getOrNull(index) ?: return
     val learning = state.learning
     val reading = learning.lines.getOrNull(index)
     // Japanese loads its dictionary the first time, a moment better spent away from the screen. Until then, and
@@ -3215,6 +3395,24 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
         if (wasOnAWord) landing = true
         onDispose { }
     }
+    // Opened, the card starts on the first of its words, as it's for them. They're read away from the screen, so the remote can
+    // come first, as Japanese loads its dictionary or the phone is busy, and land on the line's first tool, all there is then.
+    // Once the words are first there it goes to them, unless a key pressed in the card has moved it since. Only the first time: the
+    // line written again while open leaves the remote on the first tool, as above.
+    val firstWord = remember { FocusRequester() }
+    var keyed by remember { mutableStateOf(false) }
+    // The keys pressed since the card opened. One held from before, as the Select held to open it, goes on into the card as it's
+    // let go: it does nothing here, or letting go would press what the remote landed on, the first word or Repeat this line.
+    val pressedHere = remember { mutableSetOf<Key>() }
+    var wordsCame by remember { mutableStateOf(false) }
+    LaunchedEffect(hasWords) {
+        if (!hasWords || wordsCame) return@LaunchedEffect
+        wordsCame = true
+        if (keyed || !onATool) return@LaunchedEffect
+        // Once the words' links are laid out to take it.
+        withFrameNanos { }
+        firstWord.requestFocus()
+    }
     LaunchedEffect(words, parts) {
         if (!landing) return@LaunchedEffect
         // A rewrite leaves no links until its new words are read. Otherwise let the links lay out before checking focus.
@@ -3227,11 +3425,21 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
         // Scrolled, so a long explanation is read to its end.
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
+            modifier = Modifier
+                .onPreviewKeyEvent {
+                    val down = it.type == KeyEventType.KeyDown
+                    if (down && it.nativeKeyEvent.repeatCount == 0) {
+                        keyed = true
+                        pressedHere += it.key
+                    }
+                    if (down) it.key !in pressedHere else !pressedHere.remove(it.key)
+                }
+                .verticalScroll(rememberScrollState())
+                .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)
         ) {
             // The line, once: each of its words underlined, to tap for its meaning, with its readings
             // over the kanji, as in the lyrics.
-            Box(modifier = Modifier.onFocusChanged { onAWord = it.hasFocus }) {
+            Box(modifier = Modifier.onFocusChanged { onAWord = it.hasFocus }.focusRequester(firstWord).focusGroup()) {
                 if (parts != null) {
                     LineRoom(Modifier, Alignment.TopStart) { TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) } }
                 } else {
@@ -3309,12 +3517,13 @@ private fun LineAction(@StringRes label: Int, @DrawableRes icon: Int, selected: 
 private fun TappableLine(text: String, words: List<Word>, picked: Word?, onPick: (Word) -> Unit) {
     val highlight = MaterialTheme.colorScheme.primaryContainer
     val onHighlight = MaterialTheme.colorScheme.onPrimaryContainer
+    val focused = remoteOnAWord()
     val line = buildAnnotatedString {
         append(text)
         var from = 0
         words.forEach { word ->
             val at = text.indexOf(word.text, from).takeIf { it >= 0 } ?: return@forEach
-            addLink(wordLink(word, word == picked, SpanStyle(background = highlight, color = onHighlight), onPick), at, at + word.text.length)
+            addLink(wordLink(word, word == picked, SpanStyle(background = highlight, color = onHighlight), focused, onPick), at, at + word.text.length)
             from = at + word.text.length
         }
     }
@@ -3330,9 +3539,13 @@ private fun FittedText(text: String, style: TextStyle, color: Color) {
     LineRoom(Modifier, Alignment.TopStart) { Text(text, style = rememberFittingStyle(text, style), color = color) }
 }
 
-/** [word] as a link to its meaning: underlined, or standing out in [highlight] once [picked]. */
-private fun wordLink(word: Word, picked: Boolean, highlight: SpanStyle, onPick: (Word) -> Unit) =
-    LinkAnnotation.Clickable(word.text, TextLinkStyles(if (picked) highlight else SpanStyle(textDecoration = TextDecoration.Underline))) { onPick(word) }
+/** [word] as a link to its meaning: underlined, or standing out in [highlight] once [picked]; in [focused] while the remote's on it. */
+private fun wordLink(word: Word, picked: Boolean, highlight: SpanStyle, focused: SpanStyle, onPick: (Word) -> Unit) =
+    LinkAnnotation.Clickable(word.text, TextLinkStyles(if (picked) highlight else SpanStyle(textDecoration = TextDecoration.Underline), focusedStyle = focused)) { onPick(word) }
+
+/** How a word shows the remote is on it. A link draws no focus ring of its own, so without this nothing did. */
+@Composable
+private fun remoteOnAWord() = SpanStyle(background = MaterialTheme.colorScheme.primary, color = MaterialTheme.colorScheme.onPrimary)
 
 /**
  * [parts] of a line with their readings over them, wrapping as the lyrics do, the letters of each of
@@ -3351,6 +3564,7 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
         }
     }
     val highlight = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, color = MaterialTheme.colorScheme.onPrimaryContainer)
+    val focused = remoteOnAWord()
     val items = remember(parts) { studyItems(parts) }
     // Sized so the widest item fits a row of the sheet with its readings, rather than being squeezed; one too wide even at the smallest size is cut
     // where a line breaker may break it, see cut.
@@ -3362,7 +3576,7 @@ private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?
             append(piece.text)
             spans.forEach { (from, to, word) ->
                 val shared = maxOf(from, start) until minOf(to, end)
-                if (!shared.isEmpty()) addLink(wordLink(word, word == picked, highlight, onPick), shared.first - start, shared.last + 1 - start)
+                if (!shared.isEmpty()) addLink(wordLink(word, word == picked, highlight, focused, onPick), shared.first - start, shared.last + 1 - start)
             }
         }
     }

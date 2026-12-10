@@ -31,6 +31,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -792,10 +793,10 @@ class LyricsMenusOnTvTest {
 
     private fun focusedNodes() = rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes()
 
-    // The remote's first key after the words are back moves it on from the visuals button, so the bar it comes back to later,
-    // as the words arrive for the song, is given it from its first button, not from the one the words came back to.
+    // The remote's first key after the words are back moves it on from the visuals button, so words arriving for the song leave it
+    // where the key moved it instead of pulling it back to the visuals button or the bar's first button (Issue #1484).
     @Test
-    fun theBarTheRemoteComesBackToIsTheFirstButtonOnceAKeyHasMovedItOnFromTheVisualsButton() {
+    fun wordsArrivingAfterAKeyMovedTheRemoteFromTheVisualsButtonLeaveItWhereItIs() {
         show(words = false)
         open(R.string.visuals_options)
         focusRow(R.string.visuals_only)
@@ -803,8 +804,10 @@ class LyricsMenusOnTvTest {
         press(Key.DirectionCenter)
         bar(R.string.visuals_options).assertIsFocused()
         press(Key.DirectionLeft)
+        val movedTo = focusedNodes().single().id
         change { it.copy(lyrics = "A made up line", lyricLines = listOf(LyricLine(1_000, "A made up line"))) }
-        bar(R.string.lyrics_learn).assertIsFocused()
+        assertEquals(movedTo, focusedNodes().single().id)
+        bar(R.string.visuals_options).assertIsNotFocused()
     }
 
     // Practice closed with the words gone has no Study button to give the remote back to, so it goes to the bar.
@@ -916,17 +919,16 @@ class LyricsMenusOnTvTest {
         bar(R.string.lyrics_learn).assertIsNotFocused()
     }
 
-    // The bar goes while the remote is on it: the remote is handed Up, to what is above the bar, and not left for Android to put anywhere.
+    // The bar goes while the remote is on it: the remote is handed to the line being sung, not left for Android to put on Dismiss (Issue #1483).
     @Test
-    fun theRemoteOnTheBarGoesUpWhenTheBarGoes() {
+    fun theRemoteOnTheBarGoesToTheWordsWhenTheBarGoes() {
         show(playing = true)
         assertOnlyFocused(R.string.lyrics_learn)
         rule.mainClock.advanceTimeBy(6_000)
         rule.waitForIdle()
         assertTrue(rule.onAllNodes(hasContentDescription(string(R.string.lyrics_learn)) and hasClickAction()).fetchSemanticsNodes().isEmpty())
         assertEquals(1, focusedNodes().size)
-        // Up from the bar, which is what is above it, and not the screen's Dismiss at the far corner, where focus lands when nothing hands it on.
-        rule.onNodeWithText(string(R.string.follow_turn_on)).assertIsFocused()
+        assertEquals(1, rule.onAllNodes(isFocused() and hasTestTag(LYRIC_LINE_TAG)).fetchSemanticsNodes().size)
     }
 
     /** The color the text of a captured node is drawn in: after the background, the one most of its pixels have. */
