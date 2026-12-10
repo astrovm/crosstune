@@ -43,70 +43,33 @@ class BidiRowsTest {
     val compose = createComposeRule()
 
     @Test
-    fun aWordInArabicOrHebrewCutLetterByLetterIsPutBackTogether() {
-        assertEquals(listOf("تحت ", "夜"), wordsWhole(listOf("ت", "ح", "ت ", "夜")))
-        assertEquals(listOf("שלום ", "עולם"), wordsWhole(listOf("ש", "ל", "ו", "ם ", "ע", "ו", "ל", "ם")))
-        // Not across a space, nor onto or from a letter that reads left to right.
-        assertEquals(listOf("夜", "ت", "a"), wordsWhole(listOf("夜", "ت", "a")))
-        // A vowel sign stays with its letter, and the next letter with it.
-        assertEquals(listOf("بَت"), wordsWhole(listOf("ب", "َ", "ت")))
-        // An accent too, with any letter, but not on its own after a space.
-        assertEquals(listOf("é", " ", "́"), wordsWhole(listOf("e", "́", " ", "́")))
-        assertEquals(emptyList<String>(), wordsWhole(emptyList()))
-    }
-
-    @Test
-    fun aZeroWidthJoinerOrNonJoinerKeepsAWordWhole() {
-        // Persian writes a non-joiner inside a word: one piece, so no row ends inside it and the remote stops on it once.
-        assertEquals(listOf("می\u200Cخواهم"), wordsWhole(listOf("م", "ی", "\u200C", "خ", "و", "ا", "ه", "م")))
-        assertEquals(listOf("a\u200Db"), wordsWhole(listOf("a", "\u200D", "b")))
-        // Not onto a space, either side of it.
-        assertEquals(listOf("ت\u200C", " "), wordsWhole(listOf("ت", "\u200C", " ")))
-        assertEquals(listOf(" ", "\u200Cت"), wordsWhole(listOf(" ", "\u200C", "ت")))
-    }
-
-    @Test
-    fun aQuoteBetweenTwoHebrewLettersIsPartOfTheWord() {
-        // Gershayim and geresh, typed as a quote and an apostrophe.
-        assertEquals(listOf("צה\"ל"), wordsWhole(listOf("צ", "ה", "\"", "ל")))
-        assertEquals(listOf("ג'ירפה"), wordsWhole(listOf("ג", "'", "י", "ר", "פ", "ה")))
-        // Not one that only follows or only comes before a Hebrew letter, nor in Arabic.
-        assertEquals(listOf("ש", "\"", "a"), wordsWhole(listOf("ש", "\"", "a")))
-        assertEquals(listOf("ש", "\""), wordsWhole(listOf("ש", "\"")))
-        assertEquals(listOf("夜", "\"", "ש"), wordsWhole(listOf("夜", "\"", "ש")))
-        assertEquals(listOf("ت", "\"", "ت"), wordsWhole(listOf("ت", "\"", "ت")))
-        assertEquals(listOf("ש\"", "a"), wordsWhole(listOf("ש\"", "a")))
-        assertEquals(listOf("a\"", "ש"), wordsWhole(listOf("a\"", "ש")))
-        // A quote with a space after it ends the word.
-        assertEquals(listOf("ש", "\" ", "ל"), wordsWhole(listOf("ש", "\" ", "ל")))
-    }
-
-    @Test
-    fun whatClosesAPhraseStaysWithTheWordBeforeIt() {
-        assertEquals(listOf("مرحبا، ", "عالم"), wordsWhole(listOf("م", "ر", "ح", "ب", "ا", "، ", "ع", "ا", "ل", "م")))
-        assertEquals(listOf("تحت؟", "夜!"), wordsWhole(listOf("ت", "ح", "ت", "؟", "夜", "!")))
-        for (mark in listOf("؛", ".", ",", "?", ":", ";")) assertEquals(listOf("ت$mark "), wordsWhole(listOf("ت", "$mark ")))
-        // Not after a space.
-        assertEquals(listOf(" ", "،"), wordsWhole(listOf(" ", "،")))
-    }
-
-    @Test
-    fun bracketsAndQuotesStayWithTheirWord() {
-        // Around a word in Arabic, brackets, and quotes as Arabic writes them.
-        assertEquals(listOf("(تحت)", " ", "«تحت»"), wordsWhole(listOf("(", "ت", "ح", "ت", ")", " ", "«", "ت", "ح", "ت", "»")))
-        assertEquals(
-            listOf("[ت]", " ", "{ت}", " ", "“ت”", " ", "‘ت’"),
-            wordsWhole(listOf("[", "ت", "]", " ", "{", "ت", "}", " ", "“", "ت", "”", " ", "‘", "ت", "’"))
-        )
-        // As German writes them, the other way round.
-        assertEquals(listOf("»Wort« "), wordsWhole(listOf("»", "Wort", "« ")))
-        // What opens a question or an exclamation in Spanish.
-        assertEquals(listOf("¿Qué? ", "¡Sí!"), wordsWhole(listOf("¿", "Qué? ", "¡", "Sí!")))
-        // Not across a space.
-        assertEquals(listOf("( ", "ت"), wordsWhole(listOf("( ", "ت")))
-        assertEquals(listOf("ت ", ")"), wordsWhole(listOf("ت ", ")")))
-        // A closing mark is held on to the word before, not to the word after it.
-        assertEquals(listOf("ت)", "a"), wordsWhole(listOf("ت", ")", "a")))
+    fun theLineBreakerKeepsEachWordWholeAsTheStudySheetDrawsIt() {
+        fun cut(line: String) = studyItems(listOf(Ruby(line))).map { item -> item.joinToString("") { it.text } }
+        assertEquals(listOf("تحت ", "夜"), cut("تحت 夜"))
+        assertEquals(listOf("שלום ", "עולם"), cut("שלום עולם"))
+        // Not across a space, nor from kanji; a Latin letter stuck to Arabic stays one item as in a Text.
+        assertEquals(listOf("夜", "تa"), cut("夜تa"))
+        // A vowel sign or accent stays with its letter, and a zero-width joiner or non-joiner inside a word too.
+        assertEquals(listOf("بَت"), cut("بَت"))
+        assertEquals(listOf("e\u0301 ", "a"), cut("e\u0301 a"))
+        assertEquals(listOf("e\u0301 \u0301"), cut("e\u0301 \u0301"))
+        assertEquals(listOf("می\u200Cخواهم"), cut("می\u200Cخواهم"))
+        assertEquals(listOf("a\u200Db"), cut("a\u200Db"))
+        // Hebrew gershayim and geresh stay inside their word.
+        assertEquals(listOf("צה\"ל"), cut("צה\"ל"))
+        assertEquals(listOf("ג'ירפה"), cut("ג'ירפה"))
+        // What closes a phrase stays with the word before it.
+        assertEquals(listOf("مرحبا، ", "عالم"), cut("مرحبا، عالم"))
+        assertEquals(listOf("تحت؟", "夜!"), cut("تحت؟夜!"))
+        for (mark in listOf("؛", ".", ",", "?", ":", ";")) assertEquals(listOf("ت$mark "), cut("ت$mark "))
+        // Brackets and quotes stay with their word, including across a space where a Text never breaks.
+        assertEquals(listOf("(تحت) ", "«تحت»"), cut("(تحت) «تحت»"))
+        assertEquals(listOf("[ت] ", "{ت} ", "“ت” ", "‘ت’"), cut("[ت] {ت} “ت” ‘ت’"))
+        assertEquals(listOf("»Wort« "), cut("»Wort« "))
+        assertEquals(listOf("¿Qué? ", "¡Sí!"), cut("¿Qué? ¡Sí!"))
+        assertEquals(listOf("( ت"), cut("( ت"))
+        assertEquals(listOf("ت )"), cut("ت )"))
+        assertEquals(emptyList<List<Ruby>>(), studyItems(emptyList()))
     }
 
     @Test
