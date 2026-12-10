@@ -79,6 +79,74 @@ export function artistNames(credit: string): string[] {
   return credit.split(artistSeparator).map((name) => name.trim()).filter((name) => name !== "");
 }
 
+const leadGuestOpen = "([（［";
+const leadGuestClose = ")]）］";
+const leadSeparators = new Set([",", "，", "&", "＆", "+", "＋", "/", "／", ";", "；", "、"]);
+const leadGuestStart = /^(?:featuring|feat|ft)(?:\.|\s)/i;
+const leadWrittenGuest = /\s+(?:featuring|feat|ft)(?:\.\s*|\s+)(.*)$/i;
+const leadWordJoin = /\s+(?:with|versus|vs\.?|con|×|x|and|y|und|et)\s+/i;
+
+function withoutLeadGuests(credit: string): string {
+  let result = "";
+  let at = 0;
+  while (at < credit.length) {
+    if (result !== "") {
+      const open = leadGuestOpen.indexOf(credit[at] ?? "");
+      if (open >= 0) {
+        const close = credit.indexOf(leadGuestClose[open] ?? "", at + 1);
+        if (close >= 0) {
+          const inside = credit.slice(at + 1, close).trim().normalize("NFKC");
+          const marker = leadGuestStart.exec(inside);
+          if (marker !== null && normalize(inside.slice(marker[0].length)) !== "") {
+            at = close + 1;
+            continue;
+          }
+        }
+      }
+    }
+    result += credit[at];
+    at++;
+  }
+  const trimmed = result.trim();
+  const written = leadWrittenGuest.exec(trimmed);
+  if (written !== null && written.index > 0 && normalize(written[1] ?? "") !== "") {
+    return trimmed.slice(0, written.index).trim();
+  }
+  return trimmed;
+}
+
+function firstListArtist(credit: string): string {
+  const isContent = (ch: string) => ch.trim() !== "" && !leadSeparators.has(ch);
+  let first = -1;
+  let last = -1;
+  for (let i = 0; i < credit.length; i++) {
+    if (isContent(credit[i] ?? "")) {
+      if (first < 0) first = i;
+      last = i;
+    }
+  }
+  if (first < 0) return credit;
+  for (let i = first + 1; i < last; i++) {
+    if (leadSeparators.has(credit[i] ?? "")) return credit.slice(0, i).trim();
+  }
+  return credit;
+}
+
+function firstBeforeJoiner(credit: string): string {
+  const match = leadWordJoin.exec(credit);
+  return match !== null && match.index > 0 ? credit.slice(0, match.index).trim() : credit;
+}
+
+/** The first artist credited in [credit], when it names more than one; undefined when [credit] names one or none. */
+export function leadArtist(credit: string): string | undefined {
+  const trimmed = credit.trim();
+  if (trimmed === "" || leadGuestStart.test(trimmed)) return undefined;
+  const lead = firstBeforeJoiner(firstListArtist(withoutLeadGuests(trimmed)));
+  if (lead === trimmed) return undefined;
+  const key = normalize(lead);
+  return key !== "" && key !== normalize(credit) ? lead : undefined;
+}
+
 /** The same name, whatever punctuation, spacing, accents or case write it. */
 export function same(one: string, other: string): boolean {
   return normalize(withoutEditionTag(one)) === normalize(withoutEditionTag(other));

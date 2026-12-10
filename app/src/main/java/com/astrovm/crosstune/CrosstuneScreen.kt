@@ -12,6 +12,8 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.alpha
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.ExperimentalTransitionApi
 import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
@@ -44,7 +46,6 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
@@ -73,9 +74,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
-import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.key
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.graphics.compositeOver
@@ -100,7 +99,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -125,6 +123,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -147,11 +146,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -163,6 +162,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -425,8 +425,6 @@ internal data class ScreenActions(
     val onDismissChatGptWelcome: () -> Unit = {},
     /** Lets the words follow music apps: in one tap with Shizuku or root, otherwise the steps show how. */
     val onAllowFollowing: () -> Unit = {},
-    /** Lets Crosstune show over other apps, so it comes back over a music app it opens: in one tap with Shizuku or root, otherwise the steps show how. */
-    /** Opens Android's page for Crosstune seeing what music apps play, where it's turned off too. */
     /** Opens Crosstune's App info, where restricted settings are allowed. */
     val onOpenAppInfo: () -> Unit = {},
     val onThemeChange: (ThemeMode) -> Unit = {},
@@ -489,57 +487,9 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     val licenseCache = rememberLicenseCache(showSettings && openSource == LICENSES_PAGE)
     // A link from another app on its way out shows just that, the fixes waiting till after.
     val fixes = state.fixes?.takeIf { !state.handingOff }
-    // What's shown, and so what Back goes back to, without what it closes.
-    fun screenOf(
-        listening: Boolean = state.listening,
-        step: Boolean = fixes?.need != null,
-        fixList: Boolean = fixes?.list == true,
-        settings: Boolean = showSettings,
-        practice: Boolean = state.practice != null,
-        practiceList: Boolean = showPracticeList
-    ) = when {
-        // Listening, e.g. from a tile or a widget, it's in sight with a way to stop, whatever comes
-        // after; so are the words it was for.
-        listening -> Screen.LISTENING
-        // Opened from anywhere, the steps show over it.
-        step -> Screen.FIX_STEP
-        fixList -> Screen.FIXES
-        settings -> Screen.SETTINGS
-        state.handingOff -> Screen.HANDOFF
-        // Over the words, practice shows in their place, so they're as they were after.
-        practice && state.lyricsFor == null -> Screen.PRACTICE
-        state.lyricsFor != null -> Screen.LYRICS
-        // Under the words it opens, as the song they're of.
-        state.player != null -> Screen.PLAYER
-        practiceList -> Screen.PRACTICE_LIST
-        else -> Screen.MAIN
-    }
-    val screen = screenOf()
+    val screen = screenOf(state, fixes, showSettings, showPracticeList)
     val layers = remember { LayerSwipe() }
-    layers.up = when {
-        // The song's card is only made under its player once the swipe gets there, so one let go early leaves the card shown.
-        screen == Screen.MAIN && state.playingNow != null -> Layer(Screen.PLAYER, actions.onPeekPlayingNow, back = actions.onClosePlayer, settled = actions.onOpenPlayingNow)
-        // What names no song has no card to put under its player.
-        screen == Screen.MAIN && state.playingUnnamed != null -> Layer(Screen.PLAYER, actions.onPeekPlayingUnnamed, back = actions.onClosePlayer)
-        screen == Screen.PLAYER && state.player?.takeIf { !it.songless }?.song?.artist?.isNotBlank() == true -> Layer(Screen.LYRICS, actions.onPlayerLyrics, back = actions.onDismissLyrics)
-        else -> null
-    }
-    layers.down = when (screen) {
-        Screen.LYRICS -> Layer(if (state.player != null) Screen.PLAYER else Screen.MAIN, actions.onDismissLyrics)
-        Screen.PLAYER -> Layer(Screen.MAIN, actions.onClosePlayer)
-        else -> null
-    }
-    layers.backTo = when (screen) {
-        Screen.LISTENING -> screenOf(listening = false)
-        // Back to the list, when the step was opened from it.
-        Screen.FIX_STEP -> screenOf(step = false)
-        Screen.FIXES -> screenOf(fixList = false)
-        Screen.SETTINGS -> screenOf(settings = false)
-        Screen.PRACTICE -> screenOf(practice = false)
-        Screen.PRACTICE_LIST -> screenOf(practiceList = false)
-        Screen.LYRICS, Screen.PLAYER -> layers.down?.to
-        else -> null
-    }
+    updateLayerSwipe(layers, screen, state, fixes, showSettings, showPracticeList, actions)
     // A song opened here goes with Back, back to Recent, and on a TV the remote to its row. One from another app
     // leaves Back to Android, which goes back to that app. First, so whatever is over the card goes before it.
     var closedSong by remember { mutableStateOf<String?>(null) }
@@ -555,6 +505,134 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     val density = LocalDensity.current
     layers.distance = LocalWindowInfo.current.containerSize.height.toFloat().coerceAtLeast(1f)
     layers.flick = with(density) { 500.dp.toPx() }
+    val kept = rememberSaveableStateHolder()
+    val moving = rememberLayerTransition(screen, layers, state, actions, kept)
+    val (focuses, overlays) = rememberRemoteScreenFocus(screen, layers, moving, isTv = state.phone == Phone.TV)
+    CompositionLocalProvider(LocalCovers provides actions.covers, LocalMainFocus provides focuses.of(Screen.MAIN)) {
+    // Covering another app, the screen is in a service's window, where a dialog's own window would crash Crosstune.
+    WithOverlays(inside = state.phone == Phone.TV || !inAnActivity(), overlays, touch = state.phone != Phone.TV) {
+    CompositionLocalProvider(LocalLayerSwipe provides layers) {
+    rememberTransition(moving, label = "screen").AnimatedContent(
+        transitionSpec = { screenTransition(layers) }
+    ) { shown ->
+        CompositionLocalProvider(LocalScreenFocus provides focuses.of(shown)) {
+        kept.SaveableStateProvider(shown.name) {
+            ScreenContent(
+                shown = shown,
+                state = state,
+                actions = actions,
+                openSource = openSource,
+                onOpenSource = { openSource = it },
+                licenseCache = licenseCache,
+                closedSong = closedSong,
+                onClosedSongFocused = { closedSong = null },
+                onOpenSettings = { showSettings = true },
+                onCloseSettings = { showSettings = false },
+                onOpenPractice = { showPracticeList = true },
+                onClosePractice = { showPracticeList = false }
+            )
+        }
+        }
+    }
+    }
+    // A link can ask where to go while the previous song's words are still open.
+    // Wait for Android's list of installed apps before putting the choices in reach.
+    if (state.showDestinationPicker && state.systemStateKnown) {
+        DestinationPicker(state, actions.loadArtwork, onPick = actions.onOpenWith, onDismiss = actions.onDismissPicker)
+    }
+    state.notFoundOffer?.let { NotFoundDialog(it, state, actions) }
+    }
+    }
+}
+
+/** What's shown, and so what Back goes back to, without what it closes. */
+private fun screenOf(
+    state: UiState,
+    fixes: Fixes?,
+    showSettings: Boolean,
+    showPracticeList: Boolean,
+    listening: Boolean = state.listening,
+    step: Boolean = fixes?.need != null,
+    fixList: Boolean = fixes?.list == true,
+    settings: Boolean = showSettings,
+    practice: Boolean = state.practice != null,
+    practiceList: Boolean = showPracticeList
+): Screen = when {
+    // Listening, e.g. from a tile or a widget, it's in sight with a way to stop, whatever comes
+    // after; so are the words it was for.
+    listening -> Screen.LISTENING
+    // Opened from anywhere, the steps show over it.
+    step -> Screen.FIX_STEP
+    fixList -> Screen.FIXES
+    settings -> Screen.SETTINGS
+    state.handingOff -> Screen.HANDOFF
+    // Over the words, practice shows in their place, so they're as they were after.
+    practice && state.lyricsFor == null -> Screen.PRACTICE
+    state.lyricsFor != null -> Screen.LYRICS
+    // Under the words it opens, as the song they're of.
+    state.player != null -> Screen.PLAYER
+    practiceList -> Screen.PRACTICE_LIST
+    else -> Screen.MAIN
+}
+
+private fun updateLayerSwipe(
+    layers: LayerSwipe,
+    screen: Screen,
+    state: UiState,
+    fixes: Fixes?,
+    showSettings: Boolean,
+    showPracticeList: Boolean,
+    actions: ScreenActions
+) {
+    layers.up = layerUp(screen, state, actions)
+    val down = layerDown(screen, state, actions)
+    layers.down = down
+    layers.backTo = layerBackTo(screen, state, fixes, showSettings, showPracticeList, down)
+}
+
+private fun layerUp(screen: Screen, state: UiState, actions: ScreenActions): Layer? = when {
+    // The song's card is only made under its player once the swipe gets there, so one let go early leaves the card shown.
+    screen == Screen.MAIN && state.playingNow != null -> Layer(Screen.PLAYER, actions.onPeekPlayingNow, back = actions.onClosePlayer, settled = actions.onOpenPlayingNow)
+    // What names no song has no card to put under its player.
+    screen == Screen.MAIN && state.playingUnnamed != null -> Layer(Screen.PLAYER, actions.onPeekPlayingUnnamed, back = actions.onClosePlayer)
+    screen == Screen.PLAYER && state.player?.takeIf { !it.songless }?.song?.artist?.isNotBlank() == true -> Layer(Screen.LYRICS, actions.onPlayerLyrics, back = actions.onDismissLyrics)
+    else -> null
+}
+
+private fun layerDown(screen: Screen, state: UiState, actions: ScreenActions): Layer? = when (screen) {
+    Screen.LYRICS -> Layer(if (state.player != null) Screen.PLAYER else Screen.MAIN, actions.onDismissLyrics)
+    Screen.PLAYER -> Layer(Screen.MAIN, actions.onClosePlayer)
+    else -> null
+}
+
+private fun layerBackTo(
+    screen: Screen,
+    state: UiState,
+    fixes: Fixes?,
+    showSettings: Boolean,
+    showPracticeList: Boolean,
+    down: Layer?
+): Screen? = when (screen) {
+    Screen.LISTENING -> screenOf(state, fixes, showSettings, showPracticeList, listening = false)
+    // Back to the list, when the step was opened from it.
+    Screen.FIX_STEP -> screenOf(state, fixes, showSettings, showPracticeList, step = false)
+    Screen.FIXES -> screenOf(state, fixes, showSettings, showPracticeList, fixList = false)
+    Screen.SETTINGS -> screenOf(state, fixes, showSettings, showPracticeList, settings = false)
+    Screen.PRACTICE -> screenOf(state, fixes, showSettings, showPracticeList, practice = false)
+    Screen.PRACTICE_LIST -> screenOf(state, fixes, showSettings, showPracticeList, practiceList = false)
+    Screen.LYRICS, Screen.PLAYER -> down?.to
+    else -> null
+}
+
+@Composable
+@OptIn(ExperimentalTransitionApi::class)
+private fun rememberLayerTransition(
+    screen: Screen,
+    layers: LayerSwipe,
+    state: UiState,
+    actions: ScreenActions,
+    kept: SaveableStateHolder
+): SeekableTransitionState<Screen> {
     val moving = remember { SeekableTransitionState(screen) }
     // A change that isn't a swipe plays through; the finger holds the screens while it's on them.
     LaunchedEffect(screen, layers.to) {
@@ -581,7 +659,6 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     // screen stays put. Nor only where it is: turned back to where it started, it's there already
     // while still going to the screen left, which the screen turned to again just after would count
     // as settled on, with the first still shown.
-    val kept = rememberSaveableStateHolder()
     val settledOn = screen.takeIf { it == moving.currentState && it == moving.targetState }
     LaunchedEffect(settledOn) {
         if (settledOn == null || settledOn == Screen.FIX_STEP) return@LaunchedEffect
@@ -590,6 +667,17 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
         // steps, or through a turn of the phone or any rebuild of the app's screen, the card comes back, and its word with it.
         if (settledOn != Screen.LYRICS && state.word != null) actions.onDismissWord()
     }
+    return moving
+}
+
+@Composable
+@OptIn(ExperimentalTransitionApi::class)
+private fun rememberRemoteScreenFocus(
+    screen: Screen,
+    layers: LayerSwipe,
+    moving: SeekableTransitionState<Screen>,
+    isTv: Boolean
+): Pair<ScreenFocuses, Overlays> {
     // Back on a screen, with a remote, it goes back to what it was on there, once the screen left is gone.
     val focuses = remember { ScreenFocuses(screen) }
     // Noted as the app turns to another screen, while the remote is still on what it was on, with
@@ -609,7 +697,7 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
         waiting = null
         !own && back != null && focuses.of(back).restore()
     }
-    val remote by rememberUpdatedState(state.phone == Phone.TV)
+    val remote by rememberUpdatedState(isTv)
     LaunchedEffect(moving.currentState) {
         val from = settled
         val now = moving.currentState
@@ -621,61 +709,60 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     }
     // On the move to another screen, the one left has nothing to wait for.
     LaunchedEffect(moving.targetState) { if (moving.targetState != waiting) waiting = null }
-    CompositionLocalProvider(LocalCovers provides actions.covers, LocalMainFocus provides focuses.of(Screen.MAIN)) {
-    // Covering another app, the screen is in a service's window, where a dialog's own window would crash Crosstune.
-    WithOverlays(inside = state.phone == Phone.TV || !inAnActivity(), overlays, touch = state.phone != Phone.TV) {
-    CompositionLocalProvider(LocalLayerSwipe provides layers) {
-    rememberTransition(moving, label = "screen").AnimatedContent(
-        transitionSpec = {
-            // Setup and a link on its way out aren't places in the app, so they fade rather than slide.
-            // The words rise over the song they're of, and sink back into it.
-            if (initialState in RISING || targetState in RISING) rise(up = targetState.depth > initialState.depth)
-            else if (initialState.depth < 0 || targetState.depth < 0) swap()
-            // Swiped back, the screen goes with the finger.
-            else if (layers.backing) slideAway()
-            else slideAlong(forward = targetState.depth > initialState.depth)
+    return focuses to overlays
+}
+
+private fun AnimatedContentTransitionScope<Screen>.screenTransition(layers: LayerSwipe): ContentTransform = when {
+    // Setup and a link on its way out aren't places in the app, so they fade rather than slide.
+    // The words rise over the song they're of, and sink back into it.
+    initialState in RISING || targetState in RISING -> rise(up = targetState.depth > initialState.depth)
+    initialState.depth < 0 || targetState.depth < 0 -> swap()
+    // Swiped back, the screen goes with the finger.
+    layers.backing -> slideAway()
+    else -> slideAlong(forward = targetState.depth > initialState.depth)
+}
+
+@Composable
+private fun ScreenContent(
+    shown: Screen,
+    state: UiState,
+    actions: ScreenActions,
+    openSource: String?,
+    onOpenSource: (String?) -> Unit,
+    licenseCache: LicenseCache?,
+    closedSong: String?,
+    onClosedSongFocused: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCloseSettings: () -> Unit,
+    onOpenPractice: () -> Unit,
+    onClosePractice: () -> Unit
+) {
+    // if/else rather than an exhaustive when, which compiles an unreachable branch into composables.
+    if (shown == Screen.FIX_STEP) {
+        FixStepPage(state, actions)
+    } else if (shown == Screen.FIXES) {
+        FixesPage(state, actions)
+    } else if (shown == Screen.SETTINGS) {
+        SettingsScreen(
+            state, actions, onBack = onCloseSettings, openSource = openSource,
+            onOpenSource = onOpenSource, licenseCache = licenseCache
+        )
+    } else if (shown == Screen.HANDOFF) {
+        Handoff(state, actions)
+    } else if (shown == Screen.LISTENING) {
+        ListeningScreen(actions)
+    } else if (shown == Screen.LYRICS) {
+        LyricsScreen(state, actions)
+    } else if (shown == Screen.PLAYER) {
+        PlayerScreen(state, actions)
+    } else if (shown == Screen.PRACTICE) {
+        PracticeScreen(state, actions)
+    } else if (shown == Screen.PRACTICE_LIST) {
+        PracticeList(state, actions, onBack = onClosePractice)
+    } else {
+        CompositionLocalProvider(LocalClosedSong provides closedSong?.let { url -> ClosedSong(url, onClosedSongFocused) }) {
+            MainScreen(state, actions, onOpenSettings = onOpenSettings, onOpenPractice = onOpenPractice)
         }
-    ) { shown ->
-        CompositionLocalProvider(LocalScreenFocus provides focuses.of(shown)) {
-        kept.SaveableStateProvider(shown.name) {
-            // if/else rather than an exhaustive when, which compiles an unreachable branch into composables.
-            if (shown == Screen.FIX_STEP) {
-                FixStepPage(state, actions)
-            } else if (shown == Screen.FIXES) {
-                FixesPage(state, actions)
-            } else if (shown == Screen.SETTINGS) {
-                SettingsScreen(
-                    state, actions, onBack = { showSettings = false }, openSource = openSource,
-                    onOpenSource = { openSource = it }, licenseCache = licenseCache
-                )
-            } else if (shown == Screen.HANDOFF) {
-                Handoff(state, actions)
-            } else if (shown == Screen.LISTENING) {
-                ListeningScreen(actions)
-            } else if (shown == Screen.LYRICS) {
-                LyricsScreen(state, actions)
-            } else if (shown == Screen.PLAYER) {
-                PlayerScreen(state, actions)
-            } else if (shown == Screen.PRACTICE) {
-                PracticeScreen(state, actions)
-            } else if (shown == Screen.PRACTICE_LIST) {
-                PracticeList(state, actions, onBack = { showPracticeList = false })
-            } else {
-                CompositionLocalProvider(LocalClosedSong provides closedSong?.let { url -> ClosedSong(url) { closedSong = null } }) {
-                    MainScreen(state, actions, onOpenSettings = { showSettings = true }, onOpenPractice = { showPracticeList = true })
-                }
-            }
-        }
-        }
-    }
-    }
-    // A link can ask where to go while the previous song's words are still open.
-    // Wait for Android's list of installed apps before putting the choices in reach.
-    if (state.showDestinationPicker && state.systemStateKnown) {
-        DestinationPicker(state, actions.loadArtwork, onPick = actions.onOpenWith, onDismiss = actions.onDismissPicker)
-    }
-    state.notFoundOffer?.let { NotFoundDialog(it, state, actions) }
-    }
     }
 }
 
@@ -1005,37 +1092,36 @@ private fun Modifier.givesWayTo(keyboard: WindowInsets, keeps: WindowInsets, pag
 private val UiState.resultCardKey: Any?
     get() = result?.let { link?.url ?: it.copy(tracks = emptyList()) }
 
+private val UiState.showsSongSearch: Boolean
+    get() = isSearchingSongs || songSearch.isNotEmpty() || songSearchQuery.isNotBlank()
+
+/** At the bottom, unless it's the song shown or it's turned off; not while a link is typed in. */
+private fun UiState.playingBarContent(): Any? {
+    val barOpen = playingBar && error == null && !isLoading && !listening &&
+        (linkText.isBlank() || (result != null && linkText == link?.url))
+    if (!barOpen) return null
+    return playingNow ?: playingUnnamed
+}
+
 @Composable
 private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: () -> Unit, onOpenPractice: () -> Unit) {
     // Only while a name is being looked up: a song picked or dismissed leaves nothing to show.
-    if (state.isSearchingSongs || state.songSearch.isNotEmpty() || state.songSearchQuery.isNotBlank()) {
+    if (state.showsSongSearch) {
         SongSearchSheet(state, actions.loadArtwork, actions.onPickSong, actions.onDismissSongSearch, actions.onPlaylistFromSearch)
     }
     val snackbar = remember { SnackbarHostState() }
-    val clearedMessage = stringResource(if (state.removedOneFromHistory) R.string.history_removed else R.string.history_cleared)
-    val undoLabel = stringResource(R.string.undo_button)
-    // Each removal or clear gets its own offer, replacing one still showing.
-    LaunchedEffect(state.canUndoClearHistory, state.historyUndoId) {
-        if (!state.canUndoClearHistory) return@LaunchedEffect
-        val result = snackbar.showSnackbar(clearedMessage, actionLabel = undoLabel, duration = SnackbarDuration.Long)
-        if (result == SnackbarResult.ActionPerformed) actions.onUndoClearHistory() else actions.onForgetClearedHistory()
-    }
+    HistoryUndoEffect(state, actions, snackbar)
     // A long list's main button scrolls away with the card, so a floating one stands in for it.
     var mainButtonShown by remember { mutableStateOf(true) }
     val songList = state.result?.takeIf { state.isSongList && it.tracks.isNotEmpty() }
 
-    // At the bottom, unless it's the song shown or it's turned off; not while a link is typed in.
-    val barOpen = state.playingBar && state.error == null && !state.isLoading && !state.listening &&
-        (state.linkText.isBlank() || (state.result != null && state.linkText == state.link?.url))
-    val playing = state.playingNow?.takeIf { barOpen }
+    val bar = state.playingBarContent()
     // What an app plays with no song named is listened to only while its bar is on screen.
-    val unnamed = state.playingUnnamed?.takeIf { barOpen && playing == null }
-    val naming = unnamed != null
+    val naming = bar is PlayingUnnamed
     DisposableEffect(naming) {
         actions.onPlayingBarInSight(naming)
         onDispose { actions.onPlayingBarInSight(false) }
     }
-    val bar: Any? = playing ?: unnamed
     val toFix = state.toFix.takeIf { !state.firstAsks } ?: 0
     val scroll = rememberScrollState()
     val linkFocus = remember { FocusRequester() }
@@ -1045,43 +1131,8 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
     Page(
         title = stringResource(R.string.app_name),
         titleLeading = { AppLogo() },
-        actions = {
-            // The words of what's playing, which open over everything rather than look a link up, so they're not in the field.
-            IconButton(onClick = actions.onLyricsNow, enabled = !state.isLoading && !state.isMatching, modifier = Modifier.returnsFocus(Screen.LYRICS)) {
-                AppIcon(R.drawable.ic_lyrics, contentDescription = stringResource(R.string.tile_lyrics_label))
-            }
-            // Saved lines, a tap from what there is to practise, with how many are due.
-            if (state.savedLines.any { it.practisable }) {
-                PracticeButton(state.savedLines.cardsDueCount(System.currentTimeMillis(), state.cardTypes), onOpenPractice)
-            }
-            IconButton(onClick = onOpenSettings, modifier = Modifier.returnsFocus(Screen.SETTINGS)) {
-                AppIcon(R.drawable.ic_settings, contentDescription = stringResource(R.string.settings_button))
-            }
-        },
-        bottomBar = {
-            Column {
-                // What's broken stays in sight until it's fixed, over what's playing, once it isn't asked below the field.
-                // Moved into the page, it goes from here at once rather than fade out, so it's never in both places.
-                if (!fixBarInPage) {
-                    AnimatedVisibility(visible = toFix > 0, enter = Motion.appear, exit = Motion.disappear) {
-                        // Clear of the window's sides as the page is, so it's as wide, and as tall, as in the page.
-                        val sides = Modifier.windowInsetsPadding(ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal))
-                        FixBar(toFix, actions.onOpenFixes, modifier = sides.then(if (bar == null) Modifier.navigationBarsPadding() else Modifier).then(fixPlace.pinnedBar))
-                    }
-                }
-                AnimatedVisibility(visible = bar != null, enter = Motion.appear, exit = Motion.disappear) {
-                    // Kept while it fades out, as the song goes when it's tapped.
-                    val shown = remember { mutableStateOf(bar) }
-                    if (bar != null) shown.value = bar
-                    PlayingMeasured(fixPlace) {
-                        when (val now = shown.value) {
-                            is NowPlaying -> NowPlayingBar(now, actions)
-                            is PlayingUnnamed -> UnnamedBar(now, actions)
-                        }
-                    }
-                }
-            }
-        },
+        actions = { MainTopActions(state, actions, onOpenPractice, onOpenSettings) },
+        bottomBar = { MainBottomBar(toFix, fixBarInPage, bar, fixPlace, actions) },
         snackbarHost = { SnackbarHost(snackbar) },
         floatingActionButton = { songList?.let { PlayButton(it, state, actions, visible = !mainButtonShown) } },
         scrollState = scroll,
@@ -1101,17 +1152,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         // A column, as the field and its button below it are laid out one under the other, as in the page.
         Column(Modifier.focusRequester(linkFocus)) { LinkField(state, actions) }
         StatusSection(state, actions)
-        // A new result grows in where the last one was. Details found meanwhile fill in where they are.
-        AnimatedContent(targetState = state.resultCardKey to state.result, contentKey = { it.first }, transitionSpec = { swap() }, label = "result") { (_, result) ->
-            result?.let {
-                Column {
-                    ResultCard(it, state, actions, onMainButtonShown = { shown -> mainButtonShown = shown })
-                    if (it.tracks.isNotEmpty()) PlaylistSongs(it, state, actions)
-                    // Room to scroll the last song out from under the floating button.
-                    if (state.isSongList) Spacer(Modifier.height(72.dp))
-                }
-            }
-        }
+        MainResultSection(state, actions, onMainButtonShown = { shown -> mainButtonShown = shown })
 
         // Before anything's been opened, what Android has to allow is asked here, saying what each gets you.
         AnimatedVisibility(visible = state.firstAsks, enter = fadeIn(Motion.fadeIn), exit = fadeOut(Motion.fadeOut)) {
@@ -1128,30 +1169,103 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
                     .padding(horizontal = 16.dp, vertical = 32.dp)
             )
         }
-        // The song on screen isn't listed again right below it.
-        val history = state.history.filterNot { state.result != null && it.link.url == state.link?.url }
-        // So the Recent row the remote opened a song from goes, and Android would put the remote anywhere,
-        // as on the top bar's buttons: it goes to that song's main button, or Open while Play can't be pressed.
-        // Only for the song it opened: a ▶ that goes straight to the user's app leaves the remote on it.
-        var toCard by remember { mutableStateOf<String?>(null) }
-        val screenFocus = LocalScreenFocus.current
-        val focusCard = { listOf(MAIN_FOCUS, OPEN_FOCUS).any { screenFocus?.run { goBackTo(it); restore() } == true } }
-        LaunchedEffect(toCard, state.result, state.isMatching, state.isLoading) {
-            val url = toCard ?: return@LaunchedEffect
-            if (!state.isLoading && (state.result == null || state.link?.url != url)) toCard = null
-            // The card's buttons may be placed only on the next frame, so it tries once more then.
-            else if (!state.isLoading && (focusCard() || run { withFrameNanos {}; focusCard() })) toCard = null
+        MainHistorySection(state, actions)
+    }
+}
+
+@Composable
+private fun HistoryUndoEffect(state: UiState, actions: ScreenActions, snackbar: SnackbarHostState) {
+    val clearedMessage = stringResource(if (state.removedOneFromHistory) R.string.history_removed else R.string.history_cleared)
+    val undoLabel = stringResource(R.string.undo_button)
+    // Each removal or clear gets its own offer, replacing one still showing.
+    LaunchedEffect(state.canUndoClearHistory, state.historyUndoId) {
+        if (!state.canUndoClearHistory) return@LaunchedEffect
+        val result = snackbar.showSnackbar(clearedMessage, actionLabel = undoLabel, duration = SnackbarDuration.Long)
+        if (result == SnackbarResult.ActionPerformed) actions.onUndoClearHistory() else actions.onForgetClearedHistory()
+    }
+}
+
+@Composable
+private fun MainTopActions(state: UiState, actions: ScreenActions, onOpenPractice: () -> Unit, onOpenSettings: () -> Unit) {
+    // The words of what's playing, which open over everything rather than look a link up, so they're not in the field.
+    IconButton(onClick = actions.onLyricsNow, enabled = !state.isLoading && !state.isMatching, modifier = Modifier.returnsFocus(Screen.LYRICS)) {
+        AppIcon(R.drawable.ic_lyrics, contentDescription = stringResource(R.string.tile_lyrics_label))
+    }
+    // Saved lines, a tap from what there is to practise, with how many are due.
+    if (state.savedLines.any { it.practisable }) {
+        PracticeButton(state.savedLines.cardsDueCount(System.currentTimeMillis(), state.cardTypes), onOpenPractice)
+    }
+    IconButton(onClick = onOpenSettings, modifier = Modifier.returnsFocus(Screen.SETTINGS)) {
+        AppIcon(R.drawable.ic_settings, contentDescription = stringResource(R.string.settings_button))
+    }
+}
+
+@Composable
+private fun MainBottomBar(toFix: Int, fixBarInPage: Boolean, bar: Any?, fixPlace: FixBarPlace, actions: ScreenActions) {
+    Column {
+        // What's broken stays in sight until it's fixed, over what's playing, once it isn't asked below the field.
+        // Moved into the page, it goes from here at once rather than fade out, so it's never in both places.
+        if (!fixBarInPage) {
+            AnimatedVisibility(visible = toFix > 0, enter = Motion.appear, exit = Motion.disappear) {
+                // Clear of the window's sides as the page is, so it's as wide, and as tall, as in the page.
+                val sides = Modifier.windowInsetsPadding(ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal))
+                FixBar(toFix, actions.onOpenFixes, modifier = sides.then(if (bar == null) Modifier.navigationBarsPadding() else Modifier).then(fixPlace.pinnedBar))
+            }
         }
-        val recent = remember(actions, state.phone) {
-            if (state.phone != Phone.TV) actions else actions.copy(
-                onHistoryEntryClick = { toCard = it.link.url; actions.onHistoryEntryClick(it) },
-                onHistoryOpen = { toCard = it.link.url; actions.onHistoryOpen(it) }
-            )
+        AnimatedVisibility(visible = bar != null, enter = Motion.appear, exit = Motion.disappear) {
+            // Kept while it fades out, as the song goes when it's tapped.
+            val shown = remember { mutableStateOf(bar) }
+            if (bar != null) shown.value = bar
+            PlayingMeasured(fixPlace) {
+                when (val now = shown.value) {
+                    is NowPlaying -> NowPlayingBar(now, actions)
+                    is PlayingUnnamed -> UnnamedBar(now, actions)
+                }
+            }
         }
-        // Keyed on whether there's any, so clearing it fades the last list out rather than an empty one.
-        AnimatedContent(targetState = history, contentKey = { it.isEmpty() }, transitionSpec = { fade() }, label = "history") { shown ->
-            if (shown.isNotEmpty()) Column { HistorySection(shown, state, recent) }
+    }
+}
+
+@Composable
+private fun MainResultSection(state: UiState, actions: ScreenActions, onMainButtonShown: (Boolean) -> Unit) {
+    // A new result grows in where the last one was. Details found meanwhile fill in where they are.
+    AnimatedContent(targetState = state.resultCardKey to state.result, contentKey = { it.first }, transitionSpec = { swap() }, label = "result") { (_, result) ->
+        result?.let {
+            Column {
+                ResultCard(it, state, actions, onMainButtonShown = onMainButtonShown)
+                if (it.tracks.isNotEmpty()) PlaylistSongs(it, state, actions)
+                // Room to scroll the last song out from under the floating button.
+                if (state.isSongList) Spacer(Modifier.height(72.dp))
+            }
         }
+    }
+}
+
+@Composable
+private fun MainHistorySection(state: UiState, actions: ScreenActions) {
+    // The song on screen isn't listed again right below it.
+    val history = state.history.filterNot { state.result != null && it.link.url == state.link?.url }
+    // So the Recent row the remote opened a song from goes, and Android would put the remote anywhere,
+    // as on the top bar's buttons: it goes to that song's main button, or Open while Play can't be pressed.
+    // Only for the song it opened: a ▶ that goes straight to the user's app leaves the remote on it.
+    var toCard by remember { mutableStateOf<String?>(null) }
+    val screenFocus = LocalScreenFocus.current
+    val focusCard = { listOf(MAIN_FOCUS, OPEN_FOCUS).any { screenFocus?.run { goBackTo(it); restore() } == true } }
+    LaunchedEffect(toCard, state.result, state.isMatching, state.isLoading) {
+        val url = toCard ?: return@LaunchedEffect
+        if (!state.isLoading && (state.result == null || state.link?.url != url)) toCard = null
+        // The card's buttons may be placed only on the next frame, so it tries once more then.
+        else if (!state.isLoading && (focusCard() || run { withFrameNanos {}; focusCard() })) toCard = null
+    }
+    val recent = remember(actions, state.phone) {
+        if (state.phone != Phone.TV) actions else actions.copy(
+            onHistoryEntryClick = { toCard = it.link.url; actions.onHistoryEntryClick(it) },
+            onHistoryOpen = { toCard = it.link.url; actions.onHistoryOpen(it) }
+        )
+    }
+    // Keyed on whether there's any, so clearing it fades the last list out rather than an empty one.
+    AnimatedContent(targetState = history, contentKey = { it.isEmpty() }, transitionSpec = { fade() }, label = "history") { shown ->
+        if (shown.isNotEmpty()) Column { HistorySection(shown, state, recent) }
     }
 }
 
@@ -1373,6 +1487,18 @@ private fun NoticeStrip(text: String, action: String, onAction: () -> Unit, onDi
     }
 }
 
+/** Rounded field colors without an underline, shared by the link and recent search fields. */
+@Composable
+private fun pillTextFieldColors() = TextFieldDefaults.colors(
+    focusedIndicatorColor = Color.Transparent,
+    unfocusedIndicatorColor = Color.Transparent,
+    disabledIndicatorColor = Color.Transparent,
+    errorIndicatorColor = Color.Transparent,
+    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+)
+
 /** One rounded field: paste when empty, clear once filled; the keyboard's Go button looks it up. */
 @Composable
 private fun LinkField(state: UiState, actions: ScreenActions) {
@@ -1395,7 +1521,7 @@ private fun LinkField(state: UiState, actions: ScreenActions) {
     val fieldFocus = remember { FocusRequester() }
     // A song picked from the ones a name turned up, or none, the remote's back on the field, as after a link,
     // rather than wherever's next once the picker's gone.
-    val picking = state.isSearchingSongs || state.songSearch.isNotEmpty() || state.songSearchQuery.isNotBlank()
+    val picking = state.showsSongSearch
     var picked by remember { mutableStateOf(false) }
     LaunchedEffect(picking, busy) {
         if (picking) picked = true
@@ -1416,34 +1542,7 @@ private fun LinkField(state: UiState, actions: ScreenActions) {
         placeholder = { Text(stringResource(R.string.spotify_link_placeholder), maxLines = 1, overflow = TextOverflow.Ellipsis) },
         // Offline, a link waits for the internet: the icon says so where links go in.
         leadingIcon = { if (state.offline) Offline() else AppIcon(R.drawable.ic_link, contentDescription = null) },
-        trailingIcon = {
-            // Paste turns into clear as soon as there's text or a song open, and back.
-            val bare = state.linkText.isEmpty() && state.result == null
-            AnimatedContent(targetState = bare, transitionSpec = { swap() }, label = "trailing") { empty ->
-                if (empty) {
-                    Row(Modifier.focusRequester(buttons).focusGroup()) {
-                        // Crosstune listens itself, or opens another app, which shares the song back here.
-                        actions.recognizer?.let { recognizer ->
-                            IconButton(onClick = { actions.onRecognize(recognizer) }, enabled = !busy) {
-                                // A song heard offline lights it up until it's named, once back online.
-                                if (state.heardWaits) {
-                                    AppIcon(R.drawable.ic_recognize, contentDescription = stringResource(R.string.heard_waits), tint = MaterialTheme.colorScheme.primary)
-                                } else {
-                                    AppIcon(R.drawable.ic_recognize, contentDescription = stringResource(R.string.recognize_button))
-                                }
-                            }
-                        }
-                        IconButton(onClick = actions.onPaste, enabled = !busy) {
-                            AppIcon(R.drawable.ic_content_paste, contentDescription = stringResource(R.string.paste_button))
-                        }
-                    }
-                } else {
-                    IconButton(onClick = actions.onClear, enabled = !busy, modifier = Modifier.focusRequester(buttons)) {
-                        AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.clear_button))
-                    }
-                }
-            }
-        },
+        trailingIcon = { LinkFieldTrailing(state, actions, busy, buttons) },
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.None,
             autoCorrectEnabled = false,
@@ -1455,52 +1554,97 @@ private fun LinkField(state: UiState, actions: ScreenActions) {
         readOnly = !typing,
         interactionSource = field,
         shape = MaterialTheme.shapes.large,
-        colors = TextFieldDefaults.colors(
-            focusedIndicatorColor = Color.Transparent,
-            unfocusedIndicatorColor = Color.Transparent,
-            disabledIndicatorColor = Color.Transparent,
-            errorIndicatorColor = Color.Transparent,
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-        ),
+        colors = pillTextFieldColors(),
         modifier = Modifier
             .fillMaxWidth()
             .focusRequester(fieldFocus)
             .then(if (ringed) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large) else Modifier)
             .onFocusChanged { if (tv && !it.hasFocus) typing = false }
-            .onPreviewKeyEvent { event ->
-                when {
-                    !tv -> false
-                    // Up and down leave it, typing or not, as a single line has nowhere to go that way.
-                    event.key == Key.DirectionDown || event.key == Key.DirectionUp -> {
-                        if (event.type == KeyEventType.KeyDown) focus.moveFocus(if (event.key == Key.DirectionDown) FocusDirection.Down else FocusDirection.Up)
-                        true
+            .tvLinkFieldKeys(tv, onField, typing, focus, fieldFocus, buttons) { typing = true }
+    )
+    LinkConvertButton(state, busy, resolve)
+}
+
+@Composable
+private fun LinkFieldTrailing(state: UiState, actions: ScreenActions, busy: Boolean, buttons: FocusRequester) {
+    // Paste turns into clear as soon as there's text or a song open, and back.
+    val bare = state.linkText.isEmpty() && state.result == null
+    AnimatedContent(targetState = bare, transitionSpec = { swap() }, label = "trailing") { empty ->
+        if (empty) {
+            Row(Modifier.focusRequester(buttons).focusGroup()) {
+                // Crosstune listens itself, or opens another app, which shares the song back here.
+                actions.recognizer?.let { recognizer ->
+                    IconButton(onClick = { actions.onRecognize(recognizer) }, enabled = !busy) {
+                        // A song heard offline lights it up until it's named, once back online.
+                        if (state.heardWaits) {
+                            AppIcon(R.drawable.ic_recognize, contentDescription = stringResource(R.string.heard_waits), tint = MaterialTheme.colorScheme.primary)
+                        } else {
+                            AppIcon(R.drawable.ic_recognize, contentDescription = stringResource(R.string.recognize_button))
+                        }
                     }
-                    // On its buttons too it would take left and right as moving a cursor, so the remote goes from one to the next here,
-                    // and from the first back to it.
-                    !onField && event.key == Key.DirectionLeft -> {
-                        if (event.type == KeyEventType.KeyDown && !focus.moveFocus(FocusDirection.Left)) fieldFocus.requestFocus()
-                        true
-                    }
-                    !onField && event.key == Key.DirectionRight -> {
-                        if (event.type == KeyEventType.KeyDown) focus.moveFocus(FocusDirection.Right)
-                        true
-                    }
-                    !onField -> false
-                    // Not typing, right goes to its buttons, rather than move a cursor that isn't there.
-                    !typing && event.key == Key.DirectionRight -> {
-                        if (event.type == KeyEventType.KeyDown) buttons.requestFocus()
-                        true
-                    }
-                    !typing && event.key in setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter) -> {
-                        if (event.type == KeyEventType.KeyUp) typing = true
-                        true
-                    }
-                    else -> false
+                }
+                IconButton(onClick = actions.onPaste, enabled = !busy) {
+                    AppIcon(R.drawable.ic_content_paste, contentDescription = stringResource(R.string.paste_button))
                 }
             }
-    )
+        } else {
+            IconButton(onClick = actions.onClear, enabled = !busy, modifier = Modifier.focusRequester(buttons)) {
+                AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.clear_button))
+            }
+        }
+    }
+}
+
+private fun Modifier.tvLinkFieldKeys(
+    tv: Boolean,
+    onField: Boolean,
+    typing: Boolean,
+    focus: FocusManager,
+    fieldFocus: FocusRequester,
+    buttons: FocusRequester,
+    onStartTyping: () -> Unit
+): Modifier = onPreviewKeyEvent { event ->
+    when {
+        !tv -> false
+        // Up and down leave it, typing or not, as a single line has nowhere to go that way.
+        event.key == Key.DirectionDown || event.key == Key.DirectionUp -> {
+            if (event.type == KeyEventType.KeyDown) focus.moveFocus(if (event.key == Key.DirectionDown) FocusDirection.Down else FocusDirection.Up)
+            true
+        }
+        !onField -> handleLinkButtonKey(event, focus, fieldFocus)
+        else -> handleLinkFieldKey(event, typing, buttons, onStartTyping)
+    }
+}
+
+private fun handleLinkButtonKey(event: KeyEvent, focus: FocusManager, fieldFocus: FocusRequester): Boolean {
+    // On its buttons too it would take left and right as moving a cursor, so the remote goes from one to the next here,
+    // and from the first back to it.
+    if (event.key != Key.DirectionLeft && event.key != Key.DirectionRight) return false
+    if (event.type == KeyEventType.KeyDown) {
+        val direction = if (event.key == Key.DirectionLeft) FocusDirection.Left else FocusDirection.Right
+        if (!focus.moveFocus(direction) && event.key == Key.DirectionLeft) fieldFocus.requestFocus()
+    }
+    return true
+}
+
+private fun handleLinkFieldKey(event: KeyEvent, typing: Boolean, buttons: FocusRequester, onStartTyping: () -> Unit): Boolean = when {
+    typing -> false
+    // Not typing, right goes to its buttons, rather than move a cursor that isn't there.
+    event.key == Key.DirectionRight -> {
+        if (event.type == KeyEventType.KeyDown) buttons.requestFocus()
+        true
+    }
+    event.key in TV_SELECT_KEYS -> {
+        if (event.type == KeyEventType.KeyUp) onStartTyping()
+        true
+    }
+    else -> false
+}
+
+private val TV_SELECT_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
+
+@Composable
+private fun LinkConvertButton(state: UiState, busy: Boolean, resolve: () -> Unit) {
     val convertModifier = Modifier
         .fillMaxWidth()
         .padding(top = 12.dp)
@@ -1667,7 +1811,6 @@ private fun ErrorCard(error: AppError, state: UiState, actions: ScreenActions) {
 
 @Composable
 private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenActions, onMainButtonShown: (Boolean) -> Unit = {}) {
-    val link = state.link
     val destination = state.resultDestination
     val destinationReady = !state.isMatching && state.destinationUrl() != null
     // The cover lights the space behind it in its own color, which eases in once it's known.
@@ -1684,106 +1827,15 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
             .testTag(RESULT_TAG),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(296.dp)
-                .background(Brush.radialGradient(listOf(glow.copy(alpha = 0.5f), Color.Transparent)))
-        ) {
-            Box {
-                CoverArt(
-                    result.artworkUrl,
-                    actions.loadArtwork,
-                    size = 208.dp,
-                    modifier = Modifier.shadow(28.dp, MaterialTheme.shapes.medium, ambientColor = glow, spotColor = glow)
-                )
-                // Where it's from, by its icon on the cover's corner rather than in words.
-                link?.service?.let { service ->
-                    val from = stringResource(R.string.from_service, stringResource(service.labelRes))
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .offset(x = 10.dp, y = 10.dp)
-                            .shadow(6.dp, CircleShape)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(4.dp)
-                            .semantics { contentDescription = from }
-                    ) {
-                        DestinationIcon(Destination.Service(service), state.installed, size = 32.dp)
-                    }
-                }
-            }
-        }
-        // Tapping the song copies its search text, e.g. to paste into an app Crosstune can't open.
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .padding(top = 4.dp)
-                .testTag(RESULT_TEXT_TAG)
-                .clip(MaterialTheme.shapes.small)
-                .clickable(interactionSource = null, indication = focusRing(MaterialTheme.shapes.small), onClickLabel = stringResource(R.string.copy_search_action), onClick = actions.onCopySearch)
-                // Inset inside the clip so the rounded corner doesn't cut into the first glyph.
-                .padding(horizontal = 12.dp, vertical = 6.dp)
-        ) {
-            // A song needs no saying; an album, playlist or artist does.
-            if (result.type != ItemType.TRACK) {
-                Text(
-                    text = stringResource(if (state.songsLike) R.string.songs_like_label else result.type.labelRes),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
-            }
-            // Whole, however long: the edit or version at the end is often what tells it apart.
-            Text(
-                text = result.title,
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center
-            )
-            if (result.artist.isNotBlank()) {
-                Text(
-                    text = result.artist,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-            }
-        }
-        val missing = state.resultMissing && state.notFoundAction != NotFoundAction.SEARCH
-        // It was looked for where it's going and isn't there, which is worth saying before the button.
-        // Its app's icon, crossed out, says so at a glance, with a search there still a tap away, e.g. for another name.
-        AnimatedVisibility(visible = missing, enter = Motion.appear, exit = Motion.disappear) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.size(28.dp)) {
-                    Box(Modifier.alpha(0.45f)) { DestinationIcon(destination, state.installed, size = 24.dp) }
-                    Box(
-                        Modifier
-                            .size(width = 34.dp, height = 2.5.dp)
-                            .rotate(-45f)
-                            .background(MaterialTheme.colorScheme.onSurface, CircleShape)
-                    )
-                }
-                Text(
-                    stringResource(R.string.not_found_on, destination.label()),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 10.dp)
-                )
-                if (state.link?.service != null) {
-                    IconButton(onClick = actions.onSearchResult, modifier = Modifier.padding(start = 4.dp)) {
-                        AppIcon(R.drawable.ic_search, contentDescription = stringResource(R.string.search_anyway, destination.label()))
-                    }
-                }
-            }
-        }
+        ResultArtwork(result.artworkUrl, state.link?.service, state.installed, glow, actions.loadArtwork)
+        ResultTitleBlock(result, state.songsLike, actions.onCopySearch)
+        ResultMissingBanner(
+            visible = state.resultMissing && state.notFoundAction != NotFoundAction.SEARCH,
+            destination = destination,
+            installed = state.installed,
+            canSearch = state.link?.service != null,
+            onSearchResult = actions.onSearchResult
+        )
         // The song, or a search for it, as Play right away puts first; with only one way in, that's all there is.
         val buttons = cardActions(result, state, actions)
         val focus = LocalScreenFocus.current
@@ -1801,56 +1853,204 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
                 Text(stringResource(R.string.make_default_named, destination.label()))
             }
         }
-        // Flat: the song is the point, these are only within reach. Spread across the row, and onto
-        // another where a big font or a long language leaves them no room, each word whole.
-        FlowRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag(CARD_TOOLS_TAG), horizontalArrangement = Arrangement.SpaceEvenly) {
-            // With its songs listed, the songs are what's worth copying or sharing, e.g. to move
-            // the list to another service, rather than a search for its name. The songs listed
-            // right below say what's copied, so the label is short; screen readers hear it all.
-            val songs = result.tracks.isNotEmpty()
-            // Only a song has words, and one whose artist is unknown can't be looked up safely.
-            if (result.type == ItemType.TRACK && result.artist.isNotBlank()) {
-                ToolAction(R.drawable.ic_lyrics, stringResource(R.string.lyrics_button), actions.onShowLyrics)
-            }
-            if (state.canPlayAll) {
-                ToolAction(
-                    R.drawable.ic_shuffle,
-                    stringResource(R.string.shuffle_button),
-                    actions.onShuffleAll,
-                    enabled = !state.isMatching && state.queueProgress == null,
-                    description = stringResource(R.string.shuffle_all_in, destination.label())
-                )
-            }
-            // The other ways in, after the main button's: a search there, and the song opened without playing it.
-            buttons.drop(1).forEachIndexed { index, action ->
-                ToolAction(action.drawable, action.label, action.onClick, action.enabled, action.description, focus = if (index == 0) OPEN_FOCUS else ARROW_FOCUS)
-            }
-            val copy = Tool(
-                R.drawable.ic_content_copy,
-                stringResource(R.string.copy_button),
-                stringResource(if (songs) R.string.copy_songs_button else R.string.copy_link_button),
-                songs || destinationReady,
-                onClick = if (songs) actions.onCopySongs else actions.onCopyLink
+        ResultToolsRow(result, state, destination, destinationReady, buttons, actions)
+    }
+}
+
+@Composable
+private fun ResultArtwork(
+    artworkUrl: String?,
+    service: MusicService?,
+    installed: Set<MusicService>,
+    glow: Color,
+    loadArtwork: suspend (String) -> ImageBitmap?
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(296.dp)
+            .background(Brush.radialGradient(listOf(glow.copy(alpha = 0.5f), Color.Transparent)))
+    ) {
+        Box {
+            CoverArt(
+                artworkUrl,
+                loadArtwork,
+                size = 208.dp,
+                modifier = Modifier.shadow(28.dp, MaterialTheme.shapes.medium, ambientColor = glow, spotColor = glow)
             )
-            val share = Tool(
-                R.drawable.ic_share,
-                stringResource(R.string.share_button),
-                stringResource(if (songs) R.string.share_songs_button else R.string.share_link_button),
-                songs || destinationReady,
-                onClick = if (songs) actions.onShareSongs else actions.onShareSearch
-            )
-            val keep = keepOffline(result, state, actions).takeIf { result.type == ItemType.TRACK && result.artist.isNotBlank() || songs }
-            // A list has few ways in, so all its tools fit the row. A song's rarer ones wait behind ⋮, said whole there,
-            // but one with something to show, like a song kept, shows it in the row.
-            // Once in the row, it stays while this card does: a song let go keeps its button where the finger, or the
-            // remote, is on it, to keep it again.
-            val stays = remember(OfflineSongs.idOf(result)) { BooleanArray(1) }
-            stays[0] = stays[0] || keep?.shown == true
-            val (inRow, behind) = listOfNotNull(copy, share, keep).partition { songs || it === keep && stays[0] }
-            inRow.forEach { ToolAction(it.icon, it.label, it.onClick, it.enabled, it.description, it.alert) }
-            if (!songs) MoreTools(behind)
+            // Where it's from, by its icon on the cover's corner rather than in words.
+            service?.let { source ->
+                val from = stringResource(R.string.from_service, stringResource(source.labelRes))
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 10.dp, y = 10.dp)
+                        .shadow(6.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(4.dp)
+                        .semantics { contentDescription = from }
+                ) {
+                    DestinationIcon(Destination.Service(source), installed, size = 32.dp)
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun ResultTitleBlock(result: MusicMetadata, songsLike: Boolean, onCopySearch: () -> Unit) {
+    // Tapping the song copies its search text, e.g. to paste into an app Crosstune can't open.
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .testTag(RESULT_TEXT_TAG)
+            .clip(MaterialTheme.shapes.small)
+            .clickable(interactionSource = null, indication = focusRing(MaterialTheme.shapes.small), onClickLabel = stringResource(R.string.copy_search_action), onClick = onCopySearch)
+            // Inset inside the clip so the rounded corner doesn't cut into the first glyph.
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        // A song needs no saying; an album, playlist or artist does.
+        if (result.type != ItemType.TRACK) {
+            Text(
+                text = stringResource(if (songsLike) R.string.songs_like_label else result.type.labelRes),
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+        }
+        // Whole, however long: the edit or version at the end is often what tells it apart.
+        Text(
+            text = result.title,
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center
+        )
+        if (result.artist.isNotBlank()) {
+            Text(
+                text = result.artist,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ResultMissingBanner(
+    visible: Boolean,
+    destination: Destination,
+    installed: Set<MusicService>,
+    canSearch: Boolean,
+    onSearchResult: () -> Unit
+) {
+    // It was looked for where it's going and isn't there, which is worth saying before the button.
+    // Its app's icon, crossed out, says so at a glance, with a search there still a tap away, e.g. for another name.
+    AnimatedVisibility(visible = visible, enter = Motion.appear, exit = Motion.disappear) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 12.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(28.dp)) {
+                Box(Modifier.alpha(0.45f)) { DestinationIcon(destination, installed, size = 24.dp) }
+                Box(
+                    Modifier
+                        .size(width = 34.dp, height = 2.5.dp)
+                        .rotate(-45f)
+                        .background(MaterialTheme.colorScheme.onSurface, CircleShape)
+                )
+            }
+            Text(
+                stringResource(R.string.not_found_on, destination.label()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 10.dp)
+            )
+            if (canSearch) {
+                IconButton(onClick = onSearchResult, modifier = Modifier.padding(start = 4.dp)) {
+                    AppIcon(R.drawable.ic_search, contentDescription = stringResource(R.string.search_anyway, destination.label()))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ResultToolsRow(
+    result: MusicMetadata,
+    state: UiState,
+    destination: Destination,
+    destinationReady: Boolean,
+    buttons: List<MainAction>,
+    actions: ScreenActions
+) {
+    // Flat: the song is the point, these are only within reach. Spread across the row, and onto
+    // another where a big font or a long language leaves them no room, each word whole.
+    FlowRow(modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag(CARD_TOOLS_TAG), horizontalArrangement = Arrangement.SpaceEvenly) {
+        // With its songs listed, the songs are what's worth copying or sharing, e.g. to move
+        // the list to another service, rather than a search for its name. The songs listed
+        // right below say what's copied, so the label is short; screen readers hear it all.
+        val songs = result.tracks.isNotEmpty()
+        // Only a song has words, and one whose artist is unknown can't be looked up safely.
+        val isSong = result.type == ItemType.TRACK && result.artist.isNotBlank()
+        if (isSong) {
+            ToolAction(R.drawable.ic_lyrics, stringResource(R.string.lyrics_button), actions.onShowLyrics)
+        }
+        if (state.canPlayAll) {
+            ToolAction(
+                R.drawable.ic_shuffle,
+                stringResource(R.string.shuffle_button),
+                actions.onShuffleAll,
+                enabled = !state.isMatching && state.queueProgress == null,
+                description = stringResource(R.string.shuffle_all_in, destination.label())
+            )
+        }
+        // The other ways in, after the main button's: a search there, and the song opened without playing it.
+        buttons.drop(1).forEachIndexed { index, action ->
+            ToolAction(action.drawable, action.label, action.onClick, action.enabled, action.description, focus = if (index == 0) OPEN_FOCUS else ARROW_FOCUS)
+        }
+        ResultSecondaryTools(songs, isSong, result, state, destinationReady, actions)
+    }
+}
+
+@Composable
+private fun ResultSecondaryTools(
+    songs: Boolean,
+    isSong: Boolean,
+    result: MusicMetadata,
+    state: UiState,
+    destinationReady: Boolean,
+    actions: ScreenActions
+) {
+    val copy = Tool(
+        R.drawable.ic_content_copy,
+        stringResource(R.string.copy_button),
+        stringResource(if (songs) R.string.copy_songs_button else R.string.copy_link_button),
+        songs || destinationReady,
+        onClick = if (songs) actions.onCopySongs else actions.onCopyLink
+    )
+    val share = Tool(
+        R.drawable.ic_share,
+        stringResource(R.string.share_button),
+        stringResource(if (songs) R.string.share_songs_button else R.string.share_link_button),
+        songs || destinationReady,
+        onClick = if (songs) actions.onShareSongs else actions.onShareSearch
+    )
+    val keep = keepOffline(result, state, actions).takeIf { isSong || songs }
+    // A list has few ways in, so all its tools fit the row. A song's rarer ones wait behind ⋮, said whole there,
+    // but one with something to show, like a song kept, shows it in the row.
+    // Once in the row, it stays while this card does: a song let go keeps its button where the finger, or the
+    // remote, is on it, to keep it again.
+    val stays = remember(OfflineSongs.idOf(result)) { BooleanArray(1) }
+    stays[0] = stays[0] || keep?.shown == true
+    val (inRow, behind) = listOfNotNull(copy, share, keep).partition { songs || it === keep && stays[0] }
+    inRow.forEach { ToolAction(it.icon, it.label, it.onClick, it.enabled, it.description, it.alert) }
+    if (!songs) MoreTools(behind)
 }
 
 /**
@@ -2247,12 +2447,7 @@ private fun HistorySection(history: List<HistoryEntry>, state: UiState, actions:
                     placeholder = { Text(stringResource(R.string.search_recent)) },
                     leadingIcon = { AppIcon(R.drawable.ic_search, contentDescription = null) },
                     shape = MaterialTheme.shapes.large,
-                    colors = TextFieldDefaults.colors(
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-                    ),
+                    colors = pillTextFieldColors(),
                     modifier = Modifier.fillMaxWidth().goingAway(closing, TransformOrigin(1f, 0.5f)).focusRequester(focusRequester)
                 )
                 LaunchedEffect(Unit) { focusRequester.requestFocus() }
@@ -2313,14 +2508,10 @@ private fun HistoryRow(
     lengthMs: Long? = null,
     takeFocus: (() -> Unit)? = null
 ) {
-    val swipe = rememberSwipeToDismissBoxState()
     val remove = stringResource(R.string.remove_button)
-    SwipeToDismissBox(
-        state = swipe,
+    SwipeToRemoveRow(
         onDismiss = { actions.onRemoveHistory(entry) },
-        // Only while it's swiped, so its color never shows at a resting row's rounded edge.
-        backgroundContent = { if (swipe.dismissDirection != SwipeToDismissBoxValue.Settled) RemoveBackground(swipe.dismissDirection) },
-        modifier = modifier.clip(MaterialTheme.shapes.medium)
+        modifier = modifier
     ) {
         val focus = rememberRowButtonFocus()
         // Its song put away with Back, the remote comes back to it, once it's placed: a frame or a few later, as
@@ -2575,9 +2766,7 @@ private fun DestinationPicker(state: UiState, loadArtwork: suspend (String) -> I
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         DestinationIcon(destination, state.installed)
-                        Column {
-                            Text(destination.openLabel(), style = MaterialTheme.typography.bodyLarge)
-                        }
+                        Text(destination.openLabel(), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
                 if (short != null) {

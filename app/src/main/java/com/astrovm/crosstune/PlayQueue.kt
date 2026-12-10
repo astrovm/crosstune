@@ -163,7 +163,7 @@ internal class PlayQueue(
         onLast.value = null
         if (now == before) return
         before = null
-        if (floor.let { it != null && now.queueId != null && now.queueId <= it }) return
+        if (isBeforeFloor(now)) return
         val part = queue.part
         val named = part.indexOfFirst { sameEntry(it, now.song) }
         // Once one of the part's songs is seen with the app's number for it, the app's numbers say
@@ -171,42 +171,66 @@ internal class PlayQueue(
         // The song it was on, by another number, was numbered anew, as YouTube Music may as it fills a
         // list it had stopped on with another, first saying the song by its old one, and Spotify does
         // as it loads a song opened, first saying it by the number of the one before: they count from there.
-        val kept = queue.first?.takeUnless { now.queueId != null && named >= 0 && named == at && now.queueId - named != it }
-        val first = kept ?: now.queueId?.takeIf { named >= 0 }?.let { it - named }?.also { save(queue.copy(first = it)) }
+        val first = firstQueueId(queue, now, named)
         val numbered = first != null && now.queueId != null
-        val index = if (numbered && !queue.bySong) (now.queueId - first).toInt() else named
+        val byNumber = numbered && !queue.bySong
+        val index = if (byNumber) (now.queueId - first).toInt() else named
         // Named as another of the part's songs than its number says, the numbers are another queue's: the app
         // started over, as YouTube Music numbers from 1 again once it was stopped, and plays something else.
-        if (numbered && !queue.bySong && named >= 0 && index in part.indices && !sameEntry(part[index], now.song)) return stop()
+        if (byNumber && wrongNumberedSong(part, index, named, now.song)) return stop()
         when {
             // The part's last song played to its end, and the app stopped there, as YouTube does.
             index == part.lastIndex && now.ended -> playNext()
-            index in part.indices -> {
-                at = index
-                val was = checkNotNull(playing)
-                if (index !in was.heard) save(was.copy(heard = was.heard + index))
-                // The last of the part played in order, or, shuffled, the last of its songs to play.
-                val ends = checkNotNull(playing).heard.size == part.size && (index == part.lastIndex || index !in was.heard)
-                if (ends && was.to < was.tracks.size) onLast.value = now.song
-                if (next == null && !queue.bySong) lookAhead()
-            }
-            // Still what played before the part.
-            at < 0 -> Unit
-            // On from the part's last song, or shuffled, from all of them, to what the app plays after it;
-            // one by one, what comes right after the song in the app's queue, as its radio does, or, as
-            // Spotify keeps nothing before the song in its queue, what it numbers next, as its album.
-            (at == part.lastIndex || queue.heard.size == part.size) && when {
-                numbered && queue.bySong -> now.previousId == first || now.queueId == first + 1
-                numbered -> index == part.size
-                // Without a number, any song found by name already went through the branch above.
-                else -> true
-            } -> playNext()
+            index in part.indices -> markHeardInPart(queue, index, now.song)
+            // Still what played before the part when at < 0.
+            at >= 0 -> movedPastPart(queue, now, first, index, numbered)
+        }
+    }
+
+    private fun wrongNumberedSong(part: List<MusicMetadata>, index: Int, named: Int, song: MusicMetadata) =
+        named >= 0 && part.getOrNull(index)?.let { !sameEntry(it, song) } == true
+
+    private fun isBeforeFloor(now: AppPlays): Boolean =
+        floor.let { it != null && now.queueId != null && now.queueId <= it }
+
+    private suspend fun firstQueueId(queue: Playing, now: AppPlays, named: Int): Long? {
+        val id = now.queueId ?: return queue.first
+        val kept = queue.first?.takeUnless { named >= 0 && named == at && id - named != it }
+        return kept ?: (id - named).takeIf { named >= 0 }?.also { save(queue.copy(first = it)) }
+    }
+
+    private suspend fun markHeardInPart(queue: Playing, index: Int, song: MusicMetadata) {
+        at = index
+        val was = checkNotNull(playing)
+        if (index !in was.heard) save(was.copy(heard = was.heard + index))
+        // The last of the part played in order, or, shuffled, the last of its songs to play.
+        val ends = checkNotNull(playing).heard.size == queue.part.size && (index == queue.part.lastIndex || index !in was.heard)
+        if (ends && was.to < was.tracks.size) onLast.value = song
+        if (next == null && !queue.bySong) lookAhead()
+    }
+
+    /**
+     * On from the part's last song, or shuffled, from all of them, to what the app plays after it;
+     * one by one, what comes right after the song in the app's queue, as its radio does, or, as
+     * Spotify keeps nothing before the song in its queue, what it numbers next, as its album.
+     */
+    private suspend fun movedPastPart(queue: Playing, now: AppPlays, first: Long?, index: Int, numbered: Boolean) {
+        val reachedEnd = at == queue.part.lastIndex || queue.heard.size == queue.part.size
+        when {
+            reachedEnd && nextAfterPart(queue, now, first, index) -> playNext()
             // Nothing before it in the app's queue yet: TIDAL goes on to its radio a moment before it
             // puts it there, after the song.
             numbered && queue.bySong && now.previousId == null -> Unit
             // Something else was picked to play; without numbers, it may only be the app's own name for one of the part's songs.
             numbered -> stop()
         }
+    }
+
+    private fun nextAfterPart(queue: Playing, now: AppPlays, first: Long?, index: Int): Boolean = when {
+        // Without a number, any song found by name already went through the in-part branch above.
+        first == null || now.queueId == null -> true
+        queue.bySong -> now.previousId == first || now.queueId == first + 1
+        else -> index == queue.part.size
     }
 
     /**

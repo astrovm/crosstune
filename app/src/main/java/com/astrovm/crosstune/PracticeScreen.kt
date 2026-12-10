@@ -45,15 +45,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.annotation.StringRes
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -120,36 +116,52 @@ internal fun PracticeScreen(state: UiState, actions: ScreenActions) {
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().widthIn(max = ContentMaxWidth).align(Alignment.TopCenter)) {
                 // All caught up, the kinds of card can still be set, shown on a line kept.
                 val optionLine = practice.line ?: state.savedLines.firstOrNull { it.practisable }.takeIf { practice.total == 0 }
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)) {
-                    IconButton(onClick = actions.onStopPractice) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.floating_close)) }
-                    if (practice.line != null) Progress(practice, Modifier.weight(1f).padding(start = 8.dp))
-                    else Spacer(Modifier.weight(1f))
-                    if (optionLine != null) {
-                        IconButton(onClick = { optionsOpen = !optionsOpen }) {
-                            AppIcon(R.drawable.ic_tune, contentDescription = stringResource(R.string.practice_card_options))
-                        }
-                    }
-                }
+                PracticeTopBar(practice, hasOptions = optionLine != null, onClose = actions.onStopPractice, onToggleOptions = { optionsOpen = !optionsOpen })
                 if (optionsOpen && optionLine != null) {
                     CardTypesPanel(optionLine, state.cardTypes, practice.turned, actions, onClose = { optionsOpen = false }, onPreview = { preview = it })
                 }
-                val editing = preview
-                val onSide = { side: CardSide ->
-                    // Edits go to the kind as it is now, not as the preview last saw it.
-                    actions.onCardTypesChange(state.cardTypes.map { kind ->
-                        if (kind.id != editing?.type?.id) kind else kind.copy(options = if (editing.back) kind.options.copy(back = side) else kind.options.copy(front = side))
-                    }, true)
-                }
-                AnimatedContent(targetState = practice, contentKey = ::shownAs, transitionSpec = { slide(forward = true) }, label = "card", modifier = Modifier.weight(1f)) { shown ->
-                    val line = shown.line
-                    // Caught up, a side being set shows on the line kept, in place of the check.
-                    if (shown.total == 0) {
-                        if (editing != null && optionLine != null) Card(optionLine, shown, state.cardTypes, state.learning, actions, editing, onSide) else CaughtUp()
-                    }
-                    else if (line == null) Done(shown, state, actions)
-                    else Card(line, shown, state.cardTypes, state.learning, actions, editing, onSide)
-                }
+                PracticeContent(practice, optionLine, preview, state, actions, Modifier.weight(1f))
             }
+        }
+    }
+}
+
+@Composable
+private fun PracticeTopBar(practice: Practice, hasOptions: Boolean, onClose: () -> Unit, onToggleOptions: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)) {
+        IconButton(onClick = onClose) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.floating_close)) }
+        if (practice.line != null) Progress(practice, Modifier.weight(1f).padding(start = 8.dp))
+        else Spacer(Modifier.weight(1f))
+        if (hasOptions) {
+            IconButton(onClick = onToggleOptions) {
+                AppIcon(R.drawable.ic_tune, contentDescription = stringResource(R.string.practice_card_options))
+            }
+        }
+    }
+}
+
+@Composable
+private fun PracticeContent(
+    practice: Practice,
+    optionLine: SavedLine?,
+    editing: CardPreview?,
+    state: UiState,
+    actions: ScreenActions,
+    modifier: Modifier
+) {
+    val onSide = { side: CardSide ->
+        // Edits go to the kind as it is now, not as the preview last saw it.
+        actions.onCardTypesChange(state.cardTypes.map { kind ->
+            if (kind.id != editing?.type?.id) kind else kind.copy(options = if (editing.back) kind.options.copy(back = side) else kind.options.copy(front = side))
+        }, true)
+    }
+    AnimatedContent(targetState = practice, contentKey = ::shownAs, transitionSpec = { slide(forward = true) }, label = "card", modifier = modifier) { shown ->
+        val line = shown.line
+        // Caught up, a side being set shows on the line kept, in place of the check.
+        when {
+            shown.total == 0 -> if (editing != null && optionLine != null) Card(optionLine, shown, state.cardTypes, state.learning, actions, editing, onSide) else CaughtUp()
+            line == null -> Done(shown, state, actions)
+            else -> Card(line, shown, state.cardTypes, state.learning, actions, editing, onSide)
         }
     }
 }
@@ -270,13 +282,13 @@ private fun CardFace(line: SavedLine, practice: Practice, cards: CardOptions, le
     }
     val front = cards.front
     val plays = front.sound && practice.sound != LineSound.NONE
-    if (plays) LineSound(line, practice.sound, actions.onReplayLine)
+    if (plays) SoundButton(line, practice.sound, actions.onReplayLine)
     if (!front.bare) CardSideContent(line, front, lyrics, back = false)
     else if (!plays) CardSideContent(line, CardSide(), lyrics, back = false)
     // Turned, the other side comes in below the front, which stays.
     if (practice.turned) {
         HorizontalDivider()
-        if (cards.back.sound) LineSound(line, practice.sound, actions.onReplayLine)
+        if (cards.back.sound && practice.sound != LineSound.NONE) SoundButton(line, practice.sound, actions.onReplayLine)
         CardSideContent(line, cards.back, lyrics, back = true)
     }
 }
@@ -341,10 +353,10 @@ private fun CardSideContent(line: SavedLine, side: CardSide, lyrics: Learning, b
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (side.words) SideWords(line, side, shows, lyrics, back)
         if (side.latin && (!side.words || shows != WordsAs.LATIN)) {
-            line.latin(lyrics.romajiTyped)?.let { Text(it, style = MaterialTheme.typography.bodyLarge.run { copy(fontSize = fontSize * side.wordsScale, lineHeight = lineHeight * side.wordsScale) }, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            line.latin(lyrics.romajiTyped)?.let { Text(it, style = MaterialTheme.typography.bodyLarge.scaled(side.wordsScale), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         if (side.translation) line.translation?.let {
-            Text(it, style = MaterialTheme.typography.titleLarge.run { copy(fontSize = fontSize * side.translationScale, lineHeight = lineHeight * side.translationScale) }, color = MaterialTheme.colorScheme.primary)
+            Text(it, style = MaterialTheme.typography.titleLarge.scaled(side.translationScale), color = MaterialTheme.colorScheme.primary)
         }
     }
 }
@@ -353,7 +365,7 @@ private fun CardSideContent(line: SavedLine, side: CardSide, lyrics: Learning, b
 @Composable
 private fun SideWords(line: SavedLine, side: CardSide, shows: WordsAs, lyrics: Learning, back: Boolean) {
     val base = if (line.line != null) MaterialTheme.typography.displaySmall else if (back) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium
-    val style = base.copy(fontSize = base.fontSize * side.wordsScale, lineHeight = base.lineHeight * side.wordsScale, fontWeight = FontWeight.Bold).writing(line.text)
+    val style = base.scaled(side.wordsScale).copy(fontWeight = FontWeight.Bold).writing(line.text)
     val ruby = line.ruby ?: line.reading?.let { Readings.rubyOf(line.text, it) }
     if (shows == WordsAs.WRITTEN && side.readings && ruby != null) RubyLine(ruby, style, scale = side.readingScale)
     else Text(line.shownAs(shows, lyrics), style = style)
@@ -414,16 +426,6 @@ private const val LINE_PLAYER_PX = 200
 
 /** The small player on the card, for tests to find. */
 internal const val LINE_PLAYER_TAG = "line-player"
-
-/**
- * How the line sounds: its play button, waiting in a turning ring while the sound is found, then a ring that fills
- * as the line plays, to play it again once it has. Nothing when it can't be played. No app is named while it's found,
- * as the one that plays it may not be the one it was saved from.
- */
-@Composable
-private fun LineSound(line: SavedLine, sound: LineSound, onPlay: () -> Unit) {
-    if (sound != LineSound.NONE) SoundButton(line, sound, onPlay)
-}
 
 /** The line's sound: a ring that fills as it plays, with bars that move while it does, which stop it when tapped, and a play button once it's played. */
 @Composable

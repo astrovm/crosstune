@@ -7,7 +7,7 @@ import { Apis, YOUTUBE_MUSIC_BROWSE_URL, YOUTUBE_MUSIC_NEXT_URL } from "./apis.t
 import { Unreachable, json, type Fetcher } from "./http.ts";
 import { findObject, list, num, obj, objects, str, type Obj } from "./json.ts";
 import { lookFor } from "./matcher.ts";
-import { artistInside, bareTitle, distance, normalize, sameVersion, saysAnotherVersion, withGuests, wordsMatch } from "./names.ts";
+import { artistInside, bareTitle, distance, leadArtist, normalize, sameVersion, saysAnotherVersion, withGuests, wordsMatch } from "./names.ts";
 import { decodeEntities, youtubeMusicVideo } from "./parsers.ts";
 
 export interface Line {
@@ -179,8 +179,8 @@ function lrclibAnswer(rows: Obj[], song: Song): Lyrics {
   return named.some((row) => row["instrumental"] === true) ? { kind: "instrumental" } : { kind: "none" };
 }
 
-async function fromLrclib(song: Song, fetcher: Fetcher, pause: (ms: number) => Promise<void>): Promise<Lyrics> {
-  const url = `${LRCLIB_URL}?${new URLSearchParams({ track_name: song.title, artist_name: song.artist })}`;
+async function lrclibOnce(query: Song, song: Song, fetcher: Fetcher, pause: (ms: number) => Promise<void>): Promise<Lyrics> {
+  const url = `${LRCLIB_URL}?${new URLSearchParams({ track_name: query.title, artist_name: query.artist })}`;
   for (let tried = 0; tried < LRCLIB_TRIES; tried++) {
     if (tried > 0) await pause(LRCLIB_BUSY_PAUSE_MS);
     try {
@@ -193,6 +193,21 @@ async function fromLrclib(song: Song, fetcher: Fetcher, pause: (ms: number) => P
     }
   }
   return { kind: "unavailable" };
+}
+
+function betterLrclib(first: Lyrics, fallback: Lyrics, song: Song): Lyrics {
+  if (first.kind !== "found") return fallback;
+  if (!isFollowing(fallback, song)) return first;
+  return first.lines.length === 0 || (fallback.kind === "found" && fallback.lengthMs !== undefined) ? fallback : first;
+}
+
+async function fromLrclib(song: Song, fetcher: Fetcher, pause: (ms: number) => Promise<void>): Promise<Lyrics> {
+  const first = await lrclibOnce(song, song, fetcher, pause);
+  if (first.kind === "unavailable" || first.kind === "instrumental" || isFollowing(first, song)) return first;
+  const lead = leadArtist(song.artist);
+  if (lead === undefined) return first;
+  const fallback = await lrclibOnce({ ...song, artist: lead }, song, fetcher, pause);
+  return betterLrclib(first, fallback, song);
 }
 
 // YouTube Music

@@ -1555,6 +1555,113 @@ internal object SongNames {
      */
     private const val SIGN = '\uE000'
 
+    /**
+     * The first artist credited in [credit], when it names more than one; null when [credit] names
+     * one artist or none.
+     */
+    fun leadArtist(credit: String): String? {
+        val trimmed = credit.trim(::isPatternSpace)
+        if (trimmed.isEmpty() || startsWithGuestMarker(trimmed)) return null
+        val lead = firstBeforeJoiner(firstListArtist(withoutLeadGuests(trimmed)))
+        if (lead == trimmed) return null
+        val key = normalize(lead)
+        return lead.takeIf { key.isNotEmpty() && key != normalize(credit) }
+    }
+
+    /** Whether [credit] starts with a guest marker ("feat.", "ft.", "featuring") and no lead before it. */
+    private fun startsWithGuestMarker(credit: String): Boolean = guestMarkerEnd(NarrowText(credit).read, 0) != null
+
+    /**
+     * Where a guest marker ("feat.", "ft.", "featuring") at [at] in [read] ends, or null.
+     * Requires a dot or space after the word so "FTISLAND" and "Feature" never match.
+     */
+    private fun guestMarkerEnd(read: String, at: Int): Int? {
+        val word = GUEST_MARKERS.firstOrNull { read.regionMatches(at, it, 0, it.length, ignoreCase = true) } ?: return null
+        val after = at + word.length
+        return when {
+            after < read.length && read[after] == '.' -> after + 1
+            after < read.length && isPatternSpace(read[after]) -> after
+            else -> null
+        }
+    }
+
+    /**
+     * [credit] (already trimmed) without bracketed or trailing guest credits that have both a lead
+     * before them and an actual guest after the marker.
+     */
+    private fun withoutLeadGuests(credit: String): String {
+        val narrow = NarrowText(credit)
+        val read = narrow.read
+        val kept = StringBuilder(credit.length)
+        var at = 0
+        while (at < read.length) {
+            if (kept.isNotEmpty() && narrow.breaksAt(at)) {
+                val bracketEnd = bracketedGuestEnd(read, at)
+                if (bracketEnd != null && narrow.breaksAt(bracketEnd)) {
+                    at = bracketEnd
+                    continue
+                }
+                if (isPatternSpace(read[at]) && hasWrittenGuest(read, at)) break
+            }
+            kept.append(credit, narrow.start(at), narrow.start(at + 1))
+            at++
+        }
+        return kept.toString().trim(::isPatternSpace)
+    }
+
+    /** Where a bracketed guest starting at [at] in [read] ends when it holds a real guest, or null. */
+    private fun bracketedGuestEnd(read: String, at: Int): Int? {
+        val open = TitleDelimiters.tagOpens.indexOf(read[at])
+        if (open < 0) return null
+        var start = at + 1
+        while (start < read.length && isPatternSpace(read[start])) start++
+        val guestStart = guestMarkerEnd(read, start) ?: return null
+        val close = read.indexOf(TitleDelimiters.tagCloses[open], guestStart)
+        if (close < 0) return null
+        return (close + 1).takeIf { normalize(read.substring(guestStart, close)).isNotEmpty() }
+    }
+
+    /** Whether a written-out guest marker after the space at [at] in [read] names a real guest. */
+    private fun hasWrittenGuest(read: String, at: Int): Boolean {
+        var start = at + 1
+        while (start < read.length && isPatternSpace(read[start])) start++
+        val guestStart = guestMarkerEnd(read, start) ?: return false
+        return normalize(read.substring(guestStart)).isNotEmpty()
+    }
+
+    /** The first artist before a list separator (",", "&", "+", "/", ";", "、", and wide forms) with an artist on both sides. */
+    private fun firstListArtist(credit: String): String {
+        val narrow = NarrowText(credit)
+        val read = narrow.read
+        val firstContent = read.indexOfFirst { !isPatternSpace(it) && it !in LEAD_SEPARATORS }
+        val lastContent = read.indexOfLast { !isPatternSpace(it) && it !in LEAD_SEPARATORS }
+        if (firstContent < 0) return credit
+        for (at in (firstContent + 1) until lastContent) {
+            if (read[at] in LEAD_SEPARATORS && narrow.breaksAt(at) && narrow.breaksAt(at + 1)) {
+                return credit.substring(0, narrow.start(at)).trim(::isPatternSpace)
+            }
+        }
+        return credit
+    }
+
+    /** The first artist before a joining word ("x", "×", "and", "y", "und", "et", "with", "vs.", "vs", "versus", "con") between spaces. */
+    private fun firstBeforeJoiner(credit: String): String {
+        val narrow = NarrowText(credit)
+        val read = narrow.read
+        for (at in 1 until read.length) {
+            if (!isPatternSpace(read[at - 1])) continue
+            val join = LEAD_WORD_JOINS.firstOrNull { read.regionMatches(at, it, 0, it.length, ignoreCase = true) } ?: continue
+            val after = at + join.length
+            if (after >= read.length || !isPatternSpace(read[after])) continue
+            if (narrow.breaksAt(at) && narrow.breaksAt(after)) return credit.substring(0, narrow.start(at)).trim(::isPatternSpace)
+        }
+        return credit
+    }
+
+    private val GUEST_MARKERS = listOf("featuring", "feat", "ft")
+    private const val LEAD_SEPARATORS = ",&+/;、"
+    private val LEAD_WORD_JOINS = LATER_NAME_JOINS + listOf("x", "and", "y", "und", "et")
+
     /** One name as [artists] reads it. */
     private fun artistName(name: String) = normalize(name.replace(leadingArticle, ""))
 }

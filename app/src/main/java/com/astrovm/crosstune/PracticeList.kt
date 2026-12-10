@@ -16,9 +16,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -31,7 +28,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -71,11 +67,7 @@ internal fun PracticeList(state: UiState, actions: ScreenActions, onBack: () -> 
     Page(
         title = stringResource(R.string.saved_practice),
         snackbarHost = { SnackbarHost(snackbar) },
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
+        navigationIcon = { BackButton(onBack) },
         actions = { ReminderBell(state, actions) }
     ) {
         // All of them practises what's due; with none, it says so, and the kinds of card can still be set there.
@@ -89,15 +81,8 @@ internal fun PracticeList(state: UiState, actions: ScreenActions, onBack: () -> 
                     actions.onChooseLines(emptyList(), song.lines, false)
                     removed = song.lines
                 }
-                val swipe = rememberSwipeToDismissBoxState()
                 val label = stringResource(R.string.remove_button)
-                SwipeToDismissBox(
-                    state = swipe,
-                    onDismiss = { remove() },
-                    // Only while it's swiped, so its color never shows at a resting row's rounded edge.
-                    backgroundContent = { if (swipe.dismissDirection != SwipeToDismissBoxValue.Settled) RemoveBackground(swipe.dismissDirection) },
-                    modifier = Modifier.clip(MaterialTheme.shapes.medium)
-                ) {
+                SwipeToRemoveRow(onDismiss = remove) {
                     PracticeRow(
                         song.song.title, song.due, below = song.song.artist, onClick = { actions.onPractiseSongOf(song.song) }, edit = { pencil ->
                             editing = listOf(song.song.title, song.song.artist)

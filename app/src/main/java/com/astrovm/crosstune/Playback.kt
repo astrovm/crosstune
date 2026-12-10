@@ -12,7 +12,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.PackageInstaller
-import android.graphics.Bitmap
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.media.MediaMetadata
@@ -832,13 +831,12 @@ internal class MediaSessionPlayback(
         fun watch(controllers: List<MediaController>) = guard.act {
             val before = renamed
             renamed = emptyList()
-            unregisterQueues(before)
             watched = controllers
-            try { controllers.forEach { controller ->
+            watchControllers(before, controllers, record = { renamed = renamed + it }) { controller ->
                 // The session's own history, read whether or not this follower is still open: see changes.
                 val metadataHeard = Runnable { controller.metadataArrived() }
                 val stateHeard = Runnable { controller.adStateArrived() }
-                val callback = object : MediaController.Callback() {
+                object : MediaController.Callback() {
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
                         shared.soon(metadataHeard)
                         shared.soon(picked)
@@ -851,10 +849,7 @@ internal class MediaSessionPlayback(
                         shared.soon(picked)
                     }
                 }
-                shared.listen(controller, callback)
-                watchQueue(controller)
-                renamed = renamed + (controller to callback)
-            } } finally { unwatchQueues(before) }
+            }
             pick(controllers)
             // Started while a session waits, as on an ad's end, it's told when the wait's over too.
             scheduleQueueRefresh(watched, refreshQueue)
@@ -874,7 +869,7 @@ internal class MediaSessionPlayback(
             guard.close {
                 shared.stopListeningForSessions(changed)
                 handler.removeCallbacks(refreshQueue)
-                renamed.forEach { (controller, callback) -> shared.stopListening(controller, callback); unwatchQueue(controller.sessionToken) }
+                stopWatching(renamed)
                 shared.stopListening(followed, callback)
                 modesWatched()
                 // Crosstune closed right after asking, what it asked of the app is no longer its to undo.
@@ -883,6 +878,32 @@ internal class MediaSessionPlayback(
             }
         }
     }.distinctUntilChanged()
+
+    private fun watchControllers(
+        before: List<Pair<MediaController, MediaController.Callback>>,
+        controllers: List<MediaController>,
+        record: (Pair<MediaController, MediaController.Callback>) -> Unit,
+        callbackFor: (MediaController) -> MediaController.Callback
+    ) {
+        unregisterQueues(before)
+        try {
+            controllers.forEach { controller ->
+                val callback = callbackFor(controller)
+                shared.listen(controller, callback)
+                watchQueue(controller)
+                record(controller to callback)
+            }
+        } finally {
+            unwatchQueues(before)
+        }
+    }
+
+    private fun stopWatching(watched: List<Pair<MediaController, MediaController.Callback>>) {
+        watched.forEach { (controller, callback) ->
+            shared.stopListening(controller, callback)
+            unwatchQueue(controller.sessionToken)
+        }
+    }
 
     /**
      * What [controller] shows, by the item it's of: [seen], or, while it errs, what it said last of that same item ([last]),
@@ -1605,15 +1626,14 @@ internal class MediaSessionPlayback(
         fun watch(controllers: List<MediaController>) = guard.act {
             val before = watched
             watched = emptyList()
-            unregisterQueues(before)
-            try { controllers.forEach { controller ->
+            watchControllers(before, controllers, record = { watched = watched + it }) { controller ->
                 // Metadata can change while no screen was watching this session.
                 covers.forget(controller.sessionToken)
                 // What the session said is the session's, shared by every screen that watches it, and true still as
                 // this one closes. Each read asks whether a screen watches it, so none needs this screen open.
                 val metadataHeard = Runnable { controller.metadataArrived() }
                 val stateHeard = Runnable { controller.adStateArrived() }
-                val callback = object : MediaController.Callback() {
+                object : MediaController.Callback() {
                     override fun onMetadataChanged(metadata: MediaMetadata?) {
                         covers.forget(controller.sessionToken)
                         shared.soon(metadataHeard)
@@ -1629,10 +1649,7 @@ internal class MediaSessionPlayback(
                     override fun onSessionDestroyed() = shared.soon(told)
                     override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = shared.soon(told)
                 }
-                shared.listen(controller, callback)
-                watchQueue(controller)
-                watched = watched + (controller to callback)
-            } } finally { unwatchQueues(before) }
+            }
             update()
             scheduleQueueRefresh(watched.map { it.first }, refreshQueue)
         }
@@ -1659,7 +1676,7 @@ internal class MediaSessionPlayback(
                 handler.removeCallbacks(refreshQueue)
                 shared.stopListeningForSessions(changed)
                 audio.unregisterAudioPlaybackCallback(sounding)
-                watched.forEach { (controller, callback) -> shared.stopListening(controller, callback); unwatchQueue(controller.sessionToken) }
+                stopWatching(watched)
             }
         }
     }.distinctUntilChanged()

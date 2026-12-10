@@ -189,19 +189,42 @@ internal object MusicLinks {
         return value.length > host.length || serviceForHost(host) != null
     }
 
-    private fun serviceForHost(host: String): MusicService? = when {
-        host.isOn("spotify.com") || host.isOn("spotify.link") -> MusicService.SPOTIFY
-        host == "music.youtube.com" -> MusicService.YOUTUBE_MUSIC
-        host == "youtu.be" || host.isOn("youtube.com") -> MusicService.YOUTUBE
-        host.isOn("music.apple.com") -> MusicService.APPLE_MUSIC
-        host.isOn("deezer.com") || host.isOn("deezer.page.link") || host == "dzr.page.link" -> MusicService.DEEZER
-        host.isOn("tidal.com") -> MusicService.TIDAL
-        host.isOn("soundcloud.com") -> MusicService.SOUNDCLOUD
-        host.endsWith(".bandcamp.com") -> MusicService.BANDCAMP
-        host.isOn("audiomack.com") -> MusicService.AUDIOMACK
-        host.isOn("prestomusic.com") || host.isOn("prestoclassical.co.uk") -> MusicService.PRESTO_MUSIC
-        else -> null
+    private val exactServiceHosts = mapOf(
+        "music.youtube.com" to MusicService.YOUTUBE_MUSIC,
+        "youtu.be" to MusicService.YOUTUBE,
+        "dzr.page.link" to MusicService.DEEZER
+    )
+    private val domainServices = listOf(
+        "spotify.com" to MusicService.SPOTIFY,
+        "spotify.link" to MusicService.SPOTIFY,
+        "youtube.com" to MusicService.YOUTUBE,
+        "music.apple.com" to MusicService.APPLE_MUSIC,
+        "deezer.com" to MusicService.DEEZER,
+        "deezer.page.link" to MusicService.DEEZER,
+        "tidal.com" to MusicService.TIDAL,
+        "soundcloud.com" to MusicService.SOUNDCLOUD,
+        "audiomack.com" to MusicService.AUDIOMACK,
+        "prestomusic.com" to MusicService.PRESTO_MUSIC,
+        "prestoclassical.co.uk" to MusicService.PRESTO_MUSIC
+    )
+    private val youtubeHosts = setOf("youtube.com", "www.youtube.com", "m.youtube.com")
+    private val appleMusicHosts = setOf("music.apple.com", "geo.music.apple.com", "itunes.apple.com")
+    private val segmentParsers: Map<String, (List<String>) -> MusicLink?> by lazy {
+        buildMap {
+            fun add(hosts: Set<String>, parser: (List<String>) -> MusicLink?) = hosts.forEach { put(it, parser) }
+            add(setOf("deezer.com", "www.deezer.com"), ::deezer)
+            add(setOf("tidal.com", "www.tidal.com", "listen.tidal.com"), ::tidal)
+            add(setOf("soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"), ::soundCloud)
+            add(setOf("audiomack.com", "www.audiomack.com"), ::audiomack)
+            add(prestoHosts, ::presto)
+            add(setOf("shazam.com", "www.shazam.com"), ::shazamSong)
+        }
     }
+
+    private fun serviceForHost(host: String): MusicService? =
+        exactServiceHosts[host]
+            ?: domainServices.firstOrNull { (domain, _) -> host.isOn(domain) }?.second
+            ?: MusicService.BANDCAMP.takeIf { host.endsWith(".bandcamp.com") }
 
     /** True for [domain] itself and its subdomains, but not look-alikes such as "notdeezer.com". */
     private fun String.isOn(domain: String) = this == domain || endsWith(".$domain")
@@ -220,22 +243,14 @@ internal object MusicLinks {
     fun fromUrl(url: HttpUrl): MusicLink? {
         val host = url.host
         val segments = url.pathSegments.filter { it.isNotEmpty() }
+        segmentParsers[host]?.let { return it(segments) }
         return when {
-            host == "spotify.com" || host.endsWith(".spotify.com") -> spotifyUrl(url, segments)
+            host.isOn("spotify.com") -> spotifyUrl(url, segments)
             host == "youtu.be" -> segments.firstOrNull()?.let { youtube(MusicService.YOUTUBE, it) }
             host == "music.youtube.com" -> youtubeWatch(MusicService.YOUTUBE_MUSIC, url, segments)
-            host == "youtube.com" || host == "www.youtube.com" || host == "m.youtube.com" ->
-                youtubeWatch(MusicService.YOUTUBE, url, segments)
-            host == "music.apple.com" || host == "geo.music.apple.com" || host == "itunes.apple.com" ->
-                appleMusic(url, segments)
-            host == "deezer.com" || host == "www.deezer.com" -> deezer(segments)
-            host == "tidal.com" || host == "www.tidal.com" || host == "listen.tidal.com" -> tidal(segments)
-            host == "soundcloud.com" || host == "www.soundcloud.com" || host == "m.soundcloud.com" ->
-                soundCloud(segments)
+            host in youtubeHosts -> youtubeWatch(MusicService.YOUTUBE, url, segments)
+            host in appleMusicHosts -> appleMusic(url, segments)
             host.endsWith(".bandcamp.com") && host != "daily.bandcamp.com" -> bandcamp(host, segments)
-            host == "audiomack.com" || host == "www.audiomack.com" -> audiomack(segments)
-            host in prestoHosts -> presto(segments)
-            host == "shazam.com" || host == "www.shazam.com" -> shazamSong(segments)
             // Invidious and Piped, on any of their many sites, use YouTube's own watch links; the
             // popular sites' other video paths are recognised too.
             segments == listOf("watch") || host in frontendSites -> frontendVideo(url, segments)
@@ -259,23 +274,28 @@ internal object MusicLinks {
 
     private fun spotify(type: ItemType, id: String): MusicLink? {
         if (!spotifyIdRegex.matches(id)) return null
-        val path = itemPaths.entries.first { it.value == type }.key
-        return MusicLink(MusicService.SPOTIFY, type, id, "https://open.spotify.com/$path/$id")
+        return MusicLink(MusicService.SPOTIFY, type, id, "https://open.spotify.com/${type.name.lowercase()}/$id")
     }
 
     private fun youtubeWatch(service: MusicService, url: HttpUrl, segments: List<String>): MusicLink? = when {
         segments == listOf("watch") -> url.queryParameter("v")?.let { youtube(service, it) }
         segments.size == 2 && segments[0] in setOf("shorts", "live") -> youtube(service, segments[1])
         segments == listOf("playlist") -> url.queryParameter("list")?.takeIf { youtubeListRegex.matches(it) }?.let { list ->
-            val base = if (service == MusicService.YOUTUBE_MUSIC) "https://music.youtube.com" else "https://www.youtube.com"
-            MusicLink(service, ItemType.PLAYLIST, list, "$base/playlist?list=$list")
+            MusicLink(service, ItemType.PLAYLIST, list, "${youtubeBase(service)}/playlist?list=$list")
         }
-        // YouTube Music's own pages for an album and an artist.
-        service == MusicService.YOUTUBE_MUSIC && segments.size == 2 && segments[0] == "browse" && segments[1].startsWith("MPREb_") ->
-            MusicLink(service, ItemType.ALBUM, segments[1], "https://music.youtube.com/browse/${segments[1]}")
-        service == MusicService.YOUTUBE_MUSIC && segments.size == 2 && segments[0] == "channel" && segments[1].startsWith("UC") ->
-            MusicLink(service, ItemType.ARTIST, segments[1], "https://music.youtube.com/channel/${segments[1]}")
+        service == MusicService.YOUTUBE_MUSIC -> youtubeMusicBrowse(segments)
         else -> null
+    }
+
+    /** YouTube Music's own pages for an album and an artist. */
+    private fun youtubeMusicBrowse(segments: List<String>): MusicLink? {
+        if (segments.size != 2) return null
+        val (kind, id) = segments
+        return when {
+            kind == "browse" && id.startsWith("MPREb_") -> MusicLink(MusicService.YOUTUBE_MUSIC, ItemType.ALBUM, id, "https://music.youtube.com/browse/$id")
+            kind == "channel" && id.startsWith("UC") -> MusicLink(MusicService.YOUTUBE_MUSIC, ItemType.ARTIST, id, "https://music.youtube.com/channel/$id")
+            else -> null
+        }
     }
 
     private fun frontendVideo(url: HttpUrl, segments: List<String>): MusicLink? {
@@ -290,8 +310,7 @@ internal object MusicLinks {
 
     private fun youtube(service: MusicService, id: String): MusicLink? {
         if (!youtubeIdRegex.matches(id)) return null
-        val base = if (service == MusicService.YOUTUBE_MUSIC) "https://music.youtube.com" else "https://www.youtube.com"
-        return MusicLink(service, ItemType.TRACK, id, "$base/watch?v=$id")
+        return MusicLink(service, ItemType.TRACK, id, "${youtubeBase(service)}/watch?v=$id")
     }
 
     /** audiomack.com/{artist}/{song|album|playlist}/{slug}; the id keeps the artist and slug. */
@@ -387,14 +406,12 @@ internal object MusicLinks {
     }
 
     private fun deezer(segments: List<String>): MusicLink? = typedItem(segments) { type, id ->
-        val path = itemPaths.entries.first { it.value == type }.key
-        MusicLink(MusicService.DEEZER, type, id, "https://www.deezer.com/$path/$id").takeIf { numericIdRegex.matches(id) }
+        MusicLink(MusicService.DEEZER, type, id, "https://www.deezer.com/${type.name.lowercase()}/$id").takeIf { numericIdRegex.matches(id) }
     }
 
     /** A song's link may be under its album's, "album/123/track/456": the song is what's meant. */
     private fun tidal(segments: List<String>): MusicLink? = typedItem(segments.subList(segments.indexOfLast { it.lowercase() in itemPaths }.coerceAtLeast(0), segments.size)) { type, id ->
-        val path = itemPaths.entries.first { it.value == type }.key
-        MusicLink(MusicService.TIDAL, type, id, "https://tidal.com/$path/$id").takeIf { tidalIdRegex.matches(id) }
+        MusicLink(MusicService.TIDAL, type, id, "https://tidal.com/${type.name.lowercase()}/$id").takeIf { tidalIdRegex.matches(id) }
     }
 
     /** soundcloud.com/{artist}, /{artist}/{track} and /{artist}/sets/{playlist}. */
@@ -442,20 +459,22 @@ internal object MusicLinks {
 
 private val youtubeServices = setOf(MusicService.YOUTUBE, MusicService.YOUTUBE_MUSIC)
 
-/** This YouTube or YouTube Music playlist's own page on [service], if that's one of the two. */
-internal fun MusicLink.youtubePlaylistOn(service: MusicService?): String? {
-    if (type != ItemType.PLAYLIST || this.service !in youtubeServices || service !in youtubeServices) return null
-    val base = if (service == MusicService.YOUTUBE_MUSIC) "https://music.youtube.com" else "https://www.youtube.com"
-    return "$base/playlist?list=$id"
+private fun youtubeBase(service: MusicService?) =
+    if (service == MusicService.YOUTUBE_MUSIC) "https://music.youtube.com" else "https://www.youtube.com"
+
+private fun MusicLink.youtubePageOn(service: MusicService?, expected: ItemType, path: String): String? {
+    if (type != expected || this.service !in youtubeServices || service !in youtubeServices) return null
+    return "${youtubeBase(service)}/$path$id"
 }
+
+/** This YouTube or YouTube Music playlist's own page on [service], if that's one of the two. */
+internal fun MusicLink.youtubePlaylistOn(service: MusicService?): String? =
+    youtubePageOn(service, ItemType.PLAYLIST, "playlist?list=")
 
 /**
  * This YouTube or YouTube Music video's own page on [service], if that's one of the two. The two
  * apps play the same videos, so one opens as itself in the other: a search for the title finds
  * another recording, or none, and never the video the user picked.
  */
-internal fun MusicLink.youtubeVideoOn(service: MusicService?): String? {
-    if (type != ItemType.TRACK || this.service !in youtubeServices || service !in youtubeServices) return null
-    val base = if (service == MusicService.YOUTUBE_MUSIC) "https://music.youtube.com" else "https://www.youtube.com"
-    return "$base/watch?v=$id"
-}
+internal fun MusicLink.youtubeVideoOn(service: MusicService?): String? =
+    youtubePageOn(service, ItemType.TRACK, "watch?v=")

@@ -279,8 +279,8 @@ public class ChangedLinesFactoryTest {
         String screen = "com/astrovm/crosstune/PlayerScreenKt";
         String file = "PlayerScreen.kt";
         String color = "(Landroidx/compose/runtime/State;)J";
-        String zero = "replaced long return with 0 for " + screen + "::PlayerScreen$lambda$28";
-        assertTrue(AppMutationExclusions.matches(changedCall(screen, file, "PlayerScreen$lambda$28", color, zero)));
+        String zero = "replaced long return with 0 for " + screen + "::PlayerScreen$lambda$16";
+        assertTrue(AppMutationExclusions.matches(changedCall(screen, file, "PlayerScreen$lambda$16", color, zero)));
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "PlayerScreen$lambda$20", "(Landroidx/compose/runtime/MutableState;)Ljava/lang/Boolean;",
             "replaced Boolean return with True for " + screen + "::PlayerScreen$lambda$20")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "PlayerProgress$lambda$1", color,
@@ -302,9 +302,9 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "PlaylistSongs$lambda$2", "negated conditional")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "RemoveBackground", "negated conditional")));
         String box = "removed call to androidx/compose/foundation/layout/BoxKt::Box";
-        assertTrue(AppMutationExclusions.matches(changedCall(screen, file, "ResultCard$lambda$2$2", box)));
-        assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "ResultCard$lambda$2$2", "removed call to com/astrovm/crosstune/CrosstuneScreenKt::DestinationIcon-6a0pyJM")));
-        assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "ResultCard", box)));
+        assertTrue(AppMutationExclusions.matches(changedCall(screen, file, "ResultMissingBanner$lambda$0", box)));
+        assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "ResultMissingBanner$lambda$0", "removed call to com/astrovm/crosstune/CrosstuneScreenKt::DestinationIcon-6a0pyJM")));
+        assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "ResultMissingBanner", box)));
         String singletons = "com/astrovm/crosstune/ComposableSingletons$CrosstuneScreenKt";
         assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, "_get_lambda_603765026_$lambda$0", glyph)));
         assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, "_get_lambda__1712586204_$lambda$0", glyph)));
@@ -356,11 +356,11 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(kinds, panel, "KindFrame", "removed call to androidx/compose/material3/SurfaceKt::Surface-T9BRK9s")));
         String beside = "com/astrovm/crosstune/ComposableSingletons$CardTypesPanelKt";
         String space = "removed call to androidx/compose/foundation/layout/SpacerKt::Spacer";
-        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda__367918779_$lambda$0", glyph)));
-        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda__367918779_$lambda$0", space)));
-        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda_1897824761_$lambda$0", glyph)));
-        assertFalse(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda_1897824761_$lambda$0", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
-        assertFalse(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda_1897824762_$lambda$0", glyph)));
+        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda__1685599661_$lambda$0", glyph)));
+        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda__1685599661_$lambda$0", space)));
+        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda__1103628281_$lambda$0", glyph)));
+        assertFalse(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda__1103628281_$lambda$0", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
+        assertFalse(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda__1103628282_$lambda$0", glyph)));
     }
 
     @Test
