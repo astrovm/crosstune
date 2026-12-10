@@ -140,8 +140,9 @@ private class FormToItsFootNode(private var page: ScrollState?) :
         // since is answered with what it asked last, where it was, so the page finishes that one: no rectangle is
         // what Compose reads as the form's whole while the form is there, which would take the page to the form's
         // top. A child is laid out before it asks, so there is always a last one by then.
+        val inForm = childCoordinates.partsOf(form).isNotEmpty()
         cancelFootJob()
-        if (hasFocus) active = childCoordinates
+        if (hasFocus && inForm) active = childCoordinates
         var last: Rect? = null
         try {
             scrollTo {
@@ -155,7 +156,7 @@ private class FormToItsFootNode(private var page: ScrollState?) :
                 }
             }
         } catch (e: CancellationException) {
-            awaitingFoot = false
+            if (inForm) awaitingFoot = false
             throw e
         }
     }

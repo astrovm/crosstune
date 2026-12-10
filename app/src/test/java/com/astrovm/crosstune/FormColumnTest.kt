@@ -48,6 +48,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -68,6 +69,7 @@ class FormColumnTest {
     val composeRule = createComposeRule()
 
     private val requester = BringIntoViewRequester()
+    private val formRequester = BringIntoViewRequester()
     private val outside = BringIntoViewRequester()
     private var padding by mutableStateOf(0.dp)
     private var gap by mutableStateOf(0.dp)
@@ -80,6 +82,7 @@ class FormColumnTest {
     private var labelled by mutableStateOf(false)
     private var nested by mutableStateOf(false)
     private var formAsks by mutableStateOf(false)
+    private var withFormRequester by mutableStateOf(false)
     private var answersAlways by mutableStateOf(false)
     private var answering: AnswersAlwaysNode? = null
     private var below by mutableStateOf(100.dp)
@@ -116,7 +119,13 @@ class FormColumnTest {
                         Spacer(Modifier.height(above))
                         if (formThere) {
                             val form = @Composable {
-                                FormColumn(modifier = Modifier.padding(top = padding).then(if (formAsks) Modifier.bringIntoViewRequester(requester) else Modifier), verticalArrangement = Arrangement.spacedBy(gap)) {
+                                FormColumn(
+                                    modifier = Modifier
+                                        .padding(top = padding)
+                                        .then(if (formAsks) Modifier.bringIntoViewRequester(requester) else Modifier)
+                                        .then(if (withFormRequester) Modifier.bringIntoViewRequester(formRequester) else Modifier),
+                                    verticalArrangement = Arrangement.spacedBy(gap)
+                                ) {
                                     if (askAtOnce) LaunchedEffect(Unit) { requester.bringIntoView() }
                                     if (header > 0.dp) Spacer(Modifier.height(header))
                                     val asker = @Composable {
@@ -997,6 +1006,56 @@ class FormColumnTest {
         above = 320.dp
         composeRule.waitForIdle()
         assertEquals("the foot stayed off screen when space above grew later", false, shown("foot"))
+    }
+
+    @Test
+    fun anAskFromTheFormItselfWhileFocusedKeepsTrackingTheActiveChildAcrossGrowth() {
+        known = true
+        withFormRequester = true
+        header = 60.dp
+        below = 60.dp
+        setContent()
+        focusAndAsk()
+        assertEquals("the foot at the page's foot", 200f, bottom("foot").value, 0.5f)
+        // Shrink, then have the form itself ask (as FormInView does when tall changes) before growing back.
+        below = 20.dp
+        composeRule.waitForIdle()
+        composeRule.runOnIdle { scope.launch { formRequester.bringIntoView() } }
+        composeRule.waitForIdle()
+        below = 100.dp
+        composeRule.waitForIdle()
+        assertEquals("the foot back at the page's foot after form self-ask and growth", 200f, bottom("foot").value, 0.5f)
+        assertEquals("the child still shown", true, shown("child"))
+    }
+
+    @Test
+    fun cancellingAFormSelfAskMidAnimatedGrowthStillFollowsTheFoot() {
+        known = true
+        animated = true
+        withFormRequester = true
+        header = 60.dp
+        below = 20.dp
+        setContent()
+        focusAndAsk()
+        assertEquals("the foot at the page's foot before growth", 200f, bottom("foot").value, 0.5f)
+        composeRule.mainClock.autoAdvance = false
+        below = 100.dp
+        Snapshot.sendApplyNotifications()
+        composeRule.mainClock.advanceTimeByFrame()
+        assertEquals("the foot dropped below the page while growth scrolls", true, bottom("foot").value > 200f)
+        // Start a form self-ask (cancelling footJob) and cancel it before the next frame so it hits bringIntoView's
+        // CancellationException handler with inForm == false; awaitingFoot must stay true so animated growth still follows.
+        val selfAsk = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val topPx = with(composeRule.density) { 60.dp.toPx() }
+            val footPx = with(composeRule.density) { 240.dp.toPx() }
+            formRequester.bringIntoView(Rect(0f, topPx, 10f, footPx))
+        }
+        assertEquals("the form self-ask suspended while scrolling", true, selfAsk.isActive)
+        selfAsk.cancel()
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        assertEquals("the foot back at the page's foot after cancelling form self-ask", 200f, bottom("foot").value, 0.5f)
+        assertEquals("the child still shown", true, shown("child"))
     }
 }
 
