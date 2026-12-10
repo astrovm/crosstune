@@ -1809,9 +1809,11 @@ internal fun ChooseLinesSheet(
             }
             // Practised, it needs a line to practise; saved, something to change.
             val left = kept.size - toDrop.size + picked.size
+            // Through the sheet, so a Save as it goes out isn't a second put away when it's out of sight.
+            val putAway = sheetPutAway(onDismiss)
             ChooseLinesButton(practise, enabled = if (practise) left > 0 else picked.isNotEmpty() || toDrop.isNotEmpty()) {
                 onSave(picked, toDrop)
-                onDismiss()
+                putAway()
             }
         }
     }

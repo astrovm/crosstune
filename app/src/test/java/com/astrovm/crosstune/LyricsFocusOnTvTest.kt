@@ -124,7 +124,7 @@ class LyricsFocusOnTvTest {
                 // Kept as the app keeps it, so the screen comes back as it was when it's shown again.
                 val kept = rememberSaveableStateHolder()
                 CrosstuneTheme {
-                    WithOverlays(inside = screen.value.phone == Phone.TV, rememberOverlays { false }) { if (lyricsShown.value) kept.SaveableStateProvider("lyrics") { LyricsScreen(screen.value, actions) } }
+                    WithOverlays(inside = screen.value.phone == Phone.TV, rememberOverlays { false }, touch = screen.value.phone != Phone.TV) { if (lyricsShown.value) kept.SaveableStateProvider("lyrics") { LyricsScreen(screen.value, actions) } }
                 }
             }
         }
