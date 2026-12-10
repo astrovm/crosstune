@@ -41,7 +41,7 @@ internal object AppLanguage {
         return translationTags.firstOrNull { Locale.forLanguageTag(it).language == language }
     }
 
-    private const val KEY = "language"
+    internal const val KEY = "language"
 
     /** Each language's flag, from where its speakers, or this app's words in it, come. */
     private val flags = mapOf(
@@ -67,36 +67,50 @@ internal object AppLanguage {
         }
 
     @SuppressLint("NewApi")
-    fun set(activity: Activity, tag: String?, sdk: Int = Build.VERSION.SDK_INT) {
+    fun set(activity: Activity, tag: String?, sdk: Int = Build.VERSION.SDK_INT, recreate: Boolean = true) {
         if (sdk >= Build.VERSION_CODES.TIRAMISU) {
             // Android recreates the screen in the new language.
             activity.getSystemService(LocaleManager::class.java).applicationLocales =
                 if (tag == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)
         } else {
             preferences(activity).edit { if (tag == null) remove(KEY) else putString(KEY, tag) }
-            activity.recreate()
+            if (recreate) activity.recreate()
         }
     }
 
-    /** Applies the saved language to a screen on versions where Android doesn't. */
+    /**
+     * Whether a screen created for [shown] should be made again to match the picked language.
+     * From Android 13 on, Android makes screens again itself whenever the app's language changes.
+     */
+    fun needsRecreate(context: Context, shown: String?, sdk: Int = Build.VERSION.SDK_INT): Boolean =
+        sdk < Build.VERSION_CODES.TIRAMISU && current(context, sdk) != shown
+
+    /**
+     * Applies the saved language to a screen or a service on versions where Android doesn't. Every one
+     * that shows words takes it, as Android knows nothing of it there: one left out speaks the phone's.
+     * From Android 13 on it's [base] itself, so a language changed in Android's settings reaches it too.
+     */
     fun wrap(base: Context, sdk: Int = Build.VERSION.SDK_INT): Context {
         if (sdk >= Build.VERSION_CODES.TIRAMISU) return base
-        val tag = preferences(base).getString(KEY, null) ?: return base
-        val configuration = Configuration(base.resources.configuration)
-        configuration.setLocale(Locale.forLanguageTag(tag))
-        return base.createConfigurationContext(configuration)
+        return inLanguage(base, preferences(base).getString(KEY, null) ?: return base)
     }
 
     /**
-     * [base] in the picked language, on every version. For what runs with no screen, like the daily alarm:
-     * Android 13 sets the app's language on screens, not on the app a broadcast starts.
+     * [base] in the picked language, on every version, as it is when called. For what's built with the
+     * app's own context, like the daily alarm, a widget or the notice back to the card: Android 13 sets
+     * the app's language on screens, not on the app a broadcast starts.
      */
-    fun words(base: Context, sdk: Int = Build.VERSION.SDK_INT): Context {
-        val tags = current(base, sdk) ?: return base
-        val configuration = Configuration(base.resources.configuration)
-        configuration.setLocales(LocaleList.forLanguageTags(tags))
-        return base.createConfigurationContext(configuration)
-    }
+    fun words(base: Context, sdk: Int = Build.VERSION.SDK_INT): Context = wordsFor(base, current(base, sdk))
+
+    /** [base] in [tag], or [base] itself when [tag] is null, without reading preferences on the caller's thread. */
+    fun wordsFor(base: Context, tag: String?): Context = if (tag == null) base else inLanguage(base, tag)
+
+    /**
+     * [base] with only its language changed. The rest, like the screen's size, still follows Android,
+     * so a service or a screen that's turned rather than made again doesn't keep the size it started with.
+     */
+    private fun inLanguage(base: Context, tags: String): Context =
+        base.createConfigurationContext(Configuration().apply { setLocales(LocaleList.forLanguageTags(tags)) })
 
     /** A language's name in that language, e.g. "Español" or "日本語". */
     fun displayName(tag: String): String {

@@ -27,6 +27,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.assertCountEquals
@@ -59,6 +60,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -130,6 +132,24 @@ class LyricsLineSheetTest {
     private val study = hasTestTag(STUDY_LINE_TAG)
 
     @Test
+    fun whileTheWordsArePutInTimeALineWithNoTimeIsNotSaidToBeSungNow() {
+        val synced = mutableListOf<Int>()
+        val lines = listOf(LyricLine(1_000, "Night sky"), LyricLine(LyricLine.UNMATCHED_CUE, "Stars"), LyricLine(3_000, "Moon"))
+        state = base(timed = true, lyrics = "Night sky\nStars\nMoon").copy(lyricLines = lines)
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, ScreenActions(onSyncLine = { synced += it })) } }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Fix the timing").performClick()
+        compose.waitForIdle()
+        fun tapLabel(line: String) = compose.onNodeWithText(line).fetchSemanticsNode().config.getOrNull(SemanticsActions.OnClick)?.label
+        assertEquals("Sung now", tapLabel("Moon"))
+        compose.onNodeWithText("Moon").performClick()
+        assertEquals(listOf(2), synced)
+        assertNotEquals("Sung now", tapLabel("Stars"))
+        compose.onNodeWithText("Stars").performClick()
+        assertEquals(listOf(2), synced)
+    }
+
+    @Test
     fun aLineIsShownOnceWithItsWordsToTapAndSavedOrNot() {
         open(base())
         compose.onNode(study and hasText("Night sky")).assertExists()
@@ -193,6 +213,100 @@ class LyricsLineSheetTest {
         compose.mainClock.autoAdvance = true
         compose.waitUntil(5_000) { runCatching { compose.onNode(study and hasText(written)).performFirstLinkClick() }.isSuccess && looked.isNotEmpty() }
         assertEquals(now.first(), looked.last())
+    }
+
+    @Test
+    fun aLineOpenWhenAnotherCopyTimesTheWordsWithoutTheirBlankLineStaysOpen() {
+        // Untimed, the blank line between the verses is a line of its own.
+        open(base(lyrics = "Night sky\n\nStars"), line = "Stars")
+        compose.onNode(study and hasText("Stars")).assertExists()
+        // Timed by another copy of the song, which has no blank line, as the view model does while the line is open (Issue #1578).
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "Night sky"), LyricLine(2_000, "Stars")))
+        compose.waitForIdle()
+        compose.onNode(study and hasText("Stars")).assertExists()
+        // What's done with it is done with it where it is now.
+        compose.onNodeWithText("Save line").performClick()
+        assertEquals("toggle 1", calls.last())
+    }
+
+    @Test
+    fun aRepeatedLineOpenStaysOnItsOwnCopyWhenBlankLinesBeforeItGo() {
+        state = base(lyrics = "Night sky\n\nStars\n\nStars")
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
+        compose.waitForIdle()
+        // The first Stars, line 2.
+        compose.onAllNodesWithText("Stars")[0].performTouchInput { longClick() }
+        compose.waitForIdle()
+        // Timed by another copy, with no blank lines: the first Stars is line 1 now, the second line 2.
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "Night sky"), LyricLine(2_000, "Stars"), LyricLine(3_000, "Stars")))
+        compose.waitForIdle()
+        compose.onNodeWithText("Save line").performClick()
+        assertEquals("toggle 1", calls.last())
+    }
+
+    @Test
+    fun aQuestionBeingTypedAboutALineStaysWhenTheLineMoves() {
+        open(base(Learning(explanation = LineExplanation(2, "Night.", done = true)), signedIn = true, lyrics = "Night sky\n\nStars"), line = "Stars")
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("why")
+        // Timed by another copy with no blank line, as the view model moves the explanation with its line.
+        state = state.copy(
+            lyricLines = listOf(LyricLine(1_000, "Night sky"), LyricLine(2_000, "Stars")),
+            learning = state.learning.copy(explanation = LineExplanation(1, "Night.", done = true))
+        )
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assert(hasText("why"))
+    }
+
+    @Test
+    fun aLineGoneWhileOpenClosesItsSheet() {
+        open(base(lyrics = "Night sky\nStars"), line = "Stars")
+        state = state.copy(lyrics = "Night sky", lyricLines = listOf(LyricLine(1_000, "Night sky")))
+        compose.waitForIdle()
+        compose.onAllNodes(study).assertCountEquals(0)
+    }
+
+    @Test
+    fun aLineGoneFromTimedWordsClosesItsSheetEvenWhenUntimedLyricsHaveMoreLines() {
+        open(base(lyrics = "Night sky\n\nStars"), line = "Stars")
+        // Timed words drop Stars while state.lyrics still holds the untimed 3-line text.
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "Night sky")))
+        compose.waitForIdle()
+        compose.onAllNodes(study).assertCountEquals(0)
+    }
+
+    @Test
+    fun aLineWrittenInItsOwnScriptAndThenTimedWithoutBlankLineStaysOpen() {
+        // Untimed romaji with a blank line between verses; open line 2 ("tsuki").
+        open(base(lyrics = "yume\n\ntsuki"), line = "tsuki")
+        compose.onNode(study and hasText("tsuki")).assertExists()
+        // ChatGPT rewrites the untimed words in their own script in place.
+        state = state.copy(lyrics = "夢\n\n月", learning = state.learning.fresh(Script.JAPANESE).copy(fromRomaji = true))
+        compose.waitForIdle()
+        compose.onNode(study and hasText("月")).assertExists()
+        // Another copy then times the words without the blank line (index 2 -> 1; state.lyrics still has 3 lines).
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "夢"), LyricLine(2_000, "月")))
+        compose.waitForIdle()
+        compose.onNode(study and hasText("月")).assertExists()
+        compose.onNodeWithText("Save line").performClick()
+        assertEquals("toggle 1", calls.last())
+    }
+
+    @Test
+    fun aLineTimedWithoutBlankLineAndThenWrittenInItsOwnScriptStaysOpen() {
+        open(base(lyrics = "yume\n\ntsuki"), line = "tsuki")
+        // Another copy times the words without the blank line first (index 2 -> 1).
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "yume"), LyricLine(2_000, "tsuki")))
+        compose.waitForIdle()
+        // ChatGPT then rewrites the timed words in Japanese in place.
+        state = state.copy(
+            lyrics = "夢\n月",
+            lyricLines = listOf(LyricLine(1_000, "夢"), LyricLine(2_000, "月")),
+            learning = state.learning.fresh(Script.JAPANESE).copy(fromRomaji = true)
+        )
+        compose.waitForIdle()
+        compose.onNode(study and hasText("月")).assertExists()
+        compose.onNodeWithText("Save line").performClick()
+        assertEquals("toggle 1", calls.last())
     }
 
     @Test

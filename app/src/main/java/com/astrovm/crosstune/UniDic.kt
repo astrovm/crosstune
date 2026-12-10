@@ -25,12 +25,13 @@ import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.util.TreeMap
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
 /**
  * UniDic, a Japanese dictionary that knows far more than the IPADIC shipped in the app: the rare
  * kanji lyrics love, 溢 or 踠, and words IPADIC breaks up, 微笑み. Too big to ship, it's fetched
- * the first time Japanese words show, only while [mayFetch], e.g. on Wi-Fi, as it's about 46 MB,
+ * the first time Japanese words show, only while [mayFetch] (on an unmetered network), as it's about 46 MB,
  * and kept in [dir]. Unpacked it's 150 MB, so it's read from its files where they are rather than
  * copied into memory.
  */
@@ -53,44 +54,73 @@ internal class UniDic(
 
     /** The dictionary when it's on the phone, fetched first when [fetch] and it may be; null when it isn't here. */
     suspend fun tokenizer(fetch: Boolean): Tokenizer? = withContext(ioDispatcher) {
-        fetching.withLock {
-            loaded ?: if (files.isDirectory || (fetch && mayFetch() && fetched())) MappedUniDic(files).build().also { loaded = it } else null
-        }
+        fetching.withLock { loaded ?: loadOrFetch(fetch) }
+    }
+
+    private suspend fun loadOrFetch(fetch: Boolean): Tokenizer? {
+        sweepStale(dir)
+        val ready = files.isDirectory || (fetch && mayFetch() && fetched())
+        return if (ready) MappedUniDic(files).build().also { loaded = it } else null
     }
 
     /** Fetches the jar Maven Central has UniDic in, and unpacks its files, when there's room for them. */
-    private fun fetched(): Boolean {
+    private suspend fun fetched(): Boolean = fetched { createTempDirTracked("files.", it) }
+
+    internal suspend fun fetched(makeUnpackDir: (File) -> File): Boolean {
         if (dir.apply { mkdirs() }.usableSpace < room) return false
-        val jar = File(dir, "unidic.jar")
-        val unpacking = File(dir, "files.part")
-        try {
-            if (!client.fetchChecked(url, sha256, jar)) return false
-            unpacking.mkdirs()
-            ZipFile(jar).use { zip ->
-                // Only the dictionary's own files, by the names known here, so nothing in the jar picks where one lands.
-                for (name in NAMES) {
-                    // A jar without all of them is no use.
-                    val entry = zip.getEntry(FILES_IN_JAR + name) ?: return false
-                    zip.getInputStream(entry).use { input -> File(unpacking, name).outputStream().use { input.copyTo(it) } }
-                }
-            }
-            return unpacking.renameTo(files)
+        var jar: File? = null
+        var unpacking: File? = null
+        return try {
+            jar = createTempFileTracked("unidic.", ".jar", dir)
+            if (!client.fetchChecked(url, sha256, jar, SIZE, keepGoing = mayFetch)) return false
+            unpacking = makeUnpackDir(dir)
+            unpack(jar, unpacking) && (unpacking.renameTo(files) || files.isDirectory)
         } catch (_: IOException) {
-            return false
+            false
         } finally {
-            jar.delete()
-            unpacking.deleteRecursively()
+            jar?.let(::deleteTrackedTemp)
+            unpacking?.let(::deleteTrackedTemp)
+        }
+    }
+
+    private fun unpack(jar: File, unpacking: File): Boolean = ZipFile(jar).use { zip ->
+        // Only the dictionary's own files, by the names known here, so nothing in the jar picks where one lands.
+        NAMES.all { name ->
+            // A jar without all of them is no use.
+            val entry = zip.getEntry(FILES_IN_JAR + name) ?: return@all false
+            copyEntry(zip, entry, File(unpacking, name))
+            true
+        }
+    }
+
+    private fun copyEntry(zip: ZipFile, entry: ZipEntry, target: File) {
+        zip.getInputStream(entry).use { input ->
+            target.outputStream().use { out ->
+                input.copyTo(out)
+                out.fd.sync()
+            }
         }
     }
 
     companion object {
         const val URL = "https://repo1.maven.org/maven2/com/atilika/kuromoji/kuromoji-unidic/0.9.0/kuromoji-unidic-0.9.0.jar"
         const val SHA256 = "f4ed14657ac41752e658cef40f98cfd1ac46772df7d037d4ed698f066930871b"
+        const val SIZE = 46_293_021L
+        private const val LEGACY_JAR = "unidic.jar"
         private const val FILES_IN_JAR = "com/atilika/kuromoji/unidic/"
         private val NAMES = listOf(
             "characterDefinitions.bin", "connectionCosts.bin", "doubleArrayTrie.bin", "tokenInfoDictionary.bin",
             "tokenInfoFeaturesMap.bin", "tokenInfoPartOfSpeechMap.bin", "tokenInfoTargetMap.bin", "unknownDictionary.bin"
         )
+
+        /** Deletes leftover UniDic temp jars, part files, and unpack directories in [dir]. */
+        fun sweepStale(dir: File) = sweepStaleTemps(dir, ::isTempName)
+
+        private fun isTempName(name: String): Boolean =
+            isFetchPartName(name, LEGACY_JAR) || isJarTempName(name) || name.startsWith("files.")
+
+        private fun isJarTempName(name: String): Boolean =
+            name.startsWith("unidic.") && name.endsWith(".jar")
     }
 }
 

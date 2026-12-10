@@ -972,6 +972,30 @@ class LyricsFocusOnTvTest {
         assertOnlyFocused(line("A third line written again"))
     }
 
+    @Test
+    fun backFromALineMovedUpWhenABlankLineBeforeItGoesLandsOnThatLine() {
+        show(following = null) {
+            untimed(it).copy(lyrics = "The first made up line\n\nThe third made up line\nThe fourth made up line")
+        }
+        studyAWordOf("The third made up line")
+        // Another copy times the words without the blank line: the open line moves from index 2 to 1, and the fourth takes index 2.
+        change {
+            it.copy(
+                lyricLines = listOf(
+                    LyricLine(0, "The first made up line"),
+                    LyricLine(4_000, "The third made up line"),
+                    LyricLine(8_000, "The fourth made up line")
+                )
+            )
+        }
+        assertTrue("The card closed when the blank line before it went", cardOpen())
+        assertEquals("The word looked up went while the card stayed open", 0, wordsPutAway)
+        back()
+        assertFalse("The card stayed", cardOpen())
+        assertEquals("The word looked up stayed", 1, wordsPutAway)
+        assertOnlyFocused(line("The third made up line"))
+    }
+
     /** The words written again as their first [kept] lines, so the rest are gone. */
     private fun shorter(state: UiState, kept: Int = 3): UiState {
         val now = lines.take(kept)

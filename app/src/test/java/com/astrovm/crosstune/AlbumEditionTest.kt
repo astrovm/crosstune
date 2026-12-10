@@ -272,7 +272,7 @@ class AlbumEditionTest {
         val damn = metadata("https://www.deezer.com/album/$DEEZER_CLEAN").copy(explicit = null, upc = null)
         fun onTidal(album: MusicMetadata) = runBlocking { matcher.lookFor(MusicService.TIDAL, album) }
         // What was found before editions counted, kept under the key it had then, isn't taken.
-        runBlocking { cache.put("find@$MATCH_VERSION|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${damn.url.orEmpty()}", "https://tidal.com/browse/album/999") }
+        runBlocking { cache.put("find@$BASE_MATCH_VERSION|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${damn.url.orEmpty()}", "https://tidal.com/browse/album/999") }
         // Saying neither, Deezer's first opens, the explicit one.
         assertEquals(EXPLICIT, onTidal(damn))
         // Saying only its barcode, or only its edition, isn't what was found saying neither.
@@ -666,18 +666,27 @@ class AlbumEditionTest {
         // What was found for an album before editions counted, as Recent keeps it, is found again once it says its edition.
         val unsaid = metadata("https://www.deezer.com/album/$DEEZER_CLEAN").copy(explicit = null, upc = null)
         val onDeezer = runBlocking { matcher.lookFor(MusicService.DEEZER, unsaid) }
-        val asked = fake.requestedUrls.size
-        assertEquals(onDeezer, runBlocking { matcher.lookFor(MusicService.DEEZER, unsaid.copy(explicit = false, upc = UPC_CLEAN)) })
-        assertEquals(asked, fake.requestedUrls.size)
+        val again = answeringAsFake()
+        val remembered = ExactMatcher(again.client(), "US", cache = cache)
+        assertEquals(onDeezer, runBlocking { remembered.lookFor(MusicService.DEEZER, unsaid.copy(explicit = false, upc = UPC_CLEAN)) })
         // But not on TIDAL, where what was found before editions counted, under the key it had then, may be the other one.
-        val before = "find@$MATCH_VERSION|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${unsaid.url.orEmpty()}"
-        runBlocking { cache.put(before, EXPLICIT.url) }
-        assertEquals(CLEAN, runBlocking { matcher.lookFor(MusicService.TIDAL, unsaid.copy(explicit = false, upc = UPC_CLEAN)) })
-        // A song is remembered as before.
-        runBlocking { cache.put("find@$MATCH_VERSION|TIDAL|TRACK|DNA.|Kendrick Lamar|", "https://tidal.com/browse/track/1") }
-        val songAsked = fake.requestedUrls.size
-        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), runBlocking { matcher.lookFor(MusicService.TIDAL, MusicMetadata("DNA.", "Kendrick Lamar")) })
-        assertEquals(songAsked, fake.requestedUrls.size)
+        val previous = "find@${MATCH_VERSION - 1}|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${unsaid.url.orEmpty()}"
+        val before = "find@$BASE_MATCH_VERSION|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${unsaid.url.orEmpty()}"
+        val kind = unsaid.releaseType?.let { "|kind=$it" }.orEmpty()
+        val clean = unsaid.copy(explicit = false, upc = UPC_CLEAN)
+        runBlocking {
+            cache.put(before, EXPLICIT.url)
+            cache.put("$previous|edition|false|$UPC_CLEAN$kind", EXPLICIT.url)
+        }
+        assertEquals(CLEAN, runBlocking { matcher.lookFor(MusicService.TIDAL, clean) })
+        // A playlist looked up as an album, and a song, are remembered as before.
+        runBlocking {
+            cache.put("$before|edition|null|$kind", EXPLICIT.url)
+            cache.put("find@$BASE_MATCH_VERSION|TIDAL|TRACK|DNA.|Kendrick Lamar|", "https://tidal.com/browse/track/1")
+        }
+        assertEquals(EXPLICIT, runBlocking { remembered.lookFor(MusicService.TIDAL, unsaid.copy(type = ItemType.PLAYLIST, tracks = emptyList())) })
+        assertEquals(ExactMatcher.Match.Found("https://tidal.com/browse/track/1"), runBlocking { remembered.lookFor(MusicService.TIDAL, MusicMetadata("DNA.", "Kendrick Lamar")) })
+        assertTrue(again.requestedUrls.isEmpty())
     }
 
     private companion object {
