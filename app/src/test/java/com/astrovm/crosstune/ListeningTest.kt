@@ -1995,7 +1995,7 @@ class ListeningTest {
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).performClick()
         waitForDescription(string(R.string.lyrics_button))
         click(string(R.string.lyrics_button))
-        waitForText("Night sky\nStars")
+        waitForText("Night sky")
         // Shown from what was kept: the sites the words come from were each asked once.
         assertEquals(1, fake.requestedUrls.count { it.startsWith("https://music.163.com/") })
         // Named by the app, nothing was listened to.
@@ -2163,7 +2163,7 @@ class ListeningTest {
     @Test
     fun theWordsPulledDownALittleAndLetGoStay() {
         wordsOf(null, "Night sky\\nStars")
-        waitUntil(TIMEOUT_MS) { shown("Night sky\nStars") }
+        waitUntil(TIMEOUT_MS) { shown("Night sky") }
         composeRule.onRoot().performTouchInput {
             down(center)
             moveBy(Offset(0f, 150f))
@@ -2173,7 +2173,7 @@ class ListeningTest {
             up()
         }
         composeRule.waitForIdle()
-        assertTrue(shown("Night sky\nStars"))
+        assertTrue(shown("Night sky"))
     }
 
     @Test
@@ -3744,6 +3744,29 @@ class ListeningTest {
     }
 
     @Test
+    fun anotherReleaseNamedInWideBracketsOrAfterALongDashKeepsItsWordsToo() {
+        // Issue #1575: Shazam may write the release's tag in full-width brackets, 【】 or after an em dash.
+        val hearing = FakeHearing()
+        demoWords(hearing)
+        hearing.song("Demo", 41.0)
+        hearing.song("Demo", 41.0)
+        waitUntil(TIMEOUT_MS) { lit("Demo three") }
+        val asked = fake.requestedUrls.size
+        listOf("Demo（Live at Home）", "Demo【Live at Home】", "Demo〔Live at Home〕", "Demo — Live at Home", "Demo—Live at Home").forEachIndexed { at, release ->
+            hearing.song(release, 42.0 + at)
+        }
+        // Two listens for the song, then one each: the next listen is asked once the last is taken.
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 9 }
+        composeRule.waitForIdle()
+        assertTrue(lit("Demo three"))
+        assertTrue(fake.requestedUrls.drop(asked).none { "Live" in java.net.URLDecoder.decode(it, "UTF-8") })
+        assertEquals("Demo", HistoryStore(prefs()).load().first().metadata.title)
+        // A name quoted in 「」 is another song, not a release of it.
+        hearing.song("Demo「Live at Home」", 48.0)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "Demo「Live at Home」" }
+    }
+
+    @Test
     fun anotherSongHeardNearWhereTheSongShownIsTakesOverAsItsNoReleaseOfIt() {
         // As on a phone: a song in the room was named, then the one the phone plays was heard again and
         // again, well into it and 6 seconds from where the one shown had got to.
@@ -3923,18 +3946,22 @@ class ListeningTest {
     }
 
     @Test
-    fun aVersionNamedInBracketsOrAfterADashTheTitleReaderDoesntReadTakesOverAsBefore() {
-        // The title reader only reads ASCII brackets and the first two dashes: a known issue, as on main.
+    fun aVersionNamedInWideBracketsOrAfterAnEmDashWhileTheSongShownStillPlaysIsKeptToo() {
+        // Issue #1575: versions named in full-width brackets, 【】, 〔〕 or after an em dash are read as versions of the song shown.
         val hearing = FakeHearing()
         versionsWords(hearing, 36.0)
-        hearing.song("$LANTERNS（Night Remix）", 81.0, lengthMs = 336_000)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS（Night Remix）" }
-        // The song itself again, heard twice as a skip is believed, takes the words back the same way.
-        hearing.song(LANTERNS, 36.0, lengthMs = LANTERNS_MS)
-        hearing.song(LANTERNS, 36.0, lengthMs = LANTERNS_MS)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == LANTERNS && hearing.listens >= 7 }
-        hearing.song("$LANTERNS — Night Remix", 81.0, lengthMs = 336_000)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS — Night Remix" }
+        val asked = fake.requestedUrls.size
+        val versions = listOf(
+            "$LANTERNS（Night Remix）", "$LANTERNS【Night Remix】", "$LANTERNS〔Night Remix〕",
+            "$LANTERNS — Night Remix", "$LANTERNS—Remix",
+        )
+        versions.forEachIndexed { at, version ->
+            hearing.heard(version, 81.0 + at, listens = 5 + at, lengthMs = 336_000)
+        }
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        // A name quoted in 「」 is another song, not a version of the song shown.
+        hearing.song("$LANTERNS「Night Remix」", 86.0, lengthMs = 336_000)
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == "$LANTERNS「Night Remix」" }
     }
 
     @Test
@@ -7560,14 +7587,14 @@ class ListeningTest {
     @Test
     fun theWordsAreClosedByASwipeDownFromTheTopNotByPullingThemDown() {
         wordsOf(null, "Night sky\\nStars")
-        waitUntil(TIMEOUT_MS) { shown("Night sky\nStars") }
+        waitUntil(TIMEOUT_MS) { shown("Night sky") }
         // Pulled down from the first line, they only scroll, which they can't: they stay.
-        composeRule.onNode(hasText("Night sky\nStars")).performTouchInput { swipeDown() }
+        composeRule.onNode(hasText("Night sky")).performTouchInput { swipeDown() }
         composeRule.waitForIdle()
-        assertTrue(shown("Night sky\nStars"))
+        assertTrue(shown("Night sky"))
         // From the top of the screen, it closes them.
         composeRule.onRoot().performTouchInput { swipeDown() }
-        waitUntil(TIMEOUT_MS) { !shown("Night sky\nStars") }
+        waitUntil(TIMEOUT_MS) { !shown("Night sky") }
     }
 
     @Test
@@ -8730,7 +8757,7 @@ class ListeningTest {
     @Test
     fun chordsSwitchedOnShowOverTheWordsFromNowOn() {
         wordsOf(null, "Walking down the river road\\nSinging to the morning light")
-        waitForText("Walking down the river road\nSinging to the morning light")
+        waitForText("Walking down the river road")
         val words = fake.handler
         var up = false
         val page = { content: String ->
@@ -9208,7 +9235,7 @@ class ListeningTest {
     @Test
     fun wordsKeptBeforeTheirHeadingWasLeftOutShowWithoutIt() {
         wordsOf(null, "Walking down the river road\\nSinging to the morning light")
-        waitForText("Walking down the river road\nSinging to the morning light")
+        waitForText("Walking down the river road")
         // Kept once they're timed, by a second copy from LRCLIB, which may still be on its way when the app's left.
         composeRule.runOnIdle { checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop() }
         waitUntil(TIMEOUT_MS) { File(app.cacheDir, "kept_words.json").let { it.isFile && "river road" in it.readText() } }
@@ -9250,7 +9277,7 @@ class ListeningTest {
     /** Words kept, then changed as they would have been before a fix, by [before] in what they were worked out with read as [after]: they're worked out again. */
     private fun keptBeforeAFix(before: String, after: String) {
         wordsOf(null, "Walking down the river road\\nSinging to the morning light")
-        waitForText("Walking down the river road\nSinging to the morning light")
+        waitForText("Walking down the river road")
         composeRule.runOnIdle { checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop() }
         waitUntil(TIMEOUT_MS) { File(app.cacheDir, "kept_words.json").let { it.isFile && "river road" in it.readText() } }
         composeRule.settle(checkNotNull(controller) { "Expected controller to be non-null" }.get())
@@ -9278,7 +9305,7 @@ class ListeningTest {
     @Test
     fun chordsSwitchedOffStopBeingLookedUp() {
         wordsOf(null, "Walking down the river road\\nSinging to the morning light")
-        waitForText("Walking down the river road\nSinging to the morning light")
+        waitForText("Walking down the river road")
         val words = fake.handler
         val searches = java.util.concurrent.atomic.AtomicInteger()
         val page = { content: String ->

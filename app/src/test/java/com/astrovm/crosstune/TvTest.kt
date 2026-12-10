@@ -9,6 +9,9 @@ import android.content.IntentFilter
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
@@ -24,6 +27,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -54,8 +58,10 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -64,6 +70,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
 import org.robolectric.RuntimeEnvironment
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -504,6 +511,26 @@ class TvTest {
     }
 
     private fun focused() = composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+
+    /**
+     * Waits for [title]'s card, matched where it goes. The fakes answer at once, so it's there as soon as the press is
+     * handled; one that never comes says what was shown instead and where the remote was, rather than only the time.
+     */
+    private fun awaitCard(title: String) {
+        try {
+            composeRule.waitUntil(5_000) { model().uiState.result?.title == title && !model().uiState.isMatching }
+        } catch (timeout: ComposeTimeoutException) {
+            val state = model().uiState
+            val remote = composeRule.onAllNodes(isFocused()).fetchSemanticsNodes().map {
+                it.config.getOrElseNullable(SemanticsProperties.Text) { null }?.joinToString() ?: it.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }?.joinToString()
+            }
+            throw AssertionError(
+                "No card for $title: result ${state.result?.title}, matching ${state.isMatching}, loading ${state.isLoading}, " +
+                    "picker ${state.showDestinationPicker}, error ${state.error}, remote on $remote",
+                timeout
+            )
+        }
+    }
 
     private fun pressOnFocused(key: Key) {
         focused().performKeyInput { pressKey(key) }
@@ -1000,7 +1027,7 @@ class TvTest {
         // The middle one, so rows stay above and below where it was, for Android to move the remote to.
         composeRule.onNode(hasText("Song 2") and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 2" && !model().uiState.isMatching }
+        awaitCard("Song 2")
         composeRule.waitForIdle()
         focused().assert(hasAnyAncestor(hasTestTag(RESULT_TAG)) and hasClickAction())
     }
@@ -1328,7 +1355,7 @@ class TvTest {
         launch()
         composeRule.onNode(hasText("Song 2") and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 2" && !model().uiState.isMatching }
+        awaitCard("Song 2")
         composeRule.waitForIdle()
         val activity = checkNotNull(controller).get()
         activity.onBackPressedDispatcher.onBackPressed()
@@ -1346,8 +1373,10 @@ class TvTest {
         launch()
         val row = composeRule.onNode(hasText("Song 1") and hasClickAction())
         row.performScrollTo().requestFocus()
+        // The press opens what the remote is on, so it has to be the row.
+        row.assertIsFocused()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 1" && !model().uiState.isMatching }
+        awaitCard("Song 1")
         composeRule.waitForIdle()
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
         row.assertIsFocused()
@@ -1506,7 +1535,7 @@ class TvTest {
         launch()
         composeRule.onNode(hasText("Song 1") and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 1" && !model().uiState.isMatching }
+        awaitCard("Song 1")
         composeRule.waitForIdle()
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
         composeRule.waitForIdle()
@@ -1523,7 +1552,7 @@ class TvTest {
         launch()
         composeRule.onNode(hasText("Song 2") and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 2" && !model().uiState.isMatching }
+        awaitCard("Song 2")
         composeRule.waitForIdle()
         // With links not shown in Crosstune, ▶ opens the song in the user's app, and Song 2's card stays.
         val play = composeRule.onNode(hasContentDescription(string(R.string.history_open, "Song 1")) and hasClickAction())
@@ -1781,5 +1810,208 @@ class TvTest {
         composeRule.waitUntil(5_000) { model().uiState.player == null }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).assertIsNotFocused()
+    }
+
+    private fun addAnAppOrSite() = composeRule.onNode(hasText(string(R.string.add_custom_destination_button)) and hasClickAction())
+
+    private fun nameField() = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label)))
+
+    private fun formButton(id: Int) = composeRule.onNode(hasText(string(id)) and hasClickAction())
+
+    @Test
+    fun onATvTheRemoteGoesIntoTheFormForAnotherAppOrSiteAndBackToItsButton() {
+        settingsByRemote(R.string.settings_custom_title)
+        // Coming to the page, the remote is left where the page puts it.
+        addAnAppOrSite().performScrollTo().assertIsNotFocused()
+        addAnAppOrSite().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        nameField().assertIsFocused()
+        formButton(R.string.cancel_button).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        addAnAppOrSite().assertIsFocused()
+
+        // Added, it's back on the button too, under the new one.
+        pressOnFocused(Key.DirectionCenter)
+        nameField().performTextReplacement("Word Finder")
+        composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label))).performTextReplacement("https://words.example/search?q={query}")
+        formButton(R.string.add_button).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        assertTrue(shown("Word Finder"))
+        addAnAppOrSite().assertIsFocused()
+    }
+
+    /** Whether the button is there yet, and has the remote. */
+    private fun addHasTheRemote() = composeRule.onAllNodes(hasText(string(R.string.add_custom_destination_button)) and hasClickAction()).fetchSemanticsNodes()
+        .any { it.config.getOrElseNullable(SemanticsProperties.Focused) { null } == true }
+
+    @Test
+    fun onATvTheFormOpenedAgainAsItFadesOutStillTakesTheRemoteIntoIt() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        nameField().assertIsFocused()
+        // A frame at a time, so the second press lands while the form is still going.
+        composeRule.mainClock.autoAdvance = false
+        formButton(R.string.cancel_button).performScrollTo().requestFocus()
+        formButton(R.string.cancel_button).performKeyInput { pressKey(Key.DirectionCenter) }
+        var frames = 0
+        while (!addHasTheRemote() && frames < 20) {
+            composeRule.mainClock.advanceTimeByFrame()
+            frames++
+        }
+        assertTrue("Add app or site has the remote after $frames frames", addHasTheRemote())
+        // Still there, fading out.
+        nameField().assertExists()
+        addAnAppOrSite().performKeyInput { pressKey(Key.DirectionCenter) }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        nameField().assertIsFocused()
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h900dp", fontScale = 2f)
+    fun inANarrowWindowAtTheBiggestFontTheRemoteGoesFromAddDownToCancelAndBack() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val add = formButton(R.string.add_button)
+        val cancel = formButton(R.string.cancel_button)
+        cancel.performScrollTo()
+        // One over the other, Add on top.
+        assertTrue(add.getBoundsInRoot().bottom <= cancel.getBoundsInRoot().top)
+        add.requestFocus()
+        pressOnFocused(Key.DirectionDown)
+        cancel.assertIsFocused()
+        pressOnFocused(Key.DirectionUp)
+        add.assertIsFocused()
+        // Beside them is nothing of theirs: the remote stays on the button.
+        for (key in listOf(Key.DirectionLeft, Key.DirectionRight)) {
+            pressOnFocused(key)
+            assertEquals(string(R.string.add_button), remoteOn())
+        }
+        cancel.requestFocus()
+        for (key in listOf(Key.DirectionLeft, Key.DirectionRight)) {
+            pressOnFocused(key)
+            assertEquals(string(R.string.cancel_button), remoteOn())
+        }
+    }
+
+    @Test
+    fun onATvTheRemoteGoesDownThroughTheFormsFieldsToItsButtonsAndBackUp() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val address = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
+        nameField().assertIsFocused()
+        // Keys other than up and down are the field's, to type and move its cursor with.
+        pressOnFocused(Key.A)
+        nameField().assert(hasText("a"))
+        pressOnFocused(Key.DirectionLeft)
+        nameField().assertIsFocused()
+        pressOnFocused(Key.DirectionDown)
+        address.assertIsFocused()
+        // Down from the last field is the form's main action, Add, though Cancel is under it too.
+        pressOnFocused(Key.DirectionDown)
+        assertEquals(string(R.string.add_button), remoteOn())
+        pressOnFocused(Key.DirectionUp)
+        address.assertIsFocused()
+        // A keyboard's Tab goes on in the order they're read, Cancel first.
+        pressOnFocused(Key.Tab)
+        assertEquals(string(R.string.cancel_button), remoteOn())
+        address.requestFocus()
+        pressOnFocused(Key.DirectionUp)
+        nameField().assertIsFocused()
+    }
+
+    /** Where the cursor is in a field. */
+    private fun SemanticsNodeInteraction.cursor(): TextRange = fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+    @Test
+    fun onATvUpOrDownTakesTheRemoteOneStepAndLeavesTheFieldItLeftAsItWas() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val address = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
+        nameField().performTextInput("Words")
+        nameField().performTextInputSelection(TextRange(0))
+        nameField().assertIsFocused()
+        // Under Name are Address and then the buttons: one press is one step, to Address, and Name's cursor stays put.
+        pressOnFocused(Key.DirectionDown)
+        address.assertIsFocused()
+        assertEquals(TextRange(0), nameField().cursor())
+        // Over Address are Name and then Back: one press is one step, back to Name, and Address's cursor stays put.
+        val end = address.cursor()
+        pressOnFocused(Key.DirectionUp)
+        nameField().assertIsFocused()
+        assertEquals(end, address.cursor())
+    }
+
+    /** A press of [keyCode] from a remote's D-pad, as Android sends it, rather than from a keyboard. */
+    private fun dpad(keyCode: Int) {
+        val window = checkNotNull(controller).get().window
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            window.decorView.dispatchKeyEvent(KeyEvent(0L, 0L, action, keyCode, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_DPAD))
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun onATvARemotesDPadGoesThroughTheFormsFieldsOneAtATime() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val address = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
+        nameField().assertIsFocused()
+        // A field moves on from a D-pad itself; moved on here as well, the remote would skip Address.
+        dpad(KeyEvent.KEYCODE_DPAD_DOWN)
+        address.assertIsFocused()
+        dpad(KeyEvent.KEYCODE_DPAD_UP)
+        nameField().assertIsFocused()
+    }
+
+    /** What the node with the remote says: its words or its name for the screen reader; it fails if none has the remote. */
+    private fun remoteOn(): String {
+        val node = composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes().single()
+        return (node.config.getOrElseNullable(SemanticsProperties.Text) { null }?.map { it.text }
+            ?: node.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }).orEmpty().joinToString()
+    }
+
+    @Test
+    fun onATvTheRemoteAtTheFormsEdgesStaysOnThePage() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        nameField().assertIsFocused()
+        // Over the form there's only the page's Back.
+        pressOnFocused(Key.DirectionUp)
+        assertEquals(string(R.string.back_button), remoteOn())
+        // Under the buttons the page ends, so the remote stays where it is.
+        formButton(R.string.add_button).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionDown)
+        assertEquals(string(R.string.add_button), remoteOn())
+        formButton(R.string.cancel_button).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionDown)
+        assertEquals(string(R.string.cancel_button), remoteOn())
+    }
+
+    @Test
+    fun onATvTheRemoteGoesFromCancelAcrossToAddBesideIt() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val add = formButton(R.string.add_button)
+        val cancel = formButton(R.string.cancel_button)
+        cancel.performScrollTo().requestFocus()
+        assertEquals(add.getBoundsInRoot().top, cancel.getBoundsInRoot().top)
+        pressOnFocused(Key.DirectionRight)
+        add.assertIsFocused()
+        pressOnFocused(Key.DirectionLeft)
+        cancel.assertIsFocused()
+        // At the row's ends the remote stays in it, rather than jumping up the page.
+        pressOnFocused(Key.DirectionLeft)
+        assertEquals(string(R.string.cancel_button), remoteOn())
+        add.requestFocus()
+        pressOnFocused(Key.DirectionRight)
+        assertEquals(string(R.string.add_button), remoteOn())
     }
 }
