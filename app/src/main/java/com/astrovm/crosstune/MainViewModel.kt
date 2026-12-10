@@ -6275,17 +6275,17 @@ internal class MainViewModel(
     private fun readWords(lines: List<String>, kept: List<LineReading> = uiState.learning.lines, human: List<ReadingFix> = emptyList()) {
         val script = uiState.learning.script
         if (!uiState.learning.reads || script == null || readingsJob?.isActive == true) return
+        val song = uiState.lyricsFor
+        val priorHuman = human.ifEmpty { hearingReadings(song, lines)?.human.orEmpty() }
         viewModelScope.launchKept({ readingsJob = it }) {
             if (script == Script.JAPANESE) readWithUniDic()
             // Japanese loads its dictionary the first time, a moment better spent away from the screen.
-            val song = uiState.lyricsFor
             val read = withContext(systemDispatcher) { Readings.of(lines, script) }
             // The song's name and its artist's read the same way, to show how to say them.
             val names = song?.let { withContext(systemDispatcher) { Readings.of(listOf(it.title, it.artist), script) } }.orEmpty()
             // Read without UniDic while it may still come: read again with it, once it's here, when the words show again.
             val withoutUniDic = script == Script.JAPANESE && uniDic != null && Readings.uniDic == null
             val coming = puttingRight(script, song)
-            val priorHuman = human.ifEmpty { hearingReadings(song, foundLines)?.human.orEmpty() }
             val base = keeping(kept, Readings.corrected(read, priorHuman), coming + Reader.CHATGPT)
             val shown = forShown(lines, base) ?: return@launchKept
             uiState = uiState.copy(learning = uiState.learning.copy(lines = shown, names = names, readingsUnfinished = withoutUniDic))
@@ -6323,8 +6323,12 @@ internal class MainViewModel(
         fun shown() = withHeardReadings(base, fixes, human)
     }
 
+    @JvmName("hearingReadingLines")
+    private fun hearingReadings(song: MusicMetadata?, lines: List<String>): HeardReadingSheet? =
+        heardReadingSheet?.takeIf { song != null && uiState.learning.reads && sameSong(it.song, song) && it.lines == lines }
+
     private fun hearingReadings(song: MusicMetadata?, lines: List<LyricLine>): HeardReadingSheet? =
-        heardReadingSheet?.takeIf { song != null && uiState.learning.reads && sameSong(it.song, song) && it.lines == lines.map(LyricLine::text) }
+        hearingReadings(song, lines.map(LyricLine::text))
 
     /** The caller checks that this sheet still shows. The file holds readings, not model scores or sound. */
     private suspend fun keepHeardReadings(sheet: HeardReadingSheet, scores: ReadingScores) {
@@ -7238,7 +7242,6 @@ internal class MainViewModel(
         const val SINGING_LEAD_MS = 1_500L
         /** Words heard sung less off than this stay as they are: hearing them is about as exact. */
         const val SINGING_NUDGE_MS = 150L
-        /** Past this gap the lyric line may belong to another part of the heard window. */
         /** An app saying it plays from no further than this into the song, as it says it, starts it: where it says is sure. */
         const val SURE_START_MS = 1_500L
         /** An app's clock as far as this from where it was playing on to has jumped. */
