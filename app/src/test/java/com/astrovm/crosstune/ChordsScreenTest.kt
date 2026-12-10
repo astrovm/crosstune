@@ -293,6 +293,16 @@ class ChordsScreenTest {
     }
 
     @Test
+    fun readingsThatSpellOtherLettersThanAChordedLineAreLeftOff() {
+        // The readings are of the line with one more kanji, so over this one they'd sit over the wrong letters.
+        val text = "夜空の星を見上げて君を想う"
+        val sheet = ChordSheet(listOf(SheetLine(text, listOf(Chord(0, "Am"), Chord(3, "F")))), capo = 0, site = ChordSite.ULTIMATE_GUITAR, url = "https://tabs.ultimate-guitar.com/tab/x-1")
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(japanese(LyricLine(1_000, text), sheet), ScreenActions()) } }
+        assertEquals(listOf("Am", "F"), chordsOver(text))
+        assertNull(readingsOver(text))
+    }
+
+    @Test
     fun timedWordsThatSpellOtherLettersDontReplaceTheLineWithReadings() {
         val text = "夜空の星を見上げて君を想う夜"
         // Timed as another spelling of the line: the line is drawn as written, so chords and readings stay over their letters.

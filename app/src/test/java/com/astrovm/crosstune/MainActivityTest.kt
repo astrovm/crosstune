@@ -7542,15 +7542,19 @@ class MainActivityTest {
         openSettings(R.string.settings_links_title)
 
         click(string(R.string.add_custom_destination_button))
+        // Under the address, how to write it, until it's wrong: then what's wrong, in its place.
+        assertTextShown(string(R.string.custom_template_hint))
         composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label))).performTextReplacement("Word Finder")
         composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
             .performTextReplacement("https://words.example/search")
         click(string(R.string.add_button))
         assertTextShown(string(R.string.custom_template_invalid))
+        assertTextAbsent(string(R.string.custom_template_hint))
 
         composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
             .performTextReplacement("https://words.example/search?q={query}")
         assertTextAbsent(string(R.string.custom_template_invalid))
+        assertTextShown(string(R.string.custom_template_hint))
         click(string(R.string.add_button))
         assertTextShown("https://words.example/search?q={query}")
         click(string(R.string.back_button))

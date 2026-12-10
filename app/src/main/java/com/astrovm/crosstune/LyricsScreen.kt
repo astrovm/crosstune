@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import android.icu.lang.UCharacter
 import android.icu.lang.UCharacterCategory
+import android.icu.lang.UProperty
 import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.BringIntoViewSpec
@@ -121,6 +122,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.material3.Typography
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
@@ -2134,18 +2136,33 @@ private fun LoadingLines() {
 /** Words with no timings, read as a page. */
 @Composable
 private fun PlainLyrics(words: String, scale: Float, centered: Boolean) {
-    Text(
-        text = words,
-        style = MaterialTheme.typography.titleLarge.run { copy(fontSize = fontSize * scale, lineHeight = 34.sp * scale, textAlign = alignment(centered)) },
-        modifier = Modifier
+    val style = pageStyle(MaterialTheme.typography, scale, centered)
+    // A line to a text, so one with a word too wide for it is made smaller, or hyphenated, on its own. Only the lines on screen are laid
+    // out, each fitted as it comes on if it isn't yet, and the rest are fitted ahead, away from the screen.
+    val lines = remember(words, style) { words.lines().map { FitLine.Plain(AnnotatedString(it), style) } }
+    var room by remember { mutableIntStateOf(Constraints.Infinity) }
+    FitAhead(lines, room)
+    LazyColumn(
+        Modifier
             .fillMaxSize()
             .fadedEdges()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = BAR_ROOM)
             // The words are the point, so they read as one block rather than by line.
-            .semantics(mergeDescendants = true) {}
-    )
+            .semantics(mergeDescendants = true) {},
+        contentPadding = PaddingValues(start = LINE_MARGIN, end = LINE_MARGIN, top = 16.dp, bottom = BAR_ROOM)
+    ) {
+        items(lines) { line ->
+            LineRoom(Modifier.fillMaxWidth(), Alignment.TopStart) {
+                val seen = lineRoom
+                SideEffect { room = seen }
+                Text(line.text, style = rememberFittingStyle(line), modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
 }
+
+/** The plain page's words, at the reader's [scale]. */
+internal fun pageStyle(typography: Typography, scale: Float, centered: Boolean) =
+    typography.titleLarge.run { copy(fontSize = fontSize * scale, lineHeight = 34.sp * scale, textAlign = alignment(centered)) }
 
 /** The song as the words show it, [ms] ahead, so each line, its words and chords light that much before they're sung. */
 internal fun Following.ahead(ms: Long) = copy(clock = clock.copy(positionMs = clock.positionMs + ms))
@@ -2221,7 +2238,8 @@ private fun TimedLyrics(
         SystemClock.elapsedRealtime().let { now -> TimingLog.note("lit $active at $now pos ${state.following?.clock?.positionAt(now)}") }
         if (active >= 0) list.bringToThird(active, third)
     }
-    WordsList(lines, list, look, top = 24.dp, bottom = 160.dp) { index, line ->
+    val ahead = rememberLinesAhead(remember(lines) { lines.map { it.text } }, chords, state.learning, look, page = following == null, state.wordsCentered)
+    WordsList(lines, ahead, list, look, top = 24.dp, bottom = 160.dp) { index, line ->
         LyricLineText(
             line.text,
             words = line.words,
@@ -2266,7 +2284,7 @@ private fun LyricLines(state: UiState, onStudy: (Int) -> Unit) {
     val chords = rememberChords(state.chords, lines)
     val list = rememberLazyListState()
     val look = WordsLook.on(state.phone)
-    WordsList(lines, list, look, top = 16.dp, bottom = BAR_ROOM) { index, line ->
+    WordsList(lines, rememberLinesAhead(lines, chords, state.learning, look, page = true, state.wordsCentered), list, look, top = 16.dp, bottom = BAR_ROOM) { index, line ->
         LyricLineText(
             line, place = null, chords = chords.getOrNull(index), onSeek = null, onStudy = { onStudy(index) }, help = state.learning.helpFor(index),
             textScale = state.learning.wordsScale, centered = state.wordsCentered, look = look
@@ -2276,19 +2294,30 @@ private fun LyricLines(state: UiState, onStudy: (Int) -> Unit) {
 
 /** A song's [lines] down the screen, each no wider than reads well and fading out at the list's edges. */
 @Composable
-private fun <T> WordsList(lines: List<T>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, line: @Composable (Int, T) -> Unit) {
+private fun <T> WordsList(lines: List<T>, ahead: List<FitLine>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, line: @Composable (Int, T) -> Unit) {
+    // Each line fitted to the room a line has, away from the screen, so lines scrolled to are fitted by then.
+    var room by remember { mutableIntStateOf(Constraints.Infinity) }
+    FitAhead(ahead, room)
     LazyColumn(
         state = list,
-        contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = top, bottom = bottom),
+        contentPadding = PaddingValues(start = LINE_MARGIN, end = LINE_MARGIN, top = top, bottom = bottom),
         verticalArrangement = Arrangement.spacedBy(look.gap),
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxSize()
     ) {
         itemsIndexed(lines) { index, one ->
-            Box(Modifier.widthIn(max = look.width).fadedAtEdges(list, index)) { line(index, one) }
+            // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
+            LineRoom(Modifier.widthIn(max = look.width).fadedAtEdges(list, index), Alignment.TopStart) {
+                val seen = lineRoom
+                SideEffect { room = seen }
+                line(index, one)
+            }
         }
     }
 }
+
+/** The room on each side of a song's lines. */
+private val LINE_MARGIN = 24.dp
 
 /** Chords already placed over the lines they were for, so words opened again have theirs on the first frame. */
 @VisibleForTesting
@@ -2412,17 +2441,9 @@ private fun LyricLineText(
     val instead = help?.instead
     val alpha by animateFloatAsState(lineAlpha(place, waiting, coming), spring(stiffness = Spring.StiffnessLow), label = "line alpha")
     val scale by animateFloatAsState(if (lit || place == null) 1f else 0.94f, spring(dampingRatio = Spring.DampingRatioLowBouncy, stiffness = Spring.StiffnessLow), label = "line scale")
-    // Words with no timings, a page to read rather than lines to follow, are a little smaller.
-    val size = look.size * (if (place == null) 22f / 26f else 1f) * textScale
-    val style = MaterialTheme.typography.headlineSmall.copy(
-        fontSize = size,
-        // Rows of a line close together and lines further apart, so a line that wraps still reads as one.
-        lineHeight = size * WORDS_ROWS,
-        fontWeight = if (place == null) FontWeight.SemiBold else FontWeight.Bold,
-        // Rows of about even length, broken between words, so no word or kana is left alone on the last.
-        lineBreak = LineBreak.Heading,
-        textAlign = alignment(centered)
-    ).writing(text)
+    val base = lineStyle(MaterialTheme.typography.headlineSmall, look, page = place == null, textScale, centered, text)
+    val drawn = remember(text, instead, help, chords, base) { drawnLine(text, instead, help, chords, base) }
+    val style = rememberFittingStyle(drawn)
     Column(
         // The rows of a line are centered by their style; this centers the line where it's shorter than the screen.
         horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
@@ -2443,6 +2464,33 @@ private fun LyricLineText(
     ) {
         LineWords(text, instead, words, timeMs, nextMs, chords, following.takeIf { lit }, help, style)
         LineHelps(help, instead, style, look)
+    }
+}
+
+/** A line of [text]'s style, as big as [look] and the words' [scale] make it: on a [page], as it is while the song isn't followed, a little smaller. */
+internal fun lineStyle(headline: TextStyle, look: WordsLook, page: Boolean, scale: Float, centered: Boolean, text: String): TextStyle {
+    // Words with no timings, a page to read rather than lines to follow, are a little smaller.
+    val size = look.size * (if (page) 22f / 26f else 1f) * scale
+    return headline.copy(
+        fontSize = size,
+        // Rows of a line close together and lines further apart, so a line that wraps still reads as one.
+        lineHeight = size * WORDS_ROWS,
+        fontWeight = if (page) FontWeight.SemiBold else FontWeight.Bold,
+        // Rows of about even length, broken between words, so no word or kana is left alone on the last.
+        lineBreak = LineBreak.Heading,
+        textAlign = alignment(centered)
+    ).writing(text)
+}
+
+/** Each of [lines] as drawn, with [chords] and what helps read them as [learning] has it, and its style, for [FitAhead] to fit. */
+@Composable
+private fun rememberLinesAhead(lines: List<String>, chords: List<LineChords>, learning: Learning, look: WordsLook, page: Boolean, centered: Boolean): List<FitLine> {
+    val headline = MaterialTheme.typography.headlineSmall
+    return remember(lines, chords, learning, look, page, centered, headline) {
+        lines.mapIndexed { index, line ->
+            val help = learning.helpFor(index)
+            drawnLine(line, help?.instead, help, chords.getOrNull(index), lineStyle(headline, look, page, learning.wordsScale, centered, line))
+        }
     }
 }
 
@@ -2505,15 +2553,15 @@ private fun LineWords(
     help: LineHelp?,
     style: TextStyle
 ) {
-    val reading = help?.reading
+    val ruby = help?.rubyFor(text, chords)
+    val readingScale = help?.readingScale ?: READING_SCALE
     if (instead != null) {
         LineInstead(LyricLine(timeMs, text), instead, nextMs, chords, help, style)
     } else if (chords != null && !chords.isEmpty) {
         // Chords sit over the letters they're played on, above the readings when those show too.
-        val ruby = reading?.parts?.takeIf { help.readings && it.any { part -> part.reading != null } && it.joinToString("") { part -> part.text } == text }
-        ChordedLine(LyricLine(timeMs, text, words), nextMs, chords, sung, style, ruby, help?.readingScale ?: READING_SCALE)
-    } else if (help?.readings == true && reading != null && reading.parts.any { it.reading != null }) {
-        RubyLine(reading.parts, style, help.readingScale)
+        ChordedLine(LyricLine(timeMs, text, words), nextMs, chords, sung, style, ruby, readingScale)
+    } else if (ruby != null) {
+        RubyLine(ruby, style, readingScale)
     } else if (sung != null && words.isNotEmpty()) {
         SungWords(words, sung, style)
     } else {
@@ -2521,6 +2569,15 @@ private fun LineWords(
         Text(text = text.ifBlank { "♪" }, style = style, color = MaterialTheme.colorScheme.onSurface)
     }
 }
+
+/** A line's [text] as it's drawn, in [style]: in kana or Latin letters [instead], spaced out for the readings over it, or as it is, a gap as a note. */
+private fun drawnLine(text: String, instead: String?, help: LineHelp?, chords: LineChords?, style: TextStyle): FitLine =
+    if (instead != null) FitLine.Plain(AnnotatedString(instead), style)
+    else help?.rubyFor(text, chords)?.let { FitLine.Spaced(it, help.readingScale, style) } ?: FitLine.Plain(AnnotatedString(text.ifBlank { "♪" }), style)
+
+/** The readings over a line's [text], as switched on. Under [chords], only those that spell its own letters, or they'd sit over the wrong ones. */
+private fun LineHelp.rubyFor(text: String, chords: LineChords?): List<Ruby>? =
+    reading?.parts?.takeIf { readings && it.any { part -> part.reading != null } && (chords == null || chords.isEmpty || it.joinToString("") { part -> part.text } == text) }
 
 /** A [line] shown in kana or Latin letters [instead]: its chords move with the words they're over. */
 @Composable
@@ -2536,11 +2593,11 @@ private fun LineHelps(help: LineHelp?, instead: String?, style: TextStyle, look:
     val small = MaterialTheme.typography.bodyLarge.copy(fontSize = style.fontSize * 0.62f, lineHeight = style.lineHeight * 0.62f, textAlign = style.textAlign)
     // Shown in them already, they'd say it twice.
     if (help?.romanized == true) help.latin?.takeIf { it.isNotBlank() && it != instead }?.let {
-        Text(it, style = small, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(it, style = rememberFittingStyle(it, small), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     help?.translation?.let {
         val translated = MaterialTheme.typography.bodyLarge.copy(fontSize = TRANSLATION_SIZE * help.translationScale * look.translation, lineHeight = TRANSLATION_LINE * help.translationScale * look.translation, textAlign = style.textAlign)
-        Text(it, style = translated, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 2.dp))
+        Text(it, style = rememberFittingStyle(it, translated), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -3063,11 +3120,60 @@ private val TRANSLATION_LINE = 20.sp
 internal const val READING_GAP = 0.05f
 
 /**
- * What a line can wrap between: a word in Latin letters with the space after it, or, since
- * Japanese and Chinese wrap anywhere, a single character (Korean, spaced, wraps by word), keeping the marks that can't start a
- * line, like 。 or ー or small kana, with the one before.
+ * [parts] of a line as the study sheet lays them out: items no row may end inside, each the parts, or pieces of them, it shows side by side.
+ * A row ends only where the line breaker may end one, as the lines are fitted, each grapheme whole, and a part with a reading over it is never
+ * cut. Two more are kept together: what no row of Japanese starts with, as ー, a small kana, 々 or …, with what's before it, and Korean, which
+ * wraps by word.
  */
-private val WORDS = phoneRegex("""[\p{sc=Latin}\p{sc=Hangul}\p{N}'’.,!?:;&()\-]+\s*|\S[ーぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶ・、。，．！？」』）〕】]*\s*|\s+""")
+internal fun studyItems(parts: List<Ruby>): List<List<Ruby>> {
+    val line = parts.joinToString("") { it.text }
+    val ends = rowEnds(line)
+    val items = mutableListOf<MutableList<Ruby>>()
+    var start = 0
+    parts.forEach { part ->
+        val end = start + part.text.length
+        val cuts = if (part.reading == null) ends.filter { it in start + 1 until end }.sorted() else emptyList()
+        (listOf(start) + cuts).zip(cuts + end).forEach { (from, to) ->
+            val piece = part.copy(text = line.substring(from, to))
+            if (from in ends) items += mutableListOf(piece) else items.last() += piece
+        }
+        start = end
+    }
+    return items
+}
+
+/** Where a row of [line] may end in the study sheet: where the line breaker may end one, between graphemes, but for [keptTogether]. */
+private fun rowEnds(line: String): Set<Int> {
+    val graphemes = BreakIterator.getCharacterInstance().apply { setText(line) }
+    return lineBreaks(line).filterTo(HashSet()) { at -> graphemes.isBoundary(at) && !keptTogether(line, at) }
+}
+
+private fun keptTogether(line: String, at: Int) =
+    at in 1 until line.length && (startsNoRow(line, at) || korean(Character.codePointBefore(line, at)) && korean(line.codePointAt(at)))
+
+/**
+ * Whether what's at [at] in [line] is what no row of Japanese starts with, kept with what's before it. Only the first of a run of one mark is, or the
+ * first two of an ellipsis, as it's written in pairs: a long mark sung long, ーーーーー, then wraps rather than making the line smaller.
+ */
+internal fun startsNoRow(line: String, at: Int): Boolean {
+    val mark = line.codePointAt(at)
+    val kind = UCharacter.getIntPropertyValue(mark, UProperty.LINE_BREAK)
+    var run = 0
+    var before = at
+    while (before > 0 && Character.codePointBefore(line, before) == mark) {
+        run++
+        before -= Character.charCount(mark)
+    }
+    return kind in NO_ROW_START && run < if (kind == UCharacter.LineBreak.INSEPARABLE) 2 else 1
+}
+
+private fun korean(code: Int) = Character.UnicodeScript.of(code) == Character.UnicodeScript.HANGUL
+
+/**
+ * The line breaker's classes of what no row of Japanese starts with, though it may start one loosely: ー and small kana of every width and
+ * block, the repeat and middle marks and the wave dash, as 々, ・ and 〜, and ellipses.
+ */
+private val NO_ROW_START = setOf(UCharacter.LineBreak.CONDITIONAL_JAPANESE_STARTER, UCharacter.LineBreak.NONSTARTER, UCharacter.LineBreak.INSEPARABLE)
 
 /**
  * One line, open to study: what helps read it, its words to tap for their meaning and, signed in, examples, and what can be
@@ -3125,13 +3231,13 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
             // over the kanji, as in the lyrics.
             Box(modifier = Modifier.onFocusChanged { onAWord = it.hasFocus }) {
                 if (parts != null) {
-                    TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) }
+                    LineRoom(Modifier, Alignment.TopStart) { TappableRubyLine(parts, shownWords, state.word?.word, learning.readingScale) { actions.onLookUpWord(it, index) } }
                 } else {
                     TappableLine(text.ifBlank { "♪" }, words, state.word?.word) { actions.onLookUpWord(it, index) }
                 }
             }
-            reading?.latin(learning.romajiTyped)?.takeIf { it.isNotBlank() && it != reading.reading }?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            learning.translations.getOrNull(index)?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.primary) }
+            reading?.latin(learning.romajiTyped)?.takeIf { it.isNotBlank() && it != reading.reading }?.let { FittedText(it, MaterialTheme.typography.bodyLarge, MaterialTheme.colorScheme.onSurfaceVariant) }
+            learning.translations.getOrNull(index)?.let { FittedText(it, MaterialTheme.typography.bodyLarge, MaterialTheme.colorScheme.primary) }
             val signedIn = state.chatGpt.email != null
             AnimatedContent(targetState = state.word, transitionSpec = { fade() }, label = "word") { meaning ->
                 if (meaning != null) {
@@ -3210,7 +3316,16 @@ private fun TappableLine(text: String, words: List<Word>, picked: Word?, onPick:
             from = at + word.text.length
         }
     }
-    Text(line, style = MaterialTheme.typography.headlineSmall.writing(line.text), fontWeight = FontWeight.Bold, modifier = Modifier.testTag(STUDY_LINE_TAG))
+    // As wide as the line is laid out, so one with a word wider than that is made smaller to keep the word whole.
+    LineRoom(Modifier, Alignment.TopStart) {
+        Text(line, style = rememberFittingStyle(text, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold).writing(text)), modifier = Modifier.testTag(STUDY_LINE_TAG))
+    }
+}
+
+/** [text] in [style], or smaller where a word of it is wider than the width it's laid out in, so the word is whole. */
+@Composable
+private fun FittedText(text: String, style: TextStyle, color: Color) {
+    LineRoom(Modifier, Alignment.TopStart) { Text(text, style = rememberFittingStyle(text, style), color = color) }
 }
 
 /** [word] as a link to its meaning: underlined, or standing out in [highlight] once [picked]. */
@@ -3224,41 +3339,50 @@ private fun wordLink(word: Word, picked: Boolean, highlight: SpanStyle, onPick: 
 @Composable
 private fun TappableRubyLine(parts: List<Ruby>, words: List<Word>, picked: Word?, scale: Float, onPick: (Word) -> Unit) {
     val text = parts.joinToString("") { it.text }
-    // Where in the line each word is.
+    // Where in the line each word starts and ends.
     val spans = buildList {
         var from = 0
         words.forEach { word ->
             val at = text.indexOf(word.text, from).takeIf { it >= 0 } ?: return@forEach
-            add(at until at + word.text.length to word)
+            add(Triple(at, at + word.text.length, word))
             from = at + word.text.length
         }
     }
-    val style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold)
-    val over = readingStyle(style, scale)
     val highlight = SpanStyle(background = MaterialTheme.colorScheme.primaryContainer, color = MaterialTheme.colorScheme.onPrimaryContainer)
-    val rightToLeftApp = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val line = remember(parts, rightToLeftApp) {
-        // A part with a reading stays whole; one without wraps as the lyrics do, a word in Arabic or Hebrew whole.
-        val units = parts.flatMap { part -> if (part.reading == null) wordsWhole(WORDS.matchesIn(part.text).map { it.value }.toList()).map(::Ruby) else listOf(part) }
-        bidiLine(units.map(::listOf), rightToLeftApp)
+    val items = remember(parts) { studyItems(parts) }
+    // Sized so the widest item fits a row of the sheet with its readings, rather than being squeezed; one too wide even at the smallest size is cut
+    // where a line breaker may break it, see cut.
+    val fit = rememberStudyFit(items, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), scale)
+    StudyRows(fit.items, fit.style, scale, Modifier.testTag(STUDY_LINE_TAG)) { start, piece ->
+        val end = start + piece.text.length
+        // Each word the piece has letters of a link to it, over just those, as a piece can hold two words, or start with a quote.
+        buildAnnotatedString {
+            append(piece.text)
+            spans.forEach { (from, to, word) ->
+                val shared = maxOf(from, start) until minOf(to, end)
+                if (!shared.isEmpty()) addLink(wordLink(word, word == picked, highlight, onPick), shared.first - start, shared.last + 1 - start)
+            }
+        }
     }
+}
+
+/**
+ * A line's [items] as the study sheet lays them out in [style]: side by side, each flowing onto the next row whole, each piece of one with its
+ * reading over it, [scale] times its size, in the order the bidi algorithm reads each row. A piece is drawn as [shown] makes it from where it
+ * starts in the line.
+ */
+@Composable
+internal fun StudyRows(items: List<List<Ruby>>, style: TextStyle, scale: Float, modifier: Modifier, shown: (Int, Ruby) -> AnnotatedString) {
+    val over = readingStyle(style, scale)
+    val rightToLeftApp = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val line = remember(items, rightToLeftApp) { bidiLine(items, rightToLeftApp) }
     val measurer = rememberTextMeasurer()
     val space = remember(measurer, style) { measurer.measure(" ", style).multiParagraph.maxIntrinsicWidth.roundToInt() }
     // Arabic or Hebrew words in the line read right to left, as they would in one Text of it.
-    BidiRows(line, space, Modifier.testTag(STUDY_LINE_TAG)) { piece ->
-        val end = piece.start + piece.text.length
-        // Each word the piece has letters of a link over just those, so a comma or question mark after a word isn't part of it.
-        val shown = buildAnnotatedString {
-            append(piece.text)
-            spans.forEach { (range, word) ->
-                val from = maxOf(range.first, piece.start)
-                val to = minOf(range.last + 1, end)
-                if (from < to) addLink(wordLink(word, word == picked, highlight, onPick), from - piece.start, to - piece.start)
-            }
-        }
+    BidiRows(line, space, modifier) { piece ->
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             if (piece.reading != null) Text(piece.reading, style = over, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(shown, style = style.copy(textDirection = piece.direction))
+            Text(shown(piece.start, Ruby(piece.text, piece.reading)), style = style.copy(textDirection = piece.direction))
         }
     }
 }
