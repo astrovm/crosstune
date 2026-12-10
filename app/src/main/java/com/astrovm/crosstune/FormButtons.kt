@@ -2,7 +2,7 @@ package com.astrovm.crosstune
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -147,7 +147,10 @@ internal fun Form(content: @Composable FormInView.() -> Unit) {
     val inView = remember { FormInView() }
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
     LaunchedEffect(inView.typedIn, keyboard, inView.tall) { inView.show() }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp).then(inView.frame)) {
+    FormColumn(
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp).then(inView.frame),
+        verticalArrangement = Arrangement.Top
+    ) {
         inView.content()
     }
 }

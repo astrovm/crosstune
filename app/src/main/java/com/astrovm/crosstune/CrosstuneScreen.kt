@@ -804,7 +804,7 @@ internal fun Page(
                 .padding(start = PageGutter, end = PageGutter)
         ) {
             top()
-            CompositionLocalProvider(LocalPageEnd provides end) { content() }
+            CompositionLocalProvider(LocalPageEnd provides end, LocalFormPage provides scrollState) { content() }
             // Room under the last row, clear of the navigation bar where no bar at the bottom of the screen already is:
             // what's measured under it is what the bars at the bottom haven't taken of it.
             Spacer(
