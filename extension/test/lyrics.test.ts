@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findLyrics, parseLrc, type Lyrics, type Song } from "../src/lyrics.ts";
+import { leadArtist } from "../src/names.ts";
 import { fixture, internet, type Answer, type Internet } from "./support.ts";
 
 const LRCLIB = "https://lrclib.net/api/search";
@@ -428,4 +429,91 @@ test("LRCLIB falls back to the lead artist for multi-artist credits without weak
   const single = internet([...nothing]);
   assert.deepEqual(await find({ title: "Love Song", artist: "  Nonpalidece  ", lengthMs: 267_000 }, single), { kind: "none" });
   assert.equal(single.asked.filter((url) => url.startsWith(LRCLIB)).length, 1);
+
+  // Full-artist well-timed fitting match short-circuits without querying the lead artist.
+  const fullTimed = { trackName: "Love Song", artistName: credit, duration: 266, syncedLyrics: "[00:10.00] Full credit timed" };
+  const fullTimedNet = internet([
+    [LRCLIB, (url) => (new URL(url).searchParams.get("artist_name") === credit ? JSON.stringify([fullTimed]) : JSON.stringify([rightTake]))],
+    ...nothing.slice(1),
+  ]);
+  assert.equal(found(await find(song, fullTimedNet)).words, "Full credit timed");
+  assert.deepEqual(fullTimedNet.asked.filter((url) => url.startsWith(LRCLIB)).map((url) => new URL(url).searchParams.get("artist_name")), [credit]);
+
+  // Full-artist instrumental short-circuits without querying the lead artist.
+  const fullInstrumental = { trackName: "Love Song", artistName: credit, instrumental: true };
+  const fullInstNet = internet([
+    [LRCLIB, (url) => (new URL(url).searchParams.get("artist_name") === credit ? JSON.stringify([fullInstrumental]) : JSON.stringify([rightTake]))],
+    ...nothing.slice(1),
+  ]);
+  assert.deepEqual(await find(song, fullInstNet), { kind: "instrumental" });
+  assert.deepEqual(fullInstNet.asked.filter((url) => url.startsWith(LRCLIB)).map((url) => new URL(url).searchParams.get("artist_name")), [credit]);
+
+  // Other-take full-artist match upgrades when lead-artist has matching duration, and stays when lead-artist has no duration.
+  const fullOtherTake = { trackName: "Love Song", artistName: credit, duration: 238, syncedLyrics: "[00:05.00] Full other take" };
+  const leadTimedNoLength = { trackName: "Love Song", artistName: "Nonpalidece", syncedLyrics: "[00:10.00] Timed no length" };
+  const upgradedOtherNet = internet([
+    [LRCLIB, (url) => JSON.stringify([new URL(url).searchParams.get("artist_name") === credit ? fullOtherTake : rightTake])],
+    ...nothing.slice(1),
+  ]);
+  assert.equal(found(await find(song, upgradedOtherNet)).words, "Escucha bien");
+
+  const keptOtherNoLengthNet = internet([
+    [LRCLIB, (url) => JSON.stringify([new URL(url).searchParams.get("artist_name") === credit ? fullOtherTake : leadTimedNoLength])],
+    ...nothing.slice(1),
+  ]);
+  assert.equal(found(await find(song, keptOtherNoLengthNet)).words, "Full other take");
+
+  // Wrong-artist result returned under the lead-artist query is rejected.
+  const wrongArtist = { trackName: "Love Song", artistName: "Sara Bareilles", duration: 267, syncedLyrics: "[00:10.00] Wrong artist" };
+  const wrongArtistNet = internet([
+    [LRCLIB, (url) => (new URL(url).searchParams.get("artist_name") === credit ? "[]" : JSON.stringify([wrongArtist]))],
+    ...nothing.slice(1),
+  ]);
+  assert.deepEqual(await find(song, wrongArtistNet), { kind: "none" });
+});
+
+test("leadArtist extracts the first artist only when the credit names more than one", () => {
+  assert.equal(leadArtist("Nonpalidece, Fito Páez, Fabiana Cantilo & Dean Fraser"), "Nonpalidece");
+  assert.equal(leadArtist("Lil Nas X feat. Billy Ray Cyrus"), "Lil Nas X");
+  assert.equal(leadArtist("Lil Nas X & Billy Ray Cyrus"), "Lil Nas X");
+  assert.equal(leadArtist("Static-X & Band"), "Static-X");
+  assert.equal(leadArtist("&TEAM & Band"), "&TEAM");
+  assert.equal(leadArtist("Band feat. Guest"), "Band");
+  assert.equal(leadArtist("Band (feat. Guest)"), "Band");
+  assert.equal(leadArtist("Band（feat. Guest）"), "Band");
+  assert.equal(leadArtist("Band［feat. Guest］"), "Band");
+  assert.equal(leadArtist("Artist A with Artist B"), "Artist A");
+  assert.equal(leadArtist("Zion y Lennox"), "Zion");
+  assert.equal(leadArtist("A，B"), "A");
+  assert.equal(leadArtist("A ＆ B"), "A");
+  assert.equal(leadArtist("A、B"), "A");
+  assert.equal(leadArtist("A；B"), "A");
+  assert.equal(leadArtist("A ＋ B"), "A");
+  assert.equal(leadArtist("A ／ B"), "A");
+
+  for (const single of [
+    "X JAPAN",
+    "X Ambassadors",
+    "  with Corvo",
+    "&TEAM",
+    "Lil Nas X",
+    "Static-X",
+    "Generation X",
+    "Corvo with ",
+    "Band feat.",
+    "Band feat. ",
+    "Band (feat.)",
+    "feat. Guest",
+    "feat. Guest & Band",
+    "(feat. Guest)",
+    "!!! & Band",
+    "Band & !!!",
+    "Band & ",
+    "Nonpalidece",
+    "  Nonpalidece  ",
+    "",
+    "&",
+  ]) {
+    assert.equal(leadArtist(single), undefined, single);
+  }
 });

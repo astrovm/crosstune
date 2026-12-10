@@ -4845,19 +4845,87 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun rejectedInstrumentalLeadArtistFallbackDoesNotMarkFullArtistWords() {
+        val credit = "Nonpalidece, Fito Páez & Dean Fraser"
+        val song = MusicMetadata("Love Song", credit, lengthMs = 267_000)
+        val fullUntimed = lasting(answer("Love Song", credit, "Plain full credit"), 267.0)
+        val leadInstrumental = lasting(instrumentalCopy("Love Song", "Nonpalidece"), 267.0)
+        val leadTimed = lasting(answer("Love Song", "Nonpalidece", "", synced = "[00:10.00] Escucha bien\n[00:20.00] Esta canción"), 266.0)
+
+        fun ask(fullBody: String, leadBody: String): Lyrics {
+            fake.requestedUrls.clear()
+            fake.handler = { request ->
+                val url = request.url
+                when {
+                    url.host == "lrclib.net" && url.queryParameter("artist_name") == credit -> FakeSpotify.html(request, fullBody)
+                    url.host == "lrclib.net" && url.queryParameter("artist_name") == "Nonpalidece" -> FakeSpotify.html(request, leadBody)
+                    url.encodedPath == "/api/search/get" -> FakeSpotify.html(request, """{"result":{}}""")
+                    else -> FakeSpotify.html(request, """{"results":[]}""")
+                }
+            }
+            return found(song)
+        }
+
+        // Rejected instrumental fallback keeps full-artist words without leaking Marks.marked onto them.
+        val kept = ask("[$fullUntimed]", "[$leadInstrumental,$leadInstrumental]") as Lyrics.Found
+        assertEquals("Plain full credit", kept.words)
+        assertFalse(kept.markedInstrumental)
+
+        // Chosen fallback with instrumental copies propagates Marks.marked to the chosen result.
+        val markedFound = ask("[]", "[$leadInstrumental,$leadInstrumental,$leadTimed]") as Lyrics.Found
+        assertEquals("Escucha bien\nEsta canción", markedFound.words)
+        assertTrue(markedFound.markedInstrumental)
+
+        // Chosen instrumental fallback when full credit had none stays LikelyInstrumental.
+        assertEquals(Lyrics.LikelyInstrumental, ask("[]", "[$leadInstrumental,$leadInstrumental]"))
+    }
+
+    @Test
     fun leadArtistExtractsFirstArtistOnlyWhenCreditNamesMoreThanOne() {
         assertEquals("Nonpalidece", SongNames.leadArtist("Nonpalidece, Fito Páez, Fabiana Cantilo & Dean Fraser"))
         assertEquals("Band", SongNames.leadArtist("Band feat. Guest"))
+        assertEquals("Band", SongNames.leadArtist("Band  feat. Guest"))
+        assertEquals("Band", SongNames.leadArtist("Band featuring Guest"))
         assertEquals("Band", SongNames.leadArtist("Band (feat. Guest)"))
+        assertEquals("Band", SongNames.leadArtist("Band ( feat. Guest)"))
+        assertEquals("Band (UK)", SongNames.leadArtist("Band (UK) (feat. Guest)"))
+        assertEquals("Band", SongNames.leadArtist("Band（feat. Guest）"))
+        assertEquals("Band", SongNames.leadArtist("Band［feat. Guest］"))
+        assertEquals("Lil Nas X", SongNames.leadArtist("Lil Nas X feat. Billy Ray Cyrus"))
+        assertEquals("Lil Nas X", SongNames.leadArtist("Lil Nas X & Billy Ray Cyrus"))
+        assertEquals("Static-X", SongNames.leadArtist("Static-X & Band"))
+        assertEquals("&TEAM", SongNames.leadArtist("&TEAM & Band"))
+        assertEquals("FTISLAND", SongNames.leadArtist("FTISLAND & Band"))
         assertEquals("Artist A", SongNames.leadArtist("Artist A with Artist B"))
         assertEquals("Zion", SongNames.leadArtist("Zion y Lennox"))
+        assertEquals("A", SongNames.leadArtist("A，B"))
+        assertEquals("A", SongNames.leadArtist("A ＆ B"))
+        assertEquals("A", SongNames.leadArtist("A、B"))
+        assertEquals("A", SongNames.leadArtist("A；B"))
+        assertEquals("A", SongNames.leadArtist("A ＋ B"))
+        assertEquals("A", SongNames.leadArtist("A ／ B"))
         assertNull(SongNames.leadArtist("Nonpalidece"))
         assertNull(SongNames.leadArtist("  Nonpalidece  "))
         assertNull(SongNames.leadArtist("&TEAM"))
         assertNull(SongNames.leadArtist("X JAPAN"))
+        assertNull(SongNames.leadArtist("X Ambassadors"))
+        assertNull(SongNames.leadArtist("  with Corvo"))
+        assertNull(SongNames.leadArtist("Lil Nas X"))
+        assertNull(SongNames.leadArtist("Static-X"))
+        assertNull(SongNames.leadArtist("Generation X"))
+        assertNull(SongNames.leadArtist("Corvo with "))
+        assertNull(SongNames.leadArtist("Band feat."))
+        assertNull(SongNames.leadArtist("Band feat. "))
+        assertNull(SongNames.leadArtist("Band (feat.)"))
+        assertNull(SongNames.leadArtist("Band (feat. Guest"))
+        assertNull(SongNames.leadArtist("feat. Guest"))
+        assertNull(SongNames.leadArtist("feat. Guest & Band"))
+        assertNull(SongNames.leadArtist("(feat. Guest)"))
         assertNull(SongNames.leadArtist(""))
         assertNull(SongNames.leadArtist("&"))
+        assertNull(SongNames.leadArtist("Band & "))
         assertNull(SongNames.leadArtist("!!! & Band"))
+        assertNull(SongNames.leadArtist("Band & !!!"))
     }
 
     private companion object {

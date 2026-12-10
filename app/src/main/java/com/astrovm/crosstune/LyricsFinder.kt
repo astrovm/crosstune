@@ -1579,8 +1579,13 @@ internal class LyricsFinder(
             kept = first as? Lyrics.Found
             if (!needsLeadArtist(first, metadata)) return@withTimeoutOrNull first
             val lead = SongNames.leadArtist(metadata.artist) ?: return@withTimeoutOrNull first
-            val fallback = lrclib(metadata.copy(artist = lead), metadata, timeoutMs) ?: Lyrics.Unavailable
-            betterLrclib(first, fallback, metadata)
+            val fallbackMarks = Marks()
+            val fallback = withContext(fallbackMarks) {
+                lrclib(metadata.copy(artist = lead), metadata, timeoutMs)
+            } ?: Lyrics.Unavailable
+            val chosen = betterLrclib(first, fallback, metadata)
+            if (chosen === fallback && fallbackMarks.marked) currentCoroutineContext()[Marks]?.marked = true
+            chosen
         } ?: kept ?: Lyrics.Unavailable
     }
 
