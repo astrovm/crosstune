@@ -149,6 +149,33 @@ class SlowSheetsTest {
         assertTrue(compose.onAllNodesWithText("Words 1, line 0").fetchSemanticsNodes().isNotEmpty())
     }
 
+    @Test
+    fun aSecondFingerComingDownDoesNotDelayAnEarlierHeldPress() {
+        lines()
+        compose.mainClock.autoAdvance = false
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        flicked()
+        val half = android.view.ViewConfiguration.getLongPressTimeout() / 2
+        val onSheet = compose.onNodeWithText("Words 1, line 0").fetchSemanticsNode().boundsInRoot.center
+        // First finger down beside the sheet; a second comes down on the sheet halfway to the first's timeout.
+        compose.onRoot().performTouchInput { down(0, Offset(width - 10f, 10f)) }
+        val pressed = compose.mainClock.currentTime
+        repeat(half / (2 * FRAME_MS)) { compose.mainClock.advanceTimeByFrame() }
+        compose.onRoot().performTouchInput { down(1, onSheet) }
+        var putAway = -1L
+        repeat(HELD_FRAMES) {
+            compose.mainClock.advanceTimeByFrame()
+            if (putAway < 0 && dismissed > 0) putAway = compose.mainClock.currentTime - pressed
+        }
+        assertTrue("put away $putAway ms in, half a long press is $half", putAway in half..half + FRAME_MS)
+        compose.onRoot().performTouchInput {
+            up(0)
+            up(1)
+        }
+        repeat(FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        assertEquals(1, dismissed)
+    }
+
     private companion object {
         const val FRAME_MS = 16
         const val LINES = 60
