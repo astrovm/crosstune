@@ -66,6 +66,19 @@ class LiveSungReadingsTest {
         }
         assertEquals("missing 都会->まち", LiveSungReadings.checkSong(SungReadings(fake.client(), null, Dispatchers.Unconfined), wink))
 
+        // If UtaTen returns the expected ReadingFix but the corrected romanized output does not match, checkSong still flags it.
+        val wrongRomanized = wink.copy(expected = listOf(ExpectedReading(line = 3, kanji = "都会", kana = "まち", romanized = "tokai no")))
+        fake.handler = { request ->
+            when {
+                request.url.encodedPath == "/search" && request.url.queryParameter("title") == "愛が止まらない" ->
+                    FakeSpotify.html(request, search(listOf("/lyric/ya15052139/" to "Wink")))
+                request.url.encodedPath == "/search" -> FakeSpotify.html(request, search(emptyList()))
+                request.url.encodedPath == "/lyric/ya15052139/" -> FakeSpotify.html(request, winkPage)
+                else -> FakeSpotify.html(request, "", code = 404)
+            }
+        }
+        assertEquals("missing 都会->まち", LiveSungReadings.checkSong(SungReadings(fake.client(), null, Dispatchers.Unconfined), wrongRomanized))
+
         // If UtaTen search returns empty, checkSong reports "no readings".
         fake.handler = { request -> FakeSpotify.html(request, search(emptyList())) }
         assertEquals("no readings", LiveSungReadings.checkSong(SungReadings(fake.client(), null, Dispatchers.Unconfined), wink))
@@ -96,21 +109,37 @@ class LiveSungReadingsTest {
         assertEquals(listOf("no answer", LiveSungReadings.OK), results[1].outcomes)
         assertEquals(listOf(1_000L), pauses)
         assertTrue(results.all(CheckResult::passed))
+
+        // Exhausting all retries pauses exactly `retries` times and leaves the song failed.
+        val exhaustedPauses = mutableListOf<Long>()
+        val exhausted = LiveSungReadings.runChecks(
+            songs = listOf(songA),
+            check = { "no answer" },
+            pause = { exhaustedPauses += it },
+            retries = 2,
+            pauseMs = 500L,
+        )
+        assertEquals(listOf("no answer", "no answer", "no answer"), exhausted.single().outcomes)
+        assertEquals(listOf(500L, 500L), exhaustedPauses)
+        assertFalse(exhausted.single().passed)
     }
 
     @Test
     fun summarizeBuildsHealthyAndRegressionReportsWithStableSongsKey() {
         val songA = LiveSungReadings.SONGS[0]
         val songB = LiveSungReadings.SONGS[1]
-        val healthy = LiveSungReadings.summarize(listOf(CheckResult(songA, listOf(LiveSungReadings.OK))))
+        val runUrl = "https://github.com/astrovm/crosstune/actions/runs/12345"
+        val healthy = LiveSungReadings.summarize(listOf(CheckResult(songA, listOf(LiveSungReadings.OK))), runUrl = runUrl)
         assertEquals(LiveSungReadings.HEALTHY, healthy.status)
         assertFalse(healthy.toJson().has("songsKey"))
+        assertTrue(runUrl in healthy.body)
 
         val reg1 = LiveSungReadings.summarize(
             listOf(
                 CheckResult(songA, listOf("no answer", "no answer", "no answer")),
                 CheckResult(songB, listOf("missing 宇宙->そら", "missing 宇宙->そら", "missing 宇宙->そら")),
             ),
+            runUrl = runUrl,
         )
         val reg2 = LiveSungReadings.summarize(
             listOf(
@@ -124,6 +153,7 @@ class LiveSungReadingsTest {
         assertTrue(LiveSungReadings.ISSUE_MARKER in reg1.body)
         assertTrue("${LiveSungReadings.KEY_PREFIX}${reg1.songsKey} -->" in reg1.body)
         assertTrue(songA.label in reg1.body)
+        assertTrue("Workflow run: $runUrl" in reg1.body)
         assertNotEquals(reg1.songsKey, LiveSungReadings.keyFor(listOf(songA)))
     }
 }

@@ -68,7 +68,9 @@ class LiveSungReadings {
     fun checkLive() = runBlocking {
         Readings.uniDic = TestUniDic.tokenizer
         val dir = File(System.getProperty("songcheck.dir") ?: "build/live-sung-readings").apply { mkdirs() }
-        val dryRun = System.getProperty("live.dryRun") == "true" || System.getenv("DRY_RUN") == "true"
+        // Default to failing on regression locally, matching extension/scripts/live-check.ts; only DRY_RUN=false turns it off.
+        val dryRun = (System.getProperty("live.dryRun") ?: System.getenv("DRY_RUN")) != "false"
+        val runUrl = System.getenv("RUN_URL")?.takeIf(String::isNotBlank)
         val client = httpClient().newBuilder().addInterceptor { chain ->
             val request = chain.request()
             val started = System.currentTimeMillis()
@@ -88,7 +90,7 @@ class LiveSungReadings {
             pause = { delay(it) },
             onAttempt = { song, outcome, attempt -> println("live-sung-readings attempt=$attempt ${song.label}: $outcome") },
         )
-        val report = summarize(results)
+        val report = summarize(results, runUrl = runUrl)
         File(dir, "report.json").writeText(report.toJson().toString())
         println("live-sung-readings status=${report.status}")
         if (dryRun && report.status != HEALTHY) {
@@ -195,14 +197,15 @@ class LiveSungReadings {
         }
 
         /** Turns per-song outcomes into a structured report for the workflow's issue step. */
-        internal fun summarize(results: List<CheckResult>, attempts: Int = RETRIES + 1): Report {
+        internal fun summarize(results: List<CheckResult>, attempts: Int = RETRIES + 1, runUrl: String? = null): Report {
             val failed = results.filterNot(CheckResult::passed)
             val total = results.size
             if (failed.isEmpty()) {
+                val suffix = runUrl?.let { " ($it)" }.orEmpty()
                 return Report(
                     status = HEALTHY,
                     title = ISSUE_TITLE,
-                    body = "All $total fixed Japanese songs returned their expected UtaTen sung readings again. Closing the live sung readings issue.",
+                    body = "All $total fixed Japanese songs returned their expected UtaTen sung readings again$suffix. Closing the live sung readings issue.",
                 )
             }
             val songsKey = keyFor(failed.map(CheckResult::song))
@@ -214,11 +217,15 @@ class LiveSungReadings {
                 failed.forEach { result ->
                     add("- ${result.song.label}: ${result.outcomes.joinToString(", ")}.")
                 }
+                if (runUrl != null) {
+                    add("")
+                    add("Workflow run: $runUrl")
+                }
                 add("")
                 add("To reproduce from the repository root:")
                 add("")
                 add("```sh")
-                add("scripts/gradle-box/gradle-box.sh :app:songCheck -PsongcheckTest=com.astrovm.crosstune.songcheck.LiveSungReadings -PliveDryRun=true")
+                add("scripts/gradle-box/gradle-box.sh :app:songCheck -PsongcheckTest=com.astrovm.crosstune.songcheck.LiveSungReadings")
                 add("```")
             }
             return Report(

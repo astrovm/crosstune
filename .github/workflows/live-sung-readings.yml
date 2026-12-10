@@ -38,14 +38,17 @@ jobs:
       - name: Check live UtaTen sung readings
         id: check
         env:
+          CROSSTUNE_MAVEN_MIRROR: "true"
           DRY_RUN: ${{ github.event_name == 'pull_request' || github.ref != 'refs/heads/main' || github.repository != 'astrovm/crosstune' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           out="${RUNNER_TEMP}/live-sung-readings"
           mkdir -p "$out"
-          ./gradlew :app:songCheck \
+          ./gradlew --build-cache --configuration-cache :app:songCheck \
             -PsongcheckTest=com.astrovm.crosstune.songcheck.LiveSungReadings \
             -PsongcheckDir="$out"
-          printf 'report=%s\n' "$(jq -c . "$out/report.json")" >> "$GITHUB_OUTPUT"
+          report=$(jq -ce . "$out/report.json")
+          printf 'report=%s\n' "$report" >> "$GITHUB_OUTPUT"
 
   # The check reads live UtaTen pages with a read-only token. Only a run on main can reach this
   # job, which does not check out or run any repository code.

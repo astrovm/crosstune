@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
  * lines takes the readings of the line there that's most like it, and none when none is.
  */
 internal class SungReadings(
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     /** What was found for each song, so a song read again asks nothing. */
     private val cache: LookupCache? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -87,27 +87,35 @@ internal class SungReadings(
         val ours = lines.count { line -> line.any(Readings::isHan) }
         if (ours == 0) return emptyList()
         val asked = mutableSetOf<String>()
-        val titles = titlesOf(song.title)
-        val queries = (if (song.artist.isNotBlank()) titles.map { it to song.artist } else emptyList()) + titles.map { it to "" }
-        // The song by its singer under each of its names first, then by each name alone, for a singer named otherwise there.
-        for ((title, artist) in queries) {
+        for ((title, artist) in queriesFor(song)) {
             for (page in songsFound(title, artist, song.artist, stillWanted) ?: return null) {
                 if (!asked.add(page)) continue
                 val html = get(page, stillWanted) ?: return null
-                // A page without the words isn't one of its songs': it couldn't be asked, rather than it has none.
-                if (words.firstIn(html) == null) throw IOException("UtaTen's page for a song has no words")
-                val theirs = linesOf(html)
-                // UtaTen writes kana over every kanji in its hiragana block: kanji with no readings at all means its ruby markup changed.
-                if (theirs.any { line -> line.any { it.text.any(Readings::isHan) } } && theirs.none { line -> line.any { it.reading != null } }) {
-                    throw IOException("UtaTen's page has kanji with no readings")
-                }
-                val fixes = matched(lines, read, theirs)
+                val fixes = matched(lines, read, pageLinesOf(html))
                 // Enough lines alike: it's this song. Pages alike in fewer say nothing, and after a few it isn't there.
                 if (linesFixed(fixes) * 3 >= ours) return fixes
                 if (asked.size >= MAX_PAGES) return emptyList()
             }
         }
         return emptyList()
+    }
+
+    /** The song by its singer under each of its names first, then by each name alone, for a singer named otherwise there. */
+    private fun queriesFor(song: MusicMetadata): List<Pair<String, String>> {
+        val titles = titlesOf(song.title)
+        return (if (song.artist.isNotBlank()) titles.map { it to song.artist } else emptyList()) + titles.map { it to "" }
+    }
+
+    /** The song page's lines, failing when UtaTen's words block is missing, empty, or has kanji without parsed rubies. */
+    private fun pageLinesOf(html: String): List<List<Ruby>> {
+        // A page without the words isn't one of its songs': it couldn't be asked, rather than it has none.
+        if (words.firstIn(html) == null) throw IOException("UtaTen's page for a song has no words")
+        val theirs = linesOf(html)
+        // UtaTen writes the song's lines and kana over every kanji in its hiragana block: no lines or kanji with no readings means its markup changed.
+        if (theirs.isEmpty() || (theirs.any { line -> line.any { it.text.any(Readings::isHan) } } && theirs.none { line -> line.any { it.reading != null } })) {
+            throw IOException("UtaTen's page has no readable lyrics")
+        }
+        return theirs
     }
 
     /**

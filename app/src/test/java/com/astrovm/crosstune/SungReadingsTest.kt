@@ -491,6 +491,30 @@ class SungReadingsTest {
         fake.handler = site(emptyList(), emptyMap())
         assertEquals(emptyList<ReadingFix>(), ask(song = MusicMetadata("夜の都会", ""), lines = listOf("都会の夜が")))
         assertEquals(1, fake.requestedUrls.size)
+        // When every search with the singer misses, it falls back to searching without the singer.
+        fake.requestedUrls.clear()
+        fake.handler = { request ->
+            val artist = request.url.queryParameter("artist_name")
+            when {
+                request.url.encodedPath == "/search" && artist == "" && request.url.queryParameter("title") == "愛が止まらない" ->
+                    FakeSpotify.html(request, search(listOf("/lyric/ya15052139/" to "Someone Else")))
+                request.url.encodedPath == "/search" -> FakeSpotify.html(request, search(emptyList()))
+                request.url.encodedPath == "/lyric/ya15052139/" -> FakeSpotify.html(request, winkPage)
+                else -> FakeSpotify.html(request, "", code = 404)
+            }
+        }
+        assertTrue(ReadingFix(1, "都会", "まち", Reader.SUNG) in checkNotNull(ask(song = wink, lines = winkLines)) { "Expected fallback UtaTen readings" })
+        val fallbackSearches = fake.requestedUrls.filter { "/search" in it }.map { it.toHttpUrl() }
+        assertEquals(
+            listOf(
+                "愛が止まらない ～TURN IT INTO LOVE～" to "Wink",
+                "愛が止まらない" to "Wink",
+                "TURN IT INTO LOVE" to "Wink",
+                "愛が止まらない ～TURN IT INTO LOVE～" to "",
+                "愛が止まらない" to "",
+            ),
+            fallbackSearches.map { it.queryParameter("title") to it.queryParameter("artist_name") }
+        )
     }
 
     @Test
@@ -499,6 +523,10 @@ class SungReadingsTest {
         // Simulates UtaTen changing its ruby markup so <div class="hiragana"> has kanji but rubies() reads none.
         val changedMarkup = """<div class="hiragana" ><span class="ruby"><span class="rb">都会</span><span class="rt-v2">まち</span></span>のよるが<br /></div>"""
         fake.handler = site(listOf("/lyric/ab0001/" to "Band"), mapOf("/lyric/ab0001/" to changedMarkup))
+        assertNull(ask(cache))
+        assertFalse(File(folder.root, "sung-markup-changed.json").let { it.isFile && "utaten|${SungReadings.CACHE_VERSION}|" in it.readText() })
+        // An empty <div class="hiragana"></div> (for example, lyrics moved to client-side JS) is also a failure, not cached as none.
+        fake.handler = site(listOf("/lyric/ab0001/" to "Band"), mapOf("/lyric/ab0001/" to """<div class="hiragana" >   </div>"""))
         assertNull(ask(cache))
         assertFalse(File(folder.root, "sung-markup-changed.json").let { it.isFile && "utaten|${SungReadings.CACHE_VERSION}|" in it.readText() })
         // Once markup is parsed again, the song recovers without needing a cache version bump.
