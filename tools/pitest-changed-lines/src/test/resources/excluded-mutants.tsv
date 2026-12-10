@@ -332,8 +332,8 @@ MainActivity.kt:681-681 MainActivity$Companion::getLyricsLanguageFactory$app	681
 MainActivity.kt:702-702 MainActivity::onCreate	702	removed call to androidx/activity/EdgeToEdge::enable$default	1
 MainViewModel.kt:1247-1247 MainViewModel$watchPlayingNow$2::invokeSuspend	1247	replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend	1
 MainViewModel.kt:398-398 MainViewModel::getUiState$delegate	398	replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate	1
-MainViewModel.kt:6879-6879 MainViewModel::clearHistory	6879	Replaced integer addition with subtraction	1
-MainViewModel.kt:6890-6890 MainViewModel::removeHistoryEntry	6890	Replaced integer addition with subtraction	1
+MainViewModel.kt:6880-6880 MainViewModel::clearHistory	6880	Replaced integer addition with subtraction	1
+MainViewModel.kt:6891-6891 MainViewModel::removeHistoryEntry	6891	Replaced integer addition with subtraction	1
 MetadataParsers.kt:494-494 MetadataParsers::beforeDescription	494	changed conditional boundary	2
 MetadataParsers.kt:719-721 MetadataParsers::beforeItInJapanese	719	changed conditional boundary	1
 MetadataParsers.kt:719-721 MetadataParsers::beforeItInJapanese	721	changed conditional boundary	1

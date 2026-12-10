@@ -3180,8 +3180,7 @@ internal class MainViewModel(
         // that failed is worth asking again, so Retry is the one case that does fetch.
         if (uiState.lyricsFor == song && (uiState.lyrics.isNotEmpty() || uiState.isLoadingLyrics)) return
         // A song just heard, or playing as it's shown, is followed on to the next one; one picked to read stays.
-        val matchesHeard = heardSong?.let { sameSong(it, song) } == true
-        shownPlayed = playing || matchesHeard
+        shownPlayed = playing || isHeard(song)
         val sendAfterLeaving = leaveWords()
         keepShown()
         resetLyricsSession()
@@ -3194,8 +3193,10 @@ internal class MainViewModel(
         watchNext(song)
         if (sendAfterLeaving) sendOwed()
         // A song Crosstune just heard is still playing nearby, so it keeps listening, to stay in time with it.
-        if (matchesHeard) listenAlong()
+        if (isHeard(song)) listenAlong()
     }
+
+    private fun isHeard(song: MusicMetadata) = heardSong?.let { sameSong(it, song) } == true
 
     private fun resetLyricsSession() {
         lyricsJob?.cancel()
