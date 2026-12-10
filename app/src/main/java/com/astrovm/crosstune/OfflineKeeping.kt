@@ -37,7 +37,8 @@ internal class OfflineKeeping(
     /** Whether how a Japanese song's kanji are sung can be asked at all. */
     private val sings: Boolean,
     /** How a song's kanji are sung in its lines, read as the dictionary reads them; null when it couldn't be asked. */
-    private val sungReadings: suspend (MusicMetadata, List<String>, List<LineReading>) -> List<ReadingFix>?
+    private val sungReadings: suspend (MusicMetadata, List<String>, List<LineReading>) -> List<ReadingFix>?,
+    private val heardReadings: HeardReadingStore?,
 ) {
     private var uiState by screen
 
@@ -54,7 +55,9 @@ internal class OfflineKeeping(
         val offline = songs ?: return
         val item = uiState.result ?: return
         scope.launch {
-            offline.has(item)?.let { offline.letGo(it.id) } ?: offline.keep(item)
+            val kept = offline.has(item)
+            if (kept != null) offline.letGo(kept.id)
+            else offline.keep(item).let { entry -> entry.songs.forEach { heardReadings?.pin(it, entry.id) } }
             showKept()
             // Kept while it plays, it's liked there now, not the next time it plays.
             playing()?.let { (song, following) -> likeKept(song, following) }

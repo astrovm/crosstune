@@ -29,7 +29,13 @@ class SongNamesSoundTest {
             "Venus" to "ビーナス",
             "Dreams" to "ドリームズ",
             // Its name in Latin letters has its own tag left out too.
-            "Plastic Love (Extended Club Mix)" to "プラスティック・ラブ"
+            "Plastic Love (Extended Club Mix)" to "プラスティック・ラブ",
+            // An r before a vowel is said, and the katakana block's first and last marks are katakana too.
+            "Para Para" to "パラパラ",
+            "Para Para" to "゠パラパラ",
+            "Para Para" to "パラパラヿ",
+            // Marks in its name aren't said, a brace neither.
+            "Kiss {Me}" to "キスミー"
         )
         alike.forEach { (latin, katakana) -> assertEquals("$latin / $katakana", true, SongNames.soundsAlike(latin, katakana)) }
     }
@@ -46,6 +52,8 @@ class SongNamesSoundTest {
             "Plastic Love" to "Majiでkoiする5秒前",
             "Plastic Love" to "プラスティック・Love",
             "Plastic Love" to "・ー",
+            // The first code point past the katakana block isn't katakana.
+            "Para Para" to "パラパラ\u3100",
             // Too short to tell, and short ones must agree in full.
             "Love" to "ラブ",
             "Party" to "パーティー",

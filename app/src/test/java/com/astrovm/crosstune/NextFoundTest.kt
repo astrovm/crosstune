@@ -41,6 +41,15 @@ class NextFoundTest {
     }
 
     @Test
+    fun boxTagsFindExactStartsAndOnlyCompletedBoxesHaveEnds() {
+        val tags = BoxTags("<div>a</div><div>")
+        assertEquals(1, tags.at(6))
+        assertEquals(2, tags.at(12))
+        assertEquals(12, tags.end(0))
+        assertNull(tags.end(2))
+    }
+
+    @Test
     fun anIAfterALetterIsNoWordI() {
         assertEquals("Hi there, I said", inSentenceCase("HI THERE, I SAID"))
     }

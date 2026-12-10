@@ -14,8 +14,10 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.Context
 import android.content.pm.PackageInfo
+import android.content.pm.InstallSourceInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.content.pm.SigningInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.AudioManager
@@ -73,6 +75,7 @@ import java.util.concurrent.ConcurrentHashMap
 import org.junit.Test
 import org.json.JSONObject
 import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowApplicationPackageManager
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowMediaController
 import org.junit.runner.RunWith
@@ -117,6 +120,8 @@ class PlaybackTest {
     @Before
     fun nothingAskedYet() {
         AppAsked.calls.clear()
+        // The phone's clock starts over: one left later by a test before would answer for times it never got to.
+        AnsweredByNow.phone = 0
     }
 
     @After
@@ -700,6 +705,40 @@ class PlaybackTest {
         assertEquals(before + 1, subscribers.value)
         home.cancel()
         assertEquals(before, subscribers.value)
+    }
+
+    @Test
+    @Config(shadows = [CountedSessions::class])
+    fun coversSavedTogetherReadWhatPlaysOnce() {
+        allow()
+        shadowOf(sessions).addController(player("com.example.player", "Player", "First Song", "Fake Artist"))
+        // Covers are saved off the screen thread; this is the count they share with the screen.
+        val saved = PlaybackCovers::class.java.getDeclaredField("changed").apply { isAccessible = true }.get(PlaybackCovers.shared(app))
+        val save = MutableStateFlow::class.java.getMethod("setValue", Any::class.java)
+        offered()
+        // How many times the sessions are read once [count] covers are saved before the screen thread gets to them.
+        fun readsFor(count: Int): Int {
+            val before = CountedSessions.reads
+            repeat(count) { save.invoke(saved, PlaybackCovers.shared(app).updates.value + 1) }
+            shadowOf(Looper.getMainLooper()).idle()
+            return CountedSessions.reads - before
+        }
+        val one = readsFor(1)
+        assertTrue(one > 0)
+        assertEquals(one, readsFor(2))
+    }
+
+    @Implements(MediaSessionManager::class)
+    class CountedSessions : ShadowMediaSessionManager() {
+        @Implementation
+        override fun getActiveSessions(notificationListener: ComponentName?): List<MediaController> {
+            reads++
+            return super.getActiveSessions(notificationListener)
+        }
+
+        companion object {
+            var reads = 0
+        }
     }
 
     @Test
@@ -1595,6 +1634,9 @@ class PlaybackTest {
         assertEquals(LONGEST_AD_MS, playback.recording(asked.copy(lengthMs = null))?.lengthMs)
         // And a song as long as the longest ad is longer than any.
         said(17_066)
+        assertEquals(LONGEST_AD_MS, playback.recording(asked.copy(lengthMs = LONGEST_AD_MS))?.lengthMs)
+        // However short it says it is, it's an ad.
+        said(1)
         assertEquals(LONGEST_AD_MS, playback.recording(asked.copy(lengthMs = LONGEST_AD_MS))?.lengthMs)
     }
 
@@ -2722,6 +2764,57 @@ class PlaybackTest {
         assertEquals(1_000L, seen.now().clock.positionAt(NOW + 1_000))
     }
 
+    /** A 10 s ad of Faded's, played at [speed] up to its end, then the song's length, [untimed] and its start, as the getter says it. */
+    private fun anAdEndsInto(speed: Float = 1f, untimed: PlaybackState? = null, start: PlaybackState): MutableList<Following?> {
+        val music = youTubeMusic("Faded", "Alan Walker", 10_000, updated = NOW, item = 26)
+        shadowOf(music).setPlaybackState(PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW - 10_000, 26, 0))
+            .setState(PlaybackState.STATE_PLAYING, 0, speed, NOW - 10_000).build())
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        shadowOf(music).executeOnPlaybackStateChanged(PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW, 26, 100))
+            .setState(PlaybackState.STATE_PLAYING, 100, speed, NOW).build())
+        shadowOf(Looper.getMainLooper()).idle()
+        music.says("Faded", "Alan Walker", 40_000)
+        untimed?.let {
+            shadowOf(music).executeOnPlaybackStateChanged(it)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        shadowOf(music).setPlaybackState(start)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        return seen
+    }
+
+    @Test
+    fun anAdSaidToPlayAtNoSpeedPlaysAtItsOwn() {
+        allow()
+        val start = PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 26, 1_000))
+            .setState(PlaybackState.STATE_PLAYING, 1_000, 0f, NOW + 1_000).build()
+        assertEquals(1_000L, anAdEndsInto(speed = 0f, start = start).now().clock.positionAt(NOW + 1_000))
+    }
+
+    @Test
+    fun theStartOfAnotherQueueItemOfTheSameNameIsNoAdsEnd() {
+        allow()
+        // The same song next in the queue: what played before may well have been the song, so its length is kept.
+        anAdEndsInto(start = recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 27, 1_000))
+        assertEquals(listOf(10_000L, 40_000L), keptLengths("Faded", "Alan Walker"))
+    }
+
+    @Test
+    fun aStateSaidWithNoTimeCannotShowAnAdEnded() {
+        allow()
+        // With no time said, where it is can't be told, so the start that comes next proves nothing either.
+        val untimed = PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW, 26, 0)).setState(PlaybackState.STATE_PLAYING, 0, 1f, 0).build()
+        anAdEndsInto(untimed = untimed, start = recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 26, 1_000))
+        assertEquals(listOf(10_000L, 40_000L), keptLengths("Faded", "Alan Walker"))
+    }
+
+    @Test
+    fun theSongsStartAfterItsAdForgetsTheAdsLength() {
+        allow()
+        anAdEndsInto(start = recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 26, 1_000))
+        assertEquals(listOf(40_000L), keptLengths("Faded", "Alan Walker"))
+    }
+
     @Test
     fun aRestartAfterAnAdDoesNotUseTheAdsLastPosition() {
         allow()
@@ -3269,6 +3362,7 @@ class PlaybackTest {
         val linked = MusicMetadata("愛が止まらない ～Turn it into love～ (Original Remastered 2018)", "WINK", lengthMs = 208_000)
         assertEquals(212_903L, playback.recording(linked)?.lengthMs)
         assertEquals(true, followed(linked).last()?.clock?.playing)
+        assertEquals("com.google.android.apps.youtube.music:duration:212903", followed(linked).last()?.recording)
     }
 
     @Test
@@ -3558,6 +3652,21 @@ class PlaybackTest {
         assertTrue(playback.restricted())
         shadowOf(app.packageManager).setInstallSourceInfo(app.packageName, null, null, null, null, null, PackageInstaller.PACKAGE_SOURCE_LOCAL_FILE)
         assertTrue(playback.restricted())
+    }
+
+    @Test
+    @Config(sdk = [33], shadows = [FromADownload::class])
+    fun fromAndroid13ItIsHeldBack() {
+        assertTrue(playback.restricted())
+    }
+
+    // Robolectric sets where an app came from with Android 14's constructor, which Android 13 hasn't, so this hands back Android 13's own.
+    @Implements(className = "android.app.ApplicationPackageManager", isInAndroidSdk = false)
+    class FromADownload : ShadowApplicationPackageManager() {
+        @Implementation
+        override fun getInstallSourceInfo(packageName: String): Any = InstallSourceInfo::class.java
+            .getConstructor(String::class.java, SigningInfo::class.java, String::class.java, String::class.java, Integer.TYPE)
+            .newInstance(null, null, null, null, PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
     }
 
     @Test
@@ -4100,6 +4209,17 @@ class PlaybackTest {
     }
 
     @Test
+    fun aSessionThatNamesNothingYetMatchesNoSong() {
+        allow()
+        // An app that says it plays, but not what.
+        val starting = player("com.spotify.music", "Spotify", song.title, song.artist)
+        shadowOf(starting).setMetadata(null)
+        shadowOf(sessions).addController(starting)
+        assertTrue(playback.matching(song).isEmpty())
+        assertNull(playback.recording(song))
+    }
+
+    @Test
     fun radioWithoutPlaybackStateDoesNotOfferASongOrTransport() {
         allow()
         sounding()
@@ -4233,6 +4353,17 @@ class PlaybackTest {
         assertEquals(song.copy(album = "Live"), playback.nowPlaying()?.named)
         assertNull(playback.nowPlaying()?.clock)
         assertNull(followed().last())
+        // Silent for no longer than that, or saying it's at the very start, it's still named.
+        for ((at, position) in listOf(NOW - LEFT_BEHIND_MS to -1L, NOW - LEFT_BEHIND_MS - 1 to 0L)) {
+            ShadowMediaSessionManager.reset()
+            shadowOf(sessions).addController(player("com.radio", "Radio", "Blinding Lights", "The Weeknd", album = "Live", at = at, position = position))
+            assertEquals("$at $position", song.copy(album = "Live", playedBy = "com.radio"), playback.nowPlaying()?.metadata)
+        }
+        // As the phone's own clock counts it too, which the app keeps time by.
+        ShadowMediaSessionManager.reset()
+        shadowOf(sessions).addController(player("com.radio", "Radio", "Blinding Lights", "The Weeknd", album = "Live", at = android.os.SystemClock.elapsedRealtime(), position = -1))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(LEFT_BEHIND_MS + 1))
+        assertNull(MediaSessionPlayback(app).nowPlaying())
     }
 
     @Test
@@ -4507,6 +4638,7 @@ class PlaybackTest {
         shadowOf(sessions).addController(player(patched, "YouTube Music", "Other", "Band"))
         assertTrue(runBlocking { playback.playSong(song, official, "https://music.youtube.com/watch?v=other000000") })
         assertTrue(woken.isEmpty())
+        assertEquals("Other", runBlocking { playback.plays(official).first() }?.song?.title)
         // Only the patched build installed, the song's opened there.
         shadowOf(app).checkActivities(true)
         val opens = ComponentName(patched, "$patched.UrlActivity")
@@ -4517,6 +4649,11 @@ class PlaybackTest {
         assertTrue(playback.openSong(official, "https://music.youtube.com/watch?v=other000000"))
         assertEquals(patched, shadowOf(app).nextStartedActivity.`package`)
         assertFalse(playback.openSong("com.example.gone", "https://music.youtube.com/watch?v=other000000"))
+        // Installed, YouTube Music is an app of its own, and not running: it's woken to be asked, and what the build plays isn't its.
+        shadowOf(app.packageManager).installPackage(PackageInfo().apply { packageName = official })
+        assertFalse(runBlocking { playback.playSong(song, official, "https://music.youtube.com/watch?v=other000000") })
+        assertEquals(listOf(MusicService.YOUTUBE_MUSIC.packageNames), woken)
+        assertNull(runBlocking { playback.plays(official).first() })
     }
 
     @Test
@@ -6649,6 +6786,14 @@ class PlaybackTest {
     }
 
     @Test
+    fun aMatchSaysWhetherItsAppPlaysTheSongNow() {
+        allow()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd"))
+        shadowOf(sessions).addController(player("com.example.paused", "Paused", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_PAUSED))
+        assertEquals(mapOf("com.spotify.music" to true, "com.example.paused" to false), playback.matching(song).associate { it.app to it.playing })
+    }
+
+    @Test
     fun theLastLookCanTellAPauseFromASessionGettingReadyToPlay() {
         allow()
         val original = player("com.example.player", "Player", song.title, song.artist)
@@ -7356,7 +7501,8 @@ class PlaybackTest {
                     preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE),
                     interception = LinkInterception(app),
                     artwork = ArtworkLoader(client), listener = SongHearing { Heard.Nothing }, phone = Phone.OTHER,
-                    mayCapture = { false },
+                    translationLanguage = { "en" }, mayCalibrate = { false }, mayCapture = { false },
+                    newLinePlayer = { error("Not used") },
                 )
             }
         })[MainViewModel::class]
@@ -8643,12 +8789,18 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [FixtureResourceNames.Packages::class])
     fun whetherASongIsLikedIsToldByHowItsAppDrawsTheLikeInAnyLanguage() {
         allow()
         // As YouTube Music and TIDAL name their drawings.
-        val drawings = mapOf(1 to "yt_fill_experimental_thumb_up_vd_theme_24", 2 to "yt_outline_experimental_thumb_up_vd_theme_24", 3 to "ic_favorite_filled", 4 to "ic_favorite", 5 to "thumb_up_selected")
+        val drawings = mapOf(
+            R.drawable.ic_thumb_up to "yt_fill_experimental_thumb_up_vd_theme_24",
+            R.drawable.ic_heart to "yt_outline_experimental_thumb_up_vd_theme_24",
+            R.drawable.ic_bookmark_added to "ic_favorite_filled", R.drawable.ic_bookmark to "ic_favorite",
+            R.drawable.ic_playlist_add to "thumb_up_selected"
+        )
         val drawn = MediaSessionPlayback(app, now = { NOW }, modes = modes, drawingName = { _, id -> drawings[id] })
-        val music = player(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music", "Blinding Lights", "The Weeknd", album = "After Hours")
+        val music = player(FixtureResourceNames.MUSIC_PACKAGE, "Fixture", "Blinding Lights", "The Weeknd", album = "After Hours")
         fun liked(action: String, icon: Int): Boolean? {
             shadowOf(music).setPlaybackState(
                 PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT)
@@ -8661,19 +8813,19 @@ class PlaybackTest {
             return seen?.like?.liked
         }
         shadowOf(sessions).addController(music)
-        assertEquals(true, liked("thumbs_up_action", 1))
-        assertEquals(false, liked("thumbs_up_action", 2))
-        assertEquals(true, liked("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", 3))
-        assertEquals(false, liked("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", 4))
+        assertEquals(true, liked("thumbs_up_action", R.drawable.ic_thumb_up))
+        assertEquals(false, liked("thumbs_up_action", R.drawable.ic_heart))
+        assertEquals(true, liked("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", R.drawable.ic_bookmark_added))
+        assertEquals(false, liked("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", R.drawable.ic_bookmark))
         // A drawing it can't read, or none it can find, says nothing, so the like is never pressed blind.
-        assertNull(liked("waze.thumbUp", 5))
-        assertNull(liked("waze.thumbUp", 6))
-        // Without a drawing of its own to go by, an app that isn't on the phone says nothing either.
+        assertNull(liked("waze.thumbUp", R.drawable.ic_playlist_add))
+        assertNull(liked("waze.thumbUp", R.drawable.ic_shuffle))
+        // With a drawing whose name says nothing about the like state, the state is unknown.
         shadowOf(music).setPlaybackState(
             PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT)
-                .addCustomAction(PlaybackState.CustomAction.Builder("thumbs_up_action", "Like", 1).build()).build()
+                .addCustomAction(PlaybackState.CustomAction.Builder("thumbs_up_action", "Like", R.drawable.ic_thumb_up).build()).build()
         )
-        assertEquals(AppAction("thumbs_up_action", "Like", 1), followed().last()?.like)
+        assertEquals(AppAction("thumbs_up_action", "Like", R.drawable.ic_thumb_up), followed().last()?.like)
     }
 
     @Test
@@ -8692,47 +8844,48 @@ class PlaybackTest {
     }
 
     @Test
-    @Config(shadows = [AppAsked::class])
+    @Config(shadows = [AppAsked::class, FixtureResourceNames.Packages::class])
     fun theAppsOwnLikeIsFollowedAsItShowsIt() {
         allow()
         val like = { name: String, icon: Int -> PlaybackState.CustomAction.Builder("thumbs_up_action", name, icon).build() }
-        val music = player(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music", "Blinding Lights", "The Weeknd", album = "After Hours")
+        val music = player(FixtureResourceNames.MUSIC_PACKAGE, "Fixture", "Blinding Lights", "The Weeknd", album = "After Hours")
         fun state(vararg actions: PlaybackState.CustomAction) =
             PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT).apply { actions.forEach(::addCustomAction) }.build()
-        shadowOf(music).setPlaybackState(state(PlaybackState.CustomAction.Builder("shuffle_action", "Shuffle off", 3).build()))
+        val shuffle = PlaybackState.CustomAction.Builder("shuffle_action", "Shuffle off", R.drawable.ic_shuffle).build()
+        shadowOf(music).setPlaybackState(state(shuffle))
         shadowOf(sessions).addController(music)
         val seen = followed()
         // An app's other buttons aren't its like.
         assertNull(checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
         // As the app names and draws it, which changes once it's liked.
-        shadowOf(music).executeOnPlaybackStateChanged(state(like("Like", 1)))
+        shadowOf(music).executeOnPlaybackStateChanged(state(like("Like", R.drawable.ic_thumb_up)))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(AppAction("thumbs_up_action", "Like", 1), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
-        shadowOf(music).executeOnPlaybackStateChanged(state(like("Remove like", 2)))
+        assertEquals(AppAction("thumbs_up_action", "Like", R.drawable.ic_thumb_up), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
+        shadowOf(music).executeOnPlaybackStateChanged(state(like("Remove like", R.drawable.ic_heart)))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(AppAction("thumbs_up_action", "Remove like", 2), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
+        assertEquals(AppAction("thumbs_up_action", "Remove like", R.drawable.ic_heart), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
         // TIDAL's and Amazon Music's are theirs.
-        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", "Add to My Collection", 4).build()))
+        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", "Add to My Collection", R.drawable.ic_bookmark).build()))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Add to My Collection", checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like?.name)
-        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("waze.thumbUp", "Thumbs up on", 5).build()))
+        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("waze.thumbUp", "Thumbs up on", R.drawable.ic_playlist_add).build()))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Thumbs up on", checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like?.name)
 
         // Spotify's is one of two, the second once the song's in the user's collection.
-        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("ADD_TO", "Add to collection", 6).build()))
+        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("ADD_TO", "Add to collection", R.drawable.ic_bookmark).build()))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(AppAction("ADD_TO", "Add to collection", 6, liked = false), seen.last()?.like)
-        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("CHECK_FILL", "Remove from collection", 7).build()))
+        assertEquals(AppAction("ADD_TO", "Add to collection", R.drawable.ic_bookmark, liked = false), seen.last()?.like)
+        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("CHECK_FILL", "Remove from collection", R.drawable.ic_bookmark_added).build()))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(AppAction("CHECK_FILL", "Remove from collection", 7, liked = true), seen.last()?.like)
+        assertEquals(AppAction("CHECK_FILL", "Remove from collection", R.drawable.ic_bookmark_added, liked = true), seen.last()?.like)
 
         // The like it shows now is the one pressed.
-        shadowOf(music).setPlaybackState(state(PlaybackState.CustomAction.Builder("shuffle_action", "Shuffle off", 3).build(), like("Like", 1)))
+        shadowOf(music).setPlaybackState(state(shuffle, like("Like", R.drawable.ic_thumb_up)))
         playback.like(song)
         assertEquals(listOf("sendCustomAction thumbs_up_action"), asked())
         // With none, or no app playing it, nothing is pressed, and no other button is.
-        shadowOf(music).setPlaybackState(state(PlaybackState.CustomAction.Builder("shuffle_action", "Shuffle off", 3).build()))
+        shadowOf(music).setPlaybackState(state(shuffle))
         playback.like(song)
         shadowOf(music).setPlaybackState(state())
         playback.like(song)
@@ -8878,6 +9031,29 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [AskThrows::class])
+    fun anAppThatThrowsWhenAskedIsNotTakenToPlay() = runBlocking {
+        allow()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Other", "Band", state = PlaybackState.STATE_PAUSED))
+        // An ask that goes through afterTold catches a transport error without crashing, and never plays when it must start.
+        assertTrue(playback.playSong(song, "com.spotify.music"))
+        assertFalse(playback.playSong(song, "com.spotify.music", mustStart = true))
+        // An ask that throws before scheduling is not taken to have succeeded even when it need not start.
+        val broken = MediaSessionPlayback(app, now = { NOW }, waker = { null }, startMs = 200, playsOnMs = 200, modes = object : AppModes by modes {
+            override fun afterTold(act: () -> Unit): Unit = throw IllegalStateException("The app is gone")
+        })
+        assertFalse(broken.playSong(song, "com.spotify.music"))
+        assertFalse(broken.playSong(song, "com.spotify.music", mustStart = true))
+    }
+
+    /** An app's controls that throw at a search, as asking it for a song by name does. */
+    @Implements(MediaController.TransportControls::class)
+    class AskThrows {
+        @Implementation
+        fun playFromSearch(query: String?, extras: android.os.Bundle?): Unit = throw IllegalStateException("The app is gone")
+    }
+
+    @Test
     fun withNoAppToAskTheOneThatPlayedLastIsAskedWhereverItIsListed() = runBlocking {
         allow()
         // The one that played last plays still, so it's started at once; one paused since earlier would never start.
@@ -8887,6 +9063,29 @@ class PlaybackTest {
             shadowOf(sessions).clearControllers()
             listed.forEach { shadowOf(sessions).addController(it()) }
             assertTrue(playback.playSong(song, null, mustStart = true))
+        }
+    }
+
+    @Test
+    @Config(shadows = [QueueShown::class])
+    fun theQueueIsTheOneTheAppsSessionShows() = runBlocking {
+        allow()
+        val music = MusicService.YOUTUBE_MUSIC.packageName
+        val youTubeMusic = player(music, "YouTube Music", "Blinding Lights", "The Weeknd", album = "After Hours")
+        shadowOf(youTubeMusic).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f, PLAYED_AT).setActiveQueueItemId(108).build())
+        shadowOf(sessions).addController(youTubeMusic)
+        QueueShown.queue = listOf(155L, 108L).map { MediaSession.QueueItem(MediaDescription.Builder().setMediaId("TRACK::$it").build(), it) }
+        assertEquals(155L, MediaSessionPlayback(app).plays(music).first()?.previousId)
+    }
+
+    /** An app's queue, as its session shows it, which Robolectric's sessions never do. */
+    @Implements(MediaController::class)
+    class QueueShown : ShadowMediaController() {
+        @Implementation
+        fun getQueue(): List<MediaSession.QueueItem>? = queue
+
+        companion object {
+            var queue: List<MediaSession.QueueItem>? = null
         }
     }
 

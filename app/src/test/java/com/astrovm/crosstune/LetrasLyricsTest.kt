@@ -135,6 +135,19 @@ class LetrasLyricsTest {
     }
 
     @Test
+    fun aSearchWithNoSuchSongIsAnAnswerEvenWhenNoOtherServiceGivesOne() {
+        // Everything is down but Letras, which answers that it has no such song, and LRCLIB, which comes back once Letras has been asked.
+        fake.handler = { request ->
+            when {
+                request.url.host == "solr.sscdn.co" -> FakeSpotify.html(request, search(doc(title = "Another Song")))
+                request.url.host == "lrclib.net" && fake.requestedUrls.any { "solr.sscdn.co" in it } -> FakeSpotify.html(request, "[]")
+                else -> throw IOException("offline")
+            }
+        }
+        assertEquals(Lyrics.None, lookup())
+    }
+
+    @Test
     fun aSongFiledUnderTheGuestItsTitleCreditsMatches() {
         respond(search(doc(artist = "A Singer")))
         assertTrue(runBlocking { LyricsFinder(fake.client(), "test", busyPauseMs = 0).firstLook(MusicMetadata("River Road (feat. A Singer)", "The Walkers"), 20_000).lyrics } is Lyrics.Found)

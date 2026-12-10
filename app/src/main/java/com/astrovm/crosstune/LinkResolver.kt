@@ -209,7 +209,7 @@ internal class LinkResolver(
         else -> MetadataParsers.bandcamp(body, link.type)
     }
 
-    private inline fun guarded(link: MusicLink?, block: () -> Resolution): Resolution = try {
+    private suspend fun guarded(link: MusicLink?, block: suspend () -> Resolution): Resolution = try {
         block()
     } catch (_: IOException) {
         Resolution.Failed(AppError.NETWORK, link)

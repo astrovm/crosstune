@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -12,6 +13,61 @@ import kotlin.random.Random
  * made of the pieces where that matters, cut next to each other, are read as main's loop read them.
  */
 class CutTitleTest {
+    @Test(timeout = 3_000)
+    fun advancingCountsOnlyLettersThatAreStillInTheTitle() {
+        val cut = CutTitle("abcde")
+        cut.cut(1, 3)
+
+        assertEquals(3, cut.after(1, 0))
+        assertEquals(3, cut.after(1, -1))
+        assertEquals(4, cut.after(0, 2))
+        assertEquals(cut.end, cut.after(4, 2))
+    }
+
+    @Test(timeout = 3_000)
+    fun readingTheRestOfATitleKeepsTheOriginalPositions() {
+        val cut = CutTitle("A[guest]B")
+        cut.cut(1, 8)
+
+        val (letters, places) = cut.lettersFrom(0)
+        assertEquals("AB", letters)
+        assertArrayEquals(intArrayOf(0, 8), places)
+        val (empty, noPlaces) = cut.lettersFrom(cut.end)
+        assertEquals("", empty)
+        assertArrayEquals(intArrayOf(), noPlaces)
+    }
+
+    @Test(timeout = 3_000)
+    fun aCutUpdatesThePlacesReadBeforeItAndLeavesTheEarlierTitleAvailable() {
+        val original = "a [guest] z"
+        val cut = CutTitle(original)
+        assertEquals(2, cut.nextBracket(0))
+        assertEquals(2, cut.spacesEnd(1))
+        assertEquals(8, cut.previous(8))
+
+        cut.cut(2, 9)
+
+        assertEquals("a  z", cut.toString())
+        assertEquals(original, cut.before(0))
+        assertEquals(9, cut.next(2))
+        assertEquals(1, cut.previous(8))
+        assertEquals(10, cut.spacesEnd(1))
+        assertEquals(cut.end, cut.nextBracket(0))
+    }
+
+    @Test(timeout = 3_000)
+    fun afterADigitTheNextSpaceCanStartAGuest() {
+        val cut = CutTitle("2  ft. a")
+        var lastRead = -1
+        cut.cutEach(CutTitle.ALL) { at, word ->
+            assertTrue("Read place $at after $lastRead", at > lastRead)
+            lastRead = at
+            cut.end.takeIf { at == 2 && cut.letters(word, 3) == "ft." }
+        }
+
+        assertEquals("2 ", cut.toString())
+    }
+
     @Test
     fun aWindowOfLettersHoldsALetterPastUFFFFWhole() {
         // Its last letter the first half of one, a window takes the other half too: a pattern reads a half alone as a letter.

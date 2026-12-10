@@ -124,14 +124,38 @@ internal class ChatGpt(
         webSearch: Boolean = false,
         /** How hard it thinks before answering, "low" for quick ones, or the model's own when null. */
         effort: String? = null,
-        /** Set when asked again with a renewed token, after the last one was turned down. */
-        renewed: Boolean = false,
         onText: (String) -> Unit = {}
+    ): ChatGptReply = askWithTokenRetry(instructions, input, webSearch, effort, TokenRetry.FIRST, onText)
+
+    private enum class TokenRetry { FIRST, RENEW_NOW, ALREADY_RENEWED }
+
+    private sealed interface AskResult {
+        data class Replied(val reply: ChatGptReply) : AskResult
+        data object TokenRejected : AskResult
+        data object SearchRefused : AskResult
+    }
+
+    private suspend fun askWithTokenRetry(
+        instructions: String, input: String, webSearch: Boolean, effort: String?, tokenRetry: TokenRetry, onText: (String) -> Unit
     ): ChatGptReply {
-        val token = accessToken(renew = renewed) ?: return ChatGptReply.Failed
-        var turnedDown = false
-        val reply = try {
-            val model = model() ?: return ChatGptReply.Failed
+        val token = accessToken(renew = tokenRetry == TokenRetry.RENEW_NOW) ?: return ChatGptReply.Failed
+        return when (val result = sendQuestion(token, instructions, input, webSearch, effort, onText)) {
+            is AskResult.Replied -> result.reply
+            // Ended early, e.g. signed out elsewhere, the token's renewed, once.
+            AskResult.TokenRejected -> if (tokenRetry == TokenRetry.FIRST) {
+                askWithTokenRetry(instructions, input, webSearch, effort, TokenRetry.RENEW_NOW, onText)
+            } else ChatGptReply.Failed
+            // Not allowed to search the web, it answers from what it knows without renewing a fresh token again.
+            AskResult.SearchRefused -> askWithTokenRetry(instructions, input, false, effort,
+                if (tokenRetry == TokenRetry.RENEW_NOW) TokenRetry.ALREADY_RENEWED else tokenRetry, onText)
+        }
+    }
+
+    private suspend fun sendQuestion(
+        token: String, instructions: String, input: String, webSearch: Boolean, effort: String?, onText: (String) -> Unit
+    ): AskResult {
+        return try {
+            val model = model() ?: return AskResult.Replied(ChatGptReply.Failed)
             val body = JSONObject()
                 .put("model", model)
                 .put("instructions", instructions)
@@ -146,21 +170,17 @@ internal class ChatGpt(
             // An answer read only up to "completed" leaves the rest of the stream, which closing reads off the network.
             answers.newCall(request).answer(ioDispatcher) { response ->
                 when {
-                    // Ended early, e.g. signed out elsewhere, the token's renewed, once.
-                    response.code == 401 && !renewed -> ChatGptReply.Failed.also { turnedDown = true }
-                    response.code == 429 -> ChatGptReply.LimitReached
+                    response.code == 401 -> AskResult.TokenRejected
+                    response.code == 429 -> AskResult.Replied(ChatGptReply.LimitReached)
                     // A tool the account may not use is refused, with a 400, before anything's written.
-                    response.code == 400 && webSearch -> null
-                    !response.isSuccessful -> ChatGptReply.Failed
-                    else -> read(response.body.source(), onText)
+                    response.code == 400 && webSearch -> AskResult.SearchRefused
+                    !response.isSuccessful -> AskResult.Replied(ChatGptReply.Failed)
+                    else -> AskResult.Replied(read(response.body.source(), onText))
                 }
             }
         } catch (_: IOException) {
-            ChatGptReply.Failed
+            AskResult.Replied(ChatGptReply.Failed)
         }
-        if (turnedDown) return ask(instructions, input, webSearch, effort, renewed = true, onText = onText)
-        // Not allowed to search the web, it answers from what it knows.
-        return reply ?: ask(instructions, input, webSearch = false, effort = effort, onText = onText, renewed = renewed)
     }
 
     /**
@@ -446,7 +466,6 @@ internal class ChatGpt(
                         socket.getOutputStream().apply {
                             write("HTTP/1.1 $status\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray())
                             write(body)
-                            flush()
                         }
                         url
                     } catch (_: IOException) {

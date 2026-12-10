@@ -36,6 +36,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import java.text.NumberFormat
 import androidx.compose.material3.SwitchDefaults
@@ -98,6 +99,7 @@ internal fun CardTypesPanel(line: SavedLine, types: List<CardType>, turned: Bool
     val change = { list: List<CardType>, save: Boolean -> actions.onCardTypesChange(list, save) }
     LaunchedEffect(type?.id) { if (type == null) onPreview(null) }
     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.42f
+    val scroll = rememberScrollState()
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = MaterialTheme.shapes.large,
@@ -105,13 +107,15 @@ internal fun CardTypesPanel(line: SavedLine, types: List<CardType>, turned: Bool
         modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().then(if (inside) Modifier else Modifier.goingAway(goingBack, TransformOrigin(1f, 0f))).testTag("practice-card-options")
     ) {
         Column {
-        Column(Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState()).then(if (inside) Modifier.goingAway(goingBack, TransformOrigin.Center) else Modifier).padding(16.dp)) {
+        Column(Modifier.heightIn(max = maxHeight).verticalScroll(scroll).then(if (inside) Modifier.goingAway(goingBack, TransformOrigin.Center) else Modifier).padding(16.dp)) {
             if (fixing) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = { fixing = false }) { AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button)) }
                     Text(stringResource(R.string.practice_fix_reading), style = MaterialTheme.typography.titleSmall)
                 }
-                ReadingFields(line, onSave = { readings -> actions.onReadCardAs(readings); fixing = false }, onCancel = { fixing = false })
+                CompositionLocalProvider(LocalFormPage provides scroll) {
+                    ReadingFields(line, onSave = { readings -> actions.onReadCardAs(readings); fixing = false }, onCancel = { fixing = false })
+                }
             } else if (type == null) {
                 val last = types.count { it.on } == 1
                 types.forEach { kind -> KindRow(kind, line, last, onToggle = { on -> change(types.map { if (it.id == kind.id) it.copy(on = on) else it }, true) }, onEdit = { editing = kind.id }) }

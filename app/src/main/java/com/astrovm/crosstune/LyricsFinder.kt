@@ -87,7 +87,7 @@ private fun noteMask(text: String): BooleanArray? {
     for (note in notes) {
         var start = note.range.first
         while (start > 0 && text[start - 1].isWhitespace()) start--
-        for (at in start..note.range.last) cut[at] = true
+        cut.fill(true, start, note.range.last + 1)
     }
     return cut
 }
@@ -173,7 +173,7 @@ private fun <T> List<T>.withoutNotes(text: (T) -> String): List<T> {
     var opened: Int? = null
     for ((index, item) in withIndex()) {
         val line = text(item).trim()
-        val start = opened ?: index.takeIf { line.startsWith("【") && line.indexOf('】').let { it < 0 || it == line.lastIndex } }
+        val start = opened ?: index.takeIf { line.startsWith("【") && line.indexOf('】').let { it == -1 || it == line.lastIndex } }
         if (start != null && line.endsWith("】")) {
             notes += start..index
             opened = null
@@ -191,7 +191,8 @@ private fun <T> List<T>.withoutNotes(text: (T) -> String): List<T> {
  */
 private fun <T> List<T>.withoutOpeningCredits(song: MusicMetadata, text: (T) -> String): List<T> {
     val lines = map { text(it).trim() }
-    return drop(afterCredits(lines, afterHeading(lines, afterCredits(lines, 0), song)))
+    val credits = afterCredits(lines, 0)
+    return drop(afterCredits(lines, credits + headingLines(lines.drop(credits), song)))
 }
 
 /** Where the credits from [from] on end: blank lines and "Label: name", with a label that isn't a sung part. */
@@ -208,17 +209,17 @@ private fun isOpeningCredit(line: String): Boolean {
 }
 
 /**
- * Where the lines from [start] on go past a heading: the name then the artist, or the other way round;
- * a whole heading line; or the artist alone. The name alone only with credits or a note under it, as
- * a song may open with its name. The name may be without what the store adds to it: "Let Down" for
- * "Let Down (Remastered)".
+ * How many of [lines]' first are a heading, none when they open with none: the name then the artist,
+ * or the other way round; a whole heading line; or the artist alone. The name alone only with credits
+ * or a note under it, as a song may open with its name. The name may be without what the store adds
+ * to it: "Let Down" for "Let Down (Remastered)".
  */
-private fun afterHeading(lines: List<String>, start: Int, song: MusicMetadata): Int {
+private fun headingLines(lines: List<String>, song: MusicMetadata): Int {
     val titles = setOf(song.title, SongNames.bareTitle(SongNames.narrowName(song.title))).map(::nameKey)
     val artist = nameKey(song.artist)
-    val names = lines.drop(start).filter { it.isNotEmpty() }.take(2).map(::nameKey).toSet()
-    val first = lines.getOrNull(start) ?: return start
-    var at = start
+    val names = lines.filter { it.isNotEmpty() }.take(2).map(::nameKey).toSet()
+    val first = lines.firstOrNull() ?: return 0
+    var at = 0
     when {
         titles.any { names == setOf(it, artist) } -> repeat(2) { while (lines[at].isEmpty()) at++; at++ }
         isHeading(first, song) -> {
@@ -228,18 +229,16 @@ private fun afterHeading(lines: List<String>, start: Int, song: MusicMetadata): 
         }
         // The artist alone: a song may open with its own name, but not with its singer's.
         nameKey(first) == artist -> at++
-        nameKey(first) in titles -> at = afterTitleAlone(lines, start, artist)
+        nameKey(first) in titles -> at = titleAloneLines(lines, artist)
     }
     return at
 }
 
-/** Where the lines go past the song's name alone at [start], when credits or a note under it make it a heading. */
-private fun afterTitleAlone(lines: List<String>, start: Int, artist: String): Int {
-    val next = (start + 1 until lines.size).firstOrNull { lines[it].isNotEmpty() } ?: return start
-    if (afterCredits(lines, next) == next && !isHeadingNote(lines[next], artist)) return start
-    var at = start + 1
-    while (lines.getOrNull(at)?.let { it.isEmpty() || isHeadingNote(it, artist) } == true) at++
-    return at
+/** How many lines the song's name alone, [lines]' first, heads them with: none unless credits or a note under it make it a heading. */
+private fun titleAloneLines(lines: List<String>, artist: String): Int {
+    val next = (1 until lines.size).firstOrNull { lines[it].isNotEmpty() } ?: return 0
+    if (afterCredits(lines, next) == next && !isHeadingNote(lines[next], artist)) return 0
+    return 1 + lines.listIterator(1).asSequence().takeWhile { it.isEmpty() || isHeadingNote(it, artist) }.count()
 }
 
 /** Whether [line] is a note under a heading: wholly in brackets, who it's by, or the [artist] and a year. */
@@ -302,13 +301,11 @@ private const val INSTRUMENTAL_CLOSE = ")]）】"
  * brackets: "[Instrumental]", "（instrumental）". A sung line that merely says the word stays.
  */
 private fun isInstrumentalMark(line: String): Boolean {
-    var text = line.trim()
-    if (text.length >= 2) {
-        val open = INSTRUMENTAL_OPEN.indexOf(text.first())
-        val close = INSTRUMENTAL_CLOSE.indexOf(text.last())
-        if (open >= 0 && open == close) text = text.substring(1, text.lastIndex).trim()
-    }
-    return text.equals("instrumental", ignoreCase = true)
+    val text = line.trim()
+    if (text.equals("instrumental", ignoreCase = true)) return true
+    val first = text.firstOrNull() ?: return false
+    val open = INSTRUMENTAL_OPEN.indexOf(first)
+    return open != -1 && open == INSTRUMENTAL_CLOSE.indexOf(text.last()) && text.drop(1).dropLast(1).trim().equals("instrumental", ignoreCase = true)
 }
 
 /** The lines without all NetEase's contributors add to a song's words: credits, a heading, notes, parts' names and an instrumental mark. */
@@ -697,7 +694,8 @@ internal fun String.hasLatin() = any { it in 'a'..'z' || it in 'A'..'Z' }
 private fun <T> List<T>.withoutClosingCredits(text: (T) -> String): List<T> {
     var start = size
     var credits = 0
-    for (index in indices.reversed()) {
+    var index = size
+    while (index-- > 0) {
         val line = text(this[index]).trim()
         val part = netEaseClosingCredit.find(line)?.groupValues?.get(1)?.trim()
         when {
@@ -716,7 +714,7 @@ private fun <T> List<T>.withoutClosingCredits(text: (T) -> String): List<T> {
  * digit, as "7" in "7:30" and "When it's 11" in "When it's 11:30".
  */
 private fun isClosingCreditLabel(label: String): Boolean =
-    label.isNotEmpty() && label.any(Char::isLetter) && !label.last().isDigit() && !sungPart.matches(label)
+    label.any(Char::isLetter) && !label.last().isDigit() && !sungPart.matches(label)
 
 /**
  * A song's words, from LRCLIB, which asks for no account and no key. Its answers are
@@ -836,18 +834,18 @@ internal class LyricsFinder(
         val lookup = Answers()
         // Look up the names in the title with whatever time is left. If that runs out of time, keep what was found before it.
         var before = Best(Lyrics.Unavailable)
-        val (best, own) = withTimeoutOrNull(totalTimeoutMs) {
+        val picked = withTimeoutOrNull(totalTimeoutMs) {
             withContext(lookup + matching) {
                 best(metadata, timeoutMs).orOriginal(metadata, timeoutMs).also { before = it }.orNamedInTitle(metadata, timeoutMs)
             }
         } ?: before
-        val available = saved.fillingMiss(best)
+        val available = saved.fillingMiss(picked.lyrics)
         val found = (available as? Lyrics.Found)?.let { cleaned(it, metadata, lookup.copies.toList()) } ?: available
         if (found == Lyrics.Unavailable) keptUnderName(metadata)?.let { return FirstLook(asKept(it, metadata), final = true, fallback = true) }
         // Once this recording is confirmed instrumental, none of NetEase's old lyrics for it may return offline, under any
         // version kept before: the one before the initials upgrade too, though NetEase's words there aren't checked again.
         if (found == Lyrics.Instrumental) discardNetEase(metadata)
-        return settled(metadata, found, own, lookup)
+        return settled(metadata, found, picked.own, lookup)
     }
 
     /** [netEaseEarlier]: whether NetEase's words were kept under a version before its checks, shown or not, so they're checked again. */
@@ -1035,7 +1033,7 @@ internal class LyricsFinder(
 
     /**
      * [found] timed as a well-timed copy of the song on LRCLIB times the same words, which may be
-     * written otherwise there, e.g. in romaji; as it is when there's none, or it needs none.
+     * written otherwise there, e.g. in romaji; nothing when there's none, or it needs none.
      *
      * A copy under the song's own name is the song, and times words timed badly or not at all. A
      * song named with more, "Song (2018 Remix) (2024 Remaster)", is often only there under its bare
@@ -1044,12 +1042,13 @@ internal class LyricsFinder(
      * that seem well timed when two of them agree with each other and not with those: such words,
      * from a place that names recordings loosely, are timed for another take.
      */
-    private suspend fun timedWell(metadata: MusicMetadata, found: Lyrics.Found, timeoutMs: Long): Lyrics.Found {
+    private suspend fun timedWell(metadata: MusicMetadata, found: Lyrics.Found, timeoutMs: Long): Lyrics.Found? {
         val wellTimed = timing(found) >= WELL_TIMED
         val bare = SongNames.bareTitle(metadata.title).takeIf { it != metadata.title }
-        if (wellTimed && bare == null) return found
+        if (wellTimed && bare == null) return null
         val rough = found.lines.filter { it.text.isNotBlank() }
-        val lines = rough.map { it.text }.ifEmpty { found.words.lines().map(String::trim).filter(String::isNotEmpty) }
+        // Each line written as shown, spaces and all, so what's worked out for it stays with it once it's timed (Issue #1578).
+        val lines = rough.map { it.text }.ifEmpty { found.words.lines().filter(String::isNotBlank) }
         val sounds = soundsOf(lines)
         suspend fun timedAs(copy: Answer): List<LyricLine>? {
             val other = copy.synced().filter { it.text.isNotBlank() }
@@ -1059,16 +1058,23 @@ internal class LyricsFinder(
         if (!wellTimed) {
             copiesNamed(metadata, metadata.title, timeoutMs).firstNotNullOfOrNull { timedAs(it) }?.let { return borrowing(found, it) }
         }
-        if (bare == null || rough.isEmpty()) return found
+        if (bare == null || rough.isEmpty()) return null
+        val timings = TimingEvidence.independent(takesNamed(metadata, bare, timeoutMs).mapNotNull { timedAs(it) })
+        if (!wellTimed) return timings.firstOrNull { BorrowedTimings.agrees(rough, it) }?.let { borrowing(found, it) }
+        // Well timed, the words are kept unless two copies agree with each other, and neither with them.
+        val agreed = timings.firstOrNull { one -> timings.count { BorrowedTimings.agrees(one, it, CLOSE_MS) } >= 2 } ?: return null
+        return if (BorrowedTimings.agrees(rough, agreed, CLOSE_MS * 2)) null else borrowing(found, agreed)
+    }
+
+    /**
+     * LRCLIB's copies of [metadata]'s song under its [bare] name that may be the same take: about as long
+     * as the song, where a store says how long it is, and one for each timing.
+     */
+    private suspend fun takesNamed(metadata: MusicMetadata, bare: String, timeoutMs: Long): List<Answer> {
         val lengthMs = withTimeoutOrNull(timeoutMs) { inStore(metadata) }?.lengthMs
-        val timings = TimingEvidence.independent(copiesNamed(metadata, bare, timeoutMs)
+        return copiesNamed(metadata, bare, timeoutMs)
             .filter { copy -> lengthMs == null || copy.lengthMs()?.let { abs(it - lengthMs) <= SAME_TAKE_LENGTH_MS } != false }
             .distinctBy { copy -> copy.synced().filter { it.text.isNotBlank() }.map { it.timeMs } }
-            .mapNotNull { timedAs(it) })
-        if (!wellTimed) return timings.firstOrNull { BorrowedTimings.agrees(rough, it) }?.let { borrowing(found, it) } ?: found
-        // Well timed, the words are kept unless two copies agree with each other, and neither with them.
-        val agreed = timings.firstOrNull { one -> timings.count { BorrowedTimings.agrees(one, it, CLOSE_MS) } >= 2 } ?: return found
-        return if (BorrowedTimings.agrees(rough, agreed, CLOSE_MS * 2)) found else borrowing(found, agreed)
     }
 
     /** [found]'s words with [lines], LRCLIB's timing for them. */
@@ -1104,8 +1110,8 @@ internal class LyricsFinder(
         // their case evidence before those copies are cancelled.
         if (own != null && RecordingKey.youTubeId(metadata) != null && timing(own) >= WELL_TIMED) {
             if (needsSentenceCase(own.words)) {
-                // Keep this recording's times, but let the copies already requested supply names.
-                withTimeoutOrNull(timeoutMs) {
+                // Keep this recording's times, but let the copies already requested supply names: what they found isn't used here.
+                withTimeoutOrNull<Unit>(timeoutMs) {
                     elsewhere.await()
                     byWord.await()
                 }
@@ -1237,8 +1243,8 @@ internal class LyricsFinder(
      */
     private suspend fun namedInTitle(metadata: MusicMetadata): MusicMetadata? {
         val parts = LabelTitles.parts(metadata.title)
-        // A title of one word can't name both an artist and a song, so LRCLIB isn't asked again for it.
-        if (parts.size < 2 && metadata.title.trim().split(whitespace).size < 2) return null
+        // A title of one word can't name both an artist and a song, so LRCLIB isn't asked again for it. One in parts has the bars' spaces.
+        if (metadata.title.trim().split(whitespace).size < 2) return null
         val asks = if (parts.size > 1) parts.drop(1).take(MAX_TITLE_PARTS).map { listOf(parts.first(), it) } else listOf(listOf(metadata.title))
         for (ask in asks) {
             val answers = answeredOr(null) { answersFor(ask.joinToString(" ")) } ?: return null
@@ -1312,7 +1318,7 @@ internal class LyricsFinder(
     private data class FirstSinger(val artist: String, val id: Long, val farAhead: Boolean)
 
     /** What [best] found, and whether it's the recording's own words, timed for it. */
-    private data class Best(val lyrics: Lyrics, val own: Boolean = false)
+    private class Best(val lyrics: Lyrics, val own: Boolean = false)
 
     /**
      * Words found over none, the better timed of two, and [first] among equals; with no words, an
@@ -1388,7 +1394,7 @@ internal class LyricsFinder(
             withContext(marks) { underName(metadata.copy(title = title), timeoutMs) }.also { answer ->
                 // The bare title is another recording's name, as "Song" is for "Song (Piano Version)".
                 val lookup = currentCoroutineContext()[Answers]?.takeIf { recording && title in names }
-                if (marks.marked) lookup?.marked?.add(title) else if (answer is Lyrics.Found) lookup?.named = true
+                if (marks.marked) lookup?.marked?.add(title) else if (answer is Lyrics.Found) lookup?.foundNamed()
                 if (answer is Lyrics.Found) {
                     val native = romanizedScript(answer.words) == null
                     fallback = if (kept == null) answer else betterNamed(kept, answer)
@@ -1563,19 +1569,20 @@ internal class LyricsFinder(
     private suspend fun fromLrclib(metadata: MusicMetadata, timeoutMs: Long): Lyrics =
         withTimeoutOrNull(LRCLIB_TIMEOUT_MS) { lrclib(metadata, timeoutMs) } ?: Lyrics.Unavailable
 
-    private suspend fun lrclib(metadata: MusicMetadata, timeoutMs: Long): Lyrics {
-        repeat(TRIES) { tried ->
-            if (tried > 0) delay(busyPauseMs)
+    /** LRCLIB's answer, or null when it was busy for every try. */
+    private suspend fun lrclib(metadata: MusicMetadata, timeoutMs: Long): Lyrics? {
+        for (pause in generateSequence(0L) { busyPauseMs }.take(TRIES)) {
+            delay(pause)
             val answer = withTimeoutOrNull(timeoutMs) {
                 answeredOr(Lyrics.Unavailable) {
                     // No list at all means it wouldn't answer, which is not a song without words.
-                    val answers = answersFor(metadata) ?: return@withTimeoutOrNull Lyrics.Unavailable
+                    val answers = answersFor(metadata) ?: return@answeredOr Lyrics.Unavailable
                     wordsOf(answers, metadata) { withTimeoutOrNull(timeoutMs) { inStore(metadata) }?.lengthMs } ?: Lyrics.None
                 }
             } ?: Lyrics.Unavailable
             if (answer !is Lyrics.Unavailable) return answer
         }
-        return Lyrics.Unavailable
+        return null
     }
 
     /** The song's words among [answers], or that it's an instrumental; null for neither. */
@@ -1750,8 +1757,8 @@ internal class LyricsFinder(
                 .addQueryParameter("limit", "10")
                 .build()
             val result = (fromNetEaseOnce(search.toString()) as? JSONObject)?.optJSONObject("result")
-                ?: return@withTimeoutOrNull Lyrics.Unavailable
-            val songs = result.optJSONArray("songs") ?: return@withTimeoutOrNull Lyrics.None
+                ?: return@answeredOr Lyrics.Unavailable
+            val songs = result.optJSONArray("songs") ?: return@answeredOr Lyrics.None
             val credits = listOf(SongNames.withGuests(metadata.artist, metadata.title), alsoBy).distinct()
             val matching = songs.objects().filter { song ->
                 val artists = song.optJSONArray("artists")?.let { list -> (0 until list.length()).map { list.optJSONObject(it)?.optString("name").orEmpty() } }.orEmpty()
@@ -1775,7 +1782,7 @@ internal class LyricsFinder(
             // Of the same song, the recording as long as the one playing is the one timed for it.
             val wanted = lengthMs ?: metadata.lengthMs
             val chosen = matching.firstOrNull { song -> wanted != null && abs(song.optLong("duration") - wanted) <= SAME_LENGTH_MS } ?: matching.firstOrNull()
-                ?: return@withTimeoutOrNull Lyrics.None
+                ?: return@answeredOr Lyrics.None
             val id = chosen.optLong("id")
             val recordingMs = chosen.optLong("duration").takeIf { it > 0 }
             val lyric = NETEASE_LYRIC_URL.toHttpUrl().newBuilder()
@@ -1791,7 +1798,7 @@ internal class LyricsFinder(
             val lrc = answer?.optJSONObject("lrc")?.optString("lyric").orEmpty()
             // It flags an instrumental itself, and its note, "Pure music, please enjoy", takes the words' place. Its
             // credits go on to name the players, so they're not looked at once it says so.
-            if (answer?.optBoolean("pureMusic") == true || lrc.contains(NETEASE_INSTRUMENTAL)) return@withTimeoutOrNull Lyrics.Instrumental
+            if (answer?.optBoolean("pureMusic") == true || lrc.contains(NETEASE_INSTRUMENTAL)) return@answeredOr Lyrics.Instrumental
             netEaseRead(lrc, byWord, metadata, recordingMs)
         }
     } ?: Lyrics.Unavailable
@@ -1811,17 +1818,17 @@ internal class LyricsFinder(
                 .addQueryParameter("callback", "letras")
                 .build()
             val docs = JSONObject(browserPage(search.toString()).substringAfter('(').substringBeforeLast(')')).optJSONObject("response")?.optJSONArray("docs")
-                ?: return@withTimeoutOrNull Lyrics.Unavailable
+                ?: return@answeredOr Lyrics.Unavailable
             val song = docs.objects().firstOrNull { doc ->
                 doc.optString("t") == LETRAS_SONG && SongNames.sameVersion(metadata.title, doc.optString("txt")) &&
                     doc.optString("art").let { SongNames.sameArtist(it, metadata.artist) || SongNames.artistInside(it, SongNames.withGuests(metadata.artist, metadata.title)) }
-            } ?: return@withTimeoutOrNull Lyrics.None
+            } ?: return@answeredOr Lyrics.None
             val page = LETRAS_URL.toHttpUrl().newBuilder().addPathSegment(song.optString("dns")).addPathSegment(song.optString("url")).build()
             val shown = withoutLetrasAds(browserPage(page.toString()))
             // A song in another language has Letras's own translation beside it: its words are the ones on the left.
             val content = letrasOriginal(shown) ?: letrasWords.firstBetween(shown)
             // An instrumental's page says so where the words would be, in the page's language.
-            if (content?.contains(LETRAS_INSTRUMENTAL) == true) return@withTimeoutOrNull Lyrics.Instrumental
+            if (content?.contains(LETRAS_INSTRUMENTAL) == true) return@answeredOr Lyrics.Instrumental
             val words = content
                 ?.replace(letrasStanza, "\n\n")?.replace(letrasBreak, "\n")?.let(::withoutTags)
                 ?.let { ChordFinder.unescape(it).trim() }?.takeIf { it.isNotEmpty() }
@@ -1839,7 +1846,7 @@ internal class LyricsFinder(
         answeredOr(Lyrics.Unavailable) {
             val search = GENIUS_SEARCH_URL.toHttpUrl().newBuilder().addQueryParameter("q", "${metadata.title} ${metadata.artist}").build()
             val sections = JSONObject(browserPage(search.toString())).optJSONObject("response")?.optJSONArray("sections")
-                ?: return@withTimeoutOrNull Lyrics.Unavailable
+                ?: return@answeredOr Lyrics.Unavailable
             val credit = SongNames.withGuests(metadata.artist, metadata.title)
             val songs = sections.objects().flatMap { it.optJSONArray("hits").objects() }
                 .filter { it.optString("type") == "song" }.mapNotNull { it.optJSONObject("result") }
@@ -1850,9 +1857,9 @@ internal class LyricsFinder(
                 }
             val song = songs.firstOrNull { SongNames.sameVersion(metadata.title, it.optString("title")) }
                 ?: songs.filter { geniusAlternateTitle(metadata, it.optString("title")) }.distinctBy { it.optString("path") }.singleOrNull()
-                ?: return@withTimeoutOrNull Lyrics.None
-            if (song.optBoolean("instrumental")) return@withTimeoutOrNull Lyrics.Instrumental
-            val page = GENIUS_URL.toHttpUrl().newBuilder().encodedPath(song.optString("path").ifEmpty { return@withTimeoutOrNull Lyrics.None }).build()
+                ?: return@answeredOr Lyrics.None
+            if (song.optBoolean("instrumental")) return@answeredOr Lyrics.Instrumental
+            val page = GENIUS_URL.toHttpUrl().newBuilder().encodedPath(song.optString("path").ifEmpty { return@answeredOr Lyrics.None }).build()
             geniusWords(browserPage(page.toString()), song.optString("title"))?.let { Lyrics.Found(it, source = GENIUS) } ?: Lyrics.None
         }
     } ?: Lyrics.Unavailable
@@ -1996,8 +2003,9 @@ internal class LyricsFinder(
         return SongNames.normalize(latin) == SongNames.normalize(reading)
     }
 
+    /** NetEase's answer at [url], asked once in a lookup however many of its names ask for it. */
     private suspend fun fromNetEaseOnce(url: String): Any =
-        currentCoroutineContext()[Answers]?.of(url) { parse(url, NETEASE_REFERER) } ?: parse(url, NETEASE_REFERER)
+        (currentCoroutineContext()[Answers] ?: Answers()).of(url) { parse(url, NETEASE_REFERER) }
 
     /** What each address answered in one lookup, and the [copies] of the words found in it. */
     private class Answers : AbstractCoroutineContextElement(Answers) {
@@ -2010,7 +2018,11 @@ internal class LyricsFinder(
 
         /** Whether words were found under one of the recording's names that isn't [marked]. */
         @Volatile
-        var named = false
+        private var named = false
+
+        fun foundNamed() {
+            named = true
+        }
 
         /**
          * Whether LRCLIB marks the recording played as [title] instrumental: under that name, or under another of
@@ -2022,8 +2034,8 @@ internal class LyricsFinder(
 
         suspend fun of(url: String, ask: suspend () -> Any): Any {
             val mine = CompletableDeferred<Any>()
-            val asked = synchronized(answers) { answers.getOrPut(url) { mine } }
-            if (asked !== mine) return asked.await()
+            val asked = synchronized(answers) { answers.putIfAbsent(url, mine) }
+            if (asked != null) return asked.await()
             return try {
                 ask().also { mine.complete(it) }
             } catch (e: Throwable) {

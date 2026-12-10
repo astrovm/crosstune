@@ -36,6 +36,14 @@ test('the privacy policy discloses the Presto album search in every locale', () 
   }
 });
 
+test('every privacy page discloses the source sent with a reported reading picked by ear', () => {
+  const readme = fs.readFileSync(path.join(__dirname, '../README.md'), 'utf8');
+  assert.match(readme.split('## Privacy')[1], /the kana picked from the singing and its `whisper` source/);
+  for (const { code, html } of documents.filter(document => document.section === 'privacy/')) {
+    assert.match(html, /<p>[^<]*\bwhisper\b[^<]*<\/p>/u, `${code} discloses the reported reading source`);
+  }
+});
+
 function page(document, { saved = null, browser = ['en'], blockedStorage = false } = {}) {
   const assigned = [], replaced = [], writes = [];
   const context = {

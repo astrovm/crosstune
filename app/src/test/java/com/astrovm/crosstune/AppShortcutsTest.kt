@@ -4,16 +4,22 @@ import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.util.ReflectionHelpers
 import java.io.File
 
 /** The launcher's shortcuts: the latest songs, and where a shortcut that was used leads. */
@@ -38,6 +44,28 @@ class AppShortcutsTest {
         shortcuts().update(listOf(song(1, "https://img.example/1.jpg"), song(2, null)), shareSheet = false, app = null)
         assertEquals(listOf("Title 1", "Title 2"), listed())
         assertEquals(listOf("https://img.example/1.jpg"), covers)
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun theLauncherLeavesRoomForTheBuiltInShortcutAndKeepsTheShareActions() = runBlocking {
+        val manager = app.getSystemService(ShortcutManager::class.java)
+        val launcher = shadowOf(manager)
+        launcher.setMaxShortcutCountPerActivity(5)
+        // Reserve one slot as Android does for the copied-link shortcut from shortcuts.xml.
+        launcher.setManifestShortcuts(listOf(ShortcutInfo.Builder(app, "copied-link")
+            .setShortLabel("Copied link")
+            .setIntent(Intent(MainActivity.ACTION_PASTE_FROM_CLIPBOARD))
+            .build()))
+
+        shortcuts().update(listOf(song(1, null), song(2, null)), shareSheet = true, app = MusicService.DEEZER)
+
+        assertEquals(listOf("Title 1", "Title 2", app.getString(R.string.target_deezer), app.getString(R.string.share_link_button)), listed())
+        val share = manager.dynamicShortcuts.single { it.id == "action:SHARE" }
+        assertTrue(ReflectionHelpers.callInstanceMethod<Boolean>(share, "isLongLived"))
+        assertEquals(4, share.rank)
+        val icon = ReflectionHelpers.callInstanceMethod<Icon>(share, "getIcon")
+        assertEquals(R.drawable.ic_shortcut_share, icon.resId)
     }
 
     @Test

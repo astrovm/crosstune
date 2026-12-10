@@ -100,6 +100,20 @@ class SungReadingsTest {
         assertTrue(fixes.none { it.line == 3 && it.kanji == "夜" })
         // A line like none there takes nothing.
         assertEquals(emptyList<ReadingFix>(), SungReadings.matched(listOf("全然違う言葉"), read(listOf("全然違う言葉")), SungReadings.linesOf(page)))
+        // Written in kana there, 星が光る is alike only as it's read, and still takes the kanji it has.
+        val asRead = SungReadings.linesOf("""<div class="hiragana" >${ruby("星", "ほし")}がひかる<br /></div>""")
+        assertEquals(listOf(ReadingFix(0, "星", "ほし", Reader.SUNG)), SungReadings.matched(listOf("星が光る"), read(listOf("星が光る")), asRead))
+    }
+
+    @Test
+    fun linesJustAsAlikeAsNeededTakeTheirReadings() {
+        // Two pairs of letters of ten shared: exactly as alike as needed. One more letter there, and a little less.
+        val ours = listOf("星abxyz")
+        val alike = SungReadings.linesOf("""<div class="hiragana" >${ruby("星", "ほし")}abcde<br /></div>""")
+        assertEquals(SungReadings.ALIKE, SungReadings.alike("星abxyz", "星abcde"), 0.0)
+        assertEquals(listOf(ReadingFix(0, "星", "ほし", Reader.SUNG)), SungReadings.matched(ours, emptyList(), alike))
+        val less = SungReadings.linesOf("""<div class="hiragana" >${ruby("星", "ほし")}abcdef<br /></div>""")
+        assertEquals(emptyList<ReadingFix>(), SungReadings.matched(ours, emptyList(), less))
     }
 
     @Test
@@ -185,6 +199,24 @@ class SungReadingsTest {
         val other = """<div class="hiragana" >${ruby("星", "ほし")}が${ruby("光", "ひか")}る<br /></div>"""
         fake.handler = site(listOf("/lyric/ab0001/" to "Band"), mapOf("/lyric/ab0001/" to other))
         assertEquals(emptyList<ReadingFix>(), ask(lines = listOf("都会の夜が", "存在を知って", "星が光る", "雨が降る")))
+    }
+
+    @Test
+    fun aPageLikeOursInPartIsPassedOverForOneLikeItEnough() {
+        val ours = listOf("都会の夜が", "存在を知って", "星が光る", "雨が降る")
+        val part = """<div class="hiragana" >${ruby("星", "ほし")}が${ruby("光", "ひか")}る<br /></div>"""
+        val enough = """<div class="hiragana" >${ruby("都会", "まち")}のよるが<br />${ruby("存在", "こと")}を${ruby("知", "し")}って<br /></div>"""
+        val rows = listOf("/lyric/a1/" to "Band", "/lyric/a2/" to "Band", "/lyric/a3/" to "Band", "/lyric/a4/" to "Band")
+        fake.handler = site(rows, mapOf("/lyric/a1/" to part, "/lyric/a2/" to enough, "/lyric/a3/" to enough))
+        // Two lines of four alike: it's this song, its readings alone, and no page after it is read.
+        val expected = listOf(ReadingFix(0, "都会", "まち", Reader.SUNG), ReadingFix(1, "存在", "こと", Reader.SUNG), ReadingFix(1, "知", "し", Reader.SUNG))
+        assertEquals(expected, ask(lines = ours))
+        assertEquals(listOf("/lyric/a1/", "/lyric/a2/"), fake.requestedUrls.filter { "/lyric/" in it }.map { it.toHttpUrl().encodedPath })
+        // As many pages as are read, each alike in part: it isn't there.
+        fake.requestedUrls.clear()
+        fake.handler = site(rows, rows.associate { (page, _) -> page to part })
+        assertEquals(emptyList<ReadingFix>(), ask(lines = ours))
+        assertEquals(SungReadings.MAX_PAGES, fake.requestedUrls.count { "/lyric/" in it })
     }
 
     @Test

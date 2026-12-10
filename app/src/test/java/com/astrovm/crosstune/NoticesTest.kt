@@ -79,6 +79,8 @@ class NoticesTest {
             listOf("Permission is hereby granted, free of charge.", "# Authors", "* Gaute\n* Masaru", "1. Definitions.\n(a) You must give"),
             licenseParagraphs("  Permission is hereby granted,\n  free of charge.\n\n# Authors\n\n* Gaute\n* Masaru\n \n1. Definitions.\n(a) You must\n    give\n\n\n")
         )
+        // A blank line marked only by carriage returns should not insert an extra space.
+        assertEquals(listOf("Permission is granted."), licenseParagraphs("Permission\r \ris granted."))
     }
 
     @Test
@@ -96,6 +98,10 @@ class NoticesTest {
         assertTrue(cut.all { it.length <= most })
         assertEquals(words.trim(), cut.joinToString(" "))
         assertTrue(cut.first().length > most - 5)
+        // A break at the exact width is better than sending the last word to the next piece.
+        val full = "a".repeat(most / 2) + " " + "b".repeat(most - most / 2 - 1)
+        assertEquals(listOf(full, "End."), licenseUnits("$full End.").map { it.text })
+        assertEquals(listOf(full.dropLast(1), "End."), licenseUnits("${full.dropLast(1)} End.").map { it.text })
         // One word longer than a piece: cut inside it.
         assertEquals(listOf("x".repeat(most), "x".repeat(10)), licenseUnits("x".repeat(most + 10)).map { it.text })
     }

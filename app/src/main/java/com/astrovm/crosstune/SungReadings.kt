@@ -83,45 +83,22 @@ internal class SungReadings(
     private suspend fun found(song: MusicMetadata, lines: List<String>, read: List<LineReading>, stillWanted: () -> Boolean): List<ReadingFix>? {
         val ours = lines.count { line -> line.any(Readings::isHan) }
         if (ours == 0) return emptyList()
-        // The song by its singer first, then by its name alone, for a singer named otherwise there.
         val asked = mutableSetOf<String>()
-        var best = emptyList<ReadingFix>()
-        for (title in titlesOf(song.title)) {
-            for (artist in listOf(song.artist, "")) {
-                val pages = songsFound(title, artist, song.artist, stillWanted) ?: return null
-                val readPages = readPages(pages, asked, lines, read, ours, best, stillWanted) ?: return null
-                best = readPages.best
-                if (readPages.done) return best.takeIf { linesFixed(it) * 3 >= ours }.orEmpty()
+        // The song by its singer first, then by its name alone, for a singer named otherwise there.
+        for ((title, artist) in titlesOf(song.title).flatMap { listOf(it to song.artist, it to "") }) {
+            for (page in songsFound(title, artist, song.artist, stillWanted) ?: return null) {
+                if (!asked.add(page)) continue
+                val html = get(page, stillWanted) ?: return null
+                // A page without the words isn't one of its songs': it couldn't be asked, rather than it has none.
+                if (words.firstIn(html) == null) throw IOException("UtaTen's page for a song has no words")
+                val fixes = matched(lines, read, linesOf(html))
+                // Enough lines alike: it's this song. Pages alike in fewer say nothing, and after a few it isn't there.
+                if (linesFixed(fixes) * 3 >= ours) return fixes
+                if (asked.size >= MAX_PAGES) return emptyList()
             }
         }
-        return best.takeIf { linesFixed(it) * 3 >= ours }.orEmpty()
+        return emptyList()
     }
-
-    /** [pages] read into [best], or null once readings are no longer wanted. [done] once this song is decided. */
-    private suspend fun readPages(
-        pages: List<String>,
-        asked: MutableSet<String>,
-        lines: List<String>,
-        read: List<LineReading>,
-        ours: Int,
-        best: List<ReadingFix>,
-        stillWanted: () -> Boolean,
-    ): PagesRead? {
-        var current = best
-        for (page in pages) {
-            if (!asked.add(page)) continue
-            val html = get(page, stillWanted) ?: return null
-            // A page without the words isn't one of its songs': it couldn't be asked, rather than it has none.
-            if (words.firstIn(html) == null) throw IOException("UtaTen's page for a song has no words")
-            val fixes = matched(lines, read, linesOf(html))
-            if (linesFixed(fixes) > linesFixed(current)) current = fixes
-            // Enough lines alike: it's this song.
-            if (linesFixed(current) * 3 >= ours || asked.size >= MAX_PAGES) return PagesRead(current, done = true)
-        }
-        return PagesRead(current, done = false)
-    }
-
-    private class PagesRead(val best: List<ReadingFix>, val done: Boolean)
 
     /**
      * The names to look [title] up by: whole, and each name in it, as 愛が止まらない and Turn It Into Love in "愛が止まらない ～Turn It Into Love～";

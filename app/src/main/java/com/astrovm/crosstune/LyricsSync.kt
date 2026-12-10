@@ -57,7 +57,7 @@ internal object LyricsSync {
             before?.lineMs == lineMs -> before.songMs
             before != null && next != null -> before.songMs + (lineMs - before.lineMs) * (next.songMs - before.songMs) / (next.lineMs - before.lineMs)
             // Past either end, along the nearest; with no points at all, where the words say.
-            else -> along(lineMs, points, before ?: next ?: return lineMs, pace)
+            else -> along(lineMs, points, before ?: next ?: return lineMs, pace, pastLast = before != null)
         }
     }
 
@@ -67,7 +67,7 @@ internal object LyricsSync {
      * another take may be sung a little faster or slower all through, so they drift on as much,
      * and one line heard or tapped a little off shouldn't move all those past it.
      */
-    private fun along(lineMs: Long, points: List<SyncPoint>, nearest: SyncPoint, pace: Double): Long {
+    private fun along(lineMs: Long, points: List<SyncPoint>, nearest: SyncPoint, pace: Double, pastLast: Boolean): Long {
         val offset = nearest.songMs + ((lineMs - nearest.lineMs) * pace).toLong()
         // One line alone sets no pace.
         if (points.size < 2) return offset
@@ -79,16 +79,24 @@ internal object LyricsSync {
         if (abs(fitted - pace) > MAX_PACE || abs(fitted - pace) * (points.last().lineMs - points.first().lineMs) < PACE_DRIFT_MS) return offset
         val fit = (songAt + (lineMs - lineAt) * fitted).toLong()
         // Still after the last line put in time, or before the first, so the lines keep their order.
-        return if (lineMs > nearest.lineMs) maxOf(fit, nearest.songMs) else minOf(fit, nearest.songMs)
+        return if (pastLast) maxOf(fit, nearest.songMs) else minOf(fit, nearest.songMs)
     }
 
     /**
      * [points] with [point] added. One for the same line goes, and so do those it contradicts, i.e. a
-     * line before it heard later or one after it heard sooner, so the words keep their order. A slip
+     * line before it heard later or one after it heard sooner, or either line heard at the same time.
+     * This keeps time moving forward. A slip
      * of the finger changes nothing, rather than taking the lines it contradicts with it.
      */
     fun with(points: List<SyncPoint>, point: SyncPoint): List<SyncPoint> {
-        val kept = withoutSlips((points.filterNot { it.lineMs == point.lineMs || (it.lineMs < point.lineMs) != (it.songMs < point.songMs) } + point).sortedBy { it.lineMs })
+        val compatible = points.filter {
+            when (it.lineMs.compareTo(point.lineMs)) {
+                -1 -> it.songMs < point.songMs
+                1 -> it.songMs > point.songMs
+                else -> false
+            }
+        }
+        val kept = withoutSlips((compatible + point).sortedBy { it.lineMs })
         return if (point in kept) kept else points
     }
 

@@ -97,6 +97,16 @@ class LyricsSyncTest {
     }
 
     @Test
+    fun aCorrectionThatLeavesTheLineInPlaceStillMovesItsWords() {
+        val line = LyricLine(250_000, "Last words", listOf(TimedWord(251_000, "Last words")), 252_000)
+        val points = listOf(SyncPoint(0, 5_000), SyncPoint(100_000, 103_000))
+        val corrected = LyricsSync.adjust(listOf(line), points, durationMs = 240_000, takeMs = 300_000).single()
+        assertEquals(250_000L, corrected.timeMs)
+        assertEquals(250_980L, corrected.words.single().timeMs)
+        assertEquals(251_960L, corrected.endMs)
+    }
+
+    @Test
     fun linesBeyondTheRecordingCanStillBePlacedByEvidenceThere() {
         val points = listOf(SyncPoint(20_000, 10_000), SyncPoint(40_000, 20_000))
         val moved = LyricsSync.adjust(lines, points, durationMs = 30_000, takeMs = 60_000)
@@ -112,6 +122,12 @@ class LyricsSyncTest {
         assertEquals(listOf(10_000L, 25_000L, 40_000L, 50_000L), LyricsSync.adjust(lines, points).map { it.timeMs })
         // Before the first line put in time, the lines move with it.
         assertEquals(2_000L, LyricsSync.timeOf(5_000, listOf(SyncPoint(10_000, 7_000), SyncPoint(30_000, 40_000))))
+    }
+
+    @Test
+    fun theFirstLinePutInTimeIsNotMovedByTheFittedPace() {
+        val points = listOf(SyncPoint(0, 1_000), SyncPoint(100_000, 101_000), SyncPoint(200_000, 207_000))
+        assertEquals(1_000L, LyricsSync.timeOf(0, points))
     }
 
     @Test
@@ -188,8 +204,19 @@ class LyricsSyncTest {
         // "One" heard after "Two" was: "Two" goes.
         points = LyricsSync.with(points, SyncPoint(10_000, 22_000))
         assertEquals(listOf(SyncPoint(10_000, 22_000), SyncPoint(30_000, 46_000)), points)
-        // Heard at the same moment as another line is no order at all.
+        // An earlier or later line heard at the same moment is no order at all.
         assertEquals(listOf(SyncPoint(20_000, 22_000), SyncPoint(30_000, 46_000)), LyricsSync.with(points, SyncPoint(20_000, 22_000)))
+        assertEquals(listOf(SyncPoint(5_000, 22_000), SyncPoint(30_000, 46_000)), LyricsSync.with(points, SyncPoint(5_000, 22_000)))
+        assertEquals(listOf(SyncPoint(10_000, 22_000), SyncPoint(30_000, 46_000)), LyricsSync.with(points, SyncPoint(10_000, 22_000)))
+    }
+
+    @Test
+    fun twoLinesAtTheSameInstantKeepTheNewerMarkInEitherOrder() {
+        val earlierLine = SyncPoint(10_000, 22_000)
+        val laterLine = SyncPoint(20_000, 22_000)
+        // With only two marks there is no third mark to expose a slip and hide the collision.
+        assertEquals(listOf(laterLine), LyricsSync.with(listOf(earlierLine), laterLine))
+        assertEquals(listOf(earlierLine), LyricsSync.with(listOf(laterLine), earlierLine))
     }
 
     @Test
@@ -521,6 +548,16 @@ class LyricsSyncTest {
         assertEquals(little, LyricsSync.withoutSlips(little))
         val unsure = listOf(heardLater(10_000, 10_400), heardLater(20_000, 4_900), heardLater(30_000, 15_000), heardLater(40_000, 10_450))
         assertEquals(unsure, LyricsSync.withoutSlips(unsure))
+    }
+
+    @Test
+    fun slipAndAgreementCutoffsIncludeTheirExactBoundaries() {
+        val slip = heardLater(20_000, 4_000)
+        val around = listOf(heardLater(10_000, 0), slip, heardLater(30_000, 1_500))
+        assertFalse(slip in LyricsSync.withoutSlips(around))
+
+        val near = listOf(heardLater(10_000, 10_000), heardLater(20_000, 12_500), heardLater(30_000, 10_000))
+        assertEquals(near, LyricsSync.withoutSlips(near))
     }
 
     @Test

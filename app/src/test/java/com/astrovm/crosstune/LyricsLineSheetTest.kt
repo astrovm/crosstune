@@ -23,11 +23,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
@@ -41,6 +42,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -58,6 +60,9 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.text.style.TextDecoration
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -159,17 +164,72 @@ class LyricsLineSheetTest {
     }
 
     @Test
+    fun aTimedLineOpensAsItsTimedWordsSayItNotAsThePlainWordsAtThatPlace() {
+        // Timed words drawn from their own lines, which needn't match the plain words line for line.
+        val timed = base(timed = true)
+        open(timed.copy(lyricLines = listOf(LyricLine(1_000, "Night sky above"), LyricLine(2_000, "Stars"))), line = "Night sky above")
+        compose.onNode(study and hasText("Night sky above")).assertExists()
+        compose.onAllNodes(study and hasText("Night sky")).assertCountEquals(0)
+    }
+
+    @Test
+    fun onAPhoneTheCardPutAwayPutsItsWordAwayAndMovesNoFocus() {
+        open(base(timed = true))
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
+        compose.waitForIdle()
+        compose.onAllNodes(study).assertCountEquals(0)
+        assertEquals(listOf("dismissed"), calls)
+        // A finger leaves nothing to focus: the line the remote goes back to takes it only from a key.
+        compose.onAllNodes(isFocused()).assertCountEquals(0)
+    }
+
+    @Test
     fun aWordInTheLineIsLookedUpWhereItIs() {
         open(base())
-        compose.waitUntil(5_000) { runCatching { compose.onNode(study and hasText("Night sky")).performFirstLinkClick() }.isSuccess }
+        compose.waitUntilRunningMain { runCatching { compose.onNode(study and hasText("Night sky")).performFirstLinkClick() }.isSuccess }
         assertEquals("look Night 0", calls.last())
+    }
+
+    /** Where [node]'s words are links, once they're found, which happens off the main thread. */
+    private fun links(node: SemanticsMatcher): List<IntRange> = compose.onNode(node).fetchSemanticsNode().config[SemanticsProperties.Text].first()
+        .let { text -> text.getLinkAnnotations(0, text.length) }.map { it.start until it.end }
+
+    @Test
+    fun aWordSungTwiceIsATapAwayBothTimes() {
+        open(base(lyrics = "la la\nStars"), line = "la la")
+        val line = study and hasText("la la")
+        compose.waitUntilRunningMain(5_000) { links(line).isNotEmpty() }
+        assertEquals(listOf(0 until 2, 3 until 5), links(line))
+    }
+
+    @Test
+    fun theWordLookedUpStandsOutAndTheOthersAreUnderlined() {
+        open(base(word = WordMeaning(Word("Night"), "the dark hours")))
+        val line = study and hasText("Night sky")
+        compose.waitUntilRunningMain(5_000) { links(line).size == 2 }
+        val styles = compose.onNode(line).fetchSemanticsNode().config[SemanticsProperties.Text].first()
+            .let { text -> text.getLinkAnnotations(0, text.length) }.map { it.item.styles?.style }
+        assertEquals(listOf(null, TextDecoration.Underline), styles.map { it?.textDecoration })
+        assertEquals(true, styles[0]?.background?.isSpecified)
+        assertEquals(Color.Unspecified, styles[1]?.background)
+    }
+
+    @Test
+    fun aWordSungTwiceInALineWithReadingsIsATapAwayBothTimes() {
+        val reading = LineReading(listOf(Ruby("空", "そら"), Ruby("と"), Ruby("空", "そら")), "そらとそら", "sora to sora")
+        open(base(Learning(readings = true, lines = listOf(reading), script = Script.JAPANESE), lyrics = "空と空\nStars"), line = "空と空")
+        val pieces = compose.onAllNodes(hasText("空") and hasAnyAncestor(study))
+        compose.waitUntilRunningMain(5_000) { pieces.fetchSemanticsNodes().size == 2 && links(hasText("と") and hasAnyAncestor(study)).isNotEmpty() }
+        pieces.fetchSemanticsNodes().forEach { piece ->
+            assertEquals(listOf(0 until 1), piece.config[SemanticsProperties.Text].first().let { it.getLinkAnnotations(0, it.length) }.map { it.start until it.end })
+        }
     }
 
     @Test
     fun aLineWrittenAgainInItsOwnScriptWhileOpenNeverLinksTheWordsItHadBefore() {
         // Korean in Latin letters, open to study, as ChatGPT reads it before writing it again in Hangul.
         open(base(lyrics = "saranghae baby\nStars"), line = "saranghae baby")
-        compose.waitUntil(5_000) { runCatching { compose.onNode(study and hasText("saranghae baby")).performFirstLinkClick() }.isSuccess }
+        compose.waitUntilRunningMain(5_000) { runCatching { compose.onNode(study and hasText("saranghae baby")).performFirstLinkClick() }.isSuccess }
         assertEquals(Word("saranghae"), looked.last())
         looked.clear()
         // Written again in its own script, as the view model does once ChatGPT says what it is, with the line still open.
@@ -189,8 +249,102 @@ class LyricsLineSheetTest {
         assertEquals(emptyList<Word>(), looked.filterNot { it in now })
         // Then its words, read in Hangul, are the links.
         compose.mainClock.autoAdvance = true
-        compose.waitUntil(5_000) { runCatching { compose.onNode(study and hasText(written)).performFirstLinkClick() }.isSuccess && looked.isNotEmpty() }
+        compose.waitUntilRunningMain(5_000) { runCatching { compose.onNode(study and hasText(written)).performFirstLinkClick() }.isSuccess && looked.isNotEmpty() }
         assertEquals(now.first(), looked.last())
+    }
+
+    @Test
+    fun aLineOpenWhenAnotherCopyTimesTheWordsWithoutTheirBlankLineStaysOpen() {
+        // Untimed, the blank line between the verses is a line of its own.
+        open(base(lyrics = "Night sky\n\nStars"), line = "Stars")
+        compose.onNode(study and hasText("Stars")).assertExists()
+        // Timed by another copy of the song, which has no blank line, as the view model does while the line is open (Issue #1578).
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "Night sky"), LyricLine(2_000, "Stars")))
+        compose.waitForIdle()
+        compose.onNode(study and hasText("Stars")).assertExists()
+        // What's done with it is done with it where it is now.
+        compose.onNodeWithText("Save line").performClick()
+        assertEquals("toggle 1", calls.last())
+    }
+
+    @Test
+    fun aRepeatedLineOpenStaysOnItsOwnCopyWhenBlankLinesBeforeItGo() {
+        state = base(lyrics = "Night sky\n\nStars\n\nStars")
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
+        compose.waitForIdle()
+        // The first Stars, line 2.
+        compose.onAllNodesWithText("Stars")[0].performTouchInput { longClick() }
+        compose.waitForIdle()
+        // Timed by another copy, with no blank lines: the first Stars is line 1 now, the second line 2.
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "Night sky"), LyricLine(2_000, "Stars"), LyricLine(3_000, "Stars")))
+        compose.waitForIdle()
+        compose.onNodeWithText("Save line").performClick()
+        assertEquals("toggle 1", calls.last())
+    }
+
+    @Test
+    fun aQuestionBeingTypedAboutALineStaysWhenTheLineMoves() {
+        open(base(Learning(explanation = LineExplanation(2, "Night.", done = true)), signedIn = true, lyrics = "Night sky\n\nStars"), line = "Stars")
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("why")
+        // Timed by another copy with no blank line, as the view model moves the explanation with its line.
+        state = state.copy(
+            lyricLines = listOf(LyricLine(1_000, "Night sky"), LyricLine(2_000, "Stars")),
+            learning = state.learning.copy(explanation = LineExplanation(1, "Night.", done = true))
+        )
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).assert(hasText("why"))
+    }
+
+    @Test
+    fun aLineGoneWhileOpenClosesItsSheet() {
+        open(base(lyrics = "Night sky\nStars"), line = "Stars")
+        state = state.copy(lyrics = "Night sky", lyricLines = listOf(LyricLine(1_000, "Night sky")))
+        compose.waitForIdle()
+        compose.onAllNodes(study).assertCountEquals(0)
+    }
+
+    @Test
+    fun aLineGoneFromTimedWordsClosesItsSheetEvenWhenUntimedLyricsHaveMoreLines() {
+        open(base(lyrics = "Night sky\n\nStars"), line = "Stars")
+        // Timed words drop Stars while state.lyrics still holds the untimed 3-line text.
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "Night sky")))
+        compose.waitForIdle()
+        compose.onAllNodes(study).assertCountEquals(0)
+    }
+
+    @Test
+    fun aLineWrittenInItsOwnScriptAndThenTimedWithoutBlankLineStaysOpen() {
+        // Untimed romaji with a blank line between verses; open line 2 ("tsuki").
+        open(base(lyrics = "yume\n\ntsuki"), line = "tsuki")
+        compose.onNode(study and hasText("tsuki")).assertExists()
+        // ChatGPT rewrites the untimed words in their own script in place.
+        state = state.copy(lyrics = "夢\n\n月", learning = state.learning.fresh(Script.JAPANESE).copy(fromRomaji = true))
+        compose.waitForIdle()
+        compose.onNode(study and hasText("月")).assertExists()
+        // Another copy then times the words without the blank line (index 2 -> 1; state.lyrics still has 3 lines).
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "夢"), LyricLine(2_000, "月")))
+        compose.waitForIdle()
+        compose.onNode(study and hasText("月")).assertExists()
+        compose.onNodeWithText("Save line").performClick()
+        assertEquals("toggle 1", calls.last())
+    }
+
+    @Test
+    fun aLineTimedWithoutBlankLineAndThenWrittenInItsOwnScriptStaysOpen() {
+        open(base(lyrics = "yume\n\ntsuki"), line = "tsuki")
+        // Another copy times the words without the blank line first (index 2 -> 1).
+        state = state.copy(lyricLines = listOf(LyricLine(1_000, "yume"), LyricLine(2_000, "tsuki")))
+        compose.waitForIdle()
+        // ChatGPT then rewrites the timed words in Japanese in place.
+        state = state.copy(
+            lyrics = "夢\n月",
+            lyricLines = listOf(LyricLine(1_000, "夢"), LyricLine(2_000, "月")),
+            learning = state.learning.fresh(Script.JAPANESE).copy(fromRomaji = true)
+        )
+        compose.waitForIdle()
+        compose.onNode(study and hasText("月")).assertExists()
+        compose.onNodeWithText("Save line").performClick()
+        assertEquals("toggle 1", calls.last())
     }
 
     @Test
@@ -236,7 +390,7 @@ class LyricsLineSheetTest {
         assertTrue(left("夜") < left("の"))
         // The space after a word is in its piece, after its letters, and not part of its link.
         val word = compose.onNode(hasText("المسافرون ") and hasAnyAncestor(study))
-        compose.waitUntil(5_000) { word.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 10).isNotEmpty() }
+        compose.waitUntilRunningMain(5_000) { word.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 10).isNotEmpty() }
         assertEquals(listOf(0 until 9), word.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 10).map { it.start until it.end })
     }
 
@@ -250,7 +404,7 @@ class LyricsLineSheetTest {
     fun aQuestionMarkAfterAnArabicWordIsKeptWithItButIsNotPartOfItsLink() {
         openMixed("夜の المسافرون تحت؟ 空")
         val asked = compose.onNode(hasText("تحت؟ ") and hasAnyAncestor(study))
-        compose.waitUntil(5_000) { asked.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 4).isNotEmpty() }
+        compose.waitUntilRunningMain(5_000) { asked.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 4).isNotEmpty() }
         assertEquals(listOf(0 until 3), asked.fetchSemanticsNode().config[SemanticsProperties.Text].first().getLinkAnnotations(0, 4).map { it.start until it.end })
         // A word that ends where a piece starts has no link of no letters in it.
         val after = compose.onNode(hasText("の ") and hasAnyAncestor(study)).fetchSemanticsNode().config[SemanticsProperties.Text].first()
@@ -388,7 +542,7 @@ class LyricsLineSheetTest {
         outOfTouchMode {
             openMixed("夜の المسافرون تحت 空")
             state = state.copy(phone = Phone.TV)
-            compose.waitUntil(5_000) { words().fetchSemanticsNodes().size >= 4 }
+            compose.waitUntilRunningMain(5_000) { words().fetchSemanticsNodes().size >= 4 }
             val lefts = words().fetchSemanticsNodes().map { it.boundsInRoot.left }.sorted()
             // From the first word, 夜 on the left, right moves to the next word drawn, one at a time, to the last.
             words().onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
@@ -457,7 +611,7 @@ class LyricsLineSheetTest {
     @Test
     fun anArabicWordInTheLineIsLookedUpWhereItIs() {
         openMixed("夜の المسافرون تحت 空")
-        compose.waitUntil(5_000) { runCatching { compose.onNode(hasText("تحت", substring = true) and hasAnyAncestor(study)).performFirstLinkClick() }.isSuccess }
+        compose.waitUntilRunningMain(5_000) { runCatching { compose.onNode(hasText("تحت", substring = true) and hasAnyAncestor(study)).performFirstLinkClick() }.isSuccess }
         assertEquals("look تحت 0", calls.last())
         // A word of one letter, with its reading over it, too.
         compose.onNode(hasText("夜") and hasAnyAncestor(study)).performFirstLinkClick()
@@ -630,7 +784,7 @@ class LyricsLineSheetTest {
         val reading = LineReading(listOf(Ruby("Night", "nait"), Ruby(" sky")), "nait sky", "nait sky")
         open(base(Learning(readings = true, lines = listOf(reading)), lyrics = "Night sky\nStars"))
         // Its pieces are in the sheet and in the words behind it, and the sheet's is the last.
-        compose.waitUntil(5_000) {
+        compose.waitUntilRunningMain {
             runCatching { compose.onAllNodes(hasText("Night")).onLast().performFirstLinkClick() }.isSuccess
         }
         assertEquals("look Night 0", calls.last())
@@ -642,7 +796,7 @@ class LyricsLineSheetTest {
         outOfTouchMode {
             open(base(Learning(readings = true)).copy(phone = Phone.TV))
             val word = hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
-            compose.waitUntil(5_000) { compose.onAllNodes(word, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntilRunningMain { compose.onAllNodes(word, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             compose.onAllNodes(word, useUnmergedTree = true).onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
             compose.waitForIdle()
             compose.onAllNodes(word, useUnmergedTree = true).onFirst().assertIsFocused()
@@ -660,7 +814,7 @@ class LyricsLineSheetTest {
             val first = LineReading(listOf(Ruby("Night", "nait"), Ruby(" "), Ruby("sky", "skai")), "nait skai", "nait skai")
             open(base(Learning(readings = true, lines = listOf(first))).copy(phone = Phone.TV))
             val word = hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
-            compose.waitUntil(5_000) { compose.onAllNodes(word, useUnmergedTree = true).fetchSemanticsNodes().size >= 2 }
+            compose.waitUntilRunningMain { compose.onAllNodes(word, useUnmergedTree = true).fetchSemanticsNodes().size >= 2 }
             // Put the remote on the second piece, which goes away when the reading is rewritten as one piece.
             compose.onAllNodes(word, useUnmergedTree = true).onLast().performSemanticsAction(SemanticsActions.RequestFocus)
             compose.waitForIdle()
@@ -680,7 +834,7 @@ class LyricsLineSheetTest {
             open(base(Learning(readings = true, lines = listOf(first)), signedIn = true).copy(phone = Phone.TV))
             val word = hasAnyAncestor(study) and SemanticsMatcher.keyIsDefined(SemanticsActions.RequestFocus)
             fun words() = compose.onAllNodes(word, useUnmergedTree = true)
-            compose.waitUntil(5_000) { words().fetchSemanticsNodes().size == 2 }
+            compose.waitUntilRunningMain { words().fetchSemanticsNodes().size == 2 }
             words().onFirst().performSemanticsAction(SemanticsActions.RequestFocus)
             words().onFirst().assertIsFocused()
             // The reading over the second word changes. The first word's link is still there.
@@ -697,7 +851,7 @@ class LyricsLineSheetTest {
     private fun onSkyWithTheClockHeld(signedIn: Boolean = false) {
         val first = LineReading(listOf(Ruby("Night", "nait"), Ruby(" "), Ruby("sky", "skai")), "nait skai", "nait skai")
         open(base(Learning(readings = true, lines = listOf(first)), signedIn = signedIn).copy(phone = Phone.TV))
-        compose.waitUntil(5_000) { words().fetchSemanticsNodes().size == 2 }
+        compose.waitUntilRunningMain { words().fetchSemanticsNodes().size == 2 }
         words().onLast().performSemanticsAction(SemanticsActions.RequestFocus)
         words().onLast().assertIsFocused()
         compose.mainClock.autoAdvance = false
@@ -879,7 +1033,7 @@ class LyricsLineSheetTest {
         compose.onNodeWithText("Save line").assertExists()
         state = base(lyrics = "Night sky")
         // It fades out rather than going at once.
-        compose.waitUntil(5_000) { compose.onAllNodesWithText("Save line").fetchSemanticsNodes().isEmpty() }
+        compose.waitUntilRunningMain { compose.onAllNodesWithText("Save line").fetchSemanticsNodes().isEmpty() }
     }
 
     @Test

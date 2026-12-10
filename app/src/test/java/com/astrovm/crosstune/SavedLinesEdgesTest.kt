@@ -2,6 +2,11 @@ package com.astrovm.crosstune
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -26,6 +31,70 @@ class SavedLinesEdgesTest {
     @Before
     fun setUp() {
         prefs.edit().clear().commit()
+    }
+
+    @Test
+    fun aRepeatFromAnotherSourceNeedsDistinctNeighboursOrAUniqueCloseTime() {
+        val text = "Take me home"
+        val old = listOf(text, "The stars are bright", text)
+        val kept = SavedRepeat.of(old, 2, 1, 2)
+        val now = listOf(text, "", text, text)
+        val matches = listOf(0, 2, 3)
+        val timed = listOf(LyricLine(9_000, text), LyricLine(10_000, ""), LyricLine(13_000, text), LyricLine(25_000, text))
+        assertEquals(2, kept.find(old, listOf(0, 2), emptyList(), null))
+        assertEquals(2, kept.find(now, matches, timed, 15_000))
+        assertNull(kept.find(now, matches, timed, 15_001))
+        assertNull(kept.find(now, matches, timed, 11_000))
+        assertNull(kept.find(now, matches, timed, null))
+        assertNull(kept.find(now, matches, timed.dropLast(1), 13_000))
+        assertNull(kept.find(now, emptyList(), timed, 13_000))
+    }
+
+    @Test
+    fun eitherNeighbourIdentifiesTheSameRepeatWhenAnotherSourceChangesTheCount() {
+        val repeat = "Bring me home"
+        val left = "The road bends"
+        val right = "After dark"
+        val original = listOf("Before dawn", repeat, left, repeat, right)
+        val kept = SavedRepeat(1, 2, wordsSheetId(original),
+            "fa425d1c400b57765577405d8ba0fed4ef5da54043785e7c7807e59b23a5ce2f",
+            "1c45d3dcd04022840cafcd03cc519c0484c8ff38c123c4de3ba1283250b9ea3d")
+        assertEquals(kept, SavedRepeat.of(original, 3, 1, 2))
+        for (remaining in listOf(listOf(left, repeat, ""), listOf("", repeat, right))) {
+            val replacement = listOf(repeat, "A turn to take", repeat) + remaining
+            assertEquals(4, kept.find(replacement, listOf(0, 2, 4), emptyList(), null))
+        }
+    }
+
+    @Test
+    fun aSoleRepeatWithoutItsNeighboursIsNotAConfidentMatch() {
+        val repeat = "Bring me home"
+        val original = listOf("Before dawn", repeat, "The road bends", repeat, "After dark")
+        val replacement = listOf("Wake me up", repeat, "Before we go")
+        val kept = SavedRepeat.of(original, 3, 1, 2)
+        assertNull(kept.find(replacement, listOf(1), emptyList(), null))
+    }
+
+    @Test
+    fun theSameSheetKnowsWhichRepeatWasKeptEvenWithIdenticalNeighboursAndNoTimes() {
+        val verse = listOf("After dark", "Bring me home", "Before dawn")
+        val lyrics = verse + verse
+        val kept = SavedRepeat.of(lyrics, 4, 1, 2)
+        assertEquals(4, kept.find(lyrics, listOf(1, 4), emptyList(), null))
+        assertNull(kept.copy(sheet = null).find(lyrics, listOf(1, 4), emptyList(), null))
+    }
+
+    @Test
+    fun cardStorageIgnoresAnInvalidDictionaryVersionOrRepeatPosition() {
+        val raw = JSONArray()
+        for ((index, count, version) in listOf(Triple(0, 2, 1), Triple(0, 1, 0), Triple(0, 0, -1), Triple(2, 2, 32))) {
+            raw.put(JSONObject().put("text", "An example line $count $index").put("readWith", version)
+                .put("repeat", JSONArray(listOf(index, count, "sheet", "left", "right"))))
+        }
+        prefs.edit().putString("saved_lines", raw.toString()).commit()
+        val cards = SavedLinesStore(prefs).load()
+        assertEquals(listOf(1, null, null, 32), cards.map(SavedLine::readWith))
+        assertEquals(listOf(SavedRepeat(0, 2, "sheet", "left", "right"), null, null, null), cards.map(SavedLine::repeat))
     }
 
     @Test
@@ -63,6 +132,82 @@ class SavedLinesEdgesTest {
         assertEquals("sensee", line.copy(typed = null).latin(typed = true))
         assertNull(line.copy(romanized = " ", typed = null).latin(typed = true))
         assertNull(SavedLine("先生", title = "Demo", artist = "Band").latin(typed = false))
+    }
+
+    @Test
+    fun keepingAReadingOnlyStoresWhatHelpsReadTheLine() {
+        val line = SavedLine("先生を", title = "Demo", artist = "Band", translation = "the teacher")
+        val fresh = line.copy(readWith = Readings.VERSION)
+        assertEquals(line, line.readBy(null))
+        assertEquals(fresh, line.readBy(LineReading(emptyList(), "先生を", "  ", "  ")))
+
+        val same = LineReading(listOf(Ruby("先生を")), "せんせいを", "せんせいを")
+        assertEquals(fresh.copy(reading = "せんせいを"), line.readBy(same))
+
+        val read = LineReading(listOf(Ruby("先生", "せんせい")), "せんせいを", "sensee o", "sensei wo")
+        assertEquals(fresh.copy(reading = "せんせいを", romanized = "sensee o", typed = "sensei wo", ruby = read.parts), line.readBy(read))
+        assertEquals(fresh.copy(reading = "せんせいを", romanized = "sensee o", ruby = read.parts), line.readBy(read.copy(typed = "sensee o")))
+    }
+
+    @Test
+    fun onlyAReadingFromAnEarlierDictionaryVersionNeedsAnUpdate() {
+        val store = SavedLinesStore(prefs)
+        val song = "Demo"
+        val version = Readings.VERSION
+        prefs.edit().putString("saved_lines", """[{"text":"朝","title":"$song","readWith":0},{"text":"昼","title":"$song","readWith":${version - 1}},{"text":"夜","title":"$song","readWith":$version}]""").commit()
+        val read = store.load().associateBy { it.text }
+        assertNull(read.getValue("朝").readWith)
+        assertTrue(read.getValue("昼").readByOlder)
+        assertFalse(read.getValue("夜").readByOlder)
+    }
+
+    @Test(timeout = 5_000)
+    fun aStoredReadingWithNoTextIsNotCarriedToTheNextVersionOfTheLine() {
+        prefs.edit().putString("saved_lines", """[{"text":"夜朝","title":"Demo","ruby":[["","よ","user"],["夜",null,null],["朝","あさ","user"]]}]""").commit()
+        val parts = SavedLinesStore(prefs).load().single().ruby.orEmpty()
+        val morning = Ruby("朝", "あさ", Reader.USER)
+        assertEquals(listOf(Ruby("", "よ", Reader.USER), Ruby("夜"), morning), parts)
+        assertEquals(listOf(Ruby("夜"), Ruby("の"), Ruby("歌"), morning), movedTo(parts, "夜朝", "夜の歌朝"))
+    }
+
+    @Test
+    fun keepingRemovingAndExplainingALineReturnsTheWholeUpdatedList() {
+        val store = SavedLinesStore(prefs)
+        val first = SavedLine("Morning", title = "Demo", artist = "Band")
+        val last = SavedLine("Night", title = first.title, artist = first.artist)
+        assertEquals(listOf(first), store.toggle(first))
+        assertEquals(listOf(last, first), store.toggle(last))
+        assertEquals(listOf(first), store.toggle(last))
+        store.toggle(last)
+        val explained = last.copy(explanation = "It's late.")
+        assertEquals(listOf(explained, first), store.explain(last.text, last.title, last.artist, "It's late."))
+        assertEquals(listOf(explained), store.remove(first))
+        assertEquals(listOf(explained), store.load())
+    }
+
+    @Test
+    fun aLineSavedWhileOldReadingsAreUpdatedIsNotLost() = runBlocking {
+        withTimeout(5_000) {
+            val store = SavedLinesStore(prefs)
+            val old = SavedLine("朝", title = "Demo", artist = "Band", reading = "あさ")
+            val added = old.copy(text = "夜", reading = "よる")
+            store.toggle(old)
+            val reading = CompletableDeferred<Unit>()
+            val answer = CompletableDeferred<Unit>()
+            val updating = async {
+                store.change(Dispatchers.Unconfined) { lines ->
+                    reading.complete(Unit)
+                    answer.await()
+                    lines.map { if (it.text == old.text) it.copy(readWith = Readings.VERSION) else it }
+                }
+            }
+            reading.await()
+            store.toggle(added)
+            answer.complete(Unit)
+            val expected = listOf(added, old.copy(readWith = Readings.VERSION))
+            assertEquals(expected, updating.await())
+            assertEquals(expected, store.load())
+        }
     }
 
     @Test

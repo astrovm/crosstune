@@ -168,16 +168,16 @@ class SyncReplayTest(private val name: String, private val index: Int) {
         if (fingerprints != null) composeRule.runOnIdle { model().listen(lyrics = true) }
         else {
             val button = hasText(app.getString(R.string.lyrics_button)) or hasContentDescription(app.getString(R.string.lyrics_button))
-            composeRule.waitUntil(TIMEOUT_MS) { shadowOf(android.os.Looper.getMainLooper()).idle(); composeRule.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
+            composeRule.waitUntilRunningMain(TIMEOUT_MS) { composeRule.onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
             composeRule.onAllNodes(button)[0].performScrollTo().performClick()
         }
         // The lookup over, not lines found: words without timing have none, and words timed past the recording's end aren't taken.
-        composeRule.waitUntil(TIMEOUT_MS) { shadowOf(android.os.Looper.getMainLooper()).idle(); model().uiState.run { lyricsFor != null && !isLoadingLyrics } && lyricsLookupFinished() }
+        composeRule.waitUntilRunningMain(TIMEOUT_MS) { model().uiState.run { lyricsFor != null && !isLoadingLyrics } && lyricsLookupFinished() }
         behind.forEachIndexed { time, behindMs ->
             if (time > 0) {
                 if (asked.optBoolean("reopenAgain")) {
                     composeRule.runOnIdle { model().dismissLyrics(); model().showLyrics() }
-                    composeRule.waitUntil(TIMEOUT_MS) { shadowOf(android.os.Looper.getMainLooper()).idle(); model().uiState.run { lyricsFor != null && !isLoadingLyrics } && lyricsLookupFinished() }
+                    composeRule.waitUntilRunningMain(TIMEOUT_MS) { model().uiState.run { lyricsFor != null && !isLoadingLyrics } && lyricsLookupFinished() }
                 }
                 composeRule.runOnIdle { model().resumeFollowingNext() }
             }
@@ -337,7 +337,7 @@ class SyncReplayTest(private val name: String, private val index: Int) {
         override suspend fun fetchModel() = true
         override suspend fun fetchModelIfAllowed() = false
 
-        override suspend fun hear(language: String?, first: (suspend (Sung) -> Boolean)?): Sung? = coroutineScope {
+        override suspend fun hear(language: String?, readings: (suspend (Sung) -> ReadingWindow?)?, first: (suspend (Sung) -> Boolean)?): Sung? = coroutineScope {
             // What's heard is where the song really is, ahead of the app's clock.
             fun position() = checkNotNull(playback.playing.value) { "Expected playback.playing.value to be non-null" }.clock.positionAt(SystemClock.elapsedRealtime()) + behindMs
             whilesFrom.getOrNull(whiles)?.let { delay(maxOf(0L, ((it - position()) / playerSpeed).toLong())) }
@@ -351,7 +351,7 @@ class SyncReplayTest(private val name: String, private val index: Int) {
                 }
             }
             // A while waits for what's still being worked out from before it, so the phone took 3.8 s over one and 27 s over the next.
-            heard(SingingListener.SECONDS, at, from, workedOut.getOrElse(whiles++) { workMs })
+            heard(SingingListener.SECONDS, at, from, workedOut.getOrElse(whiles++) { workMs }).also { readings?.invoke(it) }
         }
 
         /** What was heard in the [seconds] from [from] in the song, at [at], once it's worked out. */

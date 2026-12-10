@@ -156,7 +156,7 @@
     ],
     [
       "p",
-      "Marcar como incorrecta la lectura de una palabra, en los detalles de la palabra, le manda al mismo servidor, cuando tocás Enviar, la palabra, la lectura que se ve, qué la hizo (como un diccionario en tu teléfono, la propia letra o ChatGPT), la línea entera de la letra en la que está, su escritura, la lectura correcta si escribís una, el título y el artista de la canción, de dónde salió su letra, las versiones de Crosstune y de Android y un id al azar, hecho solo para ese reporte. Se guarda y se lee como los reportes de arriba."
+      "Marcar como incorrecta la lectura de una palabra, en los detalles de la palabra, le manda al mismo servidor, cuando tocás Enviar, la palabra, la lectura que se ve, qué la hizo (como un diccionario en tu teléfono, la propia letra o ChatGPT), la línea entera de la letra en la que está, su escritura, la lectura correcta si escribís una, el título y el artista de la canción, de dónde salió su letra, las versiones de Crosstune y de Android y un id al azar, hecho solo para ese reporte. Se guarda y se lee como los reportes de arriba. Si Crosstune eligió la lectura al escuchar el canto, cuando tocás Enviar también manda la escritura en kana que eligió y su fuente, whisper. El reporte no lleva el audio ni los puntajes del modelo."
     ],
     [
       "h2",

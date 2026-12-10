@@ -60,8 +60,25 @@ class KeptWordsTest {
     fun wordsKeptOnDiskReadBackAsTheyWereLeft() {
         for (canPreview in listOf(null, false, true)) {
             val words = all.copy(canPreview = canPreview)
-            assertEquals(words, KeptWords.from(words.json()))
+            val back = checkNotNull(KeptWords.from(words.json()))
+            assertEquals(words, back)
+            // The lyrics screen reads this list when it puts the restored Japanese back in time.
+            assertEquals(listOf("晴れた日に"), back.japanese)
         }
+    }
+
+    @Test
+    fun humanRubyThatAgreedWithTheDictionaryStillProtectsTheWordAfterReopening() {
+        val line = all.learning.lines.single()
+        val base = line.copy(parts = line.parts.map { it.copy(by = null) })
+        val kept = all.copy(
+            learning = all.learning.copy(lines = listOf(base)),
+            humanReadings = listOf(ReadingFix(0, "日", "ひ", Reader.SUNG)),
+        )
+        val restored = checkNotNull(KeptWords.from(kept.json()))
+        assertEquals(kept, restored)
+        val heard = HeardReading(0, "晴れた".length, "日", "ひ", "にち")
+        assertEquals(listOf(base), withHeardReadings(restored.learning.lines, listOf(heard), restored.humanReadings))
     }
 
     @Test
@@ -111,6 +128,18 @@ class KeptWordsTest {
         assertEquals(true, KeptWords.from(before)?.learning?.readingsUnfinished)
         // Kept since, they're as they were left.
         assertEquals(false, KeptWords.from(all.json())?.learning?.readingsUnfinished)
+    }
+
+    @Test
+    fun onlyFinishedJapaneseReadingsOfTheSameKindOfSheetCanBeReusedWithoutChatGpt() {
+        val song = MusicMetadata("Demo", "Band")
+        val finished = all.learning.copy(fromRomaji = false)
+        for (notReusable in listOf(all.learning, finished.copy(script = null), finished.copy(readingsUnfinished = true), finished.copy(lines = emptyList()))) {
+            assertNull(keptReadingsWithoutChatGpt(song, notReusable))
+        }
+        assertEquals(listOf(LyricsFinder.cacheVersion(song), Readings.VERSION).toString(), keptReadingsWithoutChatGpt(song, finished))
+        val instrumental = song.copy(album = "Demo (Instrumentals)")
+        assertEquals(listOf(LyricsFinder.cacheVersion(instrumental), Readings.VERSION).toString(), keptReadingsWithoutChatGpt(instrumental, finished))
     }
 
     @Test

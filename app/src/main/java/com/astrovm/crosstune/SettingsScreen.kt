@@ -36,7 +36,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.focusable
-import androidx.compose.ui.draw.rotate
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.fillMaxSize
@@ -505,24 +504,24 @@ private fun FrontendSiteRow(web: Destination.Alternative, onChange: (String) -> 
     }
     var address by rememberSaveable { mutableStateOf(web.instance.orEmpty()) }
     var invalid by rememberSaveable { mutableStateOf(false) }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
+    Form {
         LabeledTextField(
             value = address,
             onValueChange = { address = it; invalid = false },
             label = stringResource(R.string.frontend_address_title, web.frontend.label),
-            supportingText = { if (invalid) Text(stringResource(R.string.frontend_address_invalid)) },
+            supportingText = { if (invalid) Text(stringResource(R.string.frontend_address_invalid), modifier = Modifier.problem(0)) },
             isError = invalid,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().field(0)
         )
-        Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { editing = false }) { Text(stringResource(R.string.cancel_button)) }
-            TextButton(onClick = { if (onChange(address)) editing = false else invalid = true }) {
-                Text(stringResource(R.string.save_button))
-            }
-        }
+        FormButtons(
+            icon = R.drawable.ic_check,
+            label = stringResource(R.string.save_button),
+            onClick = { if (onChange(address)) editing = false else invalid = true },
+            onCancel = { editing = false }
+        )
     }
 }
 
@@ -800,7 +799,7 @@ private fun SourcesPage(state: UiState, actions: ScreenActions, sources: List<So
             }
             SectionHeader(stringResource(R.string.settings_custom_title))
         }
-        CustomDestinations(state.destinations, state.installed, actions)
+        CustomDestinations(state.destinations, state.installed, actions, tv = state.phone == Phone.TV)
     }
 }
 
@@ -854,7 +853,7 @@ private fun LicensesPage(cache: LicenseCache?, onBack: () -> Unit) {
         val next = open - closing
         open = next
         focusedKey = "work:$closing"
-        scope.launch { returnToLicenceRow(closing, next, cache, listState, requesters) }
+        scope.launch { returnToLicenceRow(closing, next, units, listState, requesters) }
     }
     LazyPage(
         title = stringResource(R.string.settings_licenses),
@@ -903,17 +902,16 @@ private fun licenseWords(cache: LicenseCache?): Map<String, NoticeWords>? {
     return words
 }
 
-/** Scrolls to [name]'s row, once the licence under it has gone, and puts the remote there. */
+/** Scrolls to [name]'s row, once the licence under it has gone, and puts the remote there; [units] are the open licences' pieces. */
 private suspend fun returnToLicenceRow(
     name: String,
     open: List<String>,
-    cache: LicenseCache?,
+    units: Map<String, List<LicenseUnit>>,
     listState: LazyListState,
     requesters: Map<String, FocusRequester>
 ) {
     // The list still has the pieces until the next frame. The row's place is the one after they go.
     withFrameNanos { }
-    val units = open.associateWith { cache?.pieces(it).orEmpty() }
     listState.scrollToItem(licenseWorkIndex(name, open, units))
     val key = "work:$name"
     snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
@@ -922,7 +920,7 @@ private suspend fun returnToLicenceRow(
 }
 
 /** How the licences' group looks: its color, its hairlines' and its rounded corners. */
-private class LicenseLook(val color: Color, val hairline: Color, val corner: CornerBasedShape) {
+private class LicenseLook(private val color: Color, val hairline: Color, val corner: CornerBasedShape) {
     private val square = CornerSize(0)
 
     /** The group's rounded box, drawn a row at a time, as only the rows on screen are drawn. */
@@ -996,8 +994,7 @@ private fun NoticeRow(notice: NoticeWords, open: Boolean, modifier: Modifier, on
                 )
             }
         }
-        val turn by animateFloatAsState(if (open) 180f else 0f, label = "license")
-        AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(20.dp).rotate(turn))
+        AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(20.dp).flipWhen(open))
     }
 }
 
@@ -1163,8 +1160,11 @@ private val OFFLINE_SPACE_STEPS = listOf(50L, 100L, 200L, 500L, 1000L, 2000L)
 
 /** Apps and sites added by hand, each opened by a search link, with a way to add another. */
 @Composable
-private fun CustomDestinations(destinations: List<Destination>, installed: Set<MusicService>, actions: ScreenActions) {
+private fun CustomDestinations(destinations: List<Destination>, installed: Set<MusicService>, actions: ScreenActions, tv: Boolean) {
     var addingCustom by rememberSaveable { mutableStateOf(false) }
+    // On a TV the remote goes with the form, into its first field as it opens and back to the button as it
+    // closes, rather than up to Back, where it fell as the button or the form it was on went.
+    var opened by remember { mutableStateOf(false) }
     Group {
         val customs = destinations.filterIsInstance<Destination.Custom>()
         val focus = LocalFocusManager.current
@@ -1204,17 +1204,22 @@ private fun CustomDestinations(destinations: List<Destination>, installed: Set<M
             }
         }
         AnimatedContent(targetState = addingCustom, transitionSpec = { swap() }, label = "add") { adding ->
+            val remote = remember { FocusRequester() }
+            // Keyed on where it's going, as the form opened again while it fades out is the same one, kept.
+            if (tv && opened) LaunchedEffect(addingCustom) { if (adding == addingCustom) remote.requestFocus() }
             if (adding) {
                 AddCustomDestinationForm(
                     onAdd = { name, template ->
                         actions.onAddCustom(name, template).also { added -> if (added) addingCustom = false }
                     },
-                    onCancel = { addingCustom = false }
+                    onCancel = { addingCustom = false },
+                    first = remote,
+                    tv = tv
                 )
             } else {
                 TextButton(
-                    onClick = { addingCustom = true },
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    onClick = { addingCustom = true; opened = true },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).focusRequester(remote)
                 ) {
                     AppIcon(R.drawable.ic_add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(stringResource(R.string.add_custom_destination_button), modifier = Modifier.padding(start = 8.dp))
@@ -1397,7 +1402,6 @@ internal fun VisualsPager(
             state = pager,
             contentPadding = PaddingValues(horizontal = 16.dp),
             pageSpacing = 8.dp,
-            key = { names[it] },
             modifier = Modifier.padding(padding).fillMaxSize()
         ) { page ->
             Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.large).background(Color.Black)) {
@@ -1752,8 +1756,7 @@ internal class SourceSettings(
     /** YouTube and its frontends, which are mostly videos that aren't music. */
     val video: Boolean = false,
     /** For web frontends, the site they open videos on when picked as where to open things. */
-    val site: Destination.Alternative? = null,
-    val onSite: (String) -> Boolean = { false }
+    val site: Destination.Alternative? = null
 )
 
 @Composable
@@ -1804,8 +1807,7 @@ private fun sourceSettings(state: UiState, actions: ScreenActions): List<SourceS
             onToggle = null,
             onRule = { actions.onFrontendRuleChange(frontend, it) },
             video = true,
-            site = state.destinations.filterIsInstance<Destination.Alternative>().firstOrNull { it.frontend == frontend },
-            onSite = { actions.onFrontendInstanceChange(frontend, it) }
+            site = state.destinations.filterIsInstance<Destination.Alternative>().firstOrNull { it.frontend == frontend }
         )
     }
     return services + frontends
@@ -1930,7 +1932,7 @@ private fun SourcePage(
             }
             RuleMenu(item.rule, item.fallback, destinations, installed, item.onRule)
             item.site?.let { site ->
-                FrontendSiteRow(site, item.onSite)
+                FrontendSiteRow(site) { actions.onFrontendInstanceChange(site.frontend, it) }
             }
         }
         // Kept here even once they let Crosstune open the links, so the choice can be undone.
@@ -1962,15 +1964,20 @@ private fun NotAllowedRow(fixing: Boolean, actions: ScreenActions) {
     }
 }
 
+/** The arrow on the menu of where a source's links open. */
+internal const val RULE_MENU_ARROW_TAG = "rule-menu-arrow"
+
 @Composable
 private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: List<Destination>, installed: Set<MusicService>, onChange: (Destination?) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val defaultLabel = stringResource(R.string.rule_default, fallback.label())
     Box(modifier = Modifier.padding(start = 8.dp)) {
         TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            // The words give way to the arrow, onto more lines, so a long name can't squeeze it out.
             Text(
                 stringResource(R.string.rule_opens_in, rule?.label() ?: defaultLabel),
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f, fill = false)
             )
             AppIcon(
                 R.drawable.ic_expand_more,
@@ -1979,6 +1986,7 @@ private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: Li
                     .padding(start = 2.dp)
                     .size(16.dp)
                     .flipWhen(expanded)
+                    .testTag(RULE_MENU_ARROW_TAG)
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -1997,17 +2005,18 @@ private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: Li
 }
 
 @Composable
-private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCancel: () -> Unit) {
+private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCancel: () -> Unit, first: FocusRequester, tv: Boolean) {
     var name by rememberSaveable { mutableStateOf("") }
     var template by rememberSaveable { mutableStateOf("https://") }
     var invalid by rememberSaveable { mutableStateOf(false) }
+    val remote = LocalFocusManager.current.takeIf { tv }
     var typedIn by remember { mutableStateOf(false) }
     // How tall the Search URL field is with its hint, as last laid out with it.
     var tall by remember { mutableIntStateOf(0) }
     // Two lines long, the hint steps aside while it's typed in where it would leave the field no room to show whole over
     // the keyboard, as in a window wide and short; the field says what it's for, and a problem still shows (Issue #1554).
     val hint = invalid || !typedIn || !keyboardLeavesLessThan(tall)
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
+    Form {
         LabeledTextField(
             value = name,
             onValueChange = { name = it; invalid = false },
@@ -2015,14 +2024,17 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
             singleLine = true,
             keyboardOptions = KeyboardOptions.Default,
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().focusRequester(first).upAndDownLeave(remote).field(0)
         )
         LabeledTextField(
             value = template,
             onValueChange = { template = it; invalid = false },
             label = stringResource(R.string.custom_template_label),
             supportingText = if (hint) {
-                { Text(stringResource(if (invalid) R.string.custom_template_invalid else R.string.custom_template_hint)) }
+                {
+                    if (invalid) Text(stringResource(R.string.custom_template_invalid), modifier = Modifier.problem(1))
+                    else Text(stringResource(R.string.custom_template_hint))
+                }
             } else {
                 null
             },
@@ -2033,13 +2045,17 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp)
+                .upAndDownLeave(remote)
+                .field(1)
                 .onFocusChanged { typedIn = it.isFocused }
                 .onSizeChanged { if (hint) tall = it.height }
         )
-        Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel_button)) }
-            TextButton(onClick = { invalid = !onAdd(name, template) }) { Text(stringResource(R.string.add_button)) }
-        }
+        FormButtons(
+            icon = R.drawable.ic_add,
+            label = stringResource(R.string.add_button),
+            onClick = { invalid = !onAdd(name, template) },
+            onCancel = onCancel
+        )
     }
 }
 

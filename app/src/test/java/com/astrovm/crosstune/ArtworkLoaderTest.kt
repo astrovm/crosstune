@@ -62,6 +62,29 @@ class ArtworkLoaderTest {
     }
 
     @Test
+    fun aCoverIsSampledWhenItCanStillBeAtLeast400PixelsWide() = runBlocking {
+        fake.handler = { request -> FakeSpotify.image(request, FakeSpotify.png(size = 799)) }
+        assertEquals(799, checkNotNull(loader.load(COVER)).width)
+        fake.handler = { request -> FakeSpotify.image(request, FakeSpotify.png(size = 800)) }
+        assertEquals(400, checkNotNull(loader.load("https://img.example/square.png")).width)
+    }
+
+    @Test
+    fun theMemoryCacheMakesRoomForAnotherCoverByDroppingTheLeastRecentOne() = runBlocking {
+        val pixels = FakeSpotify.png(size = 1000)
+        fake.handler = { request -> FakeSpotify.image(request, pixels) }
+        val covers = List(26) { "https://img.example/cover-$it.png" }
+        // Each cover decodes to 500 × 500 pixels. All 25 fit, but adding the 26th does not.
+        covers.take(25).forEach { assertNotNull(loader.load(it)) }
+        assertNotNull(loader.cover(covers[0]))
+
+        assertNotNull(loader.load(covers.last()))
+        assertNull(loader.cover(covers[1]))
+        assertNotNull(loader.cover(covers[0]))
+        assertNotNull(loader.cover(covers.last()))
+    }
+
+    @Test
     fun failuresMeanNoImage() = runBlocking {
         fake.handler = { request -> FakeSpotify.image(request, FakeSpotify.png(), code = 404) }
         assertNull(loader.load(COVER))

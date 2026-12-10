@@ -17,7 +17,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.res.pluralStringResource
@@ -32,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -106,8 +106,8 @@ internal fun PracticeScreen(state: UiState, actions: ScreenActions) {
     val practice = state.practice ?: return
     SwipedBack(onBack = actions.onStopPractice)
     var optionsOpen by rememberSaveable { mutableStateOf(false) }
-    var preview by remember { mutableStateOf<CardPreview?>(null) }
-    LaunchedEffect(optionsOpen) { if (!optionsOpen) preview = null }
+    // The side being set, which shows on the card; opening or putting away the options starts it clear.
+    var preview by remember(optionsOpen) { mutableStateOf<CardPreview?>(null) }
     val optionLineKey = practice.line?.let { "${it.text}|${it.title}|${it.artist}" }
     // A new card starts clear. The menu stays open only while this one is on screen.
     LaunchedEffect(optionLineKey) { optionsOpen = false }
@@ -116,12 +116,13 @@ internal fun PracticeScreen(state: UiState, actions: ScreenActions) {
     val ground = MaterialTheme.colorScheme.surface
     Surface(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize().background(Brush.verticalGradient(0f to tint.copy(alpha = 0.5f), 0.55f to tint.copy(alpha = 0.12f), 1f to ground))) {
+            // The keyboard takes its room off the screen, so the card's options, which are as tall as 42% of it, shrink to what's left over it.
             Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().widthIn(max = ContentMaxWidth).align(Alignment.TopCenter)) {
                 // All caught up, the kinds of card can still be set, shown on a line kept.
                 val optionLine = practice.line ?: state.savedLines.firstOrNull { it.practisable }.takeIf { practice.total == 0 }
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)) {
                     IconButton(onClick = actions.onStopPractice) { AppIcon(R.drawable.ic_close, contentDescription = stringResource(R.string.floating_close)) }
-                    if (practice.total > 0 && practice.line != null) Progress(practice, Modifier.weight(1f).padding(start = 8.dp))
+                    if (practice.line != null) Progress(practice, Modifier.weight(1f).padding(start = 8.dp))
                     else Spacer(Modifier.weight(1f))
                     if (optionLine != null) {
                         IconButton(onClick = { optionsOpen = !optionsOpen }) {
@@ -132,7 +133,7 @@ internal fun PracticeScreen(state: UiState, actions: ScreenActions) {
                 if (optionsOpen && optionLine != null) {
                     CardTypesPanel(optionLine, state.cardTypes, practice.turned, actions, onClose = { optionsOpen = false }, onPreview = { preview = it })
                 }
-                val editing = preview.takeIf { optionsOpen }
+                val editing = preview
                 val onSide = { side: CardSide ->
                     // Edits go to the kind as it is now, not as the preview last saw it.
                     actions.onCardTypesChange(state.cardTypes.map { kind ->
@@ -367,7 +368,7 @@ internal fun ReadingFields(line: SavedLine, onSave: (List<String>) -> Unit, onCa
         parts.map { it.reading.orEmpty() }.toMutableStateList()
     }
     val kana = readings.all { reading -> reading.isNotBlank() && reading.trim().all(Readings::isKana) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    FormColumn(modifier = Modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         parts.forEachIndexed { index, part ->
             LabeledTextField(
                 value = readings[index],

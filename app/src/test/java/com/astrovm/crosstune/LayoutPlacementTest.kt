@@ -7,9 +7,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -131,6 +139,81 @@ class LayoutPlacementTest {
         assertAt(0f, 0f, 30f, 30f, at("lead"))
         assertAt(0f, 32f, 100f, 92f, at("words"))
         assertAt(0f, 0f, 120f, 92f, at("row"))
+    }
+
+    @Test
+    fun rightToLeftAnIconOverItsWordsSitsAtTheRight() {
+        // Over its words, the icon starts the row as it does beside them: at the right, and the words under it end there.
+        show(LayoutDirection.Rtl) { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(120.dp)) { block("words", 100, 60)() } }
+        assertAt(90f, 0f, 120f, 30f, at("lead"))
+        assertAt(20f, 32f, 120f, 92f, at("words"))
+        // Kept whole, as a button's one word, both are in the middle, either way round.
+        show(LayoutDirection.Rtl) { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(130.dp), whole = true) { sentence() } }
+        assertAt(50f, 0f, 80f, 30f, at("lead"))
+        assertAt(15f, 32f, 115f, 92f, at("words"))
+    }
+
+    /** Words 100 wide on one line, 40 at their narrowest, as a sentence whose longest word is 40: 60 tall, however wide. */
+    private val sentence: @Composable () -> Unit = {
+        Layout(content = {}, modifier = Modifier.testTag("words"), measurePolicy = object : MeasurePolicy {
+            override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints) = layout(minOf(100, constraints.maxWidth), 60) {}
+            override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = 40
+            override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = 100
+        })
+    }
+
+    @Test
+    fun wordsThatWouldBreakBesideTheIconStayBesideItButKeptWholeGoUnderIt() {
+        // 30 + 12 + 40, their longest word, fits in 130; 30 + 12 + 100, all of them on a line, doesn't.
+        show { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(130.dp)) { sentence() } }
+        assertAt(42f, 0f, 130f, 60f, at("words"))
+        // Kept whole, as a button's one word, the icon and the words go one over the other in the middle.
+        show { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(130.dp), whole = true) { sentence() } }
+        assertAt(50f, 0f, 80f, 30f, at("lead"))
+        assertAt(15f, 32f, 115f, 92f, at("words"))
+        // With room for all of them on a line, they're beside it, kept whole or not.
+        show { LeadAndWords(lead = block("lead", 30, 30), modifier = Modifier.width(142.dp), whole = true) { sentence() } }
+        assertAt(42f, 0f, 142f, 60f, at("words"))
+    }
+
+    @Test
+    fun whatAnIconAndItsWordsAreGivenChangedWhileShownIsWhatShows() {
+        var step by mutableIntStateOf(0)
+        val lead = block("lead", 30, 30)
+        val smaller = block("smaller", 20, 20)
+        val other = block("other words", 50, 10)
+        show {
+            LeadAndWords(
+                lead = if (step < 1) lead else smaller,
+                modifier = Modifier.width(if (step < 5) 130.dp else 142.dp),
+                gap = if (step < 2) 12.dp else 20.dp,
+                top = step >= 3,
+                whole = step >= 4,
+                words = if (step < 6) sentence else other
+            )
+        }
+        assertAt(42f, 0f, 130f, 60f, at("words"))
+        step = 1
+        composeRule.waitForIdle()
+        assertAt(0f, 20f, 20f, 40f, at("smaller"))
+        assertAt(32f, 0f, 130f, 60f, at("words"))
+        step = 2
+        composeRule.waitForIdle()
+        assertAt(40f, 0f, 130f, 60f, at("words"))
+        step = 3
+        composeRule.waitForIdle()
+        assertAt(0f, 0f, 20f, 20f, at("smaller"))
+        // 20 + 20 + 100, all of them on a line, is more than 130.
+        step = 4
+        composeRule.waitForIdle()
+        assertAt(55f, 0f, 75f, 20f, at("smaller"))
+        assertEquals(15f, at("words").left.value, 0.5f)
+        step = 5
+        composeRule.waitForIdle()
+        assertAt(40f, 0f, 140f, 60f, at("words"))
+        step = 6
+        composeRule.waitForIdle()
+        assertAt(40f, 0f, 90f, 10f, at("other words"))
     }
 
     @Test

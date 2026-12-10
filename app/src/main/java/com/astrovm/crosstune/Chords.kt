@@ -55,9 +55,9 @@ internal object ChordSheets {
 
     /** Letter [at] of a line [length] long, as far along [shown], at the start of the word it's in. */
     private fun asFarAlong(at: Int, length: Int, shown: String): Int {
-        if (shown.isEmpty() || length == 0) return 0
-        val along = (at.toLong() * shown.length / length).toInt().coerceIn(0, shown.length - 1)
-        return shown.lastIndexOf(' ', along) + 1
+        if (length == 0) return 0
+        // Past the last letter, the space is looked for from the end.
+        return shown.lastIndexOf(' ', (at.toLong() * shown.length / length).toInt()) + 1
     }
 
     /**
@@ -532,7 +532,8 @@ internal object ChordSheets {
 
     /** The singer named in a subtitle, or nothing when it names nobody. */
     private fun chordWikiArtist(subtitle: String): String {
-        sungBy.find(subtitle)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        // After its mark, whoever's named; nobody, when only letters a name drops follow it.
+        sungBy.find(subtitle)?.let { return it.groupValues[1].trim() }
         return subtitle.substringBefore("作詞").substringBefore("作曲").substringBefore("編曲").substringBefore("歌詞").trim()
     }
 
@@ -804,7 +805,7 @@ internal object ChordSheets {
         waitingLine.clear()
     }
 
-    private fun latin(text: String): Boolean = text.filter(Char::isLetter).let { letters -> letters.isNotEmpty() && letters.count { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.LATIN } * 2 > letters.length }
+    private fun latin(text: String): Boolean = text.filter(Char::isLetter).let { letters -> letters.count { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.LATIN } * 2 > letters.length }
 
     /**
      * The sheet's lines, but for the ones in Latin letters that carry no chord when the song is in
@@ -860,15 +861,7 @@ internal object ChordSheets {
     }
 
     /** First word ending after the chord, or the last word for a chord past the text. */
-    private fun wordAt(ends: IntArray, at: Int): Int {
-        var first = 0
-        var last = ends.lastIndex
-        while (first < last) {
-            val middle = first + (last - first) / 2
-            if (at < ends[middle]) last = middle else first = middle + 1
-        }
-        return first
-    }
+    private fun wordAt(ends: IntArray, at: Int): Int = (0 until ends.lastIndex).firstOrNull { at < ends[it] } ?: ends.lastIndex
 
     private fun atLetter(startMs: Long, endMs: Long?, length: Int, at: Int, estimate: LongArray): Long {
         val offset = at.coerceIn(0, length)

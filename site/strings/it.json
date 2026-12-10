@@ -156,7 +156,7 @@
     ],
     [
       "p",
-      "Segnalare come errata la lettura di una parola, nei dettagli della parola, invia allo stesso server, quando tocchi Invia, la parola, la lettura mostrata, cosa l'ha prodotta (come un dizionario sul telefono, il testo stesso o ChatGPT), l'intera riga del testo in cui si trova, la sua scrittura, la lettura corretta se ne scrivi una, titolo e artista del brano, da dove viene il testo, le versioni di Crosstune e di Android e un ID casuale, creato solo per quella segnalazione. Viene conservato e letto come le segnalazioni qui sopra."
+      "Segnalare come errata la lettura di una parola, nei dettagli della parola, invia allo stesso server, quando tocchi Invia, la parola, la lettura mostrata, cosa l'ha prodotta (come un dizionario sul telefono, il testo stesso o ChatGPT), l'intera riga del testo in cui si trova, la sua scrittura, la lettura corretta se ne scrivi una, titolo e artista del brano, da dove viene il testo, le versioni di Crosstune e di Android e un ID casuale, creato solo per quella segnalazione. Viene conservato e letto come le segnalazioni qui sopra. Se la lettura è stata scelta ascoltando il canto, toccando Invia si includono nella segnalazione i kana scelti e la fonte whisper. La segnalazione non contiene l’audio né i punteggi del modello."
     ],
     [
       "h2",

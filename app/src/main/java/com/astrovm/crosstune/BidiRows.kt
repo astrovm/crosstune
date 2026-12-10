@@ -57,65 +57,6 @@ internal fun bidiLine(units: List<List<Ruby>>, rightToLeftApp: Boolean): BidiLin
 }
 
 /**
- * [pieces] of a line, with a word in Arabic or Hebrew put back together where they cut it, letter by letter, so its letters join
- * up as they're written and no row ends inside it. Kept with what's before them too: a mark, like an accent or a vowel sign; a
- * zero-width joiner or non-joiner, and what comes after it, as Persian writes them inside a word; a quote or apostrophe between two
- * Hebrew letters, as gershayim and geresh are typed; and what closes a phrase, like a comma, which a Text never starts a row with.
- * Kept with what's after them: what opens a phrase, like a bracket or an opening quote, which a Text never ends a row with. A quote
- * with no space between it and a word goes with that word, whichever way round a language writes its quotes.
- */
-internal fun wordsWhole(pieces: List<String>): List<String> = pieces.foldIndexed(mutableListOf()) { at, joined, piece ->
-    val before = joined.lastOrNull()
-    if (before != null && joins(before, piece, pieces.getOrNull(at + 1))) joined[joined.lastIndex] = before + piece else joined += piece
-    joined
-}
-
-private fun joins(before: String, piece: String, after: String?): Boolean {
-    val last = before.codePointBefore(before.length)
-    val next = piece.codePointAt(0)
-    return when {
-        Character.isWhitespace(last) || Character.isWhitespace(next) -> false
-        heldOn(last, next) -> true
-        piece.length == 1 && next in QUOTES -> hebrew(last) && after != null && hebrew(after.codePointAt(0))
-        last in QUOTES -> before.length > 1 && hebrew(before.codePointBefore(before.length - 1)) && hebrew(next)
-        else -> Character.getDirectionality(next) in RIGHT_TO_LEFT && Character.getDirectionality(last) in JOINED_AFTER
-    }
-}
-
-/** Whether [next] goes with [last] whatever they're written in: a mark, a joiner either side, what closes a phrase or what opens one. */
-private fun heldOn(last: Int, next: Int) =
-    Character.getDirectionality(next) == Character.DIRECTIONALITY_NONSPACING_MARK || next in JOINERS || last in JOINERS || closes(next) || opens(last)
-
-private fun closes(code: Int) = code in CLOSING || Character.getType(code) in CLOSING_TYPES
-
-private fun opens(code: Int) = code in OPENING || Character.getType(code) in OPENING_TYPES
-
-private fun hebrew(code: Int) = Character.UnicodeScript.of(code) == Character.UnicodeScript.HEBREW
-
-/** The zero-width non-joiner and joiner, which sit inside a word. */
-private val JOINERS = setOf(0x200C, 0x200D)
-
-/** What closes a phrase, kept with the word before it: Arabic's comma, semicolon and question mark, and the Latin ones. */
-private val CLOSING = setOf('،', '؛', '؟', '.', ',', '!', '?', ':', ';').mapTo(HashSet()) { it.code }
-
-/** Closing brackets, and quotes either way: a closing quote in one language opens in another. */
-private val CLOSING_TYPES = setOf(Character.END_PUNCTUATION, Character.FINAL_QUOTE_PUNCTUATION, Character.INITIAL_QUOTE_PUNCTUATION).mapTo(HashSet()) { it.toInt() }
-
-/** What opens a question or an exclamation in Spanish. */
-private val OPENING = setOf('¿'.code, '¡'.code)
-
-/** Opening brackets, and quotes either way. */
-private val OPENING_TYPES = setOf(Character.START_PUNCTUATION, Character.INITIAL_QUOTE_PUNCTUATION, Character.FINAL_QUOTE_PUNCTUATION).mapTo(HashSet()) { it.toInt() }
-
-/** A quote and an apostrophe, which Hebrew types for gershayim and geresh. */
-private val QUOTES = setOf('"'.code, '\''.code)
-
-private val RIGHT_TO_LEFT = setOf(Character.DIRECTIONALITY_RIGHT_TO_LEFT, Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC)
-
-/** What a right-to-left letter joins onto: one too, or the vowel sign over one. */
-private val JOINED_AFTER = RIGHT_TO_LEFT + Character.DIRECTIONALITY_NONSPACING_MARK
-
-/**
  * The pieces each row holds, by their index: [units] of pieces side by side, in the line's order, each onto the next row whole
  * when it doesn't fit [room] beside the ones before. One of a single part, of [parts], goes a piece at a time when it's wider than a
  * row, as a Text breaks a word too long for its line; one of several stays whole, as the study sheet's fit makes it fit or cuts it

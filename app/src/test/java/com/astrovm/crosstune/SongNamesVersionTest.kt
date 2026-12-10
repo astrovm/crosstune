@@ -52,6 +52,9 @@ class SongNamesVersionTest {
         }
         // "Inst." and "MR" are short for other words too, and a word holding "instrumental" is another word.
         for (album in listOf("Album", "", "Live at MIT Inst.", "Mr. Album", "Instrumentalists")) assertFalse(album, SongNames.albumOfInstrumentals(album))
+        // With other words in its tag, a short form says something else; with "Ver." alone it still says so.
+        assertFalse(SongNames.albumOfInstrumentals("Album (Inst. Tokyo)"))
+        assertTrue(SongNames.albumOfInstrumentals("Album (Inst. Ver.)"))
     }
 
     @Test
@@ -92,6 +95,7 @@ class SongNamesVersionTest {
         assertFalse(SongNames.sameButKanji("Song", "Sung"))
         // Nor is a name mostly other kanji, or longer.
         assertTrue(SongNames.sameButKanji("黄金時代", "黄金时代"))
+        assertFalse(SongNames.sameButKanji("東京物語", "南京文語"))
         assertFalse(SongNames.sameButKanji("東京物語", "南京故事"))
         assertFalse(SongNames.sameButKanji("終わらない歌", "终わらない歌声"))
     }

@@ -99,6 +99,7 @@ class AppWakerTest {
         val job = scope.launch { result = waker.wake(listOf("com.example.missing", PACKAGE)) }
         shadowOf(Looper.getMainLooper()).idle()
         val browser = checkNotNull(Browser.latest) { "Expected Browser.latest to be non-null" }
+        assertTrue(browser.askedForRecent)
         browser.callback.onConnected()
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(job.isCompleted)
@@ -106,6 +107,29 @@ class AppWakerTest {
         assertFalse(browser.disconnected)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31))
         assertTrue(browser.disconnected)
+    }
+
+    @Test
+    fun aSecondConnectionGetsItsOwnTimeToStartPlaying() {
+        val clock = shadowOf(Looper.getMainLooper())
+        fun wake(): Browser {
+            val request = scope.launch { waker.wake(listOf(PACKAGE)) }
+            clock.idle()
+            return checkNotNull(Browser.latest).also { browser ->
+                browser.callback.onConnected()
+                clock.idle()
+                assertTrue(request.isCompleted)
+            }
+        }
+
+        val first = wake()
+        clock.idleFor(Duration.ofSeconds(15))
+        val second = wake()
+        assertTrue(first.disconnected)
+        clock.idleFor(Duration.ofSeconds(15))
+        assertFalse(second.disconnected)
+        clock.idleFor(Duration.ofSeconds(15))
+        assertTrue(second.disconnected)
     }
 
     @Test
@@ -122,12 +146,14 @@ class AppWakerTest {
     class Browser {
         lateinit var callback: MediaBrowser.ConnectionCallback
         lateinit var token: Token
+        var askedForRecent = false
         var connected = false
         var disconnected = false
 
         @Implementation
         fun __constructor__(context: Context, service: ComponentName, callback: MediaBrowser.ConnectionCallback, hints: Bundle?) {
             this.callback = callback
+            askedForRecent = hints?.getBoolean(MediaBrowserService.BrowserRoot.EXTRA_RECENT) == true
             token = MediaSession(context, "test music").sessionToken
             latest = this
         }

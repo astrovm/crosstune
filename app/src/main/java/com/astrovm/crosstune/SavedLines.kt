@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -61,7 +62,9 @@ internal data class SavedLine(
      * [ruby] has no [Ruby.by] is that version's. Null when not read, or kept before this was, when what UtaTen
      * or ChatGPT put right wasn't marked either, so the dictionary's can't be told from theirs.
      */
-    val readWith: Int? = null
+    val readWith: Int? = null,
+    /** Which copy of the same words was kept, even when none of them had times yet. */
+    val repeat: SavedRepeat? = null,
 ) {
     /** It as the card of kind [id], with that card's schedule in the place of the first kind's. */
     fun forType(id: String): SavedLine {
@@ -110,7 +113,9 @@ internal data class SavedLine(
     fun rereadAs(now: SavedLine, script: Script): SavedLine {
         val parts = now.ruby ?: listOf(Ruby(text))
         val kept = ruby ?: return copy(reading = now.reading, romanized = now.romanized, ruby = now.ruby, typed = now.typed, readWith = now.readWith)
-        val marked = { user: Boolean -> { index: Int -> kept[index].reading != null && kept[index].by?.let { it == Reader.USER } == user } }
+        val marked = { user: Boolean -> { index: Int ->
+            kept[index].reading != null && kept[index].by?.takeUnless { it == Reader.HEARD }?.let { it == Reader.USER } == user
+        } }
         // UtaTen's and ChatGPT's stay where [now] puts nothing right; the user's, over what [now] puts right too.
         val theirs = keptOver(kept, parts, over = false, marked(false)) ?: return this
         val read = keptOver(kept, theirs, over = true, marked(true)) ?: return this
@@ -208,6 +213,56 @@ internal data class SavedLine(
         return if (read == parts) this else readByHand(Readings.readAs(read))
     }
 }
+
+/** The index among [count] identical lines, counting from zero. */
+internal data class SavedRepeat(
+    val index: Int,
+    val count: Int,
+    val sheet: String?,
+    val before: String?,
+    val after: String?,
+) {
+    fun find(lines: List<String>, matches: List<Int>, timed: List<LyricLine>, savedAt: Long?): Int? {
+        if (sheet != null && sheet == wordsSheetId(lines)) return matches.getOrNull(index)
+
+        // Another source can insert a chorus or replace an earlier copy. The ordinal no longer identifies it.
+        val byContext = matches.groupBy { line ->
+            listOf(before to neighbour(lines, line, -1), after to neighbour(lines, line, 1))
+                .count { (saved, here) -> saved != null && saved == here }
+        }
+        val strength = byContext.keys.maxOrNull() ?: return null
+        val candidates = byContext.getValue(strength)
+        if (strength > 0) candidates.singleOrNull()?.let { return it }
+        return savedAt?.let { nearest(lines, candidates, timed, it) }
+    }
+
+    private fun nearest(lines: List<String>, candidates: List<Int>, timed: List<LyricLine>, start: Long): Int? {
+        val distances = candidates.groupBy { index ->
+            val row = timed.getOrNull(index)?.takeIf { it.heard && it.text == lines[index] } ?: return null
+            abs(row.timeMs - start)
+        }
+        val closest = distances.keys.min()
+        // With no unique context, a different repeat far from the original time isn't a match.
+        return distances.getValue(closest).singleOrNull().takeIf { closest <= MAX_TIME_CHANGE_MS }
+    }
+
+    companion object {
+        fun of(lines: List<String>, line: Int, index: Int, count: Int) =
+            SavedRepeat(index, count, wordsSheetId(lines), neighbour(lines, line, -1), neighbour(lines, line, 1))
+
+        private fun neighbour(lines: List<String>, line: Int, side: Int) =
+            lines.getOrNull(line + side)?.takeUnless { it.isBlank() || it == lines[line] }?.let(::wordsDigest)
+
+        private const val MAX_TIME_CHANGE_MS = 2_000L
+    }
+}
+
+/** The same ordered lyrics, without depending on the source or on any timing. */
+internal fun wordsSheetId(lines: List<String>): String = wordsDigest(JSONArray(lines).toString())
+
+private fun wordsDigest(text: String) =
+    MessageDigest.getInstance("SHA-256").digest(text.encodeToByteArray())
+        .joinToString("") { it.toUByte().toString(16).padStart(2, '0') }
 
 /**
  * The text layers and sizes picked independently for one side of a practice card. The words are written as
@@ -315,7 +370,8 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
                 text, json.text("reading"), json.text("romanized"), json.text("translation"), json.optString("title"), json.optString("artist"), json.text("explanation"),
                 json.interval(), json.optInt("ease", START_EASE), json.optInt("step"), json.optLong("due"), json.time("start"), json.time("end"), json.time("next"), json.span("length"), json.optLong("lead"), json.text("app"), json.text("artwork"),
                 json.text("line"), json.ruby(), json.optBoolean("byHand"), json.text("typed"), json.reviews(),
-                readWith = (json.opt(READ_WITH) as? Int)?.takeIf { it > 0 }
+                readWith = (json.opt(READ_WITH) as? Int)?.takeIf { it > 0 },
+                repeat = json.repeat()
             )
         })
     }
@@ -373,7 +429,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
     fun timed(line: SavedLine, again: Boolean = false): List<SavedLine> = update(line) {
         if (again || !it.timed) it.copy(
             startMs = line.startMs, endMs = line.endMs, nextMs = line.nextMs, lengthMs = line.lengthMs ?: it.lengthMs,
-            leadMs = line.leadMs, app = line.app ?: it.app, artworkUrl = it.artworkUrl ?: line.artworkUrl
+            leadMs = line.leadMs, app = line.app ?: it.app, artworkUrl = it.artworkUrl ?: line.artworkUrl, repeat = line.repeat
         ) else it
     }
 
@@ -421,6 +477,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
                     .apply { if (line.readByHand) put("byHand", true) }
                     .apply { if (line.reviews.isNotEmpty()) put("reviews", reviewsJson(line.reviews)) }
                     .apply { line.readWith?.let { put(READ_WITH, it) } }
+                    .apply { line.repeat?.let { put("repeat", JSONArray(listOf(it.index, it.count, it.sheet, it.before, it.after))) } }
             )
         }
         preferences.edit { putString(KEY, array.toString()) }
@@ -428,6 +485,13 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
     }
 
     private fun JSONObject.text(name: String): String? = optString(name).takeIf { has(name) && it.isNotEmpty() }
+
+    private fun JSONObject.repeat(): SavedRepeat? = optJSONArray("repeat")?.let {
+        val count = it.optInt(1)
+        val index = it.optInt(0, -1)
+        fun text(at: Int) = if (it.isNull(at)) null else it.optString(at)
+        SavedRepeat(index, count, text(2), text(3), text(4)).takeIf { count > 1 && index in 0 until count }
+    }
 
     /**
      * The pieces of a line with their readings, as [text, reading or null] each, then what put the reading right
@@ -529,7 +593,7 @@ internal fun movedTo(kept: List<Ruby>, was: String, now: String): List<Ruby> {
         for (letter in part.text.indices) taken[at + letter] = true
     }
     val apart = mutableListOf<Ruby>()
-    for ((at, part) in kept.placed().filter { (_, part) -> part.by != null && part.reading != null }) {
+    for ((at, part) in kept.readingsToMove()) {
         val to = moves[at]
         // Its first letter is where it moved to; the rest have to follow it.
         if (to >= 0 && (1 until part.text.length).all { moves[at + it] == to + it }) lay(part, to) else apart += part
@@ -543,9 +607,15 @@ internal fun movedTo(kept: List<Ruby>, was: String, now: String): List<Ruby> {
         while (at < now.length) {
             val part = laid[at] ?: Ruby(now[at].toString())
             add(part)
-            at += part.text.length
+            // Each part laid has a letter. A step at the least, so no part could ever hold the line where it is.
+            at += maxOf(part.text.length, 1)
         }
     }
+}
+
+/** A saved reading with no letters has nowhere to go, and would take a letter's place in the new line. */
+private fun List<Ruby>.readingsToMove() = placed().filter { (_, part) ->
+    part.text.isNotEmpty() && part.by != null && part.reading != null
 }
 
 /**
@@ -594,7 +664,9 @@ internal fun keptOver(kept: List<Ruby>, now: List<Ruby>, over: Boolean, carried:
         if (last != null && from < last.second) stretches[stretches.lastIndex] = last.first to maxOf(last.second, to) else stretches += from to to
     }
     val stretchOf = { from: Int, to: Int -> stretches.firstOrNull { from >= it.first && to <= it.second } }
-    val taken = stretches.filter { stretch -> over || now.indices.none { stretchOf(nowAt[it], nowAt[it + 1]) == stretch && now[it].by != null } }
+    val taken = stretches.filter { stretch ->
+        over || now.indices.none { stretchOf(nowAt[it], nowAt[it + 1]) == stretch && now[it].by != null && now[it].by != Reader.HEARD }
+    }
     val ours = now.indices.filter { stretchOf(nowAt[it], nowAt[it + 1]) !in taken }.map { nowAt[it] to now[it] }
     val theirs = kept.indices.filter { stretchOf(keptAt[it], keptAt[it + 1]) in taken }.map { keptAt[it] to kept[it] }
     return (ours + theirs).sortedBy { it.first }.map { it.second }

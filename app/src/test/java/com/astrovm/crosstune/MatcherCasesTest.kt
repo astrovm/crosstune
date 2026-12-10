@@ -831,7 +831,9 @@ class MatcherCasesTest {
             listOf("♪ - Remastered (with Bjørk)", "♪ - 2011 Remaster (with Bjørk)")
         val rows = listOf(row("Søng"), row("Søng(Mix)"), row("Søng (x) y)")) + credits.map { row(it) }
         val cases = rows.map { Case("only marks", null, title = "♪♪♪", songs = listOf(it)) } +
-            Case("another title", null, songs = listOf(row("Other Søng")))
+            Case("another title", null, songs = listOf(row("Other Søng"))) +
+            // Nor is any row the song of a link with no title: a spelling left blank is no title either.
+            (rows + row("Other Søng")).map { Case("no title", null, title = " ", songs = listOf(it)) }
         assertEquals(cases.map { null }, cases.map(::find))
     }
 
@@ -1094,6 +1096,8 @@ class MatcherCasesTest {
     @Test
     fun aRowWhoseLengthCannotBeReadBeatsOneFarOff() {
         assertEquals("song1", find(Case("unread length", null, songs = listOf(row("Fake Song", length = "4:00"), row("Fake Song", length = "x:30")))))
+        // Four parts are no length either, though each is a number.
+        assertEquals("song1", find(Case("four parts", null, songs = listOf(row("Fake Song", length = "4:00"), row("Fake Song", length = "1:00:00:00")))))
     }
 
     // A title that names its part is explicit, so the link's length is no reason to open a live take of it, as it is
@@ -1144,6 +1148,29 @@ class MatcherCasesTest {
         assertEquals(lengths.map { it.second }, lengths.map { (length) ->
             find(Case("another script $length", null, songs = listOf(row("偽の歌", length = length))))
         })
+    }
+
+    @Test
+    fun aTranslatedPartKeepsItsNumberAtEachEndOfTheNumeralRanges() {
+        for ((part, localized) in listOf(1 to "Ⅰ", 12 to "Ⅻ", 1 to "ⅰ", 12 to "ⅻ", 10 to "Ⅹ")) {
+            val case = Case(
+                "part $part written $localized", "song1", title = "Fake Song, Pt. $part", japan = japanese("偽の歌 Part $part"),
+                songs = listOf(row("偽の歌 Ⅲ"), row("偽の歌 $localized"))
+            )
+            assertEquals(case.what, case.main, find(case))
+        }
+        for (outside in listOf("Ⅼ", "ⅼ")) {
+            val case = Case(
+                "the translated title ends with $outside", null, title = "Fake Song, Pt. 50", japan = japanese("偽の歌 Part 50"),
+                songs = listOf(row("偽の歌 Ⅲ"), row("偽の歌 $outside"))
+            )
+            assertEquals(case.what, null, find(case))
+        }
+        val punctuation = Case(
+            "a colon after Part is not a number", "song0", title = "Fake Song Part:", japan = japanese("偽の歌 Part"),
+            songs = listOf(row("偽の歌 Part"))
+        )
+        assertEquals(punctuation.what, punctuation.main, find(punctuation))
     }
 
     @Test

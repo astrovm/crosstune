@@ -16,8 +16,16 @@ class CleanFirstTest {
         var read = 0
 
         override fun open() = object : Recording {
+            private var ended = false
+
             override fun read(buffer: ShortArray, offset: Int, count: Int): Int {
-                if (ends) return 0
+                check(count > 0) { "Never read past the probe's last sample" }
+                if (ends) {
+                    // Stop a broken probe that keeps waiting on a recording which has ended.
+                    check(!ended) { "The clean recording already stopped returning samples" }
+                    ended = true
+                    return 0
+                }
                 // Never more than there's room for, as Android's AudioRecord throws then.
                 check(offset + count <= buffer.size) { "Asked for $count at $offset of ${buffer.size}" }
                 // All that's asked for, as Android gives it, waiting until it's played, unless it gives less.
