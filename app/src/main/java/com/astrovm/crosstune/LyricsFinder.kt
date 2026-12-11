@@ -1289,7 +1289,11 @@ internal class LyricsFinder(
         val asks = if (parts.size > 1) parts.drop(1).take(MAX_TITLE_PARTS).map { listOf(parts.first(), it) } else listOf(listOf(metadata.title))
         for (ask in asks) {
             val answers = answeredOr(null) { answersFor(ask.joinToString(" ")) } ?: return null
-            answers.firstOrNull { it.namedBy(ask) }?.let { return metadata.copy(title = it.title, artist = it.artist, url = null, recordingId = null) }
+            // "Love Song (Live)" can also read as "Love Song" by Live. A version tag is not an artist credit.
+            val bare = SongNames.bareTitle(metadata.title)
+            val version = bare != metadata.title && namesTake(metadata.title, bare)
+            answers.firstOrNull { it.namedBy(ask) && !(version && SongNames.same(bare, it.title)) }
+                ?.let { return metadata.copy(title = it.title, artist = it.artist, url = null, recordingId = null) }
         }
         return null
     }
@@ -1666,7 +1670,7 @@ internal class LyricsFinder(
             val fallbackMarks = Marks()
             val fallback = withContext(fallbackMarks) {
                 // Even a search by bare title must keep a version the player named.
-                val take = if (requested.title != metadata.title && SongNames.saysAnotherVersion(SongNames.withoutEditionTag(requested.title), metadata.title, "")) requested else metadata
+                val take = if (requested.title != metadata.title && namesTake(requested.title, metadata.title)) requested else metadata
                 lrclib(metadata.copy(artist = lead), take, timeoutMs)
             } ?: Lyrics.Unavailable
             val chosen = betterLrclib(first, fallback, metadata)
@@ -2304,7 +2308,7 @@ internal class LyricsFinder(
         fun sameTake(metadata: MusicMetadata): Boolean {
             val album = json.optString("albumName")
             if (!SongNames.sameVersion(metadata.title, title, album)) return false
-            if (SongNames.saysAnotherVersion(SongNames.withoutEditionTag(title), metadata.title, "")) return false
+            if (namesTake(title, metadata.title)) return false
             // LRCLIB can put the take only on the album. Most album words are unrelated to the track.
             val requested = SongNames.words(metadata.title)
             return SongNames.words(album).none { it in albumTakes && it !in requested }
@@ -2324,6 +2328,10 @@ internal class LyricsFinder(
     }
 
     internal companion object {
+        // Compare the two titles alone. An artist called Live must not hide a live recording.
+        private fun namesTake(title: String, other: String) =
+            SongNames.saysAnotherVersion(SongNames.withoutEditionTag(title), other, "")
+
         const val TIMEOUT_MS = 5_000L
         const val TOTAL_TIMEOUT_MS = 30_000L
         const val LRCLIB_TIMEOUT_MS = 12_000L
