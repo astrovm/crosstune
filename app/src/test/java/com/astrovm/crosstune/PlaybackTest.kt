@@ -5163,6 +5163,49 @@ class PlaybackTest {
     }
 
     @Test
+    fun aRadioSessionThatLeavesAndReturnsDoesNotInheritItsOldLength() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio", at = NOW - 60_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        assertEquals(540_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        shadowOf(sessions).clearControllers()
+        assertNull(playback.nowPlaying())
+
+        // The app can activate the same session again after a gap, even with the same title.
+        radio.radioSays("Fake Song", 600_000, position = 424_000, at = NOW)
+        shadowOf(sessions).addController(radio)
+        assertEquals(600_000L, playback.nowPlaying()?.metadata?.lengthMs)
+    }
+
+    @Test
+    fun aRadioClockReadTwiceBeforeTheLengthGrowsStillCountsAsProgress() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio", at = NOW - 60_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        val first = checkNotNull(playback.nowPlaying()).metadata
+        radio.radioSays("Fake Song", 540_000, position = 424_000, at = NOW)
+        repeat(2) { assertEquals(first, playback.nowPlaying()?.metadata) }
+        radio.radioSays("Fake Song", 600_000, position = 424_000, at = NOW)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+    }
+
+    @Test
+    fun aRadioWatchMeasuresProgressFromWhereTheListenerRejoined() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio", at = NOW - 120_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        val first = checkNotNull(playback.nowPlaying()).metadata
+        // A seek happened while nobody was listening. The first callback advances from the new position.
+        radio.radioSays("Fake Song", 540_000, position = 24_000, at = NOW - 60_000)
+        offered()
+        radio.radioSays("Fake Song", 600_000, position = 84_000, at = NOW)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+    }
+
+    @Test
     fun aRadioClockCarriesAcrossReadersOnlyWhileSomeoneIsListening() {
         allow()
         sounding()
@@ -9315,11 +9358,15 @@ class PlaybackTest {
         val tidal = MusicService.TIDAL.packageName
         val playing = player(tidal, "TIDAL", "Other", "Band")
         shadowOf(sessions).addController(playing)
-        assertFalse(playback.playSong(song, tidal, mustStart = true))
+        // A rejected command needs no further callback, even when the old song keeps playing.
+        val direct = async(start = CoroutineStart.UNDISPATCHED) { playback.playSong(song, tidal, mustStart = true) }
+        assertTrue(direct.isCompleted)
+        assertFalse(direct.await())
         val source = toldInTurn()
-        val sent = async(start = CoroutineStart.UNDISPATCHED) { source.playSong(song, tidal, mustStart = true) }
+        val sent = async(Dispatchers.Unconfined) { source.playSong(song, tidal, mustStart = true) }
         assertFalse(sent.isCompleted)
         shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(sent.isCompleted)
         assertFalse(sent.await())
         assertFalse(source.playsOnlyInFront(tidal))
         assertTrue(shadowOf(playing).getCallbacks().isEmpty())

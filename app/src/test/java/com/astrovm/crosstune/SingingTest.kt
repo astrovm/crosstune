@@ -4263,6 +4263,26 @@ class SingingTest {
     }
 
     @Test
+    fun turningOffReadingsCancelsScoringWhileTheNextTimingWindowStillRuns() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "身体を休める", "花を持って帰る", "白い窓を閉める")
+        val times = listOf(3, 6, 9, 25, 28, 31)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        val scoring = CompletableDeferred<Unit>()
+        singing.score = ReadingScorer { _, _, _ -> scoring.complete(Unit); kotlinx.coroutines.awaitCancellation() }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        plays(positionMs = 2_000)
+        waitUntil { scoring.isCompleted }
+        composeRule.runOnIdle { model().setReadings(false) }
+        waitUntil { singing.stopped == 1 }
+        passes(22_100)
+        waitUntil { singing.hears == 2 }
+        assertEquals(1, singing.stopped)
+    }
+
+    @Test
     fun turningOffReadingsStopsTheDecoderAndTurningOnStartsItAgainWithoutAnotherClock() {
         MainActivity.uniDicFactory = { _, _ -> null }
         lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
