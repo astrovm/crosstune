@@ -168,13 +168,11 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
             .putOpt("artwork", entry.metadata.artworkUrl)
             // An explicit null means the catalogue was checked and gave no album.
             .putOpt("album", entry.metadata.album ?: JSONObject.NULL.takeIf { entry.albumChecked && entry.link.hasCatalogAlbum })
-            // A collection's songs as [title, artist, cover, link, album, length] lists, kept short.
+            // A collection's songs as [title, artist, cover, link] followed by any recording details.
             .put("tracks", JSONArray().apply {
                 entry.metadata.tracks.forEach { track ->
                     val row = JSONArray().put(track.title).put(track.artist).put(track.artworkUrl.orEmpty()).put(track.url.orEmpty())
-                    if (track.album != null || track.lengthMs != null) row.put(track.album ?: JSONObject.NULL)
-                    track.lengthMs?.let(row::put)
-                    put(row)
+                    put(row.withRecording(track))
                 }
             })
             .putOpt("trackCount", entry.metadata.trackCount)
@@ -207,12 +205,8 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val tracks = optJSONArray("tracks")?.let { list ->
             (0 until list.length()).mapNotNull { index ->
                 val song = list.optJSONArray(index) ?: return@mapNotNull null
-                MusicMetadata(
-                    song.optString(0).ifEmpty { return@mapNotNull null }, song.optString(1),
-                    artworkUrl = song.optString(2).ifEmpty { null }, url = song.optString(3).ifEmpty { null },
-                    album = (song.opt(4) as? String)?.takeIf(String::isNotBlank),
-                    lengthMs = song.optLong(5).takeIf { it > 0 }
-                )
+                val name = song.optString(0).ifEmpty { return@mapNotNull null }
+                song.listedSong(name, song.optString(1), song.optString(2), song.optString(3))
             }
         }.orEmpty()
         val count = optInt("trackCount").takeIf { it > 0 }
@@ -408,3 +402,17 @@ private fun MusicMetadata.mayBeAsLongAs(other: MusicMetadata, toleranceMs: Long 
     val otherLength = other.lengthMs ?: return true
     return abs(length - otherLength) <= toleranceMs
 }
+
+/** Recent and the playing queue store the link and cover in opposite orders. Recording details follow both. */
+internal fun JSONArray.withRecording(song: MusicMetadata): JSONArray = apply {
+    song.album?.let { put(4, it) }
+    song.lengthMs?.let { put(5, it) }
+    song.isrc?.let { put(6, it) }
+    song.explicit?.let { put(7, it) }
+}
+
+internal fun JSONArray.listedSong(title: String, artist: String, cover: String, link: String) = MusicMetadata(
+    title, artist, artworkUrl = cover.ifEmpty { null }, url = link.ifEmpty { null },
+    album = (opt(4) as? String)?.takeIf(String::isNotBlank), lengthMs = optLong(5).takeIf { it > 0 },
+    isrc = opt(6) as? String, explicit = opt(7) as? Boolean
+)

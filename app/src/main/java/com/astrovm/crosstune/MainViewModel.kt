@@ -2143,13 +2143,13 @@ internal class MainViewModel(
         val first = tracks.first()
         cancelTrackWork()
         viewModelScope.launchKept({ trackJob = it }) {
+            uiState = uiState.copy(isMatching = true)
+            val link = try {
+                matcher.find(service, first)
+            } finally {
+                if (isActive) uiState = uiState.copy(isMatching = false)
+            }
             if (!service.playsAskedSongs) {
-                uiState = uiState.copy(isMatching = true)
-                val link = try {
-                    matcher.find(service, first)
-                } finally {
-                    if (isActive) uiState = uiState.copy(isMatching = false)
-                }
                 link ?: return@launchKept openTrack(first)
                 openPlayer(first, app, link)
                 // Before the app's opened, so what it played until then isn't taken for the list's start.
@@ -2160,8 +2160,8 @@ internal class MainViewModel(
                 }
                 return@launchKept
             }
-            openPlayer(first, app)
-            if (playback?.playSong(first, app, mustStart = true) == true) {
+            openPlayer(first, app, link)
+            if (playback?.playSong(first, app, link, mustStart = true) == true) {
                 playQueue?.play(tracks, service, app, 1, listOf(first), name)
             } else {
                 closePlayer()

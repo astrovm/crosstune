@@ -40,7 +40,7 @@ internal data class MusicMetadata(
      * album, Spotify of each song. An explicit and a clean edition go by one name, so only this tells them apart.
      */
     val explicit: Boolean? = null,
-    /** The recording code on a Deezer song link. */
+    /** The recording code on a Deezer link or a song in a list. */
     val isrc: String? = null,
     /** An album link's barcode, when its service gives it, as Deezer does: the edition itself, which TIDAL looks up. */
     val upc: String? = null,
@@ -954,7 +954,9 @@ internal object MetadataParsers {
             artworkUrl = album?.nonBlankString("cover_medium"),
             url = track.nonBlankString("link") ?: track.optLong("id").takeIf { it > 0 }?.let { "https://www.deezer.com/track/$it" },
             lengthMs = track.optLong("duration").takeIf { it > 0 }?.times(1000),
-            album = album?.nonBlankString("title") ?: albumName
+            album = album?.nonBlankString("title") ?: albumName,
+            isrc = track.nonBlankString("isrc")?.trim(),
+            explicit = track.opt("explicit_lyrics") as? Boolean
         )
     }
 

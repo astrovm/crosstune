@@ -9307,6 +9307,11 @@ class PlaybackTest {
         }
 
         @Implementation
+        fun playFromMediaId(id: String?, extras: android.os.Bundle?) {
+            calls += "playFromMediaId $id"
+        }
+
+        @Implementation
         fun playFromSearch(query: String?, extras: android.os.Bundle?) {
             val of = { key: String -> extras?.getString(key) }
             calls += "playFromSearch $query | ${of(android.provider.MediaStore.EXTRA_MEDIA_TITLE)} | ${of(android.provider.MediaStore.EXTRA_MEDIA_ARTIST)} | ${of(android.provider.MediaStore.EXTRA_MEDIA_FOCUS)}"
@@ -9319,6 +9324,21 @@ class PlaybackTest {
 
     /** What the apps were asked since last looked, in order. */
     private fun asked() = AppAsked.calls.toList().also { AppAsked.calls.clear() }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun tidalPlaysTheLinkedRecordingAndSearchesOnlyWithoutATidalTrack() = runBlocking {
+        allow()
+        val tidal = MusicService.TIDAL.packageName
+        shadowOf(sessions).addController(player(tidal, "TIDAL", "Other", "Band"))
+        val live = MusicMetadata("Thunderstruck (Live - 1991)", "AC/DC")
+        assertTrue(playback.playSong(live, tidal, "https://tidal.com/browse/track/35986331"))
+        assertEquals(listOf("playFromMediaId TRACK::35986331"), asked())
+        for (link in listOf(null, "https://www.deezer.com/track/92720126", "https://tidal.com/album/123", "https://tidal.com/track/bad", "https://tidal.com/track/0")) {
+            assertTrue(playback.playSong(live, tidal, link))
+            assertTrue(asked().single().startsWith("playFromSearch "))
+        }
+    }
 
     @Test
     @Config(shadows = [AppAsked::class])
@@ -9363,7 +9383,7 @@ class PlaybackTest {
         assertTrue(direct.isCompleted)
         assertFalse(direct.await())
         val source = toldInTurn()
-        val sent = async(Dispatchers.Unconfined) { source.playSong(song, tidal, mustStart = true) }
+        val sent = async(Dispatchers.Unconfined) { source.playSong(song, tidal, "https://tidal.com/browse/track/35986331", mustStart = true) }
         assertFalse(sent.isCompleted)
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(sent.isCompleted)
@@ -9407,6 +9427,9 @@ class PlaybackTest {
     /** An app's controls that throw at a search, as asking it for a song by name does. */
     @Implements(MediaController.TransportControls::class)
     class AskThrows {
+        @Implementation
+        fun playFromMediaId(id: String?, extras: android.os.Bundle?): Unit = throw IllegalStateException("The app is gone")
+
         @Implementation
         fun playFromSearch(query: String?, extras: android.os.Bundle?): Unit = throw IllegalStateException("The app is gone")
     }

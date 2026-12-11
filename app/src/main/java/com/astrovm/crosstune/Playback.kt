@@ -309,8 +309,8 @@ internal interface PlaybackSource : AutoCloseable {
     fun playQueued(song: MusicMetadata, id: Long, app: String? = null, session: Int? = null)
 
     /**
-     * Has [app] find [song] by its name and play it, in the background, or YouTube Music play its
-     * [link] there when it's known. Not running, [app] is woken in the background to; with no [link],
+     * Has [app] play [song] in the background by name, or TIDAL and YouTube Music use its
+     * [link] there when it's known. Crosstune wakes [app] if necessary. Without a [link],
      * the music app that last played is asked when [app] can't be, unless not [orLastPlayed], as a practice
      * card follows [app] alone. False with no app to ask, and, when [mustStart], when the app says it can't
      * play it or hasn't started within a couple of seconds, as YouTube Music in the background without
@@ -1361,8 +1361,15 @@ internal class MediaSessionPlayback(
             putString(MediaStore.EXTRA_MEDIA_TITLE, song.title)
             putString(MediaStore.EXTRA_MEDIA_ARTIST, song.artist)
         }
+        val service = MusicService.ofPackage(asked.packageName)
+        // TIDAL's name search can play the studio recording even when the request names a live one.
+        // Its media session uses TRACK:: followed by the catalogue number for that recording.
+        if (service == MusicService.TIDAL) {
+            val track = RecordingKey.trackIdentity(link)?.takeIf { it.first == service }?.second?.toLongOrNull()
+            if (track != null && track > 0) return asked.askToPlay("play_from_media_id") { playFromMediaId("TRACK::$track", Bundle()) }
+        }
         // YouTube Music says it plays what's asked for by name, but doesn't; a link of its own it plays.
-        return if (link != null && MusicService.ofPackage(asked.packageName) == MusicService.YOUTUBE_MUSIC) asked.askToPlay("play_from_uri") { playFromUri(Uri.parse(link), Bundle()) }
+        return if (link != null && service == MusicService.YOUTUBE_MUSIC) asked.askToPlay("play_from_uri") { playFromUri(Uri.parse(link), Bundle()) }
         else asked.askToPlay("play_from_search") { playFromSearch(searchQuery(song), wanted) }
     }
 

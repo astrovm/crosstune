@@ -31,6 +31,15 @@ class HistoryStoreTest {
         )
 
     @Test
+    fun aPlaylistInRecentStillNamesTheRecordingAndItsEdition() {
+        val live = MusicMetadata("Thunderstruck (Live - 1991)", "AC/DC", lengthMs = 394_000, isrc = "AUAP09200021", explicit = false)
+        val playlist = entry(1, ItemType.PLAYLIST)
+        val tracks = listOf(live, live.copy(isrc = null, explicit = true), live.copy(lengthMs = null, explicit = null))
+        store.add(playlist.copy(metadata = playlist.metadata.copy(tracks = tracks)))
+        assertEquals(tracks, HistoryStore(preferences).load().single().metadata.tracks)
+    }
+
+    @Test
     fun recognizedSongsRoundTripWithPreparedDestinations() {
         val url = "https://www.google.com/search?q=A%20Song%20by%20Example%20Band"
         val song = HistoryEntry(MusicLink(null, ItemType.TRACK, url, url), MusicMetadata("A Song", "Example Band"))

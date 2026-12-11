@@ -561,6 +561,20 @@ class PlayQueueTest {
         assertFalse(file.exists())
     }
 
+    @Test
+    fun aRestoredTidalListKeepsTheRecordingForTheNextLookup() {
+        val live = MusicMetadata("Highway to Hell (Live - 1991)", "AC/DC", lengthMs = 233_000, isrc = "AUAP09200018", explicit = false)
+        val list = listOf(tracks.first(), live)
+        runBlocking { queue().play(list, MusicService.TIDAL, tidal, 1, list.take(1)) }
+        val restored = PlayQueue(phone, { _, _ -> null }, { _, song ->
+            assertEquals(live, song)
+            "https://tidal.com/browse/track/35986351"
+        }, file, scope, Dispatchers.Unconfined)
+        restored.resume()
+        runBlocking { restored.playFrom(0) }
+        assertEquals("https://tidal.com/browse/track/35986351", phone.linksAsked.single())
+    }
+
     private val tidal = MusicService.TIDAL.packageName
 
     /** TIDAL plays [song], numbered by what it is, after the song numbered [after] in its queue; or stopped at its end, once [ended]. */
@@ -626,6 +640,21 @@ class PlayQueueTest {
         phone.canPlaySongs = false
         tidalPlays("Radio", 143, after = 156)
         assertFalse(file.exists())
+    }
+
+    @Test
+    fun aSkippedTidalSongFoundAfterTheListStopsDoesNotStart() {
+        val lookup = CompletableDeferred<String?>()
+        var looking = false
+        val queue = PlayQueue(phone, { _, _ -> null }, { _, _ -> looking = true; lookup.await() }, file, scope, Dispatchers.Unconfined)
+        val playback = queue.skipping(phone)
+        queue.playingInTidal()
+        tidalPlays("Song 1", 155)
+        playback.skipFrom(1)
+        assertTrue(looking)
+        queue.stop()
+        lookup.complete("https://tidal.com/browse/track/35986351")
+        assertTrue(phone.songsAsked.isEmpty())
     }
 
     @Test

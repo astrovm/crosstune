@@ -103,7 +103,7 @@ internal enum class MusicService(
 
     /**
      * Whether its app takes no list of songs, so a playlist plays there one song after another, see
-     * [PlayQueue]: TIDAL, asked for each by name in the background, and Spotify, which plays none
+     * [PlayQueue]: TIDAL, asked for each by ID or name in the background, and Spotify, which plays none
      * asked for ([playsAskedSongs]), opened on each song's own link, coming to the front for it.
      */
     val playsSongBySong: Boolean get() = this == TIDAL || this == SPOTIFY

@@ -271,19 +271,23 @@ internal class PlayQueue(
     }
 
     /**
-     * The next of [queue]'s songs, asked of its app by name, as it takes no list, or opened there on
-     * its own link where it plays none asked for; one that isn't found there is left out.
+     * Ask for the next recording by its link, falling back to a name search in TIDAL. Open Spotify on
+     * its own link, skipping songs that aren't found there.
      */
     private suspend fun playSong(queue: Playing) {
         back?.cancel()
         val song = queue.tracks.getOrNull(queue.to) ?: return stop()
         at = -1
-        save(queue.copy(to = queue.to + 1, part = listOf(song), first = null, heard = emptySet()))
+        val part = listOf(song)
+        save(queue.copy(to = queue.to + 1, part = part, first = null, heard = emptySet()))
+        val link = linkOf(queue.service, song)
+        // A skip can outlive the list. Reordering later songs keeps this part, stopping or replacing it doesn't.
+        if (playing?.part !== part) return
         if (queue.service.playsAskedSongs) {
-            if (!playback.playSong(song, queue.app)) stop()
+            if (!playback.playSong(song, queue.app, link)) stop()
             return
         }
-        val link = linkOf(queue.service, song) ?: return playSong(checkNotNull(playing))
+        if (link == null) return playSong(checkNotNull(playing))
         openSong(queue, song, link)
     }
 
@@ -390,13 +394,13 @@ internal class PlayQueue(
 
             /** Each song as its name, its artist's, its link, as Recent keeps a playlist's, and its cover's, to show up next. */
             private fun songs(songs: List<MusicMetadata>) = JSONArray().apply {
-                songs.forEach { put(JSONArray().put(it.title).put(it.artist).put(it.url.orEmpty()).put(it.artworkUrl.orEmpty())) }
+                songs.forEach { put(JSONArray().put(it.title).put(it.artist).put(it.url.orEmpty()).put(it.artworkUrl.orEmpty()).withRecording(it)) }
             }
 
             private fun songs(json: JSONArray) = (0 until json.length()).map { index ->
                 val song = json.getJSONArray(index)
                 // Kept before covers were, a song has none.
-                MusicMetadata(song.getString(0), song.getString(1), artworkUrl = song.optString(3).ifEmpty { null }, url = song.getString(2).ifEmpty { null })
+                song.listedSong(song.getString(0), song.getString(1), song.optString(3), song.getString(2))
             }
         }
     }

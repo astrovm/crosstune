@@ -1693,6 +1693,38 @@ class MainActivityTest {
     }
 
     @Test
+    fun playAllSendsBothLiveRecordingsToTidalByTheirOwnIds() {
+        val tidal = MusicService.TIDAL.packageName
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        prefs().edit().putString("default_target", "TIDAL").commit()
+        shadowOf(app.packageManager).installPackage(installedApp(tidal, "TIDAL"))
+        // Deezer playlist 16080573863. Asked by name, TIDAL played the two studio recordings instead.
+        val first = "Thunderstruck (Live - 1991)"
+        val second = "Highway to Hell (Live - 1991)"
+        fake.handler = { request ->
+            val body = when (request.url.queryParameter("isrc")) {
+                "AUAP09200021" -> """{"items":[{"id":35986331,"title":"Thunderstruck","version":"Live - 1991","artist":{"name":"AC/DC"},"duration":395,"explicit":false}]}"""
+                "AUAP09200018" -> """{"items":[{"id":35986351,"title":"Highway to Hell","version":"Live - 1991","artist":{"name":"AC/DC"},"duration":234,"explicit":false}]}"""
+                else -> """{"title":"ACDC","tracks":{"data":[
+                    {"title":"$first","artist":{"name":"AC/DC"},"duration":394,"isrc":"AUAP09200021","explicit_lyrics":false},
+                    {"title":"$second","artist":{"name":"AC/DC"},"duration":233,"isrc":"AUAP09200018","explicit_lyrics":false}]}}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        launch()
+        resolveTyped("https://www.deezer.com/playlist/16080573863")
+        waitForText(first)
+        click(string(R.string.play_all_in, string(MusicService.TIDAL.labelRes)))
+        waitUntil { phone.linksAsked.isNotEmpty() }
+        assertEquals("https://tidal.com/browse/track/35986331", phone.linksAsked.single())
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata(first, "AC/DC"), 35986331) }
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 35986331) }
+        waitUntil { phone.linksAsked.size == 2 }
+        assertEquals("https://tidal.com/browse/track/35986351", phone.linksAsked.last())
+    }
+
+    @Test
     fun aPlaylistPlaysSongBySongInAnAppThatTakesNoList() {
         val tidal = MusicService.TIDAL.packageName
         val phone = FakePlayback().apply { access = true }
