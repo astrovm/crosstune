@@ -5106,6 +5106,28 @@ class PlaybackTest {
     }
 
     @Test
+    fun aRadioSongSaidFromItsStartAndAsLateAsAnAppMayBeKeepsItsFirstLength() {
+        allow()
+        sounding()
+        // As VRadio said on a TV as a song began: from 0.
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song (1969)", "Fake Artist", album = "VRadio", at = NOW - 120_000, position = 0, duration = 120_000)
+        shadowOf(sessions).addController(radio)
+        assertEquals(120_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        radio.radioSays("Fake Song (1969)", 180_000, position = 60_000, at = NOW - 60_000)
+        assertEquals(120_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Two seconds behind where it was going, as late as an app may say so, it still played on.
+        radio.radioSays("Fake Song (1969)", 240_000, position = 118_000, at = NOW)
+        assertEquals(120_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        ShadowMediaSessionManager.reset()
+        // No more than 8 s longer, it's that long, as before: a length put right, not one of how long it has played.
+        val other = player("com.ilv.vradio", "VRadio", "Other Song (1970)", "Fake Artist", album = "VRadio", at = NOW - 60_000, position = 10_000, duration = 180_000)
+        shadowOf(sessions).addController(other)
+        assertEquals(180_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        other.radioSays("Other Song (1970)", 188_000, position = 70_000, at = NOW)
+        assertEquals(188_000L, playback.nowPlaying()?.metadata?.lengthMs)
+    }
+
+    @Test
     fun aSongSaidLongerWithNoWordItPlayedOnIsAsLongAsSaidThen() {
         allow()
         sounding()

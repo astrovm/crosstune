@@ -1596,9 +1596,11 @@ internal class MediaSessionPlayback(
     }
 
     /** Where this state says what plays is, when it says. */
-    private fun PlaybackState.saidClock(): PlaybackClock? = takeIf { position >= 0 }?.let {
-        PlaybackClock(position, lastPositionUpdateTime.takeIf { time -> time > 0 } ?: now(), playbackSpeed.takeIf { speed -> speed > 0f } ?: 1f, state == PlaybackState.STATE_PLAYING)
-    }
+    private fun PlaybackState.saidClock(): PlaybackClock? = takeIf { position >= 0 }?.clock()
+
+    /** Where this state says what plays is: from when it last said so, as since then it moved on at its own speed. */
+    private fun PlaybackState.clock(): PlaybackClock =
+        PlaybackClock(position, lastPositionUpdateTime.takeIf { it > 0 } ?: now(), playbackSpeed.takeIf { it > 0f } ?: 1f, state == PlaybackState.STATE_PLAYING)
 
     /**
      * Whether an app said where it played on to, [later], since it said where it was [before]: playing, further on than it
@@ -1815,16 +1817,14 @@ internal class MediaSessionPlayback(
         // An app that doesn't say where it is gives nothing to keep the words in time with.
         if (state.position < 0) return null
         val app = labelOf(controller.packageName)
-        // Its position is from when it last said so; since then it moved on at its own speed.
-        val at = state.lastPositionUpdateTime.takeIf { it > 0 } ?: now()
-        val speed = state.playbackSpeed.takeIf { it > 0f } ?: 1f
+        val said = state.clock()
         // Under an ad, the song waits at its start until the ad's over. So does one that stops to load as its ad ends.
         val metadata = controller.metadataNow
         val loading = state.state == PlaybackState.STATE_BUFFERING || state.state == PlaybackState.STATE_CONNECTING
         val adLoading = state.state == PlaybackState.STATE_BUFFERING && controller.adEnding(metadata, state)
         val ad = adLoading || metadata?.let { controller.songUnderAd(it, asked) } != null
-        val reported = if (ad) PlaybackClock(0, at, speed, playing = false) else PlaybackClock(state.position, at, speed, state.state == PlaybackState.STATE_PLAYING)
-        val clock = queueClock(controller, state, reported, matches, at)
+        val reported = if (ad) said.copy(positionMs = 0, playing = false) else said
+        val clock = queueClock(controller, state, reported, matches, said.atMs)
         val duration = metadata?.let { controller.lengthOf(it, asked) }
         return Following(
             clock, app, state.actions and PlaybackState.ACTION_SEEK_TO != 0L, controller.packageName, controller.isVideo(),
