@@ -678,6 +678,7 @@ internal class MainViewModel(
     fun signOutOfChatGpt() {
         val account = chatGpt ?: return
         chatGptJob?.cancel()
+        if (chatGptReadingsJob?.isActive == true) dismissLyrics()
         uiState = uiState.copy(chatGpt = ChatGptState())
         viewModelScope.launch { account.signOut() }
     }
@@ -5943,6 +5944,8 @@ internal class MainViewModel(
     }
 
     private var readingsJob: Job? = null
+    // Signing out closes only a sheet still being read with this account.
+    private var chatGptReadingsJob: Job? = null
     private var heardReadingSheet: HeardReadingSheet? = null
     private var readingPlayback: Pair<String?, Int>? = null
     private val readingSilence = android.util.LruCache<ReadingSilenceKey, ReadingSilence>(KEPT_SONGS)
@@ -6399,6 +6402,8 @@ internal class MainViewModel(
         val song = uiState.lyricsFor
         val priorHuman = human.ifEmpty { hearingReadings(song, lines)?.human.orEmpty() }
         viewModelScope.launchKept({ readingsJob = it }) {
+            val coming = puttingRight(script, song)
+            if (Reader.CHATGPT in coming) chatGptReadingsJob = coroutineContext[Job]
             if (script == Script.JAPANESE) readWithUniDic()
             // Japanese loads its dictionary the first time, a moment better spent away from the screen.
             val read = withContext(systemDispatcher) { Readings.of(lines, script) }
@@ -6406,7 +6411,6 @@ internal class MainViewModel(
             val names = song?.let { withContext(systemDispatcher) { Readings.of(listOf(it.title, it.artist), script) } }.orEmpty()
             // Read without UniDic while it may still come: read again with it, once it's here, when the words show again.
             val withoutUniDic = script == Script.JAPANESE && uniDic != null && Readings.uniDic == null
-            val coming = puttingRight(script, song)
             val base = keeping(kept, Readings.corrected(read, priorHuman), coming + Reader.CHATGPT)
             val shown = forShown(lines, base) ?: return@launchKept
             updateLearning { copy(lines = shown, names = names, readingsUnfinished = withoutUniDic) }

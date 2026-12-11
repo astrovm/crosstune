@@ -7351,19 +7351,29 @@ class MainViewModelTest {
             assertTrue("The reading check was still running after sign-out", cancelled.await(1, TimeUnit.SECONDS))
             assertNull(model.uiState.lyricsFor)
             assertTrue(model.uiState.learning.lines.isEmpty())
+            assertTrue(model.uiState.learning.readings)
+            assertEquals(song, model.uiState.player?.song)
         } finally {
             release.countDown()
         }
     }
 
     @Test
-    fun aFinishedJapaneseSheetKeepsChatGptsReadingAfterSignOut() {
+    fun signingOutLeavesFinishedJapaneseWordsOpen() {
+        val model = finishedJapaneseSheet()
+        val lines = model.uiState.learning.lines
+        model.signOutOfChatGpt()
+        idle()
+        assertNull(model.uiState.chatGpt.email)
+        assertEquals(song, model.uiState.lyricsFor)
+        assertEquals(lines, model.uiState.learning.lines)
+    }
+
+    private fun finishedJapaneseSheet(openAi: FakeOpenAi = FakeOpenAi(System::currentTimeMillis)): MainViewModel {
         prefs().edit().putBoolean("lyrics_readings", true).commit()
         val kept = SavedLinesStore(prefs())
         kept.addAll(listOf(SavedLine("明日を描こう", title = song.title, artist = song.artist)))
-        val openAi = FakeOpenAi(System::currentTimeMillis).apply {
-            reply = { 200 to FakeOpenAi.stream("""[{"line":1,"kanji":"明日","reading":"あす"}]""") }
-        }
+        openAi.reply = { 200 to FakeOpenAi.stream("""[{"line":1,"kanji":"明日","reading":"あす"}]""") }
         val account = account(openAi, accountFile(), signedIn = true)
         fake.handler = { request ->
             openAi.answer(request) ?: FakeSpotify.html(request, if (request.url.host == "lrclib.net") {
@@ -7390,6 +7400,14 @@ class MainViewModelTest {
         // The card can reach storage before the job that updated it has finished. Closing during
         // that job deliberately discards an unfinished sheet.
         until("the finished sheet can be kept") { model.wordsReadyToKeep() }
+        return model
+    }
+
+    @Test
+    fun aFinishedJapaneseSheetKeepsChatGptsReadingAfterSignOut() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val model = finishedJapaneseSheet(openAi)
+        val correction = model.uiState.learning.lines.single().parts.first()
         val asked = lrclibAsked()
         model.dismissLyrics()
         model.signOutOfChatGpt()
