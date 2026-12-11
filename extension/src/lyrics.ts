@@ -7,7 +7,7 @@ import { Apis, YOUTUBE_MUSIC_BROWSE_URL, YOUTUBE_MUSIC_NEXT_URL } from "./apis.t
 import { Unreachable, json, type Fetcher } from "./http.ts";
 import { findObject, list, num, obj, objects, str, type Obj } from "./json.ts";
 import { lookFor } from "./matcher.ts";
-import { artistInside, bareTitle, distance, leadArtist, normalize, sameVersion, saysAnotherVersion, withGuests, withoutEditionTag, words, wordsMatch } from "./names.ts";
+import { artistInside, bareTitle, distance, leadArtist, normalize, sameVersion, saysAnotherVersion, withGuests, withoutEditionTag, withoutFeaturing, words, wordsMatch } from "./names.ts";
 import { decodeEntities, youtubeMusicVideo } from "./parsers.ts";
 
 export interface Line {
@@ -156,14 +156,14 @@ function belongsTo(row: Obj, song: Song): boolean {
 
 // Read all the tags, so a remaster or single tag cannot hide a live take or remix.
 // An album can itself be called "En Vivo". A song called "Live Forever" has no version tag.
-const albumLabels = new Set(["live", "en vivo", "ao vivo", "en directo", "unplugged", "remix"]);
+const albumLabels = new Set(["live", "envivo", "aovivo", "endirecto", "unplugged", "remix"]);
 const venues = ["live at ", "live in ", "live from "];
 
 function takeLabels(name: string, album: boolean): Set<string> {
-  const text = withoutEditionTag(name).trim();
+  const text = withoutFeaturing(name).trim();
   const bare = bareTitle(text);
   const nameOnly = bare.toLowerCase();
-  const isLabel = album && (albumLabels.has(nameOnly) || venues.some((prefix) => nameOnly.startsWith(prefix)));
+  const isLabel = album && (albumLabels.has(normalize(bare)) || venues.some((prefix) => nameOnly.startsWith(prefix)));
   const notes = isLabel ? text : text.slice(bare.length);
   const labels = new Set<string>();
   for (const word of words(notes)) {

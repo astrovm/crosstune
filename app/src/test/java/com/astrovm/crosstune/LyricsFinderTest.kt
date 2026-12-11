@@ -4656,12 +4656,12 @@ class LyricsFinderTest {
         for (album in listOf("Live", "Remix")) {
             assertNull(ask("Love Song", onAlbum(timed("Love Song"), album), plain = false))
         }
-        for ((take, album) in listOf("Live" to "En Vivo", "En Vivo" to "Live", "Ao Vivo" to "En Directo")) {
+        for ((take, album) in listOf("Live" to "En Vivo", "En Vivo" to "Live", "Ao Vivo" to "En Directo", "En Vivo 2012 Remaster" to "Live")) {
             val title = "Love Song ($take)"
             assertEquals("$title\nSecond line", ask(title, onAlbum(timed(title), album)))
         }
         assertEquals("Love Song\nSecond line", ask("Love Song", onAlbum(timed("Love Song"), "Live Forever")))
-        val albums = listOf("Concert (Live)", "Concert (Live at Wembley)", "Concert (Live) (Remastered)",
+        val albums = listOf("Live!", "(Live)", "Concert (Live)", "Concert (Live at Wembley)", "Concert (Live) (Remastered)",
             "Love Song (Remix) - Single", "Live at Wembley", "Live (Remastered)", "Unplugged")
         for (album in albums) {
             assertEquals(album, "Plain full credit", ask("Love Song", onAlbum(timed("Love Song"), album)))
