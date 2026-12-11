@@ -79,7 +79,7 @@ class SongTabsFitTest(private val language: String, private val widthDp: Int, pr
             composeRule.waitForIdle()
             val node = label(text)
             val layouts = mutableListOf<TextLayoutResult>()
-            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
             val layout = layouts.single()
             val lines = (0 until layout.lineCount).joinToString(" | ") { text.substring(layout.getLineStart(it), layout.getLineEnd(it)) }
             assertFalse("\"$text\" is cut short: $lines", (0 until layout.lineCount).any(layout::isLineEllipsized))

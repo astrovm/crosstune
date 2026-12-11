@@ -1773,7 +1773,7 @@ internal fun ChooseLinesSheet(
     val dropped = remember(song) { mutableStateListOf<SavedLine>() }
     // Kept lines may gain timestamps while the sheet is open, so match dropped ones by identity rather than full equality.
     val isDropped = { saved: SavedLine -> dropped.any(saved::isSame) }
-    val drop = { saved: SavedLine, check: Boolean -> if (check) dropped.removeAll { it.isSame(saved) } else dropped.add(saved) }
+    val drop: (SavedLine, Boolean) -> Unit = { saved, check -> if (check) dropped.removeAll { it.isSame(saved) } else dropped.add(saved) }
     val toDrop = kept.filter(isDropped)
     ScreenSheet(onDismiss, opener) {
         Column(modifier = Modifier.padding(bottom = 16.dp)) {

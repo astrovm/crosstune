@@ -319,7 +319,7 @@ class FormColumnTest {
         known = true
         setContent()
         // The form far over the page, and only a line of the child asked for, 20 dp down it.
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, 100_000f)) }
         composeRule.waitForIdle()
         composeRule.runOnIdle { scope.launch { requester.bringIntoView(Rect(0f, 20f, 10f, 30f)) } }
         composeRule.waitForIdle()
@@ -333,7 +333,7 @@ class FormColumnTest {
         // The field, 60 dp and a foot of 40 dp under it, fit in the page together.
         below = 60.dp
         setContent()
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, 100_000f)) }
         composeRule.waitForIdle()
         assertEquals("the field over the page", true, top("child").value < 0f)
         composeRule.onNodeWithTag("child").requestFocus()
@@ -349,7 +349,7 @@ class FormColumnTest {
         nested = true
         // The padding, the child, 100 dp and the foot: 200 dp, the page's height.
         setContent()
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, 100_000f)) }
         composeRule.waitForIdle()
         ask()
         assertEquals("the form's top, with its padding over the child, at the page's", 20f, top("child").value, 0.5f)
@@ -455,7 +455,7 @@ class FormColumnTest {
         composeRule.runOnIdle { focusManager.clearFocus() }
         composeRule.waitForIdle()
         // Scroll back to the top of the page, then grow the form while unfocused.
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -100_000f)) }
         composeRule.waitForIdle()
         below = 80.dp
         composeRule.waitForIdle()
@@ -480,7 +480,7 @@ class FormColumnTest {
         below = 60.dp
         setContent()
         focusAndAsk()
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -100_000f)) }
         composeRule.waitForIdle()
         // Move the form down without changing its height so onPlaced runs with equal height.
         above = 280.dp
@@ -509,7 +509,7 @@ class FormColumnTest {
         below = 60.dp
         setContent()
         focusAndAsk()
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -100_000f)) }
         composeRule.waitForIdle()
         childThere = false
         below = 100.dp
@@ -608,7 +608,7 @@ class FormColumnTest {
         assertEquals("the foot back at the page's foot after animated growth", 200f, bottom("foot").value, 0.5f)
         assertEquals("the child still shown", true, shown("child"))
         // Once the animation and scroll finish, scrolling away and growing space above must not hijack scroll back.
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -100_000f)) }
         composeRule.waitForIdle()
         above = 320.dp
         composeRule.waitForIdle()
@@ -654,7 +654,7 @@ class FormColumnTest {
         composeRule.waitForIdle()
         assertEquals("the foot back at the page's foot", 200f, bottom("foot").value, 0.5f)
         // Scroll away and grow space above; no stuck pixel debt may pull the page back.
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -100_000f)) }
         composeRule.waitForIdle()
         above = 320.dp
         composeRule.waitForIdle()
@@ -772,7 +772,7 @@ class FormColumnTest {
         repeat(2) { composeRule.mainClock.advanceTimeByFrame() }
         // Scroll slightly up so the form stays partially visible while its foot sits below the viewport.
         val upShift = with(composeRule.density) { 60.dp.toPx() }
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -upShift) }
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -upShift)) }
         composeRule.mainClock.autoAdvance = true
         composeRule.waitForIdle()
         assertEquals("the foot stayed off screen after the user scrolled up", false, shown("foot"))
@@ -884,7 +884,7 @@ class FormColumnTest {
         below = 60.dp
         composeRule.waitForIdle()
         assertEquals("the foot shown inside the page", true, shown("foot"))
-        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        composeRule.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -100_000f)) }
         composeRule.waitForIdle()
         above = 320.dp
         composeRule.waitForIdle()

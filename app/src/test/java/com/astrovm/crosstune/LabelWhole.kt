@@ -12,7 +12,7 @@ import org.junit.Assert.assertTrue
 internal fun SemanticsNodeInteractionsProvider.assertLabelWhole(text: String) {
     val node = onNodeWithText(text, useUnmergedTree = true)
     val layouts = mutableListOf<TextLayoutResult>()
-    node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+    node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
     val layout = layouts.single()
     assertFalse("\"$text\" is cut short", (0 until layout.lineCount).any { layout.isLineEllipsized(it) })
     assertFalse("\"$text\" is cut off", layout.didOverflowHeight || layout.multiParagraph.height > layout.size.height + 0.5f)

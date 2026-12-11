@@ -437,7 +437,7 @@ class PracticeScreenTest {
         composeRule.setContent { CrosstuneTheme { type = MaterialTheme.typography; PracticeScreen(state, ScreenActions()) } }
         composeRule.waitForIdle()
         fun sizes(text: String) = composeRule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().map { node ->
-            mutableListOf<TextLayoutResult>().also { checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action).invoke(it) }.single().layoutInput.style.fontSize
+            mutableListOf<TextLayoutResult>().also { check(checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action).invoke(it)) }.single().layoutInput.style.fontSize
         }
         assertEquals(listOf(type.headlineMedium, type.headlineSmall).map(TextStyle::fontSize), sizes(line.text))
         // A word kept, with the whole line under it.
@@ -532,7 +532,7 @@ class PracticeScreenTest {
         val saved = SavedLine("אני אוהב אותך מאוד מאוד כל הלילה", reading = reading, title = "T", artist = "A")
         assertEquals(listOf(reading), readingsOver(saved))
         val node = composeRule.onAllNodesWithText(saved.text, useUnmergedTree = true).fetchSemanticsNodes().single { ReadingsDrawn in it.config }
-        val words = mutableListOf<TextLayoutResult>().also { requireNotNull(node.config[SemanticsActions.GetTextLayoutResult].action)(it) }.single()
+        val words = mutableListOf<TextLayoutResult>().also { check(requireNotNull(node.config[SemanticsActions.GetTextLayoutResult].action)(it)) }.single()
         val drawn = node.config[ReadingsDrawn]
         assertTrue("${words.lineCount} rows", words.lineCount > 1)
         // Broken only between its words, a part over each row.

@@ -131,7 +131,7 @@ class MenuValuesNarrowTest {
         assertTrue("nothing is drawn after $text, at $from..${from + 16 * dp} px, $middle px down", drawn)
     }
 
-    private fun SemanticsNode.textLines(): Int = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.single().lineCount
+    private fun SemanticsNode.textLines(): Int = mutableListOf<androidx.compose.ui.text.TextLayoutResult>().also { check(config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(it) == true) }.single().lineCount
 
     @Test
     fun aValueOnALineHasItsChevronAfterIt() = assertChevronAfter(null, "ChatGPT", 1)

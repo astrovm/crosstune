@@ -99,12 +99,12 @@ class FormCursorTest {
     /** As tall as the line typed in, from the text itself. */
     private fun line(): Dp {
         val layout = mutableListOf<TextLayoutResult>()
-        composeRule.onNode(hasSetTextAction(), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+        composeRule.onNode(hasSetTextAction(), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layout)) }
         return with(composeRule.density) { layout.single().getCursorRect(0).let { it.bottom - it.top }.toDp() }
     }
 
     private fun scrollToTop() {
-        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -100_000f) }
+        pageNode().performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, -100_000f)) }
         composeRule.waitForIdle()
     }
 

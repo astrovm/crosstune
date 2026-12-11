@@ -115,7 +115,7 @@ class MainScreenTest {
         // At the top, the card's own button is there, and nothing floats over the list.
         assertEquals(1, compose.onAllNodes(playAll).fetchSemanticsNodes().size)
 
-        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, 100_000f)) }
         compose.waitForIdle()
         val floating = compose.onAllNodes(playAll).fetchSemanticsNodes().map { it.boundsInRoot }.maxBy { it.top }
         val last = compose.onNodeWithText("Song 40").fetchSemanticsNode().boundsInRoot
@@ -447,7 +447,7 @@ class MainScreenTest {
         state = songList(40)
         val actions = ScreenActions(onPlayAll = { played++ })
         compose.setContent { CrosstuneTheme { CrosstuneScreen(state, actions) } }
-        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        compose.onNode(hasScrollAction()).performSemanticsAction(SemanticsActions.ScrollBy) { check(it(0f, 100_000f)) }
         compose.waitForIdle()
         val playAll = hasContentDescription(string(R.string.play_all_in, string(MusicService.YOUTUBE_MUSIC.labelRes)))
         val floating = compose.onAllNodes(playAll).fetchSemanticsNodes().maxBy { it.boundsInRoot.top }

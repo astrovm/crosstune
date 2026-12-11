@@ -351,7 +351,7 @@ class SyncReplayTest(private val name: String, private val index: Int) {
                 }
             }
             // A while waits for what's still being worked out from before it, so the phone took 3.8 s over one and 27 s over the next.
-            heard(SingingListener.SECONDS, at, from, workedOut.getOrElse(whiles++) { workMs }).also { readings?.invoke(it) }
+            heard(SingingListener.SECONDS, at, from, workedOut.getOrElse(whiles++) { workMs }).also { readings?.invoke(it).let {} }
         }
 
         /** What was heard in the [seconds] from [from] in the song, at [at], once it's worked out. */

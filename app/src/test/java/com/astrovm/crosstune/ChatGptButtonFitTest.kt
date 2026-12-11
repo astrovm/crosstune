@@ -89,7 +89,7 @@ class ChatGptButtonFitTest {
             beforeRead()
             val layouts = mutableListOf<TextLayoutResult>()
             val node = onNode(hasText(string(R.string.chatgpt_continue)), useUnmergedTree = true).performScrollTo()
-            node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+            check(node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action?.invoke(layouts) == true)
             val button = onNodeWithText(string(R.string.chatgpt_continue)).performScrollTo().getUnclippedBoundsInRoot()
             check(Shown(layouts.single(), asked, node.getUnclippedBoundsInRoot(), button))
         }

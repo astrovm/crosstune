@@ -109,7 +109,7 @@ internal class MenuValues(private val rule: ComposeContentTestRule, private val 
         return values.map { value ->
             val nodes = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text) and inMenu, useUnmergedTree = true).fetchSemanticsNodes()
                 .filter { node -> node.config[SemanticsProperties.Text].joinToString("") { it.text } == value }
-            val found = nodes.mapNotNull { node -> mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.singleOrNull() }
+            val found = nodes.mapNotNull { node -> mutableListOf<TextLayoutResult>().takeIf { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) == true }?.singleOrNull() }
             assertEquals("\"$value\" is drawn ${found.size} times in the menu, of the values $values", 1, found.size)
             found.single()
         }

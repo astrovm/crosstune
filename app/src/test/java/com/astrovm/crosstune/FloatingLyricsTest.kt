@@ -382,7 +382,7 @@ class FloatingLyricsTest {
         val done = mutableListOf<String>()
         over(UiState(lyricsFor = song), actions(onChange = { chosen, save -> done += "size ${chosen.scale}, kept $save" }, onSave = { done += "kept" }))
         compose.onNodeWithContentDescription(string(R.string.floating_customize)).performClick()
-        compose.onNodeWithContentDescription(string(R.string.floating_overlay_size)).performSemanticsAction(SemanticsActions.SetProgress) { it(1.4f) }
+        compose.onNodeWithContentDescription(string(R.string.floating_overlay_size)).performSemanticsAction(SemanticsActions.SetProgress) { check(it(1.4f)) }
         compose.waitForIdle()
         // As it's slid, they're sized on the screen only; let go, how they are is kept.
         assertEquals(listOf("size 1.4, kept false", "kept"), done)
