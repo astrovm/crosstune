@@ -1473,7 +1473,7 @@ internal class MediaSessionPlayback(
         late.keys.retainAll(active)
         covers.retainSessions(active)
         modes.retain(active)
-        saidLengths.keys.retainAll(active)
+        synchronized(queueWatchers) { saidLengths.keys.retainAll(active) }
     }
 
     /**
@@ -1588,8 +1588,8 @@ internal class MediaSessionPlayback(
         packageName,
     )
 
-    /** What each session last said of how long what it plays is; see [keptLength]. */
-    private val saidLengths = ConcurrentHashMap<MediaSession.Token, SaidLength>()
+    /** What each session last said of how long what it plays is, guarded by [queueWatchers]; see [keptLength]. */
+    private val saidLengths = mutableMapOf<MediaSession.Token, SaidLength>()
 
     /**
      * How long a session said [item] (title and artist) is, [saidMs], and where it was then, [at]. Once it said
@@ -1622,28 +1622,34 @@ internal class MediaSessionPlayback(
     private fun MediaController.keptLength(metadata: MediaMetadata, said: Long): Long {
         if (!canKeepLength(metadata)) return said
         val item = listOf(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_ARTIST).map(metadata::getString)
-        val before = saidLengths[sessionToken]?.takeIf { it.item == item }
-        val (heard, at) = currentClock()
-        if (before == null) {
-            saidLengths[sessionToken] = SaidLength(item, said, null, at, heard)
-            return said
-        }
-        val freshState = heard == null || before.heard == null || heard !== before.heard
-        return when {
-            said - before.saidMs > ExactMatcher.SAME_LENGTH_MS -> {
-                val continued = if (freshState) playsOn(before.at, at) else before.advanced
-                val kept = if (continued) before.keptMs ?: before.saidMs else null
-                saidLengths[sessionToken] = SaidLength(item, said, kept, at, heard)
-                kept ?: said
-            }
-            abs(said - before.saidMs) <= ExactMatcher.SAME_LENGTH_MS ->
-                updateUnchangedLength(before, said, heard, at, freshState)
-            else -> {
+        return synchronized(queueWatchers) {
+            val before = saidLengths[sessionToken]?.takeIf { it.item == item }
+            val (heard, at) = currentClock()
+            if (before == null) {
                 saidLengths[sessionToken] = SaidLength(item, said, null, at, heard)
-                said
+                return@synchronized said
+            }
+            val freshState = isFreshState(before, heard, at)
+            when {
+                said - before.saidMs > ExactMatcher.SAME_LENGTH_MS -> {
+                    val continued = if (freshState) playsOn(before.at, at) else before.advanced
+                    val kept = if (continued) before.keptMs ?: before.saidMs else null
+                    saidLengths[sessionToken] = SaidLength(item, said, kept, at, heard)
+                    kept ?: said
+                }
+                abs(said - before.saidMs) <= ExactMatcher.SAME_LENGTH_MS ->
+                    updateUnchangedLength(before, said, heard, at, freshState)
+                else -> {
+                    saidLengths[sessionToken] = SaidLength(item, said, null, at, heard)
+                    said
+                }
             }
         }
     }
+
+    /** Whether [heard]/[at] is a new playback state relative to [before]; [unheard] is never fresh (Android 16 projection). */
+    private fun isFreshState(before: SaidLength, heard: HeardState?, at: PlaybackClock?): Boolean =
+        if (heard == null) before.heard != null || at != before.at else heard !== unheard && heard !== before.heard
 
     /** Refreshes [before]'s clock when duration stays within 8 s (pauses, resumes, speed changes, or restarts). */
     private fun MediaController.updateUnchangedLength(
@@ -1653,7 +1659,12 @@ internal class MediaSessionPlayback(
         at: PlaybackClock?,
         freshState: Boolean,
     ): Long {
-        if (!freshState) return before.keptMs ?: said
+        if (!freshState) {
+            if (heard === unheard && before.heard !== unheard) {
+                saidLengths[sessionToken] = before.copy(at = at, heard = unheard, advanced = false)
+            }
+            return before.keptMs ?: said
+        }
         val restarted = before.keptMs != null && at?.positionMs == 0L
         val kept = if (restarted) null else before.keptMs
         saidLengths[sessionToken] = before.copy(keptMs = kept, at = at, heard = heard, advanced = playsOn(before.at, at))
@@ -1661,14 +1672,14 @@ internal class MediaSessionPlayback(
     }
 
     /**
-     * Playback clock for [keptLength]: when watched, uses the last real callback state (ignoring Android 16's
-     * synthetic projection in [getPlaybackState]); before any callback arrives, seeds from [playbackStateNow] with
-     * [unheard] so a metadata-only update cannot look like a fresh playback state.
+     * Playback clock for [keptLength] (called under [queueWatchers]): when watched, uses the last real callback state
+     * (ignoring Android 16's synthetic projection in [getPlaybackState]); before any callback arrives, seeds from
+     * [playbackStateNow] with [unheard] so a metadata-only update cannot look like a fresh playback state.
      */
-    private fun MediaController.currentClock(): Pair<HeardState?, PlaybackClock?> = synchronized(queueWatchers) {
-        if (sessionToken !in queueWatchers) return@synchronized null to playbackStateNow?.saidClock()
+    private fun MediaController.currentClock(): Pair<HeardState?, PlaybackClock?> {
+        if (sessionToken !in queueWatchers) return null to playbackStateNow?.saidClock()
         val heard = heardStates[sessionToken]
-        if (heard != null) heard to heard.clock else unheard to playbackStateNow?.saidClock()
+        return if (heard != null) heard to heard.clock else unheard to playbackStateNow?.saidClock()
     }
 
     /** Where this state says what plays is, when it says. */

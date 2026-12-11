@@ -5059,28 +5059,23 @@ class PlaybackTest {
 
     /**
      * As VRadio played a station on a TV (Issue #1581): no ID, and as the song's length, how long its stream has played and up
-     * to 3 minutes more, said longer each minute the song plays on, the stream's place as the song's, said with it. With no
-     * [position], it says the length alone.
+     * to 3 minutes more, said longer each minute the song plays on, with the stream's place as the song's.
      */
     private fun MediaController.radioSays(
         title: String,
         lengthMs: Long,
-        position: Long?,
+        position: Long,
         at: Long,
         album: String = "VRadio",
         playing: Boolean = true,
         artist: String = "Fake Artist",
         mediaId: String? = null,
         sendStateCallback: Boolean = true,
-        splitCallbacks: Boolean = false,
     ) {
         val mode = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
-        val state = position?.let { PlaybackState.Builder().setState(mode, it, 1f, at).setActions(2_355).build() }
-        state?.let {
-            shadowOf(this).setPlaybackState(it)
-            if (sendStateCallback) shadowOf(this).executeOnPlaybackStateChanged(it)
-        }
-        if (splitCallbacks) shadowOf(Looper.getMainLooper()).idle()
+        val state = PlaybackState.Builder().setState(mode, position, 1f, at).setActions(2_355).build()
+        shadowOf(this).setPlaybackState(state)
+        if (sendStateCallback) shadowOf(this).executeOnPlaybackStateChanged(state)
         val meta = MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
             .putString(MediaMetadata.METADATA_KEY_ARTIST, artist).putString(MediaMetadata.METADATA_KEY_ALBUM, album)
             .putLong(MediaMetadata.METADATA_KEY_DURATION, lengthMs)
@@ -5198,16 +5193,31 @@ class PlaybackTest {
     fun aSongSaidLongerWithNoWordItPlayedOnIsAsLongAsSaidThen() {
         allow()
         sounding()
-        // Android 16 projects getPlaybackState() forward even on a metadata-only duration correction with no state callback.
-        val early = player("com.example.early", "Early", "Fake Song", "Fake Artist", album = "Fake Album", at = NOW - 5_000, position = 1_000, duration = 180_000)
+        // Android 16 projects getPlaybackState() forward even on a metadata-only duration correction with no state callback,
+        // including right after unwatched -> watched or background -> foreground watch restarts.
+        val early = player("com.example.early", "Early", "Fake Song", "Fake Artist", album = "Fake Album", at = NOW - 15_000, position = 1_000, duration = 180_000)
         shadowOf(sessions).addController(early)
-        offered()
+        // Unwatched read first, then watch starts with Android 16's projected getter on unchanged duration, then metadata-only growth.
         assertEquals(180_000L, playback.nowPlaying()?.metadata?.lengthMs)
-        early.radioSays("Fake Song", 240_000, position = 6_000, at = NOW, album = "Fake Album", sendStateCallback = false)
+        shadowOf(early).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 4_000, 1f, NOW - 12_000).setActions(2_355).build())
+        val job1 = CoroutineScope(Dispatchers.Unconfined).launch { playback.nowPlayingUpdates().collect {} }.also { collecting += it }
+        shadowOf(Looper.getMainLooper()).idle()
+        early.radioSays("Fake Song", 240_000, position = 6_000, at = NOW - 10_000, album = "Fake Album", sendStateCallback = false)
         assertEquals(240_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Real callback advances heard state, then app backgrounds (cancels watcher) and foregrounds with projected getter + metadata-only growth.
+        early.radioSays("Fake Song", 240_000, position = 8_000, at = NOW - 8_000, album = "Fake Album")
+        job1.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(early).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 12_000, 1f, NOW - 4_000).setActions(2_355).build())
+        val job2 = CoroutineScope(Dispatchers.Unconfined).launch { playback.nowPlayingUpdates().collect {} }.also { collecting += it }
+        shadowOf(Looper.getMainLooper()).idle()
+        early.radioSays("Fake Song", 290_000, position = 14_000, at = NOW - 2_000, album = "Fake Album", sendStateCallback = false)
+        assertEquals(290_000L, playback.nowPlaying()?.metadata?.lengthMs)
         // Put right as it plays with the same position (not moving forward) also takes the new length.
-        early.radioSays("Fake Song", 300_000, position = 6_000, at = NOW + 1_000, album = "Fake Album")
-        assertEquals(300_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        early.radioSays("Fake Song", 340_000, position = 14_000, at = NOW, album = "Fake Album")
+        assertEquals(340_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        job2.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
         // A player with a media ID keeps its recording ID anyway, so duration corrections always apply immediately.
         val withId = player("com.example.id", "WithId", "Tagged Song", "Fake Artist", album = "Fake Album", art = mapOf(MediaMetadata.METADATA_KEY_MEDIA_ID to "track-1"), at = NOW - 5_000, position = 1_000, duration = 180_000)
         shadowOf(sessions).clearControllers()
