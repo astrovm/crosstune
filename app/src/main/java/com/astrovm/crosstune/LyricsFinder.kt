@@ -2320,7 +2320,8 @@ internal class LyricsFinder(
             // An album can itself be called "En Vivo". A song called "Live Forever" has no version tag.
             private fun takeLabels(name: String, album: Boolean): Set<String> {
                 val text = SongNames.withoutFeaturing(name).trim()
-                val bare = SongNames.bareTitle(text)
+                // A suffix like "24-bit Remaster" may itself contain a hyphen.
+                val bare = SongNames.bareTitle(SongNames.withoutEditionTag(text))
                 val nameOnly = bare.lowercase()
                 val isLabel = album && (SongNames.normalize(bare) in albumLabels || venues.any(nameOnly::startsWith))
                 val notes = if (isLabel) text else text.removePrefix(bare)

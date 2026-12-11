@@ -429,7 +429,7 @@ test("the lead artist must name the same take even when it lasts just as long", 
     assert.equal(await ask(title, timed(title, album)), title);
   }
   assert.equal(await ask("Love Song", timed("Love Song", "Live Forever")), "Love Song");
-  for (const album of ["Live!", "(Live)", "Concert (Live)", "Concert (Live at Wembley)", "Concert (Live) (Remastered)", "Love Song (Remix) - Single", "Live at Wembley", "Live (Remastered)", "Unplugged"]) {
+  for (const album of ["Live!", "(Live)", "Concert (Live)", "Concert (Live at Wembley)", "Concert (Live) (Remastered)", "Concert (Live) - 24-bit Remaster", "Love Song (Remix) - Single", "Live at Wembley", "Live (Remastered)", "Unplugged"]) {
     assert.equal(await ask("Love Song", timed("Love Song", album)), "Plain full credit", album);
   }
   assert.equal(await ask("Live Forever", timed("Live Forever", "En Vivo")), "Plain full credit");

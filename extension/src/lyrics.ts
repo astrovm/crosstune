@@ -161,7 +161,9 @@ const venues = ["live at ", "live in ", "live from "];
 
 function takeLabels(name: string, album: boolean): Set<string> {
   const text = withoutFeaturing(name).trim();
-  const bare = bareTitle(text);
+  // The edition parser can remove a hyphenated suffix like "24-bit Remaster".
+  // Read the labels from the original text so an edition never hides a take.
+  const bare = bareTitle(withoutEditionTag(text));
   const nameOnly = bare.toLowerCase();
   const isLabel = album && (albumLabels.has(normalize(bare)) || venues.some((prefix) => nameOnly.startsWith(prefix)));
   const notes = isLabel ? text : text.slice(bare.length);
