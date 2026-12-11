@@ -66,7 +66,7 @@ internal class PlayQueue(
     private val onLast = MutableStateFlow<MusicMetadata?>(null)
 
     /** Going on to the next part, which skipping and the app moving on may both ask for at once. */
-    private var moving = false
+    private var moving: Any? = null
 
     /**
      * Plays on through [tracks], the list called [name], in [app], after the [part] of them it was
@@ -74,7 +74,10 @@ internal class PlayQueue(
      */
     suspend fun play(tracks: List<MusicMetadata>, service: MusicService, app: String, to: Int, part: List<MusicMetadata>, name: String? = null) {
         stop()
-        before = playback.plays(app).first()
+        // TIDAL can already be playing the requested song by the time its command returns.
+        before = playback.plays(app).first()?.takeUnless { now ->
+            service == MusicService.TIDAL && now.playing && part.any { sameEntry(it, now.song) }
+        }
         // An app numbering songs by what they are, as TIDAL does, numbers nothing in order.
         floor = before?.queueId?.takeUnless { service.playsSongBySong }
         start(Playing(tracks, service, app, minOf(to, tracks.size), part, name = name))
@@ -113,6 +116,7 @@ internal class PlayQueue(
         back?.cancel()
         job?.cancel()
         job = null
+        moving = null
         forgetNext()
         playing = null
         file.delete()
@@ -134,7 +138,9 @@ internal class PlayQueue(
         val queue = playing ?: return
         if (index !in 0 until queue.tracks.size - queue.to) return
         forgetNext()
-        save(queue.copy(to = queue.to + index))
+        val selected = queue.copy(to = queue.to + index)
+        if (queue.service == MusicService.TIDAL) return playNext(selected)
+        save(selected)
         playNext()
     }
 
@@ -254,11 +260,13 @@ internal class PlayQueue(
         return scope.async { if (rest.isEmpty()) null else queueOf(queue.service, rest) }.also { next = it }
     }
 
-    private suspend fun playNext() {
-        if (moving) return
-        moving = true
+    private suspend fun playNext(selected: Playing? = null) {
+        // An explicit selection replaces a pending skip. Only the latest request may clear the guard.
+        if (moving != null && selected == null) return
+        val request = Any()
+        moving = request
         try {
-            val queue = checkNotNull(playing)
+            val queue = selected ?: checkNotNull(playing)
             if (queue.bySong) return playSong(queue)
             val list = (next ?: lookAhead()).await() ?: return stop()
             next = null
@@ -266,7 +274,7 @@ internal class PlayQueue(
             save(queue.copy(to = minOf(queue.to + MainViewModel.MAX_QUEUE, queue.tracks.size), part = list.songs, first = null, heard = emptySet()))
             if (!playback.playList(queue.app, list.url)) stop()
         } finally {
-            moving = false
+            if (moving === request) moving = null
         }
     }
 
@@ -280,9 +288,12 @@ internal class PlayQueue(
         at = -1
         val part = listOf(song)
         save(queue.copy(to = queue.to + 1, part = part, first = null, heard = emptySet()))
+        val from = if (queue.service.playsAskedSongs) playback.plays(queue.app).first() else null
         val link = linkOf(queue.service, song)
+        val interrupted = from != null && from.overriddenBy(playback.plays(queue.app).first())
         // A skip can outlive the list. Reordering later songs keeps this part, stopping or replacing it doesn't.
         if (playing?.part !== part) return
+        if (interrupted) return stop()
         if (queue.service.playsAskedSongs) {
             if (!playback.playSong(song, queue.app, link)) stop()
             return
@@ -290,6 +301,11 @@ internal class PlayQueue(
         if (link == null) return playSong(checkNotNull(playing))
         openSong(queue, song, link)
     }
+
+    /** Don't restart a paused player or displace a choice made in the music app during the lookup. */
+    private fun AppPlays.overriddenBy(now: AppPlays?): Boolean =
+        now == null || now.session != session || now.queueId != queueId ||
+            now.song.title != song.title || now.song.artist != song.artist || (playing && !now.playing && !now.ended)
 
     /**
      * Opens [song] of [queue] by its [link]. Spotify plays one opened with the screen off or locked only

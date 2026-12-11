@@ -643,6 +643,47 @@ class PlayQueueTest {
     }
 
     @Test
+    fun tidalAlreadyPlayingTheFirstRecordingStillAdvancesToTheSecond() {
+        // On the Samsung, TIDAL answered playFromMediaId before the queue started listening.
+        tidalPlays("Song 1", 155)
+        queue().playingInTidal()
+        tidalPlays("Radio", 143, after = 155)
+        assertEquals("Song 2", phone.songsAsked.single().first.title)
+    }
+
+    @Test
+    fun pausingOrPickingAnotherTrackWhileTidalLooksUpASkipCancelsIt() {
+        val first = AppPlays(tracks.first(), 155)
+        for (changed in listOf(first.copy(playing = false), first.copy(queueId = 200), first.copy(song = tracks.last()), null)) {
+            val lookup = CompletableDeferred<String?>()
+            val queue = PlayQueue(phone, { _, _ -> null }, { _, _ -> lookup.await() }, file, scope, Dispatchers.Unconfined)
+            phone.inApp(tidal).value = null
+            queue.playingInTidal()
+            phone.inApp(tidal).value = first
+            queue.skipping(phone).skipFrom(1)
+            phone.inApp(tidal).value = changed
+            lookup.complete("https://tidal.com/browse/track/2")
+            assertTrue(phone.songsAsked.isEmpty())
+            queue.stop()
+        }
+    }
+
+    @Test
+    fun pickingALaterTidalSongTakesPriorityOverAnUnfinishedSkip() {
+        val lookup = CompletableDeferred<String?>()
+        val queue = PlayQueue(phone, { _, _ -> null }, { _, song ->
+            if (song == tracks[1]) lookup.await() else "https://tidal.com/browse/track/4"
+        }, file, scope, Dispatchers.Unconfined)
+        queue.playingInTidal(4)
+        tidalPlays("Song 1", 155)
+        queue.skipping(phone).skipFrom(1)
+        runBlocking { queue.playFrom(1) }
+        lookup.complete("https://tidal.com/browse/track/2")
+        assertEquals(listOf(tracks[3] to tidal), phone.songsAsked)
+        assertEquals(listOf("https://tidal.com/browse/track/4"), phone.linksAsked)
+    }
+
+    @Test
     fun aSkippedTidalSongFoundAfterTheListStopsDoesNotStart() {
         val lookup = CompletableDeferred<String?>()
         var looking = false
