@@ -114,18 +114,18 @@ CrosstuneWidget.kt:323-323 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0$0	323	r
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	340	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	348	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 Destinations.kt:89-89 DestinationStore::_init_$lambda$1	89	replaced boolean return with false for com/astrovm/crosstune/DestinationStore::_init_$lambda$1	1
-ExactMatcher.kt:1646-1646 ExactMatcher::knownVideoFitsSource	1646	replaced boolean return with true for com/astrovm/crosstune/ExactMatcher::knownVideoFitsSource	1
-ExactMatcher.kt:2073-2076 ExactMatcher::equivalentAlbumReleases	2073	replaced return value with Collections.emptySet for com/astrovm/crosstune/ExactMatcher::equivalentAlbumReleases	1
-ExactMatcher.kt:2073-2076 ExactMatcher::equivalentAlbumReleases	2076	changed conditional boundary	1
-ExactMatcher.kt:2426-2426 ExactMatcher::pickedFrom	2426	changed conditional boundary	1
-ExactMatcher.kt:2491-2491 ExactMatcher::beforeTrailingWord	2491	changed conditional boundary	1
-ExactMatcher.kt:2763-2763 ExactMatcher::deezerNames	2763	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
-ExactMatcher.kt:2963-2963 ExactMatcher::anotherScriptSong	2963	changed conditional boundary	1
-ExactMatcher.kt:3025-3028 ExactMatcher::withoutLatinCredit	3025	changed conditional boundary	1
-ExactMatcher.kt:3025-3028 ExactMatcher::withoutLatinCredit	3025	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3025-3028 ExactMatcher::withoutLatinCredit	3026	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3025-3028 ExactMatcher::withoutLatinCredit	3028	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3176-3176 ExactMatcher::titleIn	3176	changed conditional boundary	1
+ExactMatcher.kt:1681-1681 ExactMatcher::knownVideoFitsSource	1681	replaced boolean return with true for com/astrovm/crosstune/ExactMatcher::knownVideoFitsSource	1
+ExactMatcher.kt:2108-2111 ExactMatcher::equivalentAlbumReleases	2108	replaced return value with Collections.emptySet for com/astrovm/crosstune/ExactMatcher::equivalentAlbumReleases	1
+ExactMatcher.kt:2108-2111 ExactMatcher::equivalentAlbumReleases	2111	changed conditional boundary	1
+ExactMatcher.kt:2461-2461 ExactMatcher::pickedFrom	2461	changed conditional boundary	1
+ExactMatcher.kt:2526-2526 ExactMatcher::beforeTrailingWord	2526	changed conditional boundary	1
+ExactMatcher.kt:2798-2798 ExactMatcher::deezerNames	2798	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
+ExactMatcher.kt:2998-2998 ExactMatcher::anotherScriptSong	2998	changed conditional boundary	1
+ExactMatcher.kt:3060-3063 ExactMatcher::withoutLatinCredit	3060	changed conditional boundary	1
+ExactMatcher.kt:3060-3063 ExactMatcher::withoutLatinCredit	3060	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3060-3063 ExactMatcher::withoutLatinCredit	3061	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3060-3063 ExactMatcher::withoutLatinCredit	3063	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3211-3211 ExactMatcher::titleIn	3211	changed conditional boundary	1
 Feedback.kt:410-410 ComposableSingletons$FeedbackKt::lambda__799765584$lambda$0	410	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:534-535 FeedbackKt::SendDialog$lambda$2$1	534	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:534-535 FeedbackKt::SendDialog$lambda$2$1	535	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
@@ -334,9 +334,9 @@ MainViewModel.kt:1247-1247 MainViewModel$watchPlayingNow$2::invokeSuspend	1247	r
 MainViewModel.kt:398-398 MainViewModel::getUiState$delegate	398	replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate	1
 MainViewModel.kt:6896-6896 MainViewModel::clearHistory	6896	Replaced integer addition with subtraction	1
 MainViewModel.kt:6907-6907 MainViewModel::removeHistoryEntry	6907	Replaced integer addition with subtraction	1
-MetadataParsers.kt:494-494 MetadataParsers::beforeDescription	494	changed conditional boundary	2
-MetadataParsers.kt:719-721 MetadataParsers::beforeItInJapanese	719	changed conditional boundary	1
-MetadataParsers.kt:719-721 MetadataParsers::beforeItInJapanese	721	changed conditional boundary	1
+MetadataParsers.kt:496-496 MetadataParsers::beforeDescription	496	changed conditional boundary	2
+MetadataParsers.kt:721-723 MetadataParsers::beforeItInJapanese	721	changed conditional boundary	1
+MetadataParsers.kt:721-723 MetadataParsers::beforeItInJapanese	723	changed conditional boundary	1
 Milkdrop.kt:147-147 NativeMilkdrop::close	147	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDestroy	1
 Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
 Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
