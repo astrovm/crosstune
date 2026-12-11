@@ -10,7 +10,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
@@ -654,7 +656,7 @@ class PlayQueueTest {
     @Test
     fun pausingOrPickingAnotherTrackWhileTidalLooksUpASkipCancelsIt() {
         val first = AppPlays(tracks.first(), 155)
-        for (changed in listOf(first.copy(playing = false), first.copy(queueId = 200), first.copy(song = tracks.last()), null)) {
+        for (changed in listOf(first.copy(playing = false, paused = true), first.copy(queueId = 200), first.copy(song = tracks.last()), null)) {
             val lookup = CompletableDeferred<String?>()
             val queue = PlayQueue(phone, { _, _ -> null }, { _, _ -> lookup.await() }, file, scope, Dispatchers.Unconfined)
             phone.inApp(tidal).value = null
@@ -681,6 +683,58 @@ class PlayQueueTest {
         lookup.complete("https://tidal.com/browse/track/2")
         assertEquals(listOf(tracks[3] to tidal), phone.songsAsked)
         assertEquals(listOf("https://tidal.com/browse/track/4"), phone.linksAsked)
+    }
+
+    @Test
+    fun aPauseWhileTheSkipIsSavedPreventsTidalStartingAgain() {
+        val queue = PlayQueue(phone, { _, _ -> null }, { _, _ -> null }, file, scope, StandardTestDispatcher(time))
+        scope.launch { queue.play(tracks, MusicService.TIDAL, tidal, 1, tracks.take(1)) }
+        time.runCurrent()
+        tidalPlays("Song 1", 155)
+        time.runCurrent()
+        queue.skipping(phone).skipFrom(1)
+        phone.inApp(tidal).value = AppPlays(tracks.first(), 155, playing = false)
+        time.runCurrent()
+        assertTrue(phone.songsAsked.isEmpty())
+    }
+
+    @Test
+    fun aRadioSongGettingItsNumberDuringTheLookupStillGivesWayToTheList() {
+        val lookup = CompletableDeferred<String?>()
+        val queue = PlayQueue(phone, { _, _ -> null }, { _, _ -> lookup.await() }, file, scope, Dispatchers.Unconfined)
+        queue.playingInTidal()
+        tidalPlays("Song 1", 155)
+        tidalPlays("Radio", null)
+        phone.inApp(tidal).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 155, playing = false, paused = false)
+        lookup.complete("https://tidal.com/browse/track/2")
+        assertEquals(listOf(tracks[1] to tidal), phone.songsAsked)
+    }
+
+    @Test
+    fun aNewSelectionCancelsTheSkippedSongBeforeDispatch() {
+        val delivery = CompletableDeferred<Unit>()
+        val later = CompletableDeferred<String?>()
+        var waiting = false
+        val source = object : PlaybackSource by phone {
+            override suspend fun playSong(song: MusicMetadata, app: String?, link: String?, mustStart: Boolean, orLastPlayed: Boolean): Boolean {
+                if (song == tracks[1]) {
+                    waiting = true
+                    delivery.await()
+                }
+                return phone.playSong(song, app, link, mustStart, orLastPlayed)
+            }
+        }
+        val queue = PlayQueue(source, { _, _ -> null }, { _, song ->
+            if (song == tracks[3]) later.await() else null
+        }, file, scope, Dispatchers.Unconfined)
+        queue.playingInTidal(4)
+        tidalPlays("Song 1", 155)
+        queue.skipping(phone).skipFrom(1)
+        assertTrue(waiting)
+        scope.launch { queue.playFrom(1) }
+        delivery.complete(Unit)
+        later.complete("https://tidal.com/browse/track/4")
+        assertEquals(listOf(tracks[3] to tidal), phone.songsAsked)
     }
 
     @Test

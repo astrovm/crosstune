@@ -235,7 +235,8 @@ internal data class AppPlays(
     val previousId: Long? = null,
     val playing: Boolean = true,
     val session: Int? = null,
-    val ad: Boolean = false
+    val ad: Boolean = false,
+    val paused: Boolean = !playing && !ended
 )
 
 /** A matching session and controls bound to its token, even when its app has other sessions. */
@@ -1568,8 +1569,9 @@ internal class MediaSessionPlayback(
         val id = controller.playbackStateNow?.activeQueueItemId?.takeIf { it != MediaSession.QueueItem.UNKNOWN_ID.toLong() }
         val queue = SessionReads.queue(controller, queueOf).orEmpty()
         val previous = queue.getOrNull(queue.indexOfFirst { it.queueId == id } - 1)?.queueId
-        return AppPlays(song, id, ended, previous, playing = !ended && controller.playbackStateNow?.state == PlaybackState.STATE_PLAYING,
-            session = sessionNumbers.of(controller.sessionToken), ad = playing?.ad ?: false)
+        val state = controller.playbackStateNow?.state
+        return AppPlays(song, id, ended, previous, playing = !ended && state == PlaybackState.STATE_PLAYING,
+            session = sessionNumbers.of(controller.sessionToken), ad = playing?.ad ?: false, paused = state == PlaybackState.STATE_PAUSED)
     }
 
     override fun adUpdates(app: String): Flow<Boolean> = changes {

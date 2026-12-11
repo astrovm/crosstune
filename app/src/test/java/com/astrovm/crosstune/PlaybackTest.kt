@@ -9448,6 +9448,17 @@ class PlaybackTest {
     }
 
     @Test
+    fun aBufferingQueueIsNotAPause() = runBlocking {
+        allow()
+        val tidal = MusicService.TIDAL.packageName
+        val controller = player(tidal, "TIDAL", "Radio", "Band", state = PlaybackState.STATE_BUFFERING)
+        shadowOf(sessions).addController(controller)
+        assertFalse(checkNotNull(playback.plays(tidal).first()).paused)
+        shadowOf(controller).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PAUSED, 0, 0f, PLAYED_AT).build())
+        assertTrue(checkNotNull(playback.plays(tidal).first()).paused)
+    }
+
+    @Test
     @Config(shadows = [QueueShown::class])
     fun theQueueIsTheOneTheAppsSessionShows() = runBlocking {
         allow()
