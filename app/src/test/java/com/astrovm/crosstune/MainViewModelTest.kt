@@ -2,8 +2,10 @@ package com.astrovm.crosstune
 
 import android.app.AlarmManager
 import android.app.Application
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.verify.domain.DomainVerificationUserState
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSession
@@ -14,7 +16,9 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.core.app.NotificationManagerCompat
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -7601,6 +7605,76 @@ class MainViewModelTest {
         until("the next song's words") { model.uiState.lyricsFor == next }
         pass(5_000)
         assertEquals(next, model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun theWordsOfARadiosSongStayAsItSaysTheSongLongerEachMinuteThenGoOnToTheNextSong() {
+        // As VRadio played a station on a TV (Issue #1581), through Android's sessions as Crosstune reads them: no ID, and as the
+        // song's length, how long its stream has played and up to 3 minutes more, longer each minute it plays on.
+        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", ComponentName(app, NowPlayingListener::class.java).flattenToString())
+        shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(true)
+        val sessions = shadowOf(app.getSystemService(MediaSessionManager::class.java))
+        val receiver = MediaSession(app, "com.ilv.vradio")
+        val radio = MediaController(app, receiver.sessionToken)
+        shadowOf(radio).setPackageName("com.ilv.vradio")
+        fun says(title: String, lengthMs: Long, position: Long) {
+            // The length and where it is together, as a TV showed: where it is is there by the time the length is told of.
+            val metadata = MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, "Fake Artist").putString(MediaMetadata.METADATA_KEY_ALBUM, "VRadio")
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, lengthMs).build()
+            val state = PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, position, 1f, SystemClock.elapsedRealtime()).setActions(2_355).build()
+            shadowOf(radio).setPlaybackState(state)
+            shadowOf(radio).callbacks.toList().forEach { it.onPlaybackStateChanged(state) }
+            shadowOf(radio).setMetadata(metadata)
+            shadowOf(radio).callbacks.toList().forEach { it.onMetadataChanged(metadata) }
+            idle()
+        }
+        says("Fake Song", 540_000, 364_000)
+        sessions.addController(radio)
+        val media = MediaSessionPlayback(app)
+        val phone = FakePlayback().apply { access = true }
+        val playback = object : PlaybackSource by phone {
+            override fun nowPlaying() = media.nowPlaying()
+            override fun nowPlayingUpdates() = media.nowPlayingUpdates()
+            override fun follow(song: MusicMetadata, app: String?, session: Int?) = media.follow(song, app, session)
+            override fun recording(song: MusicMetadata) = media.recording(song)
+        }
+        fake.handler = { request ->
+            val other = "Other" in request.url.toString()
+            if (request.url.host != "lrclib.net") FakeSpotify.html(request, "")
+            else FakeSpotify.html(request, """[{"trackName":"${if (other) "Other Song" else "Fake Song"}","artistName":"Fake Artist","duration":150,"syncedLyrics":"[00:00.00] ${if (other) "Later" else "One"}\n[00:10.00] Two"}]""")
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val model = model(playback = playback, lyricsFinder = finder)
+        val watching = model.viewModelScope.launch { model.watchPlayingNow() }
+        try {
+            until("the radio's song is offered") { model.uiState.playingNow != null }
+            model.peekPlayingNow()
+            idle()
+            model.playerLyrics()
+            until("found the words") { model.uiState.lyrics.isNotEmpty() }
+            val shown = checkNotNull(model.uiState.lyricsFor)
+            val recent = model.uiState.history.size
+            // Each minute the same song plays on, the radio says it's a minute longer: the words stay, never looked for again.
+            for (minute in 1..3) {
+                says("Fake Song", 540_000L + minute * 60_000L, 364_000L + minute * 60_000L)
+                pass(1_000)
+                assertEquals("the words loaded again after $minute minutes", shown, model.uiState.lyricsFor)
+                assertFalse(model.uiState.isLoadingLyrics)
+                assertEquals(recent, model.uiState.history.size)
+            }
+            // The next song's words load.
+            says("Other Song", 780_000, 604_000)
+            until("the next song's words") { model.uiState.lyricsFor?.title == "Other Song" && model.uiState.lyrics.contains("Later") }
+        } finally {
+            watching.cancel()
+            sessions.clearControllers()
+            receiver.release()
+            shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(false)
+            Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
+            // AndroidX keeps the allowed listeners until it's asked again after the setting changed.
+            NotificationManagerCompat.getEnabledListenerPackages(app)
+        }
     }
 
     @Test
