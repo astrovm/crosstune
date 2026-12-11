@@ -256,8 +256,7 @@ final class AppMutationExclusions {
         place("NativeWhisper.kt", "NativeWhisper$Jni", "open", 45, "override fun open(path: String) = nativeOpen(path)", "d6dc0296d2b8"),
         place("NativeWhisper.kt", "NativeWhisper$Jni", "words", 47, "whisper.nativeWords(handle, samples, language, threads)", "f3aaa0559cdd"),
         place("OpenSongActivity.kt", "OpenSongActivity", "onCreate", 16, "super.onCreate(savedInstanceState)", "eb4f52b99eca"),
-        place("Playback.kt", "MediaSessionPlayback", "keptLength", 1593, "val kept = before?.takeIf { said > it.saidMs && playsOn(it, ", "274a216b4959"),
-        place("Playback.kt", "MediaSessionPlayback", "scheduleQueueRefresh", 643, "}.filter { it > after }.minOrNull()", "afec12a433a5"),
+        place("Playback.kt", "MediaSessionPlayback", "scheduleQueueRefresh", 653, "}.filter { it > after }.minOrNull()", "afec12a433a5"),
         place("PlayerScreen.kt", "PlayerScreenKt", "PlayerScreen$lambda$16", 168, "val tint by animateColorAsState(", "507741bda656"),
         place("PracticeList.kt", "ComposableSingletons$PracticeListKt", "_get_lambda_1726700978_$lambda$0", 75, "AppIcon(R.drawable.ic_school, contentDescription = null, tin", "2f8375c7aac7"),
         place("PracticeList.kt", "PracticeListKt", "PracticeList$lambda$19", 77, "HorizontalDivider(modifier = Modifier.padding(vertical = 4.d", "73c8b1f535c0"),
@@ -426,11 +425,9 @@ final class AppMutationExclusions {
             // These spacers only set the gaps between the widget's logo, name and buttons. Its words, pictures and actions stay in scope.
             case "CrosstuneWidget.kt" -> method.startsWith("WidgetContent$lambda$") && change.equals(CALL + "androidx/glance/layout/SpacerKt::Spacer");
             // A refresh ends every wait over by its time just before it schedules the next, so no deadline left equals that time.
-            // In keptLength, a length within 8 s of the one said before has already returned, so no length here equals it.
-            case "Playback.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MediaSessionPlayback") &&
-                change.equals("changed conditional boundary") && (method.equals("scheduleQueueRefresh") &&
-                    mutation.getId().getLocation().getMethodDesc().equals("(Ljava/util/List;Ljava/lang/Runnable;J)V") ||
-                    method.equals("keptLength") && mutation.getLineNumber() == 1593);
+            case "Playback.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MediaSessionPlayback") && method.equals("scheduleQueueRefresh") &&
+                mutation.getId().getLocation().getMethodDesc().equals("(Ljava/util/List;Ljava/lang/Runnable;J)V") &&
+                change.equals("changed conditional boundary");
             // Android's Activity callback is separate from how the song is opened, which stays in scope.
             case "OpenSongActivity.kt" -> method.equals("onCreate") && change.equals(CALL + "android/app/Activity::onCreate");
             case "RootShell.kt" -> rootShell(mutation, method, change);

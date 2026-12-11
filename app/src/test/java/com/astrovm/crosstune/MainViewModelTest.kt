@@ -7624,10 +7624,9 @@ class MainViewModelTest {
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, lengthMs).build()
             val state = PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, position, 1f, SystemClock.elapsedRealtime()).setActions(2_355).build()
             shadowOf(radio).setPlaybackState(state)
+            shadowOf(radio).callbacks.toList().forEach { it.onPlaybackStateChanged(state) }
             shadowOf(radio).setMetadata(metadata)
             shadowOf(radio).callbacks.toList().forEach { it.onMetadataChanged(metadata) }
-            idle()
-            shadowOf(radio).callbacks.toList().forEach { it.onPlaybackStateChanged(state) }
             idle()
         }
         says("Fake Song", 540_000, 364_000)
