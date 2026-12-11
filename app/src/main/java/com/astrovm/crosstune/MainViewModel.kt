@@ -1248,18 +1248,19 @@ internal class MainViewModel(
         }
     }
 
-    private fun followResultSession(source: PlaybackSource, song: MusicMetadata, app: String): Flow<Following?> {
+    private fun followResultSession(source: PlaybackSource, song: MusicMetadata, app: String, link: String): Flow<Following?> {
         val installed = interception::isInstalled
         val packages = MusicService.ofOwnApp(app)?.appPackages.orEmpty()
             .filter { installed(it) && sameApp(app, it, installed) }.ifEmpty { listOf(app) }
         return combine(packages.map { source.follow(song, it) }) { sessions ->
-            sessions.filterNotNull().filter { it.canContinueIn(app) }.maxByOrNull { it.clock.playing }
+            sessions.filterNotNull().filter { it.canContinueIn(app, link) }.maxByOrNull { it.clock.playing }
         }
     }
 
     /** A song paused in its final second can be opened again from its link. */
-    private fun Following.canContinueIn(app: String?): Boolean =
+    private fun Following.canContinueIn(app: String?, link: String): Boolean =
         sameApp(app, appPackage, interception::isInstalled) &&
+            !RecordingKey.anotherTidalTrack(recording, link) &&
             (clock.playing || durationMs?.let { it <= 0 || clock.positionMs < it - RESUME_END_MARGIN_MS } != false)
 
     /**
@@ -2261,7 +2262,7 @@ internal class MainViewModel(
         val source = playback
         val app = destination.packageName
         // Already in that app, playing or paused, it carries on from where it is.
-        val there = source?.takeIf { it.hasAccess() }?.let { followResultSession(it, song, app).first() }
+        val there = source?.takeIf { it.hasAccess() }?.let { followResultSession(it, song, app, link).first() }
         if (there != null) {
             openPlayer(song, there.appPackage, link, session = there.session)
             if (!there.clock.playing) source.playPause(song, true, there.appPackage, there.session)
@@ -2881,7 +2882,7 @@ internal class MainViewModel(
         // Already in that app, playing or paused, it's brought forward, not asked for again, which would restart it.
         // Only a song plays: an album or a playlist named as the song playing opens as itself.
         val there = uiState.result?.takeIf { tapped && it.type == ItemType.TRACK }?.let { song ->
-            playback?.takeIf { it.hasAccess() }?.follow(song)?.first()?.takeIf { it.canContinueIn(destination.packageName) }
+            playback?.takeIf { it.hasAccess() }?.follow(song)?.first()?.takeIf { it.canContinueIn(destination.packageName, url) }
         }
         if (there?.appPackage != null) return effectChannel.send(Effect.Show(there.appPackage, finishAfterOpen))
         effectChannel.send(opening(url, destination.packageName, finishAfterOpen))

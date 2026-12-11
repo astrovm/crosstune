@@ -1364,10 +1364,9 @@ internal class MediaSessionPlayback(
         }
         val service = MusicService.ofPackage(asked.packageName)
         // TIDAL's name search can play the studio recording even when the request names a live one.
-        // Its media session uses TRACK:: followed by the catalogue number for that recording.
         if (service == MusicService.TIDAL) {
-            val track = RecordingKey.trackIdentity(link)?.takeIf { it.first == service }?.second?.toLongOrNull()
-            if (track != null && track > 0) return asked.askToPlay("play_from_media_id") { playFromMediaId("TRACK::$track", Bundle()) }
+            val id = RecordingKey.tidalMediaId(link)
+            if (id != null) return asked.askToPlay("play_from_media_id") { playFromMediaId(id, Bundle()) }
         }
         // YouTube Music says it plays what's asked for by name, but doesn't; a link of its own it plays.
         return if (link != null && service == MusicService.YOUTUBE_MUSIC) asked.askToPlay("play_from_uri") { playFromUri(Uri.parse(link), Bundle()) }
