@@ -228,8 +228,8 @@ ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	77	Replaced float s
 ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	77	removed call to androidx/compose/ui/graphics/drawscope/DrawScope::drawCircle-VaOC9Bg$default	1
 ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	79	replaced return value with null for com/astrovm/crosstune/ListeningScreenKt::Waves$lambda$1$0	1
 ListeningScreen.kt:84-84 ComposableSingletons$ListeningScreenKt::lambda_318421735$lambda$0	84	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsFinder.kt:537-537 LyricsFinderKt::isLostLetter	537	changed conditional boundary	1
-LyricsFinder.kt:552-552 LyricsFinderKt::inCaseOf	552	changed conditional boundary	1
+LyricsFinder.kt:548-548 LyricsFinderKt::isLostLetter	548	changed conditional boundary	1
+LyricsFinder.kt:563-563 LyricsFinderKt::inCaseOf	563	changed conditional boundary	1
 LyricsScreen.kt:1264-1265 ComposableSingletons$LyricsScreenKt::lambda__2130154271$lambda$0	1264	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:1264-1265 ComposableSingletons$LyricsScreenKt::lambda__2130154271$lambda$0	1265	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 LyricsScreen.kt:1298-1298 LyricsScreenKt::SingingModelOffer$lambda$6	1298	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
@@ -332,8 +332,8 @@ MainActivity.kt:681-681 MainActivity$Companion::getLyricsLanguageFactory$app	681
 MainActivity.kt:702-702 MainActivity::onCreate	702	removed call to androidx/activity/EdgeToEdge::enable$default	1
 MainViewModel.kt:1247-1247 MainViewModel$watchPlayingNow$2::invokeSuspend	1247	replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend	1
 MainViewModel.kt:398-398 MainViewModel::getUiState$delegate	398	replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate	1
-MainViewModel.kt:6895-6895 MainViewModel::clearHistory	6895	Replaced integer addition with subtraction	1
-MainViewModel.kt:6906-6906 MainViewModel::removeHistoryEntry	6906	Replaced integer addition with subtraction	1
+MainViewModel.kt:6896-6896 MainViewModel::clearHistory	6896	Replaced integer addition with subtraction	1
+MainViewModel.kt:6907-6907 MainViewModel::removeHistoryEntry	6907	Replaced integer addition with subtraction	1
 MetadataParsers.kt:494-494 MetadataParsers::beforeDescription	494	changed conditional boundary	2
 MetadataParsers.kt:719-721 MetadataParsers::beforeItInJapanese	719	changed conditional boundary	1
 MetadataParsers.kt:719-721 MetadataParsers::beforeItInJapanese	721	changed conditional boundary	1
