@@ -7312,6 +7312,51 @@ class MainViewModelTest {
     }
 
     @Test
+    fun signingOutDuringAJapaneseReadingCheckCancelsItAndClosesTheUnfinishedSheet() {
+        val release = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val backend = FakeSpotify()
+        val client = backend.client().newBuilder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                if (call.request().url.toString() == ChatGpt.RESPONSES_URL) cancelled.countDown()
+            }
+        }).build()
+        val openAi = FakeOpenAi(System::currentTimeMillis).apply {
+            reply = {
+                check(release.await(10, TimeUnit.SECONDS)) { "The test did not release the reading check" }
+                200 to FakeOpenAi.stream("[]")
+            }
+        }
+        val account = account(openAi, accountFile(), signedIn = true, backend = backend, client = client)
+        val tutor = ChatGptTutor(account, LookupCache(File(app.cacheDir, "reading-signout.json")))
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") {
+                """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:03.00] 明日を描こう"}]"""
+            } else "")
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0)
+        val playback = FakePlayback().apply { playing.value = following(playing = false) }
+        val model = playingModel(playback, lyricsFinder = finder, chatGpt = account, tutor = tutor, lookAhead = false)
+        until("read the account") { model.uiState.chatGpt.email != null }
+        try {
+            model.playerLyrics()
+            model.setReadings(true)
+            until("checking the Japanese reading") { openAi.asked.any { "check the readings" in it.getString("instructions") } }
+            assertEquals(song, model.uiState.lyricsFor)
+
+            // Dismissing the lyrics first would cancel the request on its own.
+            model.signOutOfChatGpt()
+            idle()
+            assertNull(model.uiState.chatGpt.email)
+            assertTrue("The reading check was still running after sign-out", cancelled.await(1, TimeUnit.SECONDS))
+            assertNull(model.uiState.lyricsFor)
+            assertTrue(model.uiState.learning.lines.isEmpty())
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
     fun aFinishedJapaneseSheetKeepsChatGptsReadingAfterSignOut() {
         prefs().edit().putBoolean("lyrics_readings", true).commit()
         val kept = SavedLinesStore(prefs())
