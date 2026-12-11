@@ -463,8 +463,8 @@ final class AppMutationExclusions {
             // A page's title is trimmed, so a spaced dash never starts it, and of two dashes found at one place either is the last.
             // A dash or a Japanese letter at the very start leaves no song before it, which is none too.
             case "MetadataParsers.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/MetadataParsers") &&
-                change.equals("changed conditional boundary") && (method.equals("beforeDescription") && mutation.getLineNumber() == 494 ||
-                    method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 719 || mutation.getLineNumber() == 721));
+                change.equals("changed conditional boundary") && (method.equals("beforeDescription") && mutation.getLineNumber() == 496 ||
+                    method.equals("beforeItInJapanese") && (mutation.getLineNumber() == 721 || mutation.getLineNumber() == 723));
             // No letters add 0.001 to 0.006 columns, as none is that narrow, so a start is never just that far past the best.
             // The offset at a letter's end is set again right after its loop. Only letters and digits are keyed, and both
             // ends of the full-width range are marks.
@@ -480,9 +480,9 @@ final class AppMutationExclusions {
             case "LyricsFinder.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/LyricsFinderKt") &&
                 change.equals("changed conditional boundary") && (
                     // Code 0x7F is DEL, which is no letter, so a letter past plain ASCII is found the same from it or past it.
-                    method.equals("isLostLetter") && mutation.getLineNumber() == 537 ||
+                    method.equals("isLostLetter") && mutation.getLineNumber() == 548 ||
                     // A spelling is a word the pattern matched, never empty, so its first letter is always there to capitalize.
-                    method.equals("inCaseOf") && mutation.getLineNumber() == 552 && mutation.getId().getFirstIndex() == 184);
+                    method.equals("inCaseOf") && mutation.getLineNumber() == 563 && mutation.getId().getFirstIndex() == 184);
             case "Readings.kt" -> equivalentReadingsMutant(mutation.getClassName().asInternalName(), method, change,
                 mutation.getLineNumber(), mutation.getId().getFirstIndex());
             // Equivalent mutants of the YouTube Music matcher.
@@ -538,26 +538,26 @@ final class AppMutationExclusions {
         String boundary = "changed conditional boundary";
         return switch (method) {
             // U+007F is no letter, so a letter past 0x7f and one at 0x7f or past are the same letters.
-            case "anotherScriptSong" -> change.equals(boundary) && line == 2963;
+            case "anotherScriptSong" -> change.equals(boundary) && line == 2998;
             // SongNames.normalize keeps only letters and digits, so U+007F is never among them.
-            case "titleIn" -> change.equals(boundary) && line == 3176;
+            case "titleIn" -> change.equals(boundary) && line == 3211;
             // Of two equal offsets, either is the smallest.
-            case "pickedFrom" -> change.equals(boundary) && line == 2426;
+            case "pickedFrom" -> change.equals(boundary) && line == 2461;
             // Java's empty set and Kotlin's are the same empty set to every caller.
             // A lone row at the primary edition is as live as it, as every row read here has a length: anotherScriptRows
             // only reads rows with one, and appleSongRow's chooseNamedRecording has already picked a lone row.
-            case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && line == 2073 ||
-                change.equals(boundary) && line == 2076;
+            case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && line == 2108 ||
+                change.equals(boundary) && line == 2111;
             // Java's empty list and Kotlin's are the same empty list to every caller.
-            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && line == 2763;
+            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && line == 2798;
             // The title is trimmed by SongNames.bareTitle first, so the word starts at 1 only after a space that isn't there.
-            case "beforeTrailingWord" -> change.equals(boundary) && line == 2491;
+            case "beforeTrailingWord" -> change.equals(boundary) && line == 2526;
             // Each reader of the videos this lets through checks videoNamesDifferentEdition again with the same titles.
-            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && line == 1646;
+            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && line == 1681;
             // Each spelling is listed whole beside its cut, and blank ones are dropped. So the title left whole, a blank cut in
             // its place, and the lone space before a credit at 1 add nothing.
             case "withoutLatinCredit" -> (change.equals(boundary) || change.equals("replaced return value with \"\" for " + MATCHER + method)) &&
-                line == 3025 || change.equals("replaced return value with \"\" for " + MATCHER + method) && (line == 3026 || line == 3028);
+                line == 3060 || change.equals("replaced return value with \"\" for " + MATCHER + method) && (line == 3061 || line == 3063);
             default -> false;
         };
     }
