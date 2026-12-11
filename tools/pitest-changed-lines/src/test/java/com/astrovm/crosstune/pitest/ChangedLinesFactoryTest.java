@@ -185,7 +185,7 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(drag + "$2$1", file, "invokeSuspend", "Replaced float multiplication with division")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "invokeSuspend", "changed conditional boundary")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "ReportOffer$lambda$5$0", "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha")));
-        assertTrue(AppMutationExclusions.matches(changedCall("com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt", file, "_get_lambda__2130154271_$lambda$0",
+        assertTrue(AppMutationExclusions.matches(changedCall("com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt", file, "lambda__2130154271$lambda$0",
             "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc")));
     }
 
@@ -197,13 +197,13 @@ public class ChangedLinesFactoryTest {
         String add = "Replaced integer addition with subtraction";
         assertTrue(AppMutationExclusions.matches(changedCall(screen + "$2$1$1", file, "invokeSuspend", add)));
         assertTrue(AppMutationExclusions.matches(changedCall(screen + "$3$1", file, "invoke-ZmokQxo", add)));
-        assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, "_get_lambda__2089500128_$lambda$0",
+        assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, "lambda__2089500128$lambda$0",
             "removed call to com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen + "$2$1$1", file, "invokeSuspend", "negated conditional")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen + "$3$1", file, "invoke-ZmokQxo", "negated conditional")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen + "$3$1", file, "invoke", add)));
         assertFalse(AppMutationExclusions.matches(changedCall("com/astrovm/crosstune/LyricsScreenKt", file, "invokeSuspend", add)));
-        assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, "_get_lambda__2089500128_$lambda$0",
+        assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, "lambda__2089500128$lambda$0",
             "removed call to com/astrovm/crosstune/LyricsScreenKt::access$LyricsMessage")));
         assertFalse(AppMutationExclusions.matches(changedCall("com/astrovm/crosstune/LyricsScreenKt$LyricsScreen$9", file,
             "invoke_ek8zF_U$lambda$0$2$0$8$1$0$0", "removed call to androidx/compose/ui/semantics/SemanticsPropertiesKt::setContentDescription")));
@@ -236,12 +236,12 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "RubyLine_jA1GFJw$lambda$7$0$2", "replaced return value with null for " + screen + "::RubyLine_jA1GFJw$lambda$7$0$2")));
 
         String singletons = "com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt";
-        String songsLike = "_get_lambda__688929502_$lambda$0";
+        String songsLike = "lambda__688929502$lambda$0";
         assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, songsLike, "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc")));
         assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, songsLike, "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
-        String translation = "_get_lambda__2020745791_$lambda$0";
+        String translation = "lambda__2020745791$lambda$0";
         assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, translation, "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc")));
-        assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, "_get_lambda__304170741_$lambda$0", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
+        assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, "lambda__304170741$lambda$0", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
     }
 
     @Test
@@ -306,10 +306,10 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "ResultMissingBanner$lambda$0", "removed call to com/astrovm/crosstune/CrosstuneScreenKt::DestinationIcon-6a0pyJM")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "ResultMissingBanner", box)));
         String singletons = "com/astrovm/crosstune/ComposableSingletons$CrosstuneScreenKt";
-        assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, "_get_lambda_603765026_$lambda$0", glyph)));
-        assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, "_get_lambda__1712586204_$lambda$0", glyph)));
-        assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, "_get_lambda__809978783_$lambda$0", text)));
-        assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, "_get_lambda_603765026_$lambda$0", text)));
+        assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, "lambda_603765026$lambda$0", glyph)));
+        assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, "lambda__1712586204$lambda$0", glyph)));
+        assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, "lambda__809978783$lambda$0", text)));
+        assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, "lambda_603765026$lambda$0", text)));
         // A stand-in's answer is left out only for the two that answer false, and only that way.
         String actions = "com/astrovm/crosstune/ScreenActions";
         assertTrue(AppMutationExclusions.matches(changedCall(actions, file, "_init_$lambda$37", "replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$37")));
@@ -341,8 +341,8 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(list, file, "PracticeRow", rule)));
         String singletons = "com/astrovm/crosstune/ComposableSingletons$PracticeListKt";
         String glyph = "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc";
-        assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, "_get_lambda_1726700978_$lambda$0", glyph)));
-        assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, "_get_lambda_1062934024_$lambda$0", glyph)));
+        assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, "lambda_1726700978$lambda$0", glyph)));
+        assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, "lambda_1062934024$lambda$0", glyph)));
     }
 
     @Test
@@ -356,11 +356,11 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(kinds, panel, "KindFrame", "removed call to androidx/compose/material3/SurfaceKt::Surface-T9BRK9s")));
         String beside = "com/astrovm/crosstune/ComposableSingletons$CardTypesPanelKt";
         String space = "removed call to androidx/compose/foundation/layout/SpacerKt::Spacer";
-        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda__1685599661_$lambda$0", glyph)));
-        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda__1685599661_$lambda$0", space)));
-        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda__1103628281_$lambda$0", glyph)));
-        assertFalse(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda__1103628281_$lambda$0", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
-        assertFalse(AppMutationExclusions.matches(changedCall(beside, panel, "_get_lambda__1103628282_$lambda$0", glyph)));
+        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__1685599661$lambda$0", glyph)));
+        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__1685599661$lambda$0", space)));
+        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__1103628281$lambda$0", glyph)));
+        assertFalse(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__1103628281$lambda$0", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
+        assertFalse(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__1103628282$lambda$0", glyph)));
     }
 
     @Test
@@ -446,8 +446,8 @@ public class ChangedLinesFactoryTest {
         String icon = "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc";
         String label = "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk";
         String progress = "removed call to androidx/compose/material3/ProgressIndicatorKt::CircularProgressIndicator";
-        assertTrue(AppMutationExclusions.matches(changedCall(singleton, file, "_get_lambda__799765584_$lambda$0", "()V", icon)));
-        assertFalse(AppMutationExclusions.matches(changedCall(singleton, file, "_get_lambda__1982783119_$lambda$0", "()V", label)));
+        assertTrue(AppMutationExclusions.matches(changedCall(singleton, file, "lambda__799765584$lambda$0", "()V", icon)));
+        assertFalse(AppMutationExclusions.matches(changedCall(singleton, file, "lambda__1982783119$lambda$0", "()V", label)));
         assertTrue(AppMutationExclusions.matches(changedCall(owner, file, "SendDialog$lambda$2$1", "()V", icon)));
         assertFalse(AppMutationExclusions.matches(changedCall(owner, file, "SendDialog$lambda$2$1", "()V", label)));
         assertFalse(AppMutationExclusions.matches(changedCall(owner, file, "SendDialog$lambda$2$1", "()V", progress)));
@@ -565,9 +565,9 @@ public class ChangedLinesFactoryTest {
         // On these lines only the one comparison is left out: the other boundary there changes what is read.
         assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1124, 57)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1124, 61)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1127, 98)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1127, 110)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1127, 57)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1128, 98)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1128, 110)));
         assertTrue(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3243, 23)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3243, 19)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3244, 23)));
@@ -601,11 +601,11 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "negated conditional", 537)));
         assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "isLostLetter", "changed conditional boundary", 538)));
         assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 537)));
-        assertTrue(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 552, 187)));
+        assertTrue(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 552, 184)));
         // The capitals' own boundary on the line before, and another index on the line, change what is read.
         assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 551, 114)));
         assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "changed conditional boundary", 552, 178)));
-        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "negated conditional", 552, 187)));
+        assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinderKt", "inCaseOf", "negated conditional", 552, 184)));
         assertFalse(AppMutationExclusions.matches(lyricsFinder("com/astrovm/crosstune/LyricsFinder", "isLostLetter", "changed conditional boundary", 537)));
     }
 
