@@ -2309,16 +2309,29 @@ internal class LyricsFinder(
             val album = json.optString("albumName")
             if (!SongNames.sameVersion(metadata.title, title, album)) return false
             if (namesTake(title, metadata.title)) return false
-            // "(Live)" and "En Vivo" identify a take. An album title like "Live Forever" does not.
-            val bare = SongNames.bareTitle(album)
-            val label = SongNames.normalize(album.trim().removePrefix(bare).ifEmpty { album })
-            val requested = SongNames.words(metadata.title)
-            if (label in liveLabels) return requested.any { it in SongNames.liveWords }
-            return (label != "remix" && label != "unplugged") || label in requested
+            return takeLabels(metadata.title, album = false).containsAll(takeLabels(album, album = true))
         }
 
         companion object {
-            private val liveLabels = setOf("live", "envivo", "aovivo", "endirecto")
+            private val albumLabels = setOf("live", "en vivo", "ao vivo", "en directo", "unplugged", "remix")
+            private val venues = listOf("live at ", "live in ", "live from ")
+
+            // Read all the tags, so a remaster or single tag cannot hide a live take or remix.
+            // An album can itself be called "En Vivo". A song called "Live Forever" has no version tag.
+            private fun takeLabels(name: String, album: Boolean): Set<String> {
+                val text = SongNames.withoutEditionTag(name).trim()
+                val bare = SongNames.bareTitle(text)
+                val nameOnly = bare.lowercase()
+                val isLabel = album && (nameOnly in albumLabels || venues.any(nameOnly::startsWith))
+                val notes = if (isLabel) text else text.removePrefix(bare)
+                return SongNames.words(notes).mapNotNullTo(mutableSetOf()) { word ->
+                    when (word) {
+                        in SongNames.liveWords -> "live"
+                        "remix", "unplugged" -> word
+                        else -> null
+                    }
+                }
+            }
 
             fun of(json: JSONObject?): Answer? {
                 if (json == null) return null

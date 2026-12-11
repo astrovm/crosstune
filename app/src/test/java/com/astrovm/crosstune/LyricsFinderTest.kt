@@ -4661,7 +4661,13 @@ class LyricsFinderTest {
             assertEquals("$title\nSecond line", ask(title, onAlbum(timed(title), album)))
         }
         assertEquals("Love Song\nSecond line", ask("Love Song", onAlbum(timed("Love Song"), "Live Forever")))
-        assertEquals("Plain full credit", ask("Love Song", onAlbum(timed("Love Song"), "Concert (Live)")))
+        val albums = listOf("Concert (Live)", "Concert (Live at Wembley)", "Concert (Live) (Remastered)",
+            "Love Song (Remix) - Single", "Live at Wembley", "Live (Remastered)", "Unplugged")
+        for (album in albums) {
+            assertEquals(album, "Plain full credit", ask("Love Song", onAlbum(timed("Love Song"), album)))
+        }
+        assertEquals("Plain full credit", ask("Live Forever", onAlbum(timed("Live Forever"), "En Vivo")))
+        assertEquals("Plain full credit", ask("Love Song (Live)", onAlbum(timed("Love Song (Live)"), "Concert (Live Remix)")))
         for (mix in listOf("Original Mix", "Album Mix", "Radio Mix")) {
             val title = "Love Song ($mix)"
             assertEquals("$title\nSecond line", ask("Love Song", timed(title)))

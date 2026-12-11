@@ -154,19 +154,32 @@ function belongsTo(row: Obj, song: Song): boolean {
   return (wordsMatch(title, song.title) || sameVersion(song.title, title, str(row["albumName"]))) && artistInside(str(row["artistName"]), withGuests(song.artist, song.title));
 }
 
-const liveLabels = new Set(["live", "envivo", "aovivo", "endirecto"]);
+// Read all the tags, so a remaster or single tag cannot hide a live take or remix.
+// An album can itself be called "En Vivo". A song called "Live Forever" has no version tag.
+const albumLabels = new Set(["live", "en vivo", "ao vivo", "en directo", "unplugged", "remix"]);
+const venues = ["live at ", "live in ", "live from "];
+
+function takeLabels(name: string, album: boolean): Set<string> {
+  const text = withoutEditionTag(name).trim();
+  const bare = bareTitle(text);
+  const nameOnly = bare.toLowerCase();
+  const isLabel = album && (albumLabels.has(nameOnly) || venues.some((prefix) => nameOnly.startsWith(prefix)));
+  const notes = isLabel ? text : text.slice(bare.length);
+  const labels = new Set<string>();
+  for (const word of words(notes)) {
+    if (word === "live" || word === "vivo" || word === "directo") labels.add("live");
+    if (word === "remix" || word === "unplugged") labels.add(word);
+  }
+  return labels;
+}
 
 // A lead artist alone can have other takes just as long. Require the requested version before ranking the copies.
 function sameTake(row: Obj, song: Song): boolean {
   const title = str(row["trackName"]);
   const album = str(row["albumName"]);
   if (!sameVersion(song.title, title, album) || saysAnotherVersion(withoutEditionTag(title), song.title, "")) return false;
-  // A label like "(Live)" or "En Vivo" identifies a take. An album title like "Live Forever" does not.
-  const bare = bareTitle(album);
-  const label = normalize(bare === album.trim() ? album : album.trim().slice(bare.length));
-  const requested = words(song.title);
-  if (liveLabels.has(label)) return requested.has("live") || requested.has("vivo") || requested.has("directo");
-  return (label !== "remix" && label !== "unplugged") || requested.has(label);
+  const requested = takeLabels(song.title, false);
+  return [...takeLabels(album, true)].every((label) => requested.has(label));
 }
 
 function lrclibAnswer(rows: Obj[], song: Song): Lyrics {
