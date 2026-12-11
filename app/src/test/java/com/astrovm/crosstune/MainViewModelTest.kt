@@ -4730,6 +4730,29 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aRepeatedLineKeepsItsOwnAudioWhenTimingDropsTheGapBetweenChoruses() {
+        val chorus = listOf("After dark", "Bring me home", "Before dawn")
+        val timed = chorus + chorus
+        val copying = CountDownLatch(1)
+        val model = timedByACopy(
+            words = chorus + "" + chorus,
+            copy = timed.mapIndexed { i, line -> "[00:${10 + 5 * i}.00] $line" }.joinToString("\\n"),
+            copying = copying
+        )
+        try {
+            model.toggleSavedLine(5)
+            assertFalse(model.uiState.savedLines.single().timed)
+        } finally {
+            copying.countDown()
+        }
+        until("the copy times both choruses") { model.uiState.lyricLines.size == timed.size && !model.findingWords }
+        val card = SavedLinesStore(prefs()).load().single()
+        assertEquals("Bring me home", card.text)
+        assertEquals(30_000L, card.startMs)
+        assertEquals(35_000L, card.endMs)
+    }
+
+    @Test
     fun aLineKeptBeforeACopyTimedTheWordsIsTimedByIt() {
         SavedLinesStore(prefs()).addAll(listOf(SavedLine("夜の海", title = "Hush", artist = "Band")))
         val model = timedByACopy()
@@ -7319,6 +7342,9 @@ class MainViewModelTest {
         val correction = Ruby("明日", "あす", Reader.CHATGPT)
         until("show ChatGPT's correction") { model.uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == correction }
         until("the practice card has ChatGPT's correction") { kept.load().single().ruby?.firstOrNull() == correction }
+        // The card can reach storage before the job that updated it has finished. Closing during
+        // that job deliberately discards an unfinished sheet.
+        until("the finished sheet can be kept") { model.wordsReadyToKeep() }
         val asked = lrclibAsked()
         model.dismissLyrics()
         model.signOutOfChatGpt()

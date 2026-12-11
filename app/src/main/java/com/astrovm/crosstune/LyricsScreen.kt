@@ -1766,11 +1766,11 @@ internal fun ChooseLinesSheet(
     val others = kept.filter { saved -> saved.line != null || lines.none { it.text == saved.text.trim() } }
     // With none kept yet, those worth it start ticked; what the user ticks or unticks is kept by its words, so it stays
     // when lines before it go, as another copy times the words, and lines written anew, as in their own script, start as the rest.
-    val tickAll = remember(song) { kept.isEmpty() }
-    val ticks = remember(song) { mutableStateMapOf<String, Boolean>() }
+    val tickAll = remember(song.identity) { kept.isEmpty() }
+    val ticks = remember(song.identity) { mutableStateMapOf<String, Boolean>() }
     val ticked = { line: SongLine -> ticks[line.text] ?: (tickAll && !line.filler) }
     val picked = lines.filter(ticked).map { it.index }
-    val dropped = remember(song) { mutableStateListOf<SavedLine>() }
+    val dropped = remember(song.identity) { mutableStateListOf<SavedLine>() }
     // Kept lines may gain timestamps while the sheet is open, so match dropped ones by identity rather than full equality.
     val isDropped = { saved: SavedLine -> dropped.any(saved::isSame) }
     val drop: (SavedLine, Boolean) -> Unit = { saved, check -> if (check) dropped.removeAll { it.isSame(saved) } else dropped.add(saved) }

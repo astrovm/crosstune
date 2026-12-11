@@ -4244,6 +4244,25 @@ class SingingTest {
     }
 
     @Test
+    fun turningOffTheLastReadingLayerDuringTheIntroCancelsReadingOnlyCapture() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")
+        val times = listOf(10, 13, 16, 19)
+        lyricsTimedFor(seconds = null, times = times, noSungReadings = true)
+        singing.answer = { sungAt(times, List(times.size) { 0L }) }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        SungStore(prefs()).save(checkNotNull(model().uiState.lyricsFor), model().uiState.lyricLines)
+        plays(positionMs = 500)
+        passes(1_000)
+        composeRule.runOnIdle { model().setReadings(false) }
+        passes(10_000)
+        assertEquals(0, singing.hears)
+        composeRule.runOnIdle { model().setReadings(true) }
+        waitUntil { singing.hears > 0 }
+    }
+
+    @Test
     fun turningOffReadingsStopsTheDecoderAndTurningOnStartsItAgainWithoutAnotherClock() {
         MainActivity.uniDicFactory = { _, _ -> null }
         lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る")

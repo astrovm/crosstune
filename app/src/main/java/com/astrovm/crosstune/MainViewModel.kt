@@ -3066,6 +3066,8 @@ internal class MainViewModel(
 
     /** Hearing the words sung, to line them up, or to time them; [singingTries] since the app's clock last started or jumped. */
     private var singingJob: Job? = null
+    /** A replay heard only to choose readings. Turning them off must leave a timing pass running. */
+    private var readingOnlyJob: Job? = null
     private var readingScoreJob: Job? = null
     private val readingDecoder = Mutex()
 
@@ -3349,7 +3351,8 @@ internal class MainViewModel(
     }
 
     /** Words borrowed offline still need a lookup, and work in progress can be kept when it finishes. */
-    private fun wordsReadyToKeep(): Boolean =
+    @VisibleForTesting
+    internal fun wordsReadyToKeep(): Boolean =
         !lyricsFromFallback && found?.retryTiming != true && uiState.lyrics.isNotEmpty() && !uiState.isLoadingLyrics && lyricsJob?.isActive != true &&
             readingsJob?.isActive != true && restoreJob?.isActive != true && !uiState.learning.translating && !uiState.chords.loading
 
@@ -3964,7 +3967,10 @@ internal class MainViewModel(
         // With the app's clock sure, the words are heard once for the song; unsure, once each time it's picked up.
         val putInTime = shouldPutInTime(song, lines)
         if (!putInTime && !needsReadingHearing(song, lines)) return
-        viewModelScope.launchKept({ singingJob = it }) {
+        viewModelScope.launchKept({
+            singingJob = it
+            readingOnlyJob = it.takeUnless { putInTime }
+        }) {
             byEarLetsGo()
             try {
                 hearOn(hearing, song, lines, putInTime)
@@ -6589,7 +6595,16 @@ internal class MainViewModel(
 
     fun setReadings(on: Boolean) {
         putLearningBool(KEY_READINGS, on) { copy(readings = on) }
-        if (on) hearSinging() else readingScoreJob?.cancel()
+        readingLayersChanged()
+    }
+
+    private fun readingLayersChanged() {
+        if (uiState.learning.reads) {
+            hearSinging()
+        } else {
+            readingOnlyJob?.cancel()
+            readingScoreJob?.cancel()
+        }
         learn()
     }
 
@@ -6606,7 +6621,7 @@ internal class MainViewModel(
 
     fun setRomanized(on: Boolean) {
         putLearningBool(KEY_ROMANIZED, on) { copy(romanized = on) }
-        learn()
+        readingLayersChanged()
     }
 
     fun setTranslation(on: Boolean) {
@@ -6631,7 +6646,7 @@ internal class MainViewModel(
     fun setWordsAs(wordsAs: WordsAs) {
         preferences.edit { putString(KEY_WORDS_AS, wordsAs.name) }
         updateLearning { copy(wordsAs = wordsAs) }
-        learn()
+        readingLayersChanged()
     }
 
     /** Asks for the translation again, after it couldn't be done. */
