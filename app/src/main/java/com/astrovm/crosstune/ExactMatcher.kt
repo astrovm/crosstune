@@ -841,7 +841,7 @@ internal class ExactMatcher(
         // another's, as Deezer credits a copy to a part of it: those are asked then, and the pick is from both.
         val answers = if (kept(first).any(::asLong)) first
         else first + copiesUnder(codes(deezer.others) - codes.toSet(), lastCall) { isrc -> copiesOnTidal(metadata, isrc) }
-        val copies = kept(answers)
+        val copies = kept(answers).filter { metadata.isrc == null || asLong(it) }
         // None found after one failed is no answer, not "not there", as the one that failed may have been it.
         if (copies.isEmpty()) (failed ?: answers.firstNotNullOfOrNull { it.exceptionOrNull() })?.let { throw it }
         return asLongAs(metadata, mostPlayed(copies), ::durationMs)

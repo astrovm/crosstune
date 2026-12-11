@@ -1666,7 +1666,7 @@ internal class LyricsFinder(
             val fallbackMarks = Marks()
             val fallback = withContext(fallbackMarks) {
                 // Even a search by bare title must keep a version the player named.
-                val take = if (requested.title != metadata.title && SongNames.saysAnotherVersion(requested.title, metadata.title, metadata.artist)) requested else metadata
+                val take = if (requested.title != metadata.title && SongNames.saysAnotherVersion(SongNames.withoutEditionTag(requested.title), metadata.title, "")) requested else metadata
                 lrclib(metadata.copy(artist = lead), take, timeoutMs)
             } ?: Lyrics.Unavailable
             val chosen = betterLrclib(first, fallback, metadata)
@@ -2301,10 +2301,18 @@ internal class LyricsFinder(
                 SongNames.artistInside(artist, SongNames.withGuests(metadata.artist, metadata.title))
 
         /** The lead artist alone can have another take just as long, even a live remix of a remix. */
-        fun sameTake(metadata: MusicMetadata) =
-            SongNames.sameVersion(metadata.title, title, json.optString("albumName")) && !SongNames.saysAnotherVersion(title, metadata.title, metadata.artist)
+        fun sameTake(metadata: MusicMetadata): Boolean {
+            val album = json.optString("albumName")
+            if (!SongNames.sameVersion(metadata.title, title, album)) return false
+            if (SongNames.saysAnotherVersion(SongNames.withoutEditionTag(title), metadata.title, "")) return false
+            // LRCLIB can put the take only on the album. Most album words are unrelated to the track.
+            val requested = SongNames.words(metadata.title)
+            return SongNames.words(album).none { it in albumTakes && it !in requested }
+        }
 
         companion object {
+            private val albumTakes = SongNames.liveWords + setOf("remix", "unplugged")
+
             fun of(json: JSONObject?): Answer? {
                 if (json == null) return null
                 val title = (json.opt("trackName") as? String)?.trim().orEmpty()

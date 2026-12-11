@@ -379,6 +379,28 @@ test("Genius's title in the song's own script is matched by the Latin name after
   assert.deepEqual(await find({ title: "Paper Boats 舟", artist: "River Band" }, asked([hit("종이배 (Paper Boats 舟)", credited, "/paper")])), { kind: "none" });
 });
 
+test("a live or remix album identifies the take even when the track title does not", async () => {
+  for (const albumName of ["Live", "Remix"]) {
+    const net = internet([
+      [LRCLIB, (url) => new URL(url).searchParams.get("artist_name") === "Band" ? JSON.stringify([
+        { trackName: "Love Song", artistName: "Band", albumName, duration: 267, syncedLyrics: "[00:10.00] Another take" },
+      ]) : "[]"],
+      ...nothing.slice(1),
+    ]);
+    assert.deepEqual(await find({ title: "Love Song", artist: "Band feat. Guest", lengthMs: 267_000 }, net), { kind: "none" });
+  }
+});
+
+test("the artist Live cannot turn its live recording into a studio song on a bare-title retry", async () => {
+  const net = internet([
+    [LRCLIB, (url) => new URL(url).searchParams.get("artist_name") === "Live" ? JSON.stringify([
+      { trackName: "Love Song", artistName: "Live", duration: 267, syncedLyrics: "[00:10.00] Studio take" },
+    ]) : "[]"],
+    ...nothing.slice(1),
+  ]);
+  assert.deepEqual(await find({ title: "Love Song (Live)", artist: "Live feat. Guest", lengthMs: 267_000 }, net), { kind: "none" });
+});
+
 test("the lead artist must name the same take even when it lasts just as long", async () => {
   const artist = "Band feat. Guest";
   const timed = (trackName: string, albumName = "") => ({ trackName, artistName: "Band", albumName, duration: 267, syncedLyrics: `[00:10.00] ${trackName}` });
@@ -402,6 +424,10 @@ test("the lead artist must name the same take even when it lasts just as long", 
   }
   assert.equal(await ask("Love Song (Remix)", timed("Love Song (Live Remix)")), "Plain full credit");
   assert.equal(await ask("Love Song (Remix)", timed("Love Song (Live)"), timed("Love Song", "Remix")), "Love Song");
+  for (const label of ["Original Mix", "Album Mix", "Radio Mix"]) {
+    const title = `Love Song (${label})`;
+    assert.equal(await ask("Love Song", timed(title)), title);
+  }
   assert.equal(await ask("Love Song", timed("Love Song (Remastered)")), "Love Song (Remastered)");
 });
 

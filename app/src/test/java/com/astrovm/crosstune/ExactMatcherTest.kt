@@ -5795,6 +5795,14 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aMissingTidalRecordingCannotBeReplacedByAMuchLongerTake() {
+        val longer = JSONObject(cleanCopy).put("duration", 300)
+        val reissue = cleanSong.replace("US0000000001", "US0000000003")
+        tidalCopies(reissue, mapOf("US0000000001" to "", "US0000000003" to longer.toString()))
+        assertNull(find(MusicService.TIDAL, deezerSong(cleanSong)))
+    }
+
+    @Test
     fun aDeezerSongMissingOnTidalCanOpenAnotherReleaseOfItsEdition() {
         val reissue = cleanSong.replace("US0000000001", "US0000000003")
         val another = JSONObject(explicitCopy).put("isrc", "US0000000002").put("explicit", JSONObject.NULL)

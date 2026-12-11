@@ -345,7 +345,8 @@ async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number
   }
   const wholeOnTidal = found.some((item) => asLong(item) && wholeArtist(artist(item)) === whole);
   const kept = together || wholeOnTidal ? found.filter(byWhole) : found;
-  const pick = asLongAs(metadata, mostPlayed(kept), duration);
+  const eligible = ownCode === undefined ? kept : kept.filter(asLong);
+  const pick = asLongAs(metadata, mostPlayed(eligible), duration);
   if (pick === undefined && failed !== undefined) throw failed;
   return pick === undefined ? undefined : url(pick);
 }

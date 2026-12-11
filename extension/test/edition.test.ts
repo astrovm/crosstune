@@ -324,6 +324,9 @@ test("a Deezer song opens its own recording on TIDAL without searching by name",
 
 test("a song missing under its ISRC can open another release of its edition, never the other edition", async () => {
   const other = JSON.stringify({ items: [explicitCopy, { ...explicitCopy, explicit: null, isrc: explicitSong.isrc }, { ...cleanCopy, id: 4, duration: 300 }] });
+  const longer = [{ ...cleanCopy, duration: 300 }];
+  assert.deepEqual(await onTidal(SONG, recordings(other, longer)), { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Song%20Band" });
+  assert.deepEqual(await onTidal(SONG, recordings("unreachable", longer)), { kind: "leave" });
   const net = recordings(other, [explicitCopy, cleanCopy]);
   assert.deepEqual(await onTidal(SONG, net), trackOnTidal(1));
   assert.equal(net.asked.filter((url) => new URL(url).searchParams.get("isrc") === cleanSong.isrc).length, 1);

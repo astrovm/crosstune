@@ -4623,8 +4623,7 @@ class LyricsFinderTest {
 
     @Test
     fun leadArtistMustNameTheSameTakeEvenWhenItLastsJustAsLong() {
-        val credit = "Band feat. Guest"
-        fun ask(title: String, vararg copies: String, plain: Boolean = true): String? {
+        fun ask(title: String, vararg copies: String, plain: Boolean = true, credit: String = "Band feat. Guest"): String? {
             val full = lasting(answer(title, credit, "Plain full credit"), 267.0)
             fake.handler = { request ->
                 val url = request.url
@@ -4643,6 +4642,14 @@ class LyricsFinderTest {
             assertEquals("$title\nSecond line", ask(title, timed(title)))
             assertNull(ask(title, timed("Love Song"), plain = false))
         }
+        for (album in listOf("Live", "Remix")) {
+            assertNull(ask("Love Song", onAlbum(timed("Love Song"), album), plain = false))
+        }
+        for (mix in listOf("Original Mix", "Album Mix", "Radio Mix")) {
+            val title = "Love Song ($mix)"
+            assertEquals("$title\nSecond line", ask("Love Song", timed(title)))
+        }
+        assertNull(ask("Love Song (Live)", timed("Love Song").replace("Band", "Live"), plain = false, credit = "Live feat. Guest"))
         val remix = "Love Song (Remix)"
         assertEquals("Plain full credit", ask(remix, timed("Love Song (Live Remix)")))
         assertEquals("Love Song\nSecond line", ask(remix, timed("Love Song (Live)"), onAlbum(timed("Love Song"), "Remix")))

@@ -7,7 +7,7 @@ import { Apis, YOUTUBE_MUSIC_BROWSE_URL, YOUTUBE_MUSIC_NEXT_URL } from "./apis.t
 import { Unreachable, json, type Fetcher } from "./http.ts";
 import { findObject, list, num, obj, objects, str, type Obj } from "./json.ts";
 import { lookFor } from "./matcher.ts";
-import { artistInside, bareTitle, distance, leadArtist, normalize, sameVersion, saysAnotherVersion, withGuests, wordsMatch } from "./names.ts";
+import { artistInside, bareTitle, distance, leadArtist, normalize, sameVersion, saysAnotherVersion, withGuests, withoutEditionTag, words, wordsMatch } from "./names.ts";
 import { decodeEntities, youtubeMusicVideo } from "./parsers.ts";
 
 export interface Line {
@@ -154,10 +154,16 @@ function belongsTo(row: Obj, song: Song): boolean {
   return (wordsMatch(title, song.title) || sameVersion(song.title, title, str(row["albumName"]))) && artistInside(str(row["artistName"]), withGuests(song.artist, song.title));
 }
 
+const albumTakes = new Set(["live", "vivo", "directo", "remix", "unplugged"]);
+
 // A lead artist alone can have other takes just as long. Require the requested version before ranking the copies.
 function sameTake(row: Obj, song: Song): boolean {
   const title = str(row["trackName"]);
-  return sameVersion(song.title, title, str(row["albumName"])) && !saysAnotherVersion(title, song.title, song.artist);
+  const album = str(row["albumName"]);
+  if (!sameVersion(song.title, title, album) || saysAnotherVersion(withoutEditionTag(title), song.title, "")) return false;
+  // LRCLIB may put the take only on the album. Most album words are unrelated to the track.
+  const requested = words(song.title);
+  return ![...words(album)].some((word) => albumTakes.has(word) && !requested.has(word));
 }
 
 function lrclibAnswer(rows: Obj[], song: Song): Lyrics {
@@ -216,7 +222,7 @@ async function fromLrclib(song: Song, requested: Song, fetcher: Fetcher, pause: 
   const lead = leadArtist(song.artist);
   if (lead === undefined) return first;
   // Even a search by bare title must keep a version the player named.
-  const take = requested.title !== song.title && saysAnotherVersion(requested.title, song.title, song.artist) ? requested : song;
+  const take = requested.title !== song.title && saysAnotherVersion(withoutEditionTag(requested.title), song.title, "") ? requested : song;
   const fallback = await lrclibOnce({ ...song, artist: lead }, take, fetcher, pause);
   return betterLrclib(first, fallback, song);
 }
