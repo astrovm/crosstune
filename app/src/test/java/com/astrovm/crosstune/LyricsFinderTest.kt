@@ -512,6 +512,17 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aFanVideosArtistNameCanContainAVersionWord() {
+        fake.handler = { request ->
+            val url = request.url
+            val hit = url.queryParameter("q") == "Wings - Little Mix" ||
+                (url.queryParameter("track_name") == "Wings" && url.queryParameter("artist_name") == "Little Mix")
+            FakeSpotify.html(request, if (url.host == "lrclib.net" && hit) "[${answer("Wings", "Little Mix", "On my way")}]" else "[]")
+        }
+        assertEquals("On my way", words(MusicMetadata("Wings - Little Mix", "Fan Pics")))
+    }
+
+    @Test
     fun aVideosTitleThatsOnlyASongsTitleOrOnlyItsArtistDoesntNameIt() {
         // Names of nothing but signs, as the band !!! and the song "?" have, are nothing once read without them.
         lrclibHas("Wild Ones" to "!!!", "?" to "Arctic Monkeys")
@@ -4645,6 +4656,12 @@ class LyricsFinderTest {
         for (album in listOf("Live", "Remix")) {
             assertNull(ask("Love Song", onAlbum(timed("Love Song"), album), plain = false))
         }
+        for ((take, album) in listOf("Live" to "En Vivo", "En Vivo" to "Live", "Ao Vivo" to "En Directo")) {
+            val title = "Love Song ($take)"
+            assertEquals("$title\nSecond line", ask(title, onAlbum(timed(title), album)))
+        }
+        assertEquals("Love Song\nSecond line", ask("Love Song", onAlbum(timed("Love Song"), "Live Forever")))
+        assertEquals("Plain full credit", ask("Love Song", onAlbum(timed("Love Song"), "Concert (Live)")))
         for (mix in listOf("Original Mix", "Album Mix", "Radio Mix")) {
             val title = "Love Song ($mix)"
             assertEquals("$title\nSecond line", ask("Love Song", timed(title)))

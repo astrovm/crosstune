@@ -424,6 +424,12 @@ test("the lead artist must name the same take even when it lasts just as long", 
   }
   assert.equal(await ask("Love Song (Remix)", timed("Love Song (Live Remix)")), "Plain full credit");
   assert.equal(await ask("Love Song (Remix)", timed("Love Song (Live)"), timed("Love Song", "Remix")), "Love Song");
+  for (const [take, album] of [["Live", "En Vivo"], ["En Vivo", "Live"], ["Ao Vivo", "En Directo"]] as const) {
+    const title = `Love Song (${take})`;
+    assert.equal(await ask(title, timed(title, album)), title);
+  }
+  assert.equal(await ask("Love Song", timed("Love Song", "Live Forever")), "Love Song");
+  assert.equal(await ask("Love Song", timed("Love Song", "Concert (Live)")), "Plain full credit");
   for (const label of ["Original Mix", "Album Mix", "Radio Mix"]) {
     const title = `Love Song (${label})`;
     assert.equal(await ask("Love Song", timed(title)), title);

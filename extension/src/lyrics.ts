@@ -154,16 +154,19 @@ function belongsTo(row: Obj, song: Song): boolean {
   return (wordsMatch(title, song.title) || sameVersion(song.title, title, str(row["albumName"]))) && artistInside(str(row["artistName"]), withGuests(song.artist, song.title));
 }
 
-const albumTakes = new Set(["live", "vivo", "directo", "remix", "unplugged"]);
+const liveLabels = new Set(["live", "envivo", "aovivo", "endirecto"]);
 
 // A lead artist alone can have other takes just as long. Require the requested version before ranking the copies.
 function sameTake(row: Obj, song: Song): boolean {
   const title = str(row["trackName"]);
   const album = str(row["albumName"]);
   if (!sameVersion(song.title, title, album) || saysAnotherVersion(withoutEditionTag(title), song.title, "")) return false;
-  // LRCLIB may put the take only on the album. Most album words are unrelated to the track.
+  // A label like "(Live)" or "En Vivo" identifies a take. An album title like "Live Forever" does not.
+  const bare = bareTitle(album);
+  const label = normalize(bare === album.trim() ? album : album.trim().slice(bare.length));
   const requested = words(song.title);
-  return ![...words(album)].some((word) => albumTakes.has(word) && !requested.has(word));
+  if (liveLabels.has(label)) return requested.has("live") || requested.has("vivo") || requested.has("directo");
+  return (label !== "remix" && label !== "unplugged") || requested.has(label);
 }
 
 function lrclibAnswer(rows: Obj[], song: Song): Lyrics {

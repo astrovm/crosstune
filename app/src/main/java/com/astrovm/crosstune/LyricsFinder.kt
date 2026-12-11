@@ -1291,7 +1291,7 @@ internal class LyricsFinder(
             val answers = answeredOr(null) { answersFor(ask.joinToString(" ")) } ?: return null
             // "Love Song (Live)" can also read as "Love Song" by Live. A version tag is not an artist credit.
             val bare = SongNames.bareTitle(metadata.title)
-            val version = bare != metadata.title && namesTake(metadata.title, bare)
+            val version = bare != metadata.title && SongNames.isRecordingLabel(metadata.title.trim().removePrefix(bare))
             answers.firstOrNull { it.namedBy(ask) && !(version && SongNames.same(bare, it.title)) }
                 ?.let { return metadata.copy(title = it.title, artist = it.artist, url = null, recordingId = null) }
         }
@@ -2309,13 +2309,16 @@ internal class LyricsFinder(
             val album = json.optString("albumName")
             if (!SongNames.sameVersion(metadata.title, title, album)) return false
             if (namesTake(title, metadata.title)) return false
-            // LRCLIB can put the take only on the album. Most album words are unrelated to the track.
+            // "(Live)" and "En Vivo" identify a take. An album title like "Live Forever" does not.
+            val bare = SongNames.bareTitle(album)
+            val label = SongNames.normalize(album.trim().removePrefix(bare).ifEmpty { album })
             val requested = SongNames.words(metadata.title)
-            return SongNames.words(album).none { it in albumTakes && it !in requested }
+            if (label in liveLabels) return requested.any { it in SongNames.liveWords }
+            return (label != "remix" && label != "unplugged") || label in requested
         }
 
         companion object {
-            private val albumTakes = SongNames.liveWords + setOf("remix", "unplugged")
+            private val liveLabels = setOf("live", "envivo", "aovivo", "endirecto")
 
             fun of(json: JSONObject?): Answer? {
                 if (json == null) return null
