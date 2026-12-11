@@ -217,7 +217,7 @@ jobs:
     if: needs.changes.outputs.app == 'true'
     runs-on: ubuntu-26.04
     # Main also warms lint, release builds and PIT on a shared-cache miss.
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       CROSSTUNE_MAVEN_MIRROR: "true"
     steps:

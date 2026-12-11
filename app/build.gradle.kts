@@ -574,8 +574,6 @@ val askedTests: Map<String, List<String>> = buildMap<String, MutableList<String>
         }
     }
 }
-/** Whether this build runs the whole check, which builds and checks everything else in the same Gradle beside the tests. */
-val wholeCheck = gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "ci" }
 tasks.register<Test>("growthTests") {
     group = "verification"
     description = "The tests that judge how reading grows, by the work the work-count agent counts."
@@ -617,19 +615,15 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric-deps.properties", layout.buildDirectory.file("robolectric-deps.properties").get().asFile.path)
     // Robolectric loads a full Android runtime per SDK level the tests use.
     maxHeapSize = "3g"
-    // Test processes side by side, each with that heap, where there's room for them. Gradle hands the test classes to them
-    // in turn by name before any runs, not to whichever is free. So a class added or taken away moves each after it to
-    // another process: with two, PracticeCardsTest, ListeningTest and MainActivityTest, which mostly wait, ended up in the
-    // same one, and it ran 4 minutes past the other on CI's runner. Three, as CI's runner has room for, leave each less to
-    // do whichever classes share one; they mostly wait, so the processor has room for the third. :app:ci holds about
-    // 13 GiB with two, as lint, detekt and the APKs leave their memory in Gradle, and a third holds over 2 more (2.3 GiB
-    // over 8 of the heaviest classes, in gradle-box): in a 16 GiB box, as gradle-box gives it, that's too near the limit.
+    // Test processes side by side, each with that heap, where there's room for them. Three forks alongside
+    // Gradle's 4 GiB daemon and the in-process Kotlin compiler pushed 16 GiB ubuntu-26.04 CI runners and 16 GiB
+    // gradle-box runs into OOM pressure (runner shutdown signals mid-suite), so keep three forks for machines with
+    // at least 18 GiB and run two on 16 GiB runners.
     val memory = (ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
     val processors = Runtime.getRuntime().availableProcessors()
-    val forThree = if (wholeCheck) 18L shl 30 else 14L shl 30
     maxParallelForks = when {
         name == "growthTests" || processors < 4 -> 1
-        memory >= forThree -> 3
+        memory >= (18L shl 30) -> 3
         memory >= (12L shl 30) -> 2
         else -> 1
     }
