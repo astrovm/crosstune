@@ -522,6 +522,51 @@ test("a lookup given its own time takes its last call from that time, not from t
 
 const PAPER_LANTERNS: Metadata = { title: "Paper Lanterns", artist: "The Quiet Harbor", type: "track", lengthMs: 208_000 };
 
+// The direct code fails, Deezer lists the band and a namesake, and the band's code finds nothing.
+// Each step would start another request if it finished before the lookup's deadline.
+const backInBlack: Metadata = { title: "Back In Black", artist: "AC/DC", type: "track", isrc: "OWN" };
+const releases = JSON.stringify({ data: [
+  { title: backInBlack.title, artist: { name: "AC/DC" }, isrc: "BAND" },
+  { title: backInBlack.title, artist: { name: "DC" }, isrc: "OTHER" },
+] });
+const direct = "https://api.tidal.com/v1/tracks?isrc=OWN&";
+const search = "https://api.deezer.com/search/track";
+const band = "https://api.tidal.com/v1/tracks?isrc=BAND&";
+
+for (const [step, target, pending, answer] of [
+  ["the link's ISRC fails", "tidal", direct, "unreachable"],
+  ["Deezer lists other releases", "tidal", search, releases],
+  ["the band's ISRC finds nothing", "tidal", band, NO_TIDAL_COPY],
+  ["ListenBrainz lists Spotify songs", "spotify", "https://labs.api.listenbrainz.org/", JSON.stringify([{ spotify_track_ids: ["123"] }])],
+  ["SoundCloud lists its scripts", "soundcloud", "https://soundcloud.com/", '<script crossorigin src="https://a-v2.sndcdn.com/assets/app.js"></script>'],
+] as const) {
+  test(`a song lookup asks nothing more when ${step} after its deadline`, async (t) => {
+    const wait = held();
+    const net = internet([
+      [pending, wait.route],
+      [direct, "unreachable"],
+      [search, releases],
+      [band, NO_TIDAL_COPY],
+      ["https://api.tidal.com/v1/tracks?isrc=OTHER&", NO_TIDAL_COPY],
+    ]);
+    // Let the answer come back even after cancellation, so a late reply can't start another request.
+    let signal: AbortSignal | undefined;
+    const fetch: Fetcher = (url, init) => {
+      if (!url.startsWith(pending)) return net.fetch(url, init);
+      signal = init?.signal;
+      return net.fetch(url);
+    };
+    const { answer: match } = await clocked(t, () => lookFor(target, backInBlack, new Apis(fetch, "US"), 100));
+    assert.deepEqual(match, { kind: "failed" });
+    assert.ok(wait.asked());
+    const before = [...net.asked];
+    wait.give(answer);
+    await settled();
+    assert.deepEqual(net.asked, before);
+    assert.equal(signal?.aborted, true);
+  });
+}
+
 test("a TIDAL code that hangs while the others find nothing is no answer", async (t) => {
   // The one that hung may have been the song, so it's not "not on TIDAL".
   const net = paperLanterns([["QZ0000000001", NO_TIDAL_COPY, 0], ["QZ0000000002", NO_TIDAL_COPY, "hangs"]]);

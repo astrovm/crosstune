@@ -118,7 +118,7 @@ export async function lookFor(target: Service, metadata: Metadata, apis: Apis, t
   // What the lookup still asks, as MusicBrainz waiting its turn, is given up once it has an answer, or none in time.
   const done = new AbortController();
   try {
-    const url = await Promise.race([lookUp(target, metadata, apis, timeoutMs, done.signal), late]);
+    const url = await Promise.race([lookUp(target, metadata, apis.forLookup(done.signal), timeoutMs, done.signal), late]);
     if (url === null) return { kind: "failed" };
     return url === undefined ? { kind: "missing" } : { kind: "found", url };
   } catch (error) {
