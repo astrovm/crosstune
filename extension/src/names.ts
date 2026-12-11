@@ -115,6 +115,27 @@ function withoutLeadGuests(credit: string): string {
   return trimmed;
 }
 
+/** The credit before its guests as one name, including signs such as the slash in AC/DC. */
+export function wholeArtist(credit: string): string {
+  return normalize(withoutLeadGuests(credit.normalize("NFKC")).replace(leadingArticle, ""));
+}
+
+/** A known name can span several parts of a credit, as in "AC / DC & Guest". */
+export function creditsArtist(credit: string, whole: string): boolean {
+  if (wholeArtist(credit) === whole) return true;
+  const parts = artistNames(withoutLeadGuests(credit.normalize("NFKC")));
+  for (let start = 0; start < parts.length; start++) {
+    let name = "";
+    for (let end = start; end < parts.length; end++) {
+      const part = parts[end] ?? "";
+      name += normalize(start === end ? part.replace(leadingArticle, "") : part);
+      if (name === whole) return true;
+      if (!whole.startsWith(name)) break;
+    }
+  }
+  return false;
+}
+
 function firstListArtist(credit: string): string {
   const isContent = (ch: string) => ch.trim() !== "" && !leadSeparators.has(ch);
   let first = -1;

@@ -1650,7 +1650,7 @@ class ListeningTest {
             HistoryStore.KEY_HISTORY,
             """[$newer,{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic",
               "artist":"Daft Punk • Recommended for you","tracks":[],"length":284000,"destinations":{"YOUTUBE_MUSIC":
-              {"url":"https://music.youtube.com/watch?v=wrongsong00","exact":true,"matchingEnabled":true,"matcher":$MATCH_VERSION}}}]"""
+              {"url":"https://music.youtube.com/watch?v=wrongsong00","exact":true,"matchingEnabled":true,"matcher":$YOUTUBE_SEARCH_MATCH_VERSION}}}]"""
         ).commit()
         fake.handler = { request ->
             if (request.url.host == "lrclib.net") FakeSpotify.html(request, """[{"trackName":"Technologic","artistName":"Daft Punk","plainLyrics":"Buy it, use it"}]""")

@@ -2402,6 +2402,41 @@ class MainActivityTest {
     }
 
     @Test
+    fun aRecentDeezerSongOpensItsOwnRecordingInsteadOfAnOldExplicitMatch() {
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).putString(
+            HistoryStore.KEY_HISTORY,
+            """[{"service":"DEEZER","type":"TRACK","id":"123","url":"https://www.deezer.com/track/123","title":"Song",
+                "artist":"Band","album":"Record","length":186000,"destinations":{"TIDAL":{
+                "url":"https://tidal.com/browse/track/2","exact":true,"matchingEnabled":true,"matcher":29}}}]"""
+        ).commit()
+        var offline = true
+        fake.handler = { request ->
+            val body = when {
+                request.url.encodedPath == "/track/123" && offline -> throw IOException("offline")
+                request.url.encodedPath == "/track/123" -> """{"title":"Song","artist":{"name":"Band"},"duration":186,"explicit_lyrics":false,"isrc":"US0000000001"}"""
+                request.url.queryParameter("isrc") == "US0000000001" ->
+                    """{"items":[{"id":1,"title":"Song","artists":[{"name":"Band"}],"duration":186,"explicit":false}]}"""
+                else -> "{}"
+            }
+            FakeSpotify.html(request, body)
+        }
+        launch()
+        fun open(): String? {
+            click(string(R.string.history_open, "Song"))
+            waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+            return checkNotNull(nextStartedActivity()).dataString
+        }
+        assertEquals("https://listen.tidal.com/search?q=Song%20Band", open())
+        offline = false
+        assertEquals("https://tidal.com/browse/track/1", open())
+        val saved = HistoryStore(prefs()).load().single()
+        assertEquals(false to "US0000000001", saved.metadata.explicit to saved.metadata.isrc)
+        assertTrue(saved.albumChecked)
+        assertEquals("https://tidal.com/browse/track/1", open())
+        assertEquals(1, fake.requestedUrls.count { it.toHttpUrl().queryParameter("isrc") != null })
+    }
+
+    @Test
     fun aRecentAlbumOpenedInItsOwnAppIsAskedItsEditionOnce() {
         // Opened on Deezer itself, nothing found is kept after, so only the check itself tells Recent it's done.
         keepDamnAsBeforeEditionsCounted()
@@ -2805,7 +2840,7 @@ class MainActivityTest {
         composeRule.runOnIdle { online.openRecent(source) }
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://music.youtube.com/watch?v=studio00000", nextStartedActivity()?.dataString)
-        assertEquals(MATCH_VERSION, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
+        assertEquals(YOUTUBE_SEARCH_MATCH_VERSION, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
             .getJSONObject("destinations").getJSONObject("YOUTUBE_MUSIC").getInt("matcher"))
     }
 

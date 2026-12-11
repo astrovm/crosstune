@@ -263,7 +263,7 @@ test("each album link says its edition where its service does", () => {
   // A barcode given as a number isn't read, as the app doesn't: it would have lost its leading zeros.
   assert.deepEqual(parse.deezer({ title: "DAMN.", upc: 602557608724 }, "album"), { title: "DAMN.", artist: "", type: "album" });
   // Only an album's: a song is found by its own code.
-  assert.deepEqual(parse.deezer({ title: "DNA.", explicit_lyrics: true, upc: "1" }, "track"), { title: "DNA.", artist: "", type: "track" });
+  assert.deepEqual(parse.deezer({ title: "DNA.", explicit_lyrics: true, upc: "1" }, "track"), { title: "DNA.", artist: "", type: "track", explicit: true });
 
   const apple = (name: string) => parse.appleMusic(JSON.parse(fixture(name)), "album")?.explicit;
   assert.equal(apple("itunes-lookup-album-damn-clean.json"), false);
@@ -296,4 +296,59 @@ test("each album link says its edition where its service does", () => {
   // No songs listed says nothing, and a song or a playlist has no edition.
   assert.deepEqual(parse.spotify(EMBED.replace(/"trackList": \[.*\]/s, '"trackList": []'), "album"), { title: "DAMN.", artist: "Kendrick Lamar", type: "album" });
   assert.equal(parse.spotify(EMBED, "playlist")?.explicit, undefined);
+});
+
+const SONG = "https://www.deezer.com/track/123";
+const cleanSong = { title: "Song", artist: { name: "Band" }, duration: 186, explicit_lyrics: false, isrc: "US0000000001" };
+const explicitSong = { ...cleanSong, explicit_lyrics: true, isrc: "US0000000002" };
+const cleanCopy = { id: 1, title: "Song", artists: [{ name: "Band" }], duration: 186, explicit: false, popularity: 10 };
+const explicitCopy = { ...cleanCopy, id: 2, explicit: true, popularity: 90 };
+const trackOnTidal = (id: number): Decision => ({ kind: "go", how: "exact", url: `https://tidal.com/browse/track/${id}` });
+
+function recordings(own: Answer, reissue: object[] = [], source: object = cleanSong): Internet {
+  return internet([
+    ["https://api.deezer.com/track/123", JSON.stringify(source)],
+    ["https://api.deezer.com/search/track", JSON.stringify({ data: [explicitSong, cleanSong, { ...cleanSong, isrc: "US0000000003" }] })],
+    ["https://api.tidal.com/v1/tracks?isrc=US0000000001&", own],
+    ["https://api.tidal.com/v1/tracks?isrc=US0000000002&", JSON.stringify({ items: [explicitCopy] })],
+    ["https://api.tidal.com/v1/tracks?isrc=US0000000003&", JSON.stringify({ items: reissue })],
+  ]);
+}
+
+test("a Deezer song opens its own recording on TIDAL without searching by name", async () => {
+  const net = recordings(JSON.stringify({ items: [explicitCopy, cleanCopy] }), [], { ...cleanSong, isrc: " US0000000001 " });
+  assert.deepEqual(await onTidal(SONG, net), trackOnTidal(1));
+  assert.ok(!searched(net));
+  assert.deepEqual(net.asked.map((url) => new URL(url).searchParams.get("isrc")), [null, cleanSong.isrc]);
+});
+
+test("a song missing under its ISRC can open another release of its edition, never the other edition", async () => {
+  const other = JSON.stringify({ items: [explicitCopy, { ...explicitCopy, explicit: null, isrc: explicitSong.isrc }, { ...cleanCopy, id: 4, duration: 300 }] });
+  const net = recordings(other, [explicitCopy, cleanCopy]);
+  assert.deepEqual(await onTidal(SONG, net), trackOnTidal(1));
+  assert.equal(net.asked.filter((url) => new URL(url).searchParams.get("isrc") === cleanSong.isrc).length, 1);
+  assert.deepEqual(await onTidal(SONG, recordings(other)), { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Song%20Band" });
+  assert.deepEqual(await onTidal(SONG, recordings("unreachable")), { kind: "leave" });
+  assert.deepEqual(await onTidal(SONG, recordings("unreachable", [cleanCopy])), trackOnTidal(1));
+  assert.deepEqual(await onTidal(SONG, recordings(other, [cleanCopy], { ...cleanSong, isrc: "" })), trackOnTidal(1));
+});
+
+test("a whole AC/DC credit on Deezer or TIDAL rules out a more popular Back In Black by DC", async () => {
+  const track = (name: string) => ({ title: "Back In Black", artist: { name }, duration: 255 });
+  const copy = (id: number, name: string, popularity: number) => ({ ...track(name), id, popularity });
+  const band = copy(1, "AC/DC", 10);
+  const other = copy(2, "DC", 90);
+  const find = (name: string, first: object[], second: object[]) => onTidal(SONG, internet([
+    ["https://api.deezer.com/track/123", JSON.stringify(track("AC/DC"))],
+    ["https://api.deezer.com/search/track", JSON.stringify({ data: [{ ...track("DC"), isrc: "A" }, { ...track(name), isrc: "B" }] })],
+    ["https://api.tidal.com/v1/tracks?isrc=A&", JSON.stringify({ items: first })],
+    ["https://api.tidal.com/v1/tracks?isrc=B&", JSON.stringify({ items: second })],
+  ]));
+  assert.deepEqual(await find("AC/DC", [other], [other, band]), trackOnTidal(1));
+  assert.deepEqual(await find("AC/DC", [other, band], []), trackOnTidal(1));
+  assert.deepEqual(await find("AC/DC", [other], [other, copy(3, "MAC/DC", 80), copy(1, "AC / DC & Guest", 10)]), trackOnTidal(1));
+  assert.deepEqual(await find("AC/DC", [other], [other]), { kind: "go", how: "search", url: "https://listen.tidal.com/search?q=Back%20In%20Black%20AC%2FDC" });
+  assert.deepEqual(await find("AC", [other], [band]), trackOnTidal(1));
+  // A longer take alone can't prove that a credit such as X/Y names one band.
+  assert.deepEqual(await find("AC", [other], [{ ...band, duration: 300 }]), trackOnTidal(2));
 });

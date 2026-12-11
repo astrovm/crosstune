@@ -721,7 +721,10 @@ class MetadataParsersTest {
         assertNull(MetadataParsers.deezer(json("""{"title":"DAMN.","upc":602557608724}"""), ItemType.ALBUM)?.upc)
         // Only an album's: a song is found by its own code.
         val song = MetadataParsers.deezer(json("""{"title":"DNA.","explicit_lyrics":true,"upc":"602557608717"}"""), ItemType.TRACK)
-        assertEquals(null to null, song?.explicit to song?.upc)
+        assertEquals(true to null, song?.explicit to song?.upc)
+        val cleanTrack = MetadataParsers.deezer(json("""{"title":"DNA.","explicit_lyrics":false,"isrc":" US0000000001 "}"""), ItemType.TRACK)
+        assertEquals(false to "US0000000001", cleanTrack?.explicit to cleanTrack?.isrc)
+        assertNull(MetadataParsers.deezer(json("""{"title":"DNA.","isrc":" "}"""), ItemType.TRACK)?.isrc)
 
         assertEquals(false, MetadataParsers.appleMusic(json(tidalFixture("itunes-lookup-album-damn-clean")), ItemType.ALBUM)?.explicit)
         assertEquals(true, MetadataParsers.appleMusic(json(tidalFixture("itunes-lookup-album-damn-explicit")), ItemType.ALBUM)?.explicit)
