@@ -8005,6 +8005,38 @@ class MainViewModelTest {
     }
 
     @Test
+    fun netEaseAccentsKeepManualTimingFromBeforeSeparateTimeFingerprints() {
+        val cache = LookupCache(File.createTempFile("lyrics", ".json").apply { deleteOnExit() }, Dispatchers.Unconfined)
+        val old = listOf(LyricLine(10_000, "Aqu estoy, nio"), LyricLine(20_000, "La cancion"))
+        val fixed = listOf(LyricLine(10_000, "Aquí estoy, niño"), LyricLine(20_000, "La canción"))
+        val key = RecordingKey.of(song)
+        val sheet = """{"words":"Aqu estoy, nio\nLa cancion","source":"netease","lines":[[10000,"Aqu estoy, nio"],[20000,"La cancion"]]}"""
+        runBlocking { cache.put("18\u0000$key", sheet) }
+        // v2.29.2 kept only a fingerprint of the lines with their times.
+        val entry = JSONObject("""{"words":"${wordsFingerprint(old)}","points":[[10000,12000]],"pace":0.97,"hand":true}""")
+        prefs().edit().putString("lyrics_sync", JSONObject().put(key, entry).toString()).commit()
+        SungStore(prefs()).save(song, old)
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/api/search/get" -> """{"result":{"songs":[{"id":2,"name":"Hush","artists":[{"name":"Band"}]}]}}"""
+                "/api/song/lyric" -> """{"lrc":{"lyric":"[00:10.00]Aquí estoy, niño\n[00:20.00]La canción"},"yrc":{"lyric":"[10000,3000](10000,600,0)Aqu (10600,600,0)estoy, (11200,600,0)nio\n[20000,3000](20000,600,0)La (20600,600,0)cancion"}}"""
+                else -> if (request.url.host == "lrclib.net") "[]" else """{"results":[]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined, cache = cache)
+        val model = playingModel(FakePlayback(), lyricsFinder = finder)
+        model.playerLyrics()
+        until("found the words") { model.uiState.lyrics.isNotEmpty() }
+        assertEquals(fixed.map { it.text }, model.uiState.lyricLines.map { it.text })
+        assertEquals(listOf(12_000L, 21_700L), model.uiState.lyricLines.map { it.timeMs })
+        assertTrue(model.uiState.lyricsSynced)
+        assertTrue(LyricsSyncStore(prefs()).byHand(song, fixed))
+        assertTrue(SungStore(prefs()).heard(song, fixed))
+        assertTrue(JSONObject(checkNotNull(prefs().getString("lyrics_sync", null))).getJSONObject(key).has("times"))
+    }
+
+    @Test
     fun linesPutInTimeByHandStayPutWhenAFixRespellsTheirWords() {
         val playback = FakePlayback()
         fun words(one: String, two: String) = """[{"trackName":"Hush","artistName":"Band","duration":200,"syncedLyrics":"[00:10.00] $one\n[00:20.00] $two\n[01:50.00] Three"}]"""

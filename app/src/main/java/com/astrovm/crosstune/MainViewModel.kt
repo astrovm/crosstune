@@ -3249,6 +3249,7 @@ internal class MainViewModel(
         lyricsFromFallback = look.fallback
         return when (val answer = look.lyrics) {
             is LyricsFinder.Lyrics.Found -> {
+                if (!look.fallback) lyricsFinder?.let { syncStore.recoverHandTiming(song, answer, it) }
                 if (answer.markedInstrumental) held(song, answer, look.final) else showWords(song, answer)
                 null
             }
