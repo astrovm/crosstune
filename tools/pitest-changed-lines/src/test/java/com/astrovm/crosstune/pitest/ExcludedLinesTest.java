@@ -87,6 +87,7 @@ public class ExcludedLinesTest {
         {"ExactMatcher.kt", "3025", "if (open < 1 || !title.endsWith(')')) return title"},
         {"ExactMatcher.kt", "3026", "if (!title[open - 1].isWhitespace()) return title"},
         {"ExactMatcher.kt", "3028", "if (')' in credit) return title"},
+        {"Playback.kt", "1593", "val kept = before?.takeIf { said > it.saidMs && playsOn(it, at) }"},
     };
 
     @Test
