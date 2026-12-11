@@ -40,7 +40,9 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -501,16 +503,11 @@ internal class MediaSessionPlayback(
     private val queueGraceMs = 1_500L
     /** Playback history of each watched YouTube Music session, guarded by [queueWatchers]. */
     private val adEnds = mutableMapOf<MediaSession.Token, YouTubeMusicAdEnd>()
-    /** Last playback state each watched session actually sent in a callback, guarded by [queueWatchers]. */
-    private val heardStates = mutableMapOf<MediaSession.Token, HeardState>()
     private val restarts = ConcurrentHashMap<MediaSession.Token, Long>()
-
-    /** Identity-compared holder for a callback state so [keptLength] knows when a new callback arrived. */
-    private class HeardState(val clock: PlaybackClock?)
-    private val unheard = HeardState(null)
 
     private fun watchQueue(controller: MediaController) = synchronized(queueWatchers) {
         val token = controller.sessionToken
+        if (token !in queueWatchers) shared.lengths.watch(token)
         queueWatchers[token] = (queueWatchers[token] ?: 0) + 1
         // Already on an ad as it's first watched, its end is seen against that. Watched again, what it says now is
         // taken as said: as its sessions change, the app's word of who sings a song can be lost on its way here,
@@ -527,7 +524,7 @@ internal class MediaSessionPlayback(
             queueWatchers.remove(token)
             queueMetadata.remove(token)
             adEnds.remove(token)
-            heardStates.remove(token)
+            shared.lengths.leave(token)
             restarts.remove(token)
         } else {
             queueWatchers[token] = remaining
@@ -603,9 +600,7 @@ internal class MediaSessionPlayback(
     /** Which item in its queue the session says it plays, as [reported]: told, so nothing is read; see [adStateArrived]. */
     private fun MediaController.stateArrived(reported: PlaybackState?) = synchronized(queueWatchers) {
         if (sessionToken !in queueWatchers) return@synchronized
-        val clock = reported?.saidClock()
-        val prev = heardStates[sessionToken]
-        if (prev == null || prev.clock != clock) heardStates[sessionToken] = HeardState(clock)
+        shared.lengths.heard(sessionToken, reported?.saidClock())
         if (reported == null || reported.activeQueueItemId == MediaSession.QueueItem.UNKNOWN_ID.toLong()) {
             queueMetadata.remove(sessionToken)
             return@synchronized
@@ -1077,6 +1072,11 @@ internal class MediaSessionPlayback(
     }
 
     private fun MediaController.clockCommand(command: String, position: Long? = null, act: MediaController.TransportControls.() -> Unit) {
+        noteCommand(command, position)
+        if (command == "play") modes.afterTold { controlling { transportControls.act() } } else transportControls.act()
+    }
+
+    private fun MediaController.noteCommand(command: String, position: Long? = null) {
         // Played or paused from Crosstune, a watched ask to repeat the song is no longer the latest.
         if (command != "seek") endRepeatWatch()
         clockLog.note("media_command", now) {
@@ -1085,9 +1085,23 @@ internal class MediaSessionPlayback(
             put("command", command)
             put("target_ms", position ?: org.json.JSONObject.NULL)
         }
-        // Played, or asked for a song or list, after what the app was told, as repeat off on its refusal, or it errs
-        // again with nothing watching.
-        if (command.startsWith("play")) modes.afterTold { controlling { transportControls.act() } } else transportControls.act()
+    }
+
+    /**
+     * Play goes after what the app was told, e.g. repeat off after a refusal. Wait for the command itself:
+     * an app already playing can keep playing the old song when asking for the new one fails.
+     */
+    private suspend fun MediaController.askToPlay(command: String, act: MediaController.TransportControls.() -> Unit): Boolean = try {
+        noteCommand(command)
+        suspendCancellableCoroutine<Unit> { sent ->
+            modes.afterTold {
+                if (sent.isActive) sent.resumeWith(runCatching { transportControls.act() })
+            }
+        }
+        true
+    } catch (failure: RuntimeException) {
+        if (failure is CancellationException) throw failure
+        false
     }
 
     override fun playApp(app: String, session: Int?) {
@@ -1099,7 +1113,7 @@ internal class MediaSessionPlayback(
 
     override suspend fun resume(song: MusicMetadata, app: String?, session: Int?): Boolean {
         val controller = runCatching { appFor(song, app = app, session = session) }.getOrNull() ?: return false
-        return watchStart(controller, mustStart = true, holdMs = playsOnMs) { controller.clockCommand("play") { play() } }
+        return watchStart(controller, mustStart = true, holdMs = playsOnMs) { controller.askToPlay("play") { play() } }
     }
 
     // Opened as from its icon, which brings back the screen it was on, song and all; a link would start it over.
@@ -1119,11 +1133,8 @@ internal class MediaSessionPlayback(
             // Back in front, YouTube Music puts the song where it was, paused; asked to play before that, it starts it over.
             withTimeoutOrNull(startMs) { back.await() }
             // While waiting, the app can lose its playback state or replace this session.
-            return runCatching {
-                val current = appFor(song, app = playing.packageName, token = playing.sessionToken, session = session) ?: return false
-                if (!mayPlay()) return false
-                current.clockCommand("play") { play() }
-            }.isSuccess
+            val current = runCatching { appFor(song, app = playing.packageName, token = playing.sessionToken, session = session) }.getOrNull() ?: return false
+            return mayPlay() && current.askToPlay("play") { play() }
         } finally {
             playing.unregisterCallback(callback)
         }
@@ -1309,7 +1320,7 @@ internal class MediaSessionPlayback(
      * One already playing, e.g. another song, is taken to go on with this one. One known to play only in front isn't asked unless it plays, in front.
      * Said to play, the last state it says within the next [holdMs] ms also has to be neither stopped nor failed, or it only plays in front.
      */
-    private suspend fun watchStart(asked: MediaController, mustStart: Boolean, holdMs: Long = 0, ask: () -> Unit): Boolean {
+    private suspend fun watchStart(asked: MediaController, mustStart: Boolean, holdMs: Long = 0, ask: suspend () -> Boolean): Boolean {
         // Known to play only in front, it isn't asked from behind again: YouTube Music, stopped, opens itself on the song from the start.
         if (mustStart && asked.packageName in onlyInFront && asked.playbackStateNow?.state != PlaybackState.STATE_PLAYING) return false
         val states = Channel<Int?>(Channel.UNLIMITED)
@@ -1321,7 +1332,7 @@ internal class MediaSessionPlayback(
         // Listening before it's asked, so an answer that comes at once isn't missed.
         if (mustStart) asked.registerCallback(callback, handler)
         try {
-            if (runCatching(ask).isFailure) return false
+            if (!ask()) return false
             if (!mustStart) return true
             val said = states.receiveAsFlow()
             val started = asked.playbackStateNow?.state == PlaybackState.STATE_PLAYING ||
@@ -1344,15 +1355,15 @@ internal class MediaSessionPlayback(
     }
 
     // Asked the way a voice assistant asks, which music apps answer without coming to the front.
-    private fun ask(asked: MediaController, song: MusicMetadata, link: String?) {
+    private suspend fun ask(asked: MediaController, song: MusicMetadata, link: String?): Boolean {
         val wanted = Bundle().apply {
             putString(MediaStore.EXTRA_MEDIA_FOCUS, MediaStore.Audio.Media.ENTRY_CONTENT_TYPE)
             putString(MediaStore.EXTRA_MEDIA_TITLE, song.title)
             putString(MediaStore.EXTRA_MEDIA_ARTIST, song.artist)
         }
         // YouTube Music says it plays what's asked for by name, but doesn't; a link of its own it plays.
-        if (link != null && MusicService.ofPackage(asked.packageName) == MusicService.YOUTUBE_MUSIC) asked.clockCommand("play_from_uri") { playFromUri(Uri.parse(link), Bundle()) }
-        else asked.clockCommand("play_from_search") { playFromSearch(searchQuery(song), wanted) }
+        return if (link != null && MusicService.ofPackage(asked.packageName) == MusicService.YOUTUBE_MUSIC) asked.askToPlay("play_from_uri") { playFromUri(Uri.parse(link), Bundle()) }
+        else asked.askToPlay("play_from_search") { playFromSearch(searchQuery(song), wanted) }
     }
 
     // The app may be installed as a build patched from it, under a name of its own, or as its TV app.
@@ -1473,7 +1484,7 @@ internal class MediaSessionPlayback(
         late.keys.retainAll(active)
         covers.retainSessions(active)
         modes.retain(active)
-        synchronized(queueWatchers) { saidLengths.keys.retainAll(active) }
+        shared.lengths.retain(active)
     }
 
     /**
@@ -1588,24 +1599,6 @@ internal class MediaSessionPlayback(
         packageName,
     )
 
-    /** What each session last said of how long what it plays is, guarded by [queueWatchers]; see [keptLength]. */
-    private val saidLengths = mutableMapOf<MediaSession.Token, SaidLength>()
-
-    /**
-     * How long a session said [item] (title and artist) is, [saidMs], and where it was then, [at]. Once it said
-     * longer as it played on, [keptMs] is how long it said first. [heard] is the callback state holder when watched
-     * (with [unheard] before any callback arrives), and [advanced] notes a fresh forward playback callback seen before
-     * a longer length arrived.
-     */
-    private data class SaidLength(
-        val item: List<String?>,
-        val saidMs: Long,
-        val keptMs: Long?,
-        val at: PlaybackClock?,
-        val heard: HeardState?,
-        val advanced: Boolean = false,
-    )
-
     /**
      * How long the song is, as its session said first, while it plays on. A radio app without a media ID can say how
      * long its stream has played, and a little more, as the song's length, and longer each minute the same song plays
@@ -1621,65 +1614,8 @@ internal class MediaSessionPlayback(
 
     private fun MediaController.keptLength(metadata: MediaMetadata, said: Long): Long {
         if (!canKeepLength(metadata)) return said
-        val item = listOf(MediaMetadata.METADATA_KEY_TITLE, MediaMetadata.METADATA_KEY_ARTIST).map(metadata::getString)
-        return synchronized(queueWatchers) {
-            val before = saidLengths[sessionToken]?.takeIf { it.item == item }
-            val (heard, at) = currentClock()
-            if (before == null) {
-                saidLengths[sessionToken] = SaidLength(item, said, null, at, heard)
-                return@synchronized said
-            }
-            val freshState = isFreshState(before, heard, at)
-            when {
-                said - before.saidMs > ExactMatcher.SAME_LENGTH_MS -> {
-                    val continued = if (freshState) playsOn(before.at, at) else before.advanced
-                    val kept = if (continued) before.keptMs ?: before.saidMs else null
-                    saidLengths[sessionToken] = SaidLength(item, said, kept, at, heard)
-                    kept ?: said
-                }
-                abs(said - before.saidMs) <= ExactMatcher.SAME_LENGTH_MS ->
-                    updateUnchangedLength(before, said, heard, at, freshState)
-                else -> {
-                    saidLengths[sessionToken] = SaidLength(item, said, null, at, heard)
-                    said
-                }
-            }
-        }
-    }
-
-    /** Whether [heard]/[at] is a new playback state relative to [before]; [unheard] is never fresh (Android 16 projection). */
-    private fun isFreshState(before: SaidLength, heard: HeardState?, at: PlaybackClock?): Boolean =
-        if (heard == null) before.heard != null || at != before.at else heard !== unheard && heard !== before.heard
-
-    /** Refreshes [before]'s clock when duration stays within 8 s (pauses, resumes, speed changes, or restarts). */
-    private fun MediaController.updateUnchangedLength(
-        before: SaidLength,
-        said: Long,
-        heard: HeardState?,
-        at: PlaybackClock?,
-        freshState: Boolean,
-    ): Long {
-        if (!freshState) {
-            if (heard === unheard && before.heard !== unheard) {
-                saidLengths[sessionToken] = before.copy(at = at, heard = unheard, advanced = false)
-            }
-            return before.keptMs ?: said
-        }
-        val restarted = before.keptMs != null && at?.positionMs == 0L
-        val kept = if (restarted) null else before.keptMs
-        saidLengths[sessionToken] = before.copy(keptMs = kept, at = at, heard = heard, advanced = playsOn(before.at, at))
-        return kept ?: said
-    }
-
-    /**
-     * Playback clock for [keptLength] (called under [queueWatchers]): when watched, uses the last real callback state
-     * (ignoring Android 16's synthetic projection in [getPlaybackState]); before any callback arrives, seeds from
-     * [playbackStateNow] with [unheard] so a metadata-only update cannot look like a fresh playback state.
-     */
-    private fun MediaController.currentClock(): Pair<HeardState?, PlaybackClock?> {
-        if (sessionToken !in queueWatchers) return null to playbackStateNow?.saidClock()
-        val heard = heardStates[sessionToken]
-        return if (heard != null) heard to heard.clock else unheard to playbackStateNow?.saidClock()
+        val state = playbackStateNow
+        return shared.lengths.of(sessionToken, metadata, state?.activeQueueItemId, state?.saidClock(), said, now())
     }
 
     /** Where this state says what plays is, when it says. */
@@ -1688,15 +1624,6 @@ internal class MediaSessionPlayback(
     /** Where this state says what plays is: from when it last said so, as since then it moved on at its own speed. */
     private fun PlaybackState.clock(): PlaybackClock =
         PlaybackClock(position, lastPositionUpdateTime.takeIf { it > 0 } ?: now(), playbackSpeed.takeIf { it > 0f } ?: 1f, state == PlaybackState.STATE_PLAYING)
-
-    /**
-     * Whether an app said where it played on to, [later], since it said where it was [was]: playing continuously,
-     * further on than it said then, and no further behind where it was going than an app may be late to say so.
-     */
-    private fun playsOn(was: PlaybackClock?, later: PlaybackClock?): Boolean {
-        if (was?.playing != true || later?.playing != true || later.positionMs <= was.positionMs) return false
-        return later.positionAt(now()) >= was.positionAt(now()) - STALE_CLOCK_MS
-    }
 
     /**
      * How long the song is, when it's an ad that plays: free YouTube Music plays its ads under the next
@@ -1748,7 +1675,7 @@ internal class MediaSessionPlayback(
         val asked = runCatching { activeSessions() }.getOrDefault(emptyList()).firstOrNull { sameApp(app, it.packageName, context::hasApp) }
             ?: waker.wake(MusicService.appsFor(app))
             ?: return false
-        return watchStart(asked, mustStart) { asked.clockCommand("play_from_uri") { playFromUri(Uri.parse(link), Bundle()) } }
+        return watchStart(asked, mustStart) { asked.askToPlay("play_from_uri") { playFromUri(Uri.parse(link), Bundle()) } }
     }
 
     /** What [read] says, again whenever an app starts, pauses, stops, changes songs or its queue. */

@@ -256,7 +256,7 @@ final class AppMutationExclusions {
         place("NativeWhisper.kt", "NativeWhisper$Jni", "open", 45, "override fun open(path: String) = nativeOpen(path)", "d6dc0296d2b8"),
         place("NativeWhisper.kt", "NativeWhisper$Jni", "words", 47, "whisper.nativeWords(handle, samples, language, threads)", "f3aaa0559cdd"),
         place("OpenSongActivity.kt", "OpenSongActivity", "onCreate", 16, "super.onCreate(savedInstanceState)", "eb4f52b99eca"),
-        place("Playback.kt", "MediaSessionPlayback", "scheduleQueueRefresh", 653, "}.filter { it > after }.minOrNull()", "afec12a433a5"),
+        place("Playback.kt", "MediaSessionPlayback", "scheduleQueueRefresh", 648, "}.filter { it > after }.minOrNull()", "afec12a433a5"),
         place("PlayerScreen.kt", "PlayerScreenKt", "PlayerScreen$lambda$16", 168, "val tint by animateColorAsState(", "507741bda656"),
         place("PracticeList.kt", "ComposableSingletons$PracticeListKt", "lambda_1726700978$lambda$0", 75, "AppIcon(R.drawable.ic_school, contentDescription = null, tin", "2f8375c7aac7"),
         place("PracticeList.kt", "PracticeListKt", "PracticeList$lambda$19", 77, "HorizontalDivider(modifier = Modifier.padding(vertical = 4.d", "73c8b1f535c0"),
