@@ -63,7 +63,7 @@ internal object AppLanguage {
         if (sdk >= Build.VERSION_CODES.TIRAMISU) {
             context.getSystemService(LocaleManager::class.java).applicationLocales.toLanguageTags().ifEmpty { null }
         } else {
-            preferences(context).getString(KEY, null)
+            context.appPreferences().getString(KEY, null)
         }
 
     @SuppressLint("NewApi")
@@ -73,7 +73,7 @@ internal object AppLanguage {
             activity.getSystemService(LocaleManager::class.java).applicationLocales =
                 if (tag == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)
         } else {
-            preferences(activity).edit { if (tag == null) remove(KEY) else putString(KEY, tag) }
+            activity.appPreferences().edit { if (tag == null) remove(KEY) else putString(KEY, tag) }
             if (recreate) activity.recreate()
         }
     }
@@ -92,7 +92,7 @@ internal object AppLanguage {
      */
     fun wrap(base: Context, sdk: Int = Build.VERSION.SDK_INT): Context {
         if (sdk >= Build.VERSION_CODES.TIRAMISU) return base
-        return inLanguage(base, preferences(base).getString(KEY, null) ?: return base)
+        return inLanguage(base, base.appPreferences().getString(KEY, null) ?: return base)
     }
 
     /**
@@ -118,7 +118,4 @@ internal object AppLanguage {
         val locale = Locale.forLanguageTag(tag)
         return locale.getDisplayName(locale).replaceFirstChar { it.titlecase(locale) }
     }
-
-    private fun preferences(context: Context) =
-        context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
 }

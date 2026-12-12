@@ -141,7 +141,7 @@ class MainActivity : ComponentActivity() {
                     ),
                     SongSearcher(client, ioDispatcher = networkDispatcher),
                     playback,
-                    getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE),
+                    appPreferences(),
                     LinkInterception(applicationContext),
                     artwork,
                     hearingFactory?.invoke().let { hearing ->
@@ -174,7 +174,7 @@ class MainActivity : ComponentActivity() {
                     sungReadings = SungReadings(client, cache("sung_readings.json", maxEntries = 300), networkDispatcher),
                     uniDic = uniDicFactory(applicationContext, client),
                     updates = UpdateChecker(
-                        client, getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE), version
+                        client, appPreferences(), version
                     ).takeIf { checksForUpdates(applicationContext) },
                     mayCalibrate = { checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
                     mayCapture = { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && PlaybackCapture.allowed(applicationContext) },
@@ -271,7 +271,7 @@ class MainActivity : ComponentActivity() {
     private val reminderPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) remindersOn()
         else if (!shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
-            getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).edit().putBoolean(KEY_REMINDER_DENIED, true).apply()
+            appPreferences().edit().putBoolean(KEY_REMINDER_DENIED, true).apply()
         }
     }
 
@@ -330,7 +330,7 @@ class MainActivity : ComponentActivity() {
      */
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
-            getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).edit().putBoolean(KEY_MICROPHONE_DENIED, true).apply()
+            appPreferences().edit().putBoolean(KEY_MICROPHONE_DENIED, true).apply()
         }
         viewModel.refreshMicrophone()
         if (granted) listenFor(afterMicrophone) else if (afterMicrophone != MicrophoneFor.ALLOW) viewModel.showError(AppError.MICROPHONE)
@@ -383,7 +383,7 @@ class MainActivity : ComponentActivity() {
         /** Whether the microphone may be used, Android still asks for it, or it's turned down for good. */
         private fun microphoneAccess(context: Context): MicAccess = when {
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> MicAccess.ALLOWED
-            context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).getBoolean(KEY_MICROPHONE_DENIED, false) -> MicAccess.DENIED
+            context.appPreferences().getBoolean(KEY_MICROPHONE_DENIED, false) -> MicAccess.DENIED
             else -> MicAccess.ASKABLE
         }
         /** When the last clip Crosstune looked at, or copied itself, was copied. */
@@ -502,7 +502,7 @@ class MainActivity : ComponentActivity() {
                 CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                 lookupDispatcher,
                 app::hasApp,
-                { app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).getBoolean(MainViewModel.KEY_WAKES_FOR_NEXT_SONG, false) }
+                { app.appPreferences().getBoolean(MainViewModel.KEY_WAKES_FOR_NEXT_SONG, false) }
             )
         }
 
@@ -616,7 +616,7 @@ class MainActivity : ComponentActivity() {
          * heard, else the visuals' tap. One recipe for both, and for `CaptureCheck`, which measures it on a phone.
          */
         internal fun playedHearing(context: Context): Microphone =
-            CleanFirst(cleanSoundFactory(context), PlayedSound(soundTapFactory, context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE)))
+            CleanFirst(cleanSoundFactory(context), PlayedSound(soundTapFactory, context.appPreferences()))
 
         /**
          * What hears the words sung in what the phone plays: whisper.cpp's model, fetched once on an
@@ -669,7 +669,7 @@ class MainActivity : ComponentActivity() {
 
         /** Whether the widgets show the cover at [url]: it's one of Recent's. */
         private suspend fun recentShows(context: Context, url: String): Boolean = withContext(Dispatchers.IO) {
-            HistoryStore(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).load().any { it.metadata.artworkUrl == url }
+            HistoryStore(context.appPreferences()).load().any { it.metadata.artworkUrl == url }
         }
 
         /** Whether the phone reaches the internet, as Android says, unless a test says. */
@@ -1044,7 +1044,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun refresh() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).edit().remove(KEY_MICROPHONE_DENIED).apply()
+            appPreferences().edit().remove(KEY_MICROPHONE_DENIED).apply()
         }
         viewModel.refreshSystemState()
         viewModel.refreshFollowing()
@@ -1102,7 +1102,7 @@ class MainActivity : ComponentActivity() {
             if (!viewModel.fixInOneTap(OneTapFix.FLOAT) { float() }) viewModel.fixSteps(listOf(Need.Float))
             return
         }
-        val prefs = getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE)
+        val prefs = appPreferences()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !prefs.getBoolean(KEY_ASKED_NOTIFICATIONS, false) &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -1118,7 +1118,7 @@ class MainActivity : ComponentActivity() {
      * settings, and on once back if they were allowed there.
      */
     private fun remind() {
-        val denied = getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).getBoolean(KEY_REMINDER_DENIED, false)
+        val denied = appPreferences().getBoolean(KEY_REMINDER_DENIED, false)
         val asks = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !denied && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         when {
             viewModel.uiState.reminder.allowed -> remindersOn()
@@ -1141,7 +1141,7 @@ class MainActivity : ComponentActivity() {
         if (viewModel.uiState.reminder.exact) return
         // With Shizuku or root it's allowed in one tap, the tap that turned them on, so it's never asked.
         if (viewModel.fixInOneTap(OneTapFix.EXACT)) return
-        val prefs = getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE)
+        val prefs = appPreferences()
         if (!prefs.getBoolean(KEY_ASKED_EXACT_ALARMS, false)) {
             prefs.edit().putBoolean(KEY_ASKED_EXACT_ALARMS, true).apply()
             openExactAlarmPage()
@@ -1283,7 +1283,7 @@ class MainActivity : ComponentActivity() {
      * a question Android is still asking.
      */
     private fun askMicrophoneOnce() {
-        val prefs = getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE)
+        val prefs = appPreferences()
         if (prefs.getBoolean(KEY_ASKED_MICROPHONE, false)) return
         prefs.edit().putBoolean(KEY_ASKED_MICROPHONE, true).apply()
         if (microphoneAccess(this) == MicAccess.ASKABLE) withMicrophone(MicrophoneFor.ALLOW)
@@ -1353,7 +1353,7 @@ class MainActivity : ComponentActivity() {
     private fun pasteFreshCopy() {
         if (!viewModel.readyForCopy) return
         val description = getSystemService(ClipboardManager::class.java)?.primaryClipDescription ?: return
-        val prefs = getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE)
+        val prefs = appPreferences()
         val copiedAt = description.timestamp
         if (!isFreshCopy(copiedAt, prefs.getLong(KEY_CLIP_SEEN, 0L), System.currentTimeMillis())) return
         prefs.edit().putLong(KEY_CLIP_SEEN, copiedAt).apply()
@@ -1486,7 +1486,7 @@ class MainActivity : ComponentActivity() {
         val clipboard = getSystemService(ClipboardManager::class.java) ?: return
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
         // Copied here, it's not pasted back on coming back.
-        getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).edit().putLong(KEY_CLIP_SEEN, System.currentTimeMillis()).apply()
+        appPreferences().edit().putLong(KEY_CLIP_SEEN, System.currentTimeMillis()).apply()
         // Android 13+ shows its own confirmation whenever the clipboard changes.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             Toast.makeText(this, AppLanguage.words(applicationContext).getString(confirmationRes), Toast.LENGTH_SHORT).show()

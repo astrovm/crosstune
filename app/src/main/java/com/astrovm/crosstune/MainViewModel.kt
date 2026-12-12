@@ -213,6 +213,7 @@ internal class MainViewModel(
 
 
     private val historyStore = HistoryStore(preferences)
+    private val visualsStore = VisualsStore(preferences)
     private val savedLinesStore = SavedLinesStore(preferences)
     /** Keep a translation behind a pending move, so it finds the line under its new words. */
     private val savedLineUpdates = Mutex()
@@ -251,9 +252,7 @@ internal class MainViewModel(
     private val pace get() = if (leadSpeedTaken) 1.0 else wordsPace
 
     /** The words of the songs shown lately, by recording, the last one shown last. */
-    private val kept = object : LinkedHashMap<String, KeptWords>(KEPT_SONGS, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, KeptWords>) = size > KEPT_SONGS
-    }
+    private val kept = RecentMap<String, KeptWords>(KEPT_SONGS)
     private val destinationStore = DestinationStore(preferences, { linkState?.apps.orEmpty() }, interception::isInstalled)
 
     init {
@@ -335,46 +334,22 @@ internal class MainViewModel(
             offlineLikes = preferences.getBoolean(OfflineKeeping.KEY_OFFLINE_LIKES, true),
             wakesForNextSong = preferences.getBoolean(KEY_WAKES_FOR_NEXT_SONG, false),
             onlyMusicVideos = preferences.getBoolean(KEY_ONLY_MUSIC_VIDEOS, true),
-            theme = ThemeMode.entries.firstOrNull { it.name == preferences.getString(KEY_THEME, null) } ?: ThemeMode.SYSTEM,
+            theme = preferences.choice(KEY_THEME, ThemeMode.entries, ThemeMode.SYSTEM),
             palette = savedPalette(preferences.getString(KEY_PALETTE, null)),
             pureBlack = preferences.getBoolean(KEY_PURE_BLACK, false),
             playingBar = preferences.getBoolean(KEY_PLAYING_BAR, true),
             linesEarlyMs = preferences.getLong(KEY_LINES_EARLY, LINES_EARLY_MS),
             visuals = preferences.getBoolean(KEY_VISUALS, true),
             visualsShade = preferences.getFloat(KEY_VISUALS_SHADE, DEFAULT_VISUALS_SHADE),
-            visualsSettings = VisualsStore(preferences).load(),
+            visualsSettings = visualsStore.load(),
             canFollowApps = playback?.hasAccess() == true,
             followRestricted = playback?.restricted() == true,
-            notFoundAction = NotFoundAction.entries.firstOrNull { it.name == preferences.getString(KEY_NOT_FOUND, null) } ?: NotFoundAction.ASK,
+            notFoundAction = preferences.choice(KEY_NOT_FOUND, NotFoundAction.entries, NotFoundAction.ASK),
             chords = ChordsState(on = preferences.getBoolean(KEY_CHORDS, false)),
             autoReports = autoReports.allowed,
             cardTypes = loadCardTypes(preferences),
-            learning = Learning(
-                readings = preferences.getBoolean(KEY_READINGS, true),
-                romanized = preferences.getBoolean(KEY_ROMANIZED, false),
-                translation = preferences.getBoolean(KEY_TRANSLATION, false),
-                chatGptTranslation = preferences.getBoolean(KEY_TRANSLATION_CHATGPT, true),
-                into = preferences.getString(KEY_TRANSLATE_INTO, null)?.let(AppLanguage::translationTag),
-                untranslated = preferences.getStringSet(KEY_UNTRANSLATED, null).orEmpty().filter { it in AppLanguage.untranslatedTags }.toSet(),
-                readingScale = preferences.getFloat(KEY_READING_SCALE, READING_SCALE).coerceIn(MIN_READING_SCALE, MAX_READING_SCALE),
-                wordsScale = preferences.getFloat(KEY_WORDS_SCALE, 1f).coerceIn(MIN_WORDS_SCALE, MAX_WORDS_SCALE),
-                // Until it's set, it's as big as the words, as it was when they went together.
-                translationScale = preferences.getFloat(KEY_TRANSLATION_SCALE, preferences.getFloat(KEY_WORDS_SCALE, 1f)).coerceIn(MIN_WORDS_SCALE, MAX_WORDS_SCALE),
-                centered = if (preferences.contains(KEY_WORDS_CENTERED)) preferences.getBoolean(KEY_WORDS_CENTERED, false) else null,
-                wordsAs = WordsAs.entries.firstOrNull { it.name == preferences.getString(KEY_WORDS_AS, null) } ?: WordsAs.WRITTEN,
-                romajiTyped = preferences.getBoolean(KEY_ROMAJI_TYPED, false),
-                katakanaAsHiragana = preferences.getBoolean(KEY_KATAKANA_AS_HIRAGANA, false)
-            ),
-            floating = FloatingOptions(
-                background = preferences.getFloat(KEY_FLOATING_BACKGROUND, FloatingOptions().background),
-                scale = preferences.getFloat(KEY_FLOATING_SCALE, 1f),
-                previousLine = preferences.getBoolean(KEY_FLOATING_PREVIOUS_LINE, false),
-                nextLine = preferences.getBoolean(KEY_FLOATING_NEXT_LINE, true),
-                locked = preferences.getBoolean(KEY_FLOATING_LOCKED, false),
-                left = preferences.getInt(KEY_FLOATING_LEFT, -1),
-                top = preferences.getInt(KEY_FLOATING_TOP, -1),
-                visuals = preferences.getBoolean(KEY_FLOATING_VISUALS, false)
-            ),
+            learning = loadLearning(),
+            floating = preferences.floatingOptions(),
             showLinkSettingsHelper = !preferences.getBoolean(KEY_LINK_SETTINGS_HELPER_DISMISSED, false),
             dismissedNotices = preferences.getStringSet(KEY_DISMISSED_NOTICES, null).orEmpty().toSet(),
             history = historyStore.load(),
@@ -416,8 +391,6 @@ internal class MainViewModel(
     /** Whether there's one tap now, and through what, or Shizuku stopped, which takes it away. */
     private fun UiState.withOneTap(): UiState =
         copy(canSetUpInOneTap = oneTap?.available() == true, oneTapRoot = oneTap?.root() == true, shizukuStopped = oneTap?.shizukuStopped() == true)
-
-    private val visualsStore = VisualsStore(preferences)
 
     /** Visuals settings changed, here or by the visuals themselves, e.g. one found too slow, show at once. */
     private val visualsChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -605,6 +578,28 @@ internal class MainViewModel(
             }
         }
     }
+
+    private fun loadLearning(): Learning {
+        val wordsScale = preferences.getFloat(KEY_WORDS_SCALE, 1f).coerceIn(MIN_WORDS_SCALE, MAX_WORDS_SCALE)
+        return Learning(
+            readings = preferences.getBoolean(KEY_READINGS, true),
+            romanized = preferences.getBoolean(KEY_ROMANIZED, false),
+            translation = preferences.getBoolean(KEY_TRANSLATION, false),
+            chatGptTranslation = preferences.getBoolean(KEY_TRANSLATION_CHATGPT, true),
+            into = preferences.getString(KEY_TRANSLATE_INTO, null)?.let(AppLanguage::translationTag),
+            untranslated = knownLanguages(preferences.getStringSet(KEY_UNTRANSLATED, null).orEmpty()),
+            readingScale = preferences.getFloat(KEY_READING_SCALE, READING_SCALE).coerceIn(MIN_READING_SCALE, MAX_READING_SCALE),
+            wordsScale = wordsScale,
+            // Until it's set, it's as big as the words, as it was when they went together.
+            translationScale = preferences.getFloat(KEY_TRANSLATION_SCALE, wordsScale).coerceIn(MIN_WORDS_SCALE, MAX_WORDS_SCALE),
+            centered = if (preferences.contains(KEY_WORDS_CENTERED)) preferences.getBoolean(KEY_WORDS_CENTERED, false) else null,
+            wordsAs = preferences.choice(KEY_WORDS_AS, WordsAs.entries, WordsAs.WRITTEN),
+            romajiTyped = preferences.getBoolean(KEY_ROMAJI_TYPED, false),
+            katakanaAsHiragana = preferences.getBoolean(KEY_KATAKANA_AS_HIRAGANA, false)
+        )
+    }
+
+    private fun knownLanguages(languages: Set<String>) = languages.filterTo(mutableSetOf()) { it in AppLanguage.untranslatedTags }
 
     private fun updateLearning(change: Learning.() -> Learning) {
         uiState = uiState.copy(learning = uiState.learning.change())
@@ -4833,7 +4828,7 @@ internal class MainViewModel(
     private fun mayGuessLead(app: Following) = app.video && appLeadMs == null && shownPoints.isEmpty() && !songMayNotHaveStarted()
 
     /** Takes how far [app]'s video is ahead of [song] from its last hearing, when that's a lead a video could have. */
-    private fun guessLead(app: Following, song: MusicMetadata) = guessLead(app, heardClock?.takeIf { heardSong?.let { sameSong(it, song) } == true && now() - heardAtMs <= HEARD_LATELY_MS })
+    private fun guessLead(app: Following, song: MusicMetadata) = guessLead(app, heardClock?.takeIf { isHeard(song) && now() - heardAtMs <= HEARD_LATELY_MS })
 
     private fun guessLead(app: Following, heard: PlaybackClock?) {
         val at = heard?.takeIf { it.playing && app.clock.playing } ?: return
@@ -5317,16 +5312,7 @@ internal class MainViewModel(
      */
     fun setFloating(options: FloatingOptions, save: Boolean) {
         uiState = uiState.copy(floating = options)
-        if (save) preferences.edit {
-            putFloat(KEY_FLOATING_BACKGROUND, options.background)
-            putFloat(KEY_FLOATING_SCALE, options.scale)
-            putBoolean(KEY_FLOATING_PREVIOUS_LINE, options.previousLine)
-            putBoolean(KEY_FLOATING_NEXT_LINE, options.nextLine)
-            putBoolean(KEY_FLOATING_LOCKED, options.locked)
-            putInt(KEY_FLOATING_LEFT, options.left)
-            putInt(KEY_FLOATING_TOP, options.top)
-            putBoolean(KEY_FLOATING_VISUALS, options.visuals)
-        }
+        if (save) preferences.saveFloatingOptions(options)
     }
 
     fun setCanFloatOverApps(can: Boolean) {
@@ -6697,7 +6683,7 @@ internal class MainViewModel(
 
     /** Leaves songs in [languages], of [AppLanguage.untranslatedTags], untranslated from now on. */
     fun setUntranslated(languages: Set<String>) {
-        val untranslated = languages.filter { it in AppLanguage.untranslatedTags }.toSet()
+        val untranslated = knownLanguages(languages)
         preferences.edit { putStringSet(KEY_UNTRANSLATED, untranslated) }
         // The song shown may be in one of them now, or not any more.
         translateAgain(uiState.learning.copy(untranslated = untranslated))
@@ -7271,14 +7257,6 @@ internal class MainViewModel(
         private const val KEY_WORDS_CENTERED = "words_centered"
         private const val KEY_TRANSLATION_SCALE = "translation_scale"
         private const val KEY_CHATGPT_WELCOMED = "chatgpt_welcomed"
-        private const val KEY_FLOATING_BACKGROUND = "floating_background"
-        private const val KEY_FLOATING_SCALE = "floating_scale"
-        private const val KEY_FLOATING_PREVIOUS_LINE = "floating_previous_line"
-        private const val KEY_FLOATING_LEFT = "floating_left"
-        private const val KEY_FLOATING_VISUALS = "floating_visuals"
-        private const val KEY_FLOATING_NEXT_LINE = "floating_next_line"
-        private const val KEY_FLOATING_LOCKED = "floating_locked"
-        private const val KEY_FLOATING_TOP = "floating_top"
 
         /** How far apart two hearings of a song can be and still be the same place in it. */
         const val STEADY_MS = 2_000L
