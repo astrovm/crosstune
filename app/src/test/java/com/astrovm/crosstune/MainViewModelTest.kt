@@ -4746,6 +4746,45 @@ class MainViewModelTest {
     }
 
     @Test
+    fun choosingAnOldRepeatSurvivesReopeningAndCannotBeChangedByALateTap() {
+        val store = SavedLinesStore(prefs())
+        val old = SavedLine("Bring me home", title = song.title, artist = song.artist)
+        val other = old.copy(artist = "Another band")
+        val unique = old.copy(text = "One more verse")
+        val opening = old.copy(text = "After dark")
+        store.addAll(listOf(unique, other, old, opening))
+        val chorus = listOf(opening.text, old.text, "Before dawn")
+        val timed = chorus + chorus + unique.text
+        fun open() = timedByACopy(
+            words = chorus + "" + chorus + unique.text,
+            copy = timed.mapIndexed { i, text -> "[00:${10 + 5 * i}.00] $text" }.joinToString("\\n")
+        )
+        val model = open()
+        val cues = model.uiState.lyricLines
+        assertEquals(40_000L, model.uiState.savedLines.single { it.text == unique.text }.startMs)
+        fun card() = store.load().single { it.isSame(old) }
+        val saved = card()
+        assertFalse(saved.timed)
+        model.useLineTime(model.uiState.savedLines.single { it.isSame(opening) }, cues.first())
+        assertEquals(10_000L, store.load().single { it.isSame(opening) }.startMs)
+        model.useLineTime(other, cues[4])
+        model.useLineTime(saved, cues[4].copy(timeMs = 30_001))
+        assertEquals(saved, card())
+        model.useLineTime(saved, cues[4])
+        assertEquals(30_000L, card().startMs)
+        assertEquals(35_000L, card().endMs)
+        model.useLineTime(saved, cues[1])
+        model.dismissLyrics()
+        model.useLineTime(saved, cues[1])
+        assertFalse(store.load().single { it.isSame(other) }.timed)
+        val reopened = open()
+        val choice = reopened.uiState.savedLines.single { it.isSame(old) }
+        assertEquals(30_000L, choice.startMs)
+        assertEquals(35_000L, choice.endMs)
+        assertEquals(SavedRepeat.of(timed, 4, 1, 2), choice.repeat)
+    }
+
+    @Test
     fun aRepeatedLineKeepsItsOwnAudioWhenTimingDropsTheGapBetweenChoruses() {
         val chorus = listOf("After dark", "Bring me home", "Before dawn")
         val timed = chorus + chorus
@@ -8204,11 +8243,22 @@ class MainViewModelTest {
     /** Letras' words, kept with times from a YouTube Music sheet that couldn't place the first line. */
     private val partlyTimed = listOf(LyricLine.UNMATCHED_CUE to "Zero", 10_000L to "One", 20_000L to "Two", 110_000L to "Three")
 
-    private fun partlyTimedCache() = LookupCache(File.createTempFile("lyrics", ".json").apply { delete() }, Dispatchers.Unconfined).also { cache ->
+    private fun partlyTimedCache(partlyTimed: List<Pair<Long, String>> = this.partlyTimed) = LookupCache(File.createTempFile("lyrics", ".json").apply { delete() }, Dispatchers.Unconfined).also { cache ->
         val lines = JSONArray().apply { partlyTimed.forEach { (ms, text) -> put(JSONArray().put(ms).put(text)) } }
         val kept = JSONObject().put("words", partlyTimed.joinToString("\n") { it.second }).put("source", "letras, timed by youtube_music")
             .put("borrowed", true).put("lines", lines)
         runBlocking { cache.put("${LyricsFinder.cacheVersion(song)}\u0000${RecordingKey.of(song)}", kept.toString()) }
+    }
+
+    @Test
+    fun choosingARepeatWithNoRealTimeLeavesTheCardUnchanged() {
+        val card = SavedLine("Zero", title = song.title, artist = song.artist)
+        SavedLinesStore(prefs()).toggle(card)
+        val model = lyricsModel(FakePlayback(), answer = "[]", cache = partlyTimedCache(partlyTimed + (120_000L to card.text)))
+        val cue = model.uiState.lyricLines.first()
+        assertEquals(LyricLine.UNMATCHED_CUE, cue.timeMs)
+        model.useLineTime(card, cue)
+        assertEquals(card, SavedLinesStore(prefs()).load().single())
     }
 
     @Test

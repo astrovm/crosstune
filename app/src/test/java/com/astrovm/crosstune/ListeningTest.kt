@@ -8987,6 +8987,31 @@ class ListeningTest {
     }
 
     @Test
+    fun choosingTheSecondChorusTimesTheOldCardAndKeepsItsReviews() {
+        // As saved before 2.30, with no timestamp or record of which chorus was kept.
+        val old = """[{"text":"君","title":"Demo","artist":"Band","reading":"きみ","byHand":true,"ruby":[["君","きみ","user"]],
+            "interval":8,"ease":220,"step":1,"due":555,"reviews":{"listen":{"interval":7,"ease":180,"step":1,"due":777}},
+            "translation":"You","explanation":"A friend."}]"""
+        prefs().edit().putString("saved_lines", old).commit()
+        val before = SavedLinesStore(prefs()).load().single()
+        val chorus = listOf("After dark", "君", "Before dawn")
+        val lines = chorus + chorus
+        wordsOf(lines.mapIndexed { i, text -> "[00:${10 + 5 * i}.00] $text" }.joinToString("\\n"), (chorus + "" + chorus).joinToString("\\n"))
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricLines.size == lines.size }
+        assertFalse(SavedLinesStore(prefs()).load().single().timed)
+        composeRule.onAllNodesWithTag(LYRIC_LINE_TAG)[4].performSemanticsAction(SemanticsActions.OnLongClick)
+        waitForText("Use this timing")
+        click("Use this timing")
+        val kept = SavedLinesStore(prefs()).load().single()
+        assertEquals(30_000L, kept.startMs)
+        assertEquals(35_000L, kept.endMs)
+        assertEquals(35_000L, kept.nextMs)
+        assertEquals(SavedRepeat.of(lines, 4, 1, 2), kept.repeat)
+        assertEquals(before, kept.copy(startMs = null, endMs = null, nextMs = null, lengthMs = null, artworkUrl = null, repeat = null))
+        assertEquals(kept, controllerModel().uiState.savedLines.single())
+    }
+
+    @Test
     fun aLineSavedIsPractisedStraightFromTheStudyMenu() {
         prefs().edit().putBoolean("lyrics_translation", true).commit()
         val openAi = signedInWithChatGpt()

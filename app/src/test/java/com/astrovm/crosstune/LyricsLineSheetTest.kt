@@ -96,6 +96,7 @@ class LyricsLineSheetTest {
         onRepeatLine = { calls += "repeat $it" },
         onStopRepeating = { calls += "stop" },
         onToggleSavedLine = { calls += "toggle $it" },
+        onUseLineTime = { saved, cue -> calls += "time ${saved.text} ${cue.timeMs}" },
         onAskAboutLine = { index, question -> calls += "ask $index $question" },
         onDismissWord = { calls += "dismissed" }
     )
@@ -265,6 +266,38 @@ class LyricsLineSheetTest {
         // What's done with it is done with it where it is now.
         compose.onNodeWithText("Save line").performClick()
         assertEquals("toggle 1", calls.last())
+    }
+
+    @Test
+    fun aSavedRepeatWithoutATimeCanUseTheSecondChorus() {
+        val old = SavedLine("Stars", title = song.title, artist = song.artist)
+        state = base(lyrics = "Night sky\nStars\n\nNight sky\nStars", saved = listOf(old))
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Stars")[1].performTouchInput { longClick() }
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Use this timing").assertCountEquals(0)
+        state = state.copy(lyricLines = listOf(LyricLine(10_000, "Night sky"), LyricLine(15_000, "Stars"),
+            LyricLine(25_000, "Night sky"), LyricLine(30_000, "Stars")))
+        compose.waitForIdle()
+        compose.onNodeWithText("Saved").assertExists()
+        compose.onNodeWithText("Use this timing").performClick()
+        assertEquals("time Stars 30000", calls.first())
+        compose.onNode(study).assertDoesNotExist()
+    }
+
+    @Test
+    fun aWordATimedCardAndACueWithoutATimeNeverOfferToChangeTheTiming() {
+        val old = SavedLine("Night sky", title = song.title, artist = song.artist)
+        val timed = old.copy(startMs = 1_000, endMs = 2_000)
+        open(base(timed = true, saved = listOf(timed)))
+        compose.onAllNodesWithText("Use this timing").assertCountEquals(0)
+        state = state.copy(savedLines = listOf(old.copy(line = "Under the Night sky")))
+        compose.onAllNodesWithText("Use this timing").assertCountEquals(0)
+        state = state.copy(savedLines = listOf(old), lyricLines = listOf(LyricLine(LyricLine.UNMATCHED_CUE, old.text)))
+        compose.onAllNodesWithText("Use this timing").assertCountEquals(0)
+        compose.onNodeWithText("Saved").performClick()
+        assertEquals("toggle 0", calls.last())
     }
 
     @Test

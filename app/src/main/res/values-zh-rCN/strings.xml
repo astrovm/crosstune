@@ -370,6 +370,7 @@
     <string name="lyrics_stop_repeating">停止重复</string>
     <string name="lyrics_save_line">保存这一行</string>
     <string name="lyrics_line_saved">已保存</string>
+    <string name="lyrics_use_line_time">使用此时间点</string>
     <string name="lyrics_word_failed">暂时找不到它的意思。</string>
     <string name="lyrics_word_unknown">词典中没有这个词。</string>
     <string name="lyrics_word_modern">%1$s的旧写法</string>

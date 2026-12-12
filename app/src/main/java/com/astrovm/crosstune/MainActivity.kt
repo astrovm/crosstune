@@ -857,6 +857,7 @@ class MainActivity : ComponentActivity() {
         onRetryTranslation = viewModel::retryTranslation,
         onRetryChords = viewModel::retryChords,
         onToggleSavedLine = viewModel::toggleSavedLine,
+        onUseLineTime = viewModel::useLineTime,
         onLookUpWord = viewModel.tutoring::lookUpWord,
         onExplainLine = viewModel.tutoring::explainLine,
         onStartPractice = { viewModel.startPractice() },

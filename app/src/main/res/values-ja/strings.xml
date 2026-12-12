@@ -371,6 +371,7 @@
     <string name="lyrics_stop_repeating">くり返しを止める</string>
     <string name="lyrics_save_line">行を保存</string>
     <string name="lyrics_line_saved">保存済み</string>
+    <string name="lyrics_use_line_time">このタイミングを使う</string>
     <string name="lyrics_word_failed">今は意味が見つかりませんでした。</string>
     <string name="lyrics_word_unknown">この単語の辞書項目はありません。</string>
     <string name="lyrics_word_modern">%1$sの旧仮名遣い</string>

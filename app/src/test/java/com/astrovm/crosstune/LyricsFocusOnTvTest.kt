@@ -112,6 +112,7 @@ class LyricsFocusOnTvTest {
             onCloseAutoReportOffer = { screen.value = screen.value.copy(reportOfferFor = emptySet()) },
             onDismissWord = { wordsPutAway++ },
             onRepeatLine = { pressedInTheCard += "repeat line $it" },
+            onUseLineTime = { saved, cue -> pressedInTheCard += "time ${saved.text} ${cue.timeMs}" },
             onLookUpWord = { word, index -> pressedInTheCard += "look up ${word.text} in line $index" }
         )
         val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -941,6 +942,25 @@ class LyricsFocusOnTvTest {
         going.pause().stop().destroy()
         controller = null
         assertEquals("The word looked up went", 0, wordsPutAway)
+    }
+
+    @Test
+    fun theRemoteCanChooseTheSecondRepeatAndReturnsToIt() {
+        val old = SavedLine("Stars", title = song.title, artist = song.artist)
+        val cues = listOf(LyricLine(15_000, old.text), LyricLine(20_000, "Verse"), LyricLine(30_000, old.text), LyricLine(35_000, "End"))
+        show(following = null) { it.copy(lyrics = cues.joinToString("\n") { cue -> cue.text }, lyricLines = cues, savedLines = listOf(old)) }
+        val second = rule.onAllNodes(hasTestTag(LYRIC_LINE_TAG) and hasText(old.text))[1]
+        focus(second)
+        press(Key.ShiftLeft)
+        second.performSemanticsAction(SemanticsActions.OnLongClick)
+        rule.waitUntilRunningMain(5_000) { wordsOfTheCard().fetchSemanticsNodes().isNotEmpty() }
+        focus(rule.onNode(hasText(string(R.string.lyrics_line_saved)) and hasClickAction()))
+        press(Key.DirectionRight)
+        assertOnlyFocused(rule.onNode(hasText(string(R.string.lyrics_use_line_time)) and hasClickAction()))
+        press(Key.DirectionCenter)
+        assertEquals(listOf("time Stars 30000"), pressedInTheCard)
+        assertFalse(cardOpen())
+        assertOnlyFocused(second)
     }
 
     @Test

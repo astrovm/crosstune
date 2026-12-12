@@ -361,6 +361,7 @@ internal data class ScreenActions(
     val onRetryChords: () -> Unit = {},
     val onChordsChange: (Boolean) -> Unit = {},
     val onToggleSavedLine: (Int) -> Unit = {},
+    val onUseLineTime: (SavedLine, LyricLine) -> Unit = { _, _ -> },
     /** Looks up a word, in the line it's in, by the line's index. */
     val onLookUpWord: (Word, Int) -> Unit = { _, _ -> },
     val onExplainLine: (Int) -> Unit = {},

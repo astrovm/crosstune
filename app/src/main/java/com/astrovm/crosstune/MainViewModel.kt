@@ -5969,6 +5969,14 @@ internal class MainViewModel(
         uiState = uiState.copy(savedLines = savedLinesStore.toggle(line))
     }
 
+    /** A card kept before repeats were recorded. The chosen line must still be on this song's sheet. */
+    fun useLineTime(saved: SavedLine, cue: LyricLine) {
+        if (uiState.savedLine(cue.text) != saved || !cue.heard) return
+        val index = uiState.lyricLines.indexOf(cue)
+        if (index < 0) return
+        uiState = uiState.copy(savedLines = savedLinesStore.timed(saved.timedAt(index)))
+    }
+
     /**
      * The lines of a song chosen to learn: lines [add] of the words shown kept, each with what helps
      * read it, and [remove] let go; then, when asked to [practise], the song's practised on its own.

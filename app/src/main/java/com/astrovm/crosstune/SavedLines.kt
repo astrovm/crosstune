@@ -214,6 +214,12 @@ internal data class SavedLine(
     }
 }
 
+/** The card kept for [text] in the song whose words are open. */
+internal fun UiState.savedLine(text: String): SavedLine? {
+    val song = lyricsFor ?: return null
+    return savedLines.firstOrNull { it.text == text && it.isOf(song) }
+}
+
 /** The index among [count] identical lines, counting from zero. */
 internal data class SavedRepeat(
     val index: Int,
