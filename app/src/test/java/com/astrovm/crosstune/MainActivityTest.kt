@@ -3315,11 +3315,15 @@ class MainActivityTest {
         composeRule.onNodeWithText("First").performTouchInput { swipeRight() }
         composeRule.waitForIdle()
         assertEquals(listOf("Elsewhere", "Second", "Third"), titles())
+        composeRule.mainClock.advanceTimeBy(7_000)
         // TalkBack can't swipe a row, so it has Remove instead.
         val row = composeRule.onNodeWithText("Third").fetchSemanticsNode()
         composeRule.runOnUiThread { row.config[SemanticsActions.CustomActions].single { it.label == string(R.string.remove_button) }.action() }
         composeRule.waitForIdle()
         assertEquals(listOf("Elsewhere", "Second"), titles())
+        // The first offer would have expired by now. The second has its own timeout.
+        composeRule.mainClock.advanceTimeBy(5_000)
+        composeRule.waitForIdle()
         click(string(R.string.undo_button))
         assertEquals(listOf("Elsewhere", "Second", "Third"), titles())
     }
