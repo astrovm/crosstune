@@ -292,15 +292,15 @@ LyricsScreen.kt:2284-2298 LyricsScreenKt::LoadingLines	2296	removed call to andr
 LyricsScreen.kt:2284-2298 LyricsScreenKt::LoadingLines	2298	removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope	1
 LyricsScreen.kt:2284-2298 LyricsScreenKt::LoadingLines	2298	removed conditional - replaced equality check with false	1
 LyricsScreen.kt:2286-2286 LyricsScreenKt::LoadingLines$lambda$0	2286	replaced float return with 0.0f for com/astrovm/crosstune/LyricsScreenKt::LoadingLines$lambda$0	1
-LyricsScreen.kt:2639-2642 LyricsScreenKt::LyricLineText$lambda$4$0	2639	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleY	1
-LyricsScreen.kt:2639-2642 LyricsScreenKt::LyricLineText$lambda$4$0	2642	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
-LyricsScreen.kt:2696-2696 LyricsScreenKt::lineAlpha	2696	changed conditional boundary	1
-LyricsScreen.kt:2920-2928 LyricsScreenKt::ChordedLine$lambda$14$0	2920	Replaced float division with multiplication	1
-LyricsScreen.kt:2920-2928 LyricsScreenKt::ChordedLine$lambda$14$0	2928	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChordedLine$lambda$14$0	1
-LyricsScreen.kt:3048-3048 LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	3048	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	1
-LyricsScreen.kt:3512-3512 LyricsScreenKt::LineAction$lambda$1	3512	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:3722-3722 ComposableSingletons$LyricsScreenKt::lambda__688929502$lambda$0	3722	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:3980-3980 LyricsScreenKt::SongsNamed	3980	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:2640-2643 LyricsScreenKt::LyricLineText$lambda$4$0	2640	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleY	1
+LyricsScreen.kt:2640-2643 LyricsScreenKt::LyricLineText$lambda$4$0	2643	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
+LyricsScreen.kt:2697-2697 LyricsScreenKt::lineAlpha	2697	changed conditional boundary	1
+LyricsScreen.kt:2921-2929 LyricsScreenKt::ChordedLine$lambda$14$0	2921	Replaced float division with multiplication	1
+LyricsScreen.kt:2921-2929 LyricsScreenKt::ChordedLine$lambda$14$0	2929	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChordedLine$lambda$14$0	1
+LyricsScreen.kt:3049-3049 LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	3049	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	1
+LyricsScreen.kt:3513-3513 LyricsScreenKt::LineAction$lambda$1	3513	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:3723-3723 ComposableSingletons$LyricsScreenKt::lambda__688929502$lambda$0	3723	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:3981-3981 LyricsScreenKt::SongsNamed	3981	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:451-451 LyricsScreenKt$LyricsScreen$12$1$2$1$1::invokeSuspend	451	Replaced integer addition with subtraction	1
 LyricsScreen.kt:457-457 LyricsScreenKt$LyricsScreen$12$1$3$1::invoke-ZmokQxo	457	Replaced integer addition with subtraction	1
 LyricsScreen.kt:528-528 ComposableSingletons$LyricsScreenKt::lambda__2089500128$lambda$0	528	removed call to com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines	1
@@ -415,7 +415,7 @@ NativeWhisper.kt:45-45 NativeWhisper$Jni::open	45	replaced long return with 0 fo
 NativeWhisper.kt:47-47 NativeWhisper$Jni::words	47	replaced return value with null for com/astrovm/crosstune/NativeWhisper$Jni::words	1
 NativeWhisper.kt:48-48 NativeWhisper$Jni::close	48	removed call to com/astrovm/crosstune/NativeWhisper::access$nativeClose	1
 OpenSongActivity.kt:16-16 OpenSongActivity::onCreate	16	removed call to android/app/Activity::onCreate	1
-Playback.kt:649-649 MediaSessionPlayback::scheduleQueueRefresh	649	changed conditional boundary	1
+Playback.kt:651-651 MediaSessionPlayback::scheduleQueueRefresh	651	changed conditional boundary	1
 PlayerScreen.kt:168-168 PlayerScreenKt::PlayerScreen$lambda$16	168	replaced long return with 0 for com/astrovm/crosstune/PlayerScreenKt::PlayerScreen$lambda$16	1
 PracticeList.kt:75-75 ComposableSingletons$PracticeListKt::lambda_1726700978$lambda$0	75	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 PracticeList.kt:77-77 PracticeListKt::PracticeList$lambda$19	77	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1

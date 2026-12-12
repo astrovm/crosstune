@@ -204,7 +204,9 @@ internal data class Following(
      */
     val session: Int = 0,
     /** The session is still getting ready to play, not paused by the user. */
-    val loading: Boolean = false
+    val loading: Boolean = false,
+    /** Where the player is before a timing correction moves [clock] to the song's position. */
+    val reportedPositionMs: Long? = null
 )
 
 /**

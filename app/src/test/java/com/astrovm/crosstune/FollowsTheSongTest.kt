@@ -643,7 +643,7 @@ class FollowsTheSongTest {
     @Test
     fun adjustingAPausedVideoKeepsTheReadersPlaceUntilASeek() {
         lyricLines = (0 until 50).map { LyricLine(it * 4_000L, "Line $it") }
-        val paused = pausedAt(11_950).copy(video = true)
+        val paused = pausedAt(11_950).copy(video = true, reportedPositionMs = 21_950)
         following = paused
         words()
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(32)

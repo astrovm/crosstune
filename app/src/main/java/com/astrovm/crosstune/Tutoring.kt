@@ -104,7 +104,7 @@ internal class Tutoring(
         scope.launchKept(keepJob) {
             val reply = ask { text ->
                 // Written as it comes, unless it's done by the time this is shown.
-                asWritten { current()?.takeIf { it.writing }?.let { apply(it.copy(text = text)) } }
+                asWritten { current()?.let { if (it.writing) apply(it.copy(text = text)) } }
             }
             ensureActive()
             val explanation = explained(current()?.index ?: return@launchKept, reply)

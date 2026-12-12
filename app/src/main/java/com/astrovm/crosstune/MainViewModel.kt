@@ -4857,7 +4857,8 @@ internal class MainViewModel(
         val lead = leadNow ?: return if (calibrationAttempted || known) app.copy(timingKnown = known)
             else uiState.lyricsFor?.let(::heardFollowing) ?: app.copy(timingKnown = false)
         val speed = leadSpeed
-        return app.copy(clock = app.clock.copy(positionMs = leadFromMs - lead + ((app.clock.positionMs - leadFromMs) * speed).toLong(), speed = app.clock.speed * speed))
+        val position = leadFromMs - lead + ((app.clock.positionMs - leadFromMs) * speed).toLong()
+        return app.copy(clock = app.clock.copy(positionMs = position, speed = app.clock.speed * speed), reportedPositionMs = app.clock.positionMs)
     }
 
     /** [positionMs] in the song, where the app playing it has it: later, in a video ahead of it. */

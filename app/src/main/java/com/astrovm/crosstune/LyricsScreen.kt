@@ -2340,14 +2340,14 @@ internal fun Following.ahead(ms: Long) = copy(clock = clock.copy(positionMs = cl
 internal fun rememberSungLine(lines: List<LyricLine>, following: Following?, byEar: Boolean): Int {
     fun position() = following?.takeIf { it.timingKnown }?.clock?.positionAt(SystemClock.elapsedRealtime())
     fun sung() = position()?.let { SyncedLyrics.indexAt(lines, it, byEar) } ?: -1
-    // The old line number only means the same thing while the words are in the same rows.
-    val texts = remember(lines) { lines.map { it.text } }
-    val before = remember(texts) { LitBefore() }
+    val before = remember { LitBefore() }
     val active = produceFreshState({
         // Lines put a little later as the singing's heard would light the one before again for a moment,
         // back and forth: the line lit stays lit till its new time comes, as it's that close. Moved by
         // the player, as a line tapped, it's lit at once.
-        keepCloseLine(lines, before.line?.value ?: -1, sung(), position(), sameClock = before.following == following)
+        // Keep a line by number only while the words are in the same rows.
+        val same = before.following == following && before.lines.map { it.text } == lines.map { it.text }
+        keepCloseLine(lines, before.line?.value ?: -1, sung(), position(), sameClock = same)
     }, following, lines, byEar) {
         val changes = SyncedLyrics.changes(lines, byEar)
         // The screen can take a while to start this, and the song plays on meanwhile.
@@ -2360,6 +2360,7 @@ internal fun rememberSungLine(lines: List<LyricLine>, following: Following?, byE
     }
     SideEffect {
         before.following = following
+        before.lines = lines
         before.line = active
     }
     return active.value
@@ -2368,6 +2369,7 @@ internal fun rememberSungLine(lines: List<LyricLine>, following: Following?, byE
 /** The song and the line lit as [rememberSungLine] last showed them, to keep a line close to its new time lit. */
 private class LitBefore {
     var following: Following? = null
+    var lines: List<LyricLine> = emptyList()
     var line: State<Int>? = null
 }
 
@@ -2411,29 +2413,46 @@ private fun LyricLines(
     val look = WordsLook.on(state.phone)
     FollowSungLine(list, state.following, active)
     val ahead = rememberLinesAhead(texts, chords, state.learning, look, page = following == null, state.wordsCentered)
-    WordsList(keys, ahead, list, look, top = if (timed) 24.dp else 16.dp, bottom = if (timed) 160.dp else BAR_ROOM, Modifier.focusRequester(words)) { index, text ->
-        val line = lines.getOrNull(index)
-        LyricLineText(
-            text,
-            words = line?.words.orEmpty(),
-            timeMs = line?.timeMs ?: 0L,
-            nextMs = line?.let { ChordSheets.knownEnd(it, lines.getOrNull(index + 1)?.takeIf { next -> next.heard }?.timeMs) },
-            chords = chords.getOrNull(index),
-            following = following,
-            place = following?.let { index.compareTo(active) },
-            coming = index == coming && index > active && line?.words.isNullOrEmpty(),
-            // Before the first line, e.g. in an intro, none is lit, so none is dimmed either.
-            waiting = active < 0,
-            onSeek = lineTap(line, index, syncing, following, actions),
-            seekLabel = if (syncing) R.string.lyrics_sync_line else R.string.lyrics_jump,
-            onStudy = { onStudy(index) },
-            help = state.learning.helpFor(index),
-            textScale = state.learning.wordsScale,
-            centered = state.wordsCentered,
-            look = look,
-            // Before the first line, the first.
-            modifier = Modifier.focusIf(timed && index == maxOf(active, 0), sungLine).focusIf(index == studied, studiedLine)
-        )
+    // Each line fitted to the room a line has, away from the screen, so lines scrolled to are fitted by then.
+    var room by remember { mutableIntStateOf(Constraints.Infinity) }
+    FitAhead(ahead, room)
+    LazyColumn(
+        state = list,
+        contentPadding = PaddingValues(start = LINE_MARGIN, end = LINE_MARGIN, top = if (timed) 24.dp else 16.dp, bottom = if (timed) 160.dp else BAR_ROOM),
+        verticalArrangement = Arrangement.spacedBy(look.gap),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.focusRequester(words).fillMaxSize()
+    ) {
+        itemsIndexed(keys, key = { _, key -> key }) { index, key ->
+            // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
+            LineRoom(Modifier.widthIn(max = look.width).fadedAtEdges(list, index), Alignment.TopStart) {
+                val seen = lineRoom
+                SideEffect { room = seen }
+                val line = lines.getOrNull(index)
+                val wordsAtLine = line?.words.orEmpty()
+                LyricLineText(
+                    key.first,
+                    words = wordsAtLine,
+                    timeMs = line?.timeMs ?: 0L,
+                    nextMs = line?.let { ChordSheets.knownEnd(it, lines.getOrNull(index + 1)?.takeIf { next -> next.heard }?.timeMs) },
+                    chords = chords.getOrNull(index),
+                    following = following,
+                    place = following?.let { index.compareTo(active) },
+                    coming = index == coming && index > active && wordsAtLine.isEmpty(),
+                    // Before the first line, e.g. in an intro, none is lit, so none is dimmed either.
+                    waiting = active < 0,
+                    onSeek = lineTap(line, index, syncing, following, actions),
+                    seekLabel = if (syncing) R.string.lyrics_sync_line else R.string.lyrics_jump,
+                    onStudy = { onStudy(index) },
+                    help = state.learning.helpFor(index),
+                    textScale = state.learning.wordsScale,
+                    centered = state.wordsCentered,
+                    look = look,
+                    // Before the first line, the first.
+                    modifier = Modifier.focusIf(timed && index == maxOf(active, 0), sungLine).focusIf(index == studied, studiedLine)
+                )
+            }
+        }
     }
 }
 
@@ -2448,11 +2467,17 @@ private fun lineTap(line: LyricLine?, index: Int, syncing: Boolean, following: F
 @Composable
 private fun FollowSungLine(list: LazyListState, following: Following?, active: Int) {
     val third = with(LocalDensity.current) { 160.dp.roundToPx() }
-    // A timing update can light a different line. While paused, follow a seek but leave a reader's scroll alone.
-    val pausedAt = following?.takeIf { it.timingKnown && !it.clock.playing }?.clock?.positionMs
-    LaunchedEffect(pausedAt, active.takeIf { pausedAt == null }) {
-        SystemClock.elapsedRealtime().let { now -> TimingLog.note("lit $active at $now pos ${following?.clock?.positionAt(now)}") }
-        if (active >= 0) list.bringToThird(active, third)
+    // A correction can light a different line without moving the player. While paused only a seek
+    // changes which line to scroll to. Pausing on the same line leaves a reader's scroll alone.
+    val pausedAt = following?.let { if (it.timingKnown && !it.clock.playing) it.reportedPositionMs ?: it.clock.positionMs else null }
+    val atPause = remember(pausedAt) { active }
+    val target = if (pausedAt == null) active else atPause
+    LaunchedEffect(active) {
+        val now = SystemClock.elapsedRealtime()
+        TimingLog.note("lit $active at $now pos ${following?.let { it.clock.positionAt(now) }}")
+    }
+    LaunchedEffect(target) {
+        if (target >= 0) list.bringToThird(target, third)
     }
 }
 
@@ -2472,30 +2497,6 @@ private fun Modifier.focusIf(here: Boolean, requester: FocusRequester): Modifier
 /** The lines of the words shown, or empty when there are none, as while loading; timed words don't fall back to plain ones. */
 private fun shownWordLines(state: UiState): List<String> =
     if (state.lyricLines.isEmpty() && state.lyrics.isEmpty()) emptyList() else state.wordLines
-
-/** A song's lines, keyed by text and occurrence so focus and scroll stay with the words when timing drops gaps. */
-@Composable
-private fun WordsList(keys: List<Pair<String, Int>>, ahead: List<FitLine>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, modifier: Modifier, line: @Composable (Int, String) -> Unit) {
-    // Each line fitted to the room a line has, away from the screen, so lines scrolled to are fitted by then.
-    var room by remember { mutableIntStateOf(Constraints.Infinity) }
-    FitAhead(ahead, room)
-    LazyColumn(
-        state = list,
-        contentPadding = PaddingValues(start = LINE_MARGIN, end = LINE_MARGIN, top = top, bottom = bottom),
-        verticalArrangement = Arrangement.spacedBy(look.gap),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.fillMaxSize()
-    ) {
-        itemsIndexed(keys, key = { _, key -> key }) { index, key ->
-            // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
-            LineRoom(Modifier.widthIn(max = look.width).fadedAtEdges(list, index), Alignment.TopStart) {
-                val seen = lineRoom
-                SideEffect { room = seen }
-                line(index, key.first)
-            }
-        }
-    }
-}
 
 /** The room on each side of a song's lines. */
 private val LINE_MARGIN = 24.dp
