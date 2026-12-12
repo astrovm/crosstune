@@ -386,7 +386,7 @@ class TvTest {
                     val help = state.value.learning
                     state.value = state.value.copy(
                         lyricLines = timed, lyrics = timed.joinToString("\n") { it.text }, lyricsTimedByEar = false,
-                        learning = if (restore) Learning(script = Script.JAPANESE, fromRomaji = true)
+                        learning = if (restore) Learning(script = Script.JAPANESE, fromRomaji = true, originalLineKeys = lineKeys(rough.map { it.text }))
                         else help.copy(translations = help.translations.filterIndexed { i, _ -> i != 1 })
                     )
                 }

@@ -2408,7 +2408,7 @@ private fun LyricLines(
     // them would change two lines at once, with its first word dimming again as the line is lit.
     val coming = rememberSungLine(lines, following?.ahead(state.nextLineAheadMs), state.lyricsTimedByEar)
     val texts = remember(lines, state.lyrics) { state.wordLines }
-    val keys = remember(texts) { lineKeys(texts) }
+    val keys = state.learning.originalLineKeys.ifEmpty { remember(texts) { lineKeys(texts) } }
     val chords = rememberChords(state.chords, texts)
     val look = WordsLook.on(state.phone)
     FollowSungLine(list, state.following, active)
@@ -2423,7 +2423,7 @@ private fun LyricLines(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.focusRequester(words).fillMaxSize()
     ) {
-        itemsIndexed(keys, key = { _, key -> key }) { index, key ->
+        itemsIndexed(texts, key = { index, _ -> keys[index] }) { index, text ->
             // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
             LineRoom(Modifier.widthIn(max = look.width).fadedAtEdges(list, index), Alignment.TopStart) {
                 val seen = lineRoom
@@ -2431,7 +2431,7 @@ private fun LyricLines(
                 val line = lines.getOrNull(index)
                 val wordsAtLine = line?.words.orEmpty()
                 LyricLineText(
-                    key.first,
+                    text,
                     words = wordsAtLine,
                     timeMs = line?.timeMs ?: 0L,
                     nextMs = line?.let { ChordSheets.knownEnd(it, lines.getOrNull(index + 1)?.takeIf { next -> next.heard }?.timeMs) },
@@ -2467,17 +2467,25 @@ private fun lineTap(line: LyricLine?, index: Int, syncing: Boolean, following: F
 @Composable
 private fun FollowSungLine(list: LazyListState, following: Following?, active: Int) {
     val third = with(LocalDensity.current) { 160.dp.roundToPx() }
-    // A correction can light a different line without moving the player. While paused only a seek
-    // changes which line to scroll to. Pausing on the same line leaves a reader's scroll alone.
     val pausedAt = following?.let { if (it.timingKnown && !it.clock.playing) it.reportedPositionMs ?: it.clock.positionMs else null }
-    val atPause = remember(pausedAt) { active }
-    val target = if (pausedAt == null) active else atPause
-    LaunchedEffect(active) {
+    val scroll = remember { LyricScroll() }
+    LaunchedEffect(active to pausedAt) {
         val now = SystemClock.elapsedRealtime()
         TimingLog.note("lit $active at $now pos ${following?.let { it.clock.positionAt(now) }}")
+        if (scroll.follows(active, pausedAt)) list.bringToThird(active, third)
     }
-    LaunchedEffect(target) {
-        if (target >= 0) list.bringToThird(target, third)
+}
+
+/** While paused, follow a seek even if a timing correction put a different verse at the old row. */
+private class LyricScroll {
+    private var last = -1
+    private var paused: Long? = null
+
+    fun follows(active: Int, pausedAt: Long?): Boolean {
+        val moved = if (paused != null && pausedAt != null) paused != pausedAt else last != active
+        last = active
+        paused = pausedAt
+        return moved && active >= 0
     }
 }
 

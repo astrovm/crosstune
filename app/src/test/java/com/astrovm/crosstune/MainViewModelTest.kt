@@ -4889,12 +4889,13 @@ class MainViewModelTest {
     fun wordsChatGptWroteInTheirOwnScriptStaySoEachOnItsLineWhenACopyTimesThem() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val chatGpt = account(openAi, accountFile(), signedIn = true)
+        val romaji = listOf("ashita no sora wa aoi kara", "", "kimi to aruku michi de", "boku wa zutto matte iru yo")
         val japanese = listOf("明日の空は青いから", "", "君と歩く道で", "僕はずっと待っているよ")
         openAi.reply = { body -> 200 to FakeOpenAi.stream(if ("restore song lyrics written in romaji" in body.getString("instructions")) JSONArray(japanese).toString() else "[]") }
         val copying = CountDownLatch(1)
         // Found in romaji, with a blank line between the verses.
         val model = timedByACopy(
-            words = listOf("ashita no sora wa aoi kara", "", "kimi to aruku michi de", "boku wa zutto matte iru yo"),
+            words = romaji,
             copy = "[00:10.00] ashita no sora wa aoi kara\\n[00:20.00] kimi to aruku michi de\\n[00:30.00] boku wa zutto matte iru yo",
             copying = copying, chatGpt = chatGpt, openAi = openAi
         )
@@ -4904,6 +4905,7 @@ class MainViewModelTest {
         val shown = japanese.filter { it.isNotEmpty() }
         // Still in Japanese, each line where the copy times it, read as itself.
         assertEquals(listOf(10_000L, 20_000L, 30_000L), model.uiState.lyricLines.map { it.timeMs })
+        assertEquals(lineKeys(romaji.filter { it.isNotEmpty() }), model.uiState.learning.originalLineKeys)
         assertEquals(shown, model.uiState.wordLines)
         assertEquals(shown.map(::readingOf), model.uiState.learning.lines)
         // And so as they're put in time.
@@ -4915,6 +4917,7 @@ class MainViewModelTest {
     fun wordsStillBeingWrittenInTheirOwnScriptWhenACopyTimesThemLandOnTheTimedLines() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val chatGpt = account(openAi, accountFile(), signedIn = true)
+        val romaji = listOf("ashita no sora wa aoi kara", "", "kimi to aruku michi de", "boku wa zutto matte iru yo")
         val japanese = listOf("明日の空は青いから", "", "君と歩く道で", "僕はずっと待っているよ")
         val asked = java.util.concurrent.atomic.AtomicBoolean()
         val restoring = CountDownLatch(1)
@@ -4930,7 +4933,7 @@ class MainViewModelTest {
         val copying = CountDownLatch(1)
         try {
             val model = timedByACopy(
-                words = listOf("ashita no sora wa aoi kara", "", "kimi to aruku michi de", "boku wa zutto matte iru yo"),
+                words = romaji,
                 copy = "[00:10.00] ashita no sora wa aoi kara\\n[00:20.00] kimi to aruku michi de\\n[00:30.00] boku wa zutto matte iru yo",
                 copying = copying, chatGpt = chatGpt, openAi = openAi
             )
@@ -4946,6 +4949,7 @@ class MainViewModelTest {
                 model.uiState.learning.fromRomaji && model.uiState.wordLines == shown && model.uiState.learning.lines == shown.map(::readingOf)
             }
             assertEquals(listOf(10_000L, 20_000L, 30_000L), model.uiState.lyricLines.map { it.timeMs })
+            assertEquals(lineKeys(romaji.filter { it.isNotEmpty() }), model.uiState.learning.originalLineKeys)
             model.nudgeSync(500)
             assertEquals(shown, model.uiState.wordLines)
         } finally {

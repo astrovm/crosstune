@@ -3474,7 +3474,11 @@ internal class MainViewModel(
      */
     private fun linesMoved(moved: MovedLines) {
         val learning = uiState.learning
-        uiState = uiState.copy(learning = learning.copy(lines = moved.carried(learning.lines).orEmpty(), translations = moved.carried(learning.translations).orEmpty()))
+        uiState = uiState.copy(learning = learning.copy(
+            lines = moved.carried(learning.lines).orEmpty(),
+            translations = moved.carried(learning.translations).orEmpty(),
+            originalLineKeys = moved.carried(learning.originalLineKeys).orEmpty()
+        ))
         heardReadingSheet?.let { sheet ->
             val now = wordLines()
             val carried = moved.carried(sheet.base)
@@ -5848,12 +5852,13 @@ internal class MainViewModel(
             val written = tutor?.fromRomaji(song, lines, script) ?: return@launchKept
             if (uiState.lyricsFor != song) return@launchKept
             val forNow = forShown(lines, written) ?: return@launchKept
+            val keys = lineKeys(wordLines())
             restored = forNow
             stopLearning()
             uiState = uiState.copy(
                 lyrics = forNow.joinToString("\n"),
                 lyricLines = shown(uiState.lyricLines),
-                learning = uiState.learning.fresh(Readings.displayScriptOf(forNow)).copy(fromRomaji = true),
+                learning = uiState.learning.fresh(Readings.displayScriptOf(forNow)).copy(fromRomaji = true, originalLineKeys = keys),
                 chords = uiState.chords.fresh()
             )
             followSavedLines(song)
