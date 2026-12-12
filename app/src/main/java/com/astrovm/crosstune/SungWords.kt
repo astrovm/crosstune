@@ -340,7 +340,7 @@ internal class WhisperModel(
 
     private suspend fun get(anyway: Boolean): File? = withContext(ioDispatcher) {
         fetching.withLock {
-            sweepStale(dir)
+            sweepStale(dir, url, sha256)
             file.takeIf { it.isFile } ?: if (anyway || mayFetch()) fetch(anyway) else null
         }
     }
@@ -355,7 +355,10 @@ internal class WhisperModel(
         const val SIZE = 32_152_673L
 
         /** Deletes leftover speech-model part files in [dir], including legacy `ggml-tiny-q5_1.bin.part`. */
-        fun sweepStale(dir: File) = sweepStaleTemps(dir) { isFetchPartName(it, NAME) }
+        fun sweepStale(dir: File, url: String = URL, sha256: String = SHA256) {
+            sweepStaleTemps(dir) { isFetchPartName(it, NAME) }
+            DownloadParts(dir, url, sha256, SIZE).sweep(published = File(dir, NAME).isFile)
+        }
     }
 }
 

@@ -60,7 +60,7 @@ internal class UniDic(
     }
 
     private suspend fun loadOrFetch(fetch: Boolean): Tokenizer? {
-        sweepStale(dir)
+        sweepStale(dir, url, sha256)
         val ready = files.isDirectory || (fetch && mayFetch() && fetched())
         return if (ready) MappedUniDic(files).build().also { loaded = it } else null
     }
@@ -116,7 +116,10 @@ internal class UniDic(
         )
 
         /** Deletes leftover UniDic temp jars, part files, and unpack directories in [dir]. */
-        fun sweepStale(dir: File) = sweepStaleTemps(dir, ::isTempName)
+        fun sweepStale(dir: File, url: String = URL, sha256: String = SHA256) {
+            sweepStaleTemps(dir, ::isTempName)
+            DownloadParts(dir, url, sha256, SIZE).sweep(published = File(dir, "files").isDirectory)
+        }
 
         private fun isTempName(name: String): Boolean =
             isFetchPartName(name, LEGACY_JAR) || isJarTempName(name) || name.startsWith("files.")
