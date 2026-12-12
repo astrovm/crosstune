@@ -1,5 +1,5 @@
 Simpler Settings, a Pure black theme, an Offline page, and lyrics choices in the lyrics menu.
 Japanese readings pick what's sung for kanji read more than one way, and tapped words show that reading's meaning.
-Lyrics open on the sung line, keep timing and readings across fixes, show chords at once, and skip ads.
+Lyrics open on the sung line, keep timing and readings across fixes, show chords at once, and ignore marked ads.
 Better matching for TIDAL, live and karaoke takes, and bracketed titles.
 Cover sheets drag down, forms stay over the keyboard, big fonts wrap whole, and TV focus stays put.

@@ -1202,9 +1202,9 @@ private fun MainTopActions(state: UiState, actions: ScreenActions, onOpenPractic
 
 @Composable
 private fun MainBottomBar(toFix: Int, fixBarInPage: Boolean, bar: Any?, fixPlace: FixBarPlace, actions: ScreenActions) {
+    // Scaffold uses the taller of the two, keeping Undo and Play all above navigation even as the bars disappear.
+    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
     Column {
-        // What's broken stays in sight until it's fixed, over what's playing, once it isn't asked below the field.
-        // Moved into the page, it goes from here at once rather than fade out, so it's never in both places.
         if (!fixBarInPage) {
             AnimatedVisibility(visible = toFix > 0, enter = Motion.appear, exit = Motion.disappear) {
                 // Clear of the window's sides as the page is, so it's as wide, and as tall, as in the page.

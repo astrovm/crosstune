@@ -215,6 +215,50 @@ class FixBarRoomTest {
     private fun page(): Rect = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode().boundsInRoot
 
     @Test
+    @Config(qualifiers = "en-w411dp-h731dp", fontScale = 1f)
+    fun undoAfterClearingRecentStaysAboveTheNavigationBar() {
+        val removed = HistoryUndo(recent(13), removedOne = true)
+        val state = mutableStateOf(allBroken.copy(playingNow = null, history = recent(12), historyUndo = removed))
+        show(state, navigation = 48)
+        assertTrue(pinned())
+        val button = compose.onNode(hasText(string(R.string.undo_button)) and hasClickAction())
+        val gap = page().bottom - bounds(button).bottom
+
+        // Clearing Recent moves Things to fix into the page. Undo still needs the same gap under it.
+        val cleared = HistoryUndo(state.value.history, removedOne = false)
+        state.value = state.value.copy(history = emptyList(), historyUndo = cleared)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertWhole(button, "Undo")
+        val bottom = bounds(compose.onRoot()).bottom - 48
+        assertTrue("Undo at ${bounds(button)} under the navigation bar from $bottom", bounds(button).bottom <= bottom)
+        assertEquals("Leave room for the navigation bar only once", gap, bottom - bounds(button).bottom, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h731dp", fontScale = 1f)
+    fun floatingPlayAllStaysAboveTheNavigationBar() {
+        val url = "https://open.spotify.com/playlist/1"
+        val playlist = MusicLink(MusicService.SPOTIFY, ItemType.PLAYLIST, "1", url)
+        val list = MusicMetadata("List", "", ItemType.PLAYLIST, url = url, tracks = List(40) { MusicMetadata("Song $it", "Band") })
+        val state = UiState(link = playlist, result = list, installed = setOf(MusicService.YOUTUBE_MUSIC), canFollowApps = true)
+        show(mutableStateOf(state), navigation = 48)
+        scrollPage(100_000f)
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val play = app.getString(R.string.play_all_in, string(R.string.target_youtube_music))
+        val buttons = compose.onAllNodes(hasContentDescription(play) and hasClickAction())
+        compose.waitUntil(5_000) {
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+            buttons.fetchSemanticsNodes().size == 2
+        }
+        compose.waitForIdle()
+        val floating = buttons[1]
+        assertWhole(floating, "Play all")
+        val bottom = bounds(compose.onRoot()).bottom - 48
+        assertTrue("Play all at ${bounds(floating)} under navigation from $bottom", bounds(floating).bottom <= bottom)
+    }
+
+    @Test
     fun atTheBiggestFontInANarrowWindowRecentCanBeScrolledTo() {
         show(allBroken)
         // What's broken is still the first thing in sight.
