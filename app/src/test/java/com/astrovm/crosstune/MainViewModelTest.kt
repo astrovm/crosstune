@@ -7359,6 +7359,38 @@ class MainViewModelTest {
     }
 
     @Test
+    fun japaneseReadingsUseAnAccountThatLoadsDuringTheDictionaryWork() {
+        val accountRead = HeldDispatcher()
+        val dictionary = HeldDispatcher()
+        val file = accountFile()
+        val openAi = FakeOpenAi(System::currentTimeMillis).apply {
+            reply = { 200 to FakeOpenAi.stream("""[{"line":1,"kanji":"明日","reading":"あす"}]""") }
+        }
+        account(openAi, file, signedIn = true)
+        val restored = ChatGpt(fake.client(), file, app.packageName, accountRead)
+        val tutor = ChatGptTutor(restored, LookupCache(File(app.cacheDir, "late-account.json"), Dispatchers.Unconfined))
+        fake.handler = { request ->
+            openAi.answer(request) ?: FakeSpotify.html(request, if (request.url.host == "lrclib.net") {
+                """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:03.00] 明日を描こう"}]"""
+            } else "")
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0)
+        val playback = FakePlayback().apply { playing.value = following(playing = false) }
+        val model = playingModel(playback, lyricsFinder = finder, chatGpt = restored, tutor = tutor, systemDispatcher = dictionary, lookAhead = false)
+        model.playerLyrics()
+        model.setReadings(true)
+        until("start the dictionary") { model.uiState.learning.script == Script.JAPANESE && dictionary.waiting > 0 }
+        assertNull(model.uiState.chatGpt.email)
+        accountRead.release()
+        until("load the saved account") { model.uiState.chatGpt.email != null }
+        until("apply the correction after loading the account") {
+            dictionary.release()
+            accountRead.release()
+            model.uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.CHATGPT)
+        }
+    }
+
+    @Test
     fun signingOutLeavesFinishedJapaneseWordsOpen() {
         val model = finishedJapaneseSheet()
         val lines = model.uiState.learning.lines

@@ -1699,6 +1699,37 @@ class MainActivityTest {
 
     @Test
     fun playAllSendsBothLiveRecordingsToTidalByTheirOwnIds() {
+        val phone = requestTidalList()
+        val tidal = MusicService.TIDAL.packageName
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata("Thunderstruck (Live - 1991)", "AC/DC"), 35986331) }
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 35986331) }
+        waitUntil { phone.linksAsked.size == 2 }
+        assertEquals("https://tidal.com/browse/track/35986351", phone.linksAsked.last())
+    }
+
+    @Test
+    fun playAllOpensTheMatchedTidalLinkIfAnotherEditionKeepsPlaying() {
+        val phone = requestTidalList(previousId = 444)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 1_000))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://tidal.com/browse/track/35986331", nextStartedActivity()?.dataString)
+        composeRule.runOnIdle { phone.inApp(MusicService.TIDAL.packageName).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 444) }
+        assertEquals(1, phone.linksAsked.size)
+    }
+
+    @Test
+    fun playAllWaitsForTidalToChangeEditionsBeforeFollowingTheList() {
+        val phone = requestTidalList(previousId = 444)
+        val tidal = MusicService.TIDAL.packageName
+        val first = MusicMetadata("Thunderstruck (Live - 1991)", "AC/DC", recordingId = "$tidal:TRACK::35986331")
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(first, 35986331) }
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 35986331) }
+        waitUntil { phone.linksAsked.size == 2 }
+        assertEquals("https://tidal.com/browse/track/35986351", phone.linksAsked.last())
+        assertNull(nextStartedActivity())
+    }
+
+    private fun requestTidalList(previousId: Long? = null): FakePlayback {
         val tidal = MusicService.TIDAL.packageName
         val phone = FakePlayback().apply { access = true }
         MainActivity.playbackFactory = { phone }
@@ -1707,6 +1738,10 @@ class MainActivityTest {
         // Deezer playlist 16080573863. Asked by name, TIDAL played the two studio recordings instead.
         val first = "Thunderstruck (Live - 1991)"
         val second = "Highway to Hell (Live - 1991)"
+        if (previousId != null) {
+            val other = MusicMetadata(first, "AC/DC", recordingId = "$tidal:TRACK::$previousId")
+            phone.inApp(tidal).value = AppPlays(other, previousId)
+        }
         fake.handler = { request ->
             val body = when (request.url.queryParameter("isrc")) {
                 "AUAP09200021" -> """{"items":[{"id":35986331,"title":"Thunderstruck","version":"Live - 1991","artist":{"name":"AC/DC"},"duration":395,"explicit":false}]}"""
@@ -1723,10 +1758,7 @@ class MainActivityTest {
         click(string(R.string.play_all_in, string(MusicService.TIDAL.labelRes)))
         waitUntil { phone.linksAsked.isNotEmpty() }
         assertEquals("https://tidal.com/browse/track/35986331", phone.linksAsked.single())
-        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata(first, "AC/DC"), 35986331) }
-        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 35986331) }
-        waitUntil { phone.linksAsked.size == 2 }
-        assertEquals("https://tidal.com/browse/track/35986351", phone.linksAsked.last())
+        return phone
     }
 
     @Test

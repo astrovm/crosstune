@@ -299,14 +299,17 @@ internal class PlayQueue(
 
     /** Don't restart a paused player or displace a choice made in the music app during the lookup. */
     private fun AppPlays.overriddenBy(now: AppPlays?): Boolean {
-        if (now == null || now.session != session || (!paused && now.paused)) return true
+        if (now == null || now.session != session) return true
+        if (!paused && now.paused) return true
         // TIDAL can reach its own next song while we are still looking up ours.
-        if (queueId != null && now.previousId == queueId && now.queueId != queueId) return false
-        if (queueId != null && now.queueId != null && now.queueId != queueId) return true
-        val before = RecordingKey.tidalRecording(song.recordingId)
-        val after = RecordingKey.tidalRecording(now.song.recordingId)
-        return (before != null && after != null && before != after) ||
-            now.song.title != song.title || now.song.artist != song.artist
+        if (queueId != null && now.queueId != null && now.queueId != queueId) return now.previousId != queueId
+        return song.title != now.song.title || song.artist != now.song.artist || song.changedEdition(now.song)
+    }
+
+    private fun MusicMetadata.changedEdition(now: MusicMetadata): Boolean {
+        val before = RecordingKey.tidalRecording(recordingId) ?: return false
+        val after = RecordingKey.tidalRecording(now.recordingId) ?: return false
+        return before != after
     }
 
     /**

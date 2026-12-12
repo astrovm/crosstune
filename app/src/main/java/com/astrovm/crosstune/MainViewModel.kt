@@ -2163,13 +2163,24 @@ internal class MainViewModel(
                 return@launchKept
             }
             openPlayer(first, app, link)
-            if (playback?.playSong(first, app, link, mustStart = true) == true) {
+            if (playback?.startFirstTrack(first, app, link) == true) {
                 playQueue?.play(tracks, service, app, 1, listOf(first), name)
             } else {
                 closePlayer()
                 openTrack(first)
             }
         }
+    }
+
+    private suspend fun PlaybackSource.startFirstTrack(song: MusicMetadata, app: String, link: String?): Boolean {
+        if (!playSong(song, app, link, mustStart = true)) return false
+        val requested = RecordingKey.tidalMediaId(link) ?: return true
+        // TIDAL can still report the old edition as playing until it processes the command.
+        val sessions = plays(app)
+        if (!RecordingKey.anotherTidalTrack(sessions.first()?.song?.recordingId, link)) return true
+        return withTimeoutOrNull(LOAD_SONG_MS) {
+            sessions.first { it?.playing == true && it.song.recordingId == "$app:$requested" }
+        } != null
     }
 
     /** Plays the rest of [tracks], the list called [name], on in the app [destination] is, after [queue], their first [MAX_QUEUE]. */
@@ -6402,8 +6413,6 @@ internal class MainViewModel(
         val song = uiState.lyricsFor
         val priorHuman = human.ifEmpty { hearingReadings(song, lines)?.human.orEmpty() }
         viewModelScope.launchKept({ readingsJob = it }) {
-            val coming = puttingRight(script, song)
-            if (Reader.CHATGPT in coming) chatGptReadingsJob = coroutineContext[Job]
             if (script == Script.JAPANESE) readWithUniDic()
             // Japanese loads its dictionary the first time, a moment better spent away from the screen.
             val read = withContext(systemDispatcher) { Readings.of(lines, script) }
@@ -6411,6 +6420,9 @@ internal class MainViewModel(
             val names = song?.let { withContext(systemDispatcher) { Readings.of(listOf(it.title, it.artist), script) } }.orEmpty()
             // Read without UniDic while it may still come: read again with it, once it's here, when the words show again.
             val withoutUniDic = script == Script.JAPANESE && uniDic != null && Readings.uniDic == null
+            // The saved account can finish loading while the dictionary is working.
+            val coming = puttingRight(script, song)
+            if (Reader.CHATGPT in coming) chatGptReadingsJob = coroutineContext[Job]
             val base = keeping(kept, Readings.corrected(read, priorHuman), coming + Reader.CHATGPT)
             val shown = forShown(lines, base) ?: return@launchKept
             updateLearning { copy(lines = shown, names = names, readingsUnfinished = withoutUniDic) }
