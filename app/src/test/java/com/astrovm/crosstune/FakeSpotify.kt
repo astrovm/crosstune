@@ -23,7 +23,6 @@ import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * In-memory stand-in for Spotify's web endpoints so tests never touch the network.
@@ -50,37 +49,10 @@ class FakeSpotify : Interceptor {
 
     private val handlerWhenAsked: MutableMap<Call, (Request) -> Response> = Collections.synchronizedMap(WeakHashMap())
 
-    private val started = AtomicInteger()
-    private val ended = AtomicInteger()
-
-    /**
-     * Calls the app has asked through [client] or [inlineClient], counted as each starts: before this fake records its
-     * URL in [requestedUrls], which happens only once the call reaches it.
-     */
-    val callsStarted: Int get() = started.get()
-
-    /** Those of [callsStarted] that are over, answered or failed. */
-    val callsEnded: Int get() = ended.get()
-
-    /** Calls asked that aren't over yet: none once all the app asked is answered. */
-    val callsOut: Int get() = ended.get().let { over -> started.get() - over }
-
-    /** Made with each call, on the thread that makes it; told when it's asked, on that thread too, and when it's over. */
+    /** Keep the handler in use when the app asks, even if another is set before the request arrives. */
     private val asked = EventListener.Factory { call ->
         if (answerAsAsked) handlerWhenAsked[call] = handler
-        object : EventListener() {
-            override fun callStart(call: Call) {
-                started.incrementAndGet()
-            }
-
-            override fun callEnd(call: Call) {
-                ended.incrementAndGet()
-            }
-
-            override fun callFailed(call: Call, ioe: IOException) {
-                ended.incrementAndGet()
-            }
-        }
+        EventListener.NONE
     }
 
     /** How long each answer takes to arrive, for a test of a lookup that runs out of time. */
