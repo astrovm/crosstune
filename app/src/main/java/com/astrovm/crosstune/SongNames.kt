@@ -500,8 +500,14 @@ internal object SongNames {
         return lead.takeIf { key == "ac/dc" || key == "simon&garfunkel" }
     }
 
+    /** A lookup by name needs the band itself, never a piece of its name. */
+    fun lookupArtists(credit: String): List<String> {
+        val band = bandName(credit) ?: return artistNames(credit)
+        return listOf(band)
+    }
+
     /** What to ask for where a service indexes the first artist only. */
-    fun firstArtist(credit: String): String? = bandName(credit) ?: artistNames(credit).firstOrNull()
+    fun firstArtist(credit: String): String? = lookupArtists(credit).firstOrNull()
 
     /** Each name in a credit, split on the separators services use between them, wide ones too, as "＆" or "ｆｅａｔ．". */
     fun artistNames(credit: String): List<String> {
@@ -1016,7 +1022,7 @@ internal object SongNames {
      * near where the song is it's heard.
      */
     fun releasesOfOneSong(one: MusicMetadata, other: MusicMetadata): Boolean =
-        same(bareTitle(one.title), bareTitle(other.title)) && (sameArtist(one.artist, other.artist) || sameArtist(other.artist, one.artist))
+        same(bareTitle(one.title), bareTitle(other.title)) && compatibleArtists(one.artist, other.artist)
 
     /**
      * Whether what a player names by [title] and [artist] is [song]. A video's title names more, e.g.
@@ -1030,15 +1036,15 @@ internal object SongNames {
         val named = MetadataParsers.youtubeVideo(title, artist)
         val inferred = named?.let { same(it.title, song.title) && (titleWordsMatch(title, song.title) || namesWithArtist(title, song, artist)) } == true
         if (!(same(title, song.title) || wordsMatch(title, song.title) || inferred)) return false
-        return artist.isBlank() || leadInside(artist, song.artist) || sameArtist(song.artist, artist) ||
-            (bandName(song.artist)?.let(::listOf) ?: artistNames(song.artist)).map(::words).any { it.isNotEmpty() && words(title).containsAll(it) }
+        return compatibleArtists(artist, song.artist) ||
+            lookupArtists(song.artist).map(::words).any { it.isNotEmpty() && words(title).containsAll(it) }
     }
 
     /** A guessed artist/title split needs the artist too: "Live Forever - Live" may be a song with a live tag. */
     private fun namesWithArtist(title: String, song: MusicMetadata, artist: String): Boolean {
         val named = MetadataParsers.videoName(MetadataParsers.comparisonTitle(title), artist)
         val by = song.artist.ifBlank { artist.takeUnless(MetadataParsers::noArtist).orEmpty() }
-        return named.artist.isNotBlank() && by.isNotBlank() && (leadInside(named.artist, by) || sameArtist(by, named.artist)) &&
+        return named.artist.isNotBlank() && by.isNotBlank() && compatibleArtists(named.artist, by) &&
             titleWordsMatch(named.title, song.title)
     }
 
@@ -1103,6 +1109,9 @@ internal object SongNames {
      * With no artist to check against, even a credit of signs alone counts. */
     fun sameArtist(one: String, other: String): Boolean =
         one == other || artists(other).isEmpty() || leadInside(one, other)
+
+    /** Playback and readings can be missing the artist on either side. */
+    fun compatibleArtists(one: String, other: String) = sameArtist(one, other) || artists(one).isEmpty()
 
     /** Whether [candidate] is one of [theirs], or one of them is in it, or it's in one of them, when both are long enough to say so. */
     internal fun isOneOf(candidate: String, theirs: Collection<String>) = theirs.any { wanted ->
@@ -1499,16 +1508,17 @@ internal object SongNames {
         val credit = NarrowText(text).read
         val listed = StringBuilder(credit.length)
         var named = false
-        var at = 0
-        while (at < credit.length) {
+        var resume = 0
+        for (at in credit.indices) {
+            if (at < resume) continue
             val end = if (named) laterNameJoinEnd(credit, at) else null
             if (end != null) {
                 listed.append(',')
-                at = end
+                resume = end
             } else {
                 // The word that starts a credit is its name's own, as "With Corvo", however many spaces come first.
                 named = named || !isPatternSpace(credit[at])
-                listed.append(credit[at++])
+                listed.append(credit[at])
             }
         }
         return listed.toString()

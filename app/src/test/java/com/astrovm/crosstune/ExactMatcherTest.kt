@@ -5232,6 +5232,28 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun onlyPlayableSoundCloudUploadsCanProveAGroupName() {
+        soundCloud { """[
+            {"title":"Song","user":{"username":"Ann"},"permalink_url":"https://soundcloud.com/ann/song"},
+            {"title":"Song","user":{"username":"Ann/Bea"},"permalink_url":""},
+            {"title":"Song","permalink_url":"https://soundcloud.com/nobody/song"},
+            {"title":"","user":{"username":"Ann/Bea"},"permalink_url":"https://soundcloud.com/duo/song"}
+        ]""" }
+        assertEquals("https://soundcloud.com/ann/song", find(MusicService.SOUNDCLOUD, annAndBea))
+        assertEquals("https://soundcloud.com/ann/song", find(MusicService.SOUNDCLOUD, annAndBea.copy(type = ItemType.ALBUM)))
+        assertNull(find(MusicService.SOUNDCLOUD, MusicMetadata("Other", "", ItemType.ARTIST)))
+    }
+
+    @Test
+    fun soundCloudCreditsThePublishedArtistEvenWhenALabelUploadsIt() {
+        soundCloud { """[
+            {"title":"Song","user":{"username":"Ann"},"permalink_url":"https://soundcloud.com/ann/song"},
+            {"title":"Song","user":{"username":"Label","verified":true},"publisher_metadata":{"artist":"Ann/Bea"},"permalink_url":"https://soundcloud.com/label/song"}
+        ]""" }
+        assertEquals("https://soundcloud.com/label/song", find(MusicService.SOUNDCLOUD, annAndBea))
+    }
+
+    @Test
     fun bandCreditOnAudiomackBelongsToTheBand() {
         respond("""{"results":[
             {"title":"Back In Black","artist":"DC","url_slug":"song","uploader":{"name":"DC","url_slug":"dc"}},
@@ -5241,11 +5263,39 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun audiomackNeedsBothSlugsForAnUploadToProveAGroupName() {
+        fun opens(artist: String, track: String): String? {
+            respond("""{"results":[
+                {"title":"Song","artist":"Ann","url_slug":"song","uploader":{"name":"Ann","url_slug":"ann"}},
+                {"title":"Song","artist":"Ann/Bea","url_slug":"$track","uploader":{"name":"Ann/Bea","url_slug":"$artist"}}
+            ]}""")
+            return find(MusicService.AUDIOMACK, annAndBea)
+        }
+        assertEquals("https://audiomack.com/ann/song/song", opens("", "song"))
+        assertEquals("https://audiomack.com/ann/song/song", opens("duo", ""))
+        assertEquals("https://audiomack.com/duo/song/song", opens("duo", "song"))
+    }
+
+    @Test
     fun bandCreditOnBandcampBelongsToTheBand() {
         fun page(name: String, host: String) =
             """{"name":"Back In Black","band_name":"$name","item_url_root":"https://$host.bandcamp.com","item_url_path":"https://$host.bandcamp.com/track/song"}"""
         respond("""{"auto":{"results":[${page("DC", "dc")},${page("AC/DC", "acdc")}]}}""")
         assertEquals("https://acdc.bandcamp.com/track/song", find(MusicService.BANDCAMP, backInBlack))
+    }
+
+    @Test
+    fun onlyAnOpeningBandcampPageCanProveAGroupName() {
+        fun opens(url: String): String? {
+            respond("""{"auto":{"results":[
+                {"name":"Song","band_name":"Ann","item_url_root":"https://ann.bandcamp.com","item_url_path":"https://ann.bandcamp.com/track/song"},
+                {"name":"Song","band_name":"Ann/Bea","item_url_root":"https://annbea.bandcamp.com","item_url_path":"$url"}
+            ]}}""")
+            return find(MusicService.BANDCAMP, annAndBea)
+        }
+        val duo = "https://annbea.bandcamp.com/track/song"
+        assertEquals(duo, opens(duo))
+        assertEquals("https://ann.bandcamp.com/track/song", opens(""))
     }
 
     @Test
@@ -5283,6 +5333,33 @@ class ExactMatcherTest {
             deezer = """[{"title":"Song","artist":{"name":"DC"},"duration":210},{"title":"Song","artist":{"name":"AC/DC"},"duration":180}]"""
         )
         assertEquals("https://music.youtube.com/watch?v=group000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "AC/DC")) })
+    }
+
+    @Test
+    fun deezerCanOnlyProveAGroupNameWithATimedRecording() {
+        fun opens(duration: Int): String? {
+            val fan = youTubeMusicRow("Song - Ann", "Fan • 1M views • 3:00", videoId = "fan00000000")
+            namesAndTabs(videos = listOf(fan), deezer = """[
+                {"title":"Song","artist":{"name":"Ann"},"duration":180},
+                {"title":"Song","artist":{"name":"Ann/Bea"},"duration":$duration}
+            ]""")
+            return runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, annAndBea.copy(lengthMs = null)) }
+        }
+        assertEquals("https://music.youtube.com/watch?v=fan00000000", opens(0))
+        assertNull(opens(210))
+    }
+
+    @Test
+    fun aFanUploadMustNameTheWholeGroupAndHaveAKnownDuration() {
+        fun opens(by: String, seconds: Int?): String? {
+            val duration = seconds?.let { ""","duration":$it""" }.orEmpty()
+            val fan = youTubeMusicRow("Song - $by", "Fan • 1M views • 3:00", videoId = "fan00000000")
+            namesAndTabs(videos = listOf(fan), deezer = """[{"title":"Song"},{"title":"Song","artist":{"name":"AC/DC"}$duration}]""")
+            return runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "AC/DC")) }
+        }
+        assertNull(opens("DC", 180))
+        assertNull(opens("AC/DC", null))
+        assertEquals("https://music.youtube.com/watch?v=fan00000000", opens("AC/DC", 180))
     }
 
     @Test

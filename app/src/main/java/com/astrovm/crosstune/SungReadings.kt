@@ -139,7 +139,7 @@ internal class SungReadings(
         val rows = searchRows(found).map { (path, artist) -> path to ChordFinder.unescape(artist).trim() }.toList()
         // Neither songs nor its "no words found": another page, one asking whether it's a person, say, which says nothing of the song.
         if (rows.isEmpty() && NONE_FOUND !in found) throw IOException("UtaTen answered its search with a page it doesn't write")
-        return rows.sortedByDescending { (_, by) -> SongNames.sameArtist(by, singer) || SongNames.sameArtist(singer, by) }.map { (page, _) -> SITE_URL + page }
+        return rows.sortedByDescending { (_, by) -> SongNames.compatibleArtists(by, singer) }.map { (page, _) -> SITE_URL + page }
     }
 
     /** [url], or null when readings are no longer wanted, before the request leaves. */

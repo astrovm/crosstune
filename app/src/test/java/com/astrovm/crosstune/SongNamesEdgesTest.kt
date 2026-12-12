@@ -233,11 +233,34 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun thePlayingTitleCanNameABandButNotOnePieceOfIt() {
+        val song = MusicMetadata("Fake Song", "AC/DC")
+        assertFalse(SongNames.names("DC - Fake Song", "Fan", song))
+        assertTrue(SongNames.names("AC/DC - Fake Song", "Fan", song))
+        assertTrue(SongNames.names("Fake Song", "AC/DC", song))
+        assertTrue(SongNames.names("Fake Song", "!!!", song))
+        assertFalse(SongNames.names("Fake Song", "Fan", song.copy(artist = "!!!, Band")))
+        assertTrue(SongNames.names("Band - Fake Song", "Fan", song.copy(artist = "Band")))
+        assertFalse(SongNames.names("Fake Song", "Fan", song.copy(artist = "Band")))
+    }
+
+    @Test
+    fun joiningDoesNotSplitACharacterFromItsMark() {
+        assertEquals(null, SongNames.leadArtist("Corvo×\u0301Lantern"))
+        assertEquals(null, SongNames.leadArtist("Corvo\u0600×Lantern"))
+        assertEquals("Corvo", SongNames.leadArtist("Corvo×Lantern"))
+        assertEquals("Corvo", SongNames.leadArtist("Corvo v. Lantern"))
+        assertEquals(null, SongNames.leadArtist("Corvo V. Lantern"))
+    }
+
+    @Test
     fun aRecordingTagCannotBecomeTheSongThroughAGuessedArtistSplit() {
         for (artist in listOf("", "<unknown>", "Fake Band")) for (askedArtist in listOf("", "Fake Band")) {
             assertFalse(SongNames.names("Live Forever - Live", artist, MusicMetadata("Live", askedArtist)))
             assertFalse(SongNames.names("Live Forever 「Live」", artist, MusicMetadata("Live", askedArtist)))
         }
+        // A video label can leave a song with no artist at all.
+        assertFalse(SongNames.names("Hello [bonus HD]", "", MusicMetadata("Hello", "Band")))
         // A real artist/title credit still names a one-word song when the artist is known.
         assertTrue(SongNames.names("Fake Band - Hello", "", MusicMetadata("Hello", "Fake Band")))
         assertTrue(SongNames.names("Fake Band - Hello", "Fake Band", MusicMetadata("Hello", "Fake Band")))

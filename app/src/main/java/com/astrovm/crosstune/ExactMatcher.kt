@@ -1236,24 +1236,23 @@ internal class ExactMatcher(
      * artist's own, or a verified account's, and an artist only when verified.
      */
     private suspend fun findOnSoundCloud(metadata: MusicMetadata): String? {
-        fun owned(user: JSONObject?) = user != null && (user.optBoolean("verified") || sameArtist(metadata, user.optString("username")))
         fun link(result: JSONObject) = result.optString("permalink_url").linkTo(MusicService.SOUNDCLOUD)
-        fun uploader(result: JSONObject) = result.optJSONObject("user")?.optString("username").orEmpty()
         val query = searchQuery(metadata)
-        val rows = when (metadata.type) {
-            ItemType.TRACK -> apis.soundCloudSearch("tracks", query).filter { result ->
-                ServiceApis.soundCloudTrack(result)?.let { matches(metadata, it.title, it.artist) } == true && owned(result.optJSONObject("user"))
-            }
-            ItemType.ALBUM -> apis.soundCloudSearch("albums", query).filter { result ->
-                matches(metadata, result.optString("title"), uploader(result)) && owned(result.optJSONObject("user"))
-            }
-            else -> return apis.soundCloudSearch("users", query).firstOrNull { result ->
+        val tracks = metadata.type == ItemType.TRACK
+        if (!tracks && metadata.type != ItemType.ALBUM) {
+            return apis.soundCloudSearch("users", query).firstOrNull { result ->
                 result.optBoolean("verified") && matches(metadata, result.optString("username"), "")
             }?.let(::link)
         }
-        return byWholeCredit(metadata, rows, { link(it) != null }) {
-            if (metadata.type == ItemType.TRACK) ServiceApis.soundCloudTrack(it)?.artist.orEmpty() else uploader(it)
-        }.firstOrNull()?.let(::link)
+        val rows = apis.soundCloudSearch(if (tracks) "tracks" else "albums", query).mapNotNull { result ->
+            val user = result.optJSONObject("user") ?: return@mapNotNull null
+            val uploader = user.optString("username")
+            if (!user.optBoolean("verified") && !sameArtist(metadata, uploader)) return@mapNotNull null
+            val song = if (tracks) ServiceApis.soundCloudTrack(result) ?: return@mapNotNull null
+            else MusicMetadata(result.optString("title"), uploader, ItemType.ALBUM)
+            if (matches(metadata, song.title, song.artist)) song.artist to link(result) else null
+        }
+        return byWholeCredit(metadata, rows, { it.second != null }) { it.first }.firstOrNull()?.second
     }
 
     /** Like SoundCloud, anyone can upload to Audiomack, so only the artist's own or a verified account's upload counts. */
@@ -1274,7 +1273,7 @@ internal class ExactMatcher(
             }
         }
         val found = byWholeCredit(metadata, rows, {
-            it.optString("url_slug").isNotBlank() && it.optJSONObject("uploader")?.optString("url_slug")?.isNotBlank() == true
+            it.nonBlankString("url_slug") != null && it.optJSONObject("uploader")?.nonBlankString("url_slug") != null
         }) { it.optString("artist") }.firstOrNull() ?: return null
         val slug = found.optString("url_slug").ifBlank { return null }
         if (metadata.type == ItemType.ARTIST) return "https://audiomack.com/$slug"
@@ -3230,7 +3229,7 @@ internal class ExactMatcher(
 
     /** One of the artist's names in [name], as [titleIn] tells. */
     private fun artistIn(artist: String, name: String): Boolean =
-        (SongNames.bandName(artist)?.let(::listOf) ?: SongNames.artistNames(artist)).any { titleIn(SongNames.withoutArticle(it), name) }
+        SongNames.lookupArtists(artist).any { titleIn(SongNames.withoutArticle(it), name) }
 
     private fun JSONObject.text(): String = optJSONObject("text").runsText()
 
