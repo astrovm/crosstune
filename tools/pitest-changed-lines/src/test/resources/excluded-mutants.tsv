@@ -292,15 +292,15 @@ LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2299	removed call to andr
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2301	removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope	1
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2301	removed conditional - replaced equality check with false	1
 LyricsScreen.kt:2289-2289 LyricsScreenKt::LoadingLines$lambda$0	2289	replaced float return with 0.0f for com/astrovm/crosstune/LyricsScreenKt::LoadingLines$lambda$0	1
-LyricsScreen.kt:2641-2644 LyricsScreenKt::LyricLineText$lambda$4$0	2641	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleY	1
-LyricsScreen.kt:2641-2644 LyricsScreenKt::LyricLineText$lambda$4$0	2644	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
-LyricsScreen.kt:2698-2698 LyricsScreenKt::lineAlpha	2698	changed conditional boundary	1
-LyricsScreen.kt:2922-2930 LyricsScreenKt::ChordedLine$lambda$14$0	2922	Replaced float division with multiplication	1
-LyricsScreen.kt:2922-2930 LyricsScreenKt::ChordedLine$lambda$14$0	2930	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChordedLine$lambda$14$0	1
-LyricsScreen.kt:3050-3050 LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	3050	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	1
-LyricsScreen.kt:3514-3514 LyricsScreenKt::LineAction$lambda$1	3514	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:3724-3724 ComposableSingletons$LyricsScreenKt::lambda__688929502$lambda$0	3724	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:3982-3982 LyricsScreenKt::SongsNamed	3982	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:2648-2651 LyricsScreenKt::LyricLineText$lambda$4$0	2648	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleY	1
+LyricsScreen.kt:2648-2651 LyricsScreenKt::LyricLineText$lambda$4$0	2651	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
+LyricsScreen.kt:2705-2705 LyricsScreenKt::lineAlpha	2705	changed conditional boundary	1
+LyricsScreen.kt:2929-2937 LyricsScreenKt::ChordedLine$lambda$14$0	2929	Replaced float division with multiplication	1
+LyricsScreen.kt:2929-2937 LyricsScreenKt::ChordedLine$lambda$14$0	2937	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChordedLine$lambda$14$0	1
+LyricsScreen.kt:3057-3057 LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	3057	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	1
+LyricsScreen.kt:3521-3521 LyricsScreenKt::LineAction$lambda$1	3521	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:3731-3731 ComposableSingletons$LyricsScreenKt::lambda__688929502$lambda$0	3731	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:3989-3989 LyricsScreenKt::SongsNamed	3989	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:452-452 LyricsScreenKt$LyricsScreen$12$1$2$1$1::invokeSuspend	452	Replaced integer addition with subtraction	1
 LyricsScreen.kt:458-458 LyricsScreenKt$LyricsScreen$12$1$3$1::invoke-ZmokQxo	458	Replaced integer addition with subtraction	1
 LyricsScreen.kt:529-529 ComposableSingletons$LyricsScreenKt::lambda__2089500128$lambda$0	529	removed call to com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines	1
@@ -483,4 +483,4 @@ SungTiming.kt:453-453 SungTiming::found	453	changed conditional boundary	2
 SungTiming.kt:589-592 SungTiming::likeness	589	changed conditional boundary	1
 SungTiming.kt:589-592 SungTiming::likeness	592	changed conditional boundary	1
 SungWords.kt:181-181 SingingListener::hear	181	replaced return value with null for com/astrovm/crosstune/SingingListener::hear	2
-Tutoring.kt:181-181 Tutoring::explainSong	181	removed call to kotlinx/coroutines/Job::cancel$default	1
+Tutoring.kt:186-186 Tutoring::explainSong	186	removed call to kotlinx/coroutines/Job::cancel$default	1

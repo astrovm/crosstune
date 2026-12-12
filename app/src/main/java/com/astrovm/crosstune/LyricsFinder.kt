@@ -1240,6 +1240,12 @@ internal class LyricsFinder(
                 val body = YouTubeMusicApi.body().put("query", "$title ${metadata.artist}").put("params", YouTubeMusicApi.SONGS)
                 val id = YouTubeMusicApi.initialVideo(JSONObject(post(YouTubeMusicApi.SEARCH_URL, body)), title, metadata.artist)
                 withMatchingTimes(plain, id?.let { lyricsForVideo(it) }, playingMs)
+            } catch (failure: ServiceApis.ServiceException) {
+                // Reopening the same file won't change a rejected query or a missing video. Keep trying after outages.
+                when (failure.code) {
+                    400, 404, 410, 422 -> plain
+                    else -> retry
+                }
             } catch (_: IOException) {
                 retry
             } catch (_: JSONException) {
@@ -1648,7 +1654,7 @@ internal class LyricsFinder(
     private suspend fun post(url: String, body: JSONObject): String {
         val request = Request.Builder().url(url).post(body.toString().toRequestBody("application/json".toMediaType())).build()
         return client.newCall(request).answer(ioDispatcher) { response ->
-            if (!response.isSuccessful) throw IOException("YouTube Music returned ${response.code}")
+            if (!response.isSuccessful) throw ServiceApis.ServiceException(response.code)
             response.body.stringAtMost()
         }
     }

@@ -2343,7 +2343,9 @@ internal fun Following.ahead(ms: Long) = copy(clock = clock.copy(positionMs = cl
 internal fun rememberSungLine(lines: List<LyricLine>, following: Following?, byEar: Boolean): Int {
     fun position() = following?.takeIf { it.timingKnown }?.clock?.positionAt(SystemClock.elapsedRealtime())
     fun sung() = position()?.let { SyncedLyrics.indexAt(lines, it, byEar) } ?: -1
-    val before = remember { LitBefore() }
+    // The old line number only means the same thing while the words are in the same rows.
+    val texts = remember(lines) { lines.map { it.text } }
+    val before = remember(texts) { LitBefore() }
     val active = produceFreshState({
         // Lines put a little later as the singing's heard would light the one before again for a moment,
         // back and forth: the line lit stays lit till its new time comes, as it's that close. Moved by
@@ -2405,17 +2407,21 @@ private fun TimedLyrics(
     // doesn't: its words light one by one, which is hint enough, and brightening the next line among
     // them would change two lines at once, with its first word dimming again as the line is lit.
     val coming = rememberSungLine(lines, following?.ahead(state.nextLineAheadMs), state.lyricsTimedByEar)
-    val chords = rememberChords(state.chords, lines.map { it.text })
+    val texts = remember(lines) { lines.map { it.text } }
+    val keys = remember(texts) { lineKeys(texts) }
+    val chords = rememberChords(state.chords, texts)
     val third = with(LocalDensity.current) { 160.dp.roundToPx() }
     val look = WordsLook.on(state.phone)
-    LaunchedEffect(active) {
+    // A new timing can drop gaps. The same sung line at another index should not move a paused reader.
+    LaunchedEffect(keys.getOrNull(active)) {
         SystemClock.elapsedRealtime().let { now -> TimingLog.note("lit $active at $now pos ${state.following?.clock?.positionAt(now)}") }
         if (active >= 0) list.bringToThird(active, third)
     }
-    val ahead = rememberLinesAhead(remember(lines) { lines.map { it.text } }, chords, state.learning, look, page = following == null, state.wordsCentered)
-    WordsList(lines, ahead, list, look, top = 24.dp, bottom = 160.dp, Modifier.focusRequester(words)) { index, line ->
+    val ahead = rememberLinesAhead(texts, chords, state.learning, look, page = following == null, state.wordsCentered)
+    WordsList(keys, ahead, list, look, top = 24.dp, bottom = 160.dp, Modifier.focusRequester(words)) { index, text ->
+        val line = lines[index]
         LyricLineText(
-            line.text,
+            text,
             words = line.words,
             timeMs = line.timeMs,
             nextMs = ChordSheets.knownEnd(line, lines.getOrNull(index + 1)?.takeIf { it.heard }?.timeMs),
@@ -2456,11 +2462,12 @@ private suspend fun LazyListState.bringToThird(index: Int, third: Int) {
 /** Words with no timings, line by line, when each has something under it to help read it. */
 @Composable
 private fun LyricLines(state: UiState, onStudy: (Int) -> Unit, studied: Int?, studiedLine: FocusRequester, words: FocusRequester) {
-    val lines = state.lyrics.lines()
+    val lines = remember(state.lyrics) { state.lyrics.lines() }
     val chords = rememberChords(state.chords, lines)
     val list = rememberLazyListState()
     val look = WordsLook.on(state.phone)
-    WordsList(lines, rememberLinesAhead(lines, chords, state.learning, look, page = true, state.wordsCentered), list, look, top = 16.dp, bottom = BAR_ROOM, Modifier.focusRequester(words)) { index, line ->
+    val keys = remember(lines) { lineKeys(lines) }
+    WordsList(keys, rememberLinesAhead(lines, chords, state.learning, look, page = true, state.wordsCentered), list, look, top = 16.dp, bottom = BAR_ROOM, Modifier.focusRequester(words)) { index, line ->
         LyricLineText(
             line, place = null, chords = chords.getOrNull(index), onSeek = null, onStudy = { onStudy(index) }, help = state.learning.helpFor(index),
             textScale = state.learning.wordsScale, centered = state.wordsCentered, look = look, modifier = Modifier.focusIf(index == studied, studiedLine)
@@ -2475,9 +2482,9 @@ private fun Modifier.focusIf(here: Boolean, requester: FocusRequester): Modifier
 private fun shownWordLines(state: UiState): List<String> =
     if (state.lyricLines.isEmpty() && state.lyrics.isEmpty()) emptyList() else state.wordLines
 
-/** A song's [lines] down the screen, each no wider than reads well and fading out at the list's edges. */
+/** A song's lines, keyed by text and occurrence so focus and scroll stay with the words when timing drops gaps. */
 @Composable
-private fun <T> WordsList(lines: List<T>, ahead: List<FitLine>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, modifier: Modifier, line: @Composable (Int, T) -> Unit) {
+private fun WordsList(keys: List<Pair<String, Int>>, ahead: List<FitLine>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, modifier: Modifier, line: @Composable (Int, String) -> Unit) {
     // Each line fitted to the room a line has, away from the screen, so lines scrolled to are fitted by then.
     var room by remember { mutableIntStateOf(Constraints.Infinity) }
     FitAhead(ahead, room)
@@ -2488,12 +2495,12 @@ private fun <T> WordsList(lines: List<T>, ahead: List<FitLine>, list: LazyListSt
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = modifier.fillMaxSize()
     ) {
-        itemsIndexed(lines) { index, one ->
+        itemsIndexed(keys, key = { _, key -> key }) { index, key ->
             // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
             LineRoom(Modifier.widthIn(max = look.width).fadedAtEdges(list, index), Alignment.TopStart) {
                 val seen = lineRoom
                 SideEffect { room = seen }
-                line(index, one)
+                line(index, key.first)
             }
         }
     }

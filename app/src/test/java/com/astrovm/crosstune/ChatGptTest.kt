@@ -720,11 +720,19 @@ class ChatGptTest {
         assertEquals(reply, runBlocking { tutor.explain(song, lines, 1, "es") { written += it } })
         assertEquals(1, openAi.asked.size)
         assertTrue(written.isEmpty())
+        // A blank line changes the number, but this is still the same part of the song.
+        val spaced = listOf("Shock!", "", lines[1], "Shock!")
+        assertEquals(reply, runBlocking { tutor.explain(song, spaced, 2, "es") { written += it } })
+        assertEquals(1, openAi.asked.size)
+        assertTrue(written.isEmpty())
         // The same words elsewhere in the song are another line, asked about on their own.
         answering("A cry at the start.")
         runBlocking { tutor.explain(song, lines, 0, "es") {} }
         answering("A cry again at the end.")
         assertEquals(ChatGptReply.Answer("A cry again at the end."), runBlocking { tutor.explain(song, lines, 2, "es") {} })
+        val calls = openAi.asked.size
+        assertEquals(ChatGptReply.Answer("A cry again at the end."), runBlocking { tutor.explain(song, spaced, 3, "es") {} })
+        assertEquals(calls, openAi.asked.size)
         // What couldn't be explained isn't kept, so it's asked again; a line that isn't there isn't asked.
         openAi.reply = { 429 to "" }
         assertEquals(ChatGptReply.LimitReached, runBlocking { tutor.explain(song.copy(title = "Other"), lines, 0, "es") {} })

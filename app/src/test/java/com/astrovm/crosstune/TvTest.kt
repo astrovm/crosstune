@@ -36,6 +36,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
@@ -276,6 +277,61 @@ class TvTest {
         field().assertIsFocused()
         press(Key.DirectionRight)
         field().assertIsFocused()
+    }
+
+    @Test
+    fun aFocusedLineKeepsTheRemoteAfterTimingDropsABlankLine() = withRetimedLyrics { retime ->
+        val line = composeRule.onNodeWithText("Verse 3")
+        line.performScrollTo().requestFocus()
+        line.assertIsFocused()
+        retime()
+        line.assertIsFocused()
+    }
+
+    @Test
+    fun theLitVerseKeepsItsWordsAfterTimingDropsABlankLine() = withRetimedLyrics { retime ->
+        val sung = composeRule.onNodeWithText("Verse 2")
+        sung.assertIsSelected()
+        retime()
+        sung.assertIsSelected()
+    }
+
+    @Test
+    fun aPausedSongKeepsTheSameVerseInViewAfterTimingDropsABlankLine() = withRetimedLyrics { retime ->
+        composeRule.onNode(hasScrollToNodeAction())
+            .performScrollToNode(hasText("Verse 35"))
+        val line = composeRule.onNodeWithText("Verse 34")
+        line.assertIsDisplayed()
+        val before = line.getBoundsInRoot().top
+        retime()
+        line.assertIsDisplayed()
+        assertEquals(before, line.getBoundsInRoot().top)
+    }
+
+    private fun withRetimedLyrics(check: (() -> Unit) -> Unit) {
+        val rough = (0 until 60).map { LyricLine(it * 1000L, if (it == 1) "" else "Verse $it") }
+        val state = mutableStateOf(UiState(
+            phone = Phone.TV,
+            lyricsFor = MusicMetadata("On the coast", "Band"),
+            lyrics = rough.joinToString("\n") { it.text },
+            lyricLines = rough,
+            lyricsTimedByEar = true,
+            following = Following(PlaybackClock(2_050, SystemClock.elapsedRealtime(), playing = false), "Player", canSeek = true)
+        ))
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            screen.get().setContent { CrosstuneTheme { CrosstuneScreen(state.value, ScreenActions()) } }
+            composeRule.waitForIdle()
+            check {
+                val timed = rough.filter { it.text.isNotEmpty() }
+                composeRule.runOnIdle {
+                    state.value = state.value.copy(lyricLines = timed, lyrics = timed.joinToString("\n") { it.text }, lyricsTimedByEar = false)
+                }
+                composeRule.waitForIdle()
+            }
+        } finally {
+            screen.pause().stop().destroy()
+        }
     }
 
     @Test

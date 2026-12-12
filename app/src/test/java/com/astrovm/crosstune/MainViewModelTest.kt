@@ -4591,13 +4591,21 @@ class MainViewModelTest {
     }
 
     @Test
-    fun examplesStillBeingWrittenForALineThatMovedStop() {
-        val (then, model) = examplesAskedWhileACopyTimesThem(2)
+    fun aRemovedLineReceivesNoLateExamples() {
+        val (then, model) = examplesAskedWhileACopyTimesThem(1)
         assertNull(then)
-        Thread.sleep(300)
         idle()
-        // Their late answer, for the line where it was, never lands.
         assertNull(model.uiState.learning.examples)
+    }
+
+    @Test
+    fun examplesStillBeingWrittenFollowTheirLineAfterTiming() {
+        val (then, model) = examplesAskedWhileACopyTimesThem(2)
+        assertEquals(1, then?.index)
+        until("the examples") { model.uiState.learning.examples?.asking?.value != null }
+        val examples = model.uiState.learning.examples
+        assertEquals(1, examples?.index)
+        assertEquals(listOf(Example("海が見える", "I see the sea")), examples?.asking?.value)
     }
 
     /**
@@ -4656,16 +4664,32 @@ class MainViewModelTest {
     }
 
     @Test
-    fun aQuestionStillBeingAnsweredAboutALineThatMovedStops() {
+    fun aRemovedLineReceivesNoLateAnswer() {
         val answering = CountDownLatch(1)
-        val model = askedOfALineWhileACopyTimesThem("not a list", asking = 2, answering = answering)
-        // It was asked of 夜の海 as line 2: it stops, to be asked again where it is now.
-        assertEquals(1, model.uiState.learning.questionsAbout)
-        assertEquals(emptyList<LineQuestion>(), model.uiState.learning.questions)
-        answering.countDown()
-        Thread.sleep(300)
+        val model = try {
+            askedOfALineWhileACopyTimesThem("not a list", asking = 1, answering = answering)
+        } finally {
+            answering.countDown()
+        }
         idle()
-        assertEquals(emptyList<LineQuestion>(), model.uiState.learning.questions)
+        assertNull(model.uiState.learning.questionsAbout)
+        assertTrue(model.uiState.learning.questions.isEmpty())
+    }
+
+    @Test
+    fun aQuestionStillBeingAnsweredFollowsItsLineAfterTiming() {
+        val answering = CountDownLatch(1)
+        val model = try {
+            askedOfALineWhileACopyTimesThem("not a list", asking = 2, answering = answering).also {
+                assertEquals(1, it.uiState.learning.questionsAbout)
+                assertEquals(listOf(LineQuestion("why")), it.uiState.learning.questions)
+            }
+        } finally {
+            answering.countDown()
+        }
+        until("answered") { model.uiState.learning.questions.lastOrNull()?.done == true }
+        assertEquals(1, model.uiState.learning.questionsAbout)
+        assertEquals(listOf(LineQuestion("why", "Because", done = true)), model.uiState.learning.questions)
     }
 
     /**
@@ -4699,10 +4723,17 @@ class MainViewModelTest {
     }
 
     @Test
-    fun aLineStillBeingExplainedThatMovedStops() {
+    fun anExplanationStillBeingWrittenFollowsItsLineAfterTiming() {
         val (then, model) = explainedWhileACopyTimesThem(2)
+        assertEquals(LineExplanation(1), then)
+        until("explained") { model.uiState.learning.explanation?.done == true }
+        assertEquals(LineExplanation(1, "Hello", done = true), model.uiState.learning.explanation)
+    }
+
+    @Test
+    fun aRemovedLineReceivesNoLateExplanation() {
+        val (then, model) = explainedWhileACopyTimesThem(1)
         assertNull(then)
-        Thread.sleep(300)
         idle()
         assertNull(model.uiState.learning.explanation)
     }

@@ -112,7 +112,9 @@ internal class ChatGptTutor(
     suspend fun explain(song: MusicMetadata, lines: List<String>, index: Int, language: String, onText: (String) -> Unit): ChatGptReply {
         val line = lines.getOrNull(index) ?: return ChatGptReply.Failed
         val model = chatGpt.model() ?: return ChatGptReply.Failed
-        val key = "line4|$model|$language|${song.title}|${song.artist}|$index|$line"
+        // A timing source can drop blank lines. Repeated words still need the explanation for that occurrence.
+        val occurrence = lineKeys(lines)[index].second
+        val key = "line5|$model|$language|${song.title}|${song.artist}|$occurrence|$line"
         cache.get(key)?.let { return ChatGptReply.Answer(it) }
         val about = cache.get(songKey(model, language, song))?.let { "What the song is about:\n$it\n\n" }.orEmpty()
         // Tried on real songs with GPT-6-Luna: held to 45 words and thinking less, explanations
