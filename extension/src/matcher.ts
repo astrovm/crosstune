@@ -84,30 +84,29 @@ function matches(metadata: Metadata, name: string, artist: string, album = ""): 
 }
 
 /** A known band, or a playable result naming the whole credit, rules out results by just part of it. */
-function byWholeCredit<T>(metadata: Metadata, named: T[], artist: (row: T) => string, opens: (row: T) => boolean): T[] {
+function byWholeCredit<T>(metadata: Metadata, named: T[], artist: (row: T) => string, evidence: T[] = named): T[] {
   const whole = wholeArtist(metadata.artist);
-  if (whole === "" || metadata.type === "artist") return named;
-  if (!bandName(metadata.artist) && !named.some((row) => opens(row) && wholeArtist(artist(row)) === whole)) return named;
+  if (!bandName(metadata.artist) && !evidence.some((row) => wholeArtist(artist(row)) === whole)) return named;
   return named.filter((row) => creditsArtist(artist(row), whole));
 }
 
 function asLongAs<T>(metadata: Metadata, named: T[], lengthMs: (row: T) => number | undefined,
     artist?: (row: T) => string, opens: (row: T) => boolean = () => true): T | undefined {
   const ordered = asLongFirst(metadata, named, lengthMs);
-  if (artist === undefined) return ordered[0];
-  const wanted = metadata.lengthMs;
-  return byWholeCredit(metadata, ordered.filter(opens), artist, (row) =>
-    wanted === undefined || Math.abs((lengthMs(row) ?? 0) - wanted) <= SAME_LENGTH_MS)[0];
+  if (artist === undefined || metadata.type === "artist") return ordered[0];
+  const playable = ordered.filter(opens);
+  return byWholeCredit(metadata, playable, artist, playable.filter((row) => fitsLength(metadata.lengthMs, lengthMs(row))))[0];
+}
+
+function fitsLength(wanted: number | undefined, found: number | undefined): boolean {
+  return wanted === undefined || (found !== undefined && Math.abs(found - wanted) <= SAME_LENGTH_MS);
 }
 
 /** [named] with those as long as the song first, when its length is known, each in the order found. */
 function asLongFirst<T>(metadata: Metadata, named: T[], lengthMs: (found: T) => number | undefined): T[] {
   const wanted = metadata.lengthMs;
   if (wanted === undefined) return named;
-  const asLong = (found: T): boolean => {
-    const length = lengthMs(found);
-    return length !== undefined && Math.abs(length - wanted) <= SAME_LENGTH_MS;
-  };
+  const asLong = (found: T) => fitsLength(wanted, lengthMs(found));
   return [...named.filter(asLong), ...named.filter((found) => !asLong(found))];
 }
 
@@ -396,10 +395,11 @@ async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string 
  * know how many songs the link's album has, so Deezer's order across shapes stays.
  */
 async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreachable | undefined): Promise<Obj | undefined> {
+  const by = (row: Obj) => str(obj(row["artist"])?.["name"]);
   const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((result) =>
-    matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
+    matches(metadata, str(result["title"]), by(result)),
   );
-  const albums = byWholeCredit(metadata, named, (row) => str(obj(row["artist"])?.["name"]), () => true);
+  const albums = byWholeCredit(metadata, named, by);
   return firstFound(editionFirst(albums, metadata.explicit).slice(0, TIDAL_CODES), albumShape, (album) => editionRank(metadata, album), failed, async (album) => {
     const upc = code((await apis.deezer(`album/${num(album["id"])}`))?.["upc"]);
     return upc === "" ? undefined : albumOnTidal(metadata, upc, apis);
@@ -415,7 +415,7 @@ function code(value: unknown): string {
 async function albumOnTidal(metadata: Metadata, upc: string, apis: Apis): Promise<Obj | undefined> {
   const credit = (item: Obj) => objects(item["artists"]).map((artist) => str(artist["name"])).join(", ");
   const albums = mostPlayed(await apis.tidalAlbumsByUpc(upc)).filter((item) => matches(metadata, str(item["title"]), credit(item)));
-  const named = byWholeCredit(metadata, albums, credit, () => true);
+  const named = byWholeCredit(metadata, albums, credit);
   // A stable sort, so each rank keeps the most played first.
   return named.sort((a, b) => editionRank(metadata, a) - editionRank(metadata, b))[0];
 }
@@ -653,24 +653,22 @@ async function findOnSoundCloud(metadata: Metadata, apis: Apis): Promise<string 
   const band = bandName(metadata.artist);
   const owned = (user: Obj | undefined) => user !== undefined && (user["verified"] === true ||
     (band ? creditsArtist(str(user["username"]), wholeArtist(band)) : sameArtist(metadata, str(user["username"]))));
-  const pick = (rows: Obj[], artist: (row: Obj) => string) =>
-    byWholeCredit(metadata, rows.filter((row) => linkTo(str(row["permalink_url"]), "soundcloud") !== null), artist, () => true)[0];
-  const uploader = (row: Obj) => str(obj(row["user"])?.["username"]);
-  let found: Obj | undefined;
-  if (metadata.type === "track") {
-    found = pick((await apis.soundCloudSearch("tracks", searchQuery(metadata))).filter((result) => {
-      const song = soundCloudTrack(result);
-      return song !== null && matches(metadata, song.title, song.artist) && owned(obj(result["user"]));
-    }), (row) => soundCloudTrack(row)?.artist ?? "");
-  } else if (metadata.type === "album") {
-    found = pick((await apis.soundCloudSearch("albums", searchQuery(metadata))).filter((result) => {
-      const user = obj(result["user"]);
-      return matches(metadata, str(result["title"]), str(user?.["username"])) && owned(user);
-    }), uploader);
-  } else {
-    found = (await apis.soundCloudSearch("users", searchQuery(metadata))).find((result) => result["verified"] === true && matches(metadata, str(result["username"]), ""));
+  const link = (row: Obj) => linkTo(str(row["permalink_url"]), "soundcloud");
+  const query = searchQuery(metadata);
+  if (metadata.type === "artist") {
+    const artist = (await apis.soundCloudSearch("users", query)).find((result) =>
+      result["verified"] === true && sameVersion(metadata.title, str(result["username"])));
+    return artist === undefined ? undefined : (link(artist) ?? undefined);
   }
-  return found === undefined ? undefined : (linkTo(str(found["permalink_url"]), "soundcloud") ?? undefined);
+  const tracks = metadata.type === "track";
+  const rows = await apis.soundCloudSearch(tracks ? "tracks" : "albums", query);
+  const named = rows.flatMap((row) => {
+    const user = obj(row["user"]);
+    const song = tracks ? soundCloudTrack(row) : { title: str(row["title"]), artist: str(user?.["username"]) };
+    const url = link(row);
+    return song !== null && url !== null && matches(metadata, song.title, song.artist) && owned(user) ? [{ url, artist: song.artist }] : [];
+  });
+  return byWholeCredit(metadata, named, (item) => item.artist)[0]?.url;
 }
 
 /** "4:46" or "1:02:03" as milliseconds, or undefined for anything else. */
@@ -707,7 +705,7 @@ async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: stri
       const id = str(obj(obj(item["navigationEndpoint"])?.["browseEndpoint"])?.["browseId"]);
       url = id === "" ? undefined : (metadata.type === "album" ? YOUTUBE_MUSIC_ALBUM_URL : YOUTUBE_MUSIC_ARTIST_URL) + id;
     }
-    if (url !== undefined) found.push({ url, artist, lengthMs: lengthMsOf(details[details.length - 1] ?? "") });
+    if (url !== undefined) found.push({ url, artist, lengthMs: lengthMsOf(str(details.at(-1))) });
   }
   // An exact match anywhere in the results beats a close one at the top.
   return asLongAs(metadata, found, (row) => row.lengthMs, (row) => row.artist)?.url;

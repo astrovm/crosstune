@@ -239,7 +239,7 @@ function listed(credit: string): Set<string> {
   const narrow = credit.normalize("NFKC");
   const band = bandName(narrow);
   const names = band === undefined ? artists(narrow) : new Set([wholeArtist(band)]);
-  const list = band === undefined ? asList(narrow) : narrow.replace(band, "");
+  const list = band === undefined ? asList(narrow) : narrow.trim().slice(band.length);
   for (const name of artistNames(list)) {
     for (const part of name.split(conjunction)) {
       const key = normalize(part.replace(leadingArticle, ""));

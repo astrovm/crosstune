@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findLyrics, parseLrc, type Lyrics, type Song } from "../src/lyrics.ts";
-import { artistInside, leadArtist } from "../src/names.ts";
+import { artistInside, artistNames, leadArtist } from "../src/names.ts";
 import { fixture, internet, type Answer, type Internet } from "./support.ts";
 
 const LRCLIB = "https://lrclib.net/api/search";
@@ -598,4 +598,50 @@ test("a guest credit only proves the guest's whole name", async () => {
   assert.equal(leadArtist("Corvo V. Lantern"), undefined);
   assert.equal(leadArtist("AC/DC"), undefined);
   assert.equal(leadArtist("Simon & Garfunkel feat. Corvo"), "Simon & Garfunkel");
+});
+
+test("a leading sign or X belongs to the first name", () => {
+  assert.deepEqual(artistNames("&TEAM, Other"), ["&TEAM", "Other"]);
+  assert.deepEqual(artistNames("X JAPAN"), ["X JAPAN"]);
+  assert.deepEqual(artistNames("feat. Guest"), ["Guest"]);
+  assert.deepEqual(artistNames("&"), []);
+  assert.deepEqual(artistNames(" &  "), []);
+  assert.deepEqual(artistNames("A feat"), ["A"]);
+  assert.deepEqual(artistNames(" A , B featuring C ft D feat.E "), ["A", "B", "C", "D", "E"]);
+  assert.equal(leadArtist("×Corvo with Lantern"), "×Corvo");
+  assert.equal(leadArtist(",Band & Guest"), ",Band");
+  assert.equal(leadArtist("Band (UK) with Other"), "Band (UK)");
+  assert.equal(leadArtist("Band ( with Guest)"), "Band");
+  assert.equal(leadArtist("  feat. Guest & Other"), undefined);
+  assert.equal(leadArtist("Duo×Corvo Lantern"), "Duo");
+  assert.equal(leadArtist("The AC/DC"), undefined);
+  assert.equal(artistInside("DC", "  AC/DC feat. Guest"), false);
+  assert.equal(artistInside("Lead & Guest", "Guest"), true);
+  assert.deepEqual(artistNames("A+B/C"), ["A", "B", "C"]);
+});
+
+test("partial names identify a lead in either direction, never a later name", () => {
+  for (const join of ["with", "ｗｉｔｈ", "WITH", "VS", "vs.", "ｖｓ．", "versus", "con", "v.", "×", "x", "y", "and", "und", "et"]) {
+    const credit = `Fake Duo ${join} Corvo Lantern`;
+    assert.equal(artistInside(credit, "Corvo"), false, credit);
+    assert.equal(artistInside("Corvo", credit), false, credit);
+    assert.equal(artistInside("Corvo Lantern", credit), true, credit);
+    assert.equal(artistInside("Fake Duo Orchestra", credit), true, credit);
+  }
+  assert.equal(artistInside("Corvo", "With Corvo Lantern"), true);
+  assert.equal(artistInside("Corvo", "Band Withers Corvo Lantern"), true);
+  assert.equal(artistInside("Corvo", "Band-with Corvo Lantern"), true);
+  assert.equal(artistInside("Corvo", "Band VS.Corvo Lantern"), true);
+  assert.equal(artistInside("Corv", "Corvo Lantern"), false);
+  assert.equal(artistInside("Corvo Lantern", "Corv"), false);
+  assert.equal(artistInside("Corvo Lantern", "Corvo"), true);
+  assert.equal(artistInside("Corvo", "!!!"), true);
+  assert.equal(artistInside("!!!", "Corvo"), false);
+  assert.equal(artistInside("The ＡＣ／ＤＣ", "AC/DC"), true);
+  assert.equal(artistInside("Simon & Garfunkel", "Simon"), false);
+  assert.equal(artistInside("Guest", "Simon ＆ Garfunkel feat. The Guest"), true);
+  assert.equal(artistInside("Linus", "Lena&Linus"), true);
+  assert.equal(artistInside("名", "名／別"), true);
+  assert.equal(artistInside("Kane", "Kane and Gabe"), true);
+  assert.equal(artistInside("Voice", "Fake Duo (with The Voice)"), true);
 });

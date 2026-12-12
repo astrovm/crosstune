@@ -1769,3 +1769,138 @@ test("a band credit cannot open a song by half the band", async () => {
   assert.deepEqual(await pick("Ann/Bea", ["Ann", "Ann/Bea"]), { kind: "found", url: "https://music.apple.com/album/song/2" });
   assert.deepEqual(await pick("Ann/Bea", ["Bea"]), { kind: "found", url: "https://music.apple.com/album/song/1" });
 });
+
+test("SoundCloud checks both the credited artist and the uploader before using a band's song", async () => {
+  const pick = (type: "album" | "track" | "artist", collection: object[], artist = "AC/DC") => {
+    const net = internet([
+      ["https://soundcloud.com/", '<script crossorigin src="https://a-v2.sndcdn.com/assets/app.js"></script>'],
+      ["https://a-v2.sndcdn.com/assets/app.js", `x={client_id:"${"a".repeat(32)}"}`],
+      [`https://api-v2.soundcloud.com/search/${type === "artist" ? "users" : type + "s"}`, JSON.stringify({ collection })],
+    ]);
+    return lookFor("soundcloud", { title: "Song", artist, type }, new Apis(net.fetch, "US"));
+  };
+  const row = (username: string, slug: string) => ({ title: "Song", user: { username }, permalink_url: `https://soundcloud.com/${slug}/song` });
+  const band = row("AC/DC", "acdc");
+  const part = row("DC", "dc");
+  assert.deepEqual(await pick("track", [part], "DC"), { kind: "found", url: part.permalink_url });
+  assert.deepEqual(await pick("track", [{ ...part, publisher_metadata: { artist: "Band" } }], "Band"), { kind: "missing" });
+  assert.deepEqual(await pick("artist", []), { kind: "missing" });
+  const artist = { username: "Song", verified: true, permalink_url: "https://soundcloud.com/song" };
+  assert.deepEqual(await pick("artist", [{ ...artist, verified: false, permalink_url: part.permalink_url }, artist]), { kind: "found", url: artist.permalink_url });
+  assert.deepEqual(await pick("artist", [{ ...artist, permalink_url: "" }]), { kind: "missing" });
+  assert.deepEqual(await pick("album", [{ title: "Song", permalink_url: band.permalink_url }]), { kind: "missing" });
+  const signed = { ...part, publisher_metadata: { artist: "AC/DC" } };
+  assert.deepEqual(await pick("track", [{ ...signed, user: undefined }]), { kind: "missing" });
+  assert.deepEqual(await pick("track", [{ ...signed, user: { username: "Label", verified: true } }]),
+    { kind: "found", url: part.permalink_url });
+  assert.deepEqual(await pick("track", [{ ...band, title: "" }]), { kind: "missing" });
+  assert.deepEqual(await pick("album", [part, band]), { kind: "found", url: band.permalink_url });
+  assert.deepEqual(await pick("track", [{ ...part, publisher_metadata: { artist: "AC/DC" } }]), { kind: "missing" });
+  assert.deepEqual(await pick("track", [{ ...band, permalink_url: "" }, band]), { kind: "found", url: band.permalink_url });
+});
+
+test("YouTube Music needs a playable row naming the band", async () => {
+  const column = (text: string) => ({ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text }] } } });
+  const row = (credit: string, videoId: string) => ({
+    musicResponsiveListItemRenderer: { flexColumns: [column("Song"), column(credit + " • Studio • 3:00")], playlistItemData: { videoId } },
+  });
+  const net = internet([["https://music.youtube.com/youtubei/v1/search", JSON.stringify({
+    contents: [row("AC/DC", ""), row("DC", "wrong000000"), row("AC/DC", "right000000")],
+  })]]);
+  assert.deepEqual(await lookFor("youtubemusic", { title: "Song", artist: "AC/DC", type: "track" }, new Apis(net.fetch, "US")),
+    { kind: "found", url: "https://music.youtube.com/watch?v=right000000" });
+});
+
+test("only a playable copy within the recording length can establish a whole credit", async () => {
+  const solo = "https://music.apple.com/album/song/1";
+  const duo = "https://music.apple.com/album/song/2";
+  const pick = (trackTimeMillis: number, trackViewUrl = duo) => {
+    const results = [
+      { trackName: "Song", artistName: "Ann", trackViewUrl: solo, trackTimeMillis: 180_000 },
+      { trackName: "Song", artistName: "Ann/Bea", trackViewUrl, trackTimeMillis },
+    ];
+    const net = internet([["https://itunes.apple.com/search", JSON.stringify({ results })]]);
+    return lookFor("applemusic", { title: "Song", artist: "Ann/Bea", type: "track", lengthMs: 180_000 }, new Apis(net.fetch, "US"));
+  };
+  for (const duration of [172_000, 180_000, 188_000]) assert.deepEqual(await pick(duration), { kind: "found", url: duo });
+  for (const duration of [171_999, 188_001]) assert.deepEqual(await pick(duration), { kind: "found", url: solo });
+  assert.deepEqual(await pick(180_000, ""), { kind: "found", url: solo });
+});
+
+/** Keep the fixture methods when the matcher starts its own lookup. */
+function fixtureApis(): Apis {
+  const apis = new Apis(internet([]).fetch, "US");
+  apis.forLookup = () => apis;
+  return apis;
+}
+
+test("Deezer credits a playable group recording of the right length", async () => {
+  const apis = fixtureApis();
+  const solo = "https://www.deezer.com/track/1";
+  const duo = "https://www.deezer.com/track/2";
+  const pick = (duration: number, link = duo) => {
+    apis.deezerSearch = async () => [
+      { title: "Ann", duration: 180, link: solo },
+      { title: "Ann", artist: { name: "Ann/Bea" }, duration, link },
+    ];
+    return lookFor("deezer", { type: "track", title: "Ann", artist: "Ann/Bea", lengthMs: 180_000 }, apis);
+  };
+  assert.deepEqual(await pick(180), { kind: "found", url: duo });
+  assert.deepEqual(await pick(240), { kind: "found", url: solo });
+  assert.deepEqual(await pick(180, ""), { kind: "found", url: solo });
+  apis.deezerSearch = async () => [{ name: "Ann", link: "https://www.deezer.com/artist/1" }];
+  assert.deepEqual(await lookFor("deezer", { type: "artist", title: "Ann", artist: "AC/DC" }, apis),
+    { kind: "found", url: "https://www.deezer.com/artist/1" });
+});
+
+test("Spotify and YouTube Music use recording length before treating a slash as part of the name", async () => {
+  const apis = fixtureApis();
+  const metadata: Metadata = { type: "track", artist: "Ann/Bea", title: "Song", lengthMs: 180_000 };
+  const column = (text: string) => ({ musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text }] } } });
+  apis.spotifyIds = async () => ["solo", "duo"];
+  for (const mins of [3, 4]) {
+    const id = mins === 3 ? "duo" : "solo";
+    apis.spotifySong = async (key) => ({
+      url: "https://open.spotify.com/track/" + key,
+      metadata: key === "solo" ? { ...metadata, artist: "Ann" } : { ...metadata, lengthMs: mins * 60_000 },
+    });
+    apis.youtubeMusicSearch = async () => ["solo", "duo"].map((videoId) => ({
+      flexColumns: [column("Song"), column(videoId === "solo" ? "Ann • Album • 3:00" : "Ann/Bea • Album • " + mins + ":00")],
+      playlistItemData: { videoId },
+    }));
+    assert.deepEqual(await lookFor("spotify", metadata, apis), { kind: "found", url: "https://open.spotify.com/track/" + id });
+    assert.deepEqual(await lookFor("youtubemusic", metadata, apis), { kind: "found", url: "https://music.youtube.com/watch?v=" + id });
+  }
+});
+
+test("TIDAL checks group credits before requesting barcodes and again among albums under each barcode", async () => {
+  const apis = fixtureApis();
+  const metadata: Metadata = { type: "album", title: "Album", artist: "Ann/Bea" };
+  const album = (id: number, ...names: string[]) => ({ id, title: "Album", artists: names.map((name) => ({ name })) });
+  apis.deezerSearch = async () => [
+    { id: 9, title: "Album" },
+    ...["Ann", "Ann/Bea"].map((name, id) => ({ id, title: "Album", artist: { name } })),
+  ];
+  apis.deezer = async (path) => ({ upc: path });
+  apis.tidalAlbumsByUpc = async (upc) => upc === "album/0" ? [album(1, "Ann")] : [album(2, "Bea"), album(3, "Ann/Bea")];
+  assert.deepEqual(await lookFor("tidal", metadata, apis), { kind: "found", url: "https://tidal.com/browse/album/3" });
+  apis.tidalAlbumsByUpc = async () => [album(4, "Ann", "Bea")];
+  assert.deepEqual(await lookFor("tidal", { ...metadata, artist: "Ann", upc: "123" }, apis),
+    { kind: "found", url: "https://tidal.com/browse/album/4" });
+  const requests: string[] = [];
+  apis.deezerSearch = async () => [0, 1, 2, 3].map((id) => ({ id, title: "Album", artist: { name: "Ann" } }));
+  apis.deezer = async (path) => { requests.push(path); return undefined; };
+  assert.deepEqual(await lookFor("tidal", metadata, apis), { kind: "missing" });
+  assert.equal(requests.length, 3);
+});
+
+test("a recording code or a matching group credit on Deezer rules out a solo TIDAL copy", async () => {
+  const apis = fixtureApis();
+  const metadata: Metadata = { type: "track", artist: "Ann/Bea", title: "Song", lengthMs: 180_000 };
+  const track = (name: string) => ({ title: "Song", artist: { name }, duration: 180, isrc: name });
+  apis.tidalTracksByIsrc = async (code) => code === "Ann" ? [{ ...track("Ann"), id: 1 }] : [];
+  apis.deezerSearch = async () => [track("Ann")];
+  assert.deepEqual(await lookFor("tidal", { ...metadata, isrc: "Group" }, apis), { kind: "missing" });
+  apis.deezerSearch = async () => [track("Ann"), track("Ann/Bea")];
+  assert.deepEqual(await lookFor("tidal", metadata, apis), { kind: "missing" });
+});
