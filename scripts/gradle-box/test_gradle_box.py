@@ -1607,21 +1607,69 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
     def test_no_late_build_between_podman_removal_and_ticket_cleanup(self):
         self.delayed_creation(during_removal=True)
 
+    def test_a_reused_owner_record_cannot_start_the_old_workload(self):
+        owner = self.dir / "owner"
+        owner.write_text("new-name\n")
+        box = self.start_script(BOX.with_name("in-box.sh"), "touch", str(self.dir / "wrong"),
+                                GRADLE_BOX_OWNER=str(owner), GRADLE_BOX_NAME="old-name")
+        output, _ = box.communicate(timeout=10)
+        self.assertEqual(box.returncode, 1, output)
+        self.assertIn("owner", output)
+        self.assertFalse((self.dir / "wrong").exists())
+
+    def test_a_reaper_cannot_free_a_slot_if_it_cannot_revoke_the_owner(self):
+        owners = self.dir / "state" / "owners" / self.box_scope()
+        owners.mkdir(parents=True)
+        owner = owners / f"1.{os.getpid()}"
+        self.tool("cat", f'''
+if [ "$1" = {shlex.quote(str(owner))} ]; then
+    if [ "$FAIL" = read ]; then exit 1; fi
+    {shlex.quote(shutil.which("cat"))} "$1"
+    # A write failure even for a test running as root.
+    rm "$1" && mkdir "$1"
+    exit
+fi
+exec {shlex.quote(shutil.which("cat"))} "$@"
+''')
+        for failure in ("read", "write"):
+            with self.subTest(failure=failure):
+                owner.write_text(f"{self.box_prefix()}{os.getpid()}-0-{'a' * 32}\n")
+                box = self.start(failure, "help", FAIL=failure)
+                output, _ = box.communicate(timeout=10)
+                self.assertNotEqual(box.returncode, 0, output)
+                self.assertEqual(self.removed(), [])
+                self.assertEqual(self.asked(), [])
+
+    def test_another_reaper_can_finish_before_this_one_takes_the_lock(self):
+        env = self.small_mac()
+        owners = self.dir / "state" / "owners" / self.box_scope("mac-test")
+        owners.mkdir(parents=True)
+        owner = owners / f"1.{os.getpid()}"
+        name = f"{self.box_prefix('mac-test')}{os.getpid()}-0-{'a' * 32}"
+        owner.write_text(name + "\n")
+        self.tool("ps", f'if [ "$4" = {os.getpid()} ]; then rm {shlex.quote(str(owner))}; fi\necho start\n')
+        box = self.start("race", "help", **env)
+        output, _ = box.communicate(timeout=10)
+        self.assertEqual(box.returncode, 0, output)
+        self.assertFalse(owner.exists())
+        self.assertEqual((self.dir / "ran").read_text().splitlines(), [f"{self.checkout('race')} --no-daemon help"])
+
     def test_failed_removal_keeps_the_revoked_owner_for_the_next_waiter(self):
         owners = self.dir / "state" / "owners" / self.box_scope()
         owners.mkdir(parents=True)
         owner = owners / f"1.{os.getpid()}"
         name = f"{self.box_prefix()}{os.getpid()}-0-{'a' * 32}"
         owner.write_text(name + "\n")
-        failed = self.start("failed", "help", FAKE_RM_FAIL="1")
-        output, _ = failed.communicate(timeout=10)
-        self.assertNotEqual(failed.returncode, 0, output)
-        self.assertEqual(self.asked(), [])
-        self.assertEqual(owner.read_text().splitlines(), [name, "revoked"])
+        for attempt in ("failed", "again"):
+            failed = self.start(attempt, "help", FAKE_RM_FAIL="1")
+            output, _ = failed.communicate(timeout=10)
+            self.assertNotEqual(failed.returncode, 0, output)
+            self.assertEqual(self.asked(), [])
+            self.assertEqual(owner.read_text().splitlines(), [name, "revoked"])
         retry = self.start("retry", "help")
         output, _ = retry.communicate(timeout=10)
         self.assertEqual(retry.returncode, 0, output)
-        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"] * 2)
+        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"] * 3)
         self.assertFalse(owner.exists())
 
     @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
