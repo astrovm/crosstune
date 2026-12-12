@@ -89,11 +89,17 @@ class DownloadResumeTest {
     @Test
     fun uniDicResumesThroughStartupCleanupAndANewTemporaryJarName() = runBlocking {
         val jar = TestUniDic.jar.readBytes()
-        fun dictionary() = UniDic(fake.client(), dir, { true }, Dispatchers.Unconfined, room = 0)
+        val room = 250L * 1024 * 1024
+        var free = room
+        fun dictionary() = UniDic(fake.client(), dir, { true }, Dispatchers.Unconfined, availableSpace = { free })
         serve(0, 30_000_000, broken = true, payload = jar)
         assertNull(dictionary().tokenizer(fetch = true))
         UniDic.sweepStale(dir)
         assertNull(dictionary().tokenizer(fetch = false))
+        free -= 30_000_001
+        assertNull(dictionary().tokenizer(fetch = true))
+        assertEquals(1, ranges.size)
+        free++ // The remaining space plus the saved part now exactly covers the storage budget.
         serve(30_000_000, jar.size, payload = jar)
         val tokenizer = checkNotNull(dictionary().tokenizer(fetch = true))
         assertEquals("コボシ", tokenizer.tokenize("溢した").first().pronunciation)
@@ -255,6 +261,78 @@ class DownloadResumeTest {
         assertEquals(0L, sent)
         serve(0, encoding = "identity")
         assertArrayEquals(bytes, checkNotNull(model().file()).readBytes())
+    }
+
+    @Test
+    fun anUnusableAnswerToARangeLetsTheNextTryRequestTheWholeFile() = runBlocking {
+        for (code in listOf(206, 200)) {
+            interrupt()
+            if (code == 206) serve(40_000, encoding = "gzip") else serve(40_000, code = 200)
+            assertNull(model().file())
+            assertEquals("bytes=40000-", ranges.last())
+            serve(0)
+            val file = checkNotNull(model().file())
+            assertNull(ranges.last())
+            assertArrayEquals(bytes, file.readBytes())
+            assertTrue(file.delete())
+        }
+    }
+
+    @Test
+    fun askingForTheModelTakesOverTheBytesOfAnAutomaticDownload() = runBlocking {
+        val part = interrupt()
+        val model = model()
+        val automatic = launch {
+            val transfer = this
+            fake.handler = { request ->
+                ranges += request.header("Range")
+                transfer.cancel()
+                throw IOException("Replaced by a download by hand")
+            }
+            model.file()
+        }
+        automatic.join()
+        assertTrue(automatic.isCancelled)
+        assertEquals(40_000L, part.length())
+        serve(40_000)
+        assertArrayEquals(bytes, checkNotNull(model.fetchAnyway()).readBytes())
+        assertEquals(listOf(null, "bytes=40000-", "bytes=40000-"), ranges)
+        assertEquals(66_000L, sent)
+    }
+
+    @Test
+    fun dismissingAManualDownloadRemovesItsPrefix() = runBlocking {
+        val part = interrupt()
+        val manual = launch {
+            val transfer = this
+            fake.handler = { request ->
+                ranges += request.header("Range")
+                transfer.cancel()
+                throw IOException("Not now")
+            }
+            model().fetchAnyway()
+        }
+        manual.join()
+        assertTrue(manual.isCancelled)
+        assertEquals("bytes=40000-", ranges.last())
+        assertFalse(part.exists())
+    }
+
+    @Test
+    fun aLateFailureDoesNotLeaveAPartBesideAnInstalledModel() = runBlocking {
+        val part = interrupt()
+        serve(40_000, until = 41_000, broken = true)
+        val interrupted = fake.handler
+        fake.handler = { request ->
+            serve(0)
+            runBlocking { assertArrayEquals(bytes, checkNotNull(model().file()).readBytes()) }
+            assertEquals(40_000L, part.length())
+            interrupted(request)
+        }
+        assertNull(model().file())
+        val installed = checkNotNull(model().ready())
+        assertArrayEquals(bytes, installed.readBytes())
+        assertEquals(listOf(installed), dir.listFiles()?.toList())
     }
 
     @Test
