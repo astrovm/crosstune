@@ -180,7 +180,7 @@ class UntimedSingingTest {
 
     private fun shows(text: String) = composeRule.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
 
-    private fun recordedChorusWithPlayerDuration(durationMs: Long?) {
+    private fun recordedChorusWithPlayerDuration(durationMs: Long?, fresh: Boolean = false) {
         val stretches = mutableListOf<HeardStretch>()
         val recorded = mutableListOf<String>()
         checkNotNull(javaClass.getResourceAsStream("/syncreplay/wrong-chorus.tsv")).bufferedReader().useLines { rows ->
@@ -199,13 +199,25 @@ class UntimedSingingTest {
         plays(durationMs = durationMs)
         val song = checkNotNull(state().lyricsFor)
         val words = state().lyrics
+        waitUntil { model().wordsReadyToKeep() }
         checkNotNull(controller).destroyAndSettle()
         kotlinx.coroutines.runBlocking {
             val cache = LookupCache(File(app.cacheDir, "heard_untimed.json"), Dispatchers.Unconfined)
             HeardSongs(cache).save(song, words, stretches)
         }
+        // A fresh lookup can time the saved singing before the player reports its length.
+        val sheet = File(app.cacheDir, "kept_words.json")
+        assertTrue(if (fresh) sheet.delete() else sheet.isFile)
+        // The next hearing starts only once the player is followed and the saved singing has been timed.
+        val before = singing.hears
         openLyrics()
-        waitUntil { state().lyricsTimedByEar }
+        waitUntil { state().lyricsTimedByEar && singing.hears > before }
+    }
+
+    @Test
+    fun aFreshLookupUsesThePlayerLengthForTheRecordedFirstPlay() {
+        recordedChorusWithPlayerDuration(283_000, fresh = true)
+        assertEquals(LyricLine.NOT_HEARD, state().lyricLines[27].timeMs)
     }
 
     @Test

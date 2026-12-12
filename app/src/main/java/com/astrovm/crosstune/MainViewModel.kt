@@ -3088,6 +3088,7 @@ internal class MainViewModel(
 
     /** The [heardStretches] the lines shown were timed by: the timing of the last while heard is stopped when Crosstune goes out of sight. */
     private var timedBy: List<HeardStretch> = emptyList()
+    private var timedWithPlayerLength: Long? = null
     private var singingTries = 0
 
     /**
@@ -3222,6 +3223,7 @@ internal class MainViewModel(
         lyricsCanPreview = null
         heardStretches = emptyList()
         timedBy = emptyList()
+        timedWithPlayerLength = null
         unsung = null
         voiceJob?.cancel()
         heldJob?.cancel()
@@ -4024,7 +4026,9 @@ internal class MainViewModel(
             // Shown from what was kept, what was heard before isn't loaded yet.
             if (heardStretches.isEmpty()) heardStretches = store?.load(song, words).orEmpty()
             // What was heard last time, kept as its timing was stopped, is timed now: heard enough, it's never heard again.
-            if (heardStretches != timedBy) timeByEar(song)
+            // A fresh lookup times the saved singing before we start following the player. Its length
+            // can rule out a repeated chorus even when the lyric source gave the same length.
+            if (heardStretches.isNotEmpty() && (heardStretches != timedBy || timedWithPlayerLength != playerLengthMs)) timeByEar(song)
             // A few whiles in a row with nothing sung heard, it's let be till the app's clock starts or jumps.
             while (!heardEnough(song) && singingTries < SINGING_TRIES) {
                 val heard = hearStretch(hearing, song, words) ?: return@launchKept
@@ -4075,8 +4079,10 @@ internal class MainViewModel(
         return heardStretches.sumOf { it.toMs - it.fromMs } >= minOf(wanted, kept)
     }
 
+    private val playerLengthMs get() = appFollowing?.durationMs?.takeIf { it > 0 }
+
     /** How long [song] is, where the app plays it, as the singing heard is timed by its clock: as the app says, or else the song or its words. */
-    private fun untimedLengthMs(song: MusicMetadata) = appFollowing?.durationMs?.takeIf { it > 0 } ?: song.lengthMs ?: found?.lengthMs
+    private fun untimedLengthMs(song: MusicMetadata) = playerLengthMs ?: song.lengthMs ?: found?.lengthMs
 
     /** [song]'s words, found with no timing, timed by the singing heard in [heardStretches], once any line's been heard. */
     private suspend fun timeByEar(song: MusicMetadata) {
@@ -4085,13 +4091,14 @@ internal class MainViewModel(
         val knownLength = untimedLengthMs(song)
         val length = knownLength ?: heard.map { it.toMs }.maxOrNull() ?: return
         // A lyric source or a different recording can give the wrong length; only the player says this one ended.
-        val playerLengthKnown = appFollowing?.durationMs?.let { it > 0 } == true
+        val playerLength = playerLengthMs
         // A long song heard through twice takes a while to line up, so it's done away from the screen.
-        val lines = withContext(systemDispatcher) { SungTiming.timed(words.lines(), heard, length, playerLengthKnown) }
+        val lines = withContext(systemDispatcher) { SungTiming.timed(words.lines(), heard, length, playerLength != null) }
         // Timed words found meanwhile, or these written otherwise, as in their own script: this is out of date.
         // Left, or heard again, the job doing this is stopped, so it never gets here.
         if (foundLines.isNotEmpty() || uiState.lyrics != words) return
         timedBy = heard
+        timedWithPlayerLength = playerLength
         // Nothing heard is sure of any line now, so the lines lit before go dark too.
         if (lines.isEmpty() && !uiState.lyricsTimedByEar) return
         uiState = uiState.copy(lyricLines = lines, lyricsTimedByEar = lines.isNotEmpty())
