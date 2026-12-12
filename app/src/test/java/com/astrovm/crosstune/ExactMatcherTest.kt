@@ -5206,10 +5206,93 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun knownLimitAnAcDcLinkStillTakesARowByDcWhereNoRowIsByAcDc() {
-        // Issue #1474's known limit: with no row by all of "AC/DC", nothing says it's one band, so its names count apart, as
-        // two artists' "X/Y" does, and a "DC"'s song of the same name is taken.
-        assertEquals("row00000000", youTubeMusicPicks("AC/DC", "DC", title = "Back In Black"))
+    fun bandCreditWithoutAWholeRowRejectsAnotherArtistsSong() {
+        assertNull(youTubeMusicPicks("AC/DC", "DC", title = "Back In Black"))
+        assertNull(youTubeMusicPicks("Simon & Garfunkel", "Simon"))
+    }
+
+    @Test
+    fun bandCreditOnSpotifyIsLookedUpWhole() {
+        respond("""[{"spotify_track_ids":[]}]""")
+        val asked = mutableListOf<String>()
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name -> asked += name; null })
+        for (credit in listOf("AC/DC", "Simon & Garfunkel", "X/Y")) {
+            runBlocking { matcher.find(MusicService.SPOTIFY, MusicMetadata("Song", credit)) }
+        }
+        assertEquals(listOf("AC/DC", "Simon & Garfunkel", "X"), asked)
+    }
+
+    @Test
+    fun bandCreditOnSoundCloudBelongsToTheBand() {
+        soundCloud { """[
+            {"title":"Back In Black","user":{"username":"DC"},"permalink_url":"https://soundcloud.com/dc/song"},
+            {"title":"Back In Black","user":{"username":"AC/DC"},"permalink_url":"https://soundcloud.com/acdc/song"}
+        ]""" }
+        assertEquals("https://soundcloud.com/acdc/song", find(MusicService.SOUNDCLOUD, backInBlack))
+    }
+
+    @Test
+    fun bandCreditOnAudiomackBelongsToTheBand() {
+        respond("""{"results":[
+            {"title":"Back In Black","artist":"DC","url_slug":"song","uploader":{"name":"DC","url_slug":"dc"}},
+            {"title":"Back In Black","artist":"AC/DC","url_slug":"song","uploader":{"name":"AC/DC","url_slug":"acdc"}}
+        ]}""")
+        assertEquals("https://audiomack.com/acdc/song/song", find(MusicService.AUDIOMACK, backInBlack))
+    }
+
+    @Test
+    fun bandCreditOnBandcampBelongsToTheBand() {
+        fun page(name: String, host: String) =
+            """{"name":"Back In Black","band_name":"$name","item_url_root":"https://$host.bandcamp.com","item_url_path":"https://$host.bandcamp.com/track/song"}"""
+        respond("""{"auto":{"results":[${page("DC", "dc")},${page("AC/DC", "acdc")}]}}""")
+        assertEquals("https://acdc.bandcamp.com/track/song", find(MusicService.BANDCAMP, backInBlack))
+    }
+
+    @Test
+    fun bandCreditOnQobuzBelongsToTheBand() {
+        respond(qobuzItem("Back In Black", "DC • Back In Black", "1", "a1") + qobuzItem("Back In Black", "AC/DC • Back In Black", "2", "a2"))
+        assertEquals("https://play.qobuz.com/track/2", find(MusicService.QOBUZ, backInBlack))
+        assertEquals("https://play.qobuz.com/album/a2", find(MusicService.QOBUZ, backInBlack.copy(type = ItemType.ALBUM)))
+    }
+
+    @Test
+    fun bandCreditOnPrestoAlreadyRequiresTheWholeLead() {
+        respond(prestoPage("""{"title":"Back In Black","artists":"DC","prestoCode":1}""", """{"title":"Back In Black","artists":"AC/DC","prestoCode":2}"""))
+        assertEquals("https://streaming.prestomusic.com/album/2", find(MusicService.PRESTO_MUSIC, backInBlack.copy(type = ItemType.ALBUM)))
+    }
+
+    @Test
+    fun bandCreditAlsoDecidesBetweenRowsInAnotherScript() {
+        val other = youTubeMusicRow("ソング", "DC • Album • 3:00", videoId = "other000000")
+        val band = youTubeMusicRow("ソング", "AC/DC • Album • 3:00", videoId = "group000000")
+        namesAndTabs(
+            songs = listOf(other, band),
+            apple = mapOf("US" to appleSong("Song", "DC", 192_000) + "," + appleSong("Song", "AC/DC", 180_000, id = 8)),
+            elsewhere = mapOf("JP" to appleSong("ソング", "AC/DC", 180_000, id = 8))
+        )
+        val wanted = MusicMetadata("Song", "AC/DC")
+        assertEquals("https://music.youtube.com/watch?v=group000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, wanted) })
+    }
+
+    @Test
+    fun bandCreditTakesTheGroupsLengthFromDeezer() {
+        val band = youTubeMusicRow("ソング", "AC/DC • Album • 3:00", videoId = "group000000")
+        val other = youTubeMusicRow("タイトル", "DC • Album • 3:30", videoId = "other000000")
+        namesAndTabs(
+            songs = listOf(other, band),
+            deezer = """[{"title":"Song","artist":{"name":"DC"},"duration":210},{"title":"Song","artist":{"name":"AC/DC"},"duration":180}]"""
+        )
+        assertEquals("https://music.youtube.com/watch?v=group000000", runBlocking { matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "AC/DC")) })
+    }
+
+    @Test
+    fun bandCreditOnOtherServicesCanAlsoBeProvedByTheirResults() {
+        val solo = "Ann • Album"
+        val duo = "Ann/Bea • Album"
+        respond(qobuzItem("Song", solo, "1") + qobuzItem("Song", duo, "2"))
+        assertEquals("https://play.qobuz.com/track/2", find(MusicService.QOBUZ, annAndBea))
+        respond(qobuzItem("Song", solo, "1"))
+        assertEquals("https://play.qobuz.com/track/1", find(MusicService.QOBUZ, annAndBea))
     }
 
     private val backInBlack = MusicMetadata("Back In Black", "AC/DC")

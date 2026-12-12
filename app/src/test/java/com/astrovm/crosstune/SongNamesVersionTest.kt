@@ -80,7 +80,7 @@ class SongNamesVersionTest {
     fun theGuestsATitleCreditsAreTheSongsArtistsToo() {
         assertEquals("The Walkers feat. A Singer", SongNames.withGuests("The Walkers", "River Road (feat. A Singer)"))
         assertEquals("The Walkers feat. A Singer & Another feat. Third", SongNames.withGuests("The Walkers", "River Road [ft A Singer & Another] (Featuring Third)"))
-        assertTrue(SongNames.artistInside("A Singer", SongNames.withGuests("The Walkers", "River Road (feat. A Singer)")))
+        assertTrue(SongNames.leadInside("A Singer", SongNames.withGuests("The Walkers", "River Road (feat. A Singer)")))
         // No guests, or a word that only starts like one.
         assertEquals("The Walkers", SongNames.withGuests("The Walkers", "River Road (Live)"))
         assertEquals("The Walkers", SongNames.withGuests("The Walkers", "River Road (Feathers)"))

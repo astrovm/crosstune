@@ -147,6 +147,35 @@ Singing to the morning light</div>"""
             }
 
     @Test
+    fun bandCreditOnChordWikiIsLookedUpWhole() {
+        noOtherChordSites()
+        val queries = mutableListOf<String>()
+        for (credit in listOf("AC/DC", "Simon & Garfunkel", "X/Y")) {
+            chords(kawa.copy(artist = credit), japanese, withWiki(ChordWikiPages { url ->
+                if ("search.html" in url) queries += java.net.URLDecoder.decode(url, "UTF-8").substringAfter("q=")
+                ""
+            }))
+        }
+        assertEquals(listOf("川の道 AC/DC", "川の道 Simon & Garfunkel", "川の道 X"), queries.distinct())
+    }
+
+    @Test
+    fun guestCreditCannotOutrankTheSingersChords() {
+        val wrong = "https://tabs.ultimate-guitar.com/tab/other-1"
+        val lead = "https://tabs.ultimate-guitar.com/tab/right-1"
+        fake.handler = { request ->
+            answer(request, mapOf(
+                "https://www.ultimate-guitar.com/search.php" to ugSearch(
+                    ugResult(wrong, river.title, "Lantern Band", 900), ugResult(lead, river.title, "Corvo", 10)
+                ),
+                wrong to ugTab(ugWalking), lead to ugTab(ugWalking)
+            ))
+        }
+        val found = chords(river.copy(artist = "Corvo feat. Lantern"), english) as ChordFinder.Chords.Found
+        assertEquals(lead, found.sheet.url)
+    }
+
+    @Test
     fun aSongsChordsComeFromUltimateGuitarsMostVotedSheetByTheArtistWhoseWordsAreTheSongs() {
         fake.handler = { request ->
             answer(

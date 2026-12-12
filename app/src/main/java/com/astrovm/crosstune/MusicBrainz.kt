@@ -74,9 +74,9 @@ internal class MusicBrainz(
 
     /** [song]'s facts; null when MusicBrainz isn't sure which song it is, or couldn't be asked. */
     suspend fun release(song: MusicMetadata): ReleaseFacts? {
-        val artist = SongNames.artistNames(song.artist).firstOrNull() ?: return null
+        val artist = SongNames.firstArtist(song.artist) ?: return null
         val title = SongNames.withoutEditionTag(song.title).trim().ifEmpty { return null }
-        val key = "release|${song.title}|${song.artist}"
+        val key = "release|${song.title}|${song.artist}" + if (SongNames.bandName(song.artist) != null) "|band" else ""
         cache.get(key)?.let { return read(it) }
         val facts = try {
             find(song, title, artist)
@@ -165,7 +165,7 @@ internal class MusicBrainz(
         kept.takeIf { it.isNotEmpty() }?.let { JSONObject(it) }?.let { ReleaseFacts(it.getInt("year"), it.optString("album").ifEmpty { null }) }
 
     private suspend fun find(song: MusicMetadata, title: String, artist: String): ReleaseFacts? {
-        val wanted = SongNames.artists(song.artist)
+        val wanted = SongNames.artists(song.artist, SongNames.bandName(song.artist))
         // The same recordings of the song by the same artist, the earliest out first. The first of them is
         // where the song first came out: its live takes, remixes and covers come after it.
         val found = search(title, artist).filter { isTheSong(it, song.title, wanted) }.sortedBy { it.getString("first-release-date") }

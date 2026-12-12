@@ -433,7 +433,7 @@ internal class ChordFinder(
      * all of that. The first name, up to its bracket, is the one it indexes.
      */
     private fun chordWikiQuery(name: String, artist: String): String {
-        val lead = SongNames.artistNames(artist).firstOrNull().orEmpty().replace(creditBracket, "").trim()
+        val lead = SongNames.firstArtist(artist).orEmpty().replace(creditBracket, "").trim()
         return listOf(name, lead).filter { it.isNotBlank() }.joinToString(" ")
     }
 

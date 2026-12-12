@@ -50,6 +50,23 @@ class MusicBrainzTest {
     private fun <T> ask(block: suspend () -> T): T = runBlocking { withTimeout(3_000L) { block() } }
 
     @Test
+    fun bandCreditOnMusicBrainzIsLookedUpWhole() {
+        val asked = listOf("AC/DC", "Simon & Garfunkel", "X/Y").map { credit ->
+            answering(emptyList())
+            fake.requestedUrls.clear()
+            facts(MusicMetadata("Song", credit))
+            fake.requestedUrls.first().toHttpUrl().queryParameter("query").orEmpty().substringAfter("artist:\"").substringBefore('"')
+        }
+        assertEquals(listOf("AC/DC", "Simon & Garfunkel", "X"), asked)
+    }
+
+    @Test
+    fun aGroupsYearIsNotTheYearAnArtistNamedForPartOfItRecordedTheSong() {
+        answering(listOf(recording("other", "1979", credit = "DC"), recording("band", "1980", credit = "AC/DC")))
+        assertEquals(1980, facts(song.copy(artist = "AC/DC"))?.year)
+    }
+
+    @Test
     fun anArtistAliasRequiresOneExactArtistAndIgnoresSearchHints() = ask {
         val response = """{"artists":[{"id":"artist-1","name":"米津玄師","aliases":[{"name":"Kenshi Yonezu","type":"Artist name"},{"name":"Unrelated","type":"Search hint"}]}]}"""
         fake.handler = { request -> FakeSpotify.html(request, response) }

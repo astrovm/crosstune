@@ -92,8 +92,8 @@ class HistoryStoreTest {
                 }
             }
         }
-        // This PR's version is past the one every kind has, which is past every kind's own floor.
-        assertEquals(listOf(31, 30, 29, 29), listOf(MATCH_VERSION, YOUTUBE_SEARCH_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
+        // The artist rules apply to every destination, past every kind's own floor.
+        assertEquals(listOf(32, 32, 32, 32), listOf(MATCH_VERSION, YOUTUBE_SEARCH_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
         store.replace(entries)
         // Kept now, each stays.
         assertEquals(entries, HistoryStore(preferences).load())
@@ -111,7 +111,7 @@ class HistoryStoreTest {
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
-        // Each is old where it's kept below its version now: every album and playlist, and songs on TIDAL and the YouTube services.
+        // Every album and playlist is old. Songs and artists already use the current version.
         assertEquals(
             versions.mapIndexed { index, current -> current.mapValues { (_, version) -> kept[index].takeIf { it != version } } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }
@@ -130,7 +130,7 @@ class HistoryStoreTest {
         val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val destinations = saved.getJSONObject(0).getJSONObject("destinations")
         val previous = YOUTUBE_SEARCH_MATCH_VERSION - 1
-        for (key in listOf(music, video, other)) destinations.getJSONObject(key).put("matcher", previous)
+        for (key in listOf(music, video)) destinations.getJSONObject(key).put("matcher", previous)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
 
         val older = miss.copy(olderMatcher = previous)

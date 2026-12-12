@@ -42,6 +42,12 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 class ChordWikiTest {
     @Test
+    fun guestCreditCannotOutrankTheSingersPage() {
+        val hits = listOf(ChordWikiHit("Song", "Lantern Band", "other"), ChordWikiHit("Song", "Corvo", "lead"))
+        assertEquals("lead", chordWikiBest(hits, "Song", "Corvo feat. Lantern", "Song")?.href)
+    }
+
+    @Test
     fun theActivityUsesItsBrowserToReadAChordPage() {
         val screen = Robolectric.buildActivity(Activity::class.java).setup()
         try {

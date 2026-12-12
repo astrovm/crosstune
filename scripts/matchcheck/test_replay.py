@@ -223,12 +223,14 @@ class RightIdsTest(unittest.TestCase):
         dc, acdc = result("dc000000000", "DC"), result("acdc0000000", "AC/DC")
         self.assertEqual(["acdc0000000"], replay.right_ids(song("AC/DC"), [dc, acdc], []))
         self.assertEqual(["simgar00000"], replay.right_ids(song("Simon & Garfunkel"), [result("simon000000", "Simon"), result("simgar00000", "Simon & Garfunkel")], []))
-        # A result by all of it and a guest is still theirs; alone, it says nothing of the credit.
+        # A known band stays together even when the only row naming all of it adds a guest.
         guest = result("guest000000", "AC/DC & Guest")
         self.assertEqual(["acdc0000000", "guest000000"], replay.right_ids(song("AC/DC"), [dc, acdc, guest], []))
-        self.assertEqual(["dc000000000", "guest000000"], replay.right_ids(song("AC/DC"), [dc, guest], []))
-        # With none by all of it, each name counts, as two artists credited "X/Y" are: the known limit for "DC".
-        self.assertEqual(["dc000000000"], replay.right_ids(song("AC/DC"), [dc], []))
+        self.assertEqual(["guest000000"], replay.right_ids(song("AC/DC"), [dc, guest], []))
+        # The band is known even without a result. Otherwise, keep trying both names.
+        self.assertEqual([], replay.right_ids(song("AC/DC"), [dc], []))
+        self.assertEqual([], replay.right_ids(song("ＡＣ／ＤＣ"), [dc], []))
+        self.assertEqual([], replay.right_ids(song("Simon & Garfunkel"), [result("row", "Simon")], []))
         self.assertEqual(["mina0000000"], replay.right_ids(song("川村ミナ/青空バンド"), [result("mina0000000", "川村ミナ")], []))
         self.assertEqual(["sora0000000"], replay.right_ids(song("川村ミナ/青空バンド"), [result("sora0000000", "青空バンド")], []))
         self.assertEqual(["linus000000"], replay.right_ids(song("Lena&Linus"), [result("linus000000", "Linus")], []))
@@ -242,19 +244,19 @@ class RightIdsTest(unittest.TestCase):
         self.assertEqual("AC/DC", replay.whole_credit("AC/DC", ["DC", "The AC/DC"]))
 
     def test_only_a_result_that_is_the_song_says_the_credit_is_one_name(self):
-        # As ExactMatcher takes it: a result by "AC/DC" with nothing to play, of another version, or of another length,
-        # isn't one the matcher would open, so it says nothing of the credit, and the "DC"'s stays right.
-        song = {"title": "Song", "artist": "AC/DC", "native": [], "lengthMs": 180_000}
-        dc = {"id": "dc000000000", "name": "Song", "details": ["DC", "Album", "3:00"], "lengthMs": 180_000}
-        for acdc in (
-            {"id": None, "name": "Song", "details": ["AC/DC", "Album", "3:00"], "lengthMs": 180_000},
-            {"id": "acdc0000000", "name": "Song (Live)", "details": ["AC/DC", "Album", "3:00"], "lengthMs": 180_000},
-            {"id": "acdc0000000", "name": "Song", "details": ["AC/DC", "Album", "4:00"], "lengthMs": 240_000},
+        # As ExactMatcher takes it: a result by "Ann/Bea" with nothing to play, of another version, or of another length,
+        # isn't one the matcher would open, so it says nothing of the credit, and the one by "Ann" stays right.
+        song = {"title": "Song", "artist": "Ann/Bea", "native": [], "lengthMs": 180_000}
+        ann = {"id": "ann00000000", "name": "Song", "details": ["Ann", "Album", "3:00"], "lengthMs": 180_000}
+        for duo in (
+            {"id": None, "name": "Song", "details": ["Ann/Bea", "Album", "3:00"], "lengthMs": 180_000},
+            {"id": "duo00000000", "name": "Song (Live)", "details": ["Ann/Bea", "Album", "3:00"], "lengthMs": 180_000},
+            {"id": "duo00000000", "name": "Song", "details": ["Ann/Bea", "Album", "4:00"], "lengthMs": 240_000},
         ):
-            self.assertEqual(["dc000000000"], replay.right_ids(song, [dc, acdc], []), acdc)
+            self.assertEqual(["ann00000000"], replay.right_ids(song, [ann, duo], []), duo)
         # One that is the song does.
-        acdc = {"id": "acdc0000000", "name": "Song", "details": ["AC/DC", "Album", "3:05"], "lengthMs": 185_000}
-        self.assertEqual(["acdc0000000"], replay.right_ids(song, [dc, acdc], []))
+        duo = {"id": "duo00000000", "name": "Song", "details": ["Ann/Bea", "Album", "3:05"], "lengthMs": 185_000}
+        self.assertEqual(["duo00000000"], replay.right_ids(song, [ann, duo], []))
 
     def test_only_a_result_named_as_the_links_own_title_says_the_credit_is_one_name(self):
         # As the matcher's first pass: a result named as a store names the song, "別", isn't one it reads as the song's

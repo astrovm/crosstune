@@ -6191,7 +6191,7 @@ class PlaybackTest {
     fun anArtistInTheTitleDoesNotSupportAPartialSongOrAnotherArtist() {
         allow()
         sounding()
-        for ((title, artist) in listOf("Fake Band - Fake Song Two" to "Fake Band", "Other Band - Fake Song" to "Fake Band")) {
+        for ((title, artist) in listOf("Fake Band - Fake Song Two" to "Fake Band", "Other Band - Fake Song" to "Fake Band", "Lantern Band - Fake Song.mp3" to "Corvo feat. Lantern")) {
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(player("com.example.player", "Fake Player", title, ""))
             val wanted = MusicMetadata("Fake Song", artist)

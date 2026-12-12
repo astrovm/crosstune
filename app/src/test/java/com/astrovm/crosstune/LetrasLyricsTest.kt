@@ -58,6 +58,14 @@ class LetrasLyricsTest {
     private val netEasesCopy = "Walkin down the rivr road\nSinging"
 
     @Test
+    fun guestCreditCannotSupplyTheWordsOfABandInsideItsName() {
+        respond(search(doc(artist = "Fake Duo (with Walkers Band)")))
+        assertEquals(Lyrics.None, lookup())
+        respond(search(doc(artist = "Fake Duo (with Walkers)")))
+        assertTrue(lookup() is Lyrics.Found)
+    }
+
+    @Test
     fun netEasesUntimedCopyGivesWayToLetras() {
         netEaseHas(netEasesCopy)
         assertEquals(Lyrics.Found("Walking down the river road\nSinging to the morning light", source = LyricsFinder.LETRAS), lookup())

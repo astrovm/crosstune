@@ -7028,6 +7028,18 @@ class MainViewModelTest {
     }
 
     @Test
+    fun guestCreditDoesNotProveASongSuggestedByChatGpt() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val model = searchingModel(openAi)
+        openAi.reply = { _ ->
+            200 to FakeOpenAi.stream("""[{"title":"Stars","artist":"Corvo feat. Orbit Sky"},{"title":"Moon","artist":"Luna"}]""")
+        }
+        model.searchSongs("songs about a quiet night")
+        until("named") { model.uiState.songsFromChatGpt > 0 }
+        assertEquals(listOf("Moon"), model.uiState.songSearch.map { it.title })
+    }
+
+    @Test
     fun aDescriptionIsAlsoAskedOfChatGptAndItsSongsLeadAsAPlaylist() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val model = searchingModel(openAi)

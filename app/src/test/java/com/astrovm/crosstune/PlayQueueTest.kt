@@ -86,6 +86,17 @@ class PlayQueueTest {
     private fun PlayQueue.playing(to: Int = 50) = runBlocking { play(tracks, MusicService.YOUTUBE_MUSIC, music, to, tracks.subList(to - 50, to)) }
 
     @Test
+    fun guestCreditDoesNotPutAnotherBandInTheQueue() {
+        val queue = queue()
+        val list = tracks.map { it.copy(artist = "Corvo feat. Lantern") }
+        runBlocking { queue.play(list, MusicService.YOUTUBE_MUSIC, music, 50, list.take(50), "Road Trip") }
+        phone.playing.value = Following(PlaybackClock(0, 0), "YouTube Music", canSeek = true, appPackage = music)
+        fun from(artist: String) = runBlocking { queue.skipping(phone).follow(list.first().copy(artist = artist)).first() }?.from
+        assertEquals("Road Trip", from("Corvo"))
+        assertNull(from("Lantern Band"))
+    }
+
+    @Test
     fun aLongListPlaysOnPartByPartByTheNumbersYouTubeMusicGivesItsSongs() {
         queue().playing()
         // What played before the first part isn't any of it.

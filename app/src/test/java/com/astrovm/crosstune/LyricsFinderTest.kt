@@ -47,6 +47,12 @@ class LyricsFinderTest {
     private fun words(song: MusicMetadata) = (found(song) as? Lyrics.Found)?.words
 
     @Test
+    fun guestCreditDoesNotGiveAnotherBandsLyrics() {
+        respond("[${answer("Song", "Lantern Band", "Wrong words")}]")
+        assertNull(words(MusicMetadata("Song", "Corvo feat. Lantern")))
+    }
+
+    @Test
     fun lyricsSavedForABlankPlayerIdOnMainAreFoundWithOrWithoutALink() {
         val file = File.createTempFile("lyrics-blank-id", ".json").apply { delete(); deleteOnExit() }
         val cache = LookupCache(file, Dispatchers.Unconfined)

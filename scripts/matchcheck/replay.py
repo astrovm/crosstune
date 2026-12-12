@@ -273,6 +273,10 @@ def whole_credit(artist, credits):
     song, is all of it before theirs, as a row credited "AC/DC" says it's one band (Issue #1474). Else None, and for no
     artist. A guest's song credited to its lead alone, "Band" for "Band feat. Guest", is the lead's, not a part's."""
     lead = without_guests(artist)
+    # SongNames.bandName also knows these groups when the service only returns a namesake.
+    key = LEADING_ARTICLE.sub("", narrow_name(lead.strip())).lower()
+    if "".join(key.split()) in ("ac/dc", "simon&garfunkel"):
+        return lead.strip()
     whole = whole_name(lead)
     one = any(whole_name(without_guests(credit)) == whole for credit in credits)
     return lead if whole and one else None

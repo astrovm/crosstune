@@ -1921,7 +1921,7 @@ internal class LyricsFinder(
     }
 
     private fun matchesNetEaseArtist(artist: String, credit: String, sameLength: Boolean): Boolean {
-        if (SongNames.sameArtist(artist, credit) || SongNames.artistInside(artist, credit)) return true
+        if (SongNames.sameArtist(artist, credit)) return true
         return sameLength && SongNames.artistNames(credit).any { sameArtistInLatin(artist, it) }
     }
 
@@ -1969,7 +1969,7 @@ internal class LyricsFinder(
 
     private fun isLetrasMatch(doc: JSONObject, metadata: MusicMetadata): Boolean =
         doc.optString("t") == LETRAS_SONG && SongNames.sameVersion(metadata.title, doc.optString("txt")) &&
-            doc.optString("art").let { SongNames.sameArtist(it, metadata.artist) || SongNames.artistInside(it, SongNames.withGuests(metadata.artist, metadata.title)) }
+            doc.optString("art").let { SongNames.sameArtist(it, metadata.artist) || SongNames.leadInside(it, SongNames.withGuests(metadata.artist, metadata.title)) }
 
     private fun parseLetrasPage(shown: String): Lyrics {
         // A song in another language has Letras's own translation beside it: its words are the ones on the left.
@@ -1998,7 +1998,7 @@ internal class LyricsFinder(
                 .filter { it.optString("type") == "song" }.mapNotNull { it.optJSONObject("result") }
                 .filter { result ->
                     listOf("artist_names", "primary_artist_names").any {
-                        result.optString(it).let { artist -> artist.isNotEmpty() && (SongNames.sameArtist(artist, metadata.artist) || SongNames.artistInside(artist, credit)) }
+                        result.optString(it).let { artist -> artist.isNotEmpty() && (SongNames.sameArtist(artist, metadata.artist) || SongNames.leadInside(artist, credit)) }
                     }
                 }
             val song = songs.firstOrNull { SongNames.sameVersion(metadata.title, it.optString("title")) }
@@ -2302,7 +2302,7 @@ internal class LyricsFinder(
          */
         fun belongsTo(metadata: MusicMetadata) =
             (SongNames.wordsMatch(title, metadata.title) || SongNames.sameVersion(metadata.title, title, json.optString("albumName"))) &&
-                SongNames.artistInside(artist, SongNames.withGuests(metadata.artist, metadata.title))
+                SongNames.leadInside(artist, SongNames.withGuests(metadata.artist, metadata.title))
 
         /** The lead artist alone can have another take just as long, even a live remix of a remix. */
         fun sameTake(metadata: MusicMetadata): Boolean {

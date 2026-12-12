@@ -50,6 +50,14 @@ class GeniusLyricsTest {
     }
 
     @Test
+    fun guestCreditCannotSupplyTheWordsOfABandInsideItsName() {
+        respond(search(hit(artists = "Fake Duo (with Walkers Band)")))
+        assertEquals(Lyrics.None, lookup())
+        respond(search(hit(artists = "Fake Duo (with Walkers)")))
+        assertTrue(lookup() is Lyrics.Found)
+    }
+
+    @Test
     fun aMatchingSearchResultSuppliesItsPageWithoutItsHeaderAndVerseTags() {
         respond(search(hit(type = "article"), hit(title = "Different Road"), hit(artists = "Someone Else"), hit()))
         assertEquals(
