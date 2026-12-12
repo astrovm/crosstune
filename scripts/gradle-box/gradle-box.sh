@@ -254,6 +254,18 @@ reap_owned_boxes() {
         entry=${owned##*/}
         pid=${entry##*.}
         box_owner_gone "$name" "$pid" || continue
+        # A remote run can arrive even after rm finds nothing (Issue #1442). Revoke permission
+        # to start first. Keep the name on line one so a failed or interrupted rm can be retried.
+        # A box that already read the old record exists by now, so rm will catch it.
+        exec 7>"$state/queue.lock"
+        lock 7
+        if [[ -f $owned ]]; then
+            current=$(cat "$owned") || return 1
+            if [[ $current == "$name" ]]; then
+                echo revoked >> "$owned" || return 1
+            fi
+        fi
+        exec 7>&-
         remove_orphaned_box "$name" || return 1
         # Another reaper may have finished first. Do not remove a new ticket or start marker that
         # has since taken its place, even if the clock moved back and the PID was reused.
@@ -499,7 +511,10 @@ box=(--rm --name "$box_name" "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --
     -v "$root:$root" -v "$sdk:$sdk:ro" -v "$home:$home"
     -w "$root" -e "ANDROID_HOME=$sdk" -e "GRADLE_USER_HOME=$home")
 if [[ $scope != unverified ]]; then
-    box+=(--label "$box_label")
+    # Only this scope's box names, read-only. Bind the directory, not the file: a bind of
+    # the file keeps the old record readable after the reaper unlinks it.
+    box+=(--label "$box_label" -v "$owners:$owners:ro"
+        -e "GRADLE_BOX_OWNER=$owner_ticket" -e "GRADLE_BOX_NAME=$box_name")
 fi
 # So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take
 # malloc arenas of their own, which Gradle on an M1 filled with 1.4 GiB. With two arenas the daemon's peak during R8
@@ -583,10 +598,10 @@ if [[ $host == Linux ]]; then
     # The Podman client must not create a box after a killed shell's owner record is reaped.
     # Check the parent after arming PR_SET_PDEATHSIG, in case it already died before prctl.
     # Exec keeps the same PID, so the shell still forwards a stop directly to Podman.
-    # A system that refuses prctl (a seccomp policy) still builds, with the late-box window
-    # the Mac has (Issue #1442), rather than not at all. It still checks the parent, so a
-    # shell that died before this line starts no box. BASHPID, not $$: the parent is the
-    # shell that runs this line, which is $$ only outside a subshell.
+    # A system that refuses prctl (a seccomp policy) still has the in-box owner check.
+    # Check the parent anyway, so a shell that died before this line starts no box.
+    # BASHPID, not $$: the parent is the shell that runs this line, which is $$ only
+    # outside a subshell.
     launch+=(python3 -c 'import ctypes, os, signal, sys
 PR_SET_PDEATHSIG = 1
 libc = ctypes.CDLL(None, use_errno=True)

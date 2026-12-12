@@ -53,6 +53,7 @@ if [ "$1" = "image" ]; then
 fi
 if [ "$1" = "rm" ]; then
     echo "$*" >> "$FAKE_DIR/removed"
+    if [ -n "$FAKE_RM_FAIL" ]; then exit 125; fi
     if [ -n "$FAKE_TRACK_BOXES" ]; then rm -f "$FAKE_DIR/boxes/$6"; fi
     exit 0
 fi
@@ -261,14 +262,24 @@ class GradleBoxTest(unittest.TestCase):
         """A podman that runs what the box is asked in its working folder, with a gradlew that says where it ran."""
         podman = self.dir / "bin" / "podman"
         podman.write_text(f"""#!{sys.executable}
-import os, subprocess, sys
+import os, subprocess, sys, time
+from pathlib import Path
 args = sys.argv[1:]
+folder = Path(os.environ["FAKE_DIR"])
+if args[:1] == ["rm"] and (folder / "hold.removal").exists():
+    (folder / "removing").touch()
+    while (folder / "hold.removal").exists():
+        time.sleep(0.02)
 if args[:1] != ["run"]:
     sys.exit(0)
 with open(os.path.join(os.environ["FAKE_DIR"], "asked"), "a") as asked:
     asked.write(" ".join(args) + "\\n")
 at = next(i for i, arg in enumerate(args) if arg.startswith("localhost/crosstune-gradle-box:"))
 command = args[at + 1:]
+for i, option in enumerate(args[:at]):
+    if option == "-e":
+        key, value = args[i + 1].split("=", 1)
+        os.environ[key] = value
 # The script the box runs, with this gradlew for the checkout's own.
 for i, arg in enumerate(command):
     if arg.endswith("each-checkout.sh"):
@@ -278,6 +289,13 @@ for i, arg in enumerate(command):
         command[i] = copy
     elif arg == "./gradlew":
         command[i] = os.environ["FAKE_GRADLEW"]
+if os.environ["FAKE_RUN"] == "late":
+    # A remote service already has the request. It can outlive even a Linux client.
+    command = ["sh", "-c", '''
+        touch "$FAKE_DIR/received"
+        while [ -e "$FAKE_DIR/hold.creation" ]; do sleep 0.02; done
+        exec "$@"
+    ''', "sh", *command]
 sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
 """)
         gradlew = self.dir / "gradlew"
@@ -1485,6 +1503,10 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             self.assertRegex(name, fr"^{self.box_prefix()}{job.pid}-[A-Za-z0-9_]+-[0-9a-f]{{32}}$")
         self.assertNotEqual(a.rsplit("-", 1)[1], b.rsplit("-", 1)[1])
         self.assertNotIn("--replace", "\n".join(self.asked()))
+        owners = self.dir / "state" / "owners" / self.box_scope()
+        for command in self.asked():
+            self.assertIn(f"-v {owners}:{owners}:ro ", command)
+            self.assertNotIn(f"-v {self.dir / 'state'}:", command)
 
     def test_a_reused_pid_neither_protects_its_old_box_nor_holds_up_the_queue(self):
         state = self.dir / "state"
@@ -1555,6 +1577,52 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                 self.assertEqual(build.returncode, 0, output)
                 self.assertEqual(output.count("gradle-box: skipping the late box sweep"), 1, output)
                 self.assertTrue((self.dir / f"started.{listing}").exists())
+
+    def delayed_creation(self, during_removal):
+        gradlew = self.box_that_runs()
+        self.hold("creation")
+        if during_removal:
+            self.hold("removal")
+        first = self.start("late", "help", slots="2", FAKE_GRADLEW=str(gradlew))
+        try:
+            self.wait_for("received", first)
+            first.kill()
+            first.wait(timeout=10)
+            second = self.start("second", "help", slots="2", FAKE_GRADLEW=str(gradlew))
+            self.wait_for("removing" if during_removal else "ran", second)
+            self.release("creation")
+            late_output, _ = first.communicate(timeout=10)
+        finally:
+            for gate in ("creation", "removal"):
+                (self.dir / f"hold.{gate}").unlink(missing_ok=True)
+        output, _ = second.communicate(timeout=10)
+        self.assertEqual(second.returncode, 0, output)
+        self.assertEqual((self.dir / "ran").read_text().splitlines(),
+                         [f"{self.checkout('second')} --no-daemon help"])
+        self.assertIn("owner", late_output)
+
+    def test_no_late_build_after_reaping_and_a_new_start(self):
+        self.delayed_creation(during_removal=False)
+
+    def test_no_late_build_between_podman_removal_and_ticket_cleanup(self):
+        self.delayed_creation(during_removal=True)
+
+    def test_failed_removal_keeps_the_revoked_owner_for_the_next_waiter(self):
+        owners = self.dir / "state" / "owners" / self.box_scope()
+        owners.mkdir(parents=True)
+        owner = owners / f"1.{os.getpid()}"
+        name = f"{self.box_prefix()}{os.getpid()}-0-{'a' * 32}"
+        owner.write_text(name + "\n")
+        failed = self.start("failed", "help", FAKE_RM_FAIL="1")
+        output, _ = failed.communicate(timeout=10)
+        self.assertNotEqual(failed.returncode, 0, output)
+        self.assertEqual(self.asked(), [])
+        self.assertEqual(owner.read_text().splitlines(), [name, "revoked"])
+        retry = self.start("retry", "help")
+        output, _ = retry.communicate(timeout=10)
+        self.assertEqual(retry.returncode, 0, output)
+        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"] * 2)
+        self.assertFalse(owner.exists())
 
     @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
     def test_a_killed_launcher_cannot_create_a_box_after_a_waiter_takes_the_spare_slot(self):

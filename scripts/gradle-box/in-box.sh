@@ -22,6 +22,15 @@
 main() {
 set -uo pipefail
 
+# Podman can receive the run request after the launcher died and its slot was reused.
+# The full record must still be this run's name, with no revocation on the next line.
+if [[ -n ${GRADLE_BOX_OWNER:-} ]]; then
+    if ! owner=$(cat "$GRADLE_BOX_OWNER" 2>/dev/null) || [[ $owner != "${GRADLE_BOX_NAME:-}" ]]; then
+        echo "gradle-box: the owner is gone, refusing to start this build" >&2
+        return 1
+    fi
+fi
+
 cgroup=${GRADLE_BOX_CGROUP:-/sys/fs/cgroup}
 if [[ -n ${GRADLE_BOX_AMD64_ON_ARM:-} ]] && ! grep -q VirtualApple "${GRADLE_BOX_CPUINFO:-/proc/cpuinfo}" 2>/dev/null; then
     echo "gradle-box: podman's machine runs this amd64 box through qemu, about 4 times slower than through Rosetta. For Rosetta, podman's machine has to be an applehv one (podman machine init --provider applehv NAME makes one), with rosetta = true under [machine] in containers.conf, which podman reads at each start." >&2
