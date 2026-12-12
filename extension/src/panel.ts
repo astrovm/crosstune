@@ -186,7 +186,7 @@ async function tell(text: string): Promise<Detected | null> {
 }
 
 async function translateWords(): Promise<void> {
-  if (!layers.translate || !translates(language, target) || translations !== null || translating === "asking") return;
+  if (view !== "words" || !layers.translate || !translates(language, target) || translations !== null || translating === "asking") return;
   if (!navigator.onLine) {
     // Asked again once back online.
     translating = "offline";
@@ -242,7 +242,17 @@ function draw(): void {
   if (action !== undefined) nodes.action.textContent = say(action);
   nodes.action.dataset["view"] = view;
   if (view === "words") drawWords();
-  else drawn = "";
+  else if (drawn !== "") {
+    // A retry on reconnect belongs only to the lyrics still on screen.
+    translatingFor?.abort();
+    drawn = "";
+    texts = [];
+    language = undefined;
+    script = null;
+    translations = null;
+    translating = "idle";
+    nodes.words.replaceChildren();
+  }
   drawTools();
 }
 

@@ -265,6 +265,10 @@ class CaptureAsk : Activity() {
 
 /** Holds the projection, which Android only gives a service of its kind, with its notification. */
 class CaptureService : Service() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -295,6 +299,8 @@ class CaptureService : Service() {
         fun start(context: Context, data: Intent) =
             ContextCompat.startForegroundService(context, Intent(context, CaptureService::class.java).putExtra(EXTRA_DATA, data))
 
-        fun stop(context: Context) = context.stopService(Intent(context, CaptureService::class.java))
+        fun stop(context: Context) {
+            context.stopService(Intent(context, CaptureService::class.java))
+        }
     }
 }

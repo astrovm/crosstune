@@ -100,7 +100,7 @@ internal class LeadStore(private val preferences: SharedPreferences) {
     fun load(song: MusicMetadata): Long? = lead(kept(song))
 
     /** How long the recording Shazam placed [song] in was, as its lead was learnt; null when it didn't say, or it's not kept. */
-    fun placedInMs(song: MusicMetadata): Long? = (kept(song) as? JSONObject)?.takeIf { lead(it) != null }?.optLong(LENGTH)?.takeIf { it > 0 }
+    fun placedInMs(song: MusicMetadata): Long? = (kept(song) as? JSONObject)?.takeIf { lead(it) != null }?.positiveLong(LENGTH)
 
     private fun kept(song: MusicMetadata): Any? = all().opt(RecordingKey.of(song))
 

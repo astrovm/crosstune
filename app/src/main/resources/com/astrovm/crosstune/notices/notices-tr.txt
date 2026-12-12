@@ -4,8 +4,8 @@
 # and gives the new from: to set once the block is translated again.
 
 JMdict
-from: f901e670c4a4
-note: Crosstune'un JMdict'ten yaptığı kelime listeleri değiştirilmiştir. Okunuşlar: yalnızca JMdict’in tek şekilde, Crosstune’un ise başka okuduğu kelimeler. Kana ile yazılan kelimeler: eski yazımları tanımak için kelimeler ve arama için küçük kana içeren yaygın kelimeler. Anlamlar: okunuşları farklı kelimeler olan yaygın kelimelerin her okunuşu için ilk İngilizce anlamlar. Bunlar da CC BY-SA 4.0 altındadır. Aşağıda Group'un lisansı (https://www.edrdg.org/edrdg/licence.html), CC BY-SA 4.0 lisansı ve JMdict'in belgeleri var.
+from: 1536dc0496d8
+note: Crosstune'un JMdict'ten yaptığı kelime listeleri değiştirilmiştir. Yaygın alternatifler: Crosstune'un şarkıdaki sesle karşılaştırdığı kanji sözcüklerinin okunuşları. Okunuşlar: yalnızca JMdict’in tek şekilde, Crosstune’un ise başka okuduğu kelimeler. Kana ile yazılan kelimeler: eski yazımları tanımak için kelimeler ve arama için küçük kana içeren yaygın kelimeler. Anlamlar: okunuşları farklı kelimeler olan yaygın kelimelerin her okunuşu için ilk İngilizce anlamlar. Bunlar da CC BY-SA 4.0 altındadır. Aşağıda Group'un lisansı (https://www.edrdg.org/edrdg/licence.html), CC BY-SA 4.0 lisansı ve JMdict'in belgeleri var.
 
 Kuromoji
 from: 962013f376a7

@@ -95,7 +95,7 @@
     <string name="keep_offline_label">डाउनलोड</string>
     <string name="keep_offline">ऑफ़लाइन के लिए रखें</string>
     <string name="kept_offline">ऑफ़लाइन के लिए रखा गया। हटाने के लिए टैप करें</string>
-    <string name="keeping_offline">वाई-फ़ाई पर ऑफ़लाइन के लिए सेव हो रहा है</string>
+    <string name="keeping_offline">अनमीटर्ड नेटवर्क पर ऑफ़लाइन के लिए सेव हो रहा है</string>
     <string name="offline_out_of_space">ऑफ़लाइन के लिए जगह नहीं बची। सेटिंग में सीमा बढ़ाएँ</string>
     <string name="setting_offline_space">ऑफ़लाइन गानों के लिए जगह</string>
     <string name="setting_offline_likes">अपने म्यूज़िक ऐप में भी डाउनलोड करें</string>

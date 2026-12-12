@@ -1,8 +1,12 @@
 package com.astrovm.crosstune
 
+import android.content.ComponentName
+import android.content.Context
 import android.os.Looper
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.ComposeTestRule
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -10,6 +14,19 @@ import kotlinx.coroutines.Job
 import org.junit.Assert.assertTrue
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
+
+/** Gives Crosstune notification access for a media session test and returns the cleanup to run afterwards. */
+internal fun grantNotificationAccess(app: Context): () -> Unit {
+    val setting = "enabled_notification_listeners"
+    val previous = Settings.Secure.getString(app.contentResolver, setting)
+    val listener = ComponentName(app, NowPlayingListener::class.java)
+    Settings.Secure.putString(app.contentResolver, setting, listener.flattenToString())
+    return {
+        // AndroidX keeps the old packages when the setting is null, even after Robolectric resets it.
+        Settings.Secure.putString(app.contentResolver, setting, previous.orEmpty())
+        NotificationManagerCompat.getEnabledListenerPackages(app)
+    }
+}
 
 /**
  * Closes the screen and waits for what its view model was still doing, e.g. the end of a sign-in the
@@ -79,3 +96,12 @@ internal inline fun <T> Iterable<T>.eachThenThrow(act: (T) -> Unit) {
 internal fun ComposeTestRule.settle(activity: ComponentActivity?) {
     if (activity?.lifecycle?.currentState == Lifecycle.State.RESUMED) waitForIdle() else shadowOf(Looper.getMainLooper()).idle()
 }
+
+/**
+ * Waits for [condition], running the main thread's work before each look. Work that ends on another thread, as a
+ * lookup on the network does, hands its answer back as a task on the main thread, and Compose's own wait only sleeps
+ * between looks: under Robolectric nothing runs that task, so an answer that came after the test's last idle waited
+ * out the whole timeout. TvTest's card from Recent stayed matching that way, once in a few hundred runs under load.
+ */
+internal fun ComposeTestRule.waitUntilRunningMain(timeoutMs: Long = 5_000L, condition: () -> Boolean) =
+    waitUntil(timeoutMs) { shadowOf(Looper.getMainLooper()).idle(); condition() }

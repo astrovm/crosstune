@@ -79,7 +79,7 @@ class SongTitleFitTest {
 
     private fun layoutOf(node: SemanticsNodeInteraction): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
         return layouts.single()
     }
 

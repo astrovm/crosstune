@@ -1,11 +1,14 @@
 package com.astrovm.crosstune
 
+import android.graphics.Bitmap
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.unit.dp
@@ -52,7 +55,7 @@ class CoversTest {
                 }
             }
         }
-        composeRule.waitUntil(5_000) { color != null && coverShown() }
+        composeRule.waitUntilRunningMain { color != null && coverShown() }
         val first = color
         val asked = fake.requestedUrls.size
         shown = false
@@ -72,6 +75,24 @@ class CoversTest {
         assertEquals(first, color)
         assertTrue(coverShown())
         assertEquals(asked, fake.requestedUrls.size)
+    }
+
+    @Test
+    fun aCoversColorLeansToItsOwnHueBrightenedSoADarkOneStillTints() {
+        fun solid(argb: Int) = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply { eraseColor(argb) }.asImageBitmap()
+        val covers = mapOf("red" to solid(android.graphics.Color.RED), "night" to solid(0xFF101040.toInt()))
+        var url by mutableStateOf("red")
+        var color: Color? = null
+        composeRule.setContent { color = coverColor(url) { covers[it] } }
+        fun hsv(): FloatArray = FloatArray(3).also { android.graphics.Color.colorToHSV(checkNotNull(color) { "Expected a color" }.toArgb(), it) }
+        composeRule.waitUntilRunningMain(5_000) { color != null }
+        // Pure red, toned down a little.
+        hsv().let { assertEquals(0f, it[0], 1f); assertEquals(0.9f, it[1], 0.01f); assertEquals(0.95f, it[2], 0.01f) }
+        url = "night"
+        composeRule.waitForIdle()
+        composeRule.waitUntilRunningMain(5_000) { hsv()[0] > 200f }
+        // A dark blue keeps its hue, lit up enough to show.
+        hsv().let { assertEquals(240f, it[0], 1f); assertEquals(0.75f, it[1], 0.01f); assertEquals(0.55f, it[2], 0.01f) }
     }
 
     /** A cover a week old on disk, and a loader that asks about it as the screen draws it; the server has another by then. */
@@ -97,7 +118,7 @@ class CoversTest {
             }
         }
         // What's on disk first, then the picture that came.
-        composeRule.waitUntil(5_000) { shown.lastOrNull() == 8 }
+        composeRule.waitUntilRunningMain(5_000) { shown.lastOrNull() == 8 }
         assertEquals(4, shown.first())
         assertEquals(2, fake.requestedUrls.size)
         dir.deleteRecursively()
@@ -112,7 +133,7 @@ class CoversTest {
                 coverColor(COVER) { url -> loader.load(url).also { colored += it?.width } }
             }
         }
-        composeRule.waitUntil(5_000) { colored.lastOrNull() == 8 }
+        composeRule.waitUntilRunningMain(5_000) { colored.lastOrNull() == 8 }
         assertEquals(4, colored.first())
         dir.deleteRecursively()
     }
@@ -128,7 +149,7 @@ class CoversTest {
         val loader = ArtworkLoader(fake.client(), Dispatchers.Unconfined)
         var color: Color? = null
         composeRule.setContent { CompositionLocalProvider(LocalCovers provides loader) { color = coverColor(COVER, loader::load) } }
-        composeRule.waitUntil(5_000) { color != null }
+        composeRule.waitUntilRunningMain(5_000) { color != null }
         // Pure red, kept to the saturation and the brightness the glow wears.
         assertEquals(Color.hsv(0f, 0.9f, 0.95f), color)
     }

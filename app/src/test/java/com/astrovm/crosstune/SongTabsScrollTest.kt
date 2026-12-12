@@ -95,7 +95,7 @@ class SongTabsScrollTest {
     private fun InScreen(width: Dp) {
         CrosstuneTheme {
             marked = MaterialTheme.colorScheme.primary
-            Box(Modifier.width(width)) { WithOverlays(inside = true, rememberOverlays { false }) { LyricsScreen(state, ScreenActions()) } }
+            Box(Modifier.width(width)) { WithOverlays(inside = true, rememberOverlays { false }, touch = true) { LyricsScreen(state, ScreenActions()) } }
         }
     }
 

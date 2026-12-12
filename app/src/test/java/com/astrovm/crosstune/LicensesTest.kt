@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -66,6 +67,7 @@ class LicensesTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         MainActivity.httpClientFactory = { fake.client() }
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
@@ -87,7 +89,7 @@ class LicensesTest {
 
     /** Waits for [words], drawn once a licence's split comes back from its thread. */
     private fun waitForText(words: String) {
-        composeRule.waitUntil(10_000) {
+        composeRule.waitUntilRunningMain(10_000) {
             runCatching { scrollTo(hasText(words, substring = true)) }.isSuccess && shown(words)
         }
     }
@@ -212,6 +214,10 @@ class LicensesTest {
         val reads = Collections.synchronizedList(mutableListOf<String>())
         Notices.open = { name -> reads += name; open(name) }
         openLicenses()
+        waitForText("Presets de MilkDrop")
+        val cache = checkNotNull(cacheOwner().cache)
+        val spanish = checkNotNull(cache.wordsRead("es"))
+        assertSame(spanish, cache.words("es"))
         controller = checkNotNull(controller).recreate()
         composeRule.waitForIdle()
         // Turned, the page shows the words it read.
@@ -223,6 +229,7 @@ class LicensesTest {
         work("Presets de MilkDrop").assertExists()
         // Left, the page let go of them: open again, it reads them again.
         assertEquals(listOf("notices-es.txt", "notices-es.txt"), reads.filter { it == "notices-es.txt" })
+        assertNull(cache.words("es"))
     }
 
     @Test
@@ -300,17 +307,23 @@ class LicensesTest {
     @Test
     fun aWorkOpensToItsFullLicenceAndWhereItIsWhichOpensOnlyOnATap() {
         openLicenses()
+        val project = work("projectM")
+        val link = hasText("github.com/projectM-visualizer/projectm") and hasClickAction()
+        fun clickLabel() = project.fetchSemanticsNode().config[SemanticsActions.OnClick].label
+        assertEquals(string(R.string.license_show), clickLabel())
         assertTrue(!shown("GNU LESSER GENERAL PUBLIC LICENSE"))
-        work("projectM").performClick()
+        composeRule.onNode(link).assertDoesNotExist()
+        project.performClick()
         composeRule.waitForIdle()
+        assertEquals(string(R.string.license_hide), clickLabel())
         // projectM's own notice, then the LGPL's whole text.
         text("projectM -- Milkdrop-esque visualisation SDK").assertExists()
         text("GNU LESSER GENERAL PUBLIC LICENSE").assertExists()
         text("END OF TERMS AND CONDITIONS").assertExists()
         assertEquals(null, shadowOf(app).nextStartedActivity)
 
-        scrollTo(hasText("github.com/projectM-visualizer/projectm"))
-        composeRule.onNodeWithText("github.com/projectM-visualizer/projectm").performClick()
+        scrollTo(link)
+        composeRule.onNode(link).performClick()
         val started = shadowOf(app).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, started.action)
         assertEquals("https://github.com/projectM-visualizer/projectm", started.dataString)
@@ -318,6 +331,8 @@ class LicensesTest {
         // Tapped again, it closes.
         work("projectM").performClick()
         composeRule.waitForIdle()
+        assertEquals(string(R.string.license_show), clickLabel())
+        composeRule.onNode(link).assertDoesNotExist()
         assertTrue(!shown("GNU LESSER GENERAL PUBLIC LICENSE"))
     }
 
@@ -547,7 +562,7 @@ class LicensesTest {
         cacheOwner().leave()
         controller = checkNotNull(controller).recreate()
         val shownAgain = SemanticsMatcher.expectValue(SemanticsProperties.Text, listOf(AnnotatedString(piece)))
-        composeRule.waitUntil(10_000) { composeRule.onAllNodes(shownAgain).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain(10_000) { composeRule.onAllNodes(shownAgain).fetchSemanticsNodes().isNotEmpty() }
 
         composeRule.onNode(shownAgain).assertIsDisplayed()
         assertEquals(listOf("projectM", "projectM"), splitWorks())

@@ -29,7 +29,7 @@ internal data class HistoryEntry(
     val link: MusicLink,
     val metadata: MusicMetadata,
     val destinationLinks: Map<String, PreparedLink> = emptyMap(),
-    /** Whether the catalogue has already been asked for this item's or its tracks' albums, and an album link its edition. */
+    /** Whether the catalogue has already been asked for this item's or its tracks' albums, and the link its edition. */
     val albumChecked: Boolean = true,
     /** Whether Spotify's words were taken off its artist: they're taken off once, whatever words are known later. */
     val spotifyWordsOff: Boolean = false,
@@ -168,25 +168,25 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
             .putOpt("artwork", entry.metadata.artworkUrl)
             // An explicit null means the catalogue was checked and gave no album.
             .putOpt("album", entry.metadata.album ?: JSONObject.NULL.takeIf { entry.albumChecked && entry.link.hasCatalogAlbum })
-            // A collection's songs as [title, artist, cover, link, album, length] lists, kept short.
+            // A collection's songs as [title, artist, cover, link] followed by any recording details.
             .put("tracks", JSONArray().apply {
                 entry.metadata.tracks.forEach { track ->
                     val row = JSONArray().put(track.title).put(track.artist).put(track.artworkUrl.orEmpty()).put(track.url.orEmpty())
-                    if (track.album != null || track.lengthMs != null) row.put(track.album ?: JSONObject.NULL)
-                    track.lengthMs?.let(row::put)
-                    put(row)
+                    put(row.withRecording(track))
                 }
             })
             .putOpt("trackCount", entry.metadata.trackCount)
             .putOpt("length", entry.metadata.lengthMs)
-            // An album's edition, so Recent opens the same one again.
+            // The link's edition, so Recent opens the same one again.
             .putOpt("explicit", entry.savedEdition)
+            .putOpt("isrc", entry.metadata.isrc)
             .putOpt("upc", entry.metadata.upc)
             .putOpt("releaseType", entry.metadata.releaseType)
             .put("destinations", JSONObject().apply {
                 entry.destinationLinks.forEach { (key, prepared) ->
                     put(key, JSONObject().put("url", prepared.url).put("exact", prepared.exact)
-                        .put("matchingEnabled", prepared.matchingEnabled).put("matcher", prepared.olderMatcher ?: destinationMatchVersion(entry.link.type, key))
+                        .put("matchingEnabled", prepared.matchingEnabled)
+                        .put("matcher", prepared.olderMatcher ?: destinationMatchVersion(entry.link.type, destinationService(key)))
                         .putOpt("retry", prepared.retry?.toJson()))
                 }
             })
@@ -201,25 +201,21 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         val service = if (source == "RECOGNIZED_SONG") null else MusicService.fromName(source) ?: return null
         val url = optString("url").ifEmpty { "https://open.spotify.com/${type.name.lowercase()}/$id" }
         val link = MusicLink(service, type, id, url, optString("region").ifEmpty { null })
-        val prepared = optJSONObject("destinations")?.toDestinations(type).orEmpty()
+        val prepared = optJSONObject("destinations")?.toDestinations(link).orEmpty()
         val tracks = optJSONArray("tracks")?.let { list ->
             (0 until list.length()).mapNotNull { index ->
                 val song = list.optJSONArray(index) ?: return@mapNotNull null
-                MusicMetadata(
-                    song.optString(0).ifEmpty { return@mapNotNull null }, song.optString(1),
-                    artworkUrl = song.optString(2).ifEmpty { null }, url = song.optString(3).ifEmpty { null },
-                    album = (song.opt(4) as? String)?.takeIf(String::isNotBlank),
-                    lengthMs = song.optLong(5).takeIf { it > 0 }
-                )
+                val name = song.optString(0).ifEmpty { return@mapNotNull null }
+                song.listedSong(name, song.optString(1), song.optString(2), song.optString(3))
             }
         }.orEmpty()
         val count = optInt("trackCount").takeIf { it > 0 }
-        val length = optLong("length").takeIf { it > 0 }
+        val length = positiveLong("length")
         val album = (if (isNull("album")) optString("instrumentalAlbum") else optString("album")).ifBlank { null }
         val metadata = MusicMetadata(
             title, optString("artist"), type, optString("artwork").ifEmpty { null }, tracks, trackCount = count, lengthMs = length,
             album = album, explicit = opt("explicit") as? Boolean, upc = optString("upc").ifEmpty { null },
-            releaseType = optString("releaseType").ifEmpty { null },
+            isrc = nonBlankString("isrc"), releaseType = optString("releaseType").ifEmpty { null },
             // Kept before editions counted, or when its service failed to say: asked once more, as a missing album name is.
             editionUnread = link.tellsEdition && !has("explicit"),
             playedBy = playedByOf(link)
@@ -232,36 +228,43 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         )
     }
 
-    private fun JSONObject.toDestinations(type: ItemType): Map<String, PreparedLink> = keys().asSequence().mapNotNull { key ->
+    private fun JSONObject.toDestinations(link: MusicLink): Map<String, PreparedLink> = keys().asSequence().mapNotNull { key ->
+        val type = link.type
         val value = optJSONObject(key) ?: return@mapNotNull null
         val url = value.optString("url").ifBlank { return@mapNotNull null }
         val exact = value.optBoolean("exact")
-        // Old exact links are looked up again. So are an album's searches, as what the matcher missed for an album was
-        // once kept by its name alone; Presto's from before it could match albums; and a TIDAL artist's from before it could
-        // find an artist Deezer doesn't settle (Issue #1369).
-        val checkVersion = exact || foundAsAlbum(type) || isTidalArtistDestination(type, key)
-        val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type, key) }
+        // An old miss may be found now that a link can supply the recording code itself.
+        val service = destinationService(key)
+        val matchingEnabled = value.optBoolean("matchingEnabled")
+        val songMiss = (isYouTubeSearchSong(service, type) || isTidalSong(service, type)) && matchingEnabled
+        val checkVersion = exact || foundAsAlbum(type) || isTidalArtist(service, type) || songMiss
+        val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type, service) }
+        // Even offline, never reuse a Deezer song's old TIDAL link. It may open the opposite edition.
+        if (older != null && isTidalSong(service, type) && link.service == MusicService.DEEZER) return@mapNotNull null
         val retry = value.optJSONObject("retry")?.let { ExactMatcher.Retry.fromJson(it) }
-        key to PreparedLink(url, exact, value.optBoolean("matchingEnabled"), retry, older)
+        key to PreparedLink(url, exact, matchingEnabled, retry, older)
     }.toMap()
 
     /**
-     * The matcher's version what's found for an item of [type] on the destination [key] is kept at, so what was found before
+     * The matcher's version what's found for an item of [type] on [service] is kept at, so what was found before
      * a fix for it is found again: the highest that applies. An album's, and a playlist's looked up as an album, on every
      * service, from [FIRST_LINK_ALBUM_MATCH_VERSION]; a TIDAL album's from [FIRST_TIDAL_EDITION_MATCH_VERSION]; a TIDAL
      * artist's from [FIRST_TIDAL_ARTIST_MATCH_VERSION], see [matchVersion].
      */
-    private fun destinationMatchVersion(type: ItemType, key: String): Int {
-        val service = key.substringBefore(Destination.BUILD_SEPARATOR)
-        return when {
-            type == ItemType.ALBUM && service == MusicService.TIDAL.name -> maxOf(MATCH_VERSION, FIRST_TIDAL_EDITION_MATCH_VERSION)
-            foundAsAlbum(type) -> maxOf(MATCH_VERSION, FIRST_LINK_ALBUM_MATCH_VERSION)
-            else -> matchVersion(service, type)
+    private fun destinationMatchVersion(type: ItemType, service: MusicService?): Int {
+        val floor = when {
+            isTidalAlbum(service, type) -> FIRST_TIDAL_EDITION_MATCH_VERSION
+            foundAsAlbum(type) -> FIRST_LINK_ALBUM_MATCH_VERSION
+            else -> BASE_MATCH_VERSION
         }
+        return maxOf(matchVersion(service, type), floor)
     }
 
-    private fun isTidalArtistDestination(type: ItemType, key: String): Boolean =
-        type == ItemType.ARTIST && key.substringBefore(Destination.BUILD_SEPARATOR) == MusicService.TIDAL.name
+    private fun destinationService(key: String): MusicService? {
+        if (!key.startsWith(Destination.FRONTEND_PREFIX)) return MusicService.fromName(key.substringBefore(Destination.BUILD_SEPARATOR))
+        val frontend = key.removePrefix(Destination.FRONTEND_PREFIX)
+        return Frontend.entries.firstOrNull { it.name == frontend }?.via
+    }
 
     /** An album, or a playlist, which is looked up as an album when its songs aren't known. */
     private fun foundAsAlbum(type: ItemType): Boolean = type == ItemType.ALBUM || type == ItemType.PLAYLIST
@@ -330,13 +333,14 @@ internal const val PLAYED_BY_UNKNOWN = "?"
 private val MusicLink.isPlayedSong: Boolean
     get() = service == null && type == ItemType.TRACK
 
-/** What Recent keeps of an album's edition: null when its service was asked and didn't say, none when that's still unread. */
+/** What Recent keeps of the link's edition: null when its service was asked and didn't say, none when that's still unread. */
 private val HistoryEntry.savedEdition: Any?
     get() = metadata.explicit ?: JSONObject.NULL.takeIf { link.tellsEdition && !metadata.editionUnread }
 
-/** An album whose service says which edition it is, explicit or clean. */
+/** A link whose service says which edition it is, explicit or clean. */
 private val MusicLink.tellsEdition: Boolean
-    get() = type == ItemType.ALBUM && service in setOf(MusicService.DEEZER, MusicService.APPLE_MUSIC, MusicService.SPOTIFY)
+    get() = type == ItemType.TRACK && service == MusicService.DEEZER ||
+        type == ItemType.ALBUM && service in setOf(MusicService.DEEZER, MusicService.APPLE_MUSIC, MusicService.SPOTIFY)
 
 private val MusicLink.hasCatalogAlbum: Boolean
     get() = type != ItemType.ARTIST && (service == MusicService.APPLE_MUSIC || service == MusicService.DEEZER)
@@ -352,6 +356,7 @@ private fun MusicMetadata.withMissingCatalogueDetails(latest: MusicMetadata): Mu
         lengthMs = lengthMs ?: latest.lengthMs,
         album = album ?: latest.album,
         explicit = explicit ?: latest.explicit,
+        isrc = isrc ?: latest.isrc,
         upc = upc ?: latest.upc,
         releaseType = releaseType ?: latest.releaseType,
         editionUnread = editionUnread && latest.editionUnread
@@ -397,3 +402,17 @@ private fun MusicMetadata.mayBeAsLongAs(other: MusicMetadata, toleranceMs: Long 
     val otherLength = other.lengthMs ?: return true
     return abs(length - otherLength) <= toleranceMs
 }
+
+/** Recent and the playing queue store the link and cover in opposite orders. Recording details follow both. */
+internal fun JSONArray.withRecording(song: MusicMetadata): JSONArray = apply {
+    song.album?.let { put(4, it) }
+    song.lengthMs?.let { put(5, it) }
+    song.isrc?.let { put(6, it) }
+    song.explicit?.let { put(7, it) }
+}
+
+internal fun JSONArray.listedSong(title: String, artist: String, cover: String, link: String) = MusicMetadata(
+    title, artist, artworkUrl = cover.ifEmpty { null }, url = link.ifEmpty { null },
+    album = (opt(4) as? String)?.takeIf(String::isNotBlank), lengthMs = optLong(5).takeIf { it > 0 },
+    isrc = opt(6) as? String, explicit = opt(7) as? Boolean
+)

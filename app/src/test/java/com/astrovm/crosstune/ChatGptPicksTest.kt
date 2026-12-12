@@ -2,7 +2,6 @@ package com.astrovm.crosstune
 
 import android.app.Application
 import android.content.Context
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
@@ -109,8 +108,8 @@ class ChatGptPicksTest {
         controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         composeRule.waitForIdle()
         composeRule.runOnIdle { model().showHistoryEntry(entry) }
-        // Reading the screen's tree runs the main looper, where the matcher's answer comes back.
-        composeRule.waitUntil(TIMEOUT_MS) { composeRule.onAllNodes(isRoot()).fetchSemanticsNodes(); !model().uiState.isMatching }
+        // Runs the main looper, where the matcher's answer comes back.
+        composeRule.waitUntilRunningMain(TIMEOUT_MS) { !model().uiState.isMatching }
         assertTrue(openAi.asked.toString(), openAi.asked.any { "You match songs across music services" in it.getString("instructions") })
         val opens = model().uiState.destinationUrls.values.map { it.url }
         assertTrue(opens.toString(), opens.any { "watch?v=duet0000000" in it })

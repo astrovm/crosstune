@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import android.app.Application
 import android.icu.util.ULocale
+import android.view.textclassifier.TextClassificationManager
 import android.view.textclassifier.TextClassifier
 import android.view.textclassifier.TextLanguage
 import androidx.test.core.app.ApplicationProvider
@@ -90,6 +91,21 @@ class LyricsLanguageTest {
     fun beforeAndroid10ItCantBeTold() = runBlocking {
         assertNull(language { told("en" to 0.95f) }.of(listOf("Night sky")))
         assertEquals(emptyList<String>(), asked)
+    }
+
+    @Test
+    @Config(sdk = [29])
+    fun android10CanTellTheLanguageWithTheSystemClassifier() = runBlocking {
+        val manager = checkNotNull(app.getSystemService(TextClassificationManager::class.java))
+        val previous = manager.textClassifier
+        manager.setTextClassifier(object : TextClassifier {
+            override fun detectLanguage(request: TextLanguage.Request) = told("es" to 0.95f)
+        })
+        try {
+            assertEquals("es", AndroidLyricsLanguage(app, Dispatchers.Unconfined).of(listOf("Cielo de noche")))
+        } finally {
+            manager.setTextClassifier(previous)
+        }
     }
 
     @Test

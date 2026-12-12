@@ -185,6 +185,8 @@ class MetadataParsersTest {
         assertEquals(MusicMetadata("Fake Tune", "Fake Singer"), MetadataParsers.playerSong("música, letra e videoclipe de Fake Singer | Spotify", "Fake Tune"))
         // Worded in a way not known, the song is still read, by no artist rather than a wrong one.
         assertEquals(MusicMetadata("new trick", ""), MetadataParsers.musicVideo("new trick – Lied und Text von ROSÉ | Spotify", "open.spotify.com"))
+        // With nothing before its colon, it's all the song, rather than none.
+        assertEquals(MusicMetadata(": Lied und Text von ROSÉ", ""), MetadataParsers.musicVideo(": Lied und Text von ROSÉ | Spotify", "open.spotify.com"))
     }
 
     @Test
@@ -194,6 +196,8 @@ class MetadataParsersTest {
         // The artist is read from the title when it holds one, the file's extension left off.
         assertEquals(MusicMetadata("Fake Song", "Fake Artist"), MetadataParsers.playerSong("Fake Artist - Fake Song.mp3", ""))
         assertEquals(MusicMetadata("Fake Song", "Fake Artist"), MetadataParsers.playerSong("Fake Artist - Fake Song.FLAC", "Unknown Artist"))
+        // A song named in marks alone is still the song.
+        assertEquals(MusicMetadata("!!!", "Fake Artist"), MetadataParsers.playerSong("Fake Artist - !!!", ""))
         // A placeholder named in the title is no artist either.
         assertEquals(MusicMetadata("Fake Song", ""), MetadataParsers.playerSong("Unknown Artist - Fake Song.ogg", ""))
         // No title, no song.
@@ -373,6 +377,11 @@ class MetadataParsersTest {
             MusicMetadata("NOFX [Reggae & Ska - 2014 Mixtape]", "YoDubMixes Prod"),
             MetadataParsers.youtubeVideo("NOFX [Reggae & Ska - 2014 Mixtape]", "YoDubMixes Prod")
         )
+        // Brackets inside brackets too.
+        assertEquals(
+            MusicMetadata("NOFX [Reggae (Live) - 2014 Mixtape]", "YoDubMixes Prod"),
+            MetadataParsers.youtubeVideo("NOFX [Reggae (Live) - 2014 Mixtape]", "YoDubMixes Prod")
+        )
         assertEquals(MusicMetadata("Song", "Band"), MetadataParsers.youtubeVideo("Band - Song", "Chan"))
         // Written with an en or em dash, as NewPipe names a video, it's the same.
         assertEquals(MusicMetadata("Bohemian Rhapsody", "Queen"), MetadataParsers.musicVideo("Queen – Bohemian Rhapsody (Official Video Remastered)", "Queen Official"))
@@ -416,6 +425,23 @@ class MetadataParsersTest {
         // A dash before only an edition's tag is part of the song's name, on any channel.
         assertEquals(MusicMetadata("Song - Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Song - Remastered 2011", "Band"))
         assertEquals(MusicMetadata("Song - Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Band - Song - Remastered 2011", "Label"))
+        // So is one after an em dash, or in full-width brackets, and the artist's dash, or em dash, still names them (Issue #1575).
+        assertEquals(MusicMetadata("Song — Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Song — Remastered 2011", "Band"))
+        assertEquals(MusicMetadata("Song — Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Band — Song — Remastered 2011", "Label"))
+        assertEquals(MusicMetadata("Song（2011 Remaster）", "Band"), MetadataParsers.youtubeVideo("Band - Song（2011 Remaster）", "Label"))
+        assertEquals(MusicMetadata("Song (2011 Remaster)", "Band"), MetadataParsers.youtubeVideo("Band — Song (2011 Remaster)", "Label"))
+        // A spaced en dash is the artist's dash too, as a hyphen is.
+        assertEquals(MusicMetadata("Song – Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Band – Song – Remastered 2011", "Label"))
+        assertEquals(MusicMetadata("Song – Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Song – Remastered 2011", "Band"))
+        // The tag is read past what a full-width bracket says of the video, as past "[4K]", though the bracket stays.
+        assertEquals(MusicMetadata("Song - Remastered 2011", "Band"), MetadataParsers.youtubeVideo("Song - Remastered 2011 [4K]", "Band"))
+        assertEquals(MusicMetadata("Song - Remastered 2011 【4K】", "Band"), MetadataParsers.youtubeVideo("Song - Remastered 2011 【4K】", "Band"))
+        assertEquals(
+            MusicMetadata("Song - Remastered 2011 （Official Video）", "Band"),
+            MetadataParsers.youtubeVideo("Song - Remastered 2011 （Official Video）", "Band"),
+        )
+        // Only what says it's a video: "【Live】" is no such tag, so the dash before it names the artist.
+        assertEquals(MusicMetadata("Live 【Remix】", "Song"), MetadataParsers.youtubeVideo("Song - Live 【Remix】", "Band"))
         // What a title says of the video without brackets is left off too.
         assertEquals(MusicMetadata("Song", "Band"), MetadataParsers.youtubeVideo("Band - Song Official Music Video", "BandVEVO"))
         assertEquals(MusicMetadata("Song", "Band"), MetadataParsers.youtubeVideo("Band - Song | Official Audio", "Label"))
@@ -443,6 +469,20 @@ class MetadataParsersTest {
         assertEquals(MusicMetadata("Carly Rae Jepsen", "", ItemType.ARTIST), MetadataParsers.appleMusic(lookup, ItemType.ARTIST))
         assertNull(MetadataParsers.appleMusic(json("""{"results":[]}"""), ItemType.TRACK))
         assertNull(MetadataParsers.appleMusic(json("""{"results":[{"artistName":"A"}]}"""), ItemType.TRACK))
+        val blank = json("""{"results":[{"collectionName":" - EP","artistName":" "}]}""")
+        assertNull(MetadataParsers.appleMusic(blank, ItemType.ALBUM))
+        assertNull(MetadataParsers.appleMusic(blank, ItemType.ARTIST))
+    }
+
+    @Test
+    fun appleTrackLookupsAndAlbumRowsShareTheRecordingButUseDifferentLinksAndCovers() {
+        val track = """{"wrapperType":"track","trackName":"One","artistName":"Band","collectionName":"Original",
+            "trackTimeMillis":"1234","trackViewUrl":"song","artworkUrl100":"img/100x100bb.jpg"}"""
+        val song = MusicMetadata("One", "Band", lengthMs = 1234, album = "Original")
+        val lookup = json("""{"results":[$track]}""")
+        assertEquals(song.copy(artworkUrl = "img/600x600bb.jpg"), MetadataParsers.appleMusic(lookup, ItemType.TRACK))
+        val album = json("""{"results":[{"collectionName":"Hits"},$track]}""")
+        assertEquals(listOf(song.copy(url = "song")), MetadataParsers.appleMusic(album, ItemType.ALBUM)?.tracks)
     }
 
     @Test
@@ -472,6 +512,29 @@ class MetadataParsersTest {
         assertEquals("", MetadataParsers.deezer(json("""{"title":"No Artist"}"""), ItemType.ALBUM)?.artist)
         assertNull(MetadataParsers.deezer(json("""{"error":{"type":"DataException"}}"""), ItemType.TRACK))
         assertNull(MetadataParsers.deezer(json("""{}"""), ItemType.TRACK))
+    }
+
+    @Test
+    fun deezerLinksAndRowsReadTheSameRecordingInSeconds() {
+        val track = json("""{"title":"One","artist":{"name":"Band"},"id":"42","album":{"title":"Original"},
+            "isrc":" US0000000001 ","explicit_lyrics":false,"upc":"123"}""")
+        for ((seconds, ms) in listOf("1" to 1000L, 32.5 to 32_000L, 0 to null, -1 to null, "bad" to null, JSONObject.NULL to null)) {
+            track.put("duration", seconds)
+            val album = json("""{"title":"Hits","explicit_lyrics":true,"isrc":"ignored","duration":30,"tracks":{"data":[$track]}}""")
+            val song = MusicMetadata("One", "Band", lengthMs = ms, album = "Original", explicit = false, isrc = "US0000000001")
+            assertEquals(song, MetadataParsers.deezer(track, ItemType.TRACK))
+            val row = song.copy(url = "https://www.deezer.com/track/42")
+            assertEquals(MusicMetadata("Hits", "", ItemType.ALBUM, tracks = listOf(row), explicit = true), MetadataParsers.deezer(album, ItemType.ALBUM))
+        }
+    }
+
+    @Test
+    fun deezerDoesNotCoerceEditionFlagsOrRecordingCodes() {
+        val track = """{"title":"One","explicit_lyrics":"true","isrc":123,"link":" ","id":0}"""
+        val song = MusicMetadata("One", "")
+        assertEquals(song, MetadataParsers.deezer(json(track), ItemType.TRACK))
+        val playlist = json("""{"title":"Mix","explicit_lyrics":true,"isrc":"ignored","upc":"ignored","tracks":{"data":[$track]}}""")
+        assertEquals(MusicMetadata("Mix", "", ItemType.PLAYLIST, tracks = listOf(song)), MetadataParsers.deezer(playlist, ItemType.PLAYLIST))
     }
 
     @Test
@@ -535,6 +598,8 @@ class MetadataParsersTest {
             MetadataParsers.soundCloud(json("""{"title":"Fallback"}"""), ItemType.ARTIST)?.title
         )
         assertNull(MetadataParsers.soundCloud(json("""{"author_name":"X"}"""), ItemType.TRACK))
+        // By no one, a title that ends in "by" keeps it.
+        assertEquals(MusicMetadata("Song by", ""), MetadataParsers.soundCloud(json("""{"title":"Song by "}"""), ItemType.TRACK))
     }
 
     @Test
@@ -547,6 +612,8 @@ class MetadataParsersTest {
             MusicMetadata("Untitled", "", ItemType.ALBUM),
             MetadataParsers.bandcamp("""<meta property="og:title" content="Untitled">""", ItemType.ALBUM)
         )
+        // A name that's only the credit is kept whole, not left blank.
+        assertEquals(MusicMetadata(", by Band", ""), MetadataParsers.bandcamp("""<meta property="og:title" content=", by Band">""", ItemType.TRACK))
         assertNull(MetadataParsers.bandcamp("<html></html>", ItemType.TRACK))
     }
 
@@ -691,7 +758,10 @@ class MetadataParsersTest {
         assertNull(MetadataParsers.deezer(json("""{"title":"DAMN.","upc":602557608724}"""), ItemType.ALBUM)?.upc)
         // Only an album's: a song is found by its own code.
         val song = MetadataParsers.deezer(json("""{"title":"DNA.","explicit_lyrics":true,"upc":"602557608717"}"""), ItemType.TRACK)
-        assertEquals(null to null, song?.explicit to song?.upc)
+        assertEquals(true to null, song?.explicit to song?.upc)
+        val cleanTrack = MetadataParsers.deezer(json("""{"title":"DNA.","explicit_lyrics":false,"isrc":" US0000000001 "}"""), ItemType.TRACK)
+        assertEquals(false to "US0000000001", cleanTrack?.explicit to cleanTrack?.isrc)
+        assertNull(MetadataParsers.deezer(json("""{"title":"DNA.","isrc":" "}"""), ItemType.TRACK)?.isrc)
 
         assertEquals(false, MetadataParsers.appleMusic(json(tidalFixture("itunes-lookup-album-damn-clean")), ItemType.ALBUM)?.explicit)
         assertEquals(true, MetadataParsers.appleMusic(json(tidalFixture("itunes-lookup-album-damn-explicit")), ItemType.ALBUM)?.explicit)
@@ -838,10 +908,12 @@ class MetadataParsersTest {
         val state = """{"entities":{"items":{"spotify:playlist:x":{"content":{"items":[
             {"itemV2":{"data":{"uri":"spotify:track:one","albumOfTrack":{"coverArt":{"sources":[{"width":64,"url":"small"},{"width":300,"url":"medium"},{"width":640,"url":"big"}]}}}}},
             {"itemV2":{"data":{"uri":"spotify:track:two"}}},{"itemV2":{"data":{"uri":"spotify:track:"}}},
-            {"itemV2":{"data":{"uri":"spotify:track:three","albumOfTrack":{"coverArt":{"sources":[{"width":300,"url":""}]}}}}}]}},
+            {"itemV2":{"data":{"uri":"spotify:track:three","albumOfTrack":{"coverArt":{"sources":[{"width":300,"url":""}]}}}}},
+            {"itemV2":{"data":{"uri":"spotify:track:four","albumOfTrack":{"coverArt":{"sources":[{"width":300,"url":"first"},{"width":640,"url":"bigger"}]}}}}}]}},
             "spotify:user:x":{"name":"Someone"}}}}"""
         fun page(data: String) = """<script id="initialState" type="text/plain">${java.util.Base64.getEncoder().encodeToString(data.toByteArray())}</script>"""
-        assertEquals(mapOf("https://open.spotify.com/track/one" to "medium"), MetadataParsers.spotifyCovers(page(state)))
+        // The one nearest 300px, wherever it's listed.
+        assertEquals(mapOf("https://open.spotify.com/track/one" to "medium", "https://open.spotify.com/track/four" to "first"), MetadataParsers.spotifyCovers(page(state)))
         assertEquals(emptyMap<String, String>(), MetadataParsers.spotifyCovers(page("{nope")))
         assertEquals(emptyMap<String, String>(), MetadataParsers.spotifyCovers(page("{}")))
         assertEquals(emptyMap<String, String>(), MetadataParsers.spotifyCovers("<html></html>"))
@@ -1073,9 +1145,9 @@ class MetadataParsersTest {
             val partial = path.take(depth).foldRight("{}") { key, inner -> """{"$key":$inner}""" }
             assertEquals(partial, emptyList<MusicMetadata>(), MetadataParsers.spotifyEmbedTracks(page(partial)))
         }
-        val tracks = """[5,{"title":""},{"title":"One","subtitle":"Band","uri":"spotify:track:1"}]"""
+        val tracks = """[5,{"title":""},{"title":"One","subtitle":"Band","uri":"spotify:track:1","duration":"1234"}]"""
         val entity = path.foldRight("""{"trackList":$tracks}""") { key, inner -> """{"$key":$inner}""" }
-        assertEquals(listOf(MusicMetadata("One", "Band", url = "https://open.spotify.com/track/1")), MetadataParsers.spotifyEmbedTracks(page(entity)))
+        assertEquals(listOf(MusicMetadata("One", "Band", url = "https://open.spotify.com/track/1", lengthMs = 1234)), MetadataParsers.spotifyEmbedTracks(page(entity)))
     }
 
     @Test
@@ -1104,6 +1176,18 @@ class MetadataParsersTest {
             MusicMetadata("One", "Band", url = track, lengthMs = 71_461, album = "Album (Instrumentals)"),
             MetadataParsers.applePlaylist(page)?.tracks?.single()
         )
+    }
+
+    @Test
+    fun deezerPlaylistRowsKeepEachEditionAndLeaveInvalidFlagsUnknown() {
+        val tracks = """[
+            {"title":"Song","explicit_lyrics":false},
+            {"title":"Song","explicit_lyrics":true},
+            {"title":"Other","explicit_lyrics":"no"},
+            {"title":"Last"}
+        ]"""
+        val playlist = MetadataParsers.deezer(json("""{"title":"Mix","tracks":{"data":$tracks}}"""), ItemType.PLAYLIST)
+        assertEquals(listOf(false, true, null, null), playlist?.tracks?.map { it.explicit })
     }
 
     @Test

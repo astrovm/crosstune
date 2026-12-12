@@ -244,6 +244,16 @@ export class Apis {
     this.wallClock = wallClock;
   }
 
+  /** Stop this lookup's requests when it ends. Even a late failure can otherwise start a new search. */
+  forLookup(done: AbortSignal): Apis {
+    const fetch: Fetcher = async (url, init) => {
+      if (done.aborted) throw new Unreachable("The lookup has ended");
+      const signal = init?.signal === undefined ? done : AbortSignal.any([done, init.signal]);
+      return this.fetcher(url, { ...init, signal });
+    };
+    return new Apis(fetch, this.country, this.pause, this.turn, this.wallClock);
+  }
+
   /** The storefront for Apple Music's search, or none when the country isn't known. */
   get appleCountry(): string | undefined {
     return this.country.length === 2 ? this.country : undefined;

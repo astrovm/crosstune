@@ -105,7 +105,7 @@ class SongTabsRowTest {
             CrosstuneTheme {
                 // Until it's known how wide the words are, as wide as the screen.
                 val width = if (window == 0) Modifier else Modifier.width(with(LocalDensity.current) { window.toDp() })
-                Box(width) { WithOverlays(inside = true, rememberOverlays { false }) { LyricsScreen(state, ScreenActions()) } }
+                Box(width) { WithOverlays(inside = true, rememberOverlays { false }, touch = true) { LyricsScreen(state, ScreenActions()) } }
             }
         }
         composeRule.onNode(hasContentDescription(string(R.string.lyrics_about_song))).performClick()

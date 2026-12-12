@@ -48,7 +48,7 @@ open class SettingsValuesFitTest(private val language: String, private val windo
         }
         composeRule.waitForIdle()
         val values = composeRule.onAllNodes(hasTestTag(MENU_VALUE_TAG), useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { node ->
-            mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.singleOrNull()
+            mutableListOf<TextLayoutResult>().takeIf { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) == true }?.singleOrNull()
         }
         assertTrue("$language at $window dp draws no value", values.isNotEmpty())
         for (drawn in values) {

@@ -1,5 +1,12 @@
 package com.astrovm.crosstune
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.annotation.DrawableRes
 import androidx.annotation.VisibleForTesting
 import androidx.activity.compose.BackHandler
@@ -29,7 +36,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.focusable
-import androidx.compose.ui.draw.rotate
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +43,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import android.os.Build
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -64,7 +69,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -74,7 +78,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -154,7 +157,7 @@ internal fun SettingsScreen(
         if (key == CHATGPT_PAGE) {
             ChatGptPage(state, actions, onBack = back)
         } else if (key == ABOUT_PAGE) {
-            AboutPage(state, actions, aboutScroll, onBack = back, onOpen = onOpenSource, backFrom)
+            AboutPage(aboutScroll, onBack = back, onOpen = onOpenSource, backFrom)
         } else if (key == VISUALS_PAGE) {
             VisualsPage(state.visualsSettings, actions, onBack = back)
         } else if (key == OFFLINE_PAGE) {
@@ -200,11 +203,6 @@ private fun pageOpeners(pages: List<String>, backFrom: String?): (String) -> Mod
     val openers = remember { pages.associateWith { FocusRequester() } }
     LaunchedEffect(backFrom) { openers[backFrom.orEmpty()]?.requestFocus() }
     return { page -> Modifier.focusRequester(openers.getValue(page)) }
-}
-
-@Composable
-private fun BackButton(onBack: () -> Unit) = IconButton(onClick = onBack) {
-    AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
 }
 
 /** Once there's been a session to take the time from; the time is set from the bell on the practice list. */
@@ -411,7 +409,7 @@ private fun ChatGptPage(state: UiState, actions: ScreenActions, onBack: () -> Un
 
 /** The version, the privacy policy, the licences, and where the code is. */
 @Composable
-private fun AboutPage(state: UiState, actions: ScreenActions, scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
+private fun AboutPage(scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
     val openWebPage = rememberWebOpener()
     val opener = pageOpeners(listOf(LICENSES_PAGE), backFrom)
     val githubUrl = stringResource(R.string.github_repo_url)
@@ -498,24 +496,24 @@ private fun FrontendSiteRow(web: Destination.Alternative, onChange: (String) -> 
     }
     var address by rememberSaveable { mutableStateOf(web.instance.orEmpty()) }
     var invalid by rememberSaveable { mutableStateOf(false) }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
+    Form {
         LabeledTextField(
             value = address,
             onValueChange = { address = it; invalid = false },
             label = stringResource(R.string.frontend_address_title, web.frontend.label),
-            supportingText = { if (invalid) Text(stringResource(R.string.frontend_address_invalid)) },
+            supportingText = { if (invalid) Text(stringResource(R.string.frontend_address_invalid), modifier = Modifier.problem(0)) },
             isError = invalid,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().field(0)
         )
-        Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { editing = false }) { Text(stringResource(R.string.cancel_button)) }
-            TextButton(onClick = { if (onChange(address)) editing = false else invalid = true }) {
-                Text(stringResource(R.string.save_button))
-            }
-        }
+        FormButtons(
+            icon = R.drawable.ic_check,
+            label = stringResource(R.string.save_button),
+            onClick = { if (onChange(address)) editing = false else invalid = true },
+            onCancel = { editing = false }
+        )
     }
 }
 
@@ -594,7 +592,7 @@ internal fun ContinueWithChatGpt(chatGpt: ChatGptState, actions: ScreenActions, 
             ) {
                 // OpenAI's logo starts its button, or goes over its words where a word wouldn't fit beside it.
                 LeadAndWords(lead = { AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = null, modifier = Modifier.size(20.dp)) }, gap = 10.dp) {
-                    Text(stringResource(R.string.chatgpt_continue))
+                    Text(stringResource(R.string.chatgpt_continue), autoSize = wholeWords(MaterialTheme.typography.labelLarge.fontSize))
                 }
             }
         }
@@ -779,11 +777,7 @@ private fun SummaryValue(shown: String, mark: (@Composable () -> Unit)?) {
 private fun SourcesPage(state: UiState, actions: ScreenActions, sources: List<SourceSettings>, scroll: ScrollState, onOpen: (String) -> Unit, onBack: () -> Unit) {
     Page(
         title = stringResource(if (state.phone == Phone.TV) R.string.settings_custom_title else R.string.settings_links_title),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
+        navigationIcon = { BackButton(onBack) },
         scrollState = scroll
     ) {
         // A TV has nowhere to allow links in, so no source's links can open here.
@@ -793,7 +787,7 @@ private fun SourcesPage(state: UiState, actions: ScreenActions, sources: List<So
             }
             SectionHeader(stringResource(R.string.settings_custom_title))
         }
-        CustomDestinations(state.destinations, state.installed, actions)
+        CustomDestinations(state.destinations, state.installed, actions, tv = state.phone == Phone.TV)
     }
 }
 
@@ -847,15 +841,11 @@ private fun LicensesPage(cache: LicenseCache?, onBack: () -> Unit) {
         val next = open - closing
         open = next
         focusedKey = "work:$closing"
-        scope.launch { returnToLicenceRow(closing, next, cache, listState, requesters) }
+        scope.launch { returnToLicenceRow(closing, next, units, listState, requesters) }
     }
     LazyPage(
         title = stringResource(R.string.settings_licenses),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
+        navigationIcon = { BackButton(onBack) },
         listState = pageListState
     ) {
         if (shown != null) {
@@ -896,17 +886,16 @@ private fun licenseWords(cache: LicenseCache?): Map<String, NoticeWords>? {
     return words
 }
 
-/** Scrolls to [name]'s row, once the licence under it has gone, and puts the remote there. */
+/** Scrolls to [name]'s row, once the licence under it has gone, and puts the remote there; [units] are the open licences' pieces. */
 private suspend fun returnToLicenceRow(
     name: String,
     open: List<String>,
-    cache: LicenseCache?,
+    units: Map<String, List<LicenseUnit>>,
     listState: LazyListState,
     requesters: Map<String, FocusRequester>
 ) {
     // The list still has the pieces until the next frame. The row's place is the one after they go.
     withFrameNanos { }
-    val units = open.associateWith { cache?.pieces(it).orEmpty() }
     listState.scrollToItem(licenseWorkIndex(name, open, units))
     val key = "work:$name"
     snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
@@ -915,7 +904,7 @@ private suspend fun returnToLicenceRow(
 }
 
 /** How the licences' group looks: its color, its hairlines' and its rounded corners. */
-private class LicenseLook(val color: Color, val hairline: Color, val corner: CornerBasedShape) {
+private class LicenseLook(private val color: Color, val hairline: Color, val corner: CornerBasedShape) {
     private val square = CornerSize(0)
 
     /** The group's rounded box, drawn a row at a time, as only the rows on screen are drawn. */
@@ -989,8 +978,7 @@ private fun NoticeRow(notice: NoticeWords, open: Boolean, modifier: Modifier, on
                 )
             }
         }
-        val turn by animateFloatAsState(if (open) 180f else 0f, label = "license")
-        AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(20.dp).rotate(turn))
+        AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(20.dp).flipWhen(open))
     }
 }
 
@@ -1156,8 +1144,11 @@ private val OFFLINE_SPACE_STEPS = listOf(50L, 100L, 200L, 500L, 1000L, 2000L)
 
 /** Apps and sites added by hand, each opened by a search link, with a way to add another. */
 @Composable
-private fun CustomDestinations(destinations: List<Destination>, installed: Set<MusicService>, actions: ScreenActions) {
+private fun CustomDestinations(destinations: List<Destination>, installed: Set<MusicService>, actions: ScreenActions, tv: Boolean) {
     var addingCustom by rememberSaveable { mutableStateOf(false) }
+    // On a TV the remote goes with the form, into its first field as it opens and back to the button as it
+    // closes, rather than up to Back, where it fell as the button or the form it was on went.
+    var opened by remember { mutableStateOf(false) }
     Group {
         val customs = destinations.filterIsInstance<Destination.Custom>()
         val focus = LocalFocusManager.current
@@ -1197,17 +1188,22 @@ private fun CustomDestinations(destinations: List<Destination>, installed: Set<M
             }
         }
         AnimatedContent(targetState = addingCustom, transitionSpec = { swap() }, label = "add") { adding ->
+            val remote = remember { FocusRequester() }
+            // Keyed on where it's going, as the form opened again while it fades out is the same one, kept.
+            if (tv && opened) LaunchedEffect(addingCustom) { if (adding == addingCustom) remote.requestFocus() }
             if (adding) {
                 AddCustomDestinationForm(
                     onAdd = { name, template ->
                         actions.onAddCustom(name, template).also { added -> if (added) addingCustom = false }
                     },
-                    onCancel = { addingCustom = false }
+                    onCancel = { addingCustom = false },
+                    first = remote,
+                    tv = tv
                 )
             } else {
                 TextButton(
-                    onClick = { addingCustom = true },
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    onClick = { addingCustom = true; opened = true },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).focusRequester(remote)
                 ) {
                     AppIcon(R.drawable.ic_add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(stringResource(R.string.add_custom_destination_button), modifier = Modifier.padding(start = 8.dp))
@@ -1251,11 +1247,7 @@ private fun VisualsList(
     val names = kinds.flatMap { it.second }
     Page(
         title = stringResource(R.string.settings_visuals_title),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
+        navigationIcon = { BackButton(onBack) },
         scrollState = scroll
     ) {
         Group(modifier = Modifier.padding(top = 8.dp)) {
@@ -1273,7 +1265,7 @@ private fun VisualsList(
                 description = stringResource(R.string.visuals_list_summary, inKind.count(settings::shows), inKind.size)
             )
             Group {
-                inKind.forEachIndexed { index, name ->
+                inKind.forEach { name ->
                     VisualRow(name, settings, canTurnOff(name), actions, onSee = { onSee(names.indexOf(name)) })
                 }
             }
@@ -1358,11 +1350,7 @@ internal fun VisualsPager(
                         Text(stringResource(kindName(kind)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-                    }
-                },
+                navigationIcon = { BackButton(onBack) },
                 actions = {
                     Text(
                         stringResource(R.string.visuals_position, pager.currentPage + 1, names.size),
@@ -1390,7 +1378,6 @@ internal fun VisualsPager(
             state = pager,
             contentPadding = PaddingValues(horizontal = 16.dp),
             pageSpacing = 8.dp,
-            key = { names[it] },
             modifier = Modifier.padding(padding).fillMaxSize()
         ) { page ->
             Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.large).background(Color.Black)) {
@@ -1688,7 +1675,7 @@ internal fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) 
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 2.dp).size(16.dp).flipWhen(expanded))
+                ValueChevron(expanded)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 AppLanguage.untranslatedTags.forEach { tag ->
@@ -1745,8 +1732,7 @@ internal class SourceSettings(
     /** YouTube and its frontends, which are mostly videos that aren't music. */
     val video: Boolean = false,
     /** For web frontends, the site they open videos on when picked as where to open things. */
-    val site: Destination.Alternative? = null,
-    val onSite: (String) -> Boolean = { false }
+    val site: Destination.Alternative? = null
 )
 
 @Composable
@@ -1797,8 +1783,7 @@ private fun sourceSettings(state: UiState, actions: ScreenActions): List<SourceS
             onToggle = null,
             onRule = { actions.onFrontendRuleChange(frontend, it) },
             video = true,
-            site = state.destinations.filterIsInstance<Destination.Alternative>().firstOrNull { it.frontend == frontend },
-            onSite = { actions.onFrontendInstanceChange(frontend, it) }
+            site = state.destinations.filterIsInstance<Destination.Alternative>().firstOrNull { it.frontend == frontend }
         )
     }
     return services + frontends
@@ -1820,6 +1805,11 @@ private fun SourceSettings.trouble(): String? = when {
  * One source in the list: its name, what needs attention or where its links go, and its switch.
  * Tapping the name opens the rest of its options.
  */
+private val SourceSettings.showsRule: Boolean get() {
+    if (notAllowed || locked) return false
+    return on || onToggle == null
+}
+
 @Composable
 private fun SourceSummaryRow(item: SourceSettings, installed: Set<MusicService>, onOpen: () -> Unit) {
     Row(
@@ -1839,10 +1829,10 @@ private fun SourceSummaryRow(item: SourceSettings, installed: Set<MusicService>,
             DestinationIcon(item.icon, installed)
             Column(modifier = Modifier.weight(1f, fill = false).padding(start = 16.dp)) {
             Text(item.label, style = MaterialTheme.typography.bodyLarge)
-            if ((item.on || item.onToggle == null) && item.rule != null && !item.notAllowed && !item.locked) {
+            item.rule?.takeIf { item.showsRule }?.let { rule ->
                 // Only when it differs from the default, so the list stays quiet.
                 Text(
-                    stringResource(R.string.rule_opens_in, item.rule.label()),
+                    stringResource(R.string.rule_opens_in, rule.label()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1891,11 +1881,7 @@ private fun SourcePage(
 ) {
     Page(
         title = item.label,
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        }
+        navigationIcon = { BackButton(onBack) }
     ) {
         Group(modifier = Modifier.padding(top = 8.dp)) {
             val onToggle = item.onToggle
@@ -1923,7 +1909,7 @@ private fun SourcePage(
             }
             RuleMenu(item.rule, item.fallback, destinations, installed, item.onRule)
             item.site?.let { site ->
-                FrontendSiteRow(site, item.onSite)
+                FrontendSiteRow(site) { actions.onFrontendInstanceChange(site.frontend, it) }
             }
         }
         // Kept here even once they let Crosstune open the links, so the choice can be undone.
@@ -1935,7 +1921,7 @@ private fun SourcePage(
                 description = stringResource(R.string.settings_link_owners_description)
             )
             Group {
-                owners.entries.forEachIndexed { index, (app, opensThem) ->
+                owners.entries.forEach { (app, opensThem) ->
                     LinkOwnerRow(app, opensThem = opensThem, onClick = { actions.onOpenAppLinkSettings(app) })
                 }
             }
@@ -1955,15 +1941,20 @@ private fun NotAllowedRow(fixing: Boolean, actions: ScreenActions) {
     }
 }
 
+/** The arrow on the menu of where a source's links open. */
+internal const val RULE_MENU_ARROW_TAG = "rule-menu-arrow"
+
 @Composable
 private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: List<Destination>, installed: Set<MusicService>, onChange: (Destination?) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val defaultLabel = stringResource(R.string.rule_default, fallback.label())
     Box(modifier = Modifier.padding(start = 8.dp)) {
         TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            // The words give way to the arrow, onto more lines, so a long name can't squeeze it out.
             Text(
                 stringResource(R.string.rule_opens_in, rule?.label() ?: defaultLabel),
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f, fill = false)
             )
             AppIcon(
                 R.drawable.ic_expand_more,
@@ -1972,6 +1963,7 @@ private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: Li
                     .padding(start = 2.dp)
                     .size(16.dp)
                     .flipWhen(expanded)
+                    .testTag(RULE_MENU_ARROW_TAG)
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -1990,11 +1982,18 @@ private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: Li
 }
 
 @Composable
-private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCancel: () -> Unit) {
+private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCancel: () -> Unit, first: FocusRequester, tv: Boolean) {
     var name by rememberSaveable { mutableStateOf("") }
     var template by rememberSaveable { mutableStateOf("https://") }
     var invalid by rememberSaveable { mutableStateOf(false) }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
+    val remote = LocalFocusManager.current.takeIf { tv }
+    var typedIn by remember { mutableStateOf(false) }
+    // How tall the Search URL field is with its hint, as last laid out with it.
+    var tall by remember { mutableIntStateOf(0) }
+    // Two lines long, the hint steps aside while it's typed in where it would leave the field no room to show whole over
+    // the keyboard, as in a window wide and short; the field says what it's for, and a problem still shows (Issue #1554).
+    val hint = invalid || !typedIn || !keyboardLeavesLessThan(tall)
+    Form {
         LabeledTextField(
             value = name,
             onValueChange = { name = it; invalid = false },
@@ -2002,14 +2001,19 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
             singleLine = true,
             keyboardOptions = KeyboardOptions.Default,
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().focusRequester(first).upAndDownLeave(remote).field(0)
         )
         LabeledTextField(
             value = template,
             onValueChange = { template = it; invalid = false },
             label = stringResource(R.string.custom_template_label),
-            supportingText = {
-                Text(stringResource(if (invalid) R.string.custom_template_invalid else R.string.custom_template_hint))
+            supportingText = if (hint) {
+                {
+                    if (invalid) Text(stringResource(R.string.custom_template_invalid), modifier = Modifier.problem(1))
+                    else Text(stringResource(R.string.custom_template_hint))
+                }
+            } else {
+                null
             },
             isError = invalid,
             singleLine = true,
@@ -2018,12 +2022,25 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp)
+                .upAndDownLeave(remote)
+                .field(1)
+                .onFocusChanged { typedIn = it.isFocused }
+                .onSizeChanged { if (hint) tall = it.height }
         )
-        Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel_button)) }
-            TextButton(onClick = { invalid = !onAdd(name, template) }) { Text(stringResource(R.string.add_button)) }
-        }
+        FormButtons(
+            icon = R.drawable.ic_add,
+            label = stringResource(R.string.add_button),
+            onClick = { invalid = !onAdd(name, template) },
+            onCancel = onCancel
+        )
     }
+}
+
+/** Whether the keyboard, if up, leaves less room under the status bar than [tall] pixels: something that tall can't show whole over it. */
+@Composable
+private fun keyboardLeavesLessThan(tall: Int): Boolean {
+    val density = LocalDensity.current
+    return LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density) - WindowInsets.statusBars.getTop(density) < tall
 }
 
 @Preview(showBackground = true)

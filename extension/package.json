@@ -1,7 +1,7 @@
 {
   "name": "crosstune-extension",
   "private": true,
-  "version": "0.4.1",
+  "version": "0.4.2",
   "type": "module",
   "description": "Opens music links in the service you prefer, and shows the lyrics of what's playing.",
   "scripts": {
@@ -20,7 +20,7 @@
     "stores": "node scripts/publish.ts"
   },
   "devDependencies": {
-    "@types/chrome": "0.3.9",
+    "@types/chrome": "0.3.10",
     "@types/node": "26.6.11",
     "esbuild": "0.28.2",
     "playwright": "1.65.2",

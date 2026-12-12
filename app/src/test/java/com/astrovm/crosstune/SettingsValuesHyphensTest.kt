@@ -41,7 +41,7 @@ class SettingsValuesHyphensTest {
         }
         composeRule.waitForIdle()
         return composeRule.onAllNodes(hasTestTag(MENU_VALUE_TAG), useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { node ->
-            mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.singleOrNull()
+            mutableListOf<TextLayoutResult>().takeIf { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) == true }?.singleOrNull()
         }.map { drawn ->
             Triple(drawn, drawn.layoutInput.constraints.maxWidth, drawn.layoutInput.text.text.replace("-", "- ").split(' ').maxOf { measurer.measure(it, drawn.layoutInput.style).size.width })
         }

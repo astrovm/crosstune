@@ -12,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -23,6 +24,11 @@ class LinkInterceptionTest {
 
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val interception = LinkInterception(app)
+
+    @Before
+    fun withoutLinkVerificationByDefault() {
+        FakeDomainVerification.absent(app)
+    }
 
     private fun handledByCrosstune(url: String): Boolean {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
@@ -142,7 +148,7 @@ class LinkInterceptionTest {
 
     @Test
     fun approvalsAreUnknownWithoutTheSystemService() {
-        // Robolectric, like some trimmed-down devices, has no domain verification service.
+        // Android builds without this service cannot say which hosts were allowed.
         assertNull(interception.linkState().unapprovedHosts)
     }
 

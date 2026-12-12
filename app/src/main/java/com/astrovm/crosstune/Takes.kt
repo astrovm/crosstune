@@ -7,20 +7,96 @@ import java.text.Normalizer
  * script, and a row that says so isn't the song the link names.
  */
 internal object Takes {
-    /** What a song's tag can say its recording is, when it isn't the studio one. */
-    enum class Take { LIVE, OTHER }
+    /**
+     * What a song's tag can say its recording is, when it isn't the studio one. Each kind is its own, however it's written:
+     * an album of the karaoke says nothing of a remix (Issue #1552).
+     */
+    enum class Take { LIVE, KARAOKE, INSTRUMENTAL, ACOUSTIC, COVER, REMIX, DEMO, PIANO, GUITAR, MUSIC_BOX, A_CAPPELLA, SHORT, MEDLEY, PRACTICE }
 
     /**
-     * The take a tag of [name] says it is: "(ライブ)", "(Live from Budokan)", "- Live", "(オフ・ヴォーカル)", "(TV Size)". Only
+     * The takes the tags of [name] say it is: "(ライブ)", "(Live from Budokan)", "- Live", "(オフ・ヴォーカル)", "(TV Size)". Only
      * how a tag starts, or ends in a remix or a cover, counts, so a show's name inside one, "(TVアニメ「ライブ」オープニング
-     * テーマ)", and a credit, "(with Live Crew)", say nothing, nor a tag that is an [artists] own name, "(Live Crew)". Null when no
-     * tag does. The picker can investigate an unclear credit when [includeUnclearLive] is false.
+     * テーマ)", and a credit, "(with Live Crew)", say nothing, nor a tag that is an [artists] own name, "(Live Crew)".
+     * The picker can investigate an unclear credit when [includeUnclearLive] is false.
      */
-    fun saysAnotherTake(name: String, artists: Collection<String> = emptyList(), includeUnclearLive: Boolean = true): Take? {
+    fun takesInTags(name: String, artists: Collection<String> = emptyList(), includeUnclearLive: Boolean = true): Set<Take> {
         val named = artists.flatMap(SongNames::artistNames).map(SongNames::normalize)
-        val takes = tagsOf(name).filter { tag -> SongNames.normalize(tag).let { letters -> named.none { letters == it } } }
-            .mapNotNull { takeOfTag(it, includeUnclearLive) }
-        return takes.firstOrNull { it == Take.LIVE } ?: takes.firstOrNull()
+        val tags = tagsOf(name).filterNot { SongNames.normalize(it) in named }
+        return buildSet {
+            tags.forEach { addAll(otherTakesOf(it)) }
+            if (tags.any { isLiveTag(it, includeUnclearLive) }) add(Take.LIVE)
+        }
+    }
+
+    /** When a caller needs one label, a non-live take takes precedence over live. */
+    fun saysAnotherTake(name: String, artists: Collection<String> = emptyList(), includeUnclearLive: Boolean = true): Take? =
+        takesInTags(name, artists, includeUnclearLive).firstOrNull()
+
+    /**
+     * Live notes, not an ordinary title such as "Live Forever" or a release called "Live Best". A live word alone is a note
+     * only after a colon, in a tag or in guillemets: a song or an album named just "Vivo" or "Directo" is a name.
+     */
+    fun saysLive(name: String): Boolean {
+        val title = name.trim()
+        val base = SongNames.bareTitle(title)
+        return liveAtEnd(title) || liveAtEnd(base) || tagsOf(title).any { isLiveTag(it) }
+    }
+
+    /** A bare note rather than an arbitrary name that starts with a live word. */
+    private fun bareLiveLabel(note: String): Boolean = SongNames.normalize(note) in bareLiveLabels
+
+    /**
+     * [name] is a live label and nothing else, as "Live", "En Vivo" or "ライブ" is: almost always a live album's name. Only
+     * these labels, as main reads them: "Vivo", "Directo" or "现场" alone is a name.
+     */
+    fun namesOnlyLive(name: String): Boolean = SongNames.normalize(name) in LIVE_ALBUM_LABELS
+
+    /**
+     * [album]'s tags say a live take, as "(Live)" does, or start with how one was played, as "(Unplugged)", "(アンプラグド)" and
+     * a wide "(Ｕｎｐｌｕｇｇｅｄ)" do: an album of either is the live take's. Not when the tag ends in another take, as
+     * "(Unplugged Remix)", "(アンプラグド Remix)" and "(Unplugged Remix Version)" do, but a word of a place's or a session's name
+     * elsewhere is no take: "(Unplugged at the Mix Lounge)" and "(アンプラグド・ピアノ・セッション)" are the live take's.
+     * "(MTV Unplugged)" starts with no such word; [namesUnpluggedShow] reads it as a live album directly.
+     */
+    fun saysLiveOnAlbum(album: String): Boolean =
+        tagsOf(album).any { isLiveTag(it, includeUnclearLive = true) } || tagsOf(SongNames.narrow(album)).any(::unpluggedTag)
+
+    private fun unpluggedTag(tag: String): Boolean {
+        // Words in any script, and apart where the script changes, so "アンプラグドRemix" is two words, as "Unplugged Remix" is.
+        val words = SongNames.writtenWords(tag).map(SongNames::normalize).flatMap(::scriptRuns)
+            .dropWhile { it.all(Char::isDigit) }
+        val first = words.firstOrNull().orEmpty()
+        val mark = UNPLUGGED_MARKS.firstOrNull(first::startsWith) ?: return false
+        if (mark == UNPLUGGED && first != UNPLUGGED) return false
+        // The mark itself ends in no take, so the tag's end is read with it: "アンプラグドリミックス" ends in a remix.
+        return !endsInTake(words.dropLastWhile { it in VERSION_ENDINGS || it.all(Char::isDigit) })
+    }
+
+    /** [word], as [SongNames.normalize] leaves it, split where Latin letters and digits meet another script. */
+    private fun scriptRuns(word: String): List<String> = buildList {
+        var start = 0
+        while (start < word.length) {
+            val latin = word[start] in ASCII_WORD
+            var end = start + 1
+            while (end < word.length && (word[end] in ASCII_WORD) == latin) end++
+            add(word.substring(start, end))
+            start = end
+        }
+    }
+
+    /** The last of [words] is another take: "Remix", "Covers", "Off Vocal", or a word that ends in "リミックス" or "카라오케". */
+    private fun endsInTake(words: List<String>): Boolean {
+        val last = words.last()
+        return last in TAKE_ENDINGS || words.takeLast(2).joinToString("") in TAKE_PAIRS || TAKE_MARKS.any(last::endsWith)
+    }
+
+    /** Live after a colon, in guillemets, or before "ver" or "version" in a link's own title. */
+    fun liveAtEnd(title: String): Boolean {
+        if (bareLiveLabel(title.substringAfterLast(':', ""))) return true
+        if (bareLiveLabel(title.substringAfterLast('«', "").substringBefore('»', ""))) return true
+        val word = title.takeLastWhile { !it.isWhitespace() }
+        return word.lowercase(java.util.Locale.ROOT) in LIVE_VERSION_ENDINGS &&
+            title.dropLast(word.length).trimEnd().takeLastWhile { !it.isWhitespace() }.lowercase(java.util.Locale.ROOT) in SongNames.liveWords
     }
 
     /** A video's recording notes are separate from subtitles, upload language and remaster notes. */
@@ -31,16 +107,20 @@ internal object Takes {
 
     /**
      * [title] says it's another version, a cover, karaoke, a remix, by a word or a mark anywhere in it, but not for the word
-     * "live", which a song's own name may hold, as "Live Forever" does: a live take says so in a tag, which [saysAnotherTake] reads.
+     * "live", which a song's own name may hold, as "Live Forever" does. When it names a live take, how or where it was
+     * played is not another take either: "Song (Live Session)" says nothing about karaoke.
      */
-    fun saysAnotherVersionBesidesLive(title: String): Boolean = SongNames.saysAnotherVersion(title, "live", "")
+    fun saysAnotherVersionBesidesLive(title: String): Boolean =
+        if (saysLive(title)) saysAnotherVersionThanLive(title)
+        else SongNames.saysAnotherVersion(title, "", "", includeLive = false)
 
     /**
      * As [saysAnotherVersionBesidesLive], with live written in Japanese or Korean as live too: "偽の歌 (ライブ)" is no other
      * version. Nor are the words that say how or where a live take was played: "(Live ver.)", "(En Vivo)", "[MTV Unplugged]",
      * "(Live Session)", "(Live at Wembley, World Tour 2019)". A remix, cover, karaoke, instrumental or acoustic take still is.
      */
-    fun saysAnotherVersionThanLive(title: String): Boolean = SongNames.saysAnotherVersion(title, LIVE_TAKE_WORDS, "")
+    fun saysAnotherVersionThanLive(title: String): Boolean =
+        SongNames.saysAnotherVersion(title, LIVE_PRESENTATION_WORDS, "", includeLive = false)
 
     /**
      * [album] is named for an unplugged concert, so it's the live take's. By a tag, whatever show's name comes before the word,
@@ -138,50 +218,110 @@ internal object Takes {
         return cuts.zip(cuts.drop(1) + name.length) { from, to -> name.substring(from, to) }
     }
 
-    private fun takeOfTag(tag: String, includeUnclearLive: Boolean): Take? {
-        val letters = SongNames.normalize(tag).trimStart { it.isDigit() }
+    fun isLiveTag(tag: String, includeUnclearLive: Boolean = false): Boolean {
         val words = SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }
         val first = words.firstOrNull()
-        val spoken = words.take(2).joinToString("")
+        return liveTag(first, words, includeUnclearLive) || words.take(2).joinToString("") in LIVE_PAIRS ||
+            SongNames.liveMarks.any(SongNames.normalize(tag).trimStart(Char::isDigit)::startsWith)
+    }
+
+    private fun otherTakesOf(tag: String): Set<Take> {
+        val words = SongNames.wordList(tag).dropWhile { it.all(Char::isDigit) }
+        val first = words.firstOrNull()
+        val pair = words.take(2).joinToString("")
+        // A live note can also name a take, as "Live Karaoke" or "ライブカラオケ" does.
+        val other = when {
+            first in SongNames.liveWords -> words.drop(1)
+            pair in LIVE_PAIRS -> words.drop(2)
+            else -> words
+        }
+        val letters = SongNames.normalize(tag).trimStart(Char::isDigit)
+        val afterLive = SongNames.liveMarks.firstOrNull(letters::startsWith)?.let(letters::removePrefix) ?: letters
+        val start = OTHER_MARKS.entries.firstOrNull { afterLive.startsWith(it.key) }?.value
+            ?: other.firstOrNull()?.let(OTHER_FIRST_WORDS::get)
+            ?: OTHER_PAIRS[other.take(2).joinToString("")]
+        // The last take word names the take the words before it describe: "(Piano Karaoke Version)" is karaoke,
+        // "(Acoustic Cover by Artist)" a cover.
+        val direct = lastTakeOf(other, start != null) ?: start
+        return setOfNotNull(direct) + tagsOf(tag).flatMap(::otherTakesOf)
+    }
+
+    private fun lastTakeOf(words: List<String>, alreadyTake: Boolean): Take? {
+        val beforeBy = words.takeWhile { it != "by" }
         return when {
-            letters.isEmpty() -> null
-            liveTag(first, words, includeUnclearLive) || spoken in LIVE_PAIRS || LIVE_MARKS.any(letters::startsWith) -> Take.LIVE
-            first in OTHER_FIRST_WORDS || spoken in OTHER_PAIRS || words.lastOrNull() in OTHER_LAST_WORDS ||
-                OTHER_MARKS.any(letters::startsWith) -> Take.OTHER
-            else -> null
+            alreadyTake -> beforeBy.asReversed().firstNotNullOfOrNull(OTHER_LAST_WORDS::get)
+            else -> trailingTake(words) ?: trailingTake(beforeBy)
         }
     }
 
+    private fun trailingTake(words: List<String>): Take? =
+        words.dropLastWhile { it in TAKE_QUALIFIERS || it.all(Char::isDigit) }.lastOrNull()?.let(OTHER_LAST_WORDS::get)
+
     private fun liveTag(first: String?, words: List<String>, includeUnclearLive: Boolean): Boolean {
-        if (first !in LIVE_FIRST_WORDS) return false
+        if (first !in SongNames.liveWords) return false
         if (first != "live" || includeUnclearLive || words.size == 1) return true
         val following = words[1]
         return following in LIVE_NOTE_WORDS || following.all(Char::isDigit)
     }
 
-    private val LIVE_FIRST_WORDS = setOf("live", "vivo", "directo")
-    private val LIVE_NOTE_WORDS = setOf("at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix")
+    private val LIVE_VERSION_ENDINGS = setOf("ver", "ver.", "version")
+    private val LIVE_PAIRS = setOf("envivo", "aovivo", "endirecto")
+    private val bareLiveLabels = SongNames.liveWords + LIVE_PAIRS + setOf("livever", "liveversion") +
+        SongNames.liveMarks.flatMap { mark -> listOf("", "版", "バージョン", "버전").map { suffix -> mark + SongNames.normalize(suffix) } }
+    private val LIVE_ALBUM_LABELS = listOf(
+        "live", "live ver", "live version", "en vivo", "ao vivo", "ライブ", "ライヴ", "ライブバージョン", "ライヴバージョン", "现场版", "現場版", "라이브", "라이브버전"
+    ).map(SongNames::normalize).toSet()
+    private val LIVE_NOTE_WORDS = setOf(
+        "at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session", "sessions", "concert", "tour"
+    )
     private val VIDEO_RECORDINGS = listOf(
         "English Version", "Japanese Version", "Korean Version", "Spanish Version", "Versión Español", "Reprise",
         "THE FIRST TAKE", "Christmas Version", "クリスマスバージョン", "Ballad Version", "バラードバージョン"
     ).map(SongNames::normalize).toSet()
-    private val LIVE_PAIRS = setOf("envivo", "aovivo")
-    /** Live, and how or where it was played, as [saysAnotherVersionThanLive] reads them: none is another version of a live take. */
-    private const val LIVE_TAKE_WORDS = "live ライブ 라이브 ver vivo directo unplugged mtv session sessions concert tour"
-    private val LIVE_MARKS = listOf("ライブ", "ライヴ", "现场", "現場", "演唱会", "演唱會", "라이브").map(SongNames::normalize)
-    private val OTHER_FIRST_WORDS = setOf(
-        "karaoke", "instrumental", "inst", "acoustic", "unplugged", "demo", "cover", "piano", "guitar", "remix", "orgel", "musicbox",
-        "ktv", "acapella", "acappella", "cappella", "short"
+    /** How or where the live take was played is not another arrangement. */
+    private const val LIVE_PRESENTATION_WORDS = "ver unplugged mtv session sessions concert tour"
+    private const val ASCII_WORD = "abcdefghijklmnopqrstuvwxyz0123456789"
+    private const val UNPLUGGED = "unplugged"
+    private val UNPLUGGED_MARKS = listOf(UNPLUGGED, "アンプラグド", "언플러그드").map(SongNames::normalize)
+
+    /** What a take's name may end in that says nothing of the take: "(Unplugged Remix Version)" is a remix. */
+    private val VERSION_ENDINGS = listOf("version", "versions", "ver", "edit", "バージョン", "버전").map(SongNames::normalize).toSet()
+
+    /** The same takes in two words, and in other scripts, as a word ends: "アンプラグド・リミックス" is a remix. */
+    private val TAKE_PAIRS = setOf("offvocal", "offvoice")
+    private val TAKE_MARKS = listOf(
+        "リミックス", "리믹스", "混音", "カバー", "カヴァー", "翻唱", "커버", "歌ってみた", "演奏してみた", "弾いてみた", "叩いてみた",
+        "カラオケ", "伴唱", "卡拉ok", "노래방", "伴奏", "伴奏版", "オフボーカル", "オフヴォーカル", "オフボ", "インスト", "纯音乐", "純音樂", "인스트"
+    ).map(SongNames::normalize)
+    private val OTHER_FIRST_WORDS = kinds(
+        Take.KARAOKE to "karaoke ktv", Take.INSTRUMENTAL to "instrumental inst", Take.ACOUSTIC to "acoustic unplugged", Take.DEMO to "demo",
+        Take.COVER to "cover", Take.PIANO to "piano", Take.GUITAR to "guitar", Take.REMIX to "remix", Take.MUSIC_BOX to "orgel musicbox",
+        Take.A_CAPPELLA to "acapella acappella cappella", Take.SHORT to "short"
     )
 
     /** "Off Vocal", "TV Size": no word of its own says it, but both together do. */
-    private val OTHER_PAIRS = setOf("offvocal", "tvsize", "tvedit", "tvver", "opsize", "edsize", "offvoice")
-    private val OTHER_LAST_WORDS = setOf("remix", "cover", "karaoke", "instrumental")
+    private val OTHER_PAIRS = kinds(Take.INSTRUMENTAL to "offvocal offvoice", Take.SHORT to "tvsize tvedit tvver opsize edsize")
+    private val OTHER_LAST_WORDS = kinds(Take.REMIX to "remix", Take.COVER to "cover", Take.KARAOKE to "karaoke", Take.INSTRUMENTAL to "instrumental")
+    private val TAKE_QUALIFIERS = setOf("version", "ver", "edit", "edition")
 
-    /** How a tag of another take starts, written as [SongNames.normalize] leaves it, which takes the marks off ブ and splits 커버 into its letters. */
-    private val OTHER_MARKS = listOf(
-        "カラオケ", "弾き語り", "歌ってみた", "演奏してみた", "弾いてみた", "叩いてみた", "ピアノ", "ギター", "カバー", "メドレー", "練習", "オルゴール", "アカペラ",
-        "翻唱", "伴奏", "伴唱", "卡拉ok", "커버", "노래방", "オフボーカル", "オフヴォーカル", "オフボ", "インスト", "リミックス", "カヴァー", "アコースティック",
-        "アンプラグド", "ショートバージョン", "ショートver", "ショートサイズ", "tvサイズ", "纯音乐", "純音樂", "伴奏版", "인스트", "리믹스", "어쿠스틱", "混音"
-    ).map(SongNames::normalize)
+    /** The takes a tag after "Unplugged" may end in, in its words: a remix, a cover, karaoke or an instrumental. */
+    private val TAKE_ENDINGS = OTHER_LAST_WORDS.keys + setOf("remixes", "covers", "instrumentals", "inst")
+
+    /**
+     * How a tag of another take starts, written as [SongNames.normalize] leaves it, which takes the marks off ブ and splits 커버 into its
+     * letters. Singing, or playing, a song "てみた" is a fan's cover of it.
+     */
+    private val OTHER_MARKS = kinds(
+        Take.KARAOKE to "カラオケ 伴唱 卡拉ok 노래방",
+        Take.INSTRUMENTAL to "伴奏 オフボーカル オフヴォーカル オフボ インスト 纯音乐 純音樂 伴奏版 인스트",
+        Take.ACOUSTIC to "弾き語り アコースティック アンプラグド 어쿠스틱",
+        Take.COVER to "歌ってみた 演奏してみた 弾いてみた 叩いてみた カバー カヴァー 翻唱 커버",
+        Take.REMIX to "リミックス 리믹스 混音",
+        Take.PIANO to "ピアノ", Take.GUITAR to "ギター", Take.MUSIC_BOX to "オルゴール", Take.A_CAPPELLA to "アカペラ", Take.MEDLEY to "メドレー", Take.PRACTICE to "練習",
+        Take.SHORT to "ショートバージョン ショートver ショートサイズ tvサイズ"
+    ).mapKeys { SongNames.normalize(it.key) }
+
+    /** Each word of each take's words, split at spaces, to its take. */
+    private fun kinds(vararg takes: Pair<Take, String>): Map<String, Take> =
+        takes.flatMap { (take, words) -> words.split(' ').map { it to take } }.toMap()
 }

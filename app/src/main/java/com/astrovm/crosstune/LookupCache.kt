@@ -93,7 +93,7 @@ internal class LookupCache(
     }
 
     /** What's kept for [key], or else what [ask] answers, kept when it says anything; null when it says nothing. */
-    suspend inline fun getOrAsk(key: String, ask: () -> String?): String? = get(key) ?: ask()?.also { if (it.isNotEmpty()) keep(key, it) }
+    suspend fun getOrAsk(key: String, ask: suspend () -> String?): String? = get(key) ?: ask()?.also { if (it.isNotEmpty()) keep(key, it) }
 
     /** Discard a checked answer if another lookup has not replaced it. */
     suspend fun discard(key: String, value: String) = loaded().let { entries ->
@@ -156,8 +156,10 @@ internal class LookupCache(
         withContext(ioDispatcher) { writePending() }
     }
 
-    private suspend fun writePending() = writing.withLock {
-        pending.getAndSet(null)?.forEach { (file, json) -> write(file, json) }
+    private suspend fun writePending() {
+        writing.withLock {
+            pending.getAndSet(null)?.forEach { (file, json) -> write(file, json) }
+        }
     }
 
     private fun write(file: File, json: String) {

@@ -14,7 +14,7 @@ import {
 } from "./apis.ts";
 import { Unreachable } from "./http.ts";
 import { num, obj, objects, str, type Obj } from "./json.ts";
-import { artists, sameVersion } from "./names.ts";
+import { artists, creditsArtist, sameVersion, wholeArtist } from "./names.ts";
 import { serviceFor, searchQuery, type ItemType, type Metadata, type Service } from "./services.ts";
 
 /** What looking for something came to: found, not there, or no answer, e.g. offline, which says neither. */
@@ -118,7 +118,7 @@ export async function lookFor(target: Service, metadata: Metadata, apis: Apis, t
   // What the lookup still asks, as MusicBrainz waiting its turn, is given up once it has an answer, or none in time.
   const done = new AbortController();
   try {
-    const url = await Promise.race([lookUp(target, metadata, apis, timeoutMs, done.signal), late]);
+    const url = await Promise.race([lookUp(target, metadata, apis.forLookup(done.signal), timeoutMs, done.signal), late]);
     if (url === null) return { kind: "failed" };
     return url === undefined ? { kind: "missing" } : { kind: "found", url };
   } catch (error) {
@@ -286,35 +286,69 @@ async function copiesUnder(
   }
 }
 
-/**
- * The most played of TIDAL's copies of the song as long as the link, under any of the likeliest codes. A song is on its own
- * album and on compilations, each perhaps under a code of its own, and Deezer may list a compilation's first, as it does
- * for some songs asked from Argentina: TIDAL had only that compilation under its code, so the first code alone opened it.
- * The codes are asked at once, see copiesUnder for how long each is waited for. This is the first thing lookFor does for a
- * TIDAL song, so its start is the lookup's, and its last call is a tenth of [timeoutMs] before the lookup's own limit.
- */
+/** A song's own code comes first. Only a missing recording needs Deezer's search for other releases. */
 async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number): Promise<string | undefined> {
-  // On a steady clock: the computer's time of day can be set back or on while the lookup runs.
   const lastCall = performance.now() + timeoutMs - timeoutMs / LAST_CALL_PARTS;
-  const named = (await apis.deezerSearch("track", searchQuery(metadata))).filter((result) =>
-    matches(metadata, str(result["title"]), str(obj(result["artist"])?.["name"])),
+  const whole = wholeArtist(metadata.artist);
+  const artist = (item: Obj) => tidalTrack(item)?.artist ?? "";
+  const duration = (item: Obj) => num(item["duration"]) * 1000;
+  const asLong = (item: Obj) => metadata.lengthMs === undefined || Math.abs(duration(item) - metadata.lengthMs) <= SAME_LENGTH_MS;
+  const sameEdition = (explicit: unknown) => metadata.explicit === undefined || typeof explicit !== "boolean" || explicit === metadata.explicit;
+  const url = (item: Obj) => `https://tidal.com/browse/track/${num(item["id"])}`;
+  const copies = async (isrc: string) => (await apis.tidalTracksByIsrc(isrc)).filter((item) => {
+    // Only the requested recording can inherit the edition Deezer gave for that code.
+    const returned = code(item["isrc"]);
+    const checkCode = metadata.isrc !== undefined || metadata.explicit !== undefined;
+    if (checkCode && returned !== "" && returned.toUpperCase() !== isrc.toUpperCase()) return false;
+    const song = tidalTrack(item);
+    return song !== null && matches(metadata, song.title, song.artist) && sameEdition(item["explicit"]);
+  });
+  let failed: Unreachable | undefined;
+  const ownCode = metadata.isrc;
+  if (ownCode !== undefined) {
+    try {
+      const own = (await copies(ownCode)).filter((item) => asLong(item) && creditsArtist(artist(item), whole));
+      const found = mostPlayed(own)[0];
+      if (found !== undefined) return url(found);
+    } catch (error) {
+      if (!(error instanceof Unreachable)) throw error;
+      failed = error;
+    }
+  }
+
+  const by = (item: Obj) => str(obj(item["artist"])?.["name"]);
+  const named = (await apis.deezerSearch("track", searchQuery(metadata))).filter((item) =>
+    matches(metadata, str(item["title"]), by(item)) && sameEdition(item["explicit_lyrics"]) && code(item["isrc"]) !== "",
   );
-  const codes = asLongFirst(metadata, named, (result) => num(result["duration"]) * 1000).map((result) => str(result["isrc"]).trim());
-  const answers = await copiesUnder([...new Set(codes.filter((code) => code !== ""))].slice(0, TIDAL_CODES), timeoutMs, lastCall, async (isrc) =>
-    (await apis.tidalTracksByIsrc(isrc)).filter((item) => {
-      const song = tidalTrack(item);
-      return song !== null && matches(metadata, song.title, song.artist);
-    }),
-  );
-  const failures = answers.flatMap((answer) => (answer.status === "rejected" ? [answer.reason as unknown] : []));
-  // A failure that isn't the network's or a service's is a bug, not an answer to pass over.
-  const bug = failures.find((error) => !(error instanceof Unreachable));
-  if (bug !== undefined) throw bug;
-  const copies = answers.flatMap((answer) => (answer.status === "fulfilled" ? answer.value : []));
-  // None found after one failed is no answer, not "not there", as the one that failed may have been it.
-  if (copies.length === 0 && failures.length > 0) throw failures[0];
-  const found = asLongAs(metadata, mostPlayed(copies), (item) => num(item["duration"]) * 1000);
-  return found === undefined ? undefined : `https://tidal.com/browse/track/${num(found["id"])}`;
+  // A playable result credited to all of AC/DC rules out DC, even under another code. Without that
+  // evidence, X/Y may be two artists and either name can open the song.
+  const together = ownCode !== undefined || named.some((item) => asLong(item) && wholeArtist(by(item)) === whole);
+  const first = (item: Obj) => !together || creditsArtist(by(item), whole);
+  const asked = new Set([ownCode]);
+  const ask = async (rows: Obj[]) => {
+    const codes = asLongFirst(metadata, rows, duration).map((item) => code(item["isrc"])).filter((isrc) => !asked.has(isrc));
+    const next = [...new Set(codes)].slice(0, TIDAL_CODES);
+    for (const isrc of next) asked.add(isrc);
+    const answers = await copiesUnder(next, timeoutMs, lastCall, copies);
+    return answers.flatMap((answer) => {
+      if (answer.status === "fulfilled") return answer.value;
+      if (!(answer.reason instanceof Unreachable)) throw answer.reason;
+      failed ??= answer.reason;
+      return [];
+    });
+  };
+  const found = await ask(named.filter(first));
+  const byWhole = (item: Obj) => creditsArtist(artist(item), whole);
+  // Another Deezer artist's code can still lead to the band's own release on TIDAL.
+  if (together && !found.some((item) => asLong(item) && byWhole(item))) {
+    found.push(...await ask(named.filter((item) => !first(item))));
+  }
+  const wholeOnTidal = found.some((item) => asLong(item) && wholeArtist(artist(item)) === whole);
+  const kept = together || wholeOnTidal ? found.filter(byWhole) : found;
+  const eligible = ownCode === undefined ? kept : kept.filter(asLong);
+  const pick = asLongAs(metadata, mostPlayed(eligible), duration);
+  if (pick === undefined && failed !== undefined) throw failed;
+  return pick === undefined ? undefined : url(pick);
 }
 
 /**
@@ -361,7 +395,7 @@ async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreacha
   });
 }
 
-/** A barcode Deezer gives, without the spaces around it, as TIDAL finds none with them; only as text, which keeps its leading zeros. */
+/** An ISRC or barcode Deezer gives, without the spaces around it, as TIDAL finds none with them; only as text, which keeps its leading zeros. */
 function code(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }

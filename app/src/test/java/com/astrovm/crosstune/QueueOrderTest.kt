@@ -95,6 +95,21 @@ class QueueOrderTest {
     }
 
     @Test
+    fun reorderingAgainCancelsTheSongThatWasGoingToPlayNext() {
+        plays(10, listOf(a, b, c))
+        order.move(following(), 2, 0)
+        passes(0)
+        passes(200_000 - SleepTimer.SONG_END_EARLY_MS - 1)
+        assertTrue(phone.queuedPlayed.isEmpty())
+
+        order.move(following(), 2, 0)
+        passes(0)
+        assertEquals(listOf(b, c, a), shown())
+        passes(1)
+        assertEquals(listOf(2L), phone.queuedPlayed)
+    }
+
+    @Test
     fun theNextButtonGoesOnInTheOrder() {
         plays(10, listOf(a, b, c))
         ordered.skip(song, next = true)
@@ -150,6 +165,23 @@ class QueueOrderTest {
         assertEquals(listOf(a, b), shown())
         passes(200_000)
         assertTrue(phone.queuedPlayed.isEmpty())
+    }
+
+    @Test
+    fun finishingTheReorderedSongsStopsWatchingTheQueue() {
+        plays(10, listOf(a, b), playing = false)
+        order.move(following(), 1, 0)
+        passes(0)
+        val reports = phone.inApp(music)
+        assertEquals(1, reports.subscriptionCount.value)
+
+        plays(2, listOf(a), playing = false)
+        assertEquals(listOf(a), shown())
+        assertEquals(1, reports.subscriptionCount.value)
+
+        plays(1, emptyList(), playing = false)
+        assertTrue(shown().isEmpty())
+        assertEquals(0, reports.subscriptionCount.value)
     }
 
     @Test

@@ -6,8 +6,8 @@ name: Mutants weekly
 # everything. What lived goes in the open "Missed mutants" issue, for follow-up PRs. It never
 # blocks anything.
 #
-# A pull request that changes this workflow or its script runs the script's tests, one real part
-# and the full matcher run below, so a broken setup shows before Saturday.
+# A pull request that changes this workflow, its scripts or the PIT filter runs the script's tests,
+# one real part and the full matcher run below, so a broken setup shows before Saturday.
 #
 # Each week, MatcherCasesTest runs in full too: its whole matrix and all its made-up searches, of
 # which CI runs one in 20 unless a pull request changes the matcher, the test or what main opened.
@@ -27,6 +27,7 @@ on:
       - scripts/mutants.py
       - scripts/mutants-post.sh
       - scripts/mutants-post.test.sh
+      - tools/pitest-changed-lines/**
       - .github/workflows/mutants-weekly.yml
       - .github/workflows/matcher.yml
 

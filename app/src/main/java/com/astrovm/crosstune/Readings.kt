@@ -17,13 +17,13 @@ internal enum class Script(val glyph: String) {
 /**
  * What gave a word its reading, as a report on a wrong one names it by [key]: for Japanese, the
  * dictionaries on the phone, IPADIC and UniDic, JMdict's words, Crosstune's own rules (二人 as ふたり, 側 as そば),
- * the lyrics' own reading in brackets, UtaTen's sung readings, ChatGPT's, or the user's own on a
+ * the lyrics' own reading in brackets, UtaTen's sung readings, ones heard by Whisper, ChatGPT's, or the user's own on a
  * kept line; for Chinese, Android's pinyin; for Korean, Crosstune's romaja; for the rest, Android's
  * Latin letters.
  */
 internal enum class Reader(val key: String) {
     IPADIC("ipadic"), UNIDIC("unidic"), JMDICT("jmdict"), RULES("crosstune_rules"), LYRICS("lyrics_ruby"), SUNG("utaten"), CHATGPT("chatgpt"), USER("user"),
-    PINYIN("android_pinyin"), ROMAJA("crosstune_romaja"), LATIN("android_latin");
+    PINYIN("android_pinyin"), ROMAJA("crosstune_romaja"), LATIN("android_latin"), HEARD("whisper");
 
     companion object {
         /** The reader named [key], as kept on disk; null for one this version doesn't know. */
@@ -3052,8 +3052,8 @@ internal object Readings {
                 out.append(cyrillic[at++])
                 continue
             }
-            // The word, with its vowel signs and joiners.
-            var end = at
+            // The word, with its vowel signs and joiners. Its first letter is in the script, as just read.
+            var end = at + 1
             while (end < cyrillic.length && Character.UnicodeScript.of(cyrillic.codePointAt(end)).let { it == script || it == Character.UnicodeScript.INHERITED }) end++
             val word = cyrillic.substring(at, end)
             val letters = (indicLatinizer ?: Transliterator.getInstance("Any-Latin").also { indicLatinizer = it }).transliterate(word)

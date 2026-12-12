@@ -49,6 +49,10 @@ class GuideActivity : ComponentActivity() {
     private var opened = false
     private var floated = false
 
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Made again with nothing to show, e.g. after Android ended Crosstune, it just goes.

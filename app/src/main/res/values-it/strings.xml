@@ -96,7 +96,7 @@
     <string name="keep_offline_label">Scarica</string>
     <string name="keep_offline">Tieni offline</string>
     <string name="kept_offline">Tenuto offline. Tocca per rimuovere</string>
-    <string name="keeping_offline">Salvataggio offline con il Wi-Fi</string>
+    <string name="keeping_offline">Salvataggio offline su una rete senza consumo a volume</string>
     <string name="offline_out_of_space">Spazio offline esaurito. Alza il limite nelle Impostazioni</string>
     <string name="setting_offline_space">Spazio per i brani offline</string>
     <string name="setting_offline_likes">Scarica anche nella tua app di musica</string>

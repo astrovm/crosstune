@@ -244,18 +244,20 @@ internal class ChordFinder(
     /** A site asked in order, by the short name the lookup log uses. */
     private class Site(val name: String, val read: suspend ((ChordSheet) -> Boolean) -> ChordSheet?)
 
+    private suspend fun <T> timedResult(timeoutMs: Long, block: suspend () -> T): Result<T>? = withTimeoutOrNull(timeoutMs) {
+        try {
+            Result.success(block())
+        } catch (e: IOException) {
+            Result.failure(e)
+        } catch (e: JSONException) {
+            Result.failure(e)
+        }
+    }
+
     private suspend fun readSites(sites: List<Site>, timeoutMs: Long, fits: (ChordSheet) -> Boolean): Tried {
         var unavailable = false
         for (site in sites) {
-            val sheet = withTimeoutOrNull(timeoutMs) {
-                try {
-                    Result.success(site.read(fits))
-                } catch (e: IOException) {
-                    Result.failure(e)
-                } catch (e: JSONException) {
-                    Result.failure(e)
-                }
-            }
+            val sheet = timedResult(timeoutMs) { site.read(fits) }
             if (sheet == null || sheet.isFailure) {
                 unavailable = true
                 note("${site.name} ${if (sheet == null) "timeout" else "error"}")
@@ -274,8 +276,7 @@ internal class ChordFinder(
     private suspend fun answered(key: String, tried: Tried): Chords {
         val found = tried.sheet
         if (found != null) {
-            cache?.put(key, toCache(found))
-            cache?.save()
+            cache?.keep(key, toCache(found))
             return Chords.Found(found)
         }
         // ChordWiki's check is said on its own. Any other miss stays "a site wouldn't answer".
@@ -294,15 +295,7 @@ internal class ChordFinder(
         val key = wikiMissKey(song, texts)
         if (hasWikiMiss(key)) return Tried(null, false)
         val observation = WikiObservation()
-        val looked = withTimeoutOrNull(timeoutMs) {
-            try {
-                Result.success(withContext(observation) { lookupWiki(song, otherNames, fits) })
-            } catch (e: IOException) {
-                Result.failure(e)
-            } catch (e: JSONException) {
-                Result.failure(e)
-            }
-        }
+        val looked = timedResult(timeoutMs) { withContext(observation) { lookupWiki(song, otherNames, fits) } }
         if (looked == null || looked.isFailure) {
             val error = looked?.exceptionOrNull()
             note("wiki ${if (looked == null) "timeout" else "error: ${error?.message}"}")
@@ -318,8 +311,7 @@ internal class ChordFinder(
         val tried = looked.getOrThrow()
         if (tried.sheet == null && !tried.incompleteTitle) {
             note("wiki none")
-            misses?.put(key, now().toString())
-            misses?.save()
+            misses?.keep(key, now().toString())
         }
         return tried
     }

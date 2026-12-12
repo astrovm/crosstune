@@ -95,7 +95,7 @@
     <string name="keep_offline_label">Laden</string>
     <string name="keep_offline">Für offline behalten</string>
     <string name="kept_offline">Offline behalten. Tippen zum Entfernen</string>
-    <string name="keeping_offline">Wird über WLAN für offline gespeichert</string>
+    <string name="keeping_offline">Wird über ein nicht getaktetes Netzwerk für offline gespeichert</string>
     <string name="offline_out_of_space">Kein Platz mehr für offline. Erhöhe das Limit in den Einstellungen</string>
     <string name="setting_offline_space">Platz für Offline-Songs</string>
     <string name="setting_offline_likes">Auch in deiner Musik-App herunterladen</string>

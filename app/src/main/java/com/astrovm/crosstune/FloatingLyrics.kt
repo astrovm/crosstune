@@ -6,17 +6,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -36,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -108,68 +103,87 @@ internal fun FloatingLyrics(state: UiState, modifier: Modifier) {
         modifier = modifier
             .testTag(FLOATING_LYRICS_TAG)
             .heightIn(min = with(LocalDensity.current) { tallest.toDp() })
-            .onSizeChanged { if (it.height > tallest) tallest = it.height }
+            .onSizeChanged { tallest = maxOf(it.height, tallest) }
             .clip(MaterialTheme.shapes.large)
-            .then(if (options.visuals) Modifier else Modifier.background(shade))
     ) {
-        // The visuals behind the words, shaded as dark as the background is set.
+        // Shade the background once, whether the visuals are behind the words or not.
         if (options.visuals) {
             LocalVisuals.current(state.visualsPlay.copy(ceiling = VISUALS_CEILING), Modifier.matchParentSize())
-            Box(Modifier.matchParentSize().background(shade))
         }
-        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Box(Modifier.matchParentSize().background(shade))
+        // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
+        LineRoom(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), Alignment.Center) {
             // Each line rises in as it's sung.
             AnimatedContent(targetState = sung, transitionSpec = { rise(up = true) }, label = "floating line") { line ->
-                // A line going out may be from the song before, whose words are gone.
-                val current = lines.getOrNull(line)
-                // As the words are set to show: as written, or in kana or Latin letters.
-                val learning = state.learning
-                fun shown(lyric: LyricLine, index: Int) = (learning.insteadOf(index) ?: lyric.text).ifBlank { "♪" }
-                fun shown(index: Int) = lines.getOrNull(index)?.let { shown(it, index) }
-                val (first, second) = if (current != null) {
-                    shown(current, line) to shown(line + 1)
-                } else {
-                    song?.title.orEmpty() to song?.artist
-                }
-                val before = shown(line - 1)?.takeIf { options.previousLine }
-                // What helps read the line being sung, as switched on for the words: its reading, and its translation.
-                // Hangul's reading is its Latin letters, shown once.
-                val help = state.learning.helpFor(line).takeIf { line >= 0 }
-                val reading = help?.reading
-                // Shown as written, the readings sit over the kanji they're for, as in the lyrics.
-                val ruby = reading?.parts?.takeIf { help.readings && it.any { part -> part.reading != null } && it.joinToString("") { part -> part.text } == first }
-                val helps = listOfNotNull(
-                    reading?.reading?.takeIf { help.readings && ruby == null && it != first },
-                    help?.latin?.takeIf { help.romanized && it.isNotBlank() && it != first },
-                    help?.translation
-                ).distinct()
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    before?.let { Line(it, lit = false, options.scale * learning.wordsScale, ink, outline) }
-                    val scale = options.scale * if (current != null) learning.wordsScale else 1f
-                    if (ruby != null) {
-                        RubyLine(ruby, lineStyle(lit = true, scale, outline), help.readingScale, ink, ink.copy(alpha = DIM_ALPHA))
-                    } else {
-                        Line(first, lit = true, scale, ink, outline)
-                    }
-                    helps.forEach { text ->
-                        val layerScale = when (text) {
-                            reading?.reading -> help.readingScale / READING_SCALE
-                            help?.translation -> help.translationScale
-                            else -> learning.wordsScale
-                        }
-                        Line(text, lit = false, options.scale * layerScale, ink, outline)
-                    }
-                    // Set to, it brightens a moment before it's sung.
-                    if (options.nextLine) second?.let { Line(it, lit = false, options.scale * learning.wordsScale, ink, outline, coming = current != null && coming > line) }
-                }
+                FloatingLineContent(song, lines, line, coming, options, state.learning, ink, outline)
             }
         }
     }
 }
 
 @Composable
+private fun FloatingLineContent(
+    song: MusicMetadata?,
+    lines: List<LyricLine>,
+    line: Int,
+    coming: Int,
+    options: FloatingOptions,
+    learning: Learning,
+    ink: Color,
+    outline: Shadow?
+) {
+    // A line going out may be from the song before, whose words are gone.
+    val current = lines.getOrNull(line)
+    // As the words are set to show: as written, or in kana or Latin letters.
+    fun shown(lyric: LyricLine, index: Int) = (learning.insteadOf(index) ?: lyric.text).ifBlank { "♪" }
+    fun shown(index: Int) = lines.getOrNull(index)?.let { shown(it, index) }
+    val (first, second) = if (current != null) {
+        shown(current, line) to shown(line + 1)
+    } else {
+        song?.title.orEmpty() to song?.artist
+    }
+    val before = shown(line - 1)?.takeIf { options.previousLine }
+    // What helps read the line being sung, as switched on for the words: its reading, and its translation.
+    // Hangul's reading is its Latin letters, shown once.
+    val help = learning.helpFor(line).takeIf { line >= 0 }
+    val ruby = help?.rubyFor(first)
+    val layers = help?.floatingLayers(first, hasRuby = ruby != null, wordsScale = learning.wordsScale).orEmpty()
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        before?.let { Line(it, lit = false, options.scale * learning.wordsScale, ink, outline) }
+        val scale = options.scale * if (current != null) learning.wordsScale else 1f
+        if (ruby != null) {
+            RubyLine(ruby, lineStyle(lit = true, scale, outline), help.readingScale, ink, ink.copy(alpha = DIM_ALPHA))
+        } else {
+            Line(first, lit = true, scale, ink, outline)
+        }
+        layers.forEach { (text, layerScale) ->
+            Line(text, lit = false, options.scale * layerScale, ink, outline)
+        }
+        // Set to, it brightens a moment before it's sung.
+        if (options.nextLine) second?.let { Line(it, lit = false, options.scale * learning.wordsScale, ink, outline, coming = current != null && coming > line) }
+    }
+}
+
+/** Shown as written, the readings sit over the kanji they're for, as in the lyrics. */
+private fun LineHelp.rubyFor(first: String): List<Ruby>? =
+    reading?.parts?.takeIf { readings && it.any { part -> part.reading != null } && it.joinToString("") { part -> part.text } == first }
+
+private fun LineHelp.floatingLayers(first: String, hasRuby: Boolean, wordsScale: Float): List<Pair<String, Float>> {
+    val readingText = reading?.reading?.takeIf { readings && !hasRuby && it != first }
+    val latinText = latin?.takeIf { romanized && it.isNotBlank() && it != first }
+    return listOfNotNull(readingText, latinText, translation).distinct().map { text ->
+        val layerScale = when (text) {
+            reading?.reading -> readingScale / READING_SCALE
+            translation -> translationScale
+            else -> wordsScale
+        }
+        text to layerScale
+    }
+}
+
+@Composable
 private fun Line(text: String, lit: Boolean, scale: Float, ink: Color, outline: Shadow?, coming: Boolean = false) {
-    Text(text, style = lineStyle(lit, scale, outline), color = ink.copy(alpha = if (lit) 1f else if (coming) COMING_ALPHA else DIM_ALPHA), modifier = Modifier.fillMaxWidth())
+    Text(text, style = rememberFittingStyle(text, lineStyle(lit, scale, outline)), color = ink.copy(alpha = if (lit) 1f else if (coming) COMING_ALPHA else DIM_ALPHA), modifier = Modifier.fillMaxWidth())
 }
 
 @Composable
@@ -210,14 +224,14 @@ internal class FloatingActions(
  */
 @Composable
 internal fun FloatingOverApps(state: UiState, actions: FloatingActions, controls: Boolean, onControls: (Boolean) -> Unit) {
-    var settings by remember { mutableStateOf(false) }
-    LaunchedEffect(controls) { if (!controls) settings = false }
+    // The settings go away with the controls, so the buttons are what come out with them next time.
+    var settings by remember(controls) { mutableStateOf(false) }
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
         FloatingLyrics(
             state,
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (controls) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large) else Modifier)
+                .controlOutline(controls)
                 // A click, not just a tap, so TalkBack can bring the buttons out too; without the ripple,
                 // since the outline says it.
                 .clickable(interactionSource = null, indication = null) { onControls(!controls) }
@@ -229,7 +243,7 @@ internal fun FloatingOverApps(state: UiState, actions: FloatingActions, controls
         }
         AnimatedContent(targetState = shown, transitionSpec = { fade() }, label = "floating panel") { panel ->
             when (panel) {
-                FloatingPanel.NONE -> Box(Modifier.fillMaxWidth())
+                FloatingPanel.NONE -> EmptyFloatingPanel()
                 FloatingPanel.BUTTONS -> FloatingButtons(state, actions, onSettings = { settings = true })
                 else -> FloatingSettings(
                     state, actions,
@@ -245,6 +259,15 @@ internal fun FloatingOverApps(state: UiState, actions: FloatingActions, controls
 }
 
 private enum class FloatingPanel { NONE, BUTTONS, SETTINGS }
+
+/** Keeps the panel's width while it has no controls or content. */
+@Composable
+private fun EmptyFloatingPanel() = Box(Modifier.fillMaxWidth())
+
+/** The outline says the controls are out, without changing what a tap does. */
+@Composable
+private fun Modifier.controlOutline(controls: Boolean): Modifier =
+    if (controls) border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.large) else this
 
 /**
  * The few things done most: play or pause the song in the app it follows, or, with no app, listen
@@ -263,19 +286,21 @@ private fun FloatingButtons(state: UiState, actions: FloatingActions, onSettings
             if (app != null) {
                 val playing = app.clock.playing
                 FilledIconButton(onClick = actions.onPlayPause) {
+                    val (icon, label) = if (playing) R.drawable.ic_pause to R.string.lyrics_pause else R.drawable.ic_play to R.string.lyrics_play
                     AppIcon(
-                        if (playing) R.drawable.ic_pause else R.drawable.ic_play,
-                        contentDescription = stringResource(if (playing) R.string.lyrics_pause else R.string.lyrics_play)
+                        icon,
+                        contentDescription = stringResource(label)
                     )
                 }
             } else {
                 val listening = state.listeningAlong
                 IconToggleButton(checked = listening, onCheckedChange = { actions.onToggleListening() }) {
+                    val (label, tint) = if (listening) R.string.lyrics_stop_listening to MaterialTheme.colorScheme.primary else R.string.lyrics_listen_along to LocalContentColor.current
                     AppIcon(
                         // Crossed out without the microphone, as in the lyrics' bar.
                         if (state.microphone == MicAccess.ALLOWED) R.drawable.ic_recognize else R.drawable.ic_recognize_off,
-                        contentDescription = stringResource(if (listening) R.string.lyrics_stop_listening else R.string.lyrics_listen_along),
-                        tint = if (listening) MaterialTheme.colorScheme.primary else LocalContentColor.current
+                        contentDescription = stringResource(label),
+                        tint = tint
                     )
                 }
             }
@@ -311,7 +336,7 @@ private fun FloatingSettings(state: UiState, actions: FloatingActions, onLock: (
             .verticalScroll(rememberScrollState()).padding(16.dp)) {
             if (words) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { words = false }) { AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button)) }
+                    BackButton { words = false }
                     Text(stringResource(R.string.lyrics_learn), style = MaterialTheme.typography.titleSmall)
                 }
                 Text(stringResource(R.string.floating_shared), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

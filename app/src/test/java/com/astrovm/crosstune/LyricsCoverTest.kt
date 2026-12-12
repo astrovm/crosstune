@@ -13,12 +13,18 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -36,6 +42,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -57,6 +64,36 @@ class LyricsCoverTest {
     private val sessions = app.getSystemService(MediaSessionManager::class.java)
     private val headerCover = hasTestTag(ARTWORK_TAG) and hasAnyAncestor(hasTestTag(LYRICS_SONG_TAG))
     private val song = MusicMetadata("First song", "Band")
+
+    @Test
+    fun aSongsOwnCoverWinsButAnotherResultMustMatchBothItsTitleAndArtist() {
+        val song = MusicMetadata("River Road", "The Walkers", artworkUrl = "own")
+        val matching = song.copy(artworkUrl = "match")
+        var state by mutableStateOf(UiState(lyricsFor = song, result = matching, lyrics = "Walking down"))
+        val loaded = mutableListOf<String>()
+        val actions = ScreenActions(loadArtwork = {
+            loaded += it
+            ImageBitmap(8, 8)
+        })
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, actions) } }
+
+        fun cover(vararg requested: String) {
+            compose.onAllNodesWithTag(ARTWORK_TAG, useUnmergedTree = true)
+                .assertCountEquals(if (requested.isEmpty()) 0 else 1)
+            compose.runOnIdle {
+                assertEquals(requested.toSet(), loaded.toSet())
+                loaded.clear()
+            }
+        }
+
+        cover("own")
+        state = state.copy(lyricsFor = song.copy(artworkUrl = null), result = matching.copy(artist = "Another Band"))
+        cover()
+        state = state.copy(result = matching.copy(title = "Another Song"))
+        cover()
+        state = state.copy(result = matching)
+        cover("match")
+    }
 
     @Test
     fun aResultForTheSameSongProvidesTheLyricsHeaderCover() {
@@ -121,7 +158,9 @@ class LyricsCoverTest {
                     lyricsFinder = LyricsFinder(client, "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined),
                     playback = source, preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE),
                     interception = LinkInterception(app), artwork = artwork, listener = SongHearing { Heard.Nothing },
-                    systemDispatcher = Dispatchers.Unconfined, lookAhead = false, mayCalibrate = { false }, mayCapture = { false }, phone = Phone.OTHER
+                    systemDispatcher = Dispatchers.Unconfined, lookAhead = false,
+                    translationLanguage = { "en" }, mayCalibrate = { false }, mayCapture = { false },
+                    newLinePlayer = { error("Not used") }, phone = Phone.OTHER
                 )
             }
         })[MainViewModel::class]
@@ -185,10 +224,7 @@ class LyricsCoverTest {
         }
     }
 
-    private fun waitFor(done: () -> Boolean) = compose.waitUntil(10_000) {
-        shadowOf(Looper.getMainLooper()).idle()
-        done()
-    }
+    private fun waitFor(done: () -> Boolean) = compose.waitUntilRunningMain(10_000, done)
 
     private fun track(title: String, color: Int): MediaMetadata = MediaMetadata.Builder()
         .putString(MediaMetadata.METADATA_KEY_TITLE, title)

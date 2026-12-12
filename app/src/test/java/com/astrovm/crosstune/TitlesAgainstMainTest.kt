@@ -1,6 +1,8 @@
 package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.util.zip.GZIPInputStream
@@ -36,7 +38,7 @@ class TitlesAgainstMainTest {
             val here = TitleFuzz.readings(title)
             TitleFuzz.FIELDS.forEachIndexed { at, field ->
                 if (here[at] == main.whole[at]) return@forEachIndexed
-                val reading = Reading(title.text, field, here, main, mainVariants)
+                val reading = Reading(title, field, here, main, mainVariants)
                 val why = BETTER.firstOrNull { field in it.fields && it.applies(reading) }
                 val shown = listOf(field, why?.name ?: "WORSE", title.text, title.channel, title.artist, "${here[at]}", "${main.whole[at]}")
                 differences.append(shown.joinToString("\t") { it.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") }).append('\n')
@@ -102,16 +104,56 @@ class TitlesAgainstMainTest {
     }
 
     /** Main's readings of a title, [whole], and of the title cut at each of its lines, as [TitleFuzz.cuts] makes them. */
+    @Test
+    fun aWideGuestIsBetterOnlyWhereMainCutItsPlainForm() {
+        val rule = BETTER.single { it.name == "a guest marked in wide letters is cut" }
+        // "ｆｅａｔｈｅｒ" is no marker, wide or plain: a cut of it is no cut main made, so it reads worse.
+        assertFalse(rule.applies(reading("Song ｆｅａｔｈｅｒ", here = "Song", main = "Song ｆｅａｔｈｅｒ")))
+        // Main cut the plain guest, so cutting the wide one is better, while a wide word main kept after it stays.
+        val title = "Song （ｆｅａｔ． X） ｆｅａｔｈｅｒ"
+        assertTrue(rule.applies(reading(title, here = "Song ｆｅａｔｈｅｒ", main = title, plain = "Song ｆｅａｔｈｅｒ")))
+        assertFalse(rule.applies(reading(title, here = "Song", main = title, plain = "Song ｆｅａｔｈｅｒ")))
+        // A wide guest main didn't cut in its plain form either is no better cut.
+        assertFalse(rule.applies(reading("6 ｆｔ． Under", here = "6", main = "6 ｆｔ． Under", plain = "6 ft. Under")))
+        assertTrue(rule.applies(reading("6 ｆｔ． Under", here = "6 ｆｔ． Under", main = "6 ｆｔ． Under", plain = "6 ft. Under")))
+        // The variant: the wide guest written plain, whole words only, and the wide brackets that wrap one.
+        assertEquals("Song (feat. X) ｆｅａｔｈｅｒ", TitleFuzz.plainGuests(title))
+        assertEquals("Ｓｏｎｇ ft. X （Live）", TitleFuzz.plainGuests("Ｓｏｎｇ ｆｔ． X （Live）"))
+        assertEquals("A ［ (featuring X) ］", TitleFuzz.plainGuests("A ［ （ｆｅａｔｕｒｉｎｇ X） ］"))
+        assertEquals(null, TitleFuzz.plainGuests("Song ｆｅａｔｈｅｒ （Live）"))
+    }
+
+    @Test
+    fun plainGuestVariantsReadMarkersAsAndroidDoes() {
+        assertEquals(null, TitleFuzz.plainGuests("Song （featurıng X）"))
+        assertEquals(null, TitleFuzz.plainGuests("Song （featurİng X）"))
+        assertEquals("Song (\u00A0FEAT. X)", TitleFuzz.plainGuests("Song （\u00A0FEAT. X）"))
+    }
+
+    /** A reading of [title]'s featuring field: [here], [main]'s, and main's of the title with its wide guest written [plain]. */
+    private fun reading(title: String, here: String, main: String, plain: String? = null): Reading {
+        fun readings(featuring: String) = Readings(TitleFuzz.FIELDS.map { if (it == "featuring") featuring else null }, emptyList())
+        val variants = listOfNotNull(plain?.let { TitleFuzz.PLAIN_GUEST to readings(it) }).toMap()
+        return Reading(TitleFuzz.Title(title, "", ""), "featuring", readings(here).whole, readings(main), variants)
+    }
+
     private class Readings(val whole: List<String?>, val cuts: List<List<String?>>) {
         fun whole(field: String) = whole[TitleFuzz.FIELDS.indexOf(field)]
         fun cut(field: String) = cuts.map { it[TitleFuzz.SONG_FIELDS.indexOf(field)] }
     }
 
     /** One field's reading of a title here and on main, with the others, and main's of the title's [TitleFuzz.variants]. */
-    private class Reading(val title: String, val field: String, val here: List<String?>, val main: Readings, val variants: Map<String, Readings>) {
+    private class Reading(private val source: TitleFuzz.Title, val field: String, val here: List<String?>, val main: Readings, val variants: Map<String, Readings>) {
+        val title = source.text
         fun here(field: String = this.field) = here[TitleFuzz.FIELDS.indexOf(field)]
         fun main(field: String = this.field) = main.whole(field)
         fun variant(name: String) = variants[name]
+
+        /** The readings here of the title in its [asciiForm]. */
+        val asciiForm: List<String?> by lazy { TitleFuzz.readings(source.copy(text = asciiForm(title))) }
+
+        /** The readings here of the title in its [mainBracketsForm]. */
+        val mainBracketsForm: List<String?> by lazy { TitleFuzz.readings(source.copy(text = mainBracketsForm(title))) }
     }
 
     /** A way a reading of one of [fields] differs from main's that is better: when it [applies]. */
@@ -208,7 +250,54 @@ class TitlesAgainstMainTest {
                 val flat = if (nested(it.title, "([【")) it.variant("${TitleFuzz.FLAT}([【")?.whole("coverOf") else null
                 TitleFuzz.depth(it.title, "([【") >= 0 && listOf(it.main(), flat).any { main -> main != null && it.here() == byToABracket(main) }
             },
+            // Issue #1575: "Song（Live）" is "Song", as "Song (Live)" is: a title reads as its ASCII form does. Here each title's
+            // ASCII form reads as main's code read it, measured on the JVM for every one of them, so main read that form so too.
+            Better("read as its ASCII form", TitleFuzz.FIELDS.toSet() - "featuring") { reading ->
+                asciiForm(reading.title) != reading.title && reading.asciiForm[TitleFuzz.FIELDS.indexOf(reading.field)] == reading.here()?.let(::asciiForm)
+            },
+            // A video's title is split at its dash, artist then song, unless all after the dash is an edition tag, "Song -
+            // Remastered 2011". That tag is now read in wide brackets and after an em dash too, while what a wide bracket
+            // says of the video stays, so where a title has those, one reading is the other's two halves at a dash:
+            // "Band - OST【Audio】" is "OST【Audio】" by "Band", and "Band （4K） - （Album Version）" is whole, as "Band (4K) -
+            // (Album Version)" is. And a spaced en dash left once the tag is cut is the artist's, as a hyphen is: "Band –
+            // Song – Remastered 2011" is "Song – Remastered 2011" by "Band", where main kept it whole.
+            Better("split at a dash as its edition tag says", SONGS) { reading ->
+                (asciiForm(reading.title) != reading.title || TitleDelimiters.EM_DASH in reading.title || " – " in reading.title) &&
+                    (halves(reading.main(), reading.here()) || halves(reading.here(), reading.main()))
+            },
+            // "Song[（Acoustic）…Cover】" pairs no bracket with its own kind, so its tag ends at the first that closes, "）",
+            // and holds no cover, as main read "Song[(Acoustic)…Cover】": main saw no bracket in "（）". Where this reads no
+            // cover in a title's [mainBracketsForm], main read none in it either, measured for every one of them.
+            Better("a tag ends at its first close", setOf("coverOf")) { reading ->
+                reading.here() == null && mainBracketsForm(reading.title) != reading.title &&
+                    reading.mainBracketsForm[TitleFuzz.FIELDS.indexOf("coverOf")] == null
+            },
+            // "Band（feat. X）" is "Band", as main read "Band (feat. X)": a guest opened by a wide bracket, or marked in wide
+            // letters, is cut as the plain one is (Issue #1471). Held to main's reading of the title with its wide guest
+            // written plain, the same where it's read here: a word main didn't read as a marker, "ｆｅａｔｈｅｒ", stays.
+            Better("a guest marked in wide letters is cut", setOf("featuring")) { reading ->
+                val here = reading.here()
+                reading.variant(TitleFuzz.PLAIN_GUEST)?.whole("featuring")?.let { main -> main == (here?.let(TitleFuzz::plainGuests) ?: here) } == true
+            },
         )
+
+        /** Whether [split] names [whole]'s song in two halves apart at a dash, artist first: "OST" by "Band" of "Band - OST". */
+        private fun halves(whole: String?, split: String?): Boolean {
+            val song = song(whole) ?: return false
+            val (name, artist) = split?.split(TitleFuzz.PART) ?: return false
+            return artist.isNotEmpty() && Regex("${Regex.escape(artist)}$DASH_BETWEEN${Regex.escape(name)}").matches(song)
+        }
+
+        private const val DASH_BETWEEN = """[\s\p{Z}]*[-–—][\s\p{Z}]*"""
+
+        /** [text] with ASCII brackets for （）［］〔〕, the brackets main didn't read as a cover's: 【】 stay, which it read. */
+        fun mainBracketsForm(text: String) = text.map { letter -> WIDE.indexOf(letter).let { if (it < 0) letter else ASCII_OF_WIDE[it] } }.joinToString("")
+
+        private const val WIDE = "（）［］〔〕"
+        private const val ASCII_OF_WIDE = "()[]()"
+
+        /** [text] with ASCII brackets for its full-width ones, 【】 and 〔〕: the brackets Issue #1575 reads as those, which main read as part of the name. */
+        fun asciiForm(text: String) = TitleDelimiters.asciiBrackets(text)
 
         private val EMPTY_PLAYER_FIELD = phoneRegex("""(?:\s+[-–—])+\s*$""")
 

@@ -43,7 +43,9 @@ internal object NamePairs {
         "- 2011 Remaster", "(ピアノ弾いてみた)", "(Piano Cover)", "[MV]", "(Official Video)"
     ) + listOf("(" to ")", "[" to "]", "【" to "】", "「" to "」", "〔" to "〕", "（" to "）", "［" to "］").flatMap { (open, close) ->
         listOf("Live", "Cover", "Part 2", "カバー").map { "$open$it$close" }
-    } + listOf("-", "–", "—").flatMap { dash -> listOf("Live", "Part 2", "カバー").map { "$dash $it" } } + listOf("Live", "カバー", "커버")
+    } + listOf("-", "–", "—").flatMap { dash -> listOf("Live", "Part 2", "カバー").map { "$dash $it" } } + listOf("Live", "カバー", "커버") +
+        // Issue #1575: an em dash with no space after it, and an edition after an em dash or in full-width brackets.
+        listOf("—Live", "— 2011 Remaster", "（Remastered 2011）")
 
     /**
      * One name on both sides, in several scripts: a one-word title, two words, one with no Latin letters, one that says "ライブ" itself.
@@ -74,7 +76,13 @@ internal object NamePairs {
         "愛【Cover】" to "恋【Cover】", "Hello【Live】" to "Hello World【Live】", "Hello（Live）" to "Hello World（Live）",
         "Hello (Live)" to "Hello World (Live)", "愛 (カバー)" to "恋 (カバー)", "ライブ" to "Live", "アイドル" to "アイドル (ライブ)",
         "Fake Song" to "Fake Song (Live)", "Fake Song" to "Fake Song【Live】", "愛「カバー」" to "恋「カバー」", "愛〔カバー〕" to "恋〔カバー〕",
-        "愛［カバー］" to "恋［カバー］", "愛 - カバー" to "恋 - カバー", "Fake Song【ライブ】" to "Fake Song (Live)"
+        "愛［カバー］" to "恋［カバー］", "愛 - カバー" to "恋 - カバー", "Fake Song【ライブ】" to "Fake Song (Live)",
+        // Issue #1575: guests, marks and versions in the other brackets and after an em dash, against their ASCII forms; a name
+        // with an em dash in it, and Japanese names quoted in 「」 and 『』, which are no tags.
+        "Fake Song（feat. Fake Guest）" to "Fake Song", "Fake Song【feat. Fake Guest】" to "Fake Song (feat. Fake Guest)", "Fake Song［M/V］" to "Fake Song",
+        "Fake Song〔Live〕" to "Fake Song (Live)", "Fake Song—Live" to "Fake Song - Live", "Fake Song — Explicit" to "Fake Song",
+        "Fake Song—2011 Remaster" to "Fake Song", "Fake—Song" to "Fake Song", "Fake—Song" to "Fake", "愛「恋」" to "愛", "愛『恋』" to "愛",
+        "Hello「World」" to "Hello", "Hello『World』" to "Hello World", "Hello — World" to "Hello", "愛『Live』" to "恋『Live』"
     )
 
     fun all(): List<NamePair> {

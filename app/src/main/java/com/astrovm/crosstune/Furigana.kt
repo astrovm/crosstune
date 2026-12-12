@@ -70,14 +70,16 @@ internal object Furigana {
         while (at < text.length) {
             val change = changeAt(text, at)
             val said = change?.said ?: text[at].toString()
+            val consumed = change?.length ?: 1
+            check(consumed > 0) { "A kana change must consume at least one letter" }
             if (change != null) {
                 if (first < 0) first = at
                 sure = sure || change.sure
-                if (change.length > 1) pairs += at else if (text[at] in "ひふへ") plain += out.length
+                if (consumed > 1) pairs += at else if (text[at] in "ひふへ") plain += out.length
             }
-            repeat(said.length) { origins += at }
+            origins.addAll(java.util.Collections.nCopies(said.length, at))
             out.append(said)
-            at += change?.length ?: 1
+            at += consumed
         }
         return if (sure && first >= 0) Today(out.toString(), origins, plain, pairs, first) else null
     }
@@ -240,7 +242,7 @@ internal object Furigana {
                 val row = (0..2).first { it != later && it != kanjiRow }
                 groups(i, runRows[later], endRows[later], runRows[row], endRows[row])
                 if (!isKana[i]) kanjiRow = row
-                for (at in 0..size) {
+                repeat(width) { at ->
                     found = NONE
                     if (isKana[i]) written(i, at)
                     if (at < size) kanji(i, runRows[kanjiRow][at], endRows[kanjiRow][at])
@@ -255,9 +257,12 @@ internal object Furigana {
                 var at = 0
                 while (i < runs.size) {
                     val end = next[i * width + at]
-                    add(part(i, at, end / width, end % width))
-                    i = end / width
-                    at = end % width
+                    val run = end / width
+                    val place = end % width
+                    check(run > i) { "A reading part must advance to another run" }
+                    add(part(i, at, run, place))
+                    i = run
+                    at = place
                 }
             }
         }

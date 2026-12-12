@@ -10,6 +10,7 @@ import java.io.File
  * time. Not checked on a phone: none at hand is rooted.
  */
 internal class RootShell(
+    private val fileExists: (File) -> Boolean = File::exists,
     /** Starts a command, its errors in its output. */
     @get:VisibleForTesting
     internal val start: (List<String>) -> Process = { ProcessBuilder(it).redirectErrorStream(true).start() }
@@ -17,7 +18,7 @@ internal class RootShell(
     override val root = true
 
     // Magisk shows su to every app; KernelSU only to apps already let in, in its own app.
-    override fun ready(): Boolean = SU.any { File(it).exists() }
+    override fun ready(): Boolean = SU.any { fileExists(File(it)) }
 
     override fun watch(changed: () -> Unit): () -> Unit = {}
 

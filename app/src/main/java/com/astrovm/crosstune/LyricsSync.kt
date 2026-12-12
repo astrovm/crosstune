@@ -38,6 +38,7 @@ internal object LyricsSync {
         if (points.isEmpty()) return lines
         val end = durationMs?.takeIf { takeMs != null && timeOf(takeMs, points, pace) > it + LyricsFinder.SAME_LENGTH_MS }
         return lines.map { line ->
+            if (!line.heard) return@map line
             val moved = line.timed { timeOf(it, points, pace) }
             val paced = line.timed { (it * pace).toLong() }
             val outside = end != null && paced.timeMs >= end && line.timeMs > points.last().lineMs
@@ -56,7 +57,7 @@ internal object LyricsSync {
             before?.lineMs == lineMs -> before.songMs
             before != null && next != null -> before.songMs + (lineMs - before.lineMs) * (next.songMs - before.songMs) / (next.lineMs - before.lineMs)
             // Past either end, along the nearest; with no points at all, where the words say.
-            else -> along(lineMs, points, before ?: next ?: return lineMs, pace)
+            else -> along(lineMs, points, before ?: next ?: return lineMs, pace, pastLast = before != null)
         }
     }
 
@@ -66,7 +67,7 @@ internal object LyricsSync {
      * another take may be sung a little faster or slower all through, so they drift on as much,
      * and one line heard or tapped a little off shouldn't move all those past it.
      */
-    private fun along(lineMs: Long, points: List<SyncPoint>, nearest: SyncPoint, pace: Double): Long {
+    private fun along(lineMs: Long, points: List<SyncPoint>, nearest: SyncPoint, pace: Double, pastLast: Boolean): Long {
         val offset = nearest.songMs + ((lineMs - nearest.lineMs) * pace).toLong()
         // One line alone sets no pace.
         if (points.size < 2) return offset
@@ -78,16 +79,24 @@ internal object LyricsSync {
         if (abs(fitted - pace) > MAX_PACE || abs(fitted - pace) * (points.last().lineMs - points.first().lineMs) < PACE_DRIFT_MS) return offset
         val fit = (songAt + (lineMs - lineAt) * fitted).toLong()
         // Still after the last line put in time, or before the first, so the lines keep their order.
-        return if (lineMs > nearest.lineMs) maxOf(fit, nearest.songMs) else minOf(fit, nearest.songMs)
+        return if (pastLast) maxOf(fit, nearest.songMs) else minOf(fit, nearest.songMs)
     }
 
     /**
      * [points] with [point] added. One for the same line goes, and so do those it contradicts, i.e. a
-     * line before it heard later or one after it heard sooner, so the words keep their order. A slip
+     * line before it heard later or one after it heard sooner, or either line heard at the same time.
+     * This keeps time moving forward. A slip
      * of the finger changes nothing, rather than taking the lines it contradicts with it.
      */
     fun with(points: List<SyncPoint>, point: SyncPoint): List<SyncPoint> {
-        val kept = withoutSlips((points.filterNot { it.lineMs == point.lineMs || (it.lineMs < point.lineMs) != (it.songMs < point.songMs) } + point).sortedBy { it.lineMs })
+        val compatible = points.filter {
+            when (it.lineMs.compareTo(point.lineMs)) {
+                -1 -> it.songMs < point.songMs
+                1 -> it.songMs > point.songMs
+                else -> false
+            }
+        }
+        val kept = withoutSlips((compatible + point).sortedBy { it.lineMs })
         return if (point in kept) kept else points
     }
 
@@ -163,6 +172,16 @@ internal class LyricsSyncStore(private val preferences: SharedPreferences) {
         try { JSONObject(it) } catch (_: JSONException) { null }
     } ?: JSONObject()
 
+    /** A hand correction from before line times were kept separately, checked before new timing can replace it. */
+    suspend fun recoverHandTiming(song: MusicMetadata, found: LyricsFinder.Lyrics.Found, finder: LyricsFinder) {
+        if (found.source != LyricsFinder.NETEASE || !found.timesItsOwn) return
+        val entry = all()?.optJSONObject(keyOf(song)) ?: return
+        if (!entry.optBoolean("hand") || entry.has("times")) return
+        val before = finder.beforeAccents(song, found.lines) ?: return
+        // Read the entry again after checking the cache, in case it changed in the meantime.
+        saved(song, found.lines, ownTimes = true, beforeAccents = before)
+    }
+
     fun load(song: MusicMetadata, lines: List<LyricLine>, ownTimes: Boolean = false): List<SyncPoint> {
         val array = saved(song, lines, ownTimes)?.optJSONArray("points") ?: JSONArray()
         return LyricsSync.withoutSlips((0 until array.length()).mapNotNull { index ->
@@ -191,10 +210,11 @@ internal class LyricsSyncStore(private val preferences: SharedPreferences) {
     private fun entry(lines: List<LyricLine>, points: List<SyncPoint>, pace: Double, byHand: Boolean, ownTimes: Boolean): JSONObject {
         val array = JSONArray().apply { points.forEach { put(JSONArray().put(it.lineMs).put(it.songMs)) } }
         return JSONObject().put("words", fingerprint(lines)).put("points", array).apply { if (pace != 1.0) put("pace", pace) }
-            .apply { if (byHand) put("hand", true) }.apply { if (byHand && ownTimes) put("times", timesFingerprint(lines)) }
+            // An empty fingerprint marks borrowed times. Only older entries leave it out altogether.
+            .apply { if (byHand) put("hand", true).put("times", if (ownTimes) timesFingerprint(lines) else "") }
     }
 
-    private fun saved(song: MusicMetadata, lines: List<LyricLine>, ownTimes: Boolean): JSONObject? {
+    private fun saved(song: MusicMetadata, lines: List<LyricLine>, ownTimes: Boolean, beforeAccents: String? = null): JSONObject? {
         val all = all() ?: return null
         val key = keyOf(song)
         val saved = all.optJSONObject(key) ?: return null
@@ -202,7 +222,11 @@ internal class LyricsSyncStore(private val preferences: SharedPreferences) {
         val was = saved.optString("words")
         if (was == words) return saved
         // Set by hand on other words at these same times, e.g. spelled another way: it moves to these words, so the next look finds it at once.
-        if (!ownTimes || saved.optString("times") != timesFingerprint(lines)) return null
+        if (!ownTimes || !saved.optBoolean("hand")) return null
+        val times = timesFingerprint(lines)
+        // v2.29.2 kept only the hash of the words with their times. Require its exact sheet, checked by LyricsFinder.
+        if (!saved.has("times") && was == beforeAccents) saved.put("times", times)
+        if (saved.optString("times") != times) return null
         // Heard sung as they were, they're heard as they are now: the singing is the same.
         SungStore(preferences).carry(song, was, lines)
         all.put(key, saved.put("words", words))

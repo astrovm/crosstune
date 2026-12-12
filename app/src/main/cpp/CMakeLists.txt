@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 project(crosstune_milkdrop LANGUAGES C CXX)
 
 include("${CMAKE_CURRENT_LIST_DIR}/patch.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/whisper-scoring.cmake")
 
 # Builds the same bytes wherever the source is checked out, so the release APK stays reproducible.
 set(PROJECT_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../..")
@@ -102,9 +103,11 @@ if(EXISTS "${PROJECT_ROOT}/third_party/whisper.cpp/CMakeLists.txt")
     add_subdirectory("${PROJECT_ROOT}/third_party/whisper.cpp" whisper EXCLUDE_FROM_ALL)
     # Its file with the fix to a size printed as a long, which is not what a size_t is on 32-bit phones.
     set(WHISPER_PATCHED "${CMAKE_BINARY_DIR}/patched/whisper.cpp/whisper.cpp")
-    crosstune_patch("${PROJECT_ROOT}/third_party/whisper.cpp/src/whisper.cpp" "${WHISPER_PATCHED}"
+    set(WHISPER_FORMAT "${CMAKE_BINARY_DIR}/patched/whisper.cpp/whisper-format.cpp")
+    crosstune_patch("${PROJECT_ROOT}/third_party/whisper.cpp/src/whisper.cpp" "${WHISPER_FORMAT}"
         "alignment heads masks size = %ld B" "alignment heads masks size = %zu B"
         "2026-11-09: the alignment heads masks size is printed with %zu, the format of a size_t.")
+    crosstune_whisper_scoring("${WHISPER_FORMAT}" "${WHISPER_PATCHED}")
     get_target_property(WHISPER_SOURCES whisper SOURCES)
     list(TRANSFORM WHISPER_SOURCES REPLACE "^whisper\\.cpp$" "${WHISPER_PATCHED}")
     set_target_properties(whisper PROPERTIES SOURCES "${WHISPER_SOURCES}")

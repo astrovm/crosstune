@@ -42,7 +42,7 @@ class LabeledTextFieldLinesTest {
         performTextInput("words ".repeat(60))
         rule.mainClock.advanceTimeByFrame()
         val layouts = mutableListOf<TextLayoutResult>()
-        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
         return layouts.single().lineCount
     }
 

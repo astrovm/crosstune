@@ -10,6 +10,7 @@ import android.os.Looper
 import androidx.annotation.VisibleForTesting
 import androidx.media3.common.Player
 import androidx.media3.session.SessionToken
+import com.google.common.util.concurrent.ListenableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
@@ -65,8 +66,8 @@ internal interface AppModes {
 
 /**
  * Most music apps' sessions are the support library's, which has words for shuffle and repeat,
- * asked and told its own way through the app's session, which Media3 speaks. That needs a real app's
- * session, on a phone, where it's checked; what's shown of it and asked is tested.
+ * asked and told its own way through the app's session, which Media3 speaks. The connection needs a
+ * real app on a phone. The incoming state, outgoing commands and a failed connection are tested.
  */
 internal class SessionModes(
     context: Context,
@@ -252,13 +253,19 @@ internal class SessionModes(
 }
 
 /** Connects to a session's app through Media3, and gives its player on the main thread once connected. */
-internal fun throughMedia3(context: Context): (MediaSession.Token, (Player) -> Unit) -> Unit = { token, connected ->
+internal fun throughMedia3(
+    context: Context,
+    tokenFor: (MediaSession.Token) -> ListenableFuture<SessionToken> = { SessionToken.createSessionToken(context, it) },
+    connectTo: (SessionToken) -> ListenableFuture<out Player> = {
+        Media3Controller.Builder(context, it).setApplicationLooper(Looper.getMainLooper()).buildAsync()
+    }
+): (MediaSession.Token, (Player) -> Unit) -> Unit = { token, connected ->
     val main = Handler(Looper.getMainLooper())
     val onMain = Executor { main.post(it) }
-    val made = SessionToken.createSessionToken(context, token)
+    val made = tokenFor(token)
     made.addListener({
         // An app that won't let Crosstune in, or is gone meanwhile, says nothing.
-        val connecting = runCatching { Media3Controller.Builder(context, made.get()).setApplicationLooper(Looper.getMainLooper()).buildAsync() }.getOrNull()
+        val connecting = runCatching { connectTo(made.get()) }.getOrNull()
         connecting?.addListener({ runCatching { connecting.get() }.getOrNull()?.let(connected) }, onMain)
     }, onMain)
 }

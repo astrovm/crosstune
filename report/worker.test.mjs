@@ -313,6 +313,7 @@ test("what a wrong reading has that isn't what it should be is left out or cut",
   const odd = (extra) => readReport(JSON.stringify({ ...reading, reading: { ...reading.reading, ...extra } }));
   assert.equal(odd({ reader: "ipadic; drop table" }).reader, null);
   assert.equal(odd({ reader: "unidic" }).reader, "unidic");
+  assert.equal(odd({ reader: "whisper" }).reader, "whisper");
   assert.equal(odd({ reader: "ipadic+" }).reader, null);
   assert.equal(odd({ language: "Japanese" }).language, null);
   assert.equal(odd({ language: "x".repeat(21) }).language, "x".repeat(20));

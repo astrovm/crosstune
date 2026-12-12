@@ -3,11 +3,18 @@ package com.astrovm.crosstune
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
+import androidx.core.view.children
 import androidx.glance.ExperimentalGlanceApi
 import androidx.glance.GlanceTheme
 import androidx.glance.LocalContext
@@ -17,6 +24,8 @@ import androidx.glance.appwidget.testing.unit.GlanceAppWidgetUnitTest
 import androidx.glance.appwidget.testing.unit.hasStartActivityClickAction
 import androidx.glance.appwidget.testing.unit.runGlanceAppWidgetUnitTest
 import kotlin.time.Duration.Companion.seconds
+import androidx.glance.testing.GlanceNodeMatcher
+import androidx.glance.testing.unit.MappedNode
 import androidx.glance.testing.unit.hasAnyDescendant
 import androidx.glance.testing.unit.hasContentDescription
 import androidx.glance.testing.unit.hasText
@@ -67,6 +76,13 @@ class CrosstuneWidgetTest {
             block()
         }
 
+    /** A picture drawn in the widget, from [what], e.g. a drawable or a cover's bitmap, as Glance names it. */
+    private fun drawn(what: String) = GlanceNodeMatcher<MappedNode>("draws $what") { node ->
+        node.value.emittable.toString().let { it.startsWith("EmittableImage(") && what in it }
+    }
+
+    private fun drawn(@DrawableRes id: Int) = drawn("resId=$id")
+
     @Test
     fun recognizedSongWidgetUsesArtistWithoutASourceService() {
         val url = "https://www.google.com/search?q=A%20Song%20by%20Example%20Band"
@@ -82,6 +98,14 @@ class CrosstuneWidgetTest {
     fun oneRowTallItsJustTheButtonForTheCopiedLink() = widget(CrosstuneWidget.PILL, listOf(song)) {
         onNode(hasText("Song")).assertDoesNotExist()
         onAllNodes(hasAnyDescendant(hasText(app.getString(R.string.shortcut_paste_short)))).assertAny(hasStartActivityClickAction(paste))
+        // The logo, in the app's two colors, marks it as Crosstune's.
+        onAllNodes(hasStartActivityClickAction(paste) and hasAnyDescendant(drawn(R.drawable.ic_logo_note)) and hasAnyDescendant(drawn(R.drawable.ic_logo_arrow))).assertCountEquals(1)
+    }
+
+    @Test
+    fun justTallAndWideEnoughItShowsRecentAndTheAppsName() = widget(DpSize(CrosstuneWidget.FULL_ROW_MIN_WIDTH, CrosstuneWidget.LIST_MIN_HEIGHT), listOf(song)) {
+        onNode(hasText("Song")).assertExists()
+        onNode(hasText(app.getString(R.string.app_name))).assertExists()
     }
 
     @Test
@@ -95,6 +119,12 @@ class CrosstuneWidgetTest {
             .assertAny(hasStartActivityClickAction(Intent(MainActivity.ACTION_OPEN_RECENT, song.url.toUri()).setClass(app, MainActivity::class.java)))
         onAllNodes(hasAnyDescendant(hasText("Song")))
             .assertAny(hasStartActivityClickAction(Intent(Intent.ACTION_VIEW, song.url.toUri()).setClass(app, MainActivity::class.java)))
+        // ▶ itself says what it opens, as what TalkBack reads for the button.
+        onAllNodes(hasContentDescription(app.getString(R.string.history_open, "Song")) and
+            hasStartActivityClickAction(Intent(MainActivity.ACTION_OPEN_RECENT, song.url.toUri()).setClass(app, MainActivity::class.java))).assertCountEquals(1)
+        // Each song with its cover, or a note where it has none.
+        onAllNodes(drawn("BitmapImageProvider")).assertCountEquals(1)
+        onAllNodes(drawn(R.drawable.ic_music_note)).assertCountEquals(1)
     }
 
     @Test
@@ -104,6 +134,12 @@ class CrosstuneWidgetTest {
         onAllNodes(hasAnyDescendant(hasContentDescription(app.getString(R.string.widget_lyrics_label)))).assertAny(hasStartActivityClickAction(MainActivity.lyricsIntent(app)))
         onAllNodes(hasAnyDescendant(hasText(app.getString(R.string.app_name))))
             .assertAny(hasStartActivityClickAction(Intent(app, MainActivity::class.java)))
+    }
+
+    @Test
+    fun twoColumnsWideTheLogoIsWhatOpensTheApp() = widget(CrosstuneWidget.NARROW_LIST, listOf(song)) {
+        onAllNodes(hasStartActivityClickAction(Intent(app, MainActivity::class.java)) and
+            hasAnyDescendant(drawn(R.drawable.ic_logo_note)) and hasAnyDescendant(drawn(R.drawable.ic_logo_arrow))).assertCountEquals(1)
     }
 
     @Test
@@ -188,7 +224,10 @@ class CrosstuneWidgetTest {
     fun theWidgetDrawsForTheLauncher() = runBlocking {
         HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
             .add(HistoryEntry(MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1"), MusicMetadata("Track", "Band")))
-        assertNotNull(CrosstuneWidgetReceiver().glanceAppWidget.compose(app, size = CrosstuneWidget.LIST))
+        val views = checkNotNull(CrosstuneWidgetReceiver().glanceAppWidget.compose(app, size = CrosstuneWidget.LIST))
+        // In the app's colors, with its name over Recent.
+        val launcher = views.apply(app, FrameLayout(app))
+        assertTrue(launcher.descendants().filterIsInstance<TextView>().any { it.text.toString() == app.getString(R.string.app_name) })
         assertTrue(CrosstuneWidgetReceiver().glanceAppWidget is CrosstuneWidget)
     }
 
@@ -288,10 +327,22 @@ class CrosstuneWidgetTest {
 
     @Test
     fun theOneTapWidgetsDrawForTheLauncherAndAllRedraw() = runBlocking {
-        assertNotNull(RecognizeWidgetReceiver().glanceAppWidget.compose(app, size = DpSize(40.dp, 40.dp)))
-        assertNotNull(LyricsWidgetReceiver().glanceAppWidget.compose(app, size = DpSize(40.dp, 40.dp)))
+        for ((receiver, label) in listOf(
+            RecognizeWidgetReceiver() to R.string.widget_recognize_label,
+            LyricsWidgetReceiver() to R.string.widget_lyrics_label
+        )) {
+            val views = receiver.glanceAppWidget.compose(app, size = DpSize(40.dp, 40.dp))
+            val launcher = views.apply(app, FrameLayout(app))
+            val described = launcher.descendants().single { it.contentDescription == app.getString(label) }
+            assertTrue("The button has a visible icon", described.descendants().filterIsInstance<ImageView>().any { it.drawable != null })
+        }
         // With none placed, there's nothing to redraw, and nothing goes wrong.
         CrosstuneWidget.updateAllWidgets(app)
+    }
+
+    private fun View.descendants(): Sequence<View> = sequence {
+        yield(this@descendants)
+        if (this@descendants is ViewGroup) children.forEach { yieldAll(it.descendants()) }
     }
 
     private fun sha256(text: String) =

@@ -5,6 +5,7 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,10 +64,13 @@ class BigDownloadsTest {
 
         app.useNetwork(NETWORK_MOBILE)
         assertNull(singing.hear(null, null))
+        assertFalse(singing.fetchModelIfAllowed())
         assertEquals(emptyList<String>(), fake.requestedUrls)
 
         app.useNetwork(NETWORK_WIFI)
         assertNull(singing.hear(null, null))
+        assertEquals(emptyList<String>(), fake.requestedUrls)
+        assertFalse(singing.fetchModelIfAllowed())
         assertEquals(listOf(WhisperModel.URL), fake.requestedUrls)
     }
 }

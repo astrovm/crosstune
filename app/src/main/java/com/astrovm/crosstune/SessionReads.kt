@@ -153,6 +153,7 @@ internal val MediaController.playbackStateNow: PlaybackState? get() = SessionRea
  * same way. Each is told in the order it started listening, as Android tells callbacks.
  */
 internal class SharedSessions(private val sessions: MediaSessionManager) {
+    val lengths = SessionLengths()
     private val handler = Handler(Looper.getMainLooper())
     private val lock = Any()
 

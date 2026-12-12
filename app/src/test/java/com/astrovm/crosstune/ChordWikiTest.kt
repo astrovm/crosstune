@@ -42,6 +42,30 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 class ChordWikiTest {
     @Test
+    fun theActivityUsesItsBrowserToReadAChordPage() {
+        val screen = Robolectric.buildActivity(Activity::class.java).setup()
+        try {
+            val activity = screen.get()
+            val browser = MainActivity.chordWikiFactory(activity)
+            var result: Result<String>? = null
+            val reading = CoroutineScope(Dispatchers.Main).launch { result = runCatching { browser.page("https://ja.chordwiki.org/") } }
+            try {
+                shadowOf(Looper.getMainLooper()).idle()
+                val web = findWeb(activity.window.decorView)
+                answer(web, page(source = "[G]海", hasEditor = true))
+                shadowOf(Looper.getMainLooper()).idle()
+
+                assertEquals("[G]海", result?.getOrNull())
+                assertNull(web.parent)
+            } finally {
+                reading.cancel()
+            }
+        } finally {
+            screen.destroy()
+        }
+    }
+
+    @Test
     fun replacingTheHostMovesItsPageToTheNewHostAndAnOldDetachCannotClearIt() {
         val first = Robolectric.buildActivity(Activity::class.java).setup().get()
         val second = Robolectric.buildActivity(Activity::class.java).setup().get()

@@ -69,6 +69,24 @@ class PatternsOnThePhoneTest {
         assertEquals("a" to emptySet<RegexOption>(), PatternsProbe.read(PatternsProbe.line("A.kt:1", "a", emptySet())))
     }
 
+    @Test
+    fun anArtistSeparatorOnTheJvmUsesThePhoneRules() {
+        val separator = AppPatterns.ofApp().found.single { it.where.startsWith("SongNames.kt:") && "|\\bx\\b|" in it.pattern.pattern() }
+        val pattern = separator.pattern.pattern()
+        val options = PatternsProbe.options(separator.pattern.flags())
+        val titles = listOf("Band\u3000feat. X", "Band ft\u0085Guest", "featur\u0130ng X", "x\u00ady")
+        val onPhone = listOf("4,11;11,12;", "4,8;", "9,11;", "")
+        assertEquals(onPhone, titles.map { PatternsProbe.spans(phoneRegex(pattern, options, onIcu = false), it) })
+    }
+
+    @Test
+    fun perTitleMatchesKeepTheSeparatorsAndLineBreaksReadable() {
+        assertEquals(
+            listOf("2,3;3,4;\ta\\t!!\\n", "\t\\r\\\\"),
+            PatternsProbe.matchRows(Regex("!"), listOf("a\t!!\n", "\r\\")),
+        )
+    }
+
     /** A pattern of the app's: where it is, and what it finds here, written out by [phoneRegex]. */
     private data class Here(val where: String, val digest: String)
 

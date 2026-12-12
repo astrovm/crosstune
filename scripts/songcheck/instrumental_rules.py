@@ -37,7 +37,11 @@ OFF_VOCAL_AT_END = re.compile(
 )
 SING_ALONG = re.compile(r"karaoke|カラオケ|\bmade popular by\b|\blyrics?\b|\bsing[- ]?along\b|\bminus one\b|\bbacking track\b", re.IGNORECASE)
 COVER_WORDS = r"\bcover(?:ed)?\b|\bin the style of\b|\boriginally (?:performed )?by\b|\bmade famous by\b|カバー|歌ってみた|翻唱|커버"
-COVER = [re.compile(r"[(\[【][^)\]】]*(?:" + COVER_WORDS + r")[^)\]】]*[)\]】]", re.IGNORECASE), re.compile(r"\s[-–]\s[^-–]*(?:" + COVER_WORDS + r").*$", re.IGNORECASE)]
+# A cover's tag, in brackets, 〔〕 too, or after a dash between spaces or an em dash however it's spaced, as SongNames.coverOf reads it.
+COVER = [
+    re.compile(r"[(\[【〔][^)\]】〕]*(?:" + COVER_WORDS + r")[^)\]】〕]*[)\]】〕]", re.IGNORECASE),
+    re.compile(r"(?:\s[-–]\s|(?<=.)—)[^-–—]*(?:" + COVER_WORDS + r").*$", re.IGNORECASE),
+]
 INSTRUMENTAL_GENRES = {"Instrumental", "インストゥルメンタル", "演奏曲", "Instrumentale"}
 SAME_LENGTH_S = 3.0
 

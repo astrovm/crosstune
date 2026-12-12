@@ -170,6 +170,14 @@ class LinkResolverTest {
         assertEquals(AppError.NOT_FOUND, (resolve("https://soundcloud.com/band/song") as Resolution.Failed).error)
     }
 
+    @Test
+    fun status500SaysTheServiceIsUnavailable() {
+        respond("Server error", code = 500)
+        val result = resolve("https://www.deezer.com/track/1") as Resolution.Failed
+        assertEquals(AppError.SERVICE_UNAVAILABLE, result.error)
+        assertEquals("https://www.deezer.com/track/1", result.link?.url)
+    }
+
     /** YouTube Music's answer about video [id], as its next song list has it. */
     private fun nextFor(id: String, title: String, byline: String, length: String, type: String) =
         """{"contents":{"panel":{"contents":[{"playlistPanelVideoRenderer":{"videoId":"other","title":{"runs":[{"text":"Another"}]}}},
@@ -317,7 +325,7 @@ class LinkResolverTest {
 
     @Test
     fun spotifyPlaylistsReadTheirSongsFromTheEmbedPageWhenItCanBeRead() {
-        val page = """<meta property="og:title" content="Mix | Spotify">"""
+        val page = """<meta property="og:title" content="Mix | Spotify"><meta name="music:song_count" content="1">"""
         val embed = """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"trackList":[{"title":"One","subtitle":"Band"}]}}}}}}</script>"""
         fun serve(embedResponse: (Request) -> okhttp3.Response) {
             fake.handler = { request -> if (request.url.encodedPath.startsWith("/embed/")) embedResponse(request) else FakeSpotify.html(request, page) }
@@ -325,12 +333,14 @@ class LinkResolverTest {
         val link = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
 
         serve { FakeSpotify.html(it, embed) }
-        assertEquals(listOf(MusicMetadata("One", "Band")), (resolve(link) as Resolution.Resolved).metadata.tracks)
+        val complete = (resolve(link) as Resolution.Resolved).metadata
+        assertEquals(listOf(MusicMetadata("One", "Band")), complete.tracks)
+        assertEquals(null, complete.trackCount)
         assertTrue(fake.requestedUrls.contains("https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M"))
 
         // Without the songs, the playlist still resolves.
         serve { FakeSpotify.html(it, "", code = 404) }
-        assertEquals(MusicMetadata("Mix", "", ItemType.PLAYLIST), (resolve(link) as Resolution.Resolved).metadata)
+        assertEquals(MusicMetadata("Mix", "", ItemType.PLAYLIST, trackCount = 1), (resolve(link) as Resolution.Resolved).metadata)
         serve { FakeSpotify.brokenBody(it) }
         assertEquals(emptyList<MusicMetadata>(), (resolve(link) as Resolution.Resolved).metadata.tracks)
         serve { FakeSpotify.html(it, """<script id="__NEXT_DATA__" type="application/json">{nope</script>""") }

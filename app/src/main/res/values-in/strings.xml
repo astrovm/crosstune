@@ -95,7 +95,7 @@
     <string name="keep_offline_label">Unduh</string>
     <string name="keep_offline">Simpan untuk offline</string>
     <string name="kept_offline">Disimpan untuk offline. Ketuk untuk menghapus</string>
-    <string name="keeping_offline">Menyimpan untuk offline lewat Wi-Fi</string>
+    <string name="keeping_offline">Menyimpan untuk offline lewat jaringan tidak terukur</string>
     <string name="offline_out_of_space">Ruang untuk offline habis. Naikkan batasnya di Setelan</string>
     <string name="setting_offline_space">Ruang untuk lagu offline</string>
     <string name="setting_offline_likes">Unduh juga di aplikasi musikmu</string>

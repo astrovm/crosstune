@@ -96,7 +96,7 @@
     <string name="keep_offline_label">ダウンロード</string>
     <string name="keep_offline">オフライン用に保存</string>
     <string name="kept_offline">オフライン用に保存済み。タップで削除</string>
-    <string name="keeping_offline">Wi-Fi でオフライン用に保存中</string>
+    <string name="keeping_offline">従量制でないネットワークでオフライン用に保存中</string>
     <string name="offline_out_of_space">オフライン用の空きがありません。設定で上限を上げてください</string>
     <string name="setting_offline_space">オフラインの曲に使う容量</string>
     <string name="setting_offline_likes">音楽アプリにもダウンロード</string>

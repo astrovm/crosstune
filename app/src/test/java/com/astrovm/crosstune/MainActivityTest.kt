@@ -39,10 +39,16 @@ import android.os.SystemClock
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.content.pm.PackageInfo
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.content.pm.verify.domain.DomainVerificationUserState
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.compose.ui.test.performTextInput
@@ -51,6 +57,7 @@ import android.os.Looper
 import android.Manifest
 import android.provider.Settings
 import android.view.textclassifier.TextClassifier
+import androidx.core.view.WindowCompat
 import android.text.SpannableString
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -99,11 +106,17 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
+import androidx.compose.ui.unit.DpSize
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CoroutineScope
+import androidx.glance.appwidget.runComposition
+import androidx.glance.ExperimentalGlanceApi
 import org.junit.Test
 import kotlin.concurrent.thread
 import kotlinx.coroutines.runBlocking
@@ -137,6 +150,7 @@ class MainActivityTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         MainActivity.httpClientFactory = { fake.client() }
         // What Android says about apps and links is read as the screen asks, so each step sees it.
         MainActivity.systemDispatcher = Dispatchers.Unconfined
@@ -172,6 +186,92 @@ class MainActivityTest {
 
     // region helpers
 
+    @Test
+    fun theQueueAndSleepTimerStayWithTheAppAcrossScreens() {
+        val phone = FakePlayback()
+        MainActivity.playbackFactory = { phone }
+        val screen = android.content.ContextWrapper(app)
+        val queue = MainActivity.playQueue(screen)
+        val order = MainActivity.queueOrder(screen)
+        val timer = MainActivity.sleepTimer(screen)
+        val song = MusicMetadata("Playing", "Band")
+        val music = MusicService.YOUTUBE_MUSIC
+        runBlocking { queue.play(listOf(song), music, music.packageName, 1, listOf(song)) }
+        val savedQueue = File(app.noBackupFilesDir, "play_queue.json")
+        assertTrue(savedQueue.exists())
+        order.move(Following(
+            PlaybackClock(0, 0, 1f, false), "YouTube Music", canSeek = true, appPackage = music.packageName,
+            upNext = listOf(Queued("First", "Band", 1), Queued("Second", "Band", 2))
+        ), 1, 0)
+        val ordered = order.ordering(phone)
+        ordered.skip(song, next = true)
+        assertEquals(listOf(2L), phone.queuedPlayed)
+        timer.after(5)
+        assertSame(queue, MainActivity.playQueue(app))
+        assertSame(order, MainActivity.queueOrder(app))
+        assertSame(timer, MainActivity.sleepTimer(app))
+        assertNotNull(timer.set.value)
+
+        val anotherApp = object : android.content.ContextWrapper(app) {
+            override fun getApplicationContext(): Context = this
+        }
+        assertNotSame(queue, MainActivity.playQueue(anotherApp))
+        assertNotSame(order, MainActivity.queueOrder(anotherApp))
+        assertNotSame(timer, MainActivity.sleepTimer(anotherApp))
+        assertFalse(savedQueue.exists())
+        ordered.skip(song, next = true)
+        assertEquals(listOf(2L), phone.queuedPlayed)
+        assertEquals(listOf(true), phone.skips)
+        assertNull(timer.set.value)
+    }
+
+    @Test
+    fun theBackgroundPlaylistKeepsTheAppVersionAndTheCurrentWakeChoice() {
+        val service = MusicService.SPOTIFY
+        val phone = FakePlayback().apply { access = true; unlocked = false; lockless = true }
+        MainActivity.playbackFactory = { phone }
+        val version = "v4.5.6"
+        shadowOf(app.packageManager).getInternalMutablePackageInfo(app.packageName).versionName = version
+        val agents = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val secondId = "2secondBBBBBBBBBBBBBBB"
+        val thirdId = "3thirdCCCCCCCCCCCCCCCC"
+        fake.handler = { request ->
+            if (request.url.host == "musicbrainz.org") agents += request.header("User-Agent").orEmpty()
+            when {
+                request.url.host == "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+                request.url.encodedPath == "/ws/2/artist" -> FakeSpotify.html(request, """{"artists":[{"id":"band","name":"Band"}]}""")
+                request.url.host == "musicbrainz.org" -> FakeSpotify.html(request, """{"relations":[{"url":{"resource":"https://open.spotify.com/artist/6hp2uD84OrQ3u3ukmTjLz2"}}]}""")
+                else -> FakeSpotify.html(request, FakeSpotify.artistPage("Band", Triple("Second Song", secondId, 200), Triple("Third Song", thirdId, 180)))
+            }
+        }
+        shadowOf(app.packageManager).installPackage(installedApp(service.packageName, "Spotify"))
+        launch()
+
+        val songs = listOf("First Song", "Second Song", "Third Song").map { MusicMetadata(it, "Band") }
+        val queue = MainActivity.playQueue(app)
+        val playing = phone.inApp(service.packageName)
+        fun tracksAdvance(song: MusicMetadata, from: Long) {
+            composeRule.runOnIdle { playing.value = AppPlays(song, from) }
+            composeRule.runOnIdle { playing.value = AppPlays(MusicMetadata("An album track", "Band"), from + 1) }
+        }
+        try {
+            runBlocking { queue.play(songs, service, service.packageName, 1, listOf(songs.first())) }
+            tracksAdvance(songs[0], 3)
+            waitUntil { phone.opened.size == 1 }
+            assertEquals(service.packageName to "https://open.spotify.com/track/$secondId", phone.opened.single())
+            assertEquals(setOf("Crosstune/$version (https://github.com/astrovm/crosstune)"), agents.toSet())
+            assertEquals(0, phone.woken)
+
+            prefs().edit().putBoolean(MainViewModel.KEY_WAKES_FOR_NEXT_SONG, true).commit()
+            tracksAdvance(songs[1], 5)
+            waitUntil { phone.opened.size == 2 }
+            assertEquals(service.packageName to "https://open.spotify.com/track/$thirdId", phone.opened.last())
+            assertEquals(1, phone.woken)
+        } finally {
+            queue.stop()
+        }
+    }
+
     /** What the Quick Settings tile and launcher shortcut send. */
     /**
      * Waits for [condition], meanwhile running what background work hands back to the main thread,
@@ -179,7 +279,7 @@ class MainActivityTest {
      * found in the background never reached the screen.
      */
     private fun waitUntil(timeoutMs: Long, condition: () -> Boolean) =
-        composeRule.waitUntil(timeoutMs) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
+        composeRule.waitUntilRunningMain(timeoutMs, condition)
 
     private fun pasteIntent() =
         Intent(MainActivity.ACTION_PASTE_FROM_CLIPBOARD).setClassName(app, MainActivity.PASTE_ALIAS)
@@ -309,7 +409,8 @@ class MainActivityTest {
         fun shown() = resultActionText(text).let { action ->
             composeRule.onAllNodesWithTextCount(action) > 0 || composeRule.onAllNodes(hasContentDescription(action)).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.waitUntil("'$text' shown", TIMEOUT_MS) { shown() }
+        try { composeRule.waitUntilRunningMain(TIMEOUT_MS) { shown() } } catch (_: Throwable) {}
+        assertTrue("'$text' not shown", shown())
     }
 
     /** An icon that says [description] to screen readers, in place of words on screen. */
@@ -411,6 +512,7 @@ class MainActivityTest {
         })
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://www.deezer.com/track/123", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
+        assertEquals(listOf("open_in:DEEZER"), shadowOf(app.getSystemService(ShortcutManager::class.java)).reportedShortcutsUsed)
         // Deezer has no cover for it, so Apple's is looked for too.
         assertTrue(fake.requestedUrls.all { it.startsWith("https://api.deezer.com/search") || it.startsWith("https://itunes.apple.com/search") })
     }
@@ -1596,6 +1698,83 @@ class MainActivityTest {
     }
 
     @Test
+    fun playAllSendsBothLiveRecordingsToTidalByTheirOwnIds() {
+        val phone = requestTidalList()
+        val tidal = MusicService.TIDAL.packageName
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata("Thunderstruck (Live - 1991)", "AC/DC"), 35986331) }
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 35986331) }
+        waitUntil { phone.linksAsked.size == 2 }
+        assertEquals("https://tidal.com/browse/track/35986351", phone.linksAsked.last())
+        // The phone can sleep through the first preview. On return, only the next track is visible.
+        val second = MusicMetadata("Highway to Hell (Live - 1991)", "AC/DC", recordingId = "$tidal:TRACK::35986351")
+        composeRule.runOnIdle { phone.onThePhone = Heard.Song(second, null, app = tidal) }
+        composeRule.waitForIdle()
+        assertEquals(second.title, model().uiState.player?.song?.title)
+    }
+
+    @Test
+    fun playAllOpensTheMatchedTidalLinkIfAnotherEditionKeepsPlaying() {
+        val phone = requestTidalList(previousId = 444)
+        composeRule.runOnIdle { phone.inApp(MusicService.TIDAL.packageName).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 444) }
+        composeRule.waitForIdle()
+        assertEquals(1, phone.linksAsked.size)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 1_000))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://tidal.com/browse/track/35986331", nextStartedActivity()?.dataString)
+        composeRule.runOnIdle { phone.inApp(MusicService.TIDAL.packageName).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 444) }
+        assertEquals(1, phone.linksAsked.size)
+    }
+
+    @Test
+    fun playAllWaitsForTidalToChangeEditionsBeforeFollowingTheList() {
+        val phone = requestTidalList(previousId = 444)
+        val tidal = MusicService.TIDAL.packageName
+        val first = MusicMetadata("Thunderstruck (Live - 1991)", "AC/DC", recordingId = "$tidal:TRACK::35986331")
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(first, 35986331) }
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 35986331) }
+        waitUntil { phone.linksAsked.size == 2 }
+        assertEquals("https://tidal.com/browse/track/35986351", phone.linksAsked.last())
+        assertNull(nextStartedActivity())
+    }
+
+    private fun requestTidalList(previousId: Long? = null): FakePlayback {
+        val tidal = MusicService.TIDAL.packageName
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        prefs().edit().putString("default_target", "TIDAL").commit()
+        shadowOf(app.packageManager).installPackage(installedApp(tidal, "TIDAL"))
+        // Deezer playlist 16080573863. Asked by name, TIDAL played the two studio recordings instead.
+        val first = "Thunderstruck (Live - 1991)"
+        val second = "Highway to Hell (Live - 1991)"
+        if (previousId != null) {
+            val other = MusicMetadata(first, "AC/DC", recordingId = "$tidal:TRACK::$previousId")
+            phone.inApp(tidal).value = AppPlays(other, previousId)
+        }
+        fake.handler = { request ->
+            val body = when (request.url.queryParameter("isrc")) {
+                "AUAP09200021" -> """{"items":[{"id":35986331,"title":"Thunderstruck","version":"Live - 1991","artist":{"name":"AC/DC"},"duration":395,"explicit":false}]}"""
+                "AUAP09200018" -> """{"items":[{"id":35986351,"title":"Highway to Hell","version":"Live - 1991","artist":{"name":"AC/DC"},"duration":234,"explicit":false}]}"""
+                else -> """{"title":"ACDC","tracks":{"data":[
+                    {"title":"$first","artist":{"name":"AC/DC"},"duration":394,"isrc":"AUAP09200021","explicit_lyrics":false},
+                    {"title":"$second","artist":{"name":"AC/DC"},"duration":233,"isrc":"AUAP09200018","explicit_lyrics":false}]}}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        launch()
+        resolveTyped("https://www.deezer.com/playlist/16080573863")
+        waitForText(first)
+        if (previousId != null) {
+            val previous = checkNotNull(phone.inApp(tidal).value).song
+            val tracks = listOf(previous, MusicMetadata("Old list", "Band"))
+            runBlocking { MainActivity.playQueue(app).play(tracks, MusicService.TIDAL, tidal, 1, listOf(previous)) }
+        }
+        click(string(R.string.play_all_in, string(MusicService.TIDAL.labelRes)))
+        waitUntil { phone.linksAsked.isNotEmpty() }
+        assertEquals("https://tidal.com/browse/track/35986331", phone.linksAsked.single())
+        return phone
+    }
+
+    @Test
     fun aPlaylistPlaysSongBySongInAnAppThatTakesNoList() {
         val tidal = MusicService.TIDAL.packageName
         val phone = FakePlayback().apply { access = true }
@@ -1789,10 +1968,14 @@ class MainActivityTest {
         val spotify = MusicService.SPOTIFY.packageName
         val phone = FakePlayback().apply { access = true }
         MainActivity.playbackFactory = { phone }
+        val version = "v9.8.7"
+        shadowOf(app.packageManager).getInternalMutablePackageInfo(app.packageName).versionName = version
+        val musicBrainzAgents = java.util.concurrent.CopyOnWriteArrayList<String>()
         prefs().edit().putString("default_target", "SPOTIFY").commit()
         val first = "1firstAAAAAAAAAAAAAAAA"
         val second = "2secondBBBBBBBBBBBBBBB"
         fake.handler = { request ->
+            if (request.url.host == "musicbrainz.org") musicBrainzAgents += request.header("User-Agent").orEmpty()
             when {
                 request.url.host == "api.deezer.com" -> FakeSpotify.html(
                     request,
@@ -1812,6 +1995,7 @@ class MainActivityTest {
         click(string(R.string.play_all_in, string(MusicService.SPOTIFY.labelRes)))
         waitUntil { phone.opened.isNotEmpty() }
         assertEquals(spotify to "https://open.spotify.com/track/$first", phone.opened.single())
+        assertEquals(setOf("Crosstune/$version (https://github.com/astrovm/crosstune)"), musicBrainzAgents.toSet())
         composeRule.runOnIdle { phone.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime()), "Spotify", canSeek = true, appPackage = spotify) }
         composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("First Song", "Band"), 3) }
         composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("Album Song", "Band"), 4) }
@@ -1848,7 +2032,8 @@ class MainActivityTest {
     @Test
     fun aYouTubePlaylistOpensAsItselfInYouTubeMusic() {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
-        fake.handler = { request -> FakeSpotify.html(request, """<meta property="og:title" content="Road Trip">""") }
+        // Its songs are known, yet it opens as the one list rather than as its songs to pick from.
+        youtubeSongPlaylist()
         launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI")))
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://music.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
@@ -2299,6 +2484,41 @@ class MainActivityTest {
     }
 
     @Test
+    fun aRecentDeezerSongOpensItsOwnRecordingInsteadOfAnOldExplicitMatch() {
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).putString(
+            HistoryStore.KEY_HISTORY,
+            """[{"service":"DEEZER","type":"TRACK","id":"123","url":"https://www.deezer.com/track/123","title":"Song",
+                "artist":"Band","album":"Record","length":186000,"destinations":{"TIDAL":{
+                "url":"https://tidal.com/browse/track/2","exact":true,"matchingEnabled":true,"matcher":29}}}]"""
+        ).commit()
+        var offline = true
+        fake.handler = { request ->
+            val body = when {
+                request.url.encodedPath == "/track/123" && offline -> throw IOException("offline")
+                request.url.encodedPath == "/track/123" -> """{"title":"Song","artist":{"name":"Band"},"duration":186,"explicit_lyrics":false,"isrc":"US0000000001"}"""
+                request.url.queryParameter("isrc") == "US0000000001" ->
+                    """{"items":[{"id":1,"title":"Song","artists":[{"name":"Band"}],"duration":186,"explicit":false}]}"""
+                else -> "{}"
+            }
+            FakeSpotify.html(request, body)
+        }
+        launch()
+        fun open(): String? {
+            click(string(R.string.history_open, "Song"))
+            waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+            return checkNotNull(nextStartedActivity()).dataString
+        }
+        assertEquals("https://listen.tidal.com/search?q=Song%20Band", open())
+        offline = false
+        assertEquals("https://tidal.com/browse/track/1", open())
+        val saved = HistoryStore(prefs()).load().single()
+        assertEquals(false to "US0000000001", saved.metadata.explicit to saved.metadata.isrc)
+        assertTrue(saved.albumChecked)
+        assertEquals("https://tidal.com/browse/track/1", open())
+        assertEquals(1, fake.requestedUrls.count { it.toHttpUrl().queryParameter("isrc") != null })
+    }
+
+    @Test
     fun aRecentAlbumOpenedInItsOwnAppIsAskedItsEditionOnce() {
         // Opened on Deezer itself, nothing found is kept after, so only the check itself tells Recent it's done.
         keepDamnAsBeforeEditionsCounted()
@@ -2372,6 +2592,24 @@ class MainActivityTest {
     @Test
     fun aRecentAlbumFoundBeforeLinksCountedIsLookedUpAgain() =
         assertRecentAlbumOpens(storedAt = beforeLinksCounted, opened = "https://tidal.com/browse/album/8", searches = 1)
+
+    /**
+     * PR #1473: what was found before a credit's guests and separators were read in wide and styled letters, and before a
+     * separator that starts a credit was read as part of its name, as "X JAPAN", is found again, even at the last version
+     * main kept anything at.
+     */
+    @Test
+    fun aRecentAlbumFoundBeforeWideCreditsWereReadIsLookedUpAgain() =
+        assertRecentAlbumOpens(storedAt = HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION, opened = "https://tidal.com/browse/album/8", searches = 1)
+
+    @Test
+    fun aRecentTidalAlbumSavedAt21IsLookedUpAgain() {
+        val expected = "https://tidal.com/browse/album/8"
+        assertRecentAlbumOpens(storedAt = 21, opened = expected, searches = 1)
+        assertEquals(MATCH_VERSION, recentRecordsVersion())
+        assertEquals(expected, openRecentRecord())
+        assertEquals(1, recordSearches())
+    }
 
     @Test
     fun aRecentAlbumFoundSinceLinksCountedOpensWhatItKept() =
@@ -2509,7 +2747,7 @@ class MainActivityTest {
         val link = checkNotNull(MusicLinks.linkFor("https://soundcloud.com/band/sets/record"))
         val kept = PreparedLink("https://tidal.com/browse/album/7", exact = true, matchingEnabled = true)
         // An album's version now, on any service but TIDAL.
-        val albumsVersion = maxOf(MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
+        val albumsVersion = maxOf(BASE_MATCH_VERSION, HistoryStore.FIRST_LINK_ALBUM_MATCH_VERSION)
         HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Record", "Band", ItemType.PLAYLIST), mapOf("TIDAL" to kept)))
         val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null))
         stored.getJSONObject(0).getJSONObject("destinations").getJSONObject("TIDAL").put("matcher", albumsVersion)
@@ -2601,6 +2839,107 @@ class MainActivityTest {
         assertEquals("The Album", saved.metadata.album)
         assertEquals(retry, saved.destinationLinks["YOUTUBE_MUSIC"]?.retry)
         assertTrue(fake.requestedUrls.none { "music.youtube.com" in it })
+    }
+
+    private fun recentSavedByTheOldYouTubeMusicMatcher(url: String, exact: Boolean): String {
+        val source = "https://open.spotify.com/track/$TRACK_ID"
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).putString(HistoryStore.KEY_HISTORY, """[
+            {"type":"TRACK","id":"$TRACK_ID","url":"$source","title":"Song","artist":"Artist","destinations":{
+            "YOUTUBE_MUSIC":{"url":"$url","exact":$exact,"matchingEnabled":true,"matcher":18}}}]""").commit()
+        return source
+    }
+
+    private fun recentSongRow(title: String, album: String, id: String) = """{"musicResponsiveListItemRenderer":{
+        "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$title"}]}}},
+        {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Artist • $album • 1:30"}]}}}],
+        "playlistItemData":{"videoId":"$id"}}}"""
+
+    private fun answerRecentSong(request: okhttp3.Request): okhttp3.Response =
+        FakeSpotify.html(request, """{"contents":[${recentSongRow("Song", "Studio", "studio00000")}]}""")
+
+    @Test
+    fun recentReplacesTheOldKaraokeAnswerWithTheSong() {
+        val old = "https://music.youtube.com/watch?v=karaoke0000"
+        val source = recentSavedByTheOldYouTubeMusicMatcher(old, exact = true)
+        val karaoke = recentSongRow("ソング (カラオケ)", "Karaoke Picks", "karaoke0000")
+        val studio = recentSongRow("Song", "Studio", "studio00000")
+        fake.handler = { request ->
+            val response = when {
+                request.url.host == "music.youtube.com" -> """{"contents":[$karaoke,$studio]}"""
+                request.url.host == "itunes.apple.com" && request.url.queryParameter("country") == "US" ->
+                    """{"results":[{"trackId":7,"trackName":"Song","artistName":"Artist","trackTimeMillis":90000,"collectionName":"Live at Budokan"}]}"""
+                else -> """{"results":[]}"""
+            }
+            FakeSpotify.html(request, response)
+        }
+        launch()
+        fun openSong(): String? {
+            click(string(R.string.history_open, "Song"))
+            waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+            return nextStartedActivity()?.dataString
+        }
+        fun searches() = fake.requestedUrls.count { "music.youtube.com/youtubei" in it }
+
+        val expected = "https://music.youtube.com/watch?v=studio00000"
+        assertEquals(expected, openSong())
+        val searched = searches()
+        assertTrue("YouTube Music was searched again", searched > 0)
+        val saved = HistoryStore(prefs()).load().single { it.link.url == source }.destinationLinks.getValue("YOUTUBE_MUSIC")
+        assertEquals(PreparedLink(expected, exact = true, matchingEnabled = true), saved)
+        assertEquals(expected, openSong())
+        assertEquals("The replacement keeps opening without another lookup", searched, searches())
+    }
+
+    @Test
+    fun recentLooksUpAnOldYouTubeMusicMissAgain() {
+        val source = recentSavedByTheOldYouTubeMusicMatcher("https://music.youtube.com/search?q=Song+Artist", exact = false)
+        fake.handler = ::answerRecentSong
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        composeRule.runOnIdle { model.openRecent(source) }
+        waitUntil { fake.requestedUrls.any { "music.youtube.com/youtubei" in it } }
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://music.youtube.com/watch?v=studio00000", nextStartedActivity()?.dataString)
+    }
+
+    @Test
+    fun recentKeepsAnOldYouTubeMusicAnswerOfflineUntilItCanBeReplaced() {
+        val old = "https://music.youtube.com/watch?v=karaoke0000"
+        val source = recentSavedByTheOldYouTubeMusicMatcher(old, exact = true)
+        fake.handler = { throw java.io.IOException("offline") }
+        val offline = ViewModelProvider(launch())[MainViewModel::class.java]
+        composeRule.runOnIdle { offline.openRecent(source) }
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals(old, nextStartedActivity()?.dataString)
+        assertTrue(fake.requestedUrls.any { "music.youtube.com/youtubei" in it })
+        // A write unrelated to matching must not stamp the old answer with the new matcher's version.
+        HistoryStore(prefs()).update(source, MusicMetadata("Song", "Artist", artworkUrl = "https://example.com/song.png"))
+        val stored = org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
+            .getJSONObject("destinations").getJSONObject("YOUTUBE_MUSIC")
+        assertEquals(18, stored.getInt("matcher"))
+        checkNotNull(controller).destroyAndSettle()
+        fake.handler = ::answerRecentSong
+        val online = ViewModelProvider(launch())[MainViewModel::class.java]
+        composeRule.runOnIdle { online.openRecent(source) }
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://music.youtube.com/watch?v=studio00000", nextStartedActivity()?.dataString)
+        assertEquals(YOUTUBE_SEARCH_MATCH_VERSION, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
+            .getJSONObject("destinations").getJSONObject("YOUTUBE_MUSIC").getInt("matcher"))
+    }
+
+    @Test
+    fun anOldMissShownInCrosstuneIsNotACurrentMissWhileOffline() {
+        val search = "https://music.youtube.com/search?q=Song%20Artist"
+        val source = recentSavedByTheOldYouTubeMusicMatcher(search, exact = false)
+        prefs().edit().putBoolean("links_in_crosstune", true).putBoolean("play_right_away", false).commit()
+        fake.handler = { throw IOException("offline") }
+        val model = ViewModelProvider(launch())[MainViewModel::class.java]
+        composeRule.runOnIdle { model.openRecent(source) }
+        waitUntil { fake.requestedUrls.any { "music.youtube.com/youtubei" in it } }
+        composeRule.runOnIdle {
+            assertFalse(model.uiState.resultMissing)
+            assertEquals(search, model.destinationUrl())
+            assertEquals(18, HistoryStore(prefs()).load().single().destinationLinks["YOUTUBE_MUSIC"]?.olderMatcher)
+        }
     }
 
     @Test
@@ -2753,6 +3092,14 @@ class MainActivityTest {
         waitForText(string(R.string.not_found_on, string(R.string.target_deezer)))
         assertTextAbsent(string(R.string.open_in_spotify))
         assertNull(nextStartedActivity())
+        composeRule.runOnIdle {
+            val prompt = checkNotNull(org.robolectric.shadows.ShadowDialog.getLatestDialog()) as androidx.activity.ComponentDialog
+            prompt.onBackPressedDispatcher.onBackPressed()
+        }
+        assertNull(ViewModelProvider(activity)[MainViewModel::class.java].uiState.notFoundOffer)
+        assertNull(nextStartedActivity())
+        composeRule.onNodeWithText("First Song").performScrollTo().performClick()
+        waitForText(string(R.string.not_found_on, string(R.string.target_deezer)))
         click(string(R.string.search_anyway, string(R.string.target_deezer)))
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://www.deezer.com/search/First%20Song%20Band", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
@@ -2795,7 +3142,7 @@ class MainActivityTest {
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
         savePlaylist((1..51).map { MusicMetadata("Song $it", "Band") })
         // Every song was found before, so only the playlist is asked of YouTube.
-        val found = (1..51).joinToString(",") { """["find@$MATCH_VERSION|YOUTUBE_MUSIC|TRACK|Song $it|Band|","https://music.youtube.com/watch?v=video${it.toString().padStart(6, '0')}"]""" }
+        val found = (1..51).joinToString(",") { """["find@${matchVersion(MusicService.YOUTUBE_MUSIC, ItemType.TRACK)}|YOUTUBE_MUSIC|TRACK|Song $it|Band|","https://music.youtube.com/watch?v=video${it.toString().padStart(6, '0')}"]""" }
         java.io.File(app.cacheDir, "lookups.json").writeText("[$found]")
         var asked = ""
         fake.handler = { request ->
@@ -2846,6 +3193,15 @@ class MainActivityTest {
         val url = "https://www.youtube.com/playlist?list=PLabc123"
         savePlaylist(listOf(MusicMetadata("First Song", "Band")), MusicLink(MusicService.YOUTUBE, ItemType.PLAYLIST, "PLabc123", url))
         assertEquals("https://music.youtube.com/playlist?list=PLabc123", widgetPlays(url))
+        assertTrue(fake.requestedUrls.isEmpty())
+    }
+
+    @Test
+    fun theWidgetsPlayOnAYouTubeMusicPlaylistOpensItAsItselfInYouTube() {
+        prefs().edit().putString("default_target", "YOUTUBE").putBoolean("play_right_away", true).commit()
+        val url = "https://music.youtube.com/playlist?list=PLabc123"
+        savePlaylist(listOf(MusicMetadata("First Song", "Band")), MusicLink(MusicService.YOUTUBE_MUSIC, ItemType.PLAYLIST, "PLabc123", url))
+        assertEquals("https://www.youtube.com/playlist?list=PLabc123", widgetPlays(url))
         assertTrue(fake.requestedUrls.isEmpty())
     }
 
@@ -2916,6 +3272,7 @@ class MainActivityTest {
         assertTrue(HistoryStore(prefs()).load().isEmpty())
 
         // Clearing can be undone for a while, which brings the shortcuts back too.
+        assertTextShown(string(R.string.history_cleared))
         click(string(R.string.undo_button))
         waitUntil(TIMEOUT_MS) { dynamicShortcuts().isNotEmpty() }
         assertEquals(1, HistoryStore(prefs()).load().size)
@@ -2926,7 +3283,7 @@ class MainActivityTest {
         composeRule.waitForIdle()
         assertTextAbsent(string(R.string.undo_button))
         val model = ViewModelProvider(checkNotNull(controller) { "Expected controller to be non-null" }.get())[MainViewModel::class.java]
-        assertFalse(model.uiState.canUndoClearHistory)
+        assertNull(model.uiState.historyUndo)
         assertTrue(HistoryStore(prefs()).load().isEmpty())
     }
 
@@ -2959,11 +3316,15 @@ class MainActivityTest {
         composeRule.onNodeWithText("First").performTouchInput { swipeRight() }
         composeRule.waitForIdle()
         assertEquals(listOf("Elsewhere", "Second", "Third"), titles())
+        composeRule.mainClock.advanceTimeBy(7_000)
         // TalkBack can't swipe a row, so it has Remove instead.
         val row = composeRule.onNodeWithText("Third").fetchSemanticsNode()
         composeRule.runOnUiThread { row.config[SemanticsActions.CustomActions].single { it.label == string(R.string.remove_button) }.action() }
         composeRule.waitForIdle()
         assertEquals(listOf("Elsewhere", "Second"), titles())
+        // The first offer would have expired by now. The second has its own timeout.
+        composeRule.mainClock.advanceTimeBy(5_000)
+        composeRule.waitForIdle()
         click(string(R.string.undo_button))
         assertEquals(listOf("Elsewhere", "Second", "Third"), titles())
     }
@@ -2989,6 +3350,63 @@ class MainActivityTest {
         // Android drops shortcuts hidden from the launcher, so there they use the copied link.
         assertEquals(MainActivity.ACTION_PASTE_FROM_CLIPBOARD, checkNotNull(deezer.intent) { "Expected deezer.intent to be non-null" }.action)
         assertEquals(MainActivity.PASTE_ALIAS, checkNotNull(checkNotNull(deezer.intent) { "Expected deezer.intent to be non-null" }.component) { "Expected deezer.intent.component to be non-null" }.className)
+    }
+
+    @Test
+    fun theShareSheetsShortcutsChangeLanguageWithTheApp() {
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        respondWithTrack("No Cover", "Artist · Song")
+        launch()
+        resolveTyped()
+        waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 4 }
+        fun labels() = dynamicShortcuts().sortedBy { it.rank }.map { it.shortLabel.toString() }
+        assertEquals(listOf("No Cover", "Deezer", string(R.string.share_link_button), string(R.string.show_song_short)), labels())
+
+        openSettings()
+        composeRule.onNodeWithText(string(R.string.setting_language)).performScrollTo().performClick()
+        composeRule.onNodeWithText("Deutsch").performClick()
+        waitUntil(TIMEOUT_MS) { labels() == listOf("No Cover", "Deezer", "Link teilen", "Song zeigen") }
+        AppLanguage.set(checkNotNull(controller) { "Expected controller to be non-null" }.get(), null)
+    }
+
+    @OptIn(ExperimentalGlanceApi::class)
+    @Test
+    @Config(sdk = [26])
+    fun belowAndroid13APickedLanguageIsSavedAndTheShortcutsAndAWidgetDrawingTakeIt() {
+        prefs().edit().putString("default_target", "DEEZER").commit()
+        respondWithTrack("No Cover", "Artist · Song")
+        val activity = launch()
+        assertFalse(activity.isDestroyed)
+        resolveTyped()
+        waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 4 }
+        fun labels() = dynamicShortcuts().sortedBy { it.rank }.map { it.shortLabel.toString() }
+        val drawn = java.util.concurrent.LinkedBlockingQueue<android.widget.RemoteViews>()
+        val widget = CoroutineScope(Dispatchers.Default).launch {
+            LyricsWidget().runComposition(app, sizes = listOf(DpSize(40.dp, 40.dp))).collect { drawn.put(it) }
+        }
+        try {
+            fun says(word: String): Boolean {
+                val views = drawn.poll() ?: return false
+                return views.apply(app, android.widget.FrameLayout(app)).let { root ->
+                    generateSequence(listOf<android.view.View>(root)) { level -> level.flatMap { (it as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).map(g::getChildAt) }.orEmpty() }.ifEmpty { null } }
+                        .flatten().any { it.contentDescription?.toString() == word }
+                }
+            }
+            waitUntil(TIMEOUT_MS) { says(string(R.string.widget_lyrics_label)) }
+
+            openSettings()
+            composeRule.onNodeWithText(string(R.string.setting_language)).performScrollTo().performClick()
+            composeRule.onNodeWithText("Deutsch").performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(activity.isDestroyed)
+            // Saved by Crosstune, as Android 8 has nowhere to keep it.
+            assertEquals("de", prefs().getString("language", null))
+            waitUntil(TIMEOUT_MS) { labels() == listOf("No Cover", "Deezer", "Link teilen", "Song zeigen") }
+            waitUntil(TIMEOUT_MS) { says("Songtext") }
+        } finally {
+            widget.cancel()
+            prefs().edit().remove("language").commit()
+        }
     }
 
     @Test
@@ -3132,6 +3550,7 @@ class MainActivityTest {
     }
 
     @Test
+    @Config(sdk = [31])
     fun onlyAMusicLinkCopiedMomentsAgoIsLookedUp() {
         respondWithTrack("Copied Song", "Artist · Song")
         launch()
@@ -3159,6 +3578,47 @@ class MainActivityTest {
     }
 
     @Test
+    fun aCopiedMusicLinkIsFreshAtEitherEndOfItsTimeWindow() {
+        val copiedAt = 1_700_000_000_000L
+        val tenMinutes = 600_000L
+        assertTrue(MainActivity.isFreshCopy(copiedAt, copiedAt - 1, copiedAt))
+        assertTrue(MainActivity.isFreshCopy(copiedAt, copiedAt - 1, copiedAt + tenMinutes))
+        assertFalse(MainActivity.isFreshCopy(copiedAt, copiedAt - 1, copiedAt - 1))
+        assertFalse(MainActivity.isFreshCopy(copiedAt, copiedAt - 1, copiedAt + tenMinutes + 1))
+        assertFalse(MainActivity.isFreshCopy(copiedAt, copiedAt, copiedAt))
+    }
+
+    @Test
+    fun comingBackLooksUpLinksCopiedNowOrMinutesAgoAndNoneFromAheadOfTheClock() {
+        respondWithTrack("Copied Song", "Artist · Song")
+        val screen = launch()
+        val link = "https://open.spotify.com/track/$TRACK_ID"
+
+        // The screen reads the real clock, so each age has room to spare: the window's very ends are held above.
+        fun returnToCopy(ageMs: Long) {
+            screen.onWindowFocusChanged(false)
+            val clip = ClipData.newPlainText("copied", link)
+            app.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+            ClipDescription::class.java.getDeclaredMethod("setTimestamp", Long::class.javaPrimitiveType)
+                .invoke(clip.description, System.currentTimeMillis() - ageMs)
+            screen.onWindowFocusChanged(true)
+        }
+
+        returnToCopy(-60_000)
+        returnToCopy(660_000)
+        composeRule.waitForIdle()
+        assertResultAbsent()
+        assertTrue(fake.requestedUrls.isEmpty())
+
+        returnToCopy(540_000)
+        waitForResult()
+        click(string(R.string.clear_button))
+        assertResultAbsent()
+        returnToCopy(0)
+        waitForResult()
+    }
+
+    @Test
     fun aCopiedYouTubeVideoIsOnlyLookedUpOnceYouTubeMusicSaysItsMusic() {
         val activity = launch()
         val viewModel = ViewModelProvider(activity)[MainViewModel::class.java]
@@ -3168,8 +3628,19 @@ class MainActivityTest {
             waitUntil { fake.requestedUrls.any { it.startsWith("https://music.youtube.com/") } && !viewModel.lookingUp }
         }
         // Someone's own upload, like a vlog, is left alone, as is one YouTube Music can't tell about.
+        // Its own lookup, held, is dropped rather than waited for.
         respondNotMusic()
-        copiedVideo("jNQXAC9IVRw")
+        val held = CountDownLatch(1)
+        val notMusic = fake.handler
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/oembed") held.await(2 * TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            notMusic(request)
+        }
+        try {
+            copiedVideo("jNQXAC9IVRw")
+        } finally {
+            held.countDown()
+        }
         fake.handler = { request -> FakeSpotify.html(request, "{}") }
         copiedVideo("jNQXAC9IVRx")
         assertEquals("", viewModel.uiState.linkText)
@@ -3444,6 +3915,46 @@ class MainActivityTest {
         assertTrue(notices.activeNotifications.isEmpty())
     }
 
+    @Test
+    @Config(sdk = [33])
+    fun decliningTheReturnNoticeResumesTheSongAndClearsTheOldNotice() {
+        val service = MusicService.APPLE_MUSIC
+        val song = MusicMetadata("Fixture Song", "Fixture Artist")
+        val playback = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { playback }
+        val paused = MutableStateFlow<Following?>(null)
+        playback.appPlaying[service.packageName] = paused
+        shadowOf(app.packageManager).installPackage(installedApp(service.packageName, "Apple Music"))
+        linksShowHere()
+        prefs().edit().putString("default_target", service.name).remove(KEY_ASKED_RETURN).commit()
+        HistoryStore(prefs()).add(HistoryEntry(
+            MusicLink(MusicService.SPOTIFY, ItemType.TRACK, TRACK_ID, "https://open.spotify.com/track/$TRACK_ID"),
+            song,
+            mapOf(service.name to PreparedLink("https://music.apple.com/us/song/fixture/123", exact = true, matchingEnabled = true))
+        ))
+        ShadowSettings.setCanDrawOverlays(false)
+        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val screen = launch()
+        click(string(R.string.history_open, song.title))
+        waitForDestinationReady()
+        composeRule.runOnIdle {
+            paused.value = Following(PlaybackClock(60_000, SystemClock.elapsedRealtime(), playing = false), "Apple Music",
+                canSeek = true, appPackage = service.packageName, session = 17)
+        }
+
+        click(string(R.string.play_in_background, "Apple Music"))
+        val asked = checkNotNull(shadowOf(screen).lastRequestedPermission)
+        assertEquals(Manifest.permission.POST_NOTIFICATIONS, asked.requestedPermissions.single())
+        assertEquals("android.content.pm.action.REQUEST_PERMISSIONS", nextStartedActivity()?.action)
+        assertTrue(playback.plays.isEmpty())
+
+        postReturnNotice()
+        screen.answer(asked, PackageManager.PERMISSION_DENIED)
+        waitForDescription(string(R.string.player_playing_in, "Apple Music"))
+        assertEquals(listOf(17), playback.playedSessions.toList())
+        assertTrue(app.getSystemService(NotificationManager::class.java).activeNotifications.isEmpty())
+    }
+
     private fun postReturnNotice() {
         val notices = app.getSystemService(NotificationManager::class.java)
         notices.createNotificationChannel(NotificationChannel(RETURN_CHANNEL, "return", NotificationManager.IMPORTANCE_HIGH))
@@ -3499,6 +4010,7 @@ class MainActivityTest {
     }
 
     @Test
+    @Config(sdk = [33])
     fun manualTrackIdResolvesAndResultActionsWork() {
         respondWithTrack("Cut To The Feeling", "Carly Rae Jepsen · Song · 2017")
         val activity = launch()
@@ -3668,6 +4180,22 @@ class MainActivityTest {
     fun pasteWithAnEmptyClipboardExplains() {
         launch()
         app.getSystemService(ClipboardManager::class.java).clearPrimaryClip()
+
+        click(string(R.string.paste_button))
+
+        assertTextShown(string(R.string.error_clipboard_empty))
+        assertTrue(fake.requestedUrls.isEmpty())
+    }
+
+    @Test
+    fun pasteWithAClipThatHasNoItemsExplains() {
+        launch()
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        val clip = ClipData.newPlainText("Music link", "https://open.spotify.com/track/$TRACK_ID")
+        // The public constructor adds an item. Model a clip read back with an empty item list.
+        org.robolectric.util.ReflectionHelpers.getField<MutableList<ClipData.Item>>(clip, "mItems").clear()
+        clipboard.setPrimaryClip(clip)
+        assertEquals(0, clipboard.primaryClip?.itemCount)
 
         click(string(R.string.paste_button))
 
@@ -4020,6 +4548,11 @@ class MainActivityTest {
         launch()
         click(string(R.string.settings_button))
         composeRule.onNodeWithText(string(R.string.report_problem)).performScrollTo().performClick()
+        val dialog = hasAnyAncestor(isDialog())
+        composeRule.onNode(hasText(string(R.string.report_problem)) and dialog).assertIsDisplayed()
+        composeRule.onNode(hasText(string(R.string.report_problem_text)) and dialog).assertIsDisplayed()
+        composeRule.onNode(hasText(string(R.string.report_on_github)) and dialog).assertIsEnabled()
+        composeRule.onNode(hasText(string(R.string.report_by_email)) and dialog).assertIsEnabled()
         click(string(R.string.report_on_github))
         val issue = checkNotNull(checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.data) { "Expected nextStartedActivity().data to be non-null" }
         assertEquals("https://github.com/astrovm/crosstune/issues/new", issue.toString().substringBefore("?"))
@@ -4622,6 +5155,61 @@ class MainActivityTest {
     }
 
     @Test
+    fun lyricsFromAMusicLinkUseTheMatchedYouTubeRecordingsWords() {
+        seeMatchedYouTubeLyrics("Demo", "Band")
+    }
+
+    @Test
+    fun theRecordingsWordsCanComeFromAMatchChatGptPicksUnderAnotherName() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        fake.handler = { request -> openAi.answer(request) ?: FakeSpotify.html(request, "") }
+        val account = File(app.noBackupFilesDir, "chatgpt.json").apply { delete() }
+        val signedIn = runBlocking {
+            ChatGpt(fake.client(), account, app.packageName).signIn(open = { url ->
+                openAi.authorize = url.toHttpUrl()
+                thread { openAi.comeBack() }
+            }, timeoutMs = 5_000)
+        }
+        assertEquals(ChatGptSignInResult.SIGNED_IN, signedIn)
+        openAi.reply = { 200 to FakeOpenAi.stream("1") }
+
+        seeMatchedYouTubeLyrics("Stay With Me", "Miki Matsubara", "真夜中のドア1", "松原みき", openAi)
+        assertTrue(openAi.asked.any { "1. 真夜中のドア1 | 松原みき" in it.getJSONArray("input").getJSONObject(0).getString("content") })
+    }
+
+    /** Opens lyrics for a Spotify result, so the app must find which YouTube Music recording to ask. */
+    private fun seeMatchedYouTubeLyrics(
+        title: String, artist: String, listedTitle: String = title, listedArtist: String = artist, openAi: FakeOpenAi? = null
+    ) {
+        val video = "demo0000000"
+        val words = "These are the matching recording's words"
+        fake.handler = { request ->
+            val url = request.url
+            val body = when {
+                url.host == "open.spotify.com" -> FakeSpotify.trackPage(title, "$artist · Album · Song · 2000")
+                url.host == "lrclib.net" -> "[]"
+                url.encodedPath == "/youtubei/v1/search" -> """{"contents":[{"musicResponsiveListItemRenderer":{
+                    "flexColumns":[{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$listedTitle"}]}}},
+                    {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$listedArtist • Album • 3:20"}]}}}],
+                    "playlistItemData":{"videoId":"$video"}}}]}"""
+                url.encodedPath == "/youtubei/v1/next" && JSONObject(FakeSpotify.bodyOf(request)).optString("videoId") == video ->
+                    """{"tabs":[{"browseEndpoint":{"browseId":"MPLYt_demo"}}]}"""
+                url.encodedPath == "/youtubei/v1/browse" -> """{"contents":{"elementRenderer":{"newElement":{"type":{"componentType":{"model":{
+                    "timedLyricsModel":{"lyricsData":{"timedLyricsData":[{"lyricLine":"$words"}]}}}}}}}}}"""
+                else -> "{}"
+            }
+            openAi?.answer(request) ?: FakeSpotify.html(request, body)
+        }
+
+        launch()
+        resolveTyped()
+        click(string(R.string.lyrics_button))
+        waitForText(words)
+        val lookups = fake.requestedUrls.toList().zip(fake.requestBodies.toList())
+        assertTrue(lookups.any { (url, body) -> url.contains("/youtubei/v1/next") && JSONObject(body).optString("videoId") == video })
+    }
+
+    @Test
     fun aSongsWordsLookedUpAsItShowsAreTheOnesOpened() {
         MainActivity.lookAheadLyrics = true
         val held = java.util.concurrent.CountDownLatch(1)
@@ -4735,6 +5323,98 @@ class MainActivityTest {
         waitForDescription(string(R.string.retry_button))
         // Asked once more on the retry, since a busy service is worth asking again.
         assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.count { it.startsWith("https://lrclib.net") } >= 5)
+    }
+
+    @Test
+    @Config(shadows = [PlaybackTest.AppAsked::class])
+    fun playAsksTidalForTheCleanMatchWhenTheExplicitRecordingIsPaused() {
+        withCleanSongOnTidal(paused = 35986331) { assertTidalPlay("playFromMediaId TRACK::35986332") }
+    }
+
+    @Test
+    @Config(shadows = [PlaybackTest.AppAsked::class])
+    fun playResumesTheMatchedTidalRecordingWhereItWasPaused() {
+        withCleanSongOnTidal(paused = 35986332) { assertTidalPlay("play") }
+    }
+
+    @Test
+    @Config(shadows = [PlaybackTest.AppAsked::class])
+    fun playCanStillResumeTidalWhenItGivesOnlyTheDuration() {
+        withCleanSongOnTidal(paused = null) { assertTidalPlay("play") }
+    }
+
+    @Test
+    fun openTakesTidalToTheCleanMatchWhenTheExplicitRecordingIsPaused() {
+        withCleanSongOnTidal(paused = 35986331) {
+            installActivity(ComponentName(MusicService.TIDAL.packageName, "Main"), IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+            val open = hasContentDescription(string(R.string.open_in_tidal)) and isEnabled()
+            waitUntil { composeRule.onAllNodes(open).fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNode(open).performClick()
+            waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+            assertEquals("https://tidal.com/browse/track/35986332", checkNotNull(nextStartedActivity()).dataString)
+        }
+    }
+
+    @Test
+    @Config(shadows = [PlaybackTest.AppAsked::class])
+    fun anIgnoredTidalPlayOpensTheCleanLinkEvenIfTheExplicitEditionIsPlaying() {
+        withCleanSongOnTidal(paused = 35986331, playing = true) {
+            assertTidalPlay("playFromMediaId TRACK::35986332")
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 3_000))
+            composeRule.waitForIdle()
+            assertEquals("https://tidal.com/browse/track/35986332", nextStartedActivity()?.dataString)
+        }
+    }
+
+    private fun assertTidalPlay(expected: String) {
+        val play = string(R.string.play_in_background, "TIDAL")
+        waitUntil { composeRule.onAllNodes(hasContentDescription(play) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        click(play)
+        waitUntil { PlaybackTest.AppAsked.calls.isNotEmpty() }
+        assertEquals(listOf(expected), PlaybackTest.AppAsked.calls)
+    }
+
+    private fun withCleanSongOnTidal(paused: Long?, playing: Boolean = false, check: () -> Unit) {
+        val tidal = MusicService.TIDAL.packageName
+        shadowOf(app.packageManager).installPackage(installedApp(tidal, "TIDAL"))
+        linksShowHere()
+        prefs().edit().putString("default_target", "TIDAL").commit()
+        // TIDAL names both editions alike. Only its track number tells them apart.
+        val receiver = MediaSession(app, "tidal")
+        val music = MediaController(app, receiver.sessionToken)
+        shadowOf(music).setPackageName(tidal)
+        shadowOf(music).setMetadata(MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, "Song")
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Band")
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, 186_000)
+            .apply { if (paused != null) putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "TRACK::$paused") }.build())
+        shadowOf(music).setPlaybackState(PlaybackState.Builder()
+            .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, 30_000, 1f, SystemClock.elapsedRealtime())
+            .apply { if (paused != null) setActiveQueueItemId(paused) }.build())
+        val sessions = shadowOf(app.getSystemService(MediaSessionManager::class.java))
+        sessions.addController(music)
+        fake.handler = { request ->
+            val body = when {
+                request.url.encodedPath == "/track/123" -> """{"title":"Song","artist":{"name":"Band"},"duration":186,"explicit_lyrics":false,"isrc":"US0000000001"}"""
+                request.url.queryParameter("isrc") == "US0000000001" ->
+                    """{"items":[{"id":35986332,"title":"Song","artists":[{"name":"Band"}],"duration":186,"explicit":false}]}"""
+                else -> "{}"
+            }
+            FakeSpotify.html(request, body)
+        }
+        val restoreAccess = grantNotificationAccess(app)
+        try {
+            launch()
+            resolveTyped("https://www.deezer.com/track/123")
+            waitForDestinationReady()
+            assertEquals("https://tidal.com/browse/track/35986332", model().destinationUrl())
+            check()
+        } finally {
+            restoreAccess()
+            PlaybackTest.AppAsked.calls.clear()
+            sessions.clearControllers()
+            receiver.release()
+        }
     }
 
     @Test
@@ -5269,7 +5949,7 @@ class MainActivityTest {
         fake.handler = { request -> FakeSpotify.html(request, """{"title":"Dakare Ni Kita Onna","author_name":"Kingo Hamada"}""") }
         shadowOf(app.packageManager).installPackage(installedApp(youTubeMusic, "YouTube Music"))
         prefs().edit().putString("default_target", "YOUTUBE_MUSIC").commit()
-        launch()
+        val activity = launch()
         resolveTyped("https://music.youtube.com/watch?v=sPmul8b17AU")
         val play = string(R.string.play_in_background, "YouTube Music")
         waitUntil { composeRule.onAllNodes(hasContentDescription(play) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -5302,6 +5982,8 @@ class MainActivityTest {
         val shown = checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }
         assertEquals(Intent.ACTION_MAIN, shown.action)
         assertNull(shown.data)
+        // Crosstune stays open behind it, with the player.
+        assertFalse(activity.isFinishing)
 
         // Up opens its words, down goes back to the player and then to the song.
         composeRule.onRoot().performTouchInput { swipeUp() }
@@ -5316,6 +5998,8 @@ class MainActivityTest {
         composeRule.onRoot().performTouchInput { swipeDown() }
         waitForDescription(play)
         assertTrue(composeRule.onAllNodes(hasContentDescription(playingIn)).fetchSemanticsNodes().isEmpty())
+        // Nor did the tap with nothing to open it with leave an error on the song.
+        assertTextAbsent(string(R.string.error_no_app_to_open))
 
         // Open with closes the player on the song, with its apps to choose from.
         waitUntil { composeRule.onAllNodes(hasContentDescription(play) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -6126,6 +6810,8 @@ class MainActivityTest {
         composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Dismiss)).performSemanticsAction(SemanticsActions.Dismiss)
         composeRule.waitForIdle()
         assertTextAbsent(string(R.string.lyrics_save_line))
+        val activity = checkNotNull(controller).get()
+        assertNull(ViewModelProvider(activity)[MainViewModel::class.java].uiState.word)
 
         // Then found checked among the song's lines, and let go there.
         click(string(R.string.lyrics_study))
@@ -6158,6 +6844,22 @@ class MainActivityTest {
         click(string(R.string.lyrics_button))
         waitForText(string(R.string.lyrics_follow_allow))
         assertTrue(asked === shadowOf(activity).lastRequestedPermission)
+    }
+
+    @Test
+    fun openingTheWordsShowsWhenAndroidAllowsTheMicrophone() {
+        timedSong(microphone = false)
+        waitForText(string(R.string.lyrics_follow_allow))
+        val activity = checkNotNull(controller).get()
+        val asked = checkNotNull(shadowOf(activity).lastRequestedPermission)
+        val model = ViewModelProvider(activity)[MainViewModel::class.java]
+        assertEquals(Manifest.permission.RECORD_AUDIO, asked.requestedPermissions.single())
+        assertEquals(MicAccess.ASKABLE, model.uiState.microphone)
+
+        shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        activity.answer(asked, PackageManager.PERMISSION_GRANTED)
+        composeRule.waitForIdle()
+        assertEquals(MicAccess.ALLOWED, model.uiState.microphone)
     }
 
     @Test
@@ -6261,6 +6963,7 @@ class MainActivityTest {
     }
 
     @Test
+    @Config(sdk = [33])
     fun signingInWithChatGptUsesThePlanSaysSoOnceAndSignsOut() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         fake.handler = { request -> openAi.answer(request) ?: FakeSpotify.html(request, "") }
@@ -6372,30 +7075,42 @@ class MainActivityTest {
     }
 
     @Test
+    @Config(sdk = [31], qualifiers = "+night")
     fun theLookCanBeLightOrDarkWhateverThePhoneIs() {
         launch()
         val uiModes = app.getSystemService(UiModeManager::class.java)
+        fun assertDarkIcons(dark: Boolean) {
+            val window = checkNotNull(controller).get().window
+            val bars = WindowCompat.getInsetsController(window, window.decorView)
+            assertEquals("Status bar icons", dark, bars.isAppearanceLightStatusBars)
+            assertEquals("Navigation bar icons", dark, bars.isAppearanceLightNavigationBars)
+        }
         fun pick(label: String) {
             composeRule.onNodeWithText(string(R.string.setting_theme)).performScrollTo().performClick()
             composeRule.waitForIdle()
             composeRule.onAllNodesWithText(label).onLast().performClick()
             composeRule.waitForIdle()
         }
+        assertDarkIcons(false)
         openSettings()
         pick(string(R.string.theme_dark))
         // Android is told too, so its launch screen matches next time.
         assertEquals(UiModeManager.MODE_NIGHT_YES, shadowOf(uiModes).applicationNightMode)
         assertEquals("DARK", prefs().getString("theme", null))
+        assertDarkIcons(false)
         pick(string(R.string.theme_light))
         assertEquals(UiModeManager.MODE_NIGHT_NO, shadowOf(uiModes).applicationNightMode)
+        assertDarkIcons(true)
         pick(string(R.string.language_system_default))
         assertEquals(UiModeManager.MODE_NIGHT_AUTO, shadowOf(uiModes).applicationNightMode)
         assertEquals("SYSTEM", prefs().getString("theme", null))
+        assertDarkIcons(false)
 
         // Kept for the next launch.
         pick(string(R.string.theme_dark))
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
         launch()
+        assertDarkIcons(false)
         openSettings()
         composeRule.onNodeWithText(string(R.string.theme_dark)).assertExists()
         // The menu ticks the one picked.
@@ -6493,12 +7208,16 @@ class MainActivityTest {
                     FakeSpotify.html(request, """{"data":[{"id":1,"title":"Plastic Love","link":"https://www.deezer.com/track/1","artist":{"name":"Mariya Takeuchi"}}]}""")
                 request.url.host == "api.deezer.com" && "Made Up" in q ->
                     FakeSpotify.html(request, """{"data":[{"id":3,"title":"Something Else","link":"https://www.deezer.com/track/3","artist":{"name":"Other"}}]}""")
+                request.url.host == "api.deezer.com" && "Night Sky" in q ->
+                    FakeSpotify.html(request, """{"data":[{"id":4,"title":"Night Sky","link":"https://www.deezer.com/track/4","artist":{"name":"Orbit"}}]}""")
+                request.url.host == "api.deezer.com" && "Gentle Rain" in q ->
+                    FakeSpotify.html(request, """{"data":[{"id":5,"title":"Gentle Rain","link":"https://www.deezer.com/track/5","artist":{"name":"Orbit"}}]}""")
                 request.url.host == "api.deezer.com" ->
                     FakeSpotify.html(request, """{"data":[{"id":2,"title":"City Pop Night","link":"https://www.deezer.com/track/2","artist":{"name":"Someone"}}]}""")
                 else -> FakeSpotify.html(request, """{"results":[]}""")
             }
         }
-        launch()
+        val activity = launch()
         typeUrl("japanese 80s plastic song")
         click(string(R.string.search_button))
         waitForText("City Pop Night")
@@ -6520,6 +7239,19 @@ class MainActivityTest {
         click(string(R.string.search_button))
         waitForText(string(R.string.song_search_title))
         assertEquals(asked, openAi.asked.size)
+
+        openAi.reply = { 200 to FakeOpenAi.stream("""[{"title":"Plastic Love","artist":"Mariya Takeuchi"},{"title":"Night Sky","artist":"Orbit"},{"title":"Gentle Rain","artist":"Orbit"}]""") }
+        composeRule.onNode(hasText(string(R.string.dismiss_button))).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNode(hasSetTextAction()).performTextClearance()
+        typeUrl("city songs for a night commute")
+        click(string(R.string.search_button))
+        waitForText(string(R.string.song_search_playlist))
+        click(string(R.string.song_search_playlist))
+        val model = ViewModelProvider(activity)[MainViewModel::class.java]
+        assertEquals(listOf("Plastic Love", "Night Sky", "Gentle Rain"), model.uiState.result?.tracks?.map { it.title })
+        assertTrue(model.uiState.songSearch.isEmpty())
+        assertEquals("", model.uiState.songSearchQuery)
     }
 
     @Test
@@ -6707,6 +7439,39 @@ class MainActivityTest {
         assertEquals("https://music.apple.com/us/song/1", checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.dataString)
         assertEquals(2, fake.requestedUrls.size)
         assertTrue(fake.requestedUrls.last().startsWith("https://itunes.apple.com/search?"))
+    }
+
+    @Test
+    fun choosingTheAppAlreadyPlayingTheSongBringsItForwardAndClosesThePicker() {
+        val music = MusicService.APPLE_MUSIC.packageName
+        val phone = FakePlayback().apply {
+            access = true
+            playing.value = Following(PlaybackClock(60_000, SystemClock.elapsedRealtime(), playing = true), "Apple Music", canSeek = true, appPackage = music)
+        }
+        MainActivity.playbackFactory = { phone }
+        linksAskWhere()
+        shadowOf(app.packageManager).installPackage(installedApp(music, "Apple Music"))
+        val launcher = ComponentName(music, "AppleMusic")
+        installActivity(launcher, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        fake.handler = { request ->
+            if (request.url.host == "itunes.apple.com") {
+                FakeSpotify.html(request, """{"results":[{"trackName":"Pick Me","artistName":"Artist","trackViewUrl":"https://music.apple.com/us/song/1"}]}""")
+            } else {
+                FakeSpotify.html(request, FakeSpotify.trackPage("Pick Me", "Artist · Song"))
+            }
+        }
+        val activity = launch(trackLink())
+        waitForText(string(R.string.picker_title))
+
+        click(string(R.string.open_in_apple_music))
+
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertTrue(activity.isFinishing)
+        val opened = checkNotNull(nextStartedActivity())
+        assertEquals(launcher, opened.component)
+        assertEquals(Intent.ACTION_MAIN, opened.action)
+        assertTrue(opened.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
+        assertNull(opened.data)
     }
 
     @Test
@@ -7069,6 +7834,51 @@ class MainActivityTest {
     }
 
     @Test
+    fun retryKeepsTheDestinationPickedInTheShareSheetInsteadOfTheDefault() {
+        fake.handler = { throw IOException("offline") }
+        val activity = launch(sharedFromTopRow("open_in:DEEZER"))
+        waitForText(string(R.string.error_network))
+        assertNull(nextStartedActivity())
+
+        respondWithTrack("Recovered", "Artist · Song")
+        click(string(R.string.retry_button))
+        waitUntil { activity.isFinishing }
+        val opened = checkNotNull(nextStartedActivity())
+        assertEquals("https://www.deezer.com/search/Recovered%20Artist", opened.dataString)
+    }
+
+    @Test
+    fun retryPlaysAnIncomingLinkButDoesNotStartATypedLink() {
+        val tidal = MusicService.TIDAL.packageName
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        shadowOf(app.packageManager).installPackage(installedApp(tidal, "TIDAL"))
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("links_in_crosstune", true).putBoolean("play_right_away", true).commit()
+
+        fake.handler = { throw IOException("lookup failed") }
+        launch()
+        typeUrl(OTHER_TRACK_ID)
+        click(string(R.string.resolve_button))
+        waitForText(string(R.string.error_network))
+        respondWithTrack("Typed Link", "Artist · Song")
+        click(string(R.string.retry_button))
+        waitForText("Typed Link")
+        composeRule.waitForIdle()
+        assertTrue(phone.songsAsked.isEmpty())
+        // Nor is it opened in TIDAL: a typed link waits for a tap, tried again or not.
+        assertNull(nextStartedActivity())
+        checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
+
+        fake.handler = { throw IOException("lookup failed") }
+        launch(trackLink())
+        waitForText(string(R.string.error_network))
+        respondWithTrack("Incoming Link", "Artist · Song")
+        click(string(R.string.retry_button))
+        waitUntil { phone.songsAsked.isNotEmpty() }
+        assertEquals(MusicMetadata("Incoming Link", "Artist") to tidal, phone.songsAsked.single())
+    }
+
+    @Test
     fun recentPicksUpAShareSavedByAnotherInstanceWhenTheScreenReturns() {
         respondWithTrack("Already There", "Artist · Song")
         launch()
@@ -7250,6 +8060,23 @@ class MainActivityTest {
     }
 
     @Test
+    fun aBrowserChoiceThatAndroidCannotOpenShowsTheLinkError() {
+        LinkInterception(app).setEnabled(MusicService.SPOTIFY, true)
+        shadowOf(app).checkActivities(true)
+        installActivity(ComponentName("com.example.browser", "com.example.browser.Browser"), browserFilter())
+        installActivity(ComponentName("com.example.other", "com.example.other.Browser"), browserFilter())
+        // With neither browser preferred, Android needs a chooser. It refuses to start it here.
+        respondWithTrack("Choose", "Artist · Song")
+        launch()
+        resolveTyped()
+
+        openInTheAppItCameFrom()
+
+        waitForText(string(R.string.error_no_app_to_open))
+        assertNull(nextStartedActivity())
+    }
+
+    @Test
     fun fallbackOpensTheAppSetToOpenSuchLinksByName() {
         LinkInterception(app).setEnabled(MusicService.SPOTIFY, true)
         shadowOf(app).checkActivities(true)
@@ -7361,16 +8188,23 @@ class MainActivityTest {
         openSettings(R.string.settings_links_title)
 
         click(string(R.string.add_custom_destination_button))
+        // Under the address, how to write it, until it's wrong: then what's wrong, in its place.
+        assertTextShown(string(R.string.custom_template_hint))
         composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label))).performTextReplacement("Word Finder")
         composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
             .performTextReplacement("https://words.example/search")
         click(string(R.string.add_button))
         assertTextShown(string(R.string.custom_template_invalid))
+        assertTextAbsent(string(R.string.custom_template_hint))
 
         composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
             .performTextReplacement("https://words.example/search?q={query}")
         assertTextAbsent(string(R.string.custom_template_invalid))
+        assertTextShown(string(R.string.custom_template_hint))
         click(string(R.string.add_button))
+        composeRule.waitForIdle()
+        assertTextAbsent(string(R.string.custom_name_label))
+        assertTextAbsent(string(R.string.custom_template_invalid))
         assertTextShown("https://words.example/search?q={query}")
         click(string(R.string.back_button))
         click(string(R.string.back_button))
@@ -7523,14 +8357,27 @@ class MainActivityTest {
     @Test
     fun aYouTubeVideoThatIsntMusicOpensInYouTubeAsUsual() {
         respondNotMusic()
-        val activity = launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=jNQXAC9IVRw")))
-        waitUntil { activity.isFinishing }
-        val opened = checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }
-        assertEquals(MusicService.YOUTUBE.packageName, opened.`package`)
-        assertEquals("https://www.youtube.com/watch?v=jNQXAC9IVRw", opened.dataString)
-        // YouTube Music was asked. The video's own lookup runs alongside, so a music video waits once,
-        // and is dropped once it isn't music.
-        assertTrue(fake.requestedUrls.any { it.startsWith("https://music.youtube.com/") })
+        // The video's own lookup is held, to see it dropped.
+        val held = CountDownLatch(1)
+        val notMusic = fake.handler
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/oembed") held.await(2 * TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            notMusic(request)
+        }
+        try {
+            val activity = launch(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=jNQXAC9IVRw")))
+            val viewModel = ViewModelProvider(activity)[MainViewModel::class.java]
+            waitUntil { activity.isFinishing }
+            val opened = checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }
+            assertEquals(MusicService.YOUTUBE.packageName, opened.`package`)
+            assertEquals("https://www.youtube.com/watch?v=jNQXAC9IVRw", opened.dataString)
+            // YouTube Music was asked. The video's own lookup runs alongside, so a music video waits once,
+            // and is dropped once it isn't music.
+            assertTrue(fake.requestedUrls.any { it.startsWith("https://music.youtube.com/") })
+            waitUntil { !viewModel.lookingUp }
+        } finally {
+            held.countDown()
+        }
 
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
 
@@ -7602,6 +8449,21 @@ class MainActivityTest {
         val opened = checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }
         assertEquals("player://search/Scheme%20Artist", opened.dataString)
         assertNull(opened.`package`)
+    }
+
+    @Test
+    fun aCustomDestinationWithNoInstalledHandlerShowsTheLinkError() {
+        DestinationStore(prefs()).apply { setDefault(addCustom("Player", "player://search/{query}")) }
+        shadowOf(app).checkActivities(true)
+        respondWithTrack("Scheme", "Artist · Song")
+        val activity = launch()
+        resolveTyped()
+
+        click(string(R.string.open_in_custom, "Player"))
+
+        waitForText(string(R.string.error_no_app_to_open))
+        assertFalse(activity.isFinishing)
+        assertNull(nextStartedActivity())
     }
 
     @Test
@@ -7765,7 +8627,8 @@ class MainActivityTest {
         FakeDomainVerification.install(app) {
             LinkInterception.HOSTS.getValue(MusicService.YOUTUBE).associateWith { DomainVerificationUserState.DOMAIN_STATE_SELECTED }
         }
-        launch()
+        val activity = launch()
+        val model = ViewModelProvider(activity)[MainViewModel::class.java]
         // Right under the field, each saying what it gets you; not the bar too.
         assertTextShown(string(R.string.spotify_link_placeholder))
         assertTextShown(string(R.string.ask_links_gets))
@@ -7779,15 +8642,18 @@ class MainActivityTest {
 
         // Only some are allowed, so each shows how.
         assertEquals(0, checkedOff())
+        assertTrue(model.uiState.showLinkSettingsHelper)
         click(string(R.string.setup_check_allow))
         click(string(R.string.fix_open_settings))
         assertEquals(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, checkNotNull(nextStartedActivity()) { "Expected nextStartedActivity() to be non-null" }.action)
+        assertFalse(model.uiState.showLinkSettingsHelper)
         click(string(R.string.back_button))
         assertTextShown(string(R.string.ask_links_gets))
 
         // Still asked next time, until something's been opened.
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
-        launch()
+        val returned = launch()
+        assertFalse(ViewModelProvider(returned)[MainViewModel::class.java].uiState.showLinkSettingsHelper)
         assertTextShown(string(R.string.ask_links_gets))
     }
 
@@ -7939,6 +8805,35 @@ class MainActivityTest {
         waitForText(string(R.string.handoff_opening, "Deezer"))
         assertTextShown("Untitled Artist Song")
         release.countDown()
+        waitUntil { activity.isFinishing }
+    }
+
+    @Test
+    fun theHandoffKeepsTheCoverAndArtistVisibleAndAnnouncesWhereItWillOpen() {
+        val release = CountDownLatch(1)
+        prefs().edit().putBoolean("play_right_away", true).putString("default_target", "DEEZER").putString("not_found", "SEARCH").commit()
+        fake.handler = { request ->
+            when (request.url.host) {
+                "api.deezer.com" -> {
+                    check(release.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+                    FakeSpotify.html(request, """{"data":[]}""")
+                }
+                "img.example" -> FakeSpotify.image(request, FakeSpotify.png())
+                else -> FakeSpotify.html(request, FakeSpotify.trackPage("Handoff Song", "Handoff Artist · Song", "https://img.example/cover.jpg"))
+            }
+        }
+        val activity = launch(trackLink())
+        try {
+            val opening = string(R.string.handoff_opening, "Deezer")
+            waitForText(opening)
+            assertTextShown("Handoff Song")
+            assertTextShown("Handoff Artist")
+            composeRule.onNode(hasText(opening)).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            composeRule.onNode(hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)).assertExists()
+            waitUntil { composeRule.onAllNodesWithTag(ARTWORK_TAG, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        } finally {
+            release.countDown()
+        }
         waitUntil { activity.isFinishing }
     }
 
@@ -8119,6 +9014,7 @@ class MainActivityTest {
         assertTextAbsent(string(R.string.settings_link_owners_title))
         openSource(string(R.string.target_youtube))
         assertTextShown(string(R.string.settings_link_owners_title))
+        assertTextShown(string(R.string.settings_link_owners_description))
         assertTextShown(string(R.string.link_owner_opens_them))
 
         // Given up to Crosstune, it stays listed, so it can be given back.

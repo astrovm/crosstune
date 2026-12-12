@@ -87,6 +87,10 @@ class SavedLinesPracticeTest {
             assertEquals("interval $days: $waits", waits.sorted().distinct(), waits)
             assertEquals(true, waits.all { it > days * day })
         }
+        // Even a card with low ease has a longer wait after Good than after Hard.
+        val difficult = line.copy(interval = 1, ease = 130)
+        assertEquals(2 * day, SavedLinesStore.waitFor(difficult, Grade.HARD))
+        assertEquals(3 * day, SavedLinesStore.waitFor(difficult, Grade.GOOD))
     }
 
     @Test

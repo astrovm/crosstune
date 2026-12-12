@@ -95,7 +95,7 @@
     <string name="keep_offline_label">Baixar</string>
     <string name="keep_offline">Guardar para usar off-line</string>
     <string name="kept_offline">Guardado para usar off-line. Toque para remover</string>
-    <string name="keeping_offline">Salvando para usar off-line no Wi-Fi</string>
+    <string name="keeping_offline">Salvando para usar off-line em uma rede sem medição de uso</string>
     <string name="offline_out_of_space">Sem espaço para off-line. Aumente o limite nas Configurações</string>
     <string name="setting_offline_space">Espaço para músicas off-line</string>
     <string name="setting_offline_likes">Baixar também no seu app de música</string>

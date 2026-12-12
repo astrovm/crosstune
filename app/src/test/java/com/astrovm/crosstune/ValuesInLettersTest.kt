@@ -39,7 +39,7 @@ class ValuesInLettersTest(private val language: String, private val window: Int,
         }
         composeRule.waitForIdle()
         val drawn = composeRule.onAllNodes(hasTestTag(MENU_VALUE_TAG), useUnmergedTree = true).fetchSemanticsNodes().mapNotNull { node ->
-            mutableListOf<TextLayoutResult>().also { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) }.singleOrNull()
+            mutableListOf<TextLayoutResult>().takeIf { node.config[SemanticsActions.GetTextLayoutResult].action?.invoke(it) == true }?.singleOrNull()
         }.filter { it.layoutInput.text.text == value && it.lineCount > 1 }
         // The same value is in more than one row, the one of a wider room fits on a line, and is no case of a break.
         assertTrue("$language at $window dp, font $fontScale, draws \"$value\" ${drawn.size} times on more than a line", drawn.isNotEmpty())

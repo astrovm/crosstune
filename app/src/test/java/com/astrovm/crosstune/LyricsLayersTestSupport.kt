@@ -77,7 +77,7 @@ internal fun choicesOf(script: Script): List<Choice> {
 
 internal fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()
-    performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+    performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
     return layouts.single()
 }
 

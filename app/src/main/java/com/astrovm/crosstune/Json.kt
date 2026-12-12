@@ -11,3 +11,6 @@ internal fun JSONArray?.strings(): List<String> = this?.let { array -> (0 until 
 
 /** The text at [key], when it's text with something in it; null for none, an empty one or JSON's null. */
 internal fun JSONObject.nonBlankString(key: String): String? = (opt(key) as? String)?.takeIf(String::isNotBlank)
+
+/** A positive number, including numeric text as [JSONObject.optLong] reads it. */
+internal fun JSONObject.positiveLong(key: String): Long? = optLong(key).takeIf { it > 0 }

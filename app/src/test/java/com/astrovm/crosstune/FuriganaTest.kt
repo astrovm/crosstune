@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +37,28 @@ class FuriganaTest {
         assertEquals(listOf(Ruby("山か山", "や")), Furigana.over("山か山", "や"))
         // Kana after the last kanji are read as written, never as a group of their own.
         assertEquals(listOf(Ruby("山", "か"), Ruby("かか")), Furigana.over("山かか", "かか"))
+    }
+
+    @Test
+    fun endingKanaCanBeReadAsWrittenAfterTheReadingRunsOut() {
+        assertEquals(listOf(Ruby("食", "た"), Ruby("べる")), Furigana.over("食べる", "た"))
+    }
+
+    @Test
+    fun aContractedSpellingKeepsWhereItsNewLettersCameFrom() {
+        assertNull(Furigana.byRule(""))
+        assertNull(Furigana.byRule("空の道"))
+        val modern = checkNotNull(Furigana.byRule("けふの空"))
+        assertEquals("きょうの空", modern.text)
+        assertEquals(listOf(0, 0, 0, 2, 3), modern.origins)
+        assertEquals(listOf(0), modern.contracted)
+    }
+
+    @Test
+    fun theFirstChangedLetterCountsEvenWhenItStartsTheWord() {
+        val modern = checkNotNull(Furigana.byRule("ゐのゑ"))
+        assertEquals("いのえ", modern.text)
+        assertEquals(0, modern.first)
     }
 
     @Test

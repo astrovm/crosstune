@@ -24,9 +24,11 @@ internal class AppShortcuts(private val context: Context, private val loadArtwor
      */
     suspend fun update(recent: List<HistoryEntry>, shareSheet: Boolean, app: MusicService?) {
         val manager = context.getSystemService(ShortcutManager::class.java) ?: return
+        // In Crosstune's language, read each time, as it may have changed since.
+        val words = AppLanguage.words(context)
         val songs = recent.take(MAX_RECENT).mapIndexed { rank, entry -> songShortcut(entry, rank) }
-        val opens = listOfNotNull(app.takeIf { shareSheet }).map { shareTarget(it, 0) }
-        val actions = if (shareSheet) ShareAction.entries.mapIndexed { rank, action -> actionTarget(action, opens.size + rank) } else emptyList()
+        val opens = listOfNotNull(app.takeIf { shareSheet }).map { shareTarget(it, 0, words) }
+        val actions = if (shareSheet) ShareAction.entries.mapIndexed { rank, action -> actionTarget(action, opens.size + rank, words) } else emptyList()
         val targets = opens + actions
         // Some devices allow as few as five per activity, counting the one in shortcuts.xml.
         manager.dynamicShortcuts = (songs + targets).take(manager.maxShortcutCountPerActivity - manager.manifestShortcuts.size)
@@ -43,12 +45,12 @@ internal class AppShortcuts(private val context: Context, private val loadArtwor
             .build()
     }
 
-    private fun shareTarget(service: MusicService, rank: Int) = target(SHARE_PREFIX + service.name, service.labelRes, service.iconRes, rank)
+    private fun shareTarget(service: MusicService, rank: Int, words: Context) = target(SHARE_PREFIX + service.name, words.getString(service.labelRes), service.iconRes, rank)
 
-    private fun actionTarget(action: ShareAction, rank: Int) = target(ACTION_PREFIX + action.name, action.labelRes, action.iconRes, rank)
+    private fun actionTarget(action: ShareAction, rank: Int, words: Context) = target(ACTION_PREFIX + action.name, words.getString(action.labelRes), action.iconRes, rank)
 
     /** One of the share sheet's, which sends it the shared link; from the launcher it takes the copied one. */
-    private fun target(id: String, label: Int, icon: Int, rank: Int): ShortcutInfo {
+    private fun target(id: String, label: String, icon: Int, rank: Int): ShortcutInfo {
         val fromLauncher = Intent(MainActivity.ACTION_PASTE_FROM_CLIPBOARD)
             .setClassName(context, MainActivity.PASTE_ALIAS)
             .putExtra(Intent.EXTRA_SHORTCUT_ID, id)
@@ -56,7 +58,7 @@ internal class AppShortcuts(private val context: Context, private val loadArtwor
             // A service's is just its name: "Open in …" got cut off to "Open in You…" for both YouTube
             // Music and YouTube, and Android badges the icon with Crosstune's, which says the rest. In
             // launchers it sits under "Open copied link".
-            .setShortLabel(context.getString(label))
+            .setShortLabel(label)
             .setIcon(Icon.createWithResource(context, icon))
             .setCategories(setOf(SHARE_CATEGORY))
             .setIntent(fromLauncher)

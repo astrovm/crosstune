@@ -85,7 +85,7 @@ class LabeledTextFieldFollowsTest {
 
     private fun lines(field: SemanticsNodeInteraction): Int {
         val layouts = mutableListOf<TextLayoutResult>()
-        field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        field.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
         return layouts.single().lineCount
     }
 

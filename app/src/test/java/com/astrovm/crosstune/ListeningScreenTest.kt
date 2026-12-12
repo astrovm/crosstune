@@ -1,6 +1,10 @@
 package com.astrovm.crosstune
 
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.getBoundsInRoot
@@ -42,5 +46,12 @@ class ListeningScreenTest {
         val centerX = image.width / 2
         val background = image.getPixel(10, waveY)
         assertNotEquals(background, image.getPixel(centerX, waveY))
+    }
+
+    @Test
+    fun aScreenReaderAnnouncesListeningWithoutInterrupting() {
+        composeRule.setContent { CrosstuneTheme { ListeningScreen(ScreenActions()) } }
+        composeRule.onNodeWithText(context.getString(R.string.listening_text))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 }

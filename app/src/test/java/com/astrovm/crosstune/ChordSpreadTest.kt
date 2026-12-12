@@ -24,6 +24,11 @@ class ChordSpreadTest {
     }
 
     @Test
+    fun aLoneChordThatRunsPastTheEdgeIsMovedBackInside() {
+        assertEquals(listOf(80f), spreadChords(listOf(90f), listOf(0), listOf(20f), 100f, 4f))
+    }
+
+    @Test
     fun aFullRowKeepsEveryChordApartByTighteningTheGapsNotByStackingTheFirstOnes() {
         // Sixteen chords 20 wide are 320 of a 330 wide row: the 4 wide gaps need 60 more than the row has.
         val widths = List(16) { 20f }

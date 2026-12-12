@@ -100,6 +100,20 @@ class SungReadingsTest {
         assertTrue(fixes.none { it.line == 3 && it.kanji == "夜" })
         // A line like none there takes nothing.
         assertEquals(emptyList<ReadingFix>(), SungReadings.matched(listOf("全然違う言葉"), read(listOf("全然違う言葉")), SungReadings.linesOf(page)))
+        // Written in kana there, 星が光る is alike only as it's read, and still takes the kanji it has.
+        val asRead = SungReadings.linesOf("""<div class="hiragana" >${ruby("星", "ほし")}がひかる<br /></div>""")
+        assertEquals(listOf(ReadingFix(0, "星", "ほし", Reader.SUNG)), SungReadings.matched(listOf("星が光る"), read(listOf("星が光る")), asRead))
+    }
+
+    @Test
+    fun linesJustAsAlikeAsNeededTakeTheirReadings() {
+        // Two pairs of letters of ten shared: exactly as alike as needed. One more letter there, and a little less.
+        val ours = listOf("星abxyz")
+        val alike = SungReadings.linesOf("""<div class="hiragana" >${ruby("星", "ほし")}abcde<br /></div>""")
+        assertEquals(SungReadings.ALIKE, SungReadings.alike("星abxyz", "星abcde"), 0.0)
+        assertEquals(listOf(ReadingFix(0, "星", "ほし", Reader.SUNG)), SungReadings.matched(ours, emptyList(), alike))
+        val less = SungReadings.linesOf("""<div class="hiragana" >${ruby("星", "ほし")}abcdef<br /></div>""")
+        assertEquals(emptyList<ReadingFix>(), SungReadings.matched(ours, emptyList(), less))
     }
 
     @Test
@@ -185,6 +199,24 @@ class SungReadingsTest {
         val other = """<div class="hiragana" >${ruby("星", "ほし")}が${ruby("光", "ひか")}る<br /></div>"""
         fake.handler = site(listOf("/lyric/ab0001/" to "Band"), mapOf("/lyric/ab0001/" to other))
         assertEquals(emptyList<ReadingFix>(), ask(lines = listOf("都会の夜が", "存在を知って", "星が光る", "雨が降る")))
+    }
+
+    @Test
+    fun aPageLikeOursInPartIsPassedOverForOneLikeItEnough() {
+        val ours = listOf("都会の夜が", "存在を知って", "星が光る", "雨が降る")
+        val part = """<div class="hiragana" >${ruby("星", "ほし")}が${ruby("光", "ひか")}る<br /></div>"""
+        val enough = """<div class="hiragana" >${ruby("都会", "まち")}のよるが<br />${ruby("存在", "こと")}を${ruby("知", "し")}って<br /></div>"""
+        val rows = listOf("/lyric/a1/" to "Band", "/lyric/a2/" to "Band", "/lyric/a3/" to "Band", "/lyric/a4/" to "Band")
+        fake.handler = site(rows, mapOf("/lyric/a1/" to part, "/lyric/a2/" to enough, "/lyric/a3/" to enough))
+        // Two lines of four alike: it's this song, its readings alone, and no page after it is read.
+        val expected = listOf(ReadingFix(0, "都会", "まち", Reader.SUNG), ReadingFix(1, "存在", "こと", Reader.SUNG), ReadingFix(1, "知", "し", Reader.SUNG))
+        assertEquals(expected, ask(lines = ours))
+        assertEquals(listOf("/lyric/a1/", "/lyric/a2/"), fake.requestedUrls.filter { "/lyric/" in it }.map { it.toHttpUrl().encodedPath })
+        // As many pages as are read, each alike in part: it isn't there.
+        fake.requestedUrls.clear()
+        fake.handler = site(rows, rows.associate { (page, _) -> page to part })
+        assertEquals(emptyList<ReadingFix>(), ask(lines = ours))
+        assertEquals(SungReadings.MAX_PAGES, fake.requestedUrls.count { "/lyric/" in it })
     }
 
     @Test
@@ -419,5 +451,99 @@ class SungReadingsTest {
         assertEquals(listOf(Ruby("", "ひ"), Ruby("星", "ほし"), Ruby("が"), Ruby("ラ", "ら"), Ruby("月", "つき")), parts)
         val fixes = SungReadings.matched(listOf("星がラ"), read(listOf("星がラ")), listOf(parts))
         assertEquals(listOf(ReadingFix(0, "星", "ほし", Reader.SUNG)), fixes)
+    }
+
+    @Test
+    fun eachTitleIsSearchedWithTheSingerBeforeDroppingTheSingerAndBlankArtistIsSearchedOnce() {
+        val wink = MusicMetadata("愛が止まらない ～TURN IT INTO LOVE～", "Wink")
+        val winkLines = listOf("彼女の存在なら 初めから百も承知よ", "都会のりんかくが 葡萄色に変わるまでに", "あなたに本気を 感染したい")
+        val winkPage = """<div class="hiragana" >
+            ${ruby("彼女", "かのじょ")}の${ruby("存在", "こと")}なら ${ruby("初", "はじ")}めから${ruby("百", "ひゃく")}も${ruby("承知", "しょうち")}よ<br />
+            ${ruby("都会", "まち")}のりんかくが ${ruby("葡萄色", "ぶどういろ")}に${ruby("変", "か")}わるまでに<br />
+            あなたに${ruby("本気", "ほんき")}を${ruby("感染", "うつ")}したい<br />
+            </div>"""
+        fake.handler = { request ->
+            when {
+                request.url.encodedPath == "/search" && request.url.queryParameter("title") == "愛が止まらない" &&
+                    request.url.queryParameter("artist_name") == "Wink" ->
+                    FakeSpotify.html(request, search(listOf("/lyric/ya15052139/" to "Wink")))
+                request.url.encodedPath == "/search" -> FakeSpotify.html(request, search(emptyList()))
+                request.url.encodedPath == "/lyric/ya15052139/" -> FakeSpotify.html(request, winkPage)
+                else -> FakeSpotify.html(request, "", code = 404)
+            }
+        }
+        val read = read(winkLines)
+        val fixes = checkNotNull(ask(song = wink, lines = winkLines)) { "Expected UtaTen readings for Wink" }
+        assertTrue(ReadingFix(0, "存在", "こと", Reader.SUNG) in fixes)
+        assertTrue(ReadingFix(1, "都会", "まち", Reader.SUNG) in fixes)
+        assertTrue(ReadingFix(2, "感染", "うつ", Reader.SUNG) in fixes)
+        val shown = Readings.corrected(read, fixes)
+        assertTrue(shown[1].reading.startsWith("まちの"))
+        assertTrue(shown[1].romanized.startsWith("machi no"))
+        // Shorter title with the singer is tried before dropping the singer on the full title.
+        val searches = fake.requestedUrls.filter { "/search" in it }.map { it.toHttpUrl() }
+        assertEquals(
+            listOf("愛が止まらない ～TURN IT INTO LOVE～" to "Wink", "愛が止まらない" to "Wink"),
+            searches.map { it.queryParameter("title") to it.queryParameter("artist_name") }
+        )
+        // A song with no artist does not ask UtaTen twice for the same title.
+        fake.requestedUrls.clear()
+        fake.handler = site(emptyList(), emptyMap())
+        assertEquals(emptyList<ReadingFix>(), ask(song = MusicMetadata("夜の都会", ""), lines = listOf("都会の夜が")))
+        assertEquals(1, fake.requestedUrls.size)
+        // When every search with the singer misses, it falls back to searching without the singer.
+        fake.requestedUrls.clear()
+        fake.handler = { request ->
+            val artist = request.url.queryParameter("artist_name")
+            when {
+                request.url.encodedPath == "/search" && artist == "" && request.url.queryParameter("title") == "愛が止まらない" ->
+                    FakeSpotify.html(request, search(listOf("/lyric/ya15052139/" to "Someone Else")))
+                request.url.encodedPath == "/search" -> FakeSpotify.html(request, search(emptyList()))
+                request.url.encodedPath == "/lyric/ya15052139/" -> FakeSpotify.html(request, winkPage)
+                else -> FakeSpotify.html(request, "", code = 404)
+            }
+        }
+        assertTrue(ReadingFix(1, "都会", "まち", Reader.SUNG) in checkNotNull(ask(song = wink, lines = winkLines)) { "Expected fallback UtaTen readings" })
+        val fallbackSearches = fake.requestedUrls.filter { "/search" in it }.map { it.toHttpUrl() }
+        assertEquals(
+            listOf(
+                "愛が止まらない ～TURN IT INTO LOVE～" to "Wink",
+                "愛が止まらない" to "Wink",
+                "TURN IT INTO LOVE" to "Wink",
+                "愛が止まらない ～TURN IT INTO LOVE～" to "",
+                "愛が止まらない" to "",
+            ),
+            fallbackSearches.map { it.queryParameter("title") to it.queryParameter("artist_name") }
+        )
+    }
+
+    @Test
+    fun aPageWithKanjiAndNoParsedRubiesIsTreatedAsAFailureNotCachedAsNone() {
+        val cache = LookupCache(File(folder.root, "sung-markup-changed.json"), Dispatchers.Unconfined)
+        // Simulates UtaTen changing its ruby markup so <div class="hiragana"> has kanji but rubies() reads none.
+        val changedMarkup = """<div class="hiragana" ><span class="ruby"><span class="rb">都会</span><span class="rt-v2">まち</span></span>のよるが<br /></div>"""
+        fake.handler = site(listOf("/lyric/ab0001/" to "Band"), mapOf("/lyric/ab0001/" to changedMarkup))
+        assertNull(ask(cache))
+        assertFalse(File(folder.root, "sung-markup-changed.json").let { it.isFile && "utaten|${SungReadings.CACHE_VERSION}|" in it.readText() })
+        // An empty <div class="hiragana"></div> (for example, lyrics moved to client-side JS) is also a failure, not cached as none.
+        fake.handler = site(listOf("/lyric/ab0001/" to "Band"), mapOf("/lyric/ab0001/" to """<div class="hiragana" >   </div>"""))
+        assertNull(ask(cache))
+        assertFalse(File(folder.root, "sung-markup-changed.json").let { it.isFile && "utaten|${SungReadings.CACHE_VERSION}|" in it.readText() })
+        // Once markup is parsed again, the song recovers without needing a cache version bump.
+        fake.handler = site(listOf("/lyric/ab0001/" to "Band"), mapOf("/lyric/ab0001/" to page))
+        assertTrue(ReadingFix(0, "都会", "まち", Reader.SUNG) in checkNotNull(ask(cache)) { "Expected recovery after markup failure" })
+        // A kanji-free page (all Latin or kana) is another song, not a broken ruby page.
+        val noKanji = """<div class="hiragana" >OH YEAH<br />ラララ<br /></div>"""
+        fake.handler = site(listOf("/lyric/en0001/" to "Band"), mapOf("/lyric/en0001/" to noKanji))
+        assertEquals(emptyList<ReadingFix>(), ask())
+    }
+
+    @Test
+    fun utaTenClientAllowsSlowResponsesBeyondOkHttpsDefaultTenSeconds() {
+        val tuned = SungReadings.clientFor(httpClient())
+        assertTrue("Expected connectTimeout >= ${SungReadings.REQUEST_TIMEOUT_MS}", tuned.connectTimeoutMillis >= SungReadings.REQUEST_TIMEOUT_MS)
+        assertTrue("Expected readTimeout >= ${SungReadings.REQUEST_TIMEOUT_MS}", tuned.readTimeoutMillis >= SungReadings.REQUEST_TIMEOUT_MS)
+        assertTrue("Expected callTimeout >= ${SungReadings.REQUEST_TIMEOUT_MS}", tuned.callTimeoutMillis >= SungReadings.REQUEST_TIMEOUT_MS)
+        assertTrue("Expected total TIMEOUT_MS >= ${SungReadings.REQUEST_TIMEOUT_MS * 2}", SungReadings.TIMEOUT_MS >= SungReadings.REQUEST_TIMEOUT_MS * 2)
     }
 }

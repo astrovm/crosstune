@@ -1,10 +1,12 @@
 package com.astrovm.crosstune
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -138,6 +140,80 @@ class LabelAndValueTest {
         assertEquals(icon.left.value, words.left.value, 0.5f)
         assertEquals((icon.bottom + 2.dp).value, words.top.value, 0.5f)
         assertEquals(words.bottom.value, bounds(ROOM).bottom.value, 0.5f)
+    }
+
+    @Test
+    fun bothLayoutsUseOneRowWhenThePartsAndGapFitExactly() {
+        show(100.dp) {
+            Column {
+                LabelAndValue(label = { Box(Modifier.size(40.dp, 40.dp).testTag(LABEL)) }, gap = 10.dp) {
+                    Box(Modifier.size(50.dp, 20.dp).testTag(VALUE))
+                }
+                LeadAndWords(lead = { Box(Modifier.size(40.dp, 40.dp).testTag(ICON)) }, gap = 10.dp, top = true) {
+                    Box(Modifier.size(50.dp, 20.dp).testTag(WORDS))
+                }
+            }
+        }
+        assertEquals((bounds(LABEL).right + 10.dp).value, bounds(VALUE).left.value, 0.5f)
+        assertEquals((bounds(ICON).right + 10.dp).value, bounds(WORDS).left.value, 0.5f)
+        assertEquals(bounds(ICON).top.value, bounds(WORDS).top.value, 0.5f)
+        assertEquals(bounds(ROOM).right.value, bounds(WORDS).right.value, 0.5f)
+    }
+
+    @Test
+    fun bothLayoutsStackWhenTheGapWouldMakeTheRowOnePixelTooWide() {
+        show(99.dp) {
+            Column {
+                LabelAndValue(label = { Box(Modifier.size(40.dp, 40.dp).testTag(LABEL)) }, gap = 10.dp) {
+                    Box(Modifier.size(50.dp, 20.dp).testTag(VALUE))
+                }
+                LeadAndWords(lead = { Box(Modifier.size(40.dp, 40.dp).testTag(ICON)) }, gap = 10.dp) {
+                    Box(Modifier.size(50.dp, 20.dp).testTag(WORDS))
+                }
+            }
+        }
+        assertEquals((bounds(LABEL).bottom + 2.dp).value, bounds(VALUE).top.value, 0.5f)
+        assertEquals((bounds(ICON).bottom + 2.dp).value, bounds(WORDS).top.value, 0.5f)
+    }
+
+    @Test
+    fun wordsBesideATallIconAreCenteredOnIt() {
+        show(100.dp) {
+            LeadAndWords(lead = { Box(Modifier.size(40.dp, 40.dp).testTag(ICON)) }, gap = 10.dp) {
+                Box(Modifier.size(50.dp, 20.dp).testTag(WORDS))
+            }
+        }
+        assertEquals((bounds(ICON).top + 10.dp).value, bounds(WORDS).top.value, 0.5f)
+    }
+
+    @Test
+    fun aLabelThatCanWrapKeepsHalfTheWidthBesideTheValue() {
+        show(150.dp) {
+            LabelAndValue(label = { Text("Short short short short short", Modifier.testTag(LABEL)) }, gap = 10.dp) {
+                Box(Modifier.size(65.dp, 20.dp).testTag(VALUE))
+            }
+        }
+        assertEquals(75f, (bounds(LABEL).right - bounds(LABEL).left).value, 0.5f)
+        assertEquals((bounds(LABEL).right + 10.dp).value, bounds(VALUE).left.value, 0.5f)
+    }
+
+    @Test
+    fun givenNoWidthLimitBothLayoutsMakeRoomForTheirGap() {
+        show(160.dp) {
+            Column(Modifier.wrapContentWidth(unbounded = true)) {
+                LabelAndValue(label = { Box(Modifier.size(40.dp, 20.dp).testTag(LABEL)) }, gap = 10.dp) {
+                    Box(Modifier.size(50.dp, 20.dp).testTag(VALUE))
+                }
+                LeadAndWords(lead = { Box(Modifier.size(40.dp, 20.dp).testTag(ICON)) }, modifier = Modifier.testTag("lead-and-words"), gap = 10.dp) {
+                    Box(Modifier.size(50.dp, 20.dp).testTag(WORDS))
+                }
+            }
+        }
+        assertEquals(100f, (bounds(VALUE).right - bounds(LABEL).left).value, 0.5f)
+        assertEquals(100f, (bounds(WORDS).right - bounds(ICON).left).value, 0.5f)
+        // The row itself takes that width. Its children can draw outside it if it reports less.
+        val row = bounds("lead-and-words")
+        assertEquals(100f, (row.right - row.left).value, 0.5f)
     }
 
     @Test

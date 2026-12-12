@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Looper
 import android.provider.Settings
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
@@ -139,11 +141,16 @@ class FixCenterTest {
     }
 
     private fun waitUntil(condition: () -> Boolean) =
-        composeRule.waitUntil(5_000) { shadowOf(Looper.getMainLooper()).idle(); condition() }
+        composeRule.waitUntilRunningMain(condition = condition)
 
     private fun shown(text: String) = composeRule.onAllNodes(hasText(text) or hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()
 
     private fun assertShown(vararg texts: String) = texts.forEach { assertTrue("'$it' not shown", shown(it)) }
+
+    /** Whether the steps' bar is filled to [part]. */
+    private fun barAt(part: Float) =
+        composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(part, 0f..1f)))
+            .fetchSemanticsNodes().isNotEmpty()
 
     private fun assertAbsent(vararg texts: String) = texts.forEach { assertFalse("'$it' shown", shown(it)) }
 
@@ -202,7 +209,7 @@ class FixCenterTest {
     fun theBarCountsWhatsBrokenOpensTheListAndGoesOnceItsAllFixed() {
         launch()
         // The links and following music apps: neither allowed yet. It can't be closed.
-        composeRule.onNodeWithTag(FIX_BAR_TAG).assert(hasText("2"))
+        composeRule.onNodeWithTag(FIX_BAR_TAG).assert(hasText("2")).assert(hasText(string(R.string.fix_title)))
         assertAbsent(string(R.string.dismiss_button))
         openFixes()
         assertShown(string(R.string.setup_check_allow), string(R.string.follow_help_title), string(R.string.fix_one_by_one))
@@ -305,6 +312,8 @@ class FixCenterTest {
         openFixes()
         click(string(R.string.fix_one_by_one))
         assertShown(string(R.string.setup_step, 1, 3), string(R.string.setup_check_app, "Spotify"))
+        // The bar is a third of the way.
+        waitUntil { barAt(1 / 3f) }
         click(string(R.string.open_app_link_settings_button, "Spotify"))
         val started = checkNotNull(nextStarted()) { "Expected nextStarted() to be non-null" }
         assertEquals(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, started.action)
@@ -313,6 +322,7 @@ class FixCenterTest {
         appKeepsLinks = false
         comeBack()
         waitUntil { shown(string(R.string.setup_step, 2, 3)) }
+        waitUntil { barAt(2 / 3f) }
     }
 
     @Test
@@ -583,6 +593,24 @@ class FixCenterTest {
     }
 
     @Test
+    fun returningFromAndroidSettingsClosesTheFloatingGuide() {
+        installSpotify()
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE, true)
+        launch()
+        openFixes()
+        click(string(R.string.setup_check_app, "Spotify"))
+        click(string(R.string.open_app_link_settings_button, "Spotify"))
+        val floating = startGuide().get()
+        floating.onPictureInPictureModeChanged(true, Configuration())
+        assertEquals(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, nextStarted()?.action)
+        assertFalse(floating.isFinishing)
+
+        backToCrosstune()
+
+        assertTrue(floating.isFinishing)
+    }
+
+    @Test
     fun theGuideWithNothingToShowJustGoes() {
         // Made again by Android after Crosstune ended, or with no steps open.
         GuideActivity.host = null
@@ -699,6 +727,7 @@ class FixCenterTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h2000dp-night")
     fun closedForGoodCrosstuneLetsTheGuideGo() {
         installSpotify()
         shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE, true)
@@ -706,7 +735,14 @@ class FixCenterTest {
         openFixes()
         click(string(R.string.setup_check_app, "Spotify"))
         click(string(R.string.open_app_link_settings_button, "Spotify"))
-        assertTrue(GuideActivity.host != null)
+        val host = checkNotNull(GuideActivity.host)
+        // The guide sees Android's dark mode until the app has an explicit theme.
+        assertTrue(host.dark)
+        val model = ViewModelProvider(activity)[MainViewModel::class.java]
+        composeRule.runOnIdle { model.selectTheme(ThemeMode.LIGHT) }
+        assertFalse(host.dark)
+        composeRule.runOnIdle { model.selectTheme(ThemeMode.DARK) }
+        assertTrue(host.dark)
         activity.finish()
         checkNotNull(controller) { "Expected controller to be non-null" }.destroyAndSettle()
         controller = null

@@ -286,6 +286,33 @@ class RubyLineTest {
     }
 
     @Test
+    fun aPieceEndingALetterShortOfItsRowsEndHasItsReadingOverItselfAlone() {
+        val parts = listOf(Ruby("あいう"), Ruby("夜空", "よぞら"), Ruby("えおか"))
+        // Six a row: 夜空 and え end the first, お starts the second.
+        val words = laidOut(parts, 120)
+        assertEquals(0, words.getLineForOffset(5))
+        assertEquals(1, words.getLineForOffset(6))
+        val place = readingPlaces(parts, words, over, measurer).single()
+        assertEquals((words.getBoundingBox(3).left + words.getBoundingBox(4).right) / 2, place.center, 0.5f)
+    }
+
+    @Test
+    fun theWordsShowOnTheirFirstFrameBeforeTheirRowsAreMovedApart() {
+        // Its rows are moved apart once the words are laid out, a frame later; until then the words show where they are.
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                Box(Modifier.width(400.dp)) {
+                    RubyLine(listOf(Ruby("夜空", "よぞら")), TextStyle(fontSize = 40.sp, lineHeight = 48.sp))
+                }
+            }
+        }
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        val ground = image.getPixel(image.width - 1, image.height - 1)
+        assertTrue((0 until 80).any { x -> (0 until image.height).any { y -> image.getPixel(x, y) != ground } })
+    }
+
+    @Test
     fun piecesThatArentInTheLaidOutWordsHaveNoPlace() {
         // Words laid out for parts since replaced, a moment before they're laid out again.
         val words = laidOut(listOf(Ruby("夜")), 400)

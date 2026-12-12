@@ -178,6 +178,23 @@ class TranslatorTest {
     }
 
     @Test
+    fun aLetterAtTheEndOfLatinOneDoesNotMakeAnEnglishLineMixed() {
+        val lines = listOf("Em đẹp lắm", "Anh vẫn đợi em", "I call her Aÿ", "I call her Ān", "Em vẫn chờ anh")
+        googleReads { if (it.startsWith("I call")) "en" else "vi" }
+        val auto = google
+        val retried = mutableListOf<String>()
+        google = { request ->
+            if (request.url.queryParameter("sl") == "vi") {
+                val linesAsked = asked(request)
+                retried += linesAsked
+                FakeSpotify.html(request, JSONArray(linesAsked.map { "(vi) $it" }).toString())
+            } else auto(request)
+        }
+        assertEquals(listOf("<Em đẹp lắm>", "<Anh vẫn đợi em>", "<I call her Aÿ>", "(vi) I call her Ān", "<Em vẫn chờ anh>"), translate(lines))
+        assertEquals(listOf("I call her Ān"), retried)
+    }
+
+    @Test
     fun yorubaIsntAskedAgainForAReaderOfYoruba() {
         googleReads()
         assertEquals(listOf("<Keep it moving, rọra baddie>"), runBlocking { translator().translate(listOf("Keep it moving, rọra baddie"), "yo") })
@@ -321,7 +338,9 @@ class TranslatorTest {
                 else -> FakeSpotify.html(request, "{}", code = 404)
             }
         }
-        assertEquals(Definition("contraction", "Contraction of we + are"), runBlocking { translator().define("We're", "en") })
+        val contraction = checkNotNull(runBlocking { translator().define("We're", "en") })
+        assertEquals("contraction", contraction.type)
+        assertEquals("Contraction of we + are", contraction.meaning)
         // No type said, none shown.
         assertEquals(Definition(null, "a word, a term"), runBlocking { translator().define("word", "en") })
         // English from anywhere has one.
@@ -343,6 +362,16 @@ class TranslatorTest {
         assertEquals(lines.map { "[$it]" }, translate(lines))
         assertEquals(3, myMemoryAsked().size)
         myMemoryAsked().forEach { assert(checkNotNull(Request.Builder().url(it).build().url.queryParameter("q")) { "Expected Request.Builder().url(it).build().url.queryParameter(\"q\") to be non-null" }.toByteArray().size <= Translator.MYMEMORY_BYTES) }
+    }
+
+    @Test
+    fun myMemoryKeepsTwoLinesTogetherWhenTheRequestIsExactly450Bytes() {
+        myMemory()
+        val first = "é".repeat(224)
+        val lines = listOf(first, "a", "b")
+        assertEquals(lines.map { "[$it]" }, translate(lines))
+        val texts = myMemoryAsked().map { Request.Builder().url(it).build().url.queryParameter("q") }
+        assertEquals(listOf("$first\na", "b"), texts)
     }
 
     @Test

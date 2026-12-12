@@ -84,11 +84,12 @@ internal class LayerSwipe {
     fun drag(amount: Float, time: Long): Float {
         if (carryOn != null) return 0f
         if (layer == null) {
-            val started = (if (amount < 0f) up else down) ?: return 0f
+            val movingUp = amount < 0f
+            val started = (if (movingUp) up else down) ?: return 0f
             // The screen it reaches has to be there to follow the finger, so one that opens is opened now.
             if (started.back != null) started.go()
             layer = started
-            upward = amount < 0f
+            upward = movingUp
             tracker.resetTracking()
             travelled = 0f
             to = started.to
@@ -322,7 +323,9 @@ internal fun Modifier.swipeLayers(downFromTop: Boolean = false): Modifier {
             onDragEnd = { swipe.release() },
             onDragCancel = { swipe.release(0f) }
         ) { change, amount ->
-            if (downFromTop && amount > 0f && !swipe.swiping && !atTop[0]) return@detectVerticalDragGestures
+            val movingDown = amount > 0f
+            val canStart = !downFromTop || atTop[0] || !movingDown
+            if (!canStart && !swipe.swiping) return@detectVerticalDragGestures
             swipe.drag(amount, change.uptimeMillis)
         }
     }

@@ -74,6 +74,8 @@ class FloatingMenuTest {
         val before = compose.onNodeWithText("夜").getUnclippedBoundsInRoot().let { it.bottom - it.top }
         compose.onNodeWithContentDescription(app.getString(R.string.floating_customize)).performClick()
         compose.onNodeWithText(app.getString(R.string.lyrics_learn)).performClick()
+        // Its own page, named at the top, beside the way back.
+        compose.onNodeWithText(app.getString(R.string.lyrics_learn)).assertExists()
         compose.onNodeWithText(app.getString(R.string.floating_shared)).assertExists()
         // Floating words have no side to start on: the option is for the lyrics screen.
         compose.onAllNodesWithContentDescription(app.getString(R.string.lyrics_align_center)).assertCountEquals(0)

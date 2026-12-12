@@ -36,15 +36,17 @@ internal data class MusicMetadata(
     /** The recording's album name, when the service or playing app gives one. */
     val album: String? = null,
     /**
-     * Whether an album link is the album's explicit edition, when its service says: Deezer and Apple say it of the
+     * Whether a song or album link is the explicit edition, when its service says: Deezer and Apple say it of the
      * album, Spotify of each song. An explicit and a clean edition go by one name, so only this tells them apart.
      */
     val explicit: Boolean? = null,
+    /** The recording code on a Deezer link or a song in a list. */
+    val isrc: String? = null,
     /** An album link's barcode, when its service gives it, as Deezer does: the edition itself, which TIDAL looks up. */
     val upc: String? = null,
     /**
-     * Whether the link says its album's edition but it couldn't be read, as when Spotify's embed page failed, or Recent
-     * has it from before editions counted: no answer yet, unlike an album whose service doesn't say. See [explicit].
+     * Whether the link says its edition but it couldn't be read, as when Spotify's embed page failed, or Recent
+     * has it from before editions counted: no answer yet, unlike a service that doesn't say. See [explicit].
      */
     val editionUnread: Boolean = false,
     /** An album link's kind of release, as Deezer names them: album, single, ep or compile, when its service says. */
@@ -182,6 +184,9 @@ internal object MetadataParsers {
     /** Reuse the supported caption words without treating arbitrary words beside them as captions. */
     internal fun videoCaptionWord(word: String): Boolean =
         musicTagWords.containsMatchIn(word) || trailingVideoNoiseRegex.containsMatchIn("x $word")
+
+    /** A dash between spaces, of each kind, as the artist's dash in a video's title. */
+    private val SPACED_DASHES = TitleDelimiters.DASHES.map { " $it " }
 
     /** The brackets of a tag, "(Official Video [4K])", which [bracketTags] reads. Its words are looked for in it after. */
     private val TAG_OPENS = TitleDelimiters.tagOpens
@@ -587,12 +592,12 @@ internal object MetadataParsers {
      * [text] without the tags that say what the video is, and the spaces before each: "Song (Official Video)" is "Song".
      * A tag that holds tags is read whole, as main read the title with no tag in another: "Song (Live at Wembley [HD])"
      * says it's a video, so it goes. Where a bracket doesn't close in order, tags are read as [bracketTags] reads them,
-     * as main did.
+     * as main did. Tags are read in [opens] and [closes], the ASCII brackets unless given.
      */
-    private fun withoutVideoNoise(text: String): String {
+    private fun withoutVideoNoise(text: String, opens: String = TAG_OPENS, closes: String = TAG_CLOSES): String {
         val kept = StringBuilder()
         var from = 0
-        for (tag in bracketTags(text, TAG_OPENS, TAG_CLOSES)) {
+        for (tag in bracketTags(text, opens, closes)) {
             kept.append(text, from, tag.first)
             if (videoNoiseWords.containsMatchIn(text.substring(tag))) dropEndSpaces(kept) else kept.append(text, tag.first, tag.last + 1)
             from = tag.last + 1
@@ -681,9 +686,12 @@ internal object MetadataParsers {
         // "YOASOBI「アイドル」 Official Music Video".
         bracketedSong(rawTitle)?.let { (artist, song) -> return MusicMetadata(song.trim(), artist.trim().ifEmpty { author }) }
         // Topic channels title songs by name alone, so a dash there is part of it, e.g. "Song - Remastered 2011";
-        // anywhere, a dash before only such a tag is.
-        val untagged = SongNames.withoutEditionTag(rawTitle)
-        val tagOnly = untagged != rawTitle && " - " !in untagged
+        // anywhere, a dash before only such a tag is. Any dash between spaces may set the tag apart, so "Artist – Song –
+        // Remastered 2011" and "Artist — Song — Remastered 2011" still have their artist's dash. The tag is read past what
+        // a full-width bracket says of the video, as past "[4K]", which is cut before: "Song - Remastered 2011 【4K】".
+        val read = withoutVideoNoise(rawTitle, TitleDelimiters.versionOpens, TitleDelimiters.versionCloses)
+        val untagged = SongNames.withoutEditionTag(read)
+        val tagOnly = untagged != read && SPACED_DASHES.none { it in untagged }
         val separator = if (channel.endsWith(TOPIC) || tagOnly && !sessionCaption) null else artistSeparatorRange(rawTitle)
         if (separator == null) return MusicMetadata(rawTitle, author)
         val left = rawTitle.substring(0, separator.first).trim()
@@ -794,43 +802,40 @@ internal object MetadataParsers {
     fun appleMusic(json: JSONObject, type: ItemType): MusicMetadata? {
         val results = json.optJSONArray("results") ?: return null
         val result = results.optJSONObject(0) ?: return null
-        val artist = result.optString("artistName")
         // The lookup only offers small sizes, but the image server renders any size in the path.
         val artwork = result.optString("artworkUrl100").replace("/100x100bb.", "/600x600bb.").ifBlank { null }
-        return when (type) {
-            ItemType.TRACK -> MusicMetadata(
-                result.optString("trackName"), artist, type, artwork,
-                lengthMs = result.optLong("trackTimeMillis").takeIf { it > 0 },
-                album = result.nonBlankString("collectionName")
-            )
-            // Albums are looked up with their songs, which follow the album in the results.
-            ItemType.ALBUM -> result.optString("collectionName").let { name ->
-                MusicMetadata(
-                    name.removeSuffix(" - Single").removeSuffix(" - EP"), artist, type, artwork,
-                    appleAlbumSongs(results, result.nonBlankString("collectionName")),
-                    explicit = appleExplicitness[result.optString("collectionExplicitness")],
-                    // Apple names a single or an EP so, and calls each an album.
-                    releaseType = appleReleaseTypes.entries.firstOrNull { name.endsWith(it.key) }?.value ?: "album"
-                )
-            }
-            else -> MusicMetadata(artist, "", type)
-        }.takeIf { it.title.isNotBlank() }
+        if (type == ItemType.TRACK) return appleTrack(result, artwork = artwork)
+        val artist = result.optString("artistName")
+        if (type != ItemType.ALBUM) return MusicMetadata(artist, "", type).takeIf { artist.isNotBlank() }
+
+        // An album's songs follow it in the lookup results.
+        val name = result.optString("collectionName")
+        val title = name.removeSuffix(" - Single").removeSuffix(" - EP").ifBlank { return null }
+        val album = result.nonBlankString("collectionName")
+        val tracks = (1 until results.length()).mapNotNull { index ->
+            val song = results.optJSONObject(index)?.takeIf { it.optString("wrapperType") == "track" } ?: return@mapNotNull null
+            appleTrack(song, url = song.nonBlankString("trackViewUrl"), album = album)
+        }
+        return MusicMetadata(
+            title, artist, type, artwork, tracks,
+            explicit = appleExplicitness[result.optString("collectionExplicitness")],
+            // Apple names a single or an EP so, and calls each an album.
+            releaseType = appleReleaseTypes.entries.firstOrNull { name.endsWith(it.key) }?.value ?: "album"
+        )
+    }
+
+    private fun appleTrack(song: JSONObject, artwork: String? = null, url: String? = null, album: String? = null): MusicMetadata? {
+        return MusicMetadata(
+            song.optString("trackName").ifBlank { return null }, song.optString("artistName"),
+            artworkUrl = artwork, url = url, lengthMs = song.positiveLong("trackTimeMillis"),
+            album = song.nonBlankString("collectionName") ?: album
+        )
     }
 
     private val appleReleaseTypes = mapOf(" - Single" to "single", " - EP" to "ep")
 
     /** Apple's collectionExplicitness: the explicit edition, or a clean one, edited or never explicit. */
     private val appleExplicitness = mapOf("explicit" to true, "cleaned" to false, "notExplicit" to false)
-
-    private fun appleAlbumSongs(results: JSONArray, album: String?): List<MusicMetadata> = (1 until results.length()).mapNotNull { index ->
-        val song = results.optJSONObject(index)?.takeIf { it.optString("wrapperType") == "track" } ?: return@mapNotNull null
-        MusicMetadata(
-            song.optString("trackName").ifBlank { return@mapNotNull null }, song.optString("artistName"),
-            url = song.nonBlankString("trackViewUrl"),
-            lengthMs = song.optLong("trackTimeMillis").takeIf { it > 0 },
-            album = song.nonBlankString("collectionName") ?: album
-        )
-    }
 
     /**
      * Apple Music playlist pages title themselves "Name on Apple Music", and list their songs in
@@ -857,7 +862,7 @@ internal object MetadataParsers {
                     ?.let { it.optString("url").replace("{w}x{h}bb.{f}", "300x300bb.jpg").ifBlank { null } }
                 listOf(MusicMetadata(
                     title, value.optString("artistName"), artworkUrl = artwork, url = descriptor.nonBlankString("url"),
-                    lengthMs = value.optLong("duration").takeIf { it > 0 }, album = applePlaylistAlbum(value)
+                    lengthMs = value.positiveLong("duration"), album = applePlaylistAlbum(value)
                 ))
             } else {
                 value.keys().asSequence().flatMap { appleSongs(value.opt(it)) }.toList()
@@ -875,9 +880,11 @@ internal object MetadataParsers {
         }
 
     /** Spotify's embed page lists an album's, playlist's or artist's first songs, each with its title, artists and length. */
-    fun spotifyEmbedTracks(html: String): List<MusicMetadata> {
-        // One return: an empty list where none are found is the same as any empty list.
-        return spotifyEmbedList(html)?.let { songs -> spotifyEmbedTracks(songs) }.orEmpty()
+    fun spotifyEmbedTracks(html: String): List<MusicMetadata> = spotifyEmbedList(html).objects().mapNotNull { track ->
+        MusicMetadata(
+            track.optString("title").ifBlank { return@mapNotNull null }, track.optString("subtitle"),
+            url = spotifyTrackUrl(track.optString("uri")), lengthMs = track.positiveLong("duration")
+        )
     }
 
     /**
@@ -897,58 +904,49 @@ internal object MetadataParsers {
         spotifyData.firstBetween(html)?.let { JSONObject(it) }?.optJSONObject("props")?.optJSONObject("pageProps")?.optJSONObject("state")
             ?.optJSONObject("data")?.optJSONObject("entity")?.optJSONArray("trackList")
 
-    private fun spotifyEmbedTracks(list: JSONArray): List<MusicMetadata> {
-        return list.objects().mapNotNull { track ->
-            MusicMetadata(
-                track.optString("title").ifBlank { return@mapNotNull null }, track.optString("subtitle"),
-                url = spotifyTrackUrl(track.optString("uri")), lengthMs = track.optLong("duration").takeIf { it > 0 }
-            )
-        }
-    }
-
     internal val spotifyData = PageParts(phoneRegex("""<script id="__NEXT_DATA__" type="application/json">"""), phoneRegex("</script>"), tagEnd = null)
 
     /** Deezer API object; errors come back as {"error": {...}} with HTTP 200, see [deezerError]. */
     fun deezer(json: JSONObject, type: ItemType): MusicMetadata? {
         if (json.has("error")) return null
-        val title = deezerTitle(json).ifEmpty { json.optString("name") }
-        val artist = if (type == ItemType.TRACK || type == ItemType.ALBUM) {
-            json.optJSONObject("artist")?.optString("name").orEmpty()
-        } else {
-            ""
-        }
+        val title = deezerTitle(json).ifEmpty { json.optString("name") }.ifBlank { return null }
+        val release = json.takeIf { type == ItemType.ALBUM }
+        val song = json.takeIf { type == ItemType.TRACK }
+        val edition = release ?: song
         // Albums have a cover and artists and playlists a picture; tracks use their album's cover.
         // The 500px size is sharp at the biggest cover Crosstune shows; 1000px only costs more data.
         val album = json.optJSONObject("album")
         val artwork = json.optString("cover_big").ifEmpty { json.optString("picture_big") }
             .ifEmpty { album?.optString("cover_big").orEmpty() }
             .ifBlank { null }
-        // An album's or playlist's object lists its songs, up to a few hundred.
-        val tracks = json.optJSONObject("tracks")?.optJSONArray("data")?.let { deezerTracks(it, title.takeIf { type == ItemType.ALBUM }) }.orEmpty()
-        val count = json.optInt("nb_tracks").takeIf { it > tracks.size }
-        val lengthMs = json.optLong("duration").takeIf { type == ItemType.TRACK && it > 0 }?.times(1000)
-        val albumName = album?.takeIf { type == ItemType.TRACK }?.nonBlankString("title")
-        // An album says which edition it is, and its barcode, which finds that edition on TIDAL.
-        val edition = json.takeIf { type == ItemType.ALBUM }
+        val albumName = title.takeIf { release != null }
+        val tracks = json.optJSONObject("tracks")?.optJSONArray("data").objects().mapNotNull { deezerTrack(it, albumName) }
         return MusicMetadata(
-            title, artist, type, artwork, tracks, trackCount = count, lengthMs = lengthMs, album = albumName,
-            explicit = edition?.opt("explicit_lyrics") as? Boolean, upc = edition?.nonBlankString("upc")?.trim(),
-            releaseType = releaseType(edition?.optString("record_type"))
-        ).takeIf { title.isNotBlank() }
-    }
-
-    private fun deezerTracks(data: JSONArray, albumName: String?): List<MusicMetadata> = data.objects().mapNotNull { track ->
-        val album = track.optJSONObject("album")
-        MusicMetadata(
-            deezerTitle(track).ifBlank { return@mapNotNull null },
-            track.optJSONObject("artist")?.optString("name").orEmpty(),
-            // The 250px size: sharp in a list.
-            artworkUrl = album?.nonBlankString("cover_medium"),
-            url = track.nonBlankString("link") ?: track.optLong("id").takeIf { it > 0 }?.let { "https://www.deezer.com/track/$it" },
-            lengthMs = track.optLong("duration").takeIf { it > 0 }?.times(1000),
-            album = album?.nonBlankString("title") ?: albumName
+            title, edition?.deezerArtist().orEmpty(), type, artwork, tracks,
+            trackCount = json.optInt("nb_tracks").takeIf { it > tracks.size },
+            lengthMs = song?.deezerLengthMs(), album = album?.takeIf { song != null }?.nonBlankString("title"),
+            explicit = edition?.deezerExplicit(), isrc = song?.deezerCode("isrc"),
+            upc = release?.deezerCode("upc"), releaseType = releaseType(release?.optString("record_type"))
         )
     }
+
+    private fun deezerTrack(track: JSONObject, albumName: String?): MusicMetadata? {
+        val album = track.optJSONObject("album")
+        return MusicMetadata(
+            deezerTitle(track).ifBlank { return null }, track.deezerArtist(),
+            // The 250px size: sharp in a list.
+            artworkUrl = album?.nonBlankString("cover_medium"),
+            url = track.nonBlankString("link") ?: track.positiveLong("id")?.let { "https://www.deezer.com/track/$it" },
+            lengthMs = track.deezerLengthMs(), album = album?.nonBlankString("title") ?: albumName,
+            explicit = track.deezerExplicit(), isrc = track.deezerCode("isrc")
+        )
+    }
+
+    private fun JSONObject.deezerArtist() = optJSONObject("artist")?.optString("name").orEmpty()
+    // Deezer gives durations in seconds. Apple and Spotify already give milliseconds in their JSON.
+    private fun JSONObject.deezerLengthMs() = positiveLong("duration")?.times(1000)
+    private fun JSONObject.deezerExplicit() = opt("explicit_lyrics") as? Boolean
+    private fun JSONObject.deezerCode(key: String) = nonBlankString(key)?.trim()
 
     /** Audiomack oEmbed: the song, album or playlist's name, its artist and its cover. */
     fun audiomack(json: JSONObject, type: ItemType): MusicMetadata? {
@@ -997,8 +995,9 @@ internal object MetadataParsers {
         val author = json.optString("author_name").trim()
         val artwork = json.optString("thumbnail_url").ifBlank { null }
         if (type == ItemType.ARTIST) return MusicMetadata(author.ifEmpty { title }, "", type, artwork)
+        // By no one, " by " can't end a title, as it's trimmed.
         val byAuthor = " by $author"
-        return if (author.isNotEmpty() && title.endsWith(byAuthor)) {
+        return if (title.endsWith(byAuthor)) {
             MusicMetadata(title.removeSuffix(byAuthor), author, type, artwork)
         } else {
             MusicMetadata(title, author, type, artwork)
