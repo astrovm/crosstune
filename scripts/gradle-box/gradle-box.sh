@@ -207,7 +207,7 @@ process_start() {
 
 owner_gone() {
     local pid=$1 expected=$2 actual
-    if [[ $expected != no.start ]] && actual=$(process_start "$pid"); then
+    if actual=$(process_start "$pid"); then
         [[ $actual != "$expected" ]]
     else
         # If the process still exists but we could not read its start time, leave its box alone.
@@ -219,10 +219,9 @@ owner_gone() {
 }
 
 if [[ $scope == unverified ]] || ! started_at=$(process_start "$$"); then
-    # Losing ps need not stop us looking after the other boxes in this process view.
-    # Keep this build while its PID lives. A dot makes older reapers skip the unknown start
-    # instead of mistaking a later successful read for a reused PID.
-    started_at=no.start
+    # No owner record or label without a start time. Another checkout could mistake the PID
+    # for a reused one when ps recovers. We can still reap earlier owners in a known scope.
+    started_at=unknown
 fi
 box_prefix=gradle-box-v2-$scope-
 box_label=io.github.astrovm.crosstune.gradle-box.scope=$scope
@@ -233,7 +232,7 @@ box_name=$box_prefix$$-$started_at-$nonce
 
 box_owner_gone() {
     local name=$1
-    [[ $name == "$box_prefix"* && ${name#"$box_prefix"} =~ ^([1-9][0-9]*)-([a-zA-Z0-9_]+|no[.]start)-[0-9a-f]{32}$ ]] || return 1
+    [[ $name == "$box_prefix"* && ${name#"$box_prefix"} =~ ^([1-9][0-9]*)-([a-zA-Z0-9_]+)-[0-9a-f]{32}$ ]] || return 1
     [[ $# == 1 || ${BASH_REMATCH[1]} == "$2" ]] || return 1
     owner_gone "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
 }
@@ -365,7 +364,7 @@ done
 printf '%s\n' "${checkouts[@]}" > "$state/checkouts.$$"
 mv "$state/checkouts.$$" "$checkout_ticket"
 echo "$memory" > "$state/ticket.$$"
-if [[ $scope != unverified ]]; then
+if [[ $started_at != unknown ]]; then
     printf '%s\n' "$box_name" > "$state/owner.$$"
     mv "$state/owner.$$" "$owner_ticket"
 fi
@@ -499,7 +498,7 @@ fi
 box=(--rm --name "$box_name" "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
     -v "$root:$root" -v "$sdk:$sdk:ro" -v "$home:$home"
     -w "$root" -e "ANDROID_HOME=$sdk" -e "GRADLE_USER_HOME=$home")
-if [[ $scope != unverified ]]; then
+if [[ $started_at != unknown ]]; then
     box+=(--label "$box_label")
 fi
 # So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take
@@ -589,7 +588,7 @@ if [[ $host == Linux ]]; then
     launch+=(python3 -c 'import ctypes, os, signal, sys
 PR_SET_PDEATHSIG = 1
 libc = ctypes.CDLL(None, use_errno=True)
-if libc.prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGKILL), 0, 0, 0) != 0:
+if libc.prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGKILL), 0, 0, 0) != 0 and sys.argv[3] == "create":
     print(f"gradle-box: Podman runs without a parent-death signal: {os.strerror(ctypes.get_errno())}", file=sys.stderr)
 if os.getppid() != int(sys.argv[1]):
     sys.exit(128 + signal.SIGKILL)
@@ -619,7 +618,7 @@ if ((status == 0)); then
         remove_orphaned_box "$box_name"
         return 143
     fi
-    nice -n 10 podman start --attach "$box_name" &
+    "${launch[@]}" podman start --attach "$box_name" &
     wait_for_box
 fi
 ((status != 0)) || keep_downloads

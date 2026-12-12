@@ -75,6 +75,7 @@ fi
 if [ "$1" = "start" ]; then
     test "$2" = --attach && test "$3" = "$(cat "$FAKE_DIR/name.$FAKE_RUN")" || exit 125
     echo "$$" > "$FAKE_DIR/client.$FAKE_RUN"
+    while [ -e "$FAKE_DIR/hold.start.$FAKE_RUN" ]; do sleep 0.05; done
     box="$FAKE_DIR/boxes/$3"
     touch "$FAKE_DIR/started.$FAKE_RUN"
     while [ -e "$FAKE_DIR/hold.$FAKE_RUN" ]; do
@@ -1518,7 +1519,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertNotIn("--replace", "\n".join(self.asked()))
         owners = self.dir / "state" / "owners" / self.box_scope()
         for command in self.asked():
-            self.assertIn(f"-v {owners}:{owners}:ro ", command)
+            self.assertNotIn(f"-v {owners}:", command)
             self.assertNotIn(f"-v {self.dir / 'state'}:", command)
 
     def test_a_reused_pid_neither_protects_its_old_box_nor_holds_up_the_queue(self):
@@ -1671,7 +1672,8 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.hold("a")
         first = self.start("a", "help", slots="2")
         self.wait_for("started.a", first)
-        self.assertIn(f"{self.box_prefix('mac-test')}{first.pid}-no.start-", self.box_names()[0])
+        self.assertNotIn("--label", self.asked()[0])
+        self.assertEqual(list((self.dir / "state" / "owners").glob(f"*/*.{first.pid}")), [])
         self.tool("ps", "echo recovered\n")
         second = self.start("b", "help", slots="2")
         output, _ = second.communicate(timeout=10)
@@ -1784,8 +1786,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         finally:
             self.release("killed")
 
-    @unittest.skipUnless(sys.platform == "linux", "Linux procfs PID namespaces")
-    def test_a_mismatched_proc_view_still_builds_without_reaping(self):
+    def mismatched_proc_view(self):
         # In a procfs mounted from a parent namespace, NSpid lists both PID views.
         # Use equal numbers to exercise the case where comparing just the PID is not enough.
         proc_status = 'Path("/proc/self/status").read_text()'
@@ -1798,6 +1799,28 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                   f'    shift\n    exec {shlex.quote(sys.executable)} -c {shlex.quote(shim)} "$@"\n'
                   f'fi\nexec {shlex.quote(sys.executable)} "$@"\n')
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
+    def test_a_killed_launcher_stops_a_pending_start_even_without_a_verified_pid_view(self):
+        self.mismatched_proc_view()
+        self.hold("start.late")
+        first = self.start("late", "help", slots="2")
+        try:
+            self.wait_for("client.late", first)
+            self.assertNotIn("--label", self.asked()[0])
+            first.kill()
+            first.wait(timeout=10)
+            second = self.start("second", "help", slots="2")
+            output, _ = second.communicate(timeout=10)
+            self.assertEqual(second.returncode, 0, output)
+            self.assertTrue((self.dir / "started.second").exists())
+        finally:
+            self.release("start.late")
+        first.communicate(timeout=10)
+        self.assertFalse((self.dir / "started.late").exists())
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux procfs PID namespaces")
+    def test_a_mismatched_proc_view_still_builds_without_reaping(self):
+        self.mismatched_proc_view()
         # A different start time in the mounted procfs does not prove the owner is dead.
         owners = self.dir / "state" / "owners" / self.box_scope()
         owners.mkdir(parents=True)
