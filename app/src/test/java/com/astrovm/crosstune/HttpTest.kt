@@ -63,6 +63,13 @@ class HttpTest {
     }
 
     @Test
+    fun theDefaultSyncReportsAnUnwritableDescriptor() {
+        val out = folder.newFile().outputStream()
+        out.close()
+        assertThrows(SyncFailedException::class.java) { syncDownload(out) }
+    }
+
+    @Test
     fun downloadClientSetsBoundedCallConnectAndReadTimeouts() {
         assertEquals(DOWNLOAD_PROGRESS_WINDOW_MS, DOWNLOAD_READ_TIMEOUT_MS)
         assertEquals(23_166_510L, downloadCallTimeoutMs(UniDic.SIZE))
@@ -180,8 +187,6 @@ class HttpTest {
                     true
                 },
                 readTimeoutMs = 400L,
-                clockMs = ::downloadClockMs,
-                sync = { it.fd.sync() },
             )
             assertFalse(downloaded)
         }
@@ -206,9 +211,7 @@ class HttpTest {
                 File(trickleDir, "trickle.bin"),
                 maxBytes = 100L,
                 keepGoing = { true },
-                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
                 clockMs = { trickleNow },
-                sync = { it.fd.sync() },
             ),
         )
         assertEquals(emptyList<String>(), trickleDir.list()?.toList().orEmpty())
@@ -229,9 +232,7 @@ class HttpTest {
                 handoffFile,
                 maxBytes = handoffBody.size.toLong(),
                 keepGoing = { true },
-                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
                 clockMs = { handoffNow },
-                sync = { it.fd.sync() },
             ),
         )
         assertArrayEquals(handoffBody, handoffFile.readBytes())
@@ -248,9 +249,7 @@ class HttpTest {
                 File(shortDir, "short.bin"),
                 maxBytes = shortBytes.size.toLong(),
                 keepGoing = { true },
-                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
                 clockMs = { shortNow },
-                sync = { it.fd.sync() },
             ),
         )
         assertEquals(emptyList<String>(), shortDir.list()?.toList().orEmpty())
@@ -268,9 +267,7 @@ class HttpTest {
                 steadyFile,
                 maxBytes = steadyBody.size.toLong(),
                 keepGoing = { true },
-                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
                 clockMs = { steadyNow },
-                sync = { it.fd.sync() },
             ),
         )
         assertArrayEquals(steadyBody, steadyFile.readBytes())
@@ -288,9 +285,7 @@ class HttpTest {
                 File(burstDir, "burst.bin"),
                 maxBytes = burstThenTrickle.size.toLong(),
                 keepGoing = { true },
-                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
                 clockMs = { burstNow },
-                sync = { it.fd.sync() },
             ),
         )
         assertEquals(emptyList<String>(), burstDir.list()?.toList().orEmpty())
@@ -312,9 +307,7 @@ class HttpTest {
                 file,
                 maxBytes = body.size.toLong(),
                 keepGoing = { true },
-                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
                 clockMs = { now },
-                sync = { it.fd.sync() },
             ),
         )
         assertArrayEquals(body, file.readBytes())
@@ -350,8 +343,6 @@ class HttpTest {
                 file,
                 body.size.toLong(),
                 keepGoing = { true },
-                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
-                clockMs = ::downloadClockMs,
                 sync = { out ->
                     syncs++
                     targetExistedDuringSync = file.exists()
@@ -375,8 +366,6 @@ class HttpTest {
                 badFile,
                 body.size.toLong(),
                 keepGoing = { true },
-                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
-                clockMs = ::downloadClockMs,
                 sync = { badSyncs++ },
             ),
         )
@@ -393,8 +382,6 @@ class HttpTest {
                 failFile,
                 body.size.toLong(),
                 keepGoing = { true },
-                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS,
-                clockMs = ::downloadClockMs,
                 sync = { throw SyncFailedException("disk full") },
             ),
         )

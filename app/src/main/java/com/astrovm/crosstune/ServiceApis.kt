@@ -146,8 +146,6 @@ internal class ServiceApis(
         return listed.mapNotNull { known[it.optLong("id")]?.let(::soundCloudTrack) }
     }
 
-    // Audiomack
-
     // Spotify, whose own search needs an account
 
     /**
@@ -180,6 +178,8 @@ internal class ServiceApis(
             if (response.isSuccessful) MetadataParsers.spotifyEmbedTracks(response.body.stringAtMost()) else emptyList()
         }
     }
+
+    // Audiomack
 
     /**
      * Audiomack's API wants each request signed, OAuth 1.0 style, with the key its website signs
@@ -268,10 +268,13 @@ internal class ServiceApis(
         private val soundCloudScriptRegex = phoneRegex("""<script crossorigin src="(https://a-v2\.sndcdn\.com/assets/[^"]+\.js)${'"'}""")
         private val soundCloudIdRegex = phoneRegex("""client_id:"([A-Za-z0-9]{32})${'"'}""")
 
+        // Android's optString reads JSON null as the text "null".
+        private fun String.nonBlankOrNull(): String? = takeIf { it.isNotBlank() && it != "null" }
+
         /** A TIDAL song, with its version, e.g. "Remix", as TIDAL shows it, and its album's cover. */
         fun tidalTrack(json: JSONObject): MusicMetadata? {
             val title = json.optString("title").ifBlank { return null }
-            val version = json.optString("version").takeIf { it.isNotBlank() && it != "null" }
+            val version = json.optString("version").nonBlankOrNull()
             val artists = json.optJSONArray("artists").objects().map { it.optString("name") }.filter { it.isNotBlank() }
             return MusicMetadata(
                 version?.let { "$title ($it)" } ?: title,
@@ -282,17 +285,17 @@ internal class ServiceApis(
         }
 
         /** TIDAL names a cover by an id, whose dashes are folders on its image server. */
-        fun tidalCover(id: String): String? = id.takeIf { it.isNotBlank() && it != "null" }?.let { "https://resources.tidal.com/images/${it.replace('-', '/')}/320x320.jpg" }
+        fun tidalCover(id: String): String? = id.nonBlankOrNull()?.let { "https://resources.tidal.com/images/${it.replace('-', '/')}/320x320.jpg" }
 
         /** A SoundCloud upload, by the artist it credits, or else by whoever uploaded it. */
         fun soundCloudTrack(json: JSONObject): MusicMetadata? {
             val title = json.optString("title").ifBlank { return null }
-            val credited = json.optJSONObject("publisher_metadata")?.let { it.optString("artist").takeIf { artist -> artist.isNotBlank() } }
+            val credited = json.optJSONObject("publisher_metadata")?.optString("artist")?.ifBlank { null }
             return MusicMetadata(
                 title,
                 credited ?: json.optJSONObject("user")?.optString("username").orEmpty(),
                 // SoundCloud's covers come small; the same picture is there bigger.
-                artworkUrl = json.optString("artwork_url").takeIf { it.isNotBlank() && it != "null" }?.replace("-large.", "-t500x500."),
+                artworkUrl = json.optString("artwork_url").nonBlankOrNull()?.replace("-large.", "-t500x500."),
                 url = json.optString("permalink_url").ifBlank { null }
             )
         }
@@ -304,7 +307,7 @@ internal class ServiceApis(
             return MusicMetadata(
                 title,
                 json.optString("artist"),
-                artworkUrl = json.optString("image").takeIf { it.isNotBlank() && it != "null" } ?: cover,
+                artworkUrl = json.optString("image").nonBlankOrNull() ?: cover,
                 url = if (owner.isNotEmpty() && slug.isNotEmpty()) "https://audiomack.com/$owner/song/$slug" else null
             )
         }

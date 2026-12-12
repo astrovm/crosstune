@@ -48,6 +48,18 @@ class ServiceApisTest {
     private fun fixture(name: String) = requireNotNull(javaClass.getResource("/tidal/$name.json")) { name }.readText()
 
     @Test
+    fun missingVersionsAndCoversIncludeBlankTextAndBothFormsOfNull() {
+        for (missing in listOf(" ", "null", JSONObject.NULL)) {
+            val song = JSONObject().put("title", "One").put("version", missing).put("artwork_url", missing).put("image", missing)
+            assertEquals("One", ServiceApis.tidalTrack(song)?.title)
+            assertEquals(MusicMetadata("One", ""), ServiceApis.soundCloudTrack(song))
+            assertEquals(MusicMetadata("One", "", artworkUrl = "cover"), ServiceApis.audiomackTrack(song, "", "cover"))
+        }
+        val numbered = JSONObject().put("title", "One").put("version", 2)
+        assertEquals("One (2)", ServiceApis.tidalTrack(numbered)?.title)
+    }
+
+    @Test
     fun aTidalListsSongsComePageByPageWithVersionsAndCovers() {
         fun track(id: Int) = JSONObject().put("id", id).put("title", "Song $id").put("artists", JSONArray().put(JSONObject().put("name", "Band")))
             .put("album", JSONObject().put("cover", "aa-bb-cc"))
@@ -175,6 +187,7 @@ class ServiceApisTest {
         assertEquals(MusicMetadata("Song 1", "Band", artworkUrl = "https://i1.sndcdn.com/a-t500x500.jpg", url = "https://soundcloud.com/uploader/song-1"), tracks.first())
         // Credited to no one, a song is by whoever uploaded it.
         assertEquals("uploader", tracks.last().artist)
+        assertEquals("uploader", ServiceApis.soundCloudTrack(track(3, " "))?.artist)
         val batches = fake.requestedUrls.filter { it.contains("/tracks?") }.map { checkNotNull(it.toHttpUrl().queryParameter("ids")) { "Expected it.toHttpUrl().queryParameter(\"ids\") to be non-null" }.split(",").size }
         assertEquals(listOf(50, 8), batches)
         assertEquals("https://soundcloud.com/uploader/sets/party", fake.requestedUrls.first { it.contains("/resolve") }.toHttpUrl().queryParameter("url"))

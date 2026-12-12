@@ -417,9 +417,9 @@ internal class MediaSessionPlayback(
     private val modes: AppModes = SessionModes(context),
     /** An app's queue; Robolectric shows a test none. */
     private val queueOf: (MediaController) -> List<MediaSession.QueueItem>? = MediaController::getQueue,
-    private val lengths: SteadyLengths = SteadyLengths(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)),
+    private val lengths: SteadyLengths = SteadyLengths(context.appPreferences()),
     /** Spotify's words for a song it picked, kept so Recent can take them off songs saved with them. */
-    private val recommendedWords: RecommendedWords = RecommendedWords(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)),
+    private val recommendedWords: RecommendedWords = RecommendedWords(context.appPreferences()),
     /** The apps that refused repeating the song, shared by every playback source; see [RepeatOneWatch]. */
     private val repeatOneRefusals: RepeatOneRefusals = RepeatOneRefusals(),
     /** How a title and artist read in a media session. */
@@ -726,7 +726,7 @@ internal class MediaSessionPlayback(
     /** The app [openSong] last opened. */
     @Volatile
     private var opened: String? = null
-    private val preferences = context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val preferences = context.appPreferences()
 
     init {
         // Older builds muted the music while an app was opened for a card. One that stopped on the way left it muted: it is heard again.
@@ -1983,9 +1983,9 @@ internal const val PLAYS_ON_MS = 1_000L
  * What [read] makes of each key, read once while kept: only the [kept] asked of last are kept. Its reads aren't
  * locked, so two at once may read one key twice, which costs a read and nothing else.
  */
-internal class KeptReads<K, V>(private val kept: Int, private val read: (K) -> V) {
+internal class KeptReads<K, V>(kept: Int, private val read: (K) -> V) {
     /** Each key read, the one asked of least lately first. */
-    private val values = LinkedHashMap<K, Read<V>>(kept, LOAD_FACTOR, true)
+    private val values = RecentMap<K, Read<V>>(kept)
 
     /** What a key read as, even null. */
     private class Read<V>(val value: V)
@@ -1993,10 +1993,7 @@ internal class KeptReads<K, V>(private val kept: Int, private val read: (K) -> V
     fun of(key: K): V {
         synchronized(values) { values[key] }?.let { return it.value }
         val value = read(key)
-        synchronized(values) {
-            values[key] = Read(value)
-            if (values.size > kept) values.remove(values.keys.first())
-        }
+        synchronized(values) { values[key] = Read(value) }
         return value
     }
 }
@@ -2024,9 +2021,9 @@ private fun sessionNumbersOf(context: Context): SessionNumbers = synchronized(se
  * numbered or asked of last keep theirs. Numbering is locked, unlike [KeptReads], as a session numbered twice at
  * once would get two numbers, and whoever was handed the other one would find no app by it.
  */
-internal class SessionNumbers(private val kept: Int) {
+internal class SessionNumbers(kept: Int) {
     /** Each session's number, the one asked of least lately first. */
-    private val numbers = LinkedHashMap<MediaSession.Token, Int>(kept, LOAD_FACTOR, true)
+    private val numbers = RecentMap<MediaSession.Token, Int>(kept)
     private var numbered = 0
 
     /** A session's number, without numbering it or making it the one asked of last. */
@@ -2034,13 +2031,8 @@ internal class SessionNumbers(private val kept: Int) {
     fun peek(token: MediaSession.Token): Int? = numbers.entries.firstOrNull { it.key == token }?.value
 
     @Synchronized
-    fun of(token: MediaSession.Token): Int = numbers.getOrPut(token) { numbered++ }.also {
-        if (numbers.size > kept) numbers.remove(numbers.keys.first())
-    }
+    fun of(token: MediaSession.Token): Int = numbers.getOrPut(token) { numbered++ }
 }
-
-/** How full [KeptReads]' map may get before it grows, as Java's own maps have it. */
-private const val LOAD_FACTOR = 0.75f
 
 /** Whether an older build left the phone's music muted for a card, to be heard again at the next start. */
 internal const val QUIETED_KEY = "quieted_music"
@@ -2161,7 +2153,7 @@ internal fun Context.askToReturnToCard(launch: (String) -> Unit): Boolean {
     if (Settings.canDrawOverlays(this)) return false
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
     if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return false
-    val prefs = getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+    val prefs = appPreferences()
     if (prefs.getBoolean(KEY_ASKED_RETURN, false)) return false
     prefs.edit().putBoolean(KEY_ASKED_RETURN, true).apply()
     launch(android.Manifest.permission.POST_NOTIFICATIONS)

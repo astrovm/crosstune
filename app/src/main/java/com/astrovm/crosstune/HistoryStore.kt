@@ -210,7 +210,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
             }
         }.orEmpty()
         val count = optInt("trackCount").takeIf { it > 0 }
-        val length = optLong("length").takeIf { it > 0 }
+        val length = positiveLong("length")
         val album = (if (isNull("album")) optString("instrumentalAlbum") else optString("album")).ifBlank { null }
         val metadata = MusicMetadata(
             title, optString("artist"), type, optString("artwork").ifEmpty { null }, tracks, trackCount = count, lengthMs = length,

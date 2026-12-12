@@ -469,6 +469,20 @@ class MetadataParsersTest {
         assertEquals(MusicMetadata("Carly Rae Jepsen", "", ItemType.ARTIST), MetadataParsers.appleMusic(lookup, ItemType.ARTIST))
         assertNull(MetadataParsers.appleMusic(json("""{"results":[]}"""), ItemType.TRACK))
         assertNull(MetadataParsers.appleMusic(json("""{"results":[{"artistName":"A"}]}"""), ItemType.TRACK))
+        val blank = json("""{"results":[{"collectionName":" - EP","artistName":" "}]}""")
+        assertNull(MetadataParsers.appleMusic(blank, ItemType.ALBUM))
+        assertNull(MetadataParsers.appleMusic(blank, ItemType.ARTIST))
+    }
+
+    @Test
+    fun appleTrackLookupsAndAlbumRowsShareTheRecordingButUseDifferentLinksAndCovers() {
+        val track = """{"wrapperType":"track","trackName":"One","artistName":"Band","collectionName":"Original",
+            "trackTimeMillis":"1234","trackViewUrl":"song","artworkUrl100":"img/100x100bb.jpg"}"""
+        val song = MusicMetadata("One", "Band", lengthMs = 1234, album = "Original")
+        val lookup = json("""{"results":[$track]}""")
+        assertEquals(song.copy(artworkUrl = "img/600x600bb.jpg"), MetadataParsers.appleMusic(lookup, ItemType.TRACK))
+        val album = json("""{"results":[{"collectionName":"Hits"},$track]}""")
+        assertEquals(listOf(song.copy(url = "song")), MetadataParsers.appleMusic(album, ItemType.ALBUM)?.tracks)
     }
 
     @Test
@@ -498,6 +512,29 @@ class MetadataParsersTest {
         assertEquals("", MetadataParsers.deezer(json("""{"title":"No Artist"}"""), ItemType.ALBUM)?.artist)
         assertNull(MetadataParsers.deezer(json("""{"error":{"type":"DataException"}}"""), ItemType.TRACK))
         assertNull(MetadataParsers.deezer(json("""{}"""), ItemType.TRACK))
+    }
+
+    @Test
+    fun deezerLinksAndRowsReadTheSameRecordingInSeconds() {
+        val track = json("""{"title":"One","artist":{"name":"Band"},"id":"42","album":{"title":"Original"},
+            "isrc":" US0000000001 ","explicit_lyrics":false,"upc":"123"}""")
+        for ((seconds, ms) in listOf("1" to 1000L, 32.5 to 32_000L, 0 to null, -1 to null, "bad" to null, JSONObject.NULL to null)) {
+            track.put("duration", seconds)
+            val album = json("""{"title":"Hits","explicit_lyrics":true,"isrc":"ignored","duration":30,"tracks":{"data":[$track]}}""")
+            val song = MusicMetadata("One", "Band", lengthMs = ms, album = "Original", explicit = false, isrc = "US0000000001")
+            assertEquals(song, MetadataParsers.deezer(track, ItemType.TRACK))
+            val row = song.copy(url = "https://www.deezer.com/track/42")
+            assertEquals(MusicMetadata("Hits", "", ItemType.ALBUM, tracks = listOf(row), explicit = true), MetadataParsers.deezer(album, ItemType.ALBUM))
+        }
+    }
+
+    @Test
+    fun deezerDoesNotCoerceEditionFlagsOrRecordingCodes() {
+        val track = """{"title":"One","explicit_lyrics":"true","isrc":123,"link":" ","id":0}"""
+        val song = MusicMetadata("One", "")
+        assertEquals(song, MetadataParsers.deezer(json(track), ItemType.TRACK))
+        val playlist = json("""{"title":"Mix","explicit_lyrics":true,"isrc":"ignored","upc":"ignored","tracks":{"data":[$track]}}""")
+        assertEquals(MusicMetadata("Mix", "", ItemType.PLAYLIST, tracks = listOf(song)), MetadataParsers.deezer(playlist, ItemType.PLAYLIST))
     }
 
     @Test
@@ -1108,9 +1145,9 @@ class MetadataParsersTest {
             val partial = path.take(depth).foldRight("{}") { key, inner -> """{"$key":$inner}""" }
             assertEquals(partial, emptyList<MusicMetadata>(), MetadataParsers.spotifyEmbedTracks(page(partial)))
         }
-        val tracks = """[5,{"title":""},{"title":"One","subtitle":"Band","uri":"spotify:track:1"}]"""
+        val tracks = """[5,{"title":""},{"title":"One","subtitle":"Band","uri":"spotify:track:1","duration":"1234"}]"""
         val entity = path.foldRight("""{"trackList":$tracks}""") { key, inner -> """{"$key":$inner}""" }
-        assertEquals(listOf(MusicMetadata("One", "Band", url = "https://open.spotify.com/track/1")), MetadataParsers.spotifyEmbedTracks(page(entity)))
+        assertEquals(listOf(MusicMetadata("One", "Band", url = "https://open.spotify.com/track/1", lengthMs = 1234)), MetadataParsers.spotifyEmbedTracks(page(entity)))
     }
 
     @Test

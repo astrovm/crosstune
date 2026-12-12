@@ -138,7 +138,7 @@ internal class Shazam(
         val url = ITUNES_LOOKUP_URL.toHttpUrl().newBuilder().addQueryParameter("id", id).build()
         client.newCall(Request.Builder().url(url).build()).answer(ioDispatcher) { response ->
             if (!response.isSuccessful) return@answer null
-            JSONObject(response.body.stringAtMost()).optJSONArray("results")?.optJSONObject(0)?.optLong("trackTimeMillis")?.takeIf { it > 0 }
+            JSONObject(response.body.stringAtMost()).optJSONArray("results")?.optJSONObject(0)?.positiveLong("trackTimeMillis")
         }
     }
 

@@ -93,7 +93,6 @@ class FetchedTest {
         assertFalse(
             http.client().fetchChecked(
                 url, checksum, file, maxBytes = 100_000L, keepGoing = { true },
-                readTimeoutMs = DOWNLOAD_READ_TIMEOUT_MS, clockMs = ::downloadClockMs,
                 sync = {
                     attemptedSync = true
                     throw IOException("could not finish writing the part")

@@ -56,6 +56,8 @@ internal fun sweepStaleTemps(dir: File?, isTemp: (String) -> Boolean) {
     stale.forEach(File::deleteRecursively)
 }
 
+internal val syncDownload: (FileOutputStream) -> Unit = { it.fd.sync() }
+
 /**
  * Fetches [url] into [file], and keeps it only when it's the very file it was tried with, by its
  * [sha256] and at most [maxBytes] bytes: one cut short, oversized or changed is no use. Written to
@@ -69,18 +71,9 @@ internal suspend fun OkHttpClient.fetchChecked(
     file: File,
     maxBytes: Long,
     keepGoing: () -> Boolean,
-): Boolean = fetchChecked(url, sha256, file, maxBytes, keepGoing, DOWNLOAD_READ_TIMEOUT_MS, ::downloadClockMs) { it.fd.sync() }
-
-/** Same as [fetchChecked], with injectable [readTimeoutMs], [clockMs], and [sync] for deterministic tests. */
-internal suspend fun OkHttpClient.fetchChecked(
-    url: String,
-    sha256: String,
-    file: File,
-    maxBytes: Long,
-    keepGoing: () -> Boolean,
-    readTimeoutMs: Long,
-    clockMs: () -> Long,
-    sync: (FileOutputStream) -> Unit,
+    readTimeoutMs: Long = DOWNLOAD_READ_TIMEOUT_MS,
+    clockMs: () -> Long = downloadClockMs,
+    sync: (FileOutputStream) -> Unit = syncDownload,
 ): Boolean {
     if (!keepGoing()) return false
     var part: File? = null

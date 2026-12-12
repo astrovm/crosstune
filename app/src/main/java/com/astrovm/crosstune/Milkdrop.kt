@@ -1130,7 +1130,7 @@ internal fun MilkdropVisuals(play: VisualsPlay, modifier: Modifier = Modifier) {
         onDispose { stop() }
     }
     val renderer = remember {
-        val store = VisualsStore(context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+        val store = VisualsStore(context.appPreferences())
         MilkdropRenderer(
             MainActivity.milkdropFactory(context), { play.only?.let(::listOf) ?: milkdropPresets(context.assets) }, MainActivity.soundTapFactory,
             settings = play.settings, skips = play.skips, drops = play.drops,

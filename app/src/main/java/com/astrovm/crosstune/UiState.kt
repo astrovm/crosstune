@@ -233,12 +233,8 @@ internal data class UiState(
      * instead of all of Crosstune; cleared once the user has something to do here.
      */
     val handingOff: Boolean = false,
-    /** Set right after history is cleared, or one item removed, while it can still be brought back. */
-    val canUndoClearHistory: Boolean = false,
-    /** Whether what can be undone is one item removed rather than all of it cleared. */
-    val removedOneFromHistory: Boolean = false,
-    /** Counts removals and clears, so each one offers its own undo even while the last offer shows. */
-    val historyUndoId: Int = 0,
+    /** The most recent removal, only while the offer to undo it is on screen. */
+    val historyUndo: HistoryUndo? = null,
     /** Set for every link from another app until the screen has left settings, even for a repeated link. */
     val leaveSettings: Boolean = false
 ) {
@@ -665,3 +661,6 @@ internal val UiState.wordLines: List<String> get() = linesShown(lyricLines, lyri
 
 /** The words of [lines], or of [lyrics] line by line while they have none, as when they aren't timed. */
 internal fun linesShown(lines: List<LyricLine>, lyrics: String): List<String> = lines.map { it.text }.ifEmpty { lyrics.lines() }
+
+/** Each removal gets its own identity so even a second swipe restarts the undo offer. */
+internal class HistoryUndo(val previous: List<HistoryEntry>, val removedOne: Boolean)

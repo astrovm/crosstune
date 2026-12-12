@@ -143,7 +143,7 @@ internal class OfflineSongs(
             ItemType.entries.firstOrNull { it.name == json.optString("type") } ?: ItemType.TRACK,
             artworkUrl = json.optString("artwork").ifEmpty { null },
             url = json.optString("url").ifEmpty { null },
-            lengthMs = json.optLong("length").takeIf { it > 0 },
+            lengthMs = json.positiveLong("length"),
             recordingId = json.optString("recording").ifEmpty { null },
             album = json.optString("album", json.optString("instrumentalAlbum")).ifBlank { null }
         )

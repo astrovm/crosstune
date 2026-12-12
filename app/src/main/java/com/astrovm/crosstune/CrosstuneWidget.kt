@@ -173,7 +173,7 @@ class CrosstuneWidget : GlanceAppWidget() {
          * listens and reads.
          */
         @VisibleForTesting
-        internal var widgetPreferences: (Context) -> SharedPreferences = { it.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE) }
+        internal var widgetPreferences: (Context) -> SharedPreferences = { it.appPreferences() }
 
         /** Where a widget reads Recent, its covers and its color; a test hands its own, to know when reading is done. */
         @VisibleForTesting
