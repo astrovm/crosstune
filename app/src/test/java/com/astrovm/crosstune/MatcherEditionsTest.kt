@@ -167,6 +167,11 @@ class MatcherEditionsTest {
         val album = row("Song", "Artist • Album • 4:30", "album000000")
         val longer = apple("Song", "Artist", 270_000, 12, "Album")
         val videoAtLinkLength = row("Artist - Song (Radio Edit)", "Artist • 500 views • 3:30", "video000000")
+        // A second either way at the edit boundary, with a catalog that lists only the long cut.
+        val justLonger = row("Song", "Artist • Album • 3:39", "album000000")
+        val eightApart = row("Artist - Song (Radio Edit)", "Artist • 500 views • 3:31", "video000000")
+        assertEquals("album000000", opens(link, listOf(justLonger), listOf(eightApart), longer))
+        assertEquals("video000000", opens(link, listOf(justLonger), listOf(videoAtLinkLength), longer))
         val shorter = row("Song", "Artist • Album • 2:30", "short000000")
         assertEquals("short000000", opens(link, listOf(shorter), listOf(videoAtLinkLength), apple("Song", "Artist", 150_000, 12, "Album")))
         val near = row("Artist - Song (Radio Edit)", "Artist • 500 views • 3:33", "video000000")

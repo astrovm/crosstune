@@ -1683,7 +1683,7 @@ internal class ExactMatcher(
         if (videoNamesDifferentEdition(row.name, names)) return false
         // Without a matching catalog length, only the artist's own video can be the shorter edit.
         if (names.lengthsMs.isNotEmpty() && !sameLength(row, names)) {
-            return length < rejectedLengths.min() && fitsSource(row, sourceLength) && isTheSongsVideo(row, names)
+            return rejectedLengths.min() - length > SAME_LENGTH_MS && videoFitsEdit(row, names, sourceLength)
         }
         val own = isOwnVideo(row, names)
         if (own && names.appleFound && videoRecordingTitle(row.name, names) == SongNames.normalize(names.requestedTitle)) return true
@@ -1691,6 +1691,9 @@ internal class ExactMatcher(
         val named = videoTitleMatches(row.name, names, allowAlias = true) || own && explicitlyNamedVideo(row, names)
         return named && (own || rejectedLengths.none { sameRecordingLength(length, it) })
     }
+
+    private fun videoFitsEdit(row: Row, names: Names, sourceLength: Long?): Boolean =
+        fitsSource(row, sourceLength) && isTheSongsVideo(row, names)
 
     /**
      * The first title and credit that fits decides, as main's first row did. A later credit, as a collaboration's
