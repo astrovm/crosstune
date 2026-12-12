@@ -284,11 +284,25 @@ class FixBarRoomTest {
         assertWhole(play, "Play all")
     }
 
-    private fun scrollPlaylist(history: List<HistoryEntry> = recent(1)): Pair<MutableState<UiState>, SemanticsNodeInteraction> {
+    @Test
+    @Config(qualifiers = "en-w320dp-h235dp", fontScale = 2f)
+    fun undoAbovePinnedFixesStaysClearOfTheStatusBar() {
+        val (state, _) = scrollPlaylist(canFollowApps = false)
+        val undo = HistoryUndo(state.value.history, removedOne = false)
+        state.value = state.value.copy(history = emptyList(), historyUndo = undo)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertTrue(pinned())
+        val button = compose.onNode(hasText(string(R.string.undo_button)) and hasClickAction())
+        assertWhole(button, "Undo")
+        assertTrue("Undo at ${bounds(button)} under the status bar", bounds(button).top >= 24)
+    }
+
+    private fun scrollPlaylist(history: List<HistoryEntry> = recent(1), canFollowApps: Boolean = true): Pair<MutableState<UiState>, SemanticsNodeInteraction> {
         val url = "https://open.spotify.com/playlist/1"
         val playlist = MusicLink(MusicService.SPOTIFY, ItemType.PLAYLIST, "1", url)
         val list = MusicMetadata("List", "", ItemType.PLAYLIST, url = url, tracks = List(40) { MusicMetadata("Track $it", "Band") })
-        val state = mutableStateOf(UiState(link = playlist, result = list, installed = setOf(MusicService.YOUTUBE_MUSIC), canFollowApps = true, history = history))
+        val state = mutableStateOf(UiState(link = playlist, result = list, installed = setOf(MusicService.YOUTUBE_MUSIC), canFollowApps = canFollowApps, history = history))
         show(state, navigation = 48)
         scrollPage(100_000f)
         val app = ApplicationProvider.getApplicationContext<Context>()

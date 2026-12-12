@@ -1112,7 +1112,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
     val snackbar = remember { SnackbarHostState() }
     val undo = state.historyUndo
     if (undo != null) HistoryUndoEffect(undo, actions, snackbar)
-    // A long list's main button scrolls away with the card, so a floating one stands in for it.
+    var pageHeight by remember { mutableIntStateOf(0) }
     var mainButtonShown by remember { mutableStateOf(true) }
     val songList = state.result?.takeIf { state.isSongList }
     val bar = state.playingBarContent()
@@ -1128,7 +1128,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
     val fixPlace = rememberFixBarPlace(shown = toFix > 0, playing = bar != null, scroll = scroll, next = linkFocus)
     val fixBarInPage = toFix > 0 && fixPlace.inPage
     val nav = WindowInsets.navigationBars.getBottom(LocalDensity.current)
-    val floats = songList != null && fixPlace.canFloatPlayButton(nav)
+    val floats = songList != null && pageHeight >= with(LocalDensity.current) { (PlayButtonRoom * 2).roundToPx() }
     Page(
         title = stringResource(R.string.app_name),
         titleLeading = { AppLogo() },
@@ -1138,7 +1138,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         floatingActionButton = { if (floats) PlayButton(songList, state, actions, visible = !mainButtonShown) },
         scrollState = scroll,
         room = fixPlace.page,
-        scrolling = fixPlace.scrolling,
+        scrolling = fixPlace.scrolling.onSizeChanged { pageHeight = it.height },
         // What's playing stays at the bottom, or the navigation bar does. The bar of things to fix can go into the page,
         // so it isn't counted there, but the page keeps room for all of it.
         bottomBars = { if (bar != null) fixPlace.playingHeight else nav },
@@ -2871,12 +2871,8 @@ private fun PracticeButton(due: Int, onClick: () -> Unit) {
     }
 }
 
+/** A floating Play all needs this much room, and as much again for Undo, between the pinned bars. */
 private val PlayButtonRoom = 72.dp
-
-/** Room for the floating button and an Undo message of its own height above it. */
-@Composable
-private fun FixBarPlace.canFloatPlayButton(nav: Int): Boolean =
-    room - maxOf(nav, playingHeight) >= with(LocalDensity.current) { (PlayButtonRoom * 2).roundToPx() }
 
 @Composable
 private fun PlaylistEnd(list: MusicMetadata, state: UiState, actions: ScreenActions, floats: Boolean, visible: Boolean) {
