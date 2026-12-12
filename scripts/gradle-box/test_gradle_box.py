@@ -78,6 +78,7 @@ if [ "$1" = "start" ]; then
     while [ -e "$FAKE_DIR/hold.start.$FAKE_RUN" ]; do sleep 0.05; done
     box="$FAKE_DIR/boxes/$3"
     if [ -n "$FAKE_FINISH_START" ]; then trap 'sleep 0.2; exit "$FAKE_FINISH_START"' TERM; fi
+    if [ -n "$FAKE_TRACK_BOXES" ] && [ ! -e "$box" ]; then exit 125; fi
     touch "$FAKE_DIR/started.$FAKE_RUN"
     while [ -e "$FAKE_DIR/hold.$FAKE_RUN" ]; do
         if [ -n "$FAKE_TRACK_BOXES" ] && [ ! -e "$box" ]; then break; fi
@@ -1710,22 +1711,64 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"] * 3)
         self.assertFalse(owner.exists())
 
-    def test_a_mac_without_a_start_time_keeps_its_build_while_the_pid_is_live(self):
+    def test_a_mac_without_ps_in_its_path_still_tracks_the_owner_when_ps_recovers(self):
         self.intel_mac()
         self.tool("ps", "exit 1\n")
         self.hold("a")
-        first = self.start("a", "help", slots="2")
+        first = self.start("a", "help", slots="2", FAKE_TRACK_BOXES="1")
         self.wait_for("started.a", first)
-        self.assertNotIn("--label", self.asked()[0])
-        self.assertEqual(list((self.dir / "state" / "owners").glob(f"*/*.{first.pid}")), [])
-        self.tool("ps", "echo recovered\n")
-        second = self.start("b", "help", slots="2")
+        self.assertIn("--label", self.asked()[0])
+        name, = self.box_names()
+        owner, = (self.dir / "state" / "owners").glob(f"*/*.{first.pid}")
+        self.assertEqual(owner.read_text().strip(), name)
+        (self.dir / "bin" / "ps").unlink()
+        second = self.start("b", "help", slots="2", FAKE_TRACK_BOXES="1")
         output, _ = second.communicate(timeout=10)
         self.assertEqual(second.returncode, 0, output)
         self.assertEqual(self.removed(), [])
+        self.assertTrue(owner.exists())
         self.release("a")
         output, _ = first.communicate(timeout=10)
         self.assertEqual(first.returncode, 0, output)
+        self.assertFalse(owner.exists())
+
+    def test_a_mac_without_any_process_start_time_never_submits_a_box(self):
+        self.intel_mac()
+        # Have both the ordinary lookup and the system lookup report no start time.
+        env = self.dir / "unavailable"
+        env.write_text("ps() { return 1; }\n")
+        first = self.start("first", "help", BASH_ENV=str(env))
+        output, _ = first.communicate(timeout=10)
+        self.assertNotEqual(first.returncode, 0, output)
+        self.assertIn("cannot read the launcher's start time", output)
+        self.assertEqual(self.asked(), [])
+        self.assertFalse(list((self.dir / "state" / "queue").glob("*")))
+        second = self.start("second", "help")
+        output, _ = second.communicate(timeout=10)
+        self.assertEqual(second.returncode, 0, output)
+        self.assertTrue((self.dir / "started.second").exists())
+
+    def test_a_delayed_start_on_a_mac_with_a_failed_ps_loses_its_box(self):
+        self.intel_mac()
+        self.tool("ps", "exit 1\n")
+        self.hold("start.late")
+        late = self.start("late", "help", FAKE_TRACK_BOXES="1")
+        try:
+            self.wait_for("client.late", late)
+            name, = self.box_names()
+            late.kill()
+            late.wait(timeout=10)
+            (self.dir / "bin" / "ps").unlink()
+            other = self.start("other", "help", FAKE_TRACK_BOXES="1", FAKE_LIST="fail")
+            output, _ = other.communicate(timeout=10)
+            self.assertEqual(other.returncode, 0, output)
+            self.assertTrue((self.dir / "started.other").exists())
+            self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
+            self.assertFalse((self.dir / "boxes" / name).exists())
+        finally:
+            self.release("start.late")
+            late.communicate(timeout=10)
+        self.assertFalse((self.dir / "started.late").exists())
 
     @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
     def test_a_killed_launcher_cannot_create_a_box_after_a_waiter_takes_the_spare_slot(self):

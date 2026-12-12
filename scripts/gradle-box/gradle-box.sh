@@ -218,10 +218,13 @@ owner_gone() {
     fi
 }
 
-if [[ $scope == unverified ]] || ! started_at=$(process_start "$$"); then
-    # No owner record or label without a start time. Another checkout could mistake the PID
-    # for a reused one when ps recovers. We can still reap earlier owners in a known scope.
+if [[ $scope == unverified ]]; then
     started_at=unknown
+elif ! started_at=$(process_start "$$") && ! started_at=$(PATH=/usr/bin:/bin process_start "$$"); then
+    # A Mac may find a different ps on PATH. If even the system one cannot identify this
+    # launcher, a waiter could reuse our slot while Podman is still starting the build.
+    echo "gradle-box: cannot read the launcher's start time. No build was submitted. Try again." >&2
+    return 1
 fi
 box_prefix=gradle-box-v2-$scope-
 box_label=io.github.astrovm.crosstune.gradle-box.scope=$scope
