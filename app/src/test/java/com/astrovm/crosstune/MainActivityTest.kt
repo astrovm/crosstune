@@ -119,6 +119,7 @@ import androidx.glance.appwidget.runComposition
 import androidx.glance.ExperimentalGlanceApi
 import org.junit.Test
 import kotlin.concurrent.thread
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.runner.RunWith
@@ -3381,7 +3382,9 @@ class MainActivityTest {
         waitUntil(TIMEOUT_MS) { dynamicShortcuts().size == 4 }
         fun labels() = dynamicShortcuts().sortedBy { it.rank }.map { it.shortLabel.toString() }
         val drawn = java.util.concurrent.LinkedBlockingQueue<android.widget.RemoteViews>()
-        val widget = CoroutineScope(Dispatchers.Default).launch {
+        // The test drives the activity on Main. Give Glance a serial dispatcher of its own so it
+        // can't copy the widget in the middle of composing it (Issue #1594).
+        val widget = CoroutineScope(Dispatchers.Default.limitedParallelism(1)).launch {
             LyricsWidget().runComposition(app, sizes = listOf(DpSize(40.dp, 40.dp))).collect { drawn.put(it) }
         }
         try {
@@ -3404,7 +3407,7 @@ class MainActivityTest {
             waitUntil(TIMEOUT_MS) { labels() == listOf("No Cover", "Deezer", "Link teilen", "Song zeigen") }
             waitUntil(TIMEOUT_MS) { says("Songtext") }
         } finally {
-            widget.cancel()
+            runBlocking { widget.cancelAndJoin() }
             prefs().edit().remove("language").commit()
         }
     }
