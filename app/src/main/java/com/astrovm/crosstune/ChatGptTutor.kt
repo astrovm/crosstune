@@ -290,10 +290,11 @@ internal class ChatGptTutor(
                 effort = "low"
             )
         }) { array ->
-            val japanese = array.strings()
-            if (japanese.size != lines.size) null
+            val written = array.strings()
+            // A restored element with its own line break would move every later line in plain lyrics.
+            if (written.size != lines.size || written.any { '\n' in it || '\r' in it }) null
             // A line with no words, like a gap, stays one.
-            else japanese.mapIndexed { index, line -> if (lines[index].isBlank()) lines[index] else line.trim() }
+            else written.mapIndexed { index, line -> if (lines[index].isBlank()) lines[index] else line.trim() }
         }
     }
 

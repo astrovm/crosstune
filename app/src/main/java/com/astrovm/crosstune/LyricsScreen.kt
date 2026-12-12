@@ -2408,7 +2408,7 @@ private fun LyricLines(
     // them would change two lines at once, with its first word dimming again as the line is lit.
     val coming = rememberSungLine(lines, following?.ahead(state.nextLineAheadMs), state.lyricsTimedByEar)
     val texts = remember(lines, state.lyrics) { state.wordLines }
-    val keys = state.learning.originalLineKeys.ifEmpty { remember(texts) { lineKeys(texts) } }
+    val keys = state.learning.originalLineKeys.takeIf { it.size == texts.size } ?: remember(texts) { lineKeys(texts) }
     val chords = rememberChords(state.chords, texts)
     val look = WordsLook.on(state.phone)
     FollowSungLine(list, state.following, active)
@@ -2467,11 +2467,13 @@ private fun lineTap(line: LyricLine?, index: Int, syncing: Boolean, following: F
 @Composable
 private fun FollowSungLine(list: LazyListState, following: Following?, active: Int) {
     val third = with(LocalDensity.current) { 160.dp.roundToPx() }
-    val pausedAt = following?.let { if (it.timingKnown && !it.clock.playing) it.reportedPositionMs ?: it.clock.positionMs else null }
+    // Closing a paused video leaves the song clock in place. Only the player can report a seek.
+    val pausedAt = following?.let { if (it.app != null && it.timingKnown && !it.clock.playing) it.reportedPositionMs ?: it.clock.positionMs else null }
+    val clock = following?.clock
     val scroll = remember { LyricScroll() }
     LaunchedEffect(active to pausedAt) {
         val now = SystemClock.elapsedRealtime()
-        TimingLog.note("lit $active at $now pos ${following?.let { it.clock.positionAt(now) }}")
+        TimingLog.note("lit $active at $now pos ${clock?.positionAt(now)}")
         if (scroll.follows(active, pausedAt)) list.bringToThird(active, third)
     }
 }
@@ -2482,7 +2484,8 @@ private class LyricScroll {
     private var paused: Long? = null
 
     fun follows(active: Int, pausedAt: Long?): Boolean {
-        val moved = if (paused != null && pausedAt != null) paused != pausedAt else last != active
+        val before = paused
+        val moved = if (before != null && pausedAt != null) before != pausedAt else last != active
         last = active
         paused = pausedAt
         return moved && active >= 0
