@@ -48,6 +48,7 @@ import argparse
 import contextlib
 import datetime
 import fcntl
+import functools
 import hashlib
 import http.client
 import io
@@ -958,19 +959,91 @@ def hiragana(text):
 
 
 VOWEL_ROWS = {v: set(row) for v, row in {
-    "あ": "あかがさざただなはばぱまやゃらわぁ", "い": "いきぎしじちぢにひびぴみりぃ", "う": "うくぐすずつづぬふぶぷむゆゅるぅ",
-    "え": "えけげせぜてでねへべぺめれぇ", "お": "おこごそぞとどのほぼぽもよょろをぉ"}.items()}
+    "あ": "あかがさざただなはばぱまやゃらわゎゕぁ", "い": "いきぎしじちぢにひびぴみりぃ", "う": "うくぐすずつづぬふぶぷむゆゅるぅゔ",
+    "え": "えけげせぜてでねへべぺめれゖぇ", "お": "おこごそぞとどのほぼぽもよょろをぉ"}.items()}
+
+
+# What lyrics write for a long mark besides ー, as ReadingMeanings reads them: after a kana that is a letter, or after a long
+# mark, and not between two words, where a 〜 is a range or decoration.
+LONG_MARK_LOOKALIKES = "〜～~‐−－―ｰ"
+
+
+def is_kana_letter(c):
+    """A kana that is a letter, as the app's Readings.isKana(c) and c.isLetter(): not ・ ゠ ゛ ゜."""
+    return ("ぁ" <= c <= "ゟ" or "゠" <= c <= "ヿ") and c.isalpha()
+
+
+# What a long mark can be spelled as after a kana of each vowel's row, as the app's ReadingMeanings.drawnOut lists them: JMdict
+# writes a long o おう and a long e えい as often as おお and ええ.
+SPELLED_AS = {"お": "うお", "え": "いえ"}
+
+
+def long_marked(kana):
+    """[kana] as hiragana, づ and ぢ as ず and じ, and each other long mark as ー where it follows a kana or a long mark."""
+    out = []
+    for c in hiragana(kana).replace("づ", "ず").replace("ぢ", "じ"):
+        out.append("ー" if c in LONG_MARK_LOOKALIKES and out and is_kana_letter(out[-1]) else c)
+    return "".join(out)
+
+
+def spelled(text, at, last, every_way):
+    """What the character of [text] at [at] is spelled as after [last], the character spelled before it, as the app's
+    ReadingMeanings.spellings does. A long mark takes its vowel from [last], whatever [norm] drops: after ん, a space, ・ or what
+    has no vowel row it stays ー, and after っ it is nothing, "". [every_way] gives each way a long o or e is spelled; else the
+    row's vowel alone."""
+    c = text[at]
+    if c != "ー":
+        return [c]
+    if last == "っ":
+        return [""]
+    vowel = next((v for v, row in VOWEL_ROWS.items() if last in row), None)
+    if vowel is None:
+        return ["ー"]
+    return list(SPELLED_AS.get(vowel, vowel)) if every_way else [vowel]
 
 
 def norm(kana):
-    """Kana as compared: hiragana, a long-vowel mark as the vowel it draws out, づ and ぢ as ず and じ, no spaces or marks."""
-    out = []
-    for c in hiragana(kana).replace("づ", "ず").replace("ぢ", "じ"):
-        if c == "ー" and out:
-            out.append(next((v for v, row in VOWEL_ROWS.items() if out[-1] in row), out[-1]))
-        elif c.isalnum() or c in "ゝゞ":
-            out.append(c)
+    """Kana as compared: hiragana, a long-vowel mark as the vowel it draws out (after っ, nothing; after ん or nothing,
+    itself; as in the app's ReadingMeanings), the other long marks 〜 ～ ~ ‐ − － ― ｰ as ー when they follow a kana or a long
+    mark, づ and ぢ as ず and じ, no spaces or other marks."""
+    text, last, out = long_marked(kana), "", []
+    for at in range(len(text)):
+        (said,) = spelled(text, at, last, False)
+        last = said or last
+        if said.isalnum():
+            out.append(said)
     return "".join(out)
+
+
+@functools.lru_cache(maxsize=4096)
+def following(text, at, last):
+    """The next kept character [text] can spell from [at], each way, as (where it ends, what was spelled last, the character);
+    "" for none left. Characters [norm] drops, and a long mark after っ, are walked over."""
+    if at == len(text):
+        return [(at, last, "")]
+    found = []
+    for said in spelled(text, at, last, True):
+        if said.isalnum():
+            found.append((at + 1, said, said))
+        else:
+            found += following(text, at + 1, said or last)
+    return found
+
+
+def same_kana(a, b):
+    """Whether the app would find one for the other: some way of spelling out the long marks in each is the same. The two are
+    walked together, each position with what was spelled last, so a reading with many marks costs no more than its length."""
+    ta, tb = long_marked(a), long_marked(b)
+
+    @functools.cache
+    def same(i, la, j, lb):
+        for ni, nla, ca in following(ta, i, la):
+            for nj, nlb, cb in following(tb, j, lb):
+                if ca == cb and (ca == "" or same(ni, nla, nj, nlb)):
+                    return True
+        return False
+
+    return same(0, "", 0, "")
 
 
 def is_han(c):
@@ -1048,7 +1121,7 @@ def compare_line(line, parts, units):
         if any(is_han(line[i]) and i not in covered for i in range(a, b)):
             continue
         wanted = [their_reading(line, (a, b), (start, end), others, o) for o in options]
-        right = any(norm(w) == norm(kana) for w in wanted)
+        right = any(same_kana(w, kana) for w in wanted)
         out.append((line[a:b], kana, max(wanted, key=len), right, (a, b)))
     return out
 
@@ -1096,11 +1169,11 @@ def cause(word, shown, right, jmdict, line):
         return "numbers and counters"
     listed = jmdict.get(word) if jmdict is not None else None
     if listed is not None:
-        if norm(right) in {norm(k) for k in listed} and norm(shown) in {norm(k) for k in listed}:
+        if any(same_kana(right, k) for k in listed) and any(same_kana(shown, k) for k in listed):
             return "another reading of the same word"
-        if norm(right) in {norm(k) for k in listed}:
+        if any(same_kana(right, k) for k in listed):
             return "wrong reading, dictionary knows the right one"
-    if jmdict is not None and not any(norm(right) in {norm(k) for k in jmdict.get(w, ())} for w in {word, kanji}):
+    if jmdict is not None and not any(same_kana(right, k) for w in {word, kanji} for k in jmdict.get(w, ())):
         return "sung as another word (ruby only)"
     return "other"
 

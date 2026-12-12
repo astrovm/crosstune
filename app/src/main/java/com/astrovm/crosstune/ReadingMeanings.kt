@@ -37,7 +37,8 @@ internal object ReadingMeanings {
      * The English glosses of [word] read as shown, or null when the table doesn't have it so: the word as written read as
      * shown, 一日 いちにち even where IPADIC looks it up as 一 read いち, or else its [Word.lookup] read as the dictionary
      * gives that form, 来る くる for 来た. A sound voiced at the start, as in a compound, is the word unvoiced: 印 shown じるし, from
-     * 目印, is しるし. A long mark is the vowel it draws out, on either side: ほー is ほう, めえとる めーとる.
+     * 目印, is しるし. A long mark is the vowel it draws out, on either side: ほー is ほう, めえとる めーとる. Besides ー, the
+     * marks 〜 ～ ~ ‐ − － ― and ｰ are long marks right after a kana, and nothing else is.
      */
     fun of(word: Word): List<String>? {
         val shown = word.reading?.inHiragana(true) ?: return null
@@ -50,15 +51,28 @@ internal object ReadingMeanings {
     }
 
     /**
-     * The glosses of the one of [readings] that's [reading], or reads as it does with its first sound unvoiced, a long
-     * mark on either side read as the vowel it draws out: ちゅー is ちゅう, めえとる めーとる, ほー ほう or ほお.
+     * The glosses of the one of [readings] that's [shown], or reads as it does with its first sound unvoiced, a long
+     * mark on either side read as the vowel it draws out: ちゅー is ちゅう, めえとる めーとる, ほー ほう or ほお. A row
+     * written exactly as asked is found first. Otherwise the one with the lowest key of the rows that spell out to it
+     * goes, so the table's order never picks.
      */
-    private fun matching(readings: Map<String, List<String>>, reading: String): List<String>? =
-        listOf(reading, unvoiced(reading)).firstNotNullOfOrNull { said ->
+    private fun matching(readings: Map<String, List<String>>, shown: String): List<String>? {
+        val reading = longMarks(shown)
+        return listOf(reading, unvoiced(reading)).firstNotNullOfOrNull { said ->
             readings[said] ?: spellings(said).firstNotNullOfOrNull { spelled ->
-                readings.entries.firstOrNull { spelled in spellings(it.key) }?.value
+                readings.entries.filter { spelled in spellings(it.key) }.minByOrNull { it.key }?.value
             }
         }
+    }
+
+    /**
+     * [reading] with each other way lyrics write a long mark, as ー: the wave dashes 〜 ～ and ~, the hyphens ‐ − － and ―, and
+     * the half-width ｰ. One is a long mark only right after a kana that is a letter (not ・ or ゛), or after a long mark: between two words a 〜 is a
+     * range or decoration, and at the start it draws out nothing. An em dash is a pause, not a long mark.
+     */
+    private fun longMarks(reading: String): String = buildString {
+        for (c in reading) append(if (c in LONG_MARK_LOOKALIKES && lastOrNull()?.let { Readings.isKana(it) && it.isLetter() } == true) LONG_MARK else c)
+    }
 
     /**
      * A translation of glosses asked together, "skillful, skilled", with a gloss said twice once: Google gives
@@ -80,7 +94,14 @@ internal object ReadingMeanings {
      * じょおず. JMdict spells a long o おう far more than おお, and a long e えい far more than ええ.
      */
     internal fun spellings(reading: String): List<String> = reading.fold(listOf("")) { written, kana ->
-        written.flatMap { before -> if (kana == LONG_MARK) drawnOut(before.lastOrNull()).map { before + it } else listOf(before + kana) }
+        written.flatMap { before ->
+            when {
+                kana != LONG_MARK -> listOf(before + kana)
+                // っ holds the sound, with no vowel to draw out: あっー is あっ.
+                before.lastOrNull() == SMALL_TSU -> listOf(before)
+                else -> drawnOut(before.lastOrNull()).map { before + it }
+            }
+        }
     }
 
     /** What a long mark after [kana] is written as, the likelier first: after こ, う or お; after か, あ; after ん, itself. */
@@ -97,9 +118,15 @@ internal object ReadingMeanings {
     /** The long mark, ー, which hiragana writes as katakana does. */
     private const val LONG_MARK = 'ー'
 
+    /** The small っ, which holds a sound. */
+    private const val SMALL_TSU = 'っ'
+
+    /** What lyrics write for a long mark besides ー: wave dashes, hyphens and dashes that join, and the half-width mark. */
+    private const val LONG_MARK_LOOKALIKES = "〜～~‐−－―ｰ"
+
     /** The kana of each vowel's row, small ones too. */
     private val VOWEL_ROWS = mapOf(
-        'あ' to "あかがさざただなはばぱまやゃらわぁ", 'い' to "いきぎしじちぢにひびぴみりぃ", 'う' to "うくぐすずつづぬふぶぷむゆゅるぅ",
-        'え' to "えけげせぜてでねへべぺめれぇ", 'お' to "おこごそぞとどのほぼぽもよょろをぉ"
+        'あ' to "あかがさざただなはばぱまやゃらわゎゕぁ", 'い' to "いきぎしじちぢにひびぴみりぃ", 'う' to "うくぐすずつづぬふぶぷむゆゅるぅゔ",
+        'え' to "えけげせぜてでねへべぺめれゖぇ", 'お' to "おこごそぞとどのほぼぽもよょろをぉ"
     )
 }

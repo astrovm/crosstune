@@ -1669,6 +1669,135 @@ class PerCheckout(unittest.TestCase):
         self.assertEqual(f"no audit in {found}: make it with readingsaudit.py run", stop.exception.code)
 
 
+class Norm(unittest.TestCase):
+    """Kana as the audit compares them: a long mark as the app's ReadingMeanings reads it (Issue #1512)."""
+
+    def test_a_long_mark_is_the_vowel_of_the_kana_before_it(self):
+        self.assertEqual("ほおう", readingsaudit.norm("ほーう"))
+        self.assertEqual("せえ", readingsaudit.norm("せー"))
+        self.assertEqual("ちゅう", readingsaudit.norm("チュー"))
+
+    def test_a_long_mark_after_vu_and_the_small_letters_draws_out_their_vowel(self):
+        # ゔ is a う, ゎ and ゕ an あ, ゖ an え, as the app has them.
+        self.assertEqual("ゔう", readingsaudit.norm("ゔー"))
+        self.assertEqual("ゔう", readingsaudit.norm("ヴー"))
+        self.assertEqual("ゎあ", readingsaudit.norm("ゎー"))
+        self.assertEqual("ゕあ", readingsaudit.norm("ゕー"))
+        self.assertEqual("ゖえ", readingsaudit.norm("ゖー"))
+
+    def test_a_long_mark_after_a_small_tsu_or_ん_or_nothing_draws_out_no_vowel(self):
+        # あっー is あっ, as the app reads it; after ん, which has no vowel, it is the kana again; at the start it is itself.
+        self.assertEqual("あっ", readingsaudit.norm("あっー"))
+        self.assertEqual("あっ", readingsaudit.norm("アッー"))
+        self.assertEqual("ほんー", readingsaudit.norm("ほんー"))
+        self.assertEqual("ーあ", readingsaudit.norm("ーあ"))
+
+    def test_a_long_mark_after_ん_stays_as_it_is(self):
+        # ん has no vowel, so the app leaves ー there, and a second one after it too (Issue #1561).
+        self.assertEqual("んー", readingsaudit.norm("んー"))
+        self.assertEqual("ほんーー", readingsaudit.norm("ほんーー"))
+        self.assertEqual("んー", readingsaudit.norm("ん〜"))
+
+    def test_a_long_mark_takes_the_character_right_before_it_not_the_last_one_norm_keeps(self):
+        # The app looks at the character before the ー, so after one norm drops there is no vowel to draw out (Issue #1622).
+        for dropped in " \u3000・゛゜゠\u3099\u309a、！—":
+            self.assertEqual("ほー", readingsaudit.norm(f"ほ{dropped}ー"), repr(dropped))
+        self.assertEqual("ほーー", readingsaudit.norm("ほ・ーー"))
+        self.assertEqual("ほー", readingsaudit.norm("ほ・〜ー"))
+        self.assertEqual("ほー", readingsaudit.norm("ほ ー"))
+        self.assertEqual("ほー", readingsaudit.norm("ほ\u3000ー"))
+        # A kana before it, with a dropped one after: the ー still draws it out.
+        self.assertEqual("ほおー", readingsaudit.norm("ほー・ー"))
+        # After っ, then a space: っ is no longer the character before it.
+        self.assertEqual("あっー", readingsaudit.norm("あっ ー"))
+
+    def test_the_iteration_marks_are_kept(self):
+        # ゝ and ゞ are letters, so norm keeps them, and a long mark after one has no vowel row to draw out.
+        self.assertEqual("すゝ", readingsaudit.norm("すゝ"))
+        self.assertEqual("すゞー", readingsaudit.norm("すゞー"))
+
+    def test_the_ends_of_the_kana_ranges_are_kana(self):
+        # ぁ is the first of the hiragana block, ゟ its last, ヿ the last of the katakana's.
+        self.assertEqual("ぁあ", readingsaudit.norm("ぁ〜"))
+        self.assertEqual("ゟー", readingsaudit.norm("ゟ〜"))
+        self.assertEqual("ヿー", readingsaudit.norm("ヿ〜"))
+
+    def test_a_long_o_or_e_is_every_way_the_app_spells_it(self):
+        # ReadingMeanings.spellings: とーきょー is とうきょう, とうきょお, とおきょう and とおきょお.
+        for other in ("とうきょう", "とうきょお", "とおきょう", "とおきょお", "とーきょー"):
+            self.assertTrue(readingsaudit.same_kana("とーきょー", other), other)
+            self.assertTrue(readingsaudit.same_kana(other, "とーきょー"), other)
+        for other in ("せんせい", "せんせえ", "せんせー"):
+            self.assertTrue(readingsaudit.same_kana("せんせー", other), other)
+        for other in ("ほう", "ほお", "ほ〜"):
+            self.assertTrue(readingsaudit.same_kana("ほ〜", other), other)
+        # Another vowel's row has one way, and the app finds no ー for ん or after a dropped character.
+        self.assertTrue(readingsaudit.same_kana("かー", "かあ"))
+        self.assertFalse(readingsaudit.same_kana("かー", "かい"))
+        self.assertFalse(readingsaudit.same_kana("かー", "かう"))
+        self.assertFalse(readingsaudit.same_kana("ほー", "ほ"))
+        self.assertFalse(readingsaudit.same_kana("ほんー", "ほんん"))
+        self.assertFalse(readingsaudit.same_kana("ほ・ー", "ほう"))
+        self.assertTrue(readingsaudit.same_kana("ほ・ー", "ほ・ー"))
+        self.assertTrue(readingsaudit.same_kana("あっー", "あっ"))
+        self.assertFalse(readingsaudit.same_kana("とうきょう", "とうきょ"))
+
+    def test_a_dash_right_after_a_kana_is_a_long_mark(self):
+        # The wave dashes, the hyphens and dashes that join, and the half-width mark, as ReadingMeanings reads them.
+        for mark in "〜～~‐−－―ｰ":
+            self.assertEqual("ほお", readingsaudit.norm(f"ほ{mark}"), mark)
+            self.assertEqual("ちゅう", readingsaudit.norm(f"ちゅ{mark}"), mark)
+        self.assertEqual("ほお", readingsaudit.norm("ホ〜"))
+        # After a long mark too, so each draws out the vowel again, and after っ they draw out nothing.
+        self.assertEqual("ほおお", readingsaudit.norm("ほ〜〜"))
+        self.assertEqual("ほおお", readingsaudit.norm("ほー〜"))
+        self.assertEqual("あっ", readingsaudit.norm("あっ〜〜"))
+
+    def test_a_dash_after_no_kana_is_no_long_mark(self):
+        # Between two words it is a range or decoration, and at the start it draws out nothing. norm leaves it out, as it does
+        # any mark. Each of these would read ほお, 1ー or the like were the dash taken for a ー.
+        for reading, kept in (("a〜", "a"), ("1〜", "1"), ("日〜", "日"), ("ほ 〜う", "ほう"), ("〜ほう", "ほう"), ("ほ・〜", "ほ"),
+                              ("ほ゛〜", "ほ"), ("ほ゜〜", "ほ"), ("ほ゠〜", "ほ"), ("ほ—", "ほ"), ("ほa〜", "ほa")):
+            self.assertEqual(kept, readingsaudit.norm(reading), reading)
+        # A half-width kana is none either: ｰ after ｶ stays as it is, as in the app (Issue #1540).
+        self.assertEqual("ｶｰ", readingsaudit.norm("ｶｰ"))
+        self.assertEqual("aｰ", readingsaudit.norm("aｰ"))
+
+
+class CompareLine(unittest.TestCase):
+    """Whether our reading of a word is UtaTen's, as the app would find its row: any way a long mark is spelled."""
+
+    def right(self, ours, theirs, word="東京"):
+        return readingsaudit.compare_line(word, [(word, ours)], [(0, len(word), {theirs})])[0][3]
+
+    def test_a_long_mark_is_right_against_any_way_it_is_spelled(self):
+        self.assertTrue(self.right("とーきょー", "とうきょう"))
+        self.assertTrue(self.right("とーきょー", "とおきょお"))
+        self.assertTrue(self.right("せんせー", "せんせい", "先生"))
+        self.assertTrue(self.right("ほ〜", "ほう", "方"))
+        self.assertTrue(self.right("ほ〜", "ほお", "方"))
+
+    def test_a_reading_that_differs_in_more_than_a_long_mark_is_wrong(self):
+        self.assertFalse(self.right("とーきょー", "とうきょ"))
+        self.assertFalse(self.right("ほ〜", "ほ", "方"))
+        self.assertFalse(self.right("ほ〜", "ひ", "方"))
+
+    def test_the_cause_counts_a_long_mark_as_the_dictionary_spells_it(self):
+        self.assertEqual("another reading of the same word", readingsaudit.cause("方", "ほ〜", "ほう", {"方": ["ほう", "かた"]}, "x"))
+        self.assertEqual("wrong reading, dictionary knows the right one", readingsaudit.cause("先生", "せんせ", "せんせー", {"先生": ["せんせい"]}, "x"))
+        # お方 is no entry, so its kanji's 方 is looked up: ほー is its ほう, and ひ is another word's sound, so it is no "sung as another word".
+        self.assertEqual("other", readingsaudit.cause("お方", "ひ", "ほー", {"方": ["ほう", "かた"]}, "x"))
+        self.assertEqual("sung as another word (ruby only)", readingsaudit.cause("お方", "ひ", "ひな", {"方": ["ほう", "かた"]}, "x"))
+
+    def test_many_long_marks_cost_no_more_than_the_reading_is_long(self):
+        # Each ー after an o or e kana is two spellings; the walk keeps one state per place, not one string per spelling.
+        held = "おー" * 60
+        self.assertTrue(readingsaudit.same_kana(held, held))
+        self.assertTrue(readingsaudit.same_kana(held, "おう" * 60))
+        self.assertTrue(readingsaudit.same_kana(held, "おお" * 59 + "おう"))
+        self.assertFalse(readingsaudit.same_kana(held, "おう" * 59 + "おい"))
+
+
 class Run(unittest.TestCase):
 
     def gradle_command(self, *args, **kwargs):
