@@ -42,5 +42,12 @@ internal object TitleDelimiters {
     internal val normalizedOpens = OPENS.take(5)
     internal val normalizedCloses = CLOSES.take(5)
 
+    /** In "Thunderstruck (Live - 1991)" the dash is part of the tag. "1991)" is not another song name. */
+    fun insideVersionBrackets(left: String, right: String): Boolean = versionOpens.indices.any { index ->
+        val open = versionOpens[index]
+        val close = versionCloses[index]
+        open in left && close in right && left.count { it == open } > left.count { it == close }
+    }
+
     fun regexClass(chars: String) = chars.map { if (it in "[]-\\") "\\$it" else it.toString() }.joinToString("")
 }

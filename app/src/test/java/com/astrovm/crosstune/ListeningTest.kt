@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.performSemanticsAction
 
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.core.app.NotificationManagerCompat
 
 import androidx.lifecycle.ViewModelProvider
 
@@ -1596,25 +1595,20 @@ class ListeningTest {
      * sounding. All of it is put back after the test. It shows once it's added to the phone's sessions.
      */
     private fun appSession(packageName: String, label: String, tag: String): MediaController {
-        val listenerSetting = "enabled_notification_listeners"
-        val previous = Settings.Secure.getString(app.contentResolver, listenerSetting)
         val audio = app.getSystemService(AudioManager::class.java)
         val sounding = audio.isMusicActive
         val session = MediaSession(app, tag)
+        val restoreAccess = grantNotificationAccess(app)
         releaseSession = {
             session.release()
             ShadowMediaSessionManager.reset()
             shadowOf(audio).setIsMusicActive(sounding)
-            // AndroidX keeps the old packages when the setting is null, even after Robolectric resets it.
-            Settings.Secure.putString(app.contentResolver, listenerSetting, previous.orEmpty())
-            NotificationManagerCompat.getEnabledListenerPackages(app)
+            restoreAccess()
         }
         shadowOf(app.packageManager).installPackage(PackageInfo().apply {
             this.packageName = packageName
             applicationInfo = ApplicationInfo().apply { this.packageName = packageName; nonLocalizedLabel = label }
         })
-        Settings.Secure.putString(app.contentResolver, listenerSetting,
-            ComponentName(app, NowPlayingListener::class.java).flattenToString())
         shadowOf(audio).setIsMusicActive(true)
         return MediaController(app, session.sessionToken).also { shadowOf(it).setPackageName(packageName) }
     }
@@ -1650,7 +1644,7 @@ class ListeningTest {
             HistoryStore.KEY_HISTORY,
             """[$newer,{"service":"RECOGNIZED_SONG","type":"TRACK","id":"$url","url":"$url","title":"Technologic",
               "artist":"Daft Punk • Recommended for you","tracks":[],"length":284000,"destinations":{"YOUTUBE_MUSIC":
-              {"url":"https://music.youtube.com/watch?v=wrongsong00","exact":true,"matchingEnabled":true,"matcher":$MATCH_VERSION}}}]"""
+              {"url":"https://music.youtube.com/watch?v=wrongsong00","exact":true,"matchingEnabled":true,"matcher":$YOUTUBE_SEARCH_MATCH_VERSION}}}]"""
         ).commit()
         fake.handler = { request ->
             if (request.url.host == "lrclib.net") FakeSpotify.html(request, """[{"trackName":"Technologic","artistName":"Daft Punk","plainLyrics":"Buy it, use it"}]""")

@@ -39,7 +39,7 @@ import org.pitest.plugin.ToggleStatus;
  * and PIT's default mutators make the mutants, so what's kept is what a pull request adding it would be asked to kill.
  * Each is shown as "line description", then ": SHAPE names" when it's part of one of Compose's shapes.
  *
- * <p>The classes were built with Kotlin and its Compose compiler plugin 2.5.0, the Compose BOM 2026.12.00 and
+ * <p>The classes were built with Kotlin and its Compose compiler plugin 2.4.21, the Compose BOM 2026.11.01 and
  * JDK Temurin 25.0.5, from the app at the commit that added them. theSampleIsBuiltWithTheReposKotlin fails when
  * the repo's Kotlin moves on. To build them again, from the repo's root:
  * <ol>

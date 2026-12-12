@@ -2,7 +2,6 @@ package com.astrovm.crosstune
 
 import android.app.AlarmManager
 import android.app.Application
-import android.content.ComponentName
 import android.content.Context
 import android.content.pm.verify.domain.DomainVerificationUserState
 import android.media.AudioManager
@@ -16,9 +15,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.core.app.NotificationManagerCompat
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -4730,6 +4727,29 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aRepeatedLineKeepsItsOwnAudioWhenTimingDropsTheGapBetweenChoruses() {
+        val chorus = listOf("After dark", "Bring me home", "Before dawn")
+        val timed = chorus + chorus
+        val copying = CountDownLatch(1)
+        val model = timedByACopy(
+            words = chorus + "" + chorus,
+            copy = timed.mapIndexed { i, line -> "[00:${10 + 5 * i}.00] $line" }.joinToString("\\n"),
+            copying = copying
+        )
+        try {
+            model.toggleSavedLine(5)
+            assertFalse(model.uiState.savedLines.single().timed)
+        } finally {
+            copying.countDown()
+        }
+        until("the copy times both choruses") { model.uiState.lyricLines.size == timed.size && !model.findingWords }
+        val card = SavedLinesStore(prefs()).load().single()
+        assertEquals("Bring me home", card.text)
+        assertEquals(30_000L, card.startMs)
+        assertEquals(35_000L, card.endMs)
+    }
+
+    @Test
     fun aLineKeptBeforeACopyTimedTheWordsIsTimedByIt() {
         SavedLinesStore(prefs()).addAll(listOf(SavedLine("夜の海", title = "Hush", artist = "Band")))
         val model = timedByACopy()
@@ -7289,13 +7309,100 @@ class MainViewModelTest {
     }
 
     @Test
-    fun aFinishedJapaneseSheetKeepsChatGptsReadingAfterSignOut() {
-        prefs().edit().putBoolean("lyrics_readings", true).commit()
-        val kept = SavedLinesStore(prefs())
-        kept.addAll(listOf(SavedLine("明日を描こう", title = song.title, artist = song.artist)))
+    fun signingOutDuringAJapaneseReadingCheckCancelsItAndClosesTheUnfinishedSheet() {
+        val release = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val backend = FakeSpotify()
+        val client = backend.client().newBuilder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                if (call.request().url.toString() == ChatGpt.RESPONSES_URL) cancelled.countDown()
+            }
+        }).build()
+        val openAi = FakeOpenAi(System::currentTimeMillis).apply {
+            reply = {
+                check(release.await(10, TimeUnit.SECONDS)) { "The test did not release the reading check" }
+                200 to FakeOpenAi.stream("[]")
+            }
+        }
+        val account = account(openAi, accountFile(), signedIn = true, backend = backend, client = client)
+        val tutor = ChatGptTutor(account, LookupCache(File(app.cacheDir, "reading-signout.json")))
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") {
+                """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:03.00] 明日を描こう"}]"""
+            } else "")
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0)
+        val playback = FakePlayback().apply { playing.value = following(playing = false) }
+        val model = playingModel(playback, lyricsFinder = finder, chatGpt = account, tutor = tutor, lookAhead = false)
+        until("read the account") { model.uiState.chatGpt.email != null }
+        try {
+            model.playerLyrics()
+            model.setReadings(true)
+            until("checking the Japanese reading") { openAi.asked.any { "check the readings" in it.getString("instructions") } }
+            assertEquals(song, model.uiState.lyricsFor)
+
+            // Dismissing the lyrics first would cancel the request on its own.
+            model.signOutOfChatGpt()
+            idle()
+            assertNull(model.uiState.chatGpt.email)
+            assertTrue("The reading check was still running after sign-out", cancelled.await(1, TimeUnit.SECONDS))
+            assertNull(model.uiState.lyricsFor)
+            assertTrue(model.uiState.learning.lines.isEmpty())
+            assertTrue(model.uiState.learning.readings)
+            assertEquals(song, model.uiState.player?.song)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun japaneseReadingsUseAnAccountThatLoadsDuringTheDictionaryWork() {
+        val accountRead = HeldDispatcher()
+        val dictionary = HeldDispatcher()
+        val file = accountFile()
         val openAi = FakeOpenAi(System::currentTimeMillis).apply {
             reply = { 200 to FakeOpenAi.stream("""[{"line":1,"kanji":"明日","reading":"あす"}]""") }
         }
+        account(openAi, file, signedIn = true)
+        val restored = ChatGpt(fake.client(), file, app.packageName, accountRead)
+        val tutor = ChatGptTutor(restored, LookupCache(File(app.cacheDir, "late-account.json"), Dispatchers.Unconfined))
+        fake.handler = { request ->
+            openAi.answer(request) ?: FakeSpotify.html(request, if (request.url.host == "lrclib.net") {
+                """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:03.00] 明日を描こう"}]"""
+            } else "")
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0)
+        val playback = FakePlayback().apply { playing.value = following(playing = false) }
+        val model = playingModel(playback, lyricsFinder = finder, chatGpt = restored, tutor = tutor, systemDispatcher = dictionary, lookAhead = false)
+        model.playerLyrics()
+        model.setReadings(true)
+        until("start the dictionary") { model.uiState.learning.script == Script.JAPANESE && dictionary.waiting > 0 }
+        assertNull(model.uiState.chatGpt.email)
+        runBlocking(Dispatchers.IO) { accountRead.release() }
+        until("load the saved account") { model.uiState.chatGpt.email != null }
+        until("apply the correction after loading the account") {
+            dictionary.release()
+            runBlocking(Dispatchers.IO) { accountRead.release() }
+            model.uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.CHATGPT)
+        }
+    }
+
+    @Test
+    fun signingOutLeavesFinishedJapaneseWordsOpen() {
+        val model = finishedJapaneseSheet()
+        val lines = model.uiState.learning.lines
+        model.signOutOfChatGpt()
+        idle()
+        assertNull(model.uiState.chatGpt.email)
+        assertEquals(song, model.uiState.lyricsFor)
+        assertEquals(lines, model.uiState.learning.lines)
+    }
+
+    private fun finishedJapaneseSheet(openAi: FakeOpenAi = FakeOpenAi(System::currentTimeMillis)): MainViewModel {
+        prefs().edit().putBoolean("lyrics_readings", true).commit()
+        val kept = SavedLinesStore(prefs())
+        kept.addAll(listOf(SavedLine("明日を描こう", title = song.title, artist = song.artist)))
+        openAi.reply = { 200 to FakeOpenAi.stream("""[{"line":1,"kanji":"明日","reading":"あす"}]""") }
         val account = account(openAi, accountFile(), signedIn = true)
         fake.handler = { request ->
             openAi.answer(request) ?: FakeSpotify.html(request, if (request.url.host == "lrclib.net") {
@@ -7319,6 +7426,17 @@ class MainViewModelTest {
         val correction = Ruby("明日", "あす", Reader.CHATGPT)
         until("show ChatGPT's correction") { model.uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == correction }
         until("the practice card has ChatGPT's correction") { kept.load().single().ruby?.firstOrNull() == correction }
+        // The card can reach storage before the job that updated it has finished. Closing during
+        // that job deliberately discards an unfinished sheet.
+        until("the finished sheet can be kept") { model.wordsReadyToKeep() }
+        return model
+    }
+
+    @Test
+    fun aFinishedJapaneseSheetKeepsChatGptsReadingAfterSignOut() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val model = finishedJapaneseSheet(openAi)
+        val correction = model.uiState.learning.lines.single().parts.first()
         val asked = lrclibAsked()
         model.dismissLyrics()
         model.signOutOfChatGpt()
@@ -7611,7 +7729,7 @@ class MainViewModelTest {
     fun theWordsOfARadiosSongStayAsItSaysTheSongLongerEachMinuteThenGoOnToTheNextSong() {
         // As VRadio played a station on a TV (Issue #1581), through Android's sessions as Crosstune reads them: no ID, and as the
         // song's length, how long its stream has played and up to 3 minutes more, longer each minute it plays on.
-        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", ComponentName(app, NowPlayingListener::class.java).flattenToString())
+        val restoreAccess = grantNotificationAccess(app)
         shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(true)
         val sessions = shadowOf(app.getSystemService(MediaSessionManager::class.java))
         val receiver = MediaSession(app, "com.ilv.vradio")
@@ -7671,9 +7789,7 @@ class MainViewModelTest {
             sessions.clearControllers()
             receiver.release()
             shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(false)
-            Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
-            // AndroidX keeps the allowed listeners until it's asked again after the setting changed.
-            NotificationManagerCompat.getEnabledListenerPackages(app)
+            restoreAccess()
         }
     }
 
@@ -7976,6 +8092,38 @@ class MainViewModelTest {
     private fun appAt(playback: FakePlayback, ms: Long) {
         playback.playing.value = following().copy(clock = PlaybackClock(ms, android.os.SystemClock.elapsedRealtime()))
         idle()
+    }
+
+    @Test
+    fun netEaseAccentsKeepManualTimingFromBeforeSeparateTimeFingerprints() {
+        val cache = LookupCache(File.createTempFile("lyrics", ".json").apply { deleteOnExit() }, Dispatchers.Unconfined)
+        val old = listOf(LyricLine(10_000, "Aqu estoy, nio"), LyricLine(20_000, "La cancion"))
+        val fixed = listOf(LyricLine(10_000, "Aquí estoy, niño"), LyricLine(20_000, "La canción"))
+        val key = RecordingKey.of(song)
+        val sheet = """{"words":"Aqu estoy, nio\nLa cancion","source":"netease","lines":[[10000,"Aqu estoy, nio"],[20000,"La cancion"]]}"""
+        runBlocking { cache.put("18\u0000$key", sheet) }
+        // v2.29.2 kept only a fingerprint of the lines with their times.
+        val entry = JSONObject("""{"words":"${wordsFingerprint(old)}","points":[[10000,12000]],"pace":0.97,"hand":true}""")
+        prefs().edit().putString("lyrics_sync", JSONObject().put(key, entry).toString()).commit()
+        SungStore(prefs()).save(song, old)
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/api/search/get" -> """{"result":{"songs":[{"id":2,"name":"Hush","artists":[{"name":"Band"}]}]}}"""
+                "/api/song/lyric" -> """{"lrc":{"lyric":"[00:10.00]Aquí estoy, niño\n[00:20.00]La canción"},"yrc":{"lyric":"[10000,3000](10000,600,0)Aqu (10600,600,0)estoy, (11200,600,0)nio\n[20000,3000](20000,600,0)La (20600,600,0)cancion"}}"""
+                else -> if (request.url.host == "lrclib.net") "[]" else """{"results":[]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined, cache = cache)
+        val model = playingModel(FakePlayback(), lyricsFinder = finder)
+        model.playerLyrics()
+        until("found the words") { model.uiState.lyrics.isNotEmpty() }
+        assertEquals(fixed.map { it.text }, model.uiState.lyricLines.map { it.text })
+        assertEquals(listOf(12_000L, 21_700L), model.uiState.lyricLines.map { it.timeMs })
+        assertTrue(model.uiState.lyricsSynced)
+        assertTrue(LyricsSyncStore(prefs()).byHand(song, fixed))
+        assertTrue(SungStore(prefs()).heard(song, fixed))
+        assertTrue(JSONObject(checkNotNull(prefs().getString("lyrics_sync", null))).getJSONObject(key).has("times"))
     }
 
     @Test
@@ -11434,7 +11582,10 @@ class MainViewModelTest {
         // In an app that takes no list, as Tidal, the first song is asked for instead.
         val playback = FakePlayback().apply { access = true }
         dropped(playlistModel(playback, MusicService.TIDAL)) { it.playAll() }
-        assertEquals(1, playback.songsAsked.size)
+        until("asked for the first song") { playback.songsAsked.isNotEmpty() }
+        val (song, app) = playback.songsAsked.single()
+        assertEquals("First Song", song.title)
+        assertEquals(MusicService.TIDAL.packageName, app)
     }
 
     private val playlistLink = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -66,7 +67,7 @@ internal class PlayQueue(
     private val onLast = MutableStateFlow<MusicMetadata?>(null)
 
     /** Going on to the next part, which skipping and the app moving on may both ask for at once. */
-    private var moving = false
+    private var moving: Job? = null
 
     /**
      * Plays on through [tracks], the list called [name], in [app], after the [part] of them it was
@@ -74,7 +75,10 @@ internal class PlayQueue(
      */
     suspend fun play(tracks: List<MusicMetadata>, service: MusicService, app: String, to: Int, part: List<MusicMetadata>, name: String? = null) {
         stop()
-        before = playback.plays(app).first()
+        // TIDAL can already be playing the requested song by the time its command returns.
+        before = playback.plays(app).first()?.takeUnless { now ->
+            service == MusicService.TIDAL && now.playing && part.any { sameEntry(it, now.song) }
+        }
         // An app numbering songs by what they are, as TIDAL does, numbers nothing in order.
         floor = before?.queueId?.takeUnless { service.playsSongBySong }
         start(Playing(tracks, service, app, minOf(to, tracks.size), part, name = name))
@@ -113,6 +117,8 @@ internal class PlayQueue(
         back?.cancel()
         job?.cancel()
         job = null
+        moving?.cancel()
+        moving = null
         forgetNext()
         playing = null
         file.delete()
@@ -134,7 +140,9 @@ internal class PlayQueue(
         val queue = playing ?: return
         if (index !in 0 until queue.tracks.size - queue.to) return
         forgetNext()
-        save(queue.copy(to = queue.to + index))
+        val selected = queue.copy(to = queue.to + index)
+        if (queue.service == MusicService.TIDAL) return playNext(selected)
+        save(selected)
         playNext()
     }
 
@@ -254,37 +262,54 @@ internal class PlayQueue(
         return scope.async { if (rest.isEmpty()) null else queueOf(queue.service, rest) }.also { next = it }
     }
 
-    private suspend fun playNext() {
-        if (moving) return
-        moving = true
-        try {
-            val queue = checkNotNull(playing)
-            if (queue.bySong) return playSong(queue)
-            val list = (next ?: lookAhead()).await() ?: return stop()
+    private suspend fun playNext(selected: Playing? = null) = coroutineScope {
+        // An explicit selection supersedes a skip, even when its command is waiting for delivery.
+        if (moving?.isActive == true && selected == null) return@coroutineScope
+        val queue = selected ?: checkNotNull(playing)
+        moving?.cancel()
+        launchKept({ moving = it }) {
+            if (queue.bySong) return@launchKept playSong(queue)
+            val list = (next ?: lookAhead()).await() ?: return@launchKept stop()
             next = null
             at = -1
             save(queue.copy(to = minOf(queue.to + MainViewModel.MAX_QUEUE, queue.tracks.size), part = list.songs, first = null, heard = emptySet()))
             if (!playback.playList(queue.app, list.url)) stop()
-        } finally {
-            moving = false
-        }
+        }.join()
     }
 
     /**
-     * The next of [queue]'s songs, asked of its app by name, as it takes no list, or opened there on
-     * its own link where it plays none asked for; one that isn't found there is left out.
+     * Ask for the next recording by its link, falling back to a name search in TIDAL. Open Spotify on
+     * its own link, skipping songs that aren't found there.
      */
     private suspend fun playSong(queue: Playing) {
         back?.cancel()
         val song = queue.tracks.getOrNull(queue.to) ?: return stop()
         at = -1
+        val from = if (queue.service.playsAskedSongs) playback.plays(queue.app).first() else null
         save(queue.copy(to = queue.to + 1, part = listOf(song), first = null, heard = emptySet()))
+        val link = linkOf(queue.service, song)
         if (queue.service.playsAskedSongs) {
-            if (!playback.playSong(song, queue.app)) stop()
+            if (from != null && from.overriddenBy(playback.plays(queue.app).first())) return stop()
+            if (!playback.playSong(song, queue.app, link)) stop()
             return
         }
-        val link = linkOf(queue.service, song) ?: return playSong(checkNotNull(playing))
+        if (link == null) return playSong(checkNotNull(playing))
         openSong(queue, song, link)
+    }
+
+    /** Don't restart a paused player or displace a choice made in the music app during the lookup. */
+    private fun AppPlays.overriddenBy(now: AppPlays?): Boolean {
+        if (now == null || now.session != session) return true
+        if (!paused && now.paused) return true
+        // TIDAL can reach its own next song while we are still looking up ours.
+        if (queueId != null && now.queueId != null && now.queueId != queueId) return now.previousId != queueId
+        return song.title != now.song.title || song.artist != now.song.artist || song.changedEdition(now.song)
+    }
+
+    private fun MusicMetadata.changedEdition(now: MusicMetadata): Boolean {
+        val before = RecordingKey.tidalRecording(recordingId) ?: return false
+        val after = RecordingKey.tidalRecording(now.recordingId) ?: return false
+        return before != after
     }
 
     /**
@@ -390,13 +415,13 @@ internal class PlayQueue(
 
             /** Each song as its name, its artist's, its link, as Recent keeps a playlist's, and its cover's, to show up next. */
             private fun songs(songs: List<MusicMetadata>) = JSONArray().apply {
-                songs.forEach { put(JSONArray().put(it.title).put(it.artist).put(it.url.orEmpty()).put(it.artworkUrl.orEmpty())) }
+                songs.forEach { put(JSONArray().put(it.title).put(it.artist).put(it.url.orEmpty()).put(it.artworkUrl.orEmpty()).withRecording(it)) }
             }
 
             private fun songs(json: JSONArray) = (0 until json.length()).map { index ->
                 val song = json.getJSONArray(index)
                 // Kept before covers were, a song has none.
-                MusicMetadata(song.getString(0), song.getString(1), artworkUrl = song.optString(3).ifEmpty { null }, url = song.getString(2).ifEmpty { null })
+                song.listedSong(song.getString(0), song.getString(1), song.optString(3), song.getString(2))
             }
         }
     }

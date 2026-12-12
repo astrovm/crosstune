@@ -62,15 +62,15 @@ AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	171	removed call to
 AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	171	removed conditional - replaced equality check with false	1
 AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	174	removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope	1
 AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	174	removed conditional - replaced equality check with false	1
-AndroidPictures.kt:172-172 ComposableSingletons$AndroidPicturesKt::_get_lambda__1093355589_$lambda$0	172	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
-AndroidPictures.kt:224-224 ComposableSingletons$AndroidPicturesKt::_get_lambda_1444673093_$lambda$0	224	removed call to com/astrovm/crosstune/AndroidPicturesKt::AndroidAppIcon	1
-AndroidPictures.kt:277-277 ComposableSingletons$AndroidPicturesKt::_get_lambda__1704756082_$lambda$0	277	removed call to com/astrovm/crosstune/AndroidPicturesKt::AndroidAppIcon	1
+AndroidPictures.kt:172-172 ComposableSingletons$AndroidPicturesKt::lambda__1093355589$lambda$0	172	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
+AndroidPictures.kt:224-224 ComposableSingletons$AndroidPicturesKt::lambda_1444673093$lambda$0	224	removed call to com/astrovm/crosstune/AndroidPicturesKt::AndroidAppIcon	1
+AndroidPictures.kt:277-277 ComposableSingletons$AndroidPicturesKt::lambda__1704756082$lambda$0	277	removed call to com/astrovm/crosstune/AndroidPicturesKt::AndroidAppIcon	1
 AndroidPictures.kt:290-290 AndroidPicturesKt::PictureGap	290	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 BorrowedTimings.kt:110-113 BorrowedTimings::timeAt	110	changed conditional boundary	1
 BorrowedTimings.kt:110-113 BorrowedTimings::timeAt	113	changed conditional boundary	1
-CardTypesPanel.kt:147-148 ComposableSingletons$CardTypesPanelKt::_get_lambda__1685599661_$lambda$0	147	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CardTypesPanel.kt:147-148 ComposableSingletons$CardTypesPanelKt::_get_lambda__1685599661_$lambda$0	148	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
-CardTypesPanel.kt:157-157 ComposableSingletons$CardTypesPanelKt::_get_lambda__1103628281_$lambda$0	157	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CardTypesPanel.kt:147-148 ComposableSingletons$CardTypesPanelKt::lambda__1685599661$lambda$0	147	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CardTypesPanel.kt:147-148 ComposableSingletons$CardTypesPanelKt::lambda__1685599661$lambda$0	148	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
+CardTypesPanel.kt:157-157 ComposableSingletons$CardTypesPanelKt::lambda__1103628281$lambda$0	157	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 ChatGptSignInService.kt:39-39 ChatGptSignInService$Companion::stop	39	replaced boolean return with false for com/astrovm/crosstune/ChatGptSignInService$Companion::stop	1
 ChatGptSignInService.kt:39-39 ChatGptSignInService$Companion::stop	39	replaced boolean return with true for com/astrovm/crosstune/ChatGptSignInService$Companion::stop	1
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	53	Replaced bitwise AND with OR	6
@@ -100,33 +100,33 @@ Chords.kt:933-933 ChordSheets$Letters::key	933	changed conditional boundary	2
 ClipboardTileService.kt:19-19 ClipboardTileService::onClick	19	removed call to android/service/quicksettings/TileService::onClick	1
 CrosstuneScreen.kt:1421-1421 CrosstuneScreenKt::Handoff$lambda$0$0$1	1421	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
 CrosstuneScreen.kt:1474-1474 CrosstuneScreenKt::NoticeStrip$lambda$0	1474	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1698-1698 ComposableSingletons$CrosstuneScreenKt::_get_lambda_603765026_$lambda$0	1698	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1698-1698 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1698	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:1770-1770 CrosstuneScreenKt::ErrorCard$lambda$1	1770	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:1961-1961 CrosstuneScreenKt::ResultMissingBanner$lambda$0	1961	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
-CrosstuneScreen.kt:2448-2448 ComposableSingletons$CrosstuneScreenKt::_get_lambda__521640490_$lambda$0	2448	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2609-2609 ComposableSingletons$CrosstuneScreenKt::_get_lambda_1205451222_$lambda$0	2609	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2448-2448 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2448	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2609-2609 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2609	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:261-261 ScreenActions::_init_$lambda$37	261	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$37	1
 CrosstuneScreen.kt:263-263 ScreenActions::_init_$lambda$39	263	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$39	1
-CrosstuneScreen.kt:2697-2697 ComposableSingletons$CrosstuneScreenKt::_get_lambda__1712586204_$lambda$0	2697	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2697-2697 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2697	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:2778-2778 CrosstuneScreenKt::DestinationPicker$lambda$1	2778	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneWidget.kt:310-310 CrosstuneWidgetKt::WidgetContent$lambda$0$0	310	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:323-323 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0$0	323	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	340	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	348	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 Destinations.kt:89-89 DestinationStore::_init_$lambda$1	89	replaced boolean return with false for com/astrovm/crosstune/DestinationStore::_init_$lambda$1	1
-ExactMatcher.kt:1646-1646 ExactMatcher::knownVideoFitsSource	1646	replaced boolean return with true for com/astrovm/crosstune/ExactMatcher::knownVideoFitsSource	1
-ExactMatcher.kt:2073-2076 ExactMatcher::equivalentAlbumReleases	2073	replaced return value with Collections.emptySet for com/astrovm/crosstune/ExactMatcher::equivalentAlbumReleases	1
-ExactMatcher.kt:2073-2076 ExactMatcher::equivalentAlbumReleases	2076	changed conditional boundary	1
-ExactMatcher.kt:2426-2426 ExactMatcher::pickedFrom	2426	changed conditional boundary	1
-ExactMatcher.kt:2491-2491 ExactMatcher::beforeTrailingWord	2491	changed conditional boundary	1
-ExactMatcher.kt:2763-2763 ExactMatcher::deezerNames	2763	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
-ExactMatcher.kt:2963-2963 ExactMatcher::anotherScriptSong	2963	changed conditional boundary	1
-ExactMatcher.kt:3025-3028 ExactMatcher::withoutLatinCredit	3025	changed conditional boundary	1
-ExactMatcher.kt:3025-3028 ExactMatcher::withoutLatinCredit	3025	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3025-3028 ExactMatcher::withoutLatinCredit	3026	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3025-3028 ExactMatcher::withoutLatinCredit	3028	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3176-3176 ExactMatcher::titleIn	3176	changed conditional boundary	1
-Feedback.kt:410-410 ComposableSingletons$FeedbackKt::_get_lambda__799765584_$lambda$0	410	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+ExactMatcher.kt:1681-1681 ExactMatcher::knownVideoFitsSource	1681	replaced boolean return with true for com/astrovm/crosstune/ExactMatcher::knownVideoFitsSource	1
+ExactMatcher.kt:2108-2111 ExactMatcher::equivalentAlbumReleases	2108	replaced return value with Collections.emptySet for com/astrovm/crosstune/ExactMatcher::equivalentAlbumReleases	1
+ExactMatcher.kt:2108-2111 ExactMatcher::equivalentAlbumReleases	2111	changed conditional boundary	1
+ExactMatcher.kt:2461-2461 ExactMatcher::pickedFrom	2461	changed conditional boundary	1
+ExactMatcher.kt:2526-2526 ExactMatcher::beforeTrailingWord	2526	changed conditional boundary	1
+ExactMatcher.kt:2798-2798 ExactMatcher::deezerNames	2798	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
+ExactMatcher.kt:2998-2998 ExactMatcher::anotherScriptSong	2998	changed conditional boundary	1
+ExactMatcher.kt:3060-3063 ExactMatcher::withoutLatinCredit	3060	changed conditional boundary	1
+ExactMatcher.kt:3060-3063 ExactMatcher::withoutLatinCredit	3060	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3060-3063 ExactMatcher::withoutLatinCredit	3061	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3060-3063 ExactMatcher::withoutLatinCredit	3063	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3211-3211 ExactMatcher::titleIn	3211	changed conditional boundary	1
+Feedback.kt:410-410 ComposableSingletons$FeedbackKt::lambda__799765584$lambda$0	410	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:534-535 FeedbackKt::SendDialog$lambda$2$1	534	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:534-535 FeedbackKt::SendDialog$lambda$2$1	535	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 Feedback.kt:75-75 Report::getVersion	75	replaced return value with "" for com/astrovm/crosstune/Report::getVersion	1
@@ -176,12 +176,12 @@ FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	removed call to a
 FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	removed call to androidx/compose/runtime/ComposerKt::traceEventStart	1
 FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	removed conditional - replaced equality check with false	3
 FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	replaced return value with null for com/astrovm/crosstune/FloatingLyricsKt::controlOutline	1
-FloatingLyrics.kt:307-307 ComposableSingletons$FloatingLyricsKt::_get_lambda_1975554855_$lambda$0	307	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-FloatingLyrics.kt:308-308 ComposableSingletons$FloatingLyricsKt::_get_lambda_21004624_$lambda$0	308	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-FloatingLyrics.kt:346-348 ComposableSingletons$FloatingLyricsKt::_get_lambda__1490515018_$lambda$0	346	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-FloatingLyrics.kt:346-348 ComposableSingletons$FloatingLyricsKt::_get_lambda__1490515018_$lambda$0	348	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-FloatingLyrics.kt:362-362 ComposableSingletons$FloatingLyricsKt::_get_lambda_750546797_$lambda$0	362	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-FloatingLyrics.kt:372-372 ComposableSingletons$FloatingLyricsKt::_get_lambda__1239393033_$lambda$0	372	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+FloatingLyrics.kt:307-307 ComposableSingletons$FloatingLyricsKt::lambda_1975554855$lambda$0	307	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+FloatingLyrics.kt:308-308 ComposableSingletons$FloatingLyricsKt::lambda_21004624$lambda$0	308	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+FloatingLyrics.kt:346-348 ComposableSingletons$FloatingLyricsKt::lambda__1490515018$lambda$0	346	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+FloatingLyrics.kt:346-348 ComposableSingletons$FloatingLyricsKt::lambda__1490515018$lambda$0	348	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+FloatingLyrics.kt:362-362 ComposableSingletons$FloatingLyricsKt::lambda_750546797$lambda$0	362	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+FloatingLyrics.kt:372-372 ComposableSingletons$FloatingLyricsKt::lambda__1239393033$lambda$0	372	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 FloatingLyricsService.kt:175-175 FloatingLyricsService::onCreate	175	removed call to android/app/Service::onCreate	1
 FloatingLyricsService.kt:262-262 FloatingLyricsService::onConfigurationChanged	262	removed call to android/app/Service::onConfigurationChanged	1
 FloatingLyricsService.kt:449-451 FloatingLyricsService$GestureFrame::dispatchTouchEvent	449	replaced boolean return with true for com/astrovm/crosstune/FloatingLyricsService$GestureFrame::dispatchTouchEvent	1
@@ -227,14 +227,14 @@ ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	77	Replaced float m
 ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	77	Replaced float subtraction with addition	1
 ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	77	removed call to androidx/compose/ui/graphics/drawscope/DrawScope::drawCircle-VaOC9Bg$default	1
 ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	79	replaced return value with null for com/astrovm/crosstune/ListeningScreenKt::Waves$lambda$1$0	1
-ListeningScreen.kt:84-84 ComposableSingletons$ListeningScreenKt::_get_lambda_318421735_$lambda$0	84	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsFinder.kt:537-537 LyricsFinderKt::isLostLetter	537	changed conditional boundary	1
-LyricsFinder.kt:552-552 LyricsFinderKt::inCaseOf	552	changed conditional boundary	1
-LyricsScreen.kt:1264-1265 ComposableSingletons$LyricsScreenKt::_get_lambda__2130154271_$lambda$0	1264	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:1264-1265 ComposableSingletons$LyricsScreenKt::_get_lambda__2130154271_$lambda$0	1265	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
+ListeningScreen.kt:84-84 ComposableSingletons$ListeningScreenKt::lambda_318421735$lambda$0	84	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsFinder.kt:548-548 LyricsFinderKt::isLostLetter	548	changed conditional boundary	1
+LyricsFinder.kt:563-563 LyricsFinderKt::inCaseOf	563	changed conditional boundary	1
+LyricsScreen.kt:1264-1265 ComposableSingletons$LyricsScreenKt::lambda__2130154271$lambda$0	1264	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:1264-1265 ComposableSingletons$LyricsScreenKt::lambda__2130154271$lambda$0	1265	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 LyricsScreen.kt:1298-1298 LyricsScreenKt::SingingModelOffer$lambda$6	1298	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
-LyricsScreen.kt:1310-1311 ComposableSingletons$LyricsScreenKt::_get_lambda__157414285_$lambda$0	1310	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:1310-1311 ComposableSingletons$LyricsScreenKt::_get_lambda__157414285_$lambda$0	1311	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
+LyricsScreen.kt:1310-1311 ComposableSingletons$LyricsScreenKt::lambda__157414285$lambda$0	1310	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:1310-1311 ComposableSingletons$LyricsScreenKt::lambda__157414285$lambda$0	1311	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 LyricsScreen.kt:1335-1335 LyricsScreenKt::fadedEdges$lambda$0	1335	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
 LyricsScreen.kt:1335-1335 LyricsScreenKt::fadedEdges$lambda$0	1335	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedEdges$lambda$0	1
 LyricsScreen.kt:1336-1340 LyricsScreenKt::fadedEdges$lambda$1	1336	removed call to androidx/compose/ui/graphics/drawscope/ContentDrawScope::drawContent	1
@@ -255,12 +255,11 @@ LyricsScreen.kt:1355-1360 LyricsScreenKt::fadedAtEdges$lambda$0	1357	removed cal
 LyricsScreen.kt:1355-1360 LyricsScreenKt::fadedAtEdges$lambda$0	1359	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
 LyricsScreen.kt:1355-1360 LyricsScreenKt::fadedAtEdges$lambda$0	1360	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedAtEdges$lambda$0	1
 LyricsScreen.kt:1360-1360 LyricsScreenKt::fadedAtEdges	1360	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedAtEdges	1
-LyricsScreen.kt:1480-1480 ComposableSingletons$LyricsScreenKt::_get_lambda__2020745791_$lambda$0	1480	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:1480-1480 ComposableSingletons$LyricsScreenKt::lambda__2020745791$lambda$0	1480	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:1677-1677 LyricsScreenKt::SizeSlider	1677	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:1725-1725 LyricsScreenKt::StudyMenu$lambda$1	1725	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1
-LyricsScreen.kt:1781-1781 LyricsScreenKt::ChooseLinesSheet$lambda$18	1781	removed call to com/astrovm/crosstune/ComponentsKt::CoverArt-942rkJo	1
-LyricsScreen.kt:1788-1788 LyricsScreenKt::ChooseLinesSheet$lambda$18$0$1$0$0	1788	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$18$0$1$0$0	1
-LyricsScreen.kt:1808-1808 LyricsScreenKt::ChooseLinesSheet$lambda$18$0$1$0$2	1808	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$18$0$1$0$2	1
+LyricsScreen.kt:1788-1788 LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$0	1788	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$0	1
+LyricsScreen.kt:1808-1808 LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$2	1808	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$2	1
 LyricsScreen.kt:2104-2104 LyricsScreenKt::ListenAlongButton$lambda$1	2104	replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::ListenAlongButton$lambda$1	1
 LyricsScreen.kt:2109-2112 LyricsScreenKt::ListenAlongButton$lambda$3$0	2109	removed conditional - replaced equality check with false	1
 LyricsScreen.kt:2109-2112 LyricsScreenKt::ListenAlongButton$lambda$3$0	2110	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleX	1
@@ -300,11 +299,11 @@ LyricsScreen.kt:2922-2930 LyricsScreenKt::ChordedLine$lambda$14$0	2922	Replaced 
 LyricsScreen.kt:2922-2930 LyricsScreenKt::ChordedLine$lambda$14$0	2930	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChordedLine$lambda$14$0	1
 LyricsScreen.kt:3050-3050 LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	3050	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	1
 LyricsScreen.kt:3514-3514 LyricsScreenKt::LineAction$lambda$1	3514	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:3724-3724 ComposableSingletons$LyricsScreenKt::_get_lambda__688929502_$lambda$0	3724	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:3724-3724 ComposableSingletons$LyricsScreenKt::lambda__688929502$lambda$0	3724	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:3982-3982 LyricsScreenKt::SongsNamed	3982	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:452-452 LyricsScreenKt$LyricsScreen$12$1$2$1$1::invokeSuspend	452	Replaced integer addition with subtraction	1
 LyricsScreen.kt:458-458 LyricsScreenKt$LyricsScreen$12$1$3$1::invoke-ZmokQxo	458	Replaced integer addition with subtraction	1
-LyricsScreen.kt:529-529 ComposableSingletons$LyricsScreenKt::_get_lambda__2089500128_$lambda$0	529	removed call to com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines	1
+LyricsScreen.kt:529-529 ComposableSingletons$LyricsScreenKt::lambda__2089500128$lambda$0	529	removed call to com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines	1
 LyricsScreen.kt:739-739 LyricsScreenKt::LyricsHeader$lambda$2	739	replaced Boolean return with False for com/astrovm/crosstune/LyricsScreenKt::LyricsHeader$lambda$2	1
 LyricsScreen.kt:739-739 LyricsScreenKt::LyricsHeader$lambda$2	739	replaced Boolean return with True for com/astrovm/crosstune/LyricsScreenKt::LyricsHeader$lambda$2	1
 LyricsScreen.kt:743-743 LyricsScreenKt$LyricsHeader$1$1::invokeSuspend	743	removed call to com/astrovm/crosstune/LyricsScreenKt::access$LyricsHeader$lambda$3	1
@@ -330,13 +329,13 @@ MainActivity.kt:582-582 MainActivity$Companion::getQuietPauseMs$app	582	replaced
 MainActivity.kt:594-594 MainActivity$Companion::getHearingFactory$app	594	replaced return value with null for com/astrovm/crosstune/MainActivity$Companion::getHearingFactory$app	1
 MainActivity.kt:681-681 MainActivity$Companion::getLyricsLanguageFactory$app	681	replaced return value with null for com/astrovm/crosstune/MainActivity$Companion::getLyricsLanguageFactory$app	1
 MainActivity.kt:702-702 MainActivity::onCreate	702	removed call to androidx/activity/EdgeToEdge::enable$default	1
-MainViewModel.kt:1247-1247 MainViewModel$watchPlayingNow$2::invokeSuspend	1247	replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend	1
+MainViewModel.kt:1248-1248 MainViewModel$watchPlayingNow$2::invokeSuspend	1248	replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend	1
 MainViewModel.kt:398-398 MainViewModel::getUiState$delegate	398	replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate	1
-MainViewModel.kt:6880-6880 MainViewModel::clearHistory	6880	Replaced integer addition with subtraction	1
-MainViewModel.kt:6891-6891 MainViewModel::removeHistoryEntry	6891	Replaced integer addition with subtraction	1
-MetadataParsers.kt:494-494 MetadataParsers::beforeDescription	494	changed conditional boundary	2
-MetadataParsers.kt:719-721 MetadataParsers::beforeItInJapanese	719	changed conditional boundary	1
-MetadataParsers.kt:719-721 MetadataParsers::beforeItInJapanese	721	changed conditional boundary	1
+MainViewModel.kt:6917-6917 MainViewModel::clearHistory	6917	Replaced integer addition with subtraction	1
+MainViewModel.kt:6928-6928 MainViewModel::removeHistoryEntry	6928	Replaced integer addition with subtraction	1
+MetadataParsers.kt:496-496 MetadataParsers::beforeDescription	496	changed conditional boundary	2
+MetadataParsers.kt:721-723 MetadataParsers::beforeItInJapanese	721	changed conditional boundary	1
+MetadataParsers.kt:721-723 MetadataParsers::beforeItInJapanese	723	changed conditional boundary	1
 Milkdrop.kt:147-147 NativeMilkdrop::close	147	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDestroy	1
 Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
 Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
@@ -418,9 +417,9 @@ NativeWhisper.kt:45-45 NativeWhisper$Jni::open	45	replaced long return with 0 fo
 NativeWhisper.kt:47-47 NativeWhisper$Jni::words	47	replaced return value with null for com/astrovm/crosstune/NativeWhisper$Jni::words	1
 NativeWhisper.kt:48-48 NativeWhisper$Jni::close	48	removed call to com/astrovm/crosstune/NativeWhisper::access$nativeClose	1
 OpenSongActivity.kt:16-16 OpenSongActivity::onCreate	16	removed call to android/app/Activity::onCreate	1
-Playback.kt:653-653 MediaSessionPlayback::scheduleQueueRefresh	653	changed conditional boundary	1
+Playback.kt:649-649 MediaSessionPlayback::scheduleQueueRefresh	649	changed conditional boundary	1
 PlayerScreen.kt:168-168 PlayerScreenKt::PlayerScreen$lambda$16	168	replaced long return with 0 for com/astrovm/crosstune/PlayerScreenKt::PlayerScreen$lambda$16	1
-PracticeList.kt:75-75 ComposableSingletons$PracticeListKt::_get_lambda_1726700978_$lambda$0	75	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+PracticeList.kt:75-75 ComposableSingletons$PracticeListKt::lambda_1726700978$lambda$0	75	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 PracticeList.kt:77-77 PracticeListKt::PracticeList$lambda$19	77	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1
 PracticeScreen.kt:199-199 PracticeScreenKt::CaughtUp	199	removed call to androidx/compose/material3/IconKt::Icon-ww6aTOc	1
 PracticeScreen.kt:290-290 PracticeScreenKt::CardFace	290	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1
@@ -454,7 +453,7 @@ ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	78	removed call to a
 RootShell.kt:13-13 RootShell$1::invoke	13	replaced Boolean return with False for com/astrovm/crosstune/RootShell$1::invoke	1
 RootShell.kt:13-13 RootShell$1::invoke	13	replaced Boolean return with True for com/astrovm/crosstune/RootShell$1::invoke	1
 RootShell.kt:18-18 RootShell::getRoot	18	replaced boolean return with true for com/astrovm/crosstune/RootShell::getRoot	1
-SettingsScreen.kt:1208-1208 ComposableSingletons$SettingsScreenKt::_get_lambda__631025737_$lambda$0	1208	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:1208-1208 ComposableSingletons$SettingsScreenKt::lambda__631025737$lambda$0	1208	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 SettingsScreen.kt:1488-1488 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1488	Replaced Shift Right with Shift Left	1
 SettingsScreen.kt:1488-1488 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1488	Replaced bitwise AND with OR	1
 SettingsScreen.kt:1488-1488 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1488	Replaced bitwise OR with AND	1
@@ -466,7 +465,7 @@ SettingsScreen.kt:285-314 SettingsScreenKt::SettingsList$lambda$1	293	removed ca
 SettingsScreen.kt:285-314 SettingsScreenKt::SettingsList$lambda$1	314	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 SettingsScreen.kt:471-471 SettingsScreenKt::LinkOwnerRow	471	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 SettingsScreen.kt:493-493 SettingsScreenKt::FrontendSiteRow	493	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-SettingsScreen.kt:529-529 ComposableSingletons$SettingsScreenKt::_get_lambda__1104828535_$lambda$0	529	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:529-529 ComposableSingletons$SettingsScreenKt::lambda__1104828535$lambda$0	529	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 SettingsScreen.kt:538-538 SettingsScreenKt::LanguageMark	538	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 SettingsScreen.kt:551-551 SettingsScreenKt::ChatGptRow	551	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 SettingsScreen.kt:610-610 SettingsScreenKt::ManageUsageRow	610	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1

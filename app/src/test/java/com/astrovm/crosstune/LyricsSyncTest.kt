@@ -2,6 +2,8 @@ package com.astrovm.crosstune
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,6 +14,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
 
 /** Runs under Robolectric for SharedPreferences and the real org.json implementation. */
 @RunWith(RobolectricTestRunner::class)
@@ -461,6 +464,55 @@ class LyricsSyncTest {
         prefs.edit().putString("lyrics_sync", old.toString()).commit()
         assertEquals(points, loads(found))
         assertEquals(emptyList<SyncPoint>(), loads(fixed))
+    }
+
+    @Test
+    fun legacyTimingRequiresTheOriginalNetEaseSheetAndOnlyAccentChanges() {
+        val cache = LookupCache(File.createTempFile("lyrics", ".json").apply { deleteOnExit() }, Dispatchers.Unconfined)
+        val finder = LyricsFinder(FakeSpotify().inlineClient(), "test", cache = cache, matching = Dispatchers.Unconfined)
+        val store = LyricsSyncStore(prefs)
+        val (old, fixed) = respellings.first()
+        val answer = LyricsFinder.Lyrics.Found("Words", fixed, source = LyricsFinder.NETEASE)
+        val points = listOf(SyncPoint(10_000, 12_000))
+        val key = RecordingKey.of(song)
+        val entry = JSONObject("""{"words":"${wordsFingerprint(old)}","points":[[10000,12000]],"hand":true}""")
+        fun keep() = prefs.edit().putString("lyrics_sync", JSONObject().put(key, entry).toString()).commit()
+        fun rejected(found: LyricsFinder.Lyrics.Found = answer) {
+            val before = prefs.getString("lyrics_sync", null)
+            runBlocking { store.recoverHandTiming(song, found, finder) }
+            assertEquals(before, prefs.getString("lyrics_sync", null))
+            assertEquals(emptyList<SyncPoint>(), store.load(song, found.lines, ownTimes = true))
+        }
+        val sheet = JSONObject().put("source", "netease").put("words", "Words")
+            .put("lines", JSONArray().apply { old.forEach { put(JSONArray().put(it.timeMs).put(it.text)) } })
+        fun cacheOld() = runBlocking { cache.put("18\u0000$key", sheet.toString()) }
+        keep()
+        rejected()
+        sheet.put("borrowed", true)
+        cacheOld()
+        rejected()
+        sheet.remove("borrowed")
+        cacheOld()
+        rejected(answer.copy(timesBorrowed = true))
+        rejected(answer.copy(source = LyricsFinder.LRCLIB))
+        rejected(answer.copy(lines = fixed.dropLast(1)))
+        rejected(answer.copy(lines = fixed.dropLast(1) + LyricLine(40_001, "Four")))
+        for (other in listOf("Other words", "Four five", "Four!", "é" + "\u0301".repeat(31))) {
+            rejected(answer.copy(lines = fixed.dropLast(1) + LyricLine(40_000, other)))
+        }
+        // The cache isn't proof that those were the lines the person put in time.
+        entry.put("words", wordsFingerprint(lines))
+        keep()
+        rejected()
+        store.save(song, old, points, ownTimes = true)
+        rejected()
+        store.save(song, old, points, byHand = true, ownTimes = false)
+        rejected()
+        entry.put("words", wordsFingerprint(old))
+        keep()
+        runBlocking { store.recoverHandTiming(song, answer, finder) }
+        assertEquals(points, store.load(song, fixed))
+        assertTrue(store.byHand(song, fixed))
     }
 
     @Test

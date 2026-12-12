@@ -36,15 +36,17 @@ internal data class MusicMetadata(
     /** The recording's album name, when the service or playing app gives one. */
     val album: String? = null,
     /**
-     * Whether an album link is the album's explicit edition, when its service says: Deezer and Apple say it of the
+     * Whether a song or album link is the explicit edition, when its service says: Deezer and Apple say it of the
      * album, Spotify of each song. An explicit and a clean edition go by one name, so only this tells them apart.
      */
     val explicit: Boolean? = null,
+    /** The recording code on a Deezer link or a song in a list. */
+    val isrc: String? = null,
     /** An album link's barcode, when its service gives it, as Deezer does: the edition itself, which TIDAL looks up. */
     val upc: String? = null,
     /**
-     * Whether the link says its album's edition but it couldn't be read, as when Spotify's embed page failed, or Recent
-     * has it from before editions counted: no answer yet, unlike an album whose service doesn't say. See [explicit].
+     * Whether the link says its edition but it couldn't be read, as when Spotify's embed page failed, or Recent
+     * has it from before editions counted: no answer yet, unlike a service that doesn't say. See [explicit].
      */
     val editionUnread: Boolean = false,
     /** An album link's kind of release, as Deezer names them: album, single, ep or compile, when its service says. */
@@ -934,12 +936,12 @@ internal object MetadataParsers {
         val count = json.optInt("nb_tracks").takeIf { it > tracks.size }
         val lengthMs = json.optLong("duration").takeIf { type == ItemType.TRACK && it > 0 }?.times(1000)
         val albumName = album?.takeIf { type == ItemType.TRACK }?.nonBlankString("title")
-        // An album says which edition it is, and its barcode, which finds that edition on TIDAL.
-        val edition = json.takeIf { type == ItemType.ALBUM }
+        val release = json.takeIf { type == ItemType.ALBUM }
+        val song = json.takeIf { type == ItemType.TRACK }
         return MusicMetadata(
             title, artist, type, artwork, tracks, trackCount = count, lengthMs = lengthMs, album = albumName,
-            explicit = edition?.opt("explicit_lyrics") as? Boolean, upc = edition?.nonBlankString("upc")?.trim(),
-            releaseType = releaseType(edition?.optString("record_type"))
+            explicit = (release ?: song)?.opt("explicit_lyrics") as? Boolean, isrc = song?.nonBlankString("isrc")?.trim(),
+            upc = release?.nonBlankString("upc")?.trim(), releaseType = releaseType(release?.optString("record_type"))
         ).takeIf { title.isNotBlank() }
     }
 
@@ -952,7 +954,9 @@ internal object MetadataParsers {
             artworkUrl = album?.nonBlankString("cover_medium"),
             url = track.nonBlankString("link") ?: track.optLong("id").takeIf { it > 0 }?.let { "https://www.deezer.com/track/$it" },
             lengthMs = track.optLong("duration").takeIf { it > 0 }?.times(1000),
-            album = album?.nonBlankString("title") ?: albumName
+            album = album?.nonBlankString("title") ?: albumName,
+            isrc = track.nonBlankString("isrc")?.trim(),
+            explicit = track.opt("explicit_lyrics") as? Boolean
         )
     }
 

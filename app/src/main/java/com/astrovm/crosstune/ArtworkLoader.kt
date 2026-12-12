@@ -33,6 +33,7 @@ import java.security.MessageDigest
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.WeakHashMap
 import java.util.concurrent.TimeUnit
 
 /** Where covers are kept, in the app's cache. */
@@ -54,6 +55,19 @@ internal class CoverChecks(
  * a time. The app and every widget drawing ask through the same one, so a widget updating often doesn't ask more than the app.
  */
 internal class CheckLimits {
+    // A fresh widget drawing must read the file again. A check by any reader updates all of the
+    // open ones, without keeping a drawing or its pictures alive after it has gone.
+    private val readers = WeakHashMap<ArtworkLoader.Memory, Unit>()
+
+    fun register(reader: ArtworkLoader.Memory) {
+        synchronized(readers) { readers[reader] = Unit }
+    }
+
+    fun changed(url: String, picture: ImageBitmap) {
+        val current = synchronized(readers) { readers.keys.toCollection(ArrayList()) }
+        current.forEach { it.changed(url, picture) }
+    }
+
     /** When each address was last looked at, in the loader's `elapsed` time. */
     val looked = LruCache<String, Long>(ArtworkLoader.MAX_LOOKED)
 
@@ -105,17 +119,26 @@ internal class ArtworkLoader(
     /** Time that only goes forward, to hold each address to its hour whatever the clock is set to. */
     private val elapsed: () -> Long = SystemClock::elapsedRealtime
 ) : Covers {
-    /** Sized by memory rather than count, since a playlist's covers come by the hundred. */
-    private val cache = object : LruCache<String, ImageBitmap>(MAX_CACHED_BYTES) {
-        override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * BYTES_PER_PIXEL
+    internal class Memory {
+        /** Sized by memory rather than count, since a playlist's covers come by the hundred. */
+        val pictures = object : LruCache<String, ImageBitmap>(MAX_CACHED_BYTES) {
+            override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * BYTES_PER_PIXEL
+        }
+        val colors = LruCache<String, Color>(MAX_COLORS)
+        val refreshes = MutableSharedFlow<String>(extraBufferCapacity = MAX_PENDING_REFRESHES, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+        fun changed(url: String, picture: ImageBitmap) {
+            synchronized(pictures) { pictures.put(url, picture) }
+            colors.remove(url)
+            refreshes.tryEmit(url)
+        }
     }
 
-    /** The color each cover leans to, once worked out. */
-    private val colors = LruCache<String, Color>(MAX_COLORS)
+    private val memory = Memory().also { checks?.limits?.register(it) }
+    private val cache = memory.pictures
+    private val colors = memory.colors
 
-    private val refreshes = MutableSharedFlow<String>(extraBufferCapacity = MAX_PENDING_REFRESHES, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-
-    override val refreshed: SharedFlow<String> = refreshes
+    override val refreshed: SharedFlow<String> = memory.refreshes
 
     /** A check that goes wrong any way at all is just one that didn't happen: nothing here may end the app. */
     private val checkFailed = CoroutineExceptionHandler { _, _ -> }
@@ -148,7 +171,9 @@ internal class ArtworkLoader(
         if (url.startsWith("file:")) return withContext(ioDispatcher) { kept(url)?.let(::readCached) }?.let { bitmap -> bitmap.asImageBitmap().also { cache.put(url, it) } }
         val file = cachedFile(url)
         val onDisk = withContext(ioDispatcher) { keptFile(url)?.let(::readCached) ?: file?.let(::readCached) }
-        val bitmap = (onDisk ?: download(url, file) ?: return null).asImageBitmap().also { cache.put(url, it) }
+        val read = (onDisk ?: download(url, file) ?: return null).asImageBitmap()
+        // A different loader may have replaced the picture while this one was reading the old file.
+        val bitmap = synchronized(cache) { cache[url] ?: read.also { cache.put(url, it) } }
         // After it's in memory, so a newer picture that comes back at once isn't written over by this one.
         if (onDisk != null) checkAgain(url)
         return bitmap
@@ -283,7 +308,7 @@ internal class ArtworkLoader(
                         // Not changed, or gone for good: asked again in a week, not at every start.
                         response.code == NOT_MODIFIED || response.code in CLIENT_ERRORS -> { startAgain(url); false }
                         !response.isSuccessful -> false
-                        else -> replace(url, response.body.bytesAtMost(), httpDate(response.headers))
+                        else -> replace(checks.limits, url, response.body.bytesAtMost(), httpDate(response.headers))
                     }
                 }
             } catch (_: IOException) {
@@ -303,7 +328,7 @@ internal class ArtworkLoader(
      * Puts a cover that came again over every copy of it on disk now, one that was let go of or pruned meanwhile
      * staying gone; whether any picture was another.
      */
-    private fun replace(url: String, bytes: ByteArray, date: String?): Boolean {
+    private fun replace(limits: CheckLimits, url: String, bytes: ByteArray, date: String?): Boolean {
         val now = clock()
         val bitmap = decode(bytes)
         if (bitmap == null) {
@@ -320,11 +345,7 @@ internal class ArtworkLoader(
             writeDate(file, date)
             file.setLastModified(now)
         }
-        if (changed) {
-            cache.put(url, bitmap.asImageBitmap())
-            colors.remove(url)
-            refreshes.tryEmit(url)
-        }
+        if (changed) limits.changed(url, bitmap.asImageBitmap())
         return changed
     }
 

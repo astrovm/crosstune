@@ -123,6 +123,24 @@ internal object RecordingKey {
         return (track.service ?: return null) to track.id
     }
 
+    private const val TIDAL_TRACK = "TRACK::"
+
+    /** TIDAL reports the same media ID it takes to play a recording. */
+    fun tidalMediaId(url: String?): String? {
+        val number = track(url)?.takeIf { it.service == MusicService.TIDAL }?.id?.toLongOrNull() ?: return null
+        return if (number > 0) "$TIDAL_TRACK$number" else null
+    }
+
+    /** A duration alone can't distinguish a clean recording from the explicit edition. */
+    fun tidalRecording(recording: String?): String? =
+        recording?.takeIf { it.startsWith("${MusicService.TIDAL.packageName}:$TIDAL_TRACK") }
+
+    fun anotherTidalTrack(recording: String?, url: String?): Boolean {
+        val current = tidalRecording(recording) ?: return false
+        val requested = tidalMediaId(url) ?: return false
+        return current != "${MusicService.TIDAL.packageName}:$requested"
+    }
+
     /** A player can omit the album. Keep the link's evidence only for an identified recording. */
     private fun sameRecording(song: MusicMetadata, playing: MusicMetadata, sourceUrl: String?): Boolean {
         val asked = trackIdentity(sourceUrl)

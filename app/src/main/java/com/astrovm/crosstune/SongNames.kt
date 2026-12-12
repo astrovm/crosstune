@@ -272,7 +272,7 @@ internal object SongNames {
      * LONELINESS", goes by each way.
      */
     fun titleNames(title: String): List<String> {
-        val halves = title.split(" - ").map(String::trim).filter(String::isNotEmpty).takeIf { it.size == 2 }.orEmpty()
+        val halves = title.split(" - ").map(String::trim).filter(String::isNotEmpty).takeIf { it.size == 2 && !TitleDelimiters.insideVersionBrackets(it[0], it[1]) }.orEmpty()
         return listOf(title) + listOfNotNull(MetadataParsers.beforeItInJapanese(title)) + halves + (listOf(title) + halves).flatMap(::bothWays)
     }
 

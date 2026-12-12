@@ -379,6 +379,68 @@ test("Genius's title in the song's own script is matched by the Latin name after
   assert.deepEqual(await find({ title: "Paper Boats 舟", artist: "River Band" }, asked([hit("종이배 (Paper Boats 舟)", credited, "/paper")])), { kind: "none" });
 });
 
+test("a live or remix album identifies the take even when the track title does not", async () => {
+  for (const albumName of ["Live", "Remix"]) {
+    const net = internet([
+      [LRCLIB, (url) => new URL(url).searchParams.get("artist_name") === "Band" ? JSON.stringify([
+        { trackName: "Love Song", artistName: "Band", albumName, duration: 267, syncedLyrics: "[00:10.00] Another take" },
+      ]) : "[]"],
+      ...nothing.slice(1),
+    ]);
+    assert.deepEqual(await find({ title: "Love Song", artist: "Band feat. Guest", lengthMs: 267_000 }, net), { kind: "none" });
+  }
+});
+
+test("the artist Live cannot turn its live recording into a studio song on a bare-title retry", async () => {
+  const net = internet([
+    [LRCLIB, (url) => new URL(url).searchParams.get("artist_name") === "Live" ? JSON.stringify([
+      { trackName: "Love Song", artistName: "Live", duration: 267, syncedLyrics: "[00:10.00] Studio take" },
+    ]) : "[]"],
+    ...nothing.slice(1),
+  ]);
+  assert.deepEqual(await find({ title: "Love Song (Live)", artist: "Live feat. Guest", lengthMs: 267_000 }, net), { kind: "none" });
+});
+
+test("the lead artist must name the same take even when it lasts just as long", async () => {
+  const artist = "Band feat. Guest";
+  const timed = (trackName: string, albumName = "") => ({ trackName, artistName: "Band", albumName, duration: 267, syncedLyrics: `[00:10.00] ${trackName}` });
+  async function ask(title: string, ...copies: ReturnType<typeof timed>[]) {
+    const full = { trackName: title, artistName: artist, plainLyrics: "Plain full credit", duration: 267 };
+    const net = internet([
+      [LRCLIB, (url) => JSON.stringify(new URL(url).searchParams.get("artist_name") === artist ? [full] : copies)],
+      ...nothing.slice(1),
+    ]);
+    return found(await find({ title, artist, lengthMs: 267_000 }, net)).words;
+  }
+  for (const title of ["Love Song (Live)", "Love Song - Remix"]) {
+    assert.equal(await ask("Love Song", timed(title)), "Plain full credit");
+    assert.equal(await ask(title, timed("Love Song")), "Plain full credit");
+    assert.equal(await ask(title, timed(title)), title);
+    const net = internet([
+      [LRCLIB, (url) => new URL(url).searchParams.get("artist_name") === artist ? "[]" : JSON.stringify([timed("Love Song")])],
+      ...nothing.slice(1),
+    ]);
+    assert.deepEqual(await find({ title, artist }, net), { kind: "none" });
+  }
+  assert.equal(await ask("Love Song (Remix)", timed("Love Song (Live Remix)")), "Plain full credit");
+  assert.equal(await ask("Love Song (Remix)", timed("Love Song (Live)"), timed("Love Song", "Remix")), "Love Song");
+  for (const [take, album] of [["Live", "En Vivo"], ["En Vivo", "Live"], ["Ao Vivo", "En Directo"], ["En Vivo 2012 Remaster", "Live"]] as const) {
+    const title = `Love Song (${take})`;
+    assert.equal(await ask(title, timed(title, album)), title);
+  }
+  assert.equal(await ask("Love Song", timed("Love Song", "Live Forever")), "Love Song");
+  for (const album of ["Live!", "(Live)", "Concert (Live)", "Concert (Live at Wembley)", "Concert (Live) (Remastered)", "Concert (Live) - 24-bit Remaster", "Love Song (Remix) - Single", "Live at Wembley", "Live (Remastered)", "Unplugged"]) {
+    assert.equal(await ask("Love Song", timed("Love Song", album)), "Plain full credit", album);
+  }
+  assert.equal(await ask("Live Forever", timed("Live Forever", "En Vivo")), "Plain full credit");
+  assert.equal(await ask("Love Song (Live)", timed("Love Song (Live)", "Concert (Live Remix)")), "Plain full credit");
+  for (const label of ["Original Mix", "Album Mix", "Radio Mix"]) {
+    const title = `Love Song (${label})`;
+    assert.equal(await ask("Love Song", timed(title)), title);
+  }
+  assert.equal(await ask("Love Song", timed("Love Song (Remastered)")), "Love Song (Remastered)");
+});
+
 test("LRCLIB falls back to the lead artist for multi-artist credits without weakening checks", async () => {
   const credit = "Nonpalidece, Fito Páez, Fabiana Cantilo & Dean Fraser";
   const song: Song = { title: "Love Song", artist: credit, lengthMs: 267_000 };

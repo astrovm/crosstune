@@ -512,6 +512,17 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aFanVideosArtistNameCanContainAVersionWord() {
+        fake.handler = { request ->
+            val url = request.url
+            val hit = url.queryParameter("q") == "Wings - Little Mix" ||
+                (url.queryParameter("track_name") == "Wings" && url.queryParameter("artist_name") == "Little Mix")
+            FakeSpotify.html(request, if (url.host == "lrclib.net" && hit) "[${answer("Wings", "Little Mix", "On my way")}]" else "[]")
+        }
+        assertEquals("On my way", words(MusicMetadata("Wings - Little Mix", "Fan Pics")))
+    }
+
+    @Test
     fun aVideosTitleThatsOnlyASongsTitleOrOnlyItsArtistDoesntNameIt() {
         // Names of nothing but signs, as the band !!! and the song "?" have, are nothing once read without them.
         lrclibHas("Wild Ones" to "!!!", "?" to "Arctic Monkeys")
@@ -4619,6 +4630,88 @@ class LyricsFinderTest {
         assertEquals(listOf(LyricLine(10_000, "Full credit one"), LyricLine(20_000, "Full credit two")), result.lines)
         val asked = fake.requestedUrls.filter { it.startsWith("https://lrclib.net/") }.map { it.toHttpUrl().queryParameter("artist_name") }
         assertEquals(listOf(credit), asked)
+    }
+
+    @Test
+    fun leadArtistMustNameTheSameTakeEvenWhenItLastsJustAsLong() {
+        fun ask(title: String, vararg copies: String, plain: Boolean = true, credit: String = "Band feat. Guest"): String? {
+            val full = lasting(answer(title, credit, "Plain full credit"), 267.0)
+            fake.handler = { request ->
+                val url = request.url
+                when {
+                    url.host == "lrclib.net" && url.queryParameter("artist_name") == credit -> FakeSpotify.html(request, if (plain) "[$full]" else "[]")
+                    url.host == "lrclib.net" -> FakeSpotify.html(request, copies.joinToString(",", "[", "]"))
+                    else -> FakeSpotify.html(request, """{"results":[]}""")
+                }
+            }
+            return words(MusicMetadata(title, credit, lengthMs = 267_000))
+        }
+        fun timed(title: String) = lasting(answer(title, "Band", "", synced = "[00:10.00] $title\n[00:20.00] Second line"), 267.0)
+        for (title in listOf("Love Song (Live)", "Love Song - Remix")) {
+            assertEquals("Plain full credit", ask("Love Song", timed(title)))
+            assertEquals("Plain full credit", ask(title, timed("Love Song")))
+            assertEquals("$title\nSecond line", ask(title, timed(title)))
+            assertNull(ask(title, timed("Love Song"), plain = false))
+        }
+        for (album in listOf("Live", "Remix")) {
+            assertNull(ask("Love Song", onAlbum(timed("Love Song"), album), plain = false))
+        }
+        for ((take, album) in listOf("Live" to "En Vivo", "En Vivo" to "Live", "Ao Vivo" to "En Directo", "En Vivo 2012 Remaster" to "Live")) {
+            val title = "Love Song ($take)"
+            assertEquals("$title\nSecond line", ask(title, onAlbum(timed(title), album)))
+        }
+        assertEquals("Love Song\nSecond line", ask("Love Song", onAlbum(timed("Love Song"), "Live Forever")))
+        val albums = listOf("Live!", "(Live)", "Concert (Live)", "Concert (Live at Wembley)", "Concert (Live) (Remastered)", "Concert (Live) - 24-bit Remaster",
+            "Love Song (Remix) - Single", "Live at Wembley", "Live (Remastered)", "Unplugged")
+        for (album in albums) {
+            assertEquals(album, "Plain full credit", ask("Love Song", onAlbum(timed("Love Song"), album)))
+        }
+        assertEquals("Plain full credit", ask("Live Forever", onAlbum(timed("Live Forever"), "En Vivo")))
+        assertEquals("Plain full credit", ask("Love Song (Live)", onAlbum(timed("Love Song (Live)"), "Concert (Live Remix)")))
+        for (mix in listOf("Original Mix", "Album Mix", "Radio Mix")) {
+            val title = "Love Song ($mix)"
+            assertEquals("$title\nSecond line", ask("Love Song", timed(title)))
+        }
+        assertNull(ask("Love Song (Live)", timed("Love Song").replace("Band", "Live"), plain = false, credit = "Live feat. Guest"))
+        val remix = "Love Song (Remix)"
+        assertEquals("Plain full credit", ask(remix, timed("Love Song (Live Remix)")))
+        assertEquals("Love Song\nSecond line", ask(remix, timed("Love Song (Live)"), onAlbum(timed("Love Song"), "Remix")))
+        assertEquals("Love Song (Remastered)\nSecond line", ask("Love Song", timed("Love Song (Remastered)")))
+    }
+
+    @Test
+    fun anInstrumentalAlbumStillCountsTaggedCopiesUnderTheLeadArtist() {
+        val playing = requireNotNull(MetadataParsers.appleMusic(JSONObject(ACCORDIAN_INSTRUMENTAL_LOOKUP), ItemType.TRACK))
+        val rows = accordianLyrics()
+        fake.handler = { request ->
+            val url = request.url
+            FakeSpotify.html(request, when {
+                url.host != "lrclib.net" -> "{}"
+                url.queryParameter("artist_name") == playing.artist -> "[]"
+                else -> rows
+            })
+        }
+        assertEquals("Hold the light\nOut in the rain", heldBack(found(playing)))
+    }
+
+    @Test
+    fun aLeadArtistAnswerKeptBeforeCheckingTheTakeIsLookedUpAgain() {
+        val song = MusicMetadata("Love Song", "Band feat. Guest", lengthMs = 267_000)
+        val cache = LookupCache(File.createTempFile("lyrics-lead", ".json").apply { deleteOnExit() }, Dispatchers.Unconfined)
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, cache = cache)
+        runBlocking {
+            cache.put("23\u0000${RecordingKey.of(song)}", """{"words":"Live","source":"lrclib","length":267000,"lines":[[10000,"Live"]]}""")
+            // A downloaded sheet stays available offline, without making the old answer final.
+            fake.handler = { throw IOException("offline") }
+            val offline = finder.firstLook(song)
+            assertTrue(offline.fallback)
+            assertEquals("Live", (offline.lyrics as Lyrics.Found).words)
+            respond("[${answer(song.title, song.artist, "Studio")}]")
+            assertEquals("Studio", (finder.lyricsOf(song) as Lyrics.Found).words)
+            fake.requestedUrls.clear()
+            assertEquals("Studio", (finder.lyricsOf(song) as Lyrics.Found).words)
+            assertTrue(fake.requestedUrls.isEmpty())
+        }
     }
 
     @Test

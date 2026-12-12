@@ -76,6 +76,20 @@ class SavedLinesEdgesTest {
     }
 
     @Test
+    fun blankLinesBetweenIdenticalChorusesDoNotLoseTheirSavedOccurrences() {
+        val chorus = listOf("After dark", "Bring me home", "Before dawn")
+        val spaced = chorus + "  " + chorus
+        val timed = chorus + chorus
+        val first = SavedRepeat.of(spaced, 1, 0, 2)
+        val second = SavedRepeat.of(timed, 4, 1, 2)
+        assertEquals(1, first.find(timed, listOf(1, 4), emptyList(), null))
+        assertEquals(5, second.find(spaced, listOf(1, 5), emptyList(), null))
+        // A third chorus or different words still need evidence of which repeat was saved.
+        assertNull(first.find(timed + chorus, listOf(1, 4, 7), emptyList(), null))
+        assertNull(second.find(chorus + "Another verse" + chorus, listOf(1, 5), emptyList(), null))
+    }
+
+    @Test
     fun theSameSheetKnowsWhichRepeatWasKeptEvenWithIdenticalNeighboursAndNoTimes() {
         val verse = listOf("After dark", "Bring me home", "Before dawn")
         val lyrics = verse + verse

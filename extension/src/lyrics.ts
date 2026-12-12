@@ -7,7 +7,7 @@ import { Apis, YOUTUBE_MUSIC_BROWSE_URL, YOUTUBE_MUSIC_NEXT_URL } from "./apis.t
 import { Unreachable, json, type Fetcher } from "./http.ts";
 import { findObject, list, num, obj, objects, str, type Obj } from "./json.ts";
 import { lookFor } from "./matcher.ts";
-import { artistInside, bareTitle, distance, leadArtist, normalize, sameVersion, saysAnotherVersion, withGuests, wordsMatch } from "./names.ts";
+import { artistInside, bareTitle, distance, leadArtist, normalize, sameVersion, saysAnotherVersion, withGuests, withoutEditionTag, withoutFeaturing, words, wordsMatch } from "./names.ts";
 import { decodeEntities, youtubeMusicVideo } from "./parsers.ts";
 
 export interface Line {
@@ -154,6 +154,36 @@ function belongsTo(row: Obj, song: Song): boolean {
   return (wordsMatch(title, song.title) || sameVersion(song.title, title, str(row["albumName"]))) && artistInside(str(row["artistName"]), withGuests(song.artist, song.title));
 }
 
+// Read all the tags, so a remaster or single tag cannot hide a live take or remix.
+// An album can itself be called "En Vivo". A song called "Live Forever" has no version tag.
+const albumLabels = new Set(["live", "envivo", "aovivo", "endirecto", "unplugged", "remix"]);
+const venues = ["live at ", "live in ", "live from "];
+
+function takeLabels(name: string, album: boolean): Set<string> {
+  const text = withoutFeaturing(name).trim();
+  // The edition parser can remove a hyphenated suffix like "24-bit Remaster".
+  // Read the labels from the original text so an edition never hides a take.
+  const bare = bareTitle(withoutEditionTag(text));
+  const nameOnly = bare.toLowerCase();
+  const isLabel = album && (albumLabels.has(normalize(bare)) || venues.some((prefix) => nameOnly.startsWith(prefix)));
+  const notes = isLabel ? text : text.slice(bare.length);
+  const labels = new Set<string>();
+  for (const word of words(notes)) {
+    if (word === "live" || word === "vivo" || word === "directo") labels.add("live");
+    if (word === "remix" || word === "unplugged") labels.add(word);
+  }
+  return labels;
+}
+
+// A lead artist alone can have other takes just as long. Require the requested version before ranking the copies.
+function sameTake(row: Obj, song: Song): boolean {
+  const title = str(row["trackName"]);
+  const album = str(row["albumName"]);
+  if (!sameVersion(song.title, title, album) || saysAnotherVersion(withoutEditionTag(title), song.title, "")) return false;
+  const requested = takeLabels(song.title, false);
+  return [...takeLabels(album, true)].every((label) => requested.has(label));
+}
+
 function lrclibAnswer(rows: Obj[], song: Song): Lyrics {
   const usable = rows.filter((row) => str(row["trackName"]).trim() !== "" && str(row["artistName"]).trim() !== "");
   const exact = usable.filter((row) => isExact(row, song));
@@ -187,7 +217,10 @@ async function lrclibOnce(query: Song, song: Song, fetcher: Fetcher, pause: (ms:
       const reply = await fetcher(url);
       // Its errors are objects naming themselves, so the difference between "none" and "wouldn't answer" rests on a list.
       const rows: unknown = reply.ok ? JSON.parse(reply.text) : undefined;
-      if (Array.isArray(rows)) return lrclibAnswer(objects(rows), song);
+      if (Array.isArray(rows)) {
+        const copies = objects(rows);
+        return lrclibAnswer(query.artist === song.artist ? copies : copies.filter((row) => sameTake(row, song)), song);
+      }
     } catch (error) {
       if (!(error instanceof Unreachable || error instanceof SyntaxError)) throw error;
     }
@@ -201,12 +234,14 @@ function betterLrclib(first: Lyrics, fallback: Lyrics, song: Song): Lyrics {
   return first.lines.length === 0 || (fallback.kind === "found" && fallback.lengthMs !== undefined) ? fallback : first;
 }
 
-async function fromLrclib(song: Song, fetcher: Fetcher, pause: (ms: number) => Promise<void>): Promise<Lyrics> {
+async function fromLrclib(song: Song, requested: Song, fetcher: Fetcher, pause: (ms: number) => Promise<void>): Promise<Lyrics> {
   const first = await lrclibOnce(song, song, fetcher, pause);
   if (first.kind === "unavailable" || first.kind === "instrumental" || isFollowing(first, song)) return first;
   const lead = leadArtist(song.artist);
   if (lead === undefined) return first;
-  const fallback = await lrclibOnce({ ...song, artist: lead }, song, fetcher, pause);
+  // Even a search by bare title must keep a version the player named.
+  const take = requested.title !== song.title && saysAnotherVersion(withoutEditionTag(requested.title), song.title, "") ? requested : song;
+  const fallback = await lrclibOnce({ ...song, artist: lead }, take, fetcher, pause);
   return betterLrclib(first, fallback, song);
 }
 
@@ -501,8 +536,8 @@ function best(answers: readonly Lyrics[], song: Song): Lyrics {
   return top.kind === "none" && answers[0]?.kind === "unavailable" ? { kind: "unavailable" } : top;
 }
 
-async function underName(song: Song, fetcher: Fetcher, pause: (ms: number) => Promise<void>): Promise<Lyrics> {
-  const answers: Lyrics[] = [await fromLrclib(song, fetcher, pause)];
+async function underName(song: Song, fetcher: Fetcher, pause: (ms: number) => Promise<void>, requested = song): Promise<Lyrics> {
+  const answers: Lyrics[] = [await fromLrclib(song, requested, fetcher, pause)];
   for (const ask of [fromYouTubeMusic, fromNetEase]) {
     if (isFollowing(answers.at(-1) as Lyrics, song)) return answers.at(-1) as Lyrics;
     answers.push(await ask(song, fetcher));
@@ -520,6 +555,6 @@ export async function findLyrics(song: Song, fetcher: Fetcher, options: FindOpti
   const first = await underName(song, fetcher, pause);
   const bare = bareTitle(song.title);
   if (first.kind === "found" || first.kind === "instrumental" || bare === song.title) return first;
-  const second = await underName({ ...song, title: bare }, fetcher, pause);
+  const second = await underName({ ...song, title: bare }, fetcher, pause, song);
   return second.kind === "found" || second.kind === "instrumental" ? second : first;
 }

@@ -971,6 +971,24 @@ class ScreenOverlaysTest {
     }
 
     @Test
+    fun aLateCoverPreservesBothSelectedAndDroppedLines() {
+        var song by mutableStateOf(MusicMetadata("Demo", "Band"))
+        val saved = SavedLine("Already saved", title = song.title, artist = song.artist)
+        var chosen: Pair<List<Int>, List<SavedLine>>? = null
+        screen(inside = true, touch = true) {
+            ChooseLinesSheet(
+                song, listOf(saved.text, "Please keep this line"), emptyList(), listOf(saved), { null },
+                practise = false, onSave = { add, remove -> chosen = add to remove }, onDismiss = { dismissed++ }
+            )
+        }
+        compose.onNodeWithText(saved.text).performClick()
+        compose.onNodeWithText("Please keep this line").performClick()
+        compose.runOnIdle { song = song.copy(artworkUrl = "https://example.com/cover.png") }
+        compose.onNodeWithText(compose.activity.getString(R.string.save_button)).performClick()
+        assertEquals(listOf(1) to listOf(saved), chosen)
+    }
+
+    @Test
     fun inTheCoverSaveInChooseLinesPressedAsItGoesOutPutsItAwayOnce() {
         var saves = 0
         screen(inside = true, touch = true) {

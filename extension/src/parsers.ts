@@ -276,14 +276,16 @@ export function deezer(answer: unknown, type: ItemType): Metadata | null {
   const artist = type === "track" || type === "album" ? str(obj(json["artist"])?.["name"]) : "";
   const length = num(json["duration"]);
   if (title.trim() === "") return null;
-  if (type === "album") {
-    // An album says which edition it is, and its barcode, which finds that edition on TIDAL.
-    const explicit = json["explicit_lyrics"];
-    // Only as text, as a number would have lost a barcode's leading zeros.
-    const upc = typeof json["upc"] === "string" ? json["upc"].trim() : "";
-    return { title, artist, type, ...(typeof explicit === "boolean" ? { explicit } : {}), ...(upc === "" ? {} : { upc }) };
+  const found: Metadata = { title, artist, type };
+  if (type === "track" || type === "album") {
+    if (typeof json["explicit_lyrics"] === "boolean") found.explicit = json["explicit_lyrics"];
+    // Only text keeps a barcode's leading zeros.
+    const key = type === "track" ? "isrc" : "upc";
+    const value = json[key];
+    if (typeof value === "string" && value.trim() !== "") found[key] = value.trim();
   }
-  return { title, artist, type, ...(type === "track" && length > 0 ? { lengthMs: length * 1000 } : {}) };
+  if (type === "track" && length > 0) found.lengthMs = length * 1000;
+  return found;
 }
 
 function splitBy(text: string, separator: string, type: ItemType): Metadata {

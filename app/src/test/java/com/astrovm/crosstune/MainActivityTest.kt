@@ -44,6 +44,11 @@ import android.content.pm.PackageInfo
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.content.pm.verify.domain.DomainVerificationUserState
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.net.ConnectivityManager
 import android.net.Uri
 import androidx.compose.ui.test.performTextInput
@@ -1693,6 +1698,83 @@ class MainActivityTest {
     }
 
     @Test
+    fun playAllSendsBothLiveRecordingsToTidalByTheirOwnIds() {
+        val phone = requestTidalList()
+        val tidal = MusicService.TIDAL.packageName
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata("Thunderstruck (Live - 1991)", "AC/DC"), 35986331) }
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 35986331) }
+        waitUntil { phone.linksAsked.size == 2 }
+        assertEquals("https://tidal.com/browse/track/35986351", phone.linksAsked.last())
+        // The phone can sleep through the first preview. On return, only the next track is visible.
+        val second = MusicMetadata("Highway to Hell (Live - 1991)", "AC/DC", recordingId = "$tidal:TRACK::35986351")
+        composeRule.runOnIdle { phone.onThePhone = Heard.Song(second, null, app = tidal) }
+        composeRule.waitForIdle()
+        assertEquals(second.title, model().uiState.player?.song?.title)
+    }
+
+    @Test
+    fun playAllOpensTheMatchedTidalLinkIfAnotherEditionKeepsPlaying() {
+        val phone = requestTidalList(previousId = 444)
+        composeRule.runOnIdle { phone.inApp(MusicService.TIDAL.packageName).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 444) }
+        composeRule.waitForIdle()
+        assertEquals(1, phone.linksAsked.size)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 1_000))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://tidal.com/browse/track/35986331", nextStartedActivity()?.dataString)
+        composeRule.runOnIdle { phone.inApp(MusicService.TIDAL.packageName).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 444) }
+        assertEquals(1, phone.linksAsked.size)
+    }
+
+    @Test
+    fun playAllWaitsForTidalToChangeEditionsBeforeFollowingTheList() {
+        val phone = requestTidalList(previousId = 444)
+        val tidal = MusicService.TIDAL.packageName
+        val first = MusicMetadata("Thunderstruck (Live - 1991)", "AC/DC", recordingId = "$tidal:TRACK::35986331")
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(first, 35986331) }
+        composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 35986331) }
+        waitUntil { phone.linksAsked.size == 2 }
+        assertEquals("https://tidal.com/browse/track/35986351", phone.linksAsked.last())
+        assertNull(nextStartedActivity())
+    }
+
+    private fun requestTidalList(previousId: Long? = null): FakePlayback {
+        val tidal = MusicService.TIDAL.packageName
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        prefs().edit().putString("default_target", "TIDAL").commit()
+        shadowOf(app.packageManager).installPackage(installedApp(tidal, "TIDAL"))
+        // Deezer playlist 16080573863. Asked by name, TIDAL played the two studio recordings instead.
+        val first = "Thunderstruck (Live - 1991)"
+        val second = "Highway to Hell (Live - 1991)"
+        if (previousId != null) {
+            val other = MusicMetadata(first, "AC/DC", recordingId = "$tidal:TRACK::$previousId")
+            phone.inApp(tidal).value = AppPlays(other, previousId)
+        }
+        fake.handler = { request ->
+            val body = when (request.url.queryParameter("isrc")) {
+                "AUAP09200021" -> """{"items":[{"id":35986331,"title":"Thunderstruck","version":"Live - 1991","artist":{"name":"AC/DC"},"duration":395,"explicit":false}]}"""
+                "AUAP09200018" -> """{"items":[{"id":35986351,"title":"Highway to Hell","version":"Live - 1991","artist":{"name":"AC/DC"},"duration":234,"explicit":false}]}"""
+                else -> """{"title":"ACDC","tracks":{"data":[
+                    {"title":"$first","artist":{"name":"AC/DC"},"duration":394,"isrc":"AUAP09200021","explicit_lyrics":false},
+                    {"title":"$second","artist":{"name":"AC/DC"},"duration":233,"isrc":"AUAP09200018","explicit_lyrics":false}]}}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        launch()
+        resolveTyped("https://www.deezer.com/playlist/16080573863")
+        waitForText(first)
+        if (previousId != null) {
+            val previous = checkNotNull(phone.inApp(tidal).value).song
+            val tracks = listOf(previous, MusicMetadata("Old list", "Band"))
+            runBlocking { MainActivity.playQueue(app).play(tracks, MusicService.TIDAL, tidal, 1, listOf(previous)) }
+        }
+        click(string(R.string.play_all_in, string(MusicService.TIDAL.labelRes)))
+        waitUntil { phone.linksAsked.isNotEmpty() }
+        assertEquals("https://tidal.com/browse/track/35986331", phone.linksAsked.single())
+        return phone
+    }
+
+    @Test
     fun aPlaylistPlaysSongBySongInAnAppThatTakesNoList() {
         val tidal = MusicService.TIDAL.packageName
         val phone = FakePlayback().apply { access = true }
@@ -2402,6 +2484,41 @@ class MainActivityTest {
     }
 
     @Test
+    fun aRecentDeezerSongOpensItsOwnRecordingInsteadOfAnOldExplicitMatch() {
+        prefs().edit().putString("default_target", "TIDAL").putBoolean("play_right_away", true).putString(
+            HistoryStore.KEY_HISTORY,
+            """[{"service":"DEEZER","type":"TRACK","id":"123","url":"https://www.deezer.com/track/123","title":"Song",
+                "artist":"Band","album":"Record","length":186000,"destinations":{"TIDAL":{
+                "url":"https://tidal.com/browse/track/2","exact":true,"matchingEnabled":true,"matcher":29}}}]"""
+        ).commit()
+        var offline = true
+        fake.handler = { request ->
+            val body = when {
+                request.url.encodedPath == "/track/123" && offline -> throw IOException("offline")
+                request.url.encodedPath == "/track/123" -> """{"title":"Song","artist":{"name":"Band"},"duration":186,"explicit_lyrics":false,"isrc":"US0000000001"}"""
+                request.url.queryParameter("isrc") == "US0000000001" ->
+                    """{"items":[{"id":1,"title":"Song","artists":[{"name":"Band"}],"duration":186,"explicit":false}]}"""
+                else -> "{}"
+            }
+            FakeSpotify.html(request, body)
+        }
+        launch()
+        fun open(): String? {
+            click(string(R.string.history_open, "Song"))
+            waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+            return checkNotNull(nextStartedActivity()).dataString
+        }
+        assertEquals("https://listen.tidal.com/search?q=Song%20Band", open())
+        offline = false
+        assertEquals("https://tidal.com/browse/track/1", open())
+        val saved = HistoryStore(prefs()).load().single()
+        assertEquals(false to "US0000000001", saved.metadata.explicit to saved.metadata.isrc)
+        assertTrue(saved.albumChecked)
+        assertEquals("https://tidal.com/browse/track/1", open())
+        assertEquals(1, fake.requestedUrls.count { it.toHttpUrl().queryParameter("isrc") != null })
+    }
+
+    @Test
     fun aRecentAlbumOpenedInItsOwnAppIsAskedItsEditionOnce() {
         // Opened on Deezer itself, nothing found is kept after, so only the check itself tells Recent it's done.
         keepDamnAsBeforeEditionsCounted()
@@ -2805,7 +2922,7 @@ class MainActivityTest {
         composeRule.runOnIdle { online.openRecent(source) }
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://music.youtube.com/watch?v=studio00000", nextStartedActivity()?.dataString)
-        assertEquals(MATCH_VERSION, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
+        assertEquals(YOUTUBE_SEARCH_MATCH_VERSION, org.json.JSONArray(prefs().getString(HistoryStore.KEY_HISTORY, null)).getJSONObject(0)
             .getJSONObject("destinations").getJSONObject("YOUTUBE_MUSIC").getInt("matcher"))
     }
 
@@ -5201,6 +5318,98 @@ class MainActivityTest {
         waitForDescription(string(R.string.retry_button))
         // Asked once more on the retry, since a busy service is worth asking again.
         assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.count { it.startsWith("https://lrclib.net") } >= 5)
+    }
+
+    @Test
+    @Config(shadows = [PlaybackTest.AppAsked::class])
+    fun playAsksTidalForTheCleanMatchWhenTheExplicitRecordingIsPaused() {
+        withCleanSongOnTidal(paused = 35986331) { assertTidalPlay("playFromMediaId TRACK::35986332") }
+    }
+
+    @Test
+    @Config(shadows = [PlaybackTest.AppAsked::class])
+    fun playResumesTheMatchedTidalRecordingWhereItWasPaused() {
+        withCleanSongOnTidal(paused = 35986332) { assertTidalPlay("play") }
+    }
+
+    @Test
+    @Config(shadows = [PlaybackTest.AppAsked::class])
+    fun playCanStillResumeTidalWhenItGivesOnlyTheDuration() {
+        withCleanSongOnTidal(paused = null) { assertTidalPlay("play") }
+    }
+
+    @Test
+    fun openTakesTidalToTheCleanMatchWhenTheExplicitRecordingIsPaused() {
+        withCleanSongOnTidal(paused = 35986331) {
+            installActivity(ComponentName(MusicService.TIDAL.packageName, "Main"), IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+            val open = hasContentDescription(string(R.string.open_in_tidal)) and isEnabled()
+            waitUntil { composeRule.onAllNodes(open).fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNode(open).performClick()
+            waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+            assertEquals("https://tidal.com/browse/track/35986332", checkNotNull(nextStartedActivity()).dataString)
+        }
+    }
+
+    @Test
+    @Config(shadows = [PlaybackTest.AppAsked::class])
+    fun anIgnoredTidalPlayOpensTheCleanLinkEvenIfTheExplicitEditionIsPlaying() {
+        withCleanSongOnTidal(paused = 35986331, playing = true) {
+            assertTidalPlay("playFromMediaId TRACK::35986332")
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 3_000))
+            composeRule.waitForIdle()
+            assertEquals("https://tidal.com/browse/track/35986332", nextStartedActivity()?.dataString)
+        }
+    }
+
+    private fun assertTidalPlay(expected: String) {
+        val play = string(R.string.play_in_background, "TIDAL")
+        waitUntil { composeRule.onAllNodes(hasContentDescription(play) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        click(play)
+        waitUntil { PlaybackTest.AppAsked.calls.isNotEmpty() }
+        assertEquals(listOf(expected), PlaybackTest.AppAsked.calls)
+    }
+
+    private fun withCleanSongOnTidal(paused: Long?, playing: Boolean = false, check: () -> Unit) {
+        val tidal = MusicService.TIDAL.packageName
+        shadowOf(app.packageManager).installPackage(installedApp(tidal, "TIDAL"))
+        linksShowHere()
+        prefs().edit().putString("default_target", "TIDAL").commit()
+        // TIDAL names both editions alike. Only its track number tells them apart.
+        val receiver = MediaSession(app, "tidal")
+        val music = MediaController(app, receiver.sessionToken)
+        shadowOf(music).setPackageName(tidal)
+        shadowOf(music).setMetadata(MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, "Song")
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Band")
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, 186_000)
+            .apply { if (paused != null) putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "TRACK::$paused") }.build())
+        shadowOf(music).setPlaybackState(PlaybackState.Builder()
+            .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, 30_000, 1f, SystemClock.elapsedRealtime())
+            .apply { if (paused != null) setActiveQueueItemId(paused) }.build())
+        val sessions = shadowOf(app.getSystemService(MediaSessionManager::class.java))
+        sessions.addController(music)
+        fake.handler = { request ->
+            val body = when {
+                request.url.encodedPath == "/track/123" -> """{"title":"Song","artist":{"name":"Band"},"duration":186,"explicit_lyrics":false,"isrc":"US0000000001"}"""
+                request.url.queryParameter("isrc") == "US0000000001" ->
+                    """{"items":[{"id":35986332,"title":"Song","artists":[{"name":"Band"}],"duration":186,"explicit":false}]}"""
+                else -> "{}"
+            }
+            FakeSpotify.html(request, body)
+        }
+        val restoreAccess = grantNotificationAccess(app)
+        try {
+            launch()
+            resolveTyped("https://www.deezer.com/track/123")
+            waitForDestinationReady()
+            assertEquals("https://tidal.com/browse/track/35986332", model().destinationUrl())
+            check()
+        } finally {
+            restoreAccess()
+            PlaybackTest.AppAsked.calls.clear()
+            sessions.clearControllers()
+            receiver.release()
+        }
     }
 
     @Test

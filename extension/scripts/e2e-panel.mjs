@@ -644,6 +644,28 @@ try {
     }
   });
 
+  await step("reconnecting after the player closes sends none of its lyrics", async () => {
+    lyricsSites = nothing();
+    lyricsSites.set("https://lrclib.net/", { contentType: "application/json", body: lrclibKorean });
+    lyricsSites.set(GOOGLE, google);
+    await music.evaluate(() => window.say("Korean Song", "Toto"));
+    const pending = await openPanel(context);
+    await waitForWords(pending, "강물 따라 종이배");
+    await context.setOffline(true);
+    await pending.locator("#translate").click();
+    await pending.locator("#translate-failed").waitFor({ state: "visible" });
+    await music.close();
+    await waitForMessage(pending, "Play a song on a music site");
+    const before = asked.length;
+    await context.setOffline(false);
+    await pending.waitForFunction(() => navigator.onLine);
+    // Allow time for language detection and any translation requests it starts.
+    await pending.waitForTimeout(1_000);
+    assert.deepEqual(asked.slice(before), []);
+    await pending.evaluate(() => chrome.storage.local.set({ translate: false }));
+    await pending.close();
+  });
+
   assert.deepEqual(unplanned, [], "a request nobody planned for");
 
   await context.close();

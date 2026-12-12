@@ -244,8 +244,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     val lyricsFor = state.lyricsFor ?: return
     // Named by the app playing it, a song often comes without a cover, which is then found for the result.
     val cover = lyricsFor.artworkUrl ?: state.lyricsPlaybackCover ?: state.result?.takeIf { SongNames.same(it.title, lyricsFor.title) && SongNames.sameArtist(it.artist, lyricsFor.artist) }?.artworkUrl
-    // What's open for the song is kept until it's another song. A song heard comes with no cover, which is found by its name
-    // after: the same song, so it neither closes a menu or the line open to study, nor offers the timing again (Issues #1485, #1490).
+    val songWithCover = lyricsFor.copy(artworkUrl = cover)
+    // A late cover must not close menus or restart timing for the same song (Issues #1485, #1490).
     val song = lyricsFor.identity
     // The line open to study, over the words.
     var studying by rememberSaveable(song) { mutableStateOf<Int?>(null) }
@@ -490,7 +490,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         ) {
             // The song opens to what it's about, or, without ChatGPT, to the way to sign in for it.
             LyricsHeader(
-                lyricsFor.copy(artworkUrl = cover), actions, state.canSkipNext, state.canSkipPrevious, toolsShown,
+                songWithCover, actions, state.canSkipNext, state.canSkipPrevious, toolsShown,
                 onAbout = { openTab(SongTab.MEANING) }, onPlayer = actions.onLyricsToPlayer, about = Modifier.remoteOn(remote, LyricsTool.INFO)
             )
             TranslationStatus(state.learning, state.offline, actions)
@@ -608,7 +608,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     }
     // Opened from the Study menu, it gives the remote back to Study.
     choosing?.let { practise ->
-        ChooseLinesSheet(state, actions, practise, opener = remote.requester(LyricsTool.STUDY)) {
+        ChooseLinesSheet(songWithCover, state, actions, practise, opener = remote.requester(LyricsTool.STUDY)) {
             choosing = null
             wake()
         }
@@ -1729,8 +1729,8 @@ private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onC
 
 /** The lines of the song whose words show, to choose which to learn; practised after when [practise]. */
 @Composable
-private fun ChooseLinesSheet(state: UiState, actions: ScreenActions, practise: Boolean, opener: FocusRequester, onDismiss: () -> Unit) {
-    val song = state.lyricsFor ?: return
+private fun ChooseLinesSheet(song: MusicMetadata, state: UiState, actions: ScreenActions, practise: Boolean, opener: FocusRequester, onDismiss: () -> Unit) {
+    // Use the same cover as the lyrics header, even when only the player has found it.
     val texts = state.lyricLines.map { it.text }.ifEmpty { state.lyrics.lines() }
     val words = state.learning.wordsToKnow?.value.orEmpty().map { it.word }
     ChooseLinesSheet(
@@ -1766,11 +1766,11 @@ internal fun ChooseLinesSheet(
     val others = kept.filter { saved -> saved.line != null || lines.none { it.text == saved.text.trim() } }
     // With none kept yet, those worth it start ticked; what the user ticks or unticks is kept by its words, so it stays
     // when lines before it go, as another copy times the words, and lines written anew, as in their own script, start as the rest.
-    val tickAll = remember(song) { kept.isEmpty() }
-    val ticks = remember(song) { mutableStateMapOf<String, Boolean>() }
+    val tickAll = remember(song.identity) { kept.isEmpty() }
+    val ticks = remember(song.identity) { mutableStateMapOf<String, Boolean>() }
     val ticked = { line: SongLine -> ticks[line.text] ?: (tickAll && !line.filler) }
     val picked = lines.filter(ticked).map { it.index }
-    val dropped = remember(song) { mutableStateListOf<SavedLine>() }
+    val dropped = remember(song.identity) { mutableStateListOf<SavedLine>() }
     // Kept lines may gain timestamps while the sheet is open, so match dropped ones by identity rather than full equality.
     val isDropped = { saved: SavedLine -> dropped.any(saved::isSame) }
     val drop: (SavedLine, Boolean) -> Unit = { saved, check -> if (check) dropped.removeAll { it.isSame(saved) } else dropped.add(saved) }

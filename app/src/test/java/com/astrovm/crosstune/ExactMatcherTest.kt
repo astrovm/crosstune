@@ -322,7 +322,7 @@ class ExactMatcherTest {
             val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
             val stale = "https://music.youtube.com/watch?v=karaoke0000"
             val fresh = "https://music.youtube.com/watch?v=studio00000"
-            val previous = MATCH_VERSION - 1
+            val previous = YOUTUBE_SEARCH_MATCH_VERSION - 1
             // Entries kept at the previous matcher version are looked up again; current ones stay cached.
             cache.put("find@$previous|YOUTUBE_MUSIC|TRACK|Song|Artist|", stale)
             cache.put("find@$BASE_MATCH_VERSION|YOUTUBE_MUSIC|ALBUM|Album|Artist|", "https://music.youtube.com/browse/album")
@@ -5717,6 +5717,31 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aRepeatedTidalBarcodeKeepsItsFirstRankEvenWhenTheLastAlbumAnswersFirst() {
+        val lastAsked = CountDownLatch(1)
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Band"}},
+                    {"id":2,"title":"Record","artist":{"name":"Band"}},{"id":3,"title":"Record","artist":{"name":"Band"}}]}"""
+                "/album/1" -> {
+                    check(lastAsked.await(5, SECONDS))
+                    """{"upc":"100"}"""
+                }
+                "/album/2" -> """{"upc":"200"}"""
+                "/album/3" -> """{"upc":"100"}"""
+                else -> {
+                    val upc = request.url.queryParameter("upc")
+                    if (upc == "100") lastAsked.countDown()
+                    """{"items":[{"id":$upc,"title":"Record","artists":[{"name":"Band"}]}]}"""
+                }
+            }
+            FakeSpotify.html(request, body)
+        }
+        assertEquals("https://tidal.com/browse/album/100", find(MusicService.TIDAL, MusicMetadata("Record", "Band", ItemType.ALBUM)))
+        assertEquals(1, fake.requestedUrls.count { it.toHttpUrl().queryParameter("upc") == "100" })
+    }
+
+    @Test
     fun anAlbumsBarcodeIsAskedOfTidalOnce() {
         // Deezer's "Ann/Bea" album and its "Ann" one have one barcode, which TIDAL has nothing under: it's asked once.
         fake.handler = { request ->
@@ -5746,6 +5771,82 @@ class ExactMatcherTest {
         fake.handler = { request ->
             FakeSpotify.html(request, request.url.queryParameter("isrc")?.let { """{"items":[${copies[it].orEmpty()}]}""" } ?: """{"data":[$songs]}""")
         }
+    }
+
+    private val cleanSong = """{"title":"Song","artist":{"name":"Band"},"duration":186,"explicit_lyrics":false,"isrc":"US0000000001"}"""
+    private val explicitSong = """{"title":"Song","artist":{"name":"Band"},"duration":186,"explicit_lyrics":true,"isrc":"US0000000002"}"""
+    private val cleanCopy = """{"id":1,"title":"Song","artists":[{"name":"Band"}],"duration":186,"explicit":false,"popularity":10}"""
+    private val explicitCopy = """{"id":2,"title":"Song","artists":[{"name":"Band"}],"duration":186,"explicit":true,"popularity":90}"""
+
+    private fun deezerSong(json: String) = requireNotNull(MetadataParsers.deezer(JSONObject(json), ItemType.TRACK))
+
+    @Test
+    fun aDeezerSongOpensItsOwnRecordingOnTidalWithoutSearchingByName() {
+        tidalCopies("$explicitSong,$cleanSong", mapOf("US0000000001" to cleanCopy, "US0000000002" to explicitCopy))
+        assertEquals("https://tidal.com/browse/track/1", find(MusicService.TIDAL, deezerSong(cleanSong)))
+        assertEquals(listOf("US0000000001"), fake.requestedUrls.map { it.toHttpUrl().queryParameter("isrc") })
+    }
+
+    @Test
+    fun aDeezerSongNeverOpensTheOtherEditionOnTidal() {
+        tidalCopies("$explicitSong,$cleanSong", mapOf("US0000000001" to explicitCopy, "US0000000002" to explicitCopy))
+        assertNull(find(MusicService.TIDAL, deezerSong(cleanSong)))
+        assertEquals(1, fake.requestedUrls.count { it.toHttpUrl().queryParameter("isrc") == "US0000000001" })
+    }
+
+    @Test
+    fun aMissingTidalRecordingCannotBeReplacedByAMuchLongerTake() {
+        val longer = JSONObject(cleanCopy).put("duration", 300)
+        val reissue = cleanSong.replace("US0000000001", "US0000000003")
+        tidalCopies(reissue, mapOf("US0000000001" to "", "US0000000003" to longer.toString()))
+        assertNull(find(MusicService.TIDAL, deezerSong(cleanSong)))
+    }
+
+    @Test
+    fun aDeezerSongMissingOnTidalCanOpenAnotherReleaseOfItsEdition() {
+        val reissue = cleanSong.replace("US0000000001", "US0000000003")
+        val another = JSONObject(explicitCopy).put("isrc", "US0000000002").put("explicit", JSONObject.NULL)
+        val longer = JSONObject(cleanCopy).put("id", 4).put("duration", 300)
+        val copies = mapOf("US0000000001" to "$another,$longer", "US0000000002" to explicitCopy, "US0000000003" to "$explicitCopy,$cleanCopy")
+        tidalCopies("$explicitSong,$cleanSong,$reissue", copies)
+        assertEquals("https://tidal.com/browse/track/1", find(MusicService.TIDAL, deezerSong(cleanSong)))
+        assertEquals(listOf("US0000000001", "US0000000003"), fake.requestedUrls.mapNotNull { it.toHttpUrl().queryParameter("isrc") })
+        assertEquals("https://tidal.com/browse/track/1", find(MusicService.TIDAL, deezerSong(cleanSong).copy(isrc = null)))
+    }
+
+    @Test
+    fun tidalKeepsEachRecordingAndBadgeApartEvenWithoutALink() = runBlocking {
+        val directory = kotlin.io.path.createTempDirectory("lookups").toFile()
+        try {
+            val cache = LookupCache(directory.resolve("lookups.json"), Dispatchers.Unconfined)
+            val matcher = ExactMatcher(fake.client(), "US", cache = cache)
+            val clean = deezerSong(cleanSong)
+            val other = clean.copy(isrc = "US0000000003")
+            val explicit = clean.copy(explicit = true)
+            val popular = JSONObject(cleanCopy).put("id", 3).put("popularity", 50)
+            tidalCopies("", mapOf("US0000000001" to "$explicitCopy,$cleanCopy", "US0000000003" to "$cleanCopy,$popular"))
+            repeat(2) {
+                assertEquals("https://tidal.com/browse/track/1", matcher.find(MusicService.TIDAL, clean))
+                assertEquals("https://tidal.com/browse/track/3", matcher.find(MusicService.TIDAL, other))
+                assertEquals("https://tidal.com/browse/track/2", matcher.find(MusicService.TIDAL, explicit))
+            }
+            assertEquals(3, fake.requestedUrls.size)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun aFailedTidalRecordingLookupIsNotRememberedAsMissing() = runBlocking {
+        val song = deezerSong(cleanSong)
+        fake.handler = { request ->
+            if (request.url.queryParameter("isrc") != null) throw IOException("offline")
+            FakeSpotify.html(request, """{"data":[$cleanSong]}""")
+        }
+        val matcher = matcher()
+        assertEquals(ExactMatcher.Match.Failed, matcher.lookFor(MusicService.TIDAL, song))
+        tidalCopies("", mapOf("US0000000001" to cleanCopy))
+        assertEquals("https://tidal.com/browse/track/1", matcher.find(MusicService.TIDAL, song))
     }
 
     @Test

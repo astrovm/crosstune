@@ -6,6 +6,19 @@ import org.junit.Test
 class RecordingKeyTest {
     private val song = MusicMetadata("Demo", "Band")
 
+    @Test fun tidalCanRuleOutARecordingOnlyWithTwoTrackIds() {
+        val app = MusicService.TIDAL.packageName
+        val recording = RecordingKey.playing(app, "TRACK::35986331", 186_000)
+        val link = "https://tidal.com/browse/track/35986332"
+        assertTrue(RecordingKey.anotherTidalTrack(recording, link))
+        assertFalse(RecordingKey.anotherTidalTrack(recording, "https://tidal.com/track/35986331"))
+        assertFalse(RecordingKey.anotherTidalTrack(recording, "https://www.deezer.com/track/35986332"))
+        assertFalse(RecordingKey.anotherTidalTrack(recording, MusicService.TIDAL.searchUrl("Song Band")))
+        assertFalse(RecordingKey.anotherTidalTrack(RecordingKey.playing("other", "TRACK::35986331", null), link))
+        assertFalse(RecordingKey.anotherTidalTrack(RecordingKey.playing(app, null, 186_000), link))
+        assertFalse(RecordingKey.anotherTidalTrack(null, link))
+    }
+
     @Test fun anExactPlayingLinkCanKeepItsInstrumentalAlbumWhenTheSessionOmitsIt() {
         val album = "Album (Instrumentals)"
         val opened = song.copy(url = "https://www.deezer.com/us/track/123", album = album)

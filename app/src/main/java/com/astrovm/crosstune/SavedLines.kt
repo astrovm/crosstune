@@ -223,7 +223,7 @@ internal data class SavedRepeat(
     val after: String?,
 ) {
     fun find(lines: List<String>, matches: List<Int>, timed: List<LyricLine>, savedAt: Long?): Int? {
-        if (sheet != null && sheet == wordsSheetId(lines)) return matches.getOrNull(index)
+        if (sheet != null && sheet == repeatSheetId(lines)) return matches.getOrNull(index)
 
         // Another source can insert a chorus or replace an earlier copy. The ordinal no longer identifies it.
         val byContext = matches.groupBy { line ->
@@ -248,7 +248,11 @@ internal data class SavedRepeat(
 
     companion object {
         fun of(lines: List<String>, line: Int, index: Int, count: Int) =
-            SavedRepeat(index, count, wordsSheetId(lines), neighbour(lines, line, -1), neighbour(lines, line, 1))
+            SavedRepeat(index, count, repeatSheetId(lines), neighbour(lines, line, -1), neighbour(lines, line, 1))
+
+        // Timing can add or drop gaps without changing the order of the lines someone could save.
+        // Heard readings use the actual line numbers, so their sheet still includes the gaps.
+        private fun repeatSheetId(lines: List<String>) = wordsSheetId(lines.filterNot(String::isBlank))
 
         private fun neighbour(lines: List<String>, line: Int, side: Int) =
             lines.getOrNull(line + side)?.takeUnless { it.isBlank() || it == lines[line] }?.let(::wordsDigest)

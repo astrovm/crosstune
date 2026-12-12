@@ -46,6 +46,11 @@ export function words(title: string): Set<string> {
   return new Set(title.normalize("NFD").replace(marks, "").toLowerCase().split(wordSplit).filter((word) => word !== ""));
 }
 
+/** Leave the recording labels intact, including ones that also say when it was remastered. */
+export function withoutFeaturing(title: string): string {
+  return title.replace(featuring, "");
+}
+
 /**
  * "Song - Remastered 2012", "Song (2003 Remaster)" and "Song (feat. A)" are the song itself;
  * "Song (Live; 2013 Remaster)" and "Song - Stereo MC's Remix" are other recordings, so they keep
@@ -55,7 +60,7 @@ export function withoutEditionTag(title: string): string {
   let stripped = title;
   // "Song - 2012 Remaster (Mono)" has two, and a title that's only a tag is left as it is.
   for (;;) {
-    const unfeatured = stripped.replace(featuring, "");
+    const unfeatured = withoutFeaturing(stripped);
     const tag = editionTag.exec(unfeatured)?.[0] ?? "";
     if ([...words(tag)].some((word) => OTHER_RECORDING.has(word))) return unfeatured;
     const shorter = unfeatured.replace(editionTag, "");
@@ -113,6 +118,27 @@ function withoutLeadGuests(credit: string): string {
     return trimmed.slice(0, written.index).trim();
   }
   return trimmed;
+}
+
+/** The credit before its guests as one name, including signs such as the slash in AC/DC. */
+export function wholeArtist(credit: string): string {
+  return normalize(withoutLeadGuests(credit.normalize("NFKC")).replace(leadingArticle, ""));
+}
+
+/** A known name can span several parts of a credit, as in "AC / DC & Guest". */
+export function creditsArtist(credit: string, whole: string): boolean {
+  if (wholeArtist(credit) === whole) return true;
+  const parts = artistNames(withoutLeadGuests(credit.normalize("NFKC")));
+  for (let start = 0; start < parts.length; start++) {
+    let name = "";
+    for (let end = start; end < parts.length; end++) {
+      const part = parts[end] ?? "";
+      name += normalize(start === end ? part.replace(leadingArticle, "") : part);
+      if (name === whole) return true;
+      if (!whole.startsWith(name)) break;
+    }
+  }
+  return false;
 }
 
 function firstListArtist(credit: string): string {

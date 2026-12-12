@@ -4,9 +4,13 @@ import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
@@ -90,6 +94,29 @@ class WidgetCoverChecksTest {
         assertEquals(Color.BLUE, shown())
         assertEquals(1, redrawn.get())
         assertEquals(1, fake.requestedUrls.size)
+    }
+
+    @Test
+    fun aWidgetRefreshAlsoReplacesTheOpenAppsBitmapAndColor() = runBlocking {
+        app.useNetwork(NETWORK_WIFI)
+        val release = CompletableDeferred<Unit>()
+        val answer = fake.handler
+        fake.handler = { request -> runBlocking { withTimeout(10_000) { release.await() } }; answer(request) }
+        val loader = ArtworkLoader(
+            fake.client(), cacheDir = File(app.cacheDir, "artwork"),
+            checks = CoverChecks(this, app::unmeteredNetwork, CheckLimits.process) { }
+        )
+        val refreshed = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { loader.refreshed.first() } }
+        assertEquals(Color.RED, shown())
+        assertEquals(Color.RED, checkNotNull(loader.load(cover)).asAndroidBitmap().getPixel(0, 0))
+        loader.keepColor(cover, androidx.compose.ui.graphics.Color.Red)
+        release.complete(Unit)
+        withTimeout(10_000) { redraw.await() }
+        assertEquals(Color.BLUE, shown())
+        assertEquals(Color.BLUE, checkNotNull(loader.load(cover)).asAndroidBitmap().getPixel(0, 0))
+        assertNull(loader.color(cover))
+        assertEquals(cover, refreshed.await())
+        assertEquals(listOf(cover), fake.requestedUrls)
     }
 
     @Test
