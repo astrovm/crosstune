@@ -2652,7 +2652,7 @@ internal class ExactMatcher(
         // music app may have only the single's.
         val lengthsMs = found?.editions.orEmpty().mapNotNull { it.optLong("trackTimeMillis").takeIf { length -> length > 0 } }.toMutableList()
         var unanswered = emptySet<String>()
-        song?.optLong("trackId")?.takeIf { it > 0 }?.let { id ->
+        song?.positiveLong("trackId")?.let { id ->
             // And by the US store's name, in Latin letters as YouTube Music writes it, when another store found it under a
             // name in another script: Japan's finds Lemon by 米津玄師, which only the US store names Kenshi Yonezu, as YouTube
             // Music does. One found in Latin letters, as Argentina's Owaranai Uta, has that name already. A store whose
@@ -2704,7 +2704,7 @@ internal class ExactMatcher(
         val song = found?.song ?: return null
         val title = song.optString("trackName")
         if (!matches(metadata, title, song.optString("artistName"))) return null
-        val length = song.optLong("trackTimeMillis").takeIf { it > 0 } ?: return null
+        val length = song.positiveLong("trackTimeMillis") ?: return null
         return LinkedEdition(length, saysLive(title) || liveAlbum(song.optString("collectionName"), title, song.optString("artistName")))
     }
 
@@ -2717,7 +2717,7 @@ internal class ExactMatcher(
     private fun appleRecordingIds(metadata: MusicMetadata, found: AppleSong?): Set<Long> {
         val proved = found?.song?.takeIf { matches(metadata, it.optString("trackName"), it.optString("artistName")) }
         val provedLength = metadata.linkLengthMs ?: proved?.optLong("trackTimeMillis")
-        val sourceId = proved?.optLong("trackId")?.takeIf { it > 0 }
+        val sourceId = proved?.positiveLong("trackId")
         return setOfNotNull(sourceId) + found?.editions.orEmpty().filter { edition ->
             proved != null && provedLength != null && sameRecordingLength(edition.optLong("trackTimeMillis"), provedLength) &&
                 !SongNames.saysAnotherVersion(edition.optString("trackName"), metadata.title, metadata.artist) &&
@@ -2746,7 +2746,7 @@ internal class ExactMatcher(
     /** How long Deezer says [metadata]'s song is, when its search has it. */
     private fun deezerLength(metadata: MusicMetadata, results: List<JSONObject>): Long? =
         results.firstOrNull { matches(metadata, MetadataParsers.deezerTitle(it), it.optJSONObject("artist")?.optString("name").orEmpty()) }
-            ?.optLong("duration")?.takeIf { it > 0 }?.times(1000)
+            ?.positiveLong("duration")?.times(1000)
 
     private fun addDeezerLength(metadata: MusicMetadata, results: List<JSONObject>, lengths: MutableList<Long>) {
         if (lengths.isEmpty()) deezerLength(metadata, results)?.let(lengths::add)

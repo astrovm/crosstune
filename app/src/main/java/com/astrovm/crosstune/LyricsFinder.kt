@@ -1412,7 +1412,7 @@ internal class LyricsFinder(
                 (0 until list.length()).map { index -> lineFromCache(list.getJSONArray(index)) }
             }
             val source = json.optString("source").ifEmpty { null }
-            Lyrics.Found(json.getString("words"), lines, json.optLong("length", -1L).takeIf { it > 0 }, source, json.optBoolean("marked"), keptBorrowed(json, source)) to
+            Lyrics.Found(json.getString("words"), lines, json.positiveLong("length"), source, json.optBoolean("marked"), keptBorrowed(json, source)) to
                 json.optBoolean("provisional")
         } catch (_: JSONException) {
             null
@@ -1789,7 +1789,7 @@ internal class LyricsFinder(
         } ?: songs.firstOrNull { asLong(it) != false }?.takeIf { namedAtHome(metadata, it.optLong("trackId")) }
         named?.let { song ->
             val names = metadata.copy(title = song.optString("trackName"), artist = song.optString("artistName"))
-            Recording(song.optLong("trackId"), song.optLong("trackTimeMillis").takeIf { it > 0 }, names, song.optString("primaryGenreName")).takeIf { it.id > 0 }
+            Recording(song.optLong("trackId"), song.positiveLong("trackTimeMillis"), names, song.optString("primaryGenreName")).takeIf { it.id > 0 }
         }
     }
 
@@ -1927,7 +1927,7 @@ internal class LyricsFinder(
 
     private suspend fun fetchNetEaseLyrics(chosen: JSONObject, metadata: MusicMetadata): Lyrics {
         val id = chosen.optLong("id")
-        val recordingMs = chosen.optLong("duration").takeIf { it > 0 }
+        val recordingMs = chosen.positiveLong("duration")
         val lyric = NETEASE_LYRIC_URL.toHttpUrl().newBuilder()
             .addQueryParameter("id", id.toString())
             // The newest version, "-1". "1" says the app has version 1 already, so NetEase answers with
