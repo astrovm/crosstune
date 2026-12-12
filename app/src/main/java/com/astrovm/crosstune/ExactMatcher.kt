@@ -2597,7 +2597,7 @@ internal class ExactMatcher(
          * the artist's own row may be missing. See [namesOf].
          */
         var complete: Boolean,
-        val failedLookups: Set<String>,
+        private val failedLookups: Set<String>,
         /** The one album Apple has the song on, among its editions as long as the link, whoever it credits. */
         val editionAlbum: String?,
         /** The link's credit before its guests, when a row is credited to all of it, as one name: see [wholeCredit]. */
