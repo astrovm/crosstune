@@ -1756,3 +1756,16 @@ test("an Apple Music link is looked up in the storefront it came from", async ()
   await run("https://music.apple.com/ar/album/never-gonna-give-you-up/1?i=1773293184", "deezer", net);
   assert.match(net.asked[0] ?? "", /lookup\?id=1773293184&country=ar$/);
 });
+
+test("a band credit cannot open a song by half the band", async () => {
+  const pick = async (artist: string, names: string[]) => {
+    const results = names.map((artistName, index) => ({ trackName: "Song", artistName, trackViewUrl: `https://music.apple.com/album/song/${index + 1}` }));
+    const net = internet([["https://itunes.apple.com/search", JSON.stringify({ results })]]);
+    return lookFor("applemusic", { title: "Song", artist, type: "track" }, new Apis(net.fetch, "US"));
+  };
+  assert.deepEqual(await pick("ＡＣ／ＤＣ", ["DC", "AC/DC"]), { kind: "found", url: "https://music.apple.com/album/song/2" });
+  assert.deepEqual(await pick("AC/DC", ["DC"]), { kind: "missing" });
+  assert.deepEqual(await pick("Simon & Garfunkel", ["Simon"]), { kind: "missing" });
+  assert.deepEqual(await pick("Ann/Bea", ["Ann", "Ann/Bea"]), { kind: "found", url: "https://music.apple.com/album/song/2" });
+  assert.deepEqual(await pick("Ann/Bea", ["Bea"]), { kind: "found", url: "https://music.apple.com/album/song/1" });
+});

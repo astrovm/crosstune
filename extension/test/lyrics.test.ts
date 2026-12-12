@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findLyrics, parseLrc, type Lyrics, type Song } from "../src/lyrics.ts";
-import { leadArtist } from "../src/names.ts";
+import { artistInside, leadArtist } from "../src/names.ts";
 import { fixture, internet, type Answer, type Internet } from "./support.ts";
 
 const LRCLIB = "https://lrclib.net/api/search";
@@ -578,4 +578,24 @@ test("leadArtist extracts the first artist only when the credit names more than 
   ]) {
     assert.equal(leadArtist(single), undefined, single);
   }
+});
+
+test("a guest credit only proves the guest's whole name", async () => {
+  for (const credit of ["Fake Duo feat. Corvo Lantern", "Fake Duo (with Corvo Lantern)", "Fake Duo ｗｉｔｈ Corvo Lantern",
+    "Fake Duo×Corvo Lantern", "Fake Duo v. Corvo Lantern", "Fake Duo [con Corvo Lantern]", "Fake Duo (vs. Corvo Lantern)"]) {
+    const song = { title: "Song", artist: credit };
+    const lyrics = (artistName: string) => find(song, internet([[LRCLIB, JSON.stringify([{ trackName: song.title, artistName, plainLyrics: "Words" }])], ...nothing]));
+    assert.deepEqual(await lyrics("Corvo"), { kind: "none" }, credit);
+    assert.equal(found(await lyrics("Corvo Lantern")).words, "Words");
+    assert.equal(leadArtist(credit), "Fake Duo", credit);
+  }
+  assert.equal(artistInside("Corvo", "Corvo V. Lantern"), true);
+  assert.equal(artistInside("Fake Duo (with Strings)", "Fake Duo (with Strings)"), true);
+  assert.equal(artistInside("DC", "AC/DC"), false);
+  assert.equal(artistInside("Garfunkel", "Simon & Garfunkel"), false);
+  assert.equal(artistInside("Guest", "AC/DC feat. Guest"), true);
+  assert.equal(artistInside("Bea", "Ann/Bea"), true);
+  assert.equal(leadArtist("Corvo V. Lantern"), undefined);
+  assert.equal(leadArtist("AC/DC"), undefined);
+  assert.equal(leadArtist("Simon & Garfunkel feat. Corvo"), "Simon & Garfunkel");
 });
