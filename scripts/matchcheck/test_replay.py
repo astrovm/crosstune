@@ -202,6 +202,19 @@ class RightIdsTest(unittest.TestCase):
         video = {"id": "own00000000", "name": "Song", "details": ["Band VEVO", "1M views", "3:00"]}
         self.assertEqual(["own00000000"], replay.right_ids(song, [], [video]))
 
+    def test_a_video_must_name_the_whole_band(self):
+        song = {"title": "Song", "artist": "The AC/DC", "native": []}
+        video = {"id": "video", "name": "Song - DC", "details": ["Fan", "1M views", "3:00"]}
+        self.assertEqual([], replay.right_ids(song, [], [video]))
+        self.assertEqual(["video"], replay.right_ids(song, [], [dict(video, name="Song - AC/DC")]))
+
+    def test_an_alias_is_not_a_second_channel_when_the_credit_is_known_whole(self):
+        song = {"title": "Song", "artist": "Fairouz", "native": []}
+        track = {"id": "track", "name": "Song", "details": ["Fairouz", "Album", "3:00"]}
+        video = {"id": "video", "name": "Song", "details": ["Fairuz", "1M views", "3:00"]}
+        self.assertEqual(["track"], replay.right_ids(song, [track], [video]))
+        self.assertEqual(["video"], replay.right_ids(song, [], [video]))
+
     def test_a_channel_is_one_artist_or_the_whole_credit_never_a_credit_naming_one(self):
         for channel, own in (("Band A & Band B", True), ("Band B - Topic", True), ("Band A & Someone", False), ("Someone x Band A", False)):
             self.assertEqual(own, replay.own_channel(channel, ["Band A & Band B"]), channel)
