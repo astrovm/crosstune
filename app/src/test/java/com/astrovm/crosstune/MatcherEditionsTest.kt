@@ -522,24 +522,26 @@ class MatcherEditionsTest {
 
     /**
      * Issue #1302: an album with no name picks no row. A link whose album is blank, or Apple's one edition with no
-     * album, leaves the rows to the link's length: not the row on an album named with a sign, "÷", which has no letter
-     * either.
+     * album, leaves the rows to the link's length: not a row that names no album either, nor one on an album named
+     * with a sign, "÷", which has no letter.
      */
     @Test
     fun anAlbumWithNoNamePicksNoRow() {
         val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
         val album = row("Song", "Artist • Album • 4:00", "album000000")
-        val longer = row("Song", "Artist • ÷ • 4:05", "divide00000")
-        for (name in listOf("", " ")) for (rows in listOf(listOf(album, longer), listOf(longer, album))) {
-            assertEquals("'$name'", "album000000", opens(link.copy(album = name), rows, emptyList(), ""))
+        for (details in listOf("Artist • ÷ • 4:05", "Artist •   • 4:05", "Artist")) for (name in listOf("", " ")) {
+            val other = row("Song", details, "other000000")
+            for (rows in listOf(listOf(album, other), listOf(other, album))) {
+                assertEquals("'$name' beside $details", "album000000", opens(link.copy(album = name), rows, emptyList(), ""))
+            }
         }
         // Both rows as long as the link, 4 seconds apart: the first, as nothing tells them apart.
         val first = row("Song", "Artist • Album • 3:58", "album000000")
-        val second = row("Song", "Artist • ÷ • 4:02", "divide00000")
         val noAlbum = JSONObject(apple("Song", "Artist", 240_000, 11, "")).apply { remove("collectionName") }.toString()
-        for (appleResults in listOf(noAlbum, apple("Song", "Artist", 240_000, 11, ""))) {
-            assertEquals("album000000", opens(link, listOf(first, second), emptyList(), appleResults))
-            assertEquals("divide00000", opens(link, listOf(second, first), emptyList(), appleResults))
+        for (details in listOf("Artist • ÷ • 4:02", "Artist •   • 4:02")) for (appleResults in listOf(noAlbum, apple("Song", "Artist", 240_000, 11, ""))) {
+            val second = row("Song", details, "other000000")
+            assertEquals(details, "album000000", opens(link, listOf(first, second), emptyList(), appleResults))
+            assertEquals(details, "other000000", opens(link, listOf(second, first), emptyList(), appleResults))
         }
     }
 

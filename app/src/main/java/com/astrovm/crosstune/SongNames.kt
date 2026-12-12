@@ -535,9 +535,9 @@ internal object SongNames {
 
     /**
      * [one] and [other] read as one name. A name of marks only, as "♪♪♪", has no letters for [normalize] to keep, so it's
-     * the same only as those marks: "♪" and "★" are other songs.
+     * the same only as those marks: "♪" and "★" are other songs, and "÷" and "+" other albums.
      */
-    private fun sameName(one: String, other: String): Boolean {
+    fun sameName(one: String, other: String): Boolean {
         val name = normalize(one)
         return name == normalize(other) && (name.isNotEmpty() || marks(one) == marks(other))
     }

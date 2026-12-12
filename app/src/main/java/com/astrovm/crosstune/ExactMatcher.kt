@@ -1590,12 +1590,12 @@ internal class ExactMatcher(
      * only picks a row as long as the link; the link's own picks one a few seconds off too.
      */
     private fun pickedByAlbum(plain: List<Row>, metadata: MusicMetadata, names: Names): Row? {
-        val linkAlbums = listOfNotNull(metadata.album)
+        val linkAlbums = listOfNotNull(metadata.album).filter(String::isNotBlank)
         fun onAlbum(albums: List<String>, anyLength: Boolean) = listOf<(String) -> String>({ it }, SongNames::withoutEditionTag).firstNotNullOfOrNull { named ->
-            albums.firstNotNullOfOrNull { album -> albumKey(named(album))?.let { key -> plain.firstOrNull { row ->
+            albums.firstNotNullOfOrNull { album -> plain.firstOrNull { row ->
                 (anyLength || asLongAsLink(row, metadata.linkLengthMs)) &&
-                    albumKey(named(row.details.getOrNull(1).orEmpty())) == key
-            } } }
+                    SongNames.sameName(named(row.details.getOrNull(1).orEmpty()), named(album))
+            } }
         }
         return onAlbum(linkAlbums + listOfNotNull(names.corroboratingAlbum, names.editionAlbum), false) ?: onAlbum(linkAlbums, true)
     }
@@ -1927,8 +1927,8 @@ internal class ExactMatcher(
         }
         val edition = sourceEdition(rows, explicit)
         if (sameDisplayedRows(rows)) return edition
-        val namedAlbum = album?.let(::albumKey)?.let { key ->
-            rows.singleOrNull { albumKey(it.details.getOrNull(1).orEmpty()) == key }
+        val namedAlbum = album?.takeIf(String::isNotBlank)?.let { name ->
+            rows.singleOrNull { SongNames.sameName(it.details.getOrNull(1).orEmpty(), name) }
         }
         if (namedAlbum != null) return namedAlbum
         if (saysLive(requestedTitle)) return rows.singleOrNull(::rowIsLive)
@@ -3216,13 +3216,6 @@ internal class ExactMatcher(
     /** One of the artist's names in [name], as [titleIn] tells. */
     private fun artistIn(artist: String, name: String): Boolean =
         SongNames.artistNames(artist).any { titleIn(SongNames.withoutArticle(it), name) }
-
-    /**
-     * What an album's name is compared by: its letters and digits, or, written with none, as "÷" is, its signs. So "÷"
-     * isn't "+", though neither has a letter, and a blank name is no album's.
-     */
-    private fun albumKey(name: String): String? =
-        SongNames.normalize(name).ifEmpty { name.filterNot(Char::isWhitespace) }.ifEmpty { null }
 
     private fun JSONObject.text(): String = optJSONObject("text").runsText()
 
