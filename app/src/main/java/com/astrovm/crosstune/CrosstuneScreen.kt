@@ -833,20 +833,20 @@ private class Sides(private val all: PaddingValues, private val bottom: Boolean)
  */
 internal fun endRoom(gap: Int, nav: Int, last: Int, shown: Int): Int = nav + (shown - nav - last).coerceIn(0, gap)
 
-/** How tall a page's last row is, as [lastRow] says, for [endRoom]; 0 where the page marks none. */
+/** Recent and Play all can both end the page. Leave enough room to scroll either one fully into view. */
 @Stable
 internal class PageEnd {
-    var last by mutableIntStateOf(0)
+    val heights = androidx.compose.runtime.mutableStateMapOf<Any, Int>()
+    val last: Int get() = heights.values.maxOrNull() ?: 0
 }
-
 internal val LocalPageEnd = staticCompositionLocalOf { PageEnd() }
 
-/** Marks the page's last row, as the last song in Recent, so the room under the page leaves it room to rest in sight. */
 @Composable
 internal fun Modifier.lastRow(): Modifier {
     val end = LocalPageEnd.current
-    DisposableEffect(end) { onDispose { end.last = 0 } }
-    return onSizeChanged { end.last = it.height }
+    val row = remember { Any() }
+    DisposableEffect(end, row) { onDispose { end.heights.remove(row) } }
+    return onSizeChanged { end.heights[row] = it.height }
 }
 
 /** The room at the top of the main page, over the first thing on it. */

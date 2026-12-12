@@ -263,6 +263,17 @@ class FixBarRoomTest {
         assertTrue("Undo at ${bounds(button)} under the status bar", bounds(button).top >= 24)
     }
 
+    @Test
+    @Config(qualifiers = "en-w411dp-h196dp", fontScale = 1f)
+    fun shortPlaylistLeavesRoomForTheLastRecentSong() {
+        val (_, play) = scrollPlaylist()
+        scrollPage(100_000f)
+        assertWhole(play, "Play all")
+        song(0).performScrollTo()
+        compose.waitForIdle()
+        assertWhole(song(0), "Last Recent song above Play all")
+    }
+
     private fun scrollPlaylist(): Pair<MutableState<UiState>, SemanticsNodeInteraction> {
         val url = "https://open.spotify.com/playlist/1"
         val playlist = MusicLink(MusicService.SPOTIFY, ItemType.PLAYLIST, "1", url)
