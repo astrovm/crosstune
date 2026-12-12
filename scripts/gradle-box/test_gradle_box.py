@@ -77,6 +77,7 @@ if [ "$1" = "start" ]; then
     echo "$$" > "$FAKE_DIR/client.$FAKE_RUN"
     while [ -e "$FAKE_DIR/hold.start.$FAKE_RUN" ]; do sleep 0.05; done
     box="$FAKE_DIR/boxes/$3"
+    if [ -n "$FAKE_FINISH_START" ]; then trap 'sleep 0.2; exit "$FAKE_FINISH_START"' TERM; fi
     touch "$FAKE_DIR/started.$FAKE_RUN"
     while [ -e "$FAKE_DIR/hold.$FAKE_RUN" ]; do
         if [ -n "$FAKE_TRACK_BOXES" ] && [ ! -e "$box" ]; then break; fi
@@ -978,7 +979,8 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertTrue((self.dir / "started.a").exists())
 
     def test_a_build_gets_the_share_of_the_cpus_that_its_memory_is(self):
-        cores = os.cpu_count()
+        # nproc can honour a container's CPU limit while os.cpu_count() counts the whole host.
+        self.tool("nproc", "echo 12\n")
         half = self.start("half", "help", slots=None, GRADLE_BOX_MEMORY="24")
         half.communicate(timeout=20)
         whole = self.start("whole", "help", slots=None, GRADLE_BOX_MEMORY="48")
@@ -986,7 +988,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         alone = self.start("alone", "help", slots="1", GRADLE_BOX_MEMORY="24")
         alone.communicate(timeout=20)
         asked = [command.split() for command in self.asked()]
-        self.assertEqual([command[command.index("--cpus") + 1] for command in asked], [str(max(cores // 2, 1)), str(cores), str(cores)])
+        self.assertEqual([command[command.index("--cpus") + 1] for command in asked], ["6", "12", "12"])
 
     def test_a_ticket_from_an_older_script_counts_as_the_most_it_asks_for(self):
         # An empty memory ticket still counts as 16 GiB when its owner is running.
@@ -1660,6 +1662,35 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             output, _ = box.communicate(timeout=10)
             self.assertEqual(box.returncode, 3, output)
             self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}" for name in self.box_names()])
+
+    def test_failed_start_and_removal_leave_a_name_to_retry_even_if_listing_fails(self):
+        self.failed_cleanup("start", 125)
+
+    def test_failed_removal_still_reports_a_stop_during_creation(self):
+        self.failed_cleanup("create", 143)
+
+    def test_a_stopped_build_still_reports_its_exit_code_when_removal_fails(self):
+        self.failed_cleanup("building", 47)
+
+    def failed_cleanup(self, step, expected):
+        if step == "create":
+            self.hold("launch.first")
+        if step == "building":
+            self.hold("first")
+        first = self.start("first", "help", FAKE_TRACK_BOXES="1", FAKE_RM_FAIL="1",
+                           FAKE_EXIT="125", FAKE_FINISH_CREATE="0", FAKE_FINISH_START="47")
+        if step != "start":
+            self.wait_for("launching.first" if step == "create" else "started.first", first)
+            first.terminate()
+        output, _ = first.communicate(timeout=10)
+        self.assertEqual(first.returncode, expected, output)
+        name, = self.box_names()
+        second = self.start("second", "help", FAKE_LIST="fail", FAKE_TRACK_BOXES="1")
+        output, _ = second.communicate(timeout=10)
+        self.assertEqual(second.returncode, 0, output)
+        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"] * 2)
+        self.assertTrue((self.dir / "started.second").exists())
+        self.assertFalse(list((self.dir / "state" / "owners").glob("*/*")))
 
     def test_failed_removal_keeps_the_owner_for_the_next_waiter(self):
         owners = self.dir / "state" / "owners" / self.box_scope()

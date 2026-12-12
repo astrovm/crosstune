@@ -371,7 +371,7 @@ fi
 mv "$state/ticket.$$" "$ticket"
 exec 7>&-
 sdk_properties=
-trap 'rm -f "$ticket" "$checkout_ticket" "$started_ticket" "$owner_ticket" "$state/started.$$.tmp"; if [[ -n $sdk_properties ]]; then rm -f "$sdk_properties"; fi' EXIT
+trap 'rm -f "$ticket" "$checkout_ticket" "$started_ticket" ${owner_ticket:+"$owner_ticket"} "$state/started.$$.tmp"; if [[ -n $sdk_properties ]]; then rm -f "$sdk_properties"; fi' EXIT
 
 # How many asked before this build and aren't done, and the memory they asked for, added up. A ticket
 # with nothing in it is from a checkout whose script doesn't write it: that one asked for 16 or less.
@@ -613,20 +613,19 @@ wait_for_box() {
 
 "${launch[@]}" podman create "${box[@]}" "$image" "${run[@]}" >/dev/null &
 wait_for_box
-if ((status == 0)) && [[ -z $stopped ]]; then
+if [[ -n $stopped ]]; then
+    # Stopping during creation cancels the build even if Podman finished creating the box.
+    status=143
+elif ((status == 0)); then
     "${launch[@]}" podman start --attach "$box_name" &
     wait_for_box
 fi
-# A signal can interrupt wait just as create finishes, or before start reaches Podman.
-# --rm only removes a box that actually ran. Removal also works if there is no box left.
-if [[ -n $stopped ]]; then
-    remove_orphaned_box "$box_name"
-    return 143
-fi
-if ((status == 0)); then
+if ((status == 0)) && [[ -z $stopped ]]; then
     keep_downloads
 else
-    remove_orphaned_box "$box_name" || return "$status"
+    # --rm only acts on a box that ran. If removal fails, leave the owner file for the next
+    # launcher to retry by name, even if it cannot list boxes. Keep the build's exit code.
+    remove_orphaned_box "$box_name" || owner_ticket=
 fi
 lost=$((($(stalled total) - stalled_before) / 1000000))
 if ((lost >= 5)); then
