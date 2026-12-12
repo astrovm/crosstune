@@ -344,6 +344,26 @@ class TvTest {
     }
 
     @Test
+    fun theListUsesTheDisplayedTextAfterTimingChangesTheNumberOfRestoredLines() {
+        val text = "明日の空は\n青いから\n君と歩く道で\n僕はずっと待っているよ"
+        val keys = lineKeys(listOf("ashita no sora wa aoi kara", "kimi to aruku michi de", "boku wa zutto matte iru yo"))
+        val state = UiState(
+            phone = Phone.TV,
+            lyricsFor = MusicMetadata("On the coast", "Band"),
+            lyrics = text,
+            learning = Learning(script = Script.JAPANESE, fromRomaji = true, originalLineKeys = keys)
+        )
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            screen.get().setContent { CrosstuneTheme { CrosstuneScreen(state, ScreenActions()) } }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithText("僕はずっと待っているよ").performScrollTo().assertIsDisplayed()
+        } finally {
+            screen.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun aFocusedVerseKeepsTheRemoteAfterTimingAndWritingInJapanese() = withRetimedLyrics(restore = true) { write, _ ->
         val line = composeRule.onNodeWithText("kimi to aruku michi de")
         line.performScrollTo().requestFocus()

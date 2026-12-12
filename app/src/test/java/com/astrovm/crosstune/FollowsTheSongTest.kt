@@ -641,6 +641,19 @@ class FollowsTheSongTest {
     }
 
     @Test
+    fun closingAPausedVideoDoesNotMoveTheReaderToTheSongClock() {
+        lyricLines = (0 until 50).map { LyricLine(it * 4_000L, "Line $it") }
+        following = pausedAt(23_000).copy(video = true, reportedPositionMs = 33_000)
+        words()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(32)
+        settles()
+        val top = lineTop("Line 33")
+        following = Following(PlaybackClock(23_000, SystemClock.elapsedRealtime(), playing = false), app = null, canSeek = false)
+        passes(1_000)
+        assertEquals(top, lineTop("Line 33"), 1f)
+    }
+
+    @Test
     fun adjustingAPausedVideoKeepsTheReadersPlaceUntilASeek() {
         lyricLines = (0 until 50).map { LyricLine(it * 4_000L, "Line $it") }
         val paused = pausedAt(11_950).copy(video = true, reportedPositionMs = 21_950)

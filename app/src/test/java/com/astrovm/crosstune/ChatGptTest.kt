@@ -1281,6 +1281,20 @@ class ChatGptTest {
 
 
     @Test
+    fun restoringOneLineCannotInsertAnExtraRowOrKeepTheBrokenReply() {
+        val tutor = tutor()
+        val lines = listOf("ashita no sora wa aoi kara", "kimi to aruku michi de", "boku wa zutto matte iru yo")
+        val answer = listOf("明日の空は青いから", "君と歩く道で", "僕はずっと待っているよ")
+        for (separator in listOf("\n", "\r", "\r\n")) {
+            answering(JSONArray(listOf("明日の空は${separator}青いから") + answer.drop(1)).toString())
+            assertNull(runBlocking { tutor.fromRomaji(aSong, lines) })
+        }
+        answering(JSONArray(answer).toString())
+        assertEquals(answer, runBlocking { tutor.fromRomaji(aSong, lines) })
+        assertEquals(4, openAi.asked.size)
+    }
+
+    @Test
     fun japaneseInRomajiIsWrittenInJapaneseLineByLine() {
         val tutor = tutor()
         val song = MusicMetadata("Owaranai Uta", "Paranmaum")
