@@ -351,7 +351,10 @@ class TvTest {
             phone = Phone.TV,
             lyricsFor = MusicMetadata("On the coast", "Band"),
             lyrics = text,
-            learning = Learning(script = Script.JAPANESE, fromRomaji = true, originalLineKeys = keys)
+            learning = Learning(
+                script = Script.JAPANESE, fromRomaji = true, originalLineKeys = keys,
+                translation = true, translations = text.lines().map { "Meaning of $it" }
+            )
         )
         val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
