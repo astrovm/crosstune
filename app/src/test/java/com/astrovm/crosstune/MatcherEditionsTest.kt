@@ -458,6 +458,91 @@ class MatcherEditionsTest {
         assertEquals("studio00000", opens(link, listOf(studio, live), emptyList(), editions))
     }
 
+    /** What YouTube Music has for [metadata], with the rows [songs] and Apple's search [appleResults], and whether it lasts. */
+    private fun looksFor(metadata: MusicMetadata, songs: List<String>, appleResults: String?): ExactMatcher.Match {
+        fake.requestedUrls.clear()
+        serve(songs, emptyList(), appleResults)
+        return runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.YOUTUBE_MUSIC, metadata) }
+    }
+
+    /**
+     * Issue #1302: a row named both ways, "歌 - Song", is the link's by the half that's its title, so it opens with no
+     * store's word on it: for now while Apple is down, and to last when Apple has no such song. Of two such rows, the
+     * unmarked one as long as the link beats a disco version's listed first, as among rows of the link's exact name.
+     */
+    @Test
+    fun aRowNamedBothWaysOpensWithNoStoresWordOnIt() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        val both = listOf(row("歌 - Song", "Artist • Album • 4:00", "both0000000"))
+        assertEquals(ExactMatcher.Match.Found(WATCH + "both0000000", lasting = false), looksFor(link, both, null))
+        assertEquals(ExactMatcher.Match.Found(WATCH + "both0000000", lasting = false), looksFor(link.copy(lengthMs = null), both, null))
+        assertEquals(ExactMatcher.Match.Found(WATCH + "both0000000"), looksFor(link, both, ""))
+        val disco = row("歌 - Song", "Band • Album (Disco Version) • 7:27", "disco000000")
+        val single = row("歌 - Song", "Band • Single • 7:29", "single00000")
+        val band = MusicMetadata("Song", "Band", lengthMs = 449_000)
+        assertEquals(ExactMatcher.Match.Found(WATCH + "single00000"), looksFor(band, listOf(disco, single), ""))
+        assertEquals(ExactMatcher.Match.Found(WATCH + "single00000", lasting = false), looksFor(band, listOf(disco, single), null))
+    }
+
+    /**
+     * Issue #1302: a live link's one live row among the rows of its name is the link's by the rows alone. No store is
+     * asked, so it opens the same, and to last, while Apple is down. The other row is the song's by its album's word,
+     * "Live Wire", or by a word no note marks, "Song Live".
+     */
+    @Test
+    fun aLiveLinksOneLiveRowOpensWithoutAskingAStore() {
+        val link = MusicMetadata("Song (Live)", "Artist", lengthMs = 240_000)
+        val byAlbum = listOf(row("Song", "Artist • Live Wire • 4:00", "other000000"), row("Song", "Artist • Live at Budokan • 4:00", "live0000000"))
+        val byName = listOf(row("Song Live", "Artist • Album • 4:00", "other000000"), row("Song (Live)", "Artist • Live at Budokan • 4:00", "live0000000"))
+        val cases = mapOf("by album" to byAlbum, "by album, live first" to byAlbum.reversed(), "by name" to byName, "by name, live first" to byName.reversed())
+        for ((case, rows) in cases) for (appleResults in listOf(null, "")) {
+            assertEquals("$case, Apple $appleResults", ExactMatcher.Match.Found(WATCH + "live0000000"), looksFor(link, rows, appleResults))
+            assertEquals("$case, Apple $appleResults", emptyList<String>(), fake.requestedUrls.filter { "music.youtube.com" !in it })
+        }
+    }
+
+    /**
+     * Issue #1302: a plain link as long as Apple's live edition, and not its studio one, is the live take's. Its live
+     * rows are the link's, though neither its title nor its album says live, and the one on Apple's live album opens,
+     * wherever it's listed. With none on that album, the first live row opens.
+     */
+    @Test
+    fun aPlainLinkAsLongAsApplesLiveEditionOpensALiveRow() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 300_000)
+        val editions = apple("Song", "Artist", 210_000, 11, "Album") + "," + apple("Song", "Artist", 300_000, 12, "Live at Budokan")
+        val budokan = row("Song", "Artist • Live at Budokan • 5:00", "budokan0000")
+        val tokyo = row("Song", "Artist • Live in Tokyo • 5:00", "tokyo000000")
+        val studio = row("Song", "Artist • Album • 3:30", "studio00000")
+        for (songs in listOf(listOf(tokyo, budokan, studio), listOf(budokan, tokyo, studio), listOf(studio, tokyo, budokan))) {
+            assertEquals("budokan0000", opens(link, songs, emptyList(), editions))
+        }
+        val osaka = row("Song", "Artist • Live in Osaka • 5:00", "osaka000000")
+        assertEquals("tokyo000000", opens(link, listOf(tokyo, osaka, studio), emptyList(), editions))
+    }
+
+    /**
+     * Issue #1302: an album with no name picks no row. A link whose album is blank, or Apple's one edition with no
+     * album, leaves the rows to the link's length: not the row on an album named with a sign, "÷", which reads as no
+     * name either.
+     */
+    @Test
+    fun anAlbumWithNoNamePicksNoRow() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        val album = row("Song", "Artist • Album • 4:00", "album000000")
+        val longer = row("Song", "Artist • ÷ • 4:05", "divide00000")
+        for (name in listOf("", " ")) for (rows in listOf(listOf(album, longer), listOf(longer, album))) {
+            assertEquals("'$name'", "album000000", opens(link.copy(album = name), rows, emptyList(), ""))
+        }
+        // Both rows as long as the link, 4 seconds apart: the first, as nothing tells them apart.
+        val first = row("Song", "Artist • Album • 3:58", "album000000")
+        val second = row("Song", "Artist • ÷ • 4:02", "divide00000")
+        val noAlbum = JSONObject(apple("Song", "Artist", 240_000, 11, "")).apply { remove("collectionName") }.toString()
+        for (appleResults in listOf(noAlbum, apple("Song", "Artist", 240_000, 11, ""))) {
+            assertEquals("album000000", opens(link, listOf(first, second), emptyList(), appleResults))
+            assertEquals("divide00000", opens(link, listOf(second, first), emptyList(), appleResults))
+        }
+    }
+
     /** The review of 415710769: what picks among rows nothing else tells apart must not pick against the link. */
     @Test
     fun anAlbumPicksNoRowAgainstTheLink() {
