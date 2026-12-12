@@ -6190,6 +6190,31 @@ class ListeningTest {
     }
 
     @Test
+    fun practiceAfterRestartUsesTheOpenVideoEvenWhenTheCardWasSavedFromAnother() {
+        val first = MusicMetadata("Demo", "Band", recordingId = "$YOUTUBE:demo")
+        val live = first.copy(recordingId = "$YOUTUBE:live")
+        LeadStore(prefs()).apply {
+            save(first, 3_000)
+            save(live, 8_000)
+        }
+        SavedLinesStore(prefs()).toggle(SavedLine("Demo two", title = "Demo", artist = "Band", translation = "Dos",
+            startMs = 10_000, endMs = 15_000, leadMs = 3_000, app = YOUTUBE))
+        val phone = FakePlayback().apply {
+            access = true
+            obeys = true
+            playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = false), "YouTube",
+                canSeek = true, appPackage = YOUTUBE, video = true, durationMs = 90_000, recording = live.recordingId)
+        }
+        MainActivity.playbackFactory = { phone }
+        launch()
+        click("${string(R.string.saved_practice)}, ${string(R.string.practice_due, 1)}")
+        click(string(R.string.practice_all_songs))
+        // Practice checks the session on a timer. Let the paused main looper run those checks.
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        assertEquals(listOf(18_000L), phone.seeks.toList())
+    }
+
+    @Test
     fun linesKeptBeforeAnIntroWasKnownStartWhereTheSongDoesOnceItsRemembered() {
         val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
         LeadStore(prefs()).save(song, 10_000)

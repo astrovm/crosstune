@@ -289,7 +289,7 @@ internal class PracticeCards(
     }
 
     private fun lineWindow(line: SavedLine, state: Following?): LineWindow =
-        LineWindow.of(line, lead = if (state?.video == true) line.leadMs else 0L)
+        LineWindow.of(line, lead = store.leadFor(line, state))
 
     /**
      * False when [app] stopped short in [song] before [line] ends, see [stoppedAt]: it would stop inside the line, and the
@@ -549,7 +549,7 @@ internal class PracticeCards(
             put("reason", reason)
             put("window_start_ms", line.startMs ?: JSONObject.NULL)
             put("window_end_ms", line.endMs ?: JSONObject.NULL)
-            put("lead_ms", line.leadMs)
+            put("lead_ms", store.leadFor(line, match.following))
             clock(match.following, at)
         }
     }

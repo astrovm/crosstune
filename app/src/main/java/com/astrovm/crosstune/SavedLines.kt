@@ -39,7 +39,7 @@ internal data class SavedLine(
     val nextMs: Long? = null,
     /** How long the recording the words were timed on lasts, when that's known. */
     val lengthMs: Long? = null,
-    /** How far a video the app played had the song in, so it's played from the same place. */
+    /** The app's last video lead, for when it cannot name the recording at practice time. */
     val leadMs: Long = 0,
     /** The app it played in, by package, which plays it again. */
     val app: String? = null,
@@ -362,6 +362,18 @@ private fun changedWordsAs(name: String?): WordsAs? = wordsAsNamed(name)?.takeIf
 
 /** The lines kept, newest first, on the phone only. */
 internal class SavedLinesStore(private val preferences: SharedPreferences) {
+
+    private val leads = LeadStore(preferences)
+
+    /** A named video has its own intro. Only an unnamed video can use the lead kept with the card. */
+    fun leadFor(line: SavedLine, playing: Following?): Long {
+        if (playing?.video != true) return 0L
+        val recording = playing.recording
+        if (recording == null) return if (line.app == null || line.app == playing.appPackage) line.leadMs else 0L
+        // Some players give the video length with its name. Others give only the name.
+        val song = MusicMetadata(line.title, line.artist, recordingId = recording)
+        return leads.load(song.copy(lengthMs = playing.durationMs)) ?: leads.load(song) ?: 0L
+    }
 
     fun load(): List<SavedLine> = load(preferences.getString(KEY, null))
 

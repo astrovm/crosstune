@@ -61,7 +61,8 @@ class PracticeCardsTest {
     @Volatile private var cardsThread: Thread? = null
     private val cardsExecutor = Executors.newSingleThreadExecutor { Thread(it, "practice-cards").also { made -> cardsThread = made } }
     private val scope = CoroutineScope(SupervisorJob() + cardsExecutor.asCoroutineDispatcher() + CoroutineExceptionHandler { _, error -> crashed.compareAndSet(null, error) })
-    private val store = SavedLinesStore(ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("practice-cards", Context.MODE_PRIVATE))
+    private val preferences = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("practice-cards", Context.MODE_PRIVATE)
+    private val store = SavedLinesStore(preferences)
 
     @After
     fun stop() {
@@ -115,8 +116,8 @@ class PracticeCardsTest {
     private fun cards(
         source: PlaybackSource? = playback, songLoadMs: Long = MainViewModel.LOAD_SONG_MS, player: FakeLinePlayer? = this.player,
         now: () -> Long = { System.currentTimeMillis() }, matcher: ExactMatcher = ExactMatcher(sites.client(), "AR"), traitStore: AppTraitsStore = traits, cardScope: CoroutineScope = scope,
-        state: MutableState<UiState> = screen
-    ) = Cards(PracticeCards(state, cardScope, source, matcher, store, traitStore, { 1_000_000L }, now, songLoadMs = songLoadMs, newPlayer = player?.let { made -> { made } }, clockLog = PracticeClockLog(true)), onItsThread = cardScope === scope)
+        state: MutableState<UiState> = screen, saved: SavedLinesStore = store
+    ) = Cards(PracticeCards(state, cardScope, source, matcher, saved, traitStore, { 1_000_000L }, now, songLoadMs = songLoadMs, newPlayer = player?.let { made -> { made } }, clockLog = PracticeClockLog(true)), onItsThread = cardScope === scope)
 
     /** YouTube Music having the demo song, 3:20 long, as its video "demo0000000". */
     private fun youTubeHasTheSong() {
@@ -420,6 +421,53 @@ class PracticeCardsTest {
         cards.replay()
         waitFor("the line was played and paused") { playback.plays == listOf(false, true, false) && practice?.sound == LineSound.PLAYED }
         assertEquals(listOf(10_000L, 10_000L), playback.seeks)
+    }
+
+    @Test
+    fun onlyTheMatchingVideoGetsTheLeadWhenThePlayerNamesItByLength() {
+        val app = MusicService.SPOTIFY.packageName
+        val recording = RecordingKey.playing(app, null, 220_000)
+        val video = Following(PlaybackClock(0, 0), "Video", canSeek = true, appPackage = app, video = true, recording = recording, durationMs = 220_000)
+        val line = keptFromSpotify.copy(leadMs = 2_000)
+        LeadStore(preferences).save(MusicMetadata(line.title, line.artist, recordingId = recording), -1_000)
+        assertEquals(-1_000L, store.leadFor(line, video))
+        assertEquals(0L, store.leadFor(line, null))
+        assertEquals(0L, store.leadFor(line, video.copy(video = false)))
+        assertEquals(0L, store.leadFor(line, video.copy(recording = RecordingKey.playing(app, null, 230_000))))
+        assertEquals(0L, store.leadFor(line.copy(artist = "Someone else"), video))
+    }
+
+    @Test
+    fun twoVideosInOneAppKeepTheirOwnIntrosAcrossPracticeSessions() {
+        val app = MusicService.SPOTIFY.packageName
+        val first = MusicMetadata("Demo", "Band", recordingId = RecordingKey.playing(app, "first", 200_000))
+        val second = first.copy(recordingId = RecordingKey.playing(app, "second", 200_000), lengthMs = 200_000)
+        ShadowLog.setLoggable(PracticeClockLog.TAG, Log.DEBUG)
+        LeadStore(preferences).apply {
+            save(first, 3_000)
+            save(second, 8_000)
+        }
+        keep(keptFromSpotify.copy(leadMs = 2_000))
+        fun seek(recording: String?, expected: Long, appPackage: String = app) {
+            playing(video = true)
+            playback.playing.value = checkNotNull(playback.playing.value).copy(recording = recording, appPackage = appPackage)
+            playback.seeks.clear()
+            val reopened = SavedLinesStore(preferences)
+            val fresh = mutableStateOf(UiState(savedLines = reopened.load()))
+            val cards = cards(state = fresh, saved = reopened)
+            cards.start(null, before = null)
+            waitFor("the video reached the line") { fresh.value.practice?.sound == LineSound.PLAYED }
+            assertEquals(listOf(expected), playback.seeks)
+            val candidate = ShadowLog.getLogsForTag(PracticeClockLog.TAG).map { JSONObject(it.msg) }.last { it.getString("event") == "candidate" }
+            assertEquals(expected - 10_000, candidate.getLong("lead_ms"))
+            cards.release()
+        }
+        seek(first.recordingId, 13_000)
+        seek(second.recordingId, 18_000)
+        seek("unknown", 10_000)
+        seek(null, 12_000)
+        seek(null, 10_000, "another.app")
+        seek(first.recordingId, 13_000)
     }
 
     @Test
