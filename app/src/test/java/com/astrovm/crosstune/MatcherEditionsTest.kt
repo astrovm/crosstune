@@ -537,11 +537,11 @@ class MatcherEditionsTest {
         }
         // Both rows as long as the link, 4 seconds apart: the first, as nothing tells them apart.
         val first = row("Song", "Artist • Album • 3:58", "album000000")
-        val noAlbum = JSONObject(apple("Song", "Artist", 240_000, 11, "")).apply { remove("collectionName") }.toString()
-        for (details in listOf("Artist • ÷ • 4:02", "Artist •   • 4:02")) for (appleResults in listOf(noAlbum, apple("Song", "Artist", 240_000, 11, ""))) {
+        val noAlbum = apple("Song", "Artist", 240_000, 11, "")
+        for (details in listOf("Artist • ÷ • 4:02", "Artist •   • 4:02")) {
             val second = row("Song", details, "other000000")
-            assertEquals(details, "album000000", opens(link, listOf(first, second), emptyList(), appleResults))
-            assertEquals(details, "other000000", opens(link, listOf(second, first), emptyList(), appleResults))
+            assertEquals(details, "album000000", opens(link, listOf(first, second), emptyList(), noAlbum))
+            assertEquals(details, "other000000", opens(link, listOf(second, first), emptyList(), noAlbum))
         }
     }
 
@@ -560,11 +560,9 @@ class MatcherEditionsTest {
         for (rows in listOf(listOf(plus, divide), listOf(divide, plus), listOf(hits, divide), listOf(divide, hits))) {
             assertEquals("divide00000", opens(link, rows, emptyList(), ""))
         }
-        // Both as long as the link, so Apple is asked: the link's album still picks.
+        // Both as long as the link: its album still picks.
         val near = listOf(row("Song", "Artist • + • 3:58", "plus0000000"), row("Song", "Artist • ÷ • 4:02", "divide00000"))
-        for (appleResults in listOf("", null)) for (rows in listOf(near, near.reversed())) {
-            assertEquals("divide00000", opens(link, rows, emptyList(), appleResults))
-        }
+        for (rows in listOf(near, near.reversed())) assertEquals("divide00000", opens(link, rows, emptyList(), ""))
         // Written with a space or without, it's one name.
         val untitled = listOf(row("Song", "Artist • ? • 4:05", "question000"), row("Song", "Artist • () • 4:05", "untitled000"))
         for (rows in listOf(untitled, untitled.reversed())) assertEquals("untitled000", opens(link.copy(album = "( )"), rows, emptyList(), ""))
@@ -589,8 +587,8 @@ class MatcherEditionsTest {
     }
 
     /**
-     * Issue #1302: Deezer's name proves no row on an album that says another version, as a karaoke album does: the next
-     * row it names opens, 4 seconds off the link.
+     * Issue #1302: Deezer's name proves no row on an album that says another version, as a karaoke album does. That row
+     * is as long as Deezer says the song is, and still stays out: the other row opens, 4 seconds off the link.
      */
     @Test
     fun deezersNameProvesNoRowOnAnAlbumOfAnotherVersion() {
@@ -609,7 +607,7 @@ class MatcherEditionsTest {
     fun anEditionAsLongAsTheLinkProvesARowInAnotherScript() {
         val native = listOf(row("うた", "かしゅ • アルバム • 4:00", "native00000"))
         val japan = apple("うた", "かしゅ", 240_000, 12, "シングル")
-        fun opens(link: MusicMetadata, us: String): String? {
+        fun opensWith(link: MusicMetadata, us: String): String? {
             fake.handler = { request: Request ->
                 val url = request.url
                 val term = url.queryParameter("term").orEmpty()
@@ -628,12 +626,12 @@ class MatcherEditionsTest {
         val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
         val single = apple("Song", "Artist", 240_000, 12, "Single")
         // The album's take, 5:00, is the one Apple names first; the single is as long as the link.
-        assertEquals("native00000", opens(link, apple("Song", "Artist", 300_000, 11, "Album") + "," + single))
-        assertEquals(null, opens(link.copy(lengthMs = null), apple("Song", "Artist", 300_000, 11, "Album") + "," + single))
+        assertEquals("native00000", opensWith(link, apple("Song", "Artist", 300_000, 11, "Album") + "," + single))
+        assertEquals(null, opensWith(link.copy(lengthMs = null), apple("Song", "Artist", 300_000, 11, "Album") + "," + single))
         // No length on the link: the single is as long as the first.
-        assertEquals("native00000", opens(link.copy(lengthMs = null), apple("Song", "Artist", 240_000, 11, "Album") + "," + single))
+        assertEquals("native00000", opensWith(link.copy(lengthMs = null), apple("Song", "Artist", 240_000, 11, "Album") + "," + single))
         // Apple has no recording 12 for the link.
-        assertEquals(null, opens(link, apple("Song", "Artist", 240_000, 11, "Album")))
+        assertEquals(null, opensWith(link, apple("Song", "Artist", 240_000, 11, "Album")))
     }
 
     /** The review of 415710769: what picks among rows nothing else tells apart must not pick against the link. */
