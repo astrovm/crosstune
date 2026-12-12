@@ -176,6 +176,9 @@ class MeaningAsReadTest {
         // A long mark with no kana before it, or after ん, stays as it is.
         assertEquals(listOf("ーあ"), ReadingMeanings.spellings("ーあ"))
         assertEquals(listOf("んー"), ReadingMeanings.spellings("んー"))
+        // The old ゐ and ゑ draw out い and え, as い and え do.
+        assertEquals(listOf("ゐい"), ReadingMeanings.spellings("ゐー"))
+        assertEquals(listOf("ゑい", "ゑえ"), ReadingMeanings.spellings("ゑー"))
     }
 
     @Test

@@ -97,9 +97,9 @@ internal object ReadingMeanings {
     /** The long mark, ー, which hiragana writes as katakana does. */
     private const val LONG_MARK = 'ー'
 
-    /** The kana of each vowel's row, small ones too. */
+    /** The kana of each vowel's row, small ones and the old ゐ and ゑ too. */
     private val VOWEL_ROWS = mapOf(
-        'あ' to "あかがさざただなはばぱまやゃらわぁ", 'い' to "いきぎしじちぢにひびぴみりぃ", 'う' to "うくぐすずつづぬふぶぷむゆゅるぅ",
-        'え' to "えけげせぜてでねへべぺめれぇ", 'お' to "おこごそぞとどのほぼぽもよょろをぉ"
+        'あ' to "あかがさざただなはばぱまやゃらわぁ", 'い' to "いきぎしじちぢにひびぴみりぃゐ", 'う' to "うくぐすずつづぬふぶぷむゆゅるぅ",
+        'え' to "えけげせぜてでねへべぺめれぇゑ", 'お' to "おこごそぞとどのほぼぽもよょろをぉ"
     )
 }
