@@ -6890,42 +6890,29 @@ internal class MainViewModel(
         return queue.url
     }
 
-    /** Kept until the undo offer goes away, so clearing by mistake loses nothing. */
-    private var clearedHistory: List<HistoryEntry> = emptyList()
-
     fun clearHistory() {
-        clearedHistory = uiState.history
+        val undo = HistoryUndo(uiState.history, removedOne = false)
         historyStore.clear()
-        uiState = uiState.copy(
-            history = emptyList(),
-            canUndoClearHistory = true,
-            removedOneFromHistory = false,
-            historyUndoId = uiState.historyUndoId + 1
-        )
+        uiState = uiState.copy(history = emptyList(), historyUndo = undo)
     }
 
-    /** Drops one item, e.g. swiped away; undo puts it back where it was. */
+    /** Drops one item, e.g. swiped away. Undo puts it back where it was. */
     fun removeHistoryEntry(entry: HistoryEntry) {
-        clearedHistory = uiState.history
-        uiState = uiState.copy(
-            history = historyStore.replace(uiState.history.filterNot { it.link.url == entry.link.url }),
-            canUndoClearHistory = true,
-            removedOneFromHistory = true,
-            historyUndoId = uiState.historyUndoId + 1
-        )
+        val undo = HistoryUndo(uiState.history, removedOne = true)
+        val remaining = undo.previous.filterNot { it.link.url == entry.link.url }
+        uiState = uiState.copy(history = historyStore.replace(remaining), historyUndo = undo)
     }
 
     fun undoClearHistory() {
+        val previous = uiState.historyUndo?.previous ?: return
         // Anything looked up since stays on top, and the rest goes back in its old order.
-        val kept = clearedHistory.map { it.link.url }.toSet()
-        val restored = uiState.history.filterNot { it.link.url in kept } + clearedHistory
-        uiState = uiState.copy(history = historyStore.replace(restored), canUndoClearHistory = false)
-        clearedHistory = emptyList()
+        val kept = previous.map { it.link.url }.toSet()
+        val restored = uiState.history.filterNot { it.link.url in kept } + previous
+        uiState = uiState.copy(history = historyStore.replace(restored), historyUndo = null)
     }
 
     fun forgetClearedHistory() {
-        clearedHistory = emptyList()
-        uiState = uiState.copy(canUndoClearHistory = false)
+        uiState = uiState.copy(historyUndo = null)
     }
 
     /** Stops a link from another app on its way out and shows Crosstune instead. */

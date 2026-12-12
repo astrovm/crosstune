@@ -1110,7 +1110,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         SongSearchSheet(state, actions.loadArtwork, actions.onPickSong, actions.onDismissSongSearch, actions.onPlaylistFromSearch)
     }
     val snackbar = remember { SnackbarHostState() }
-    HistoryUndoEffect(state, actions, snackbar)
+    HistoryUndoEffect(state.historyUndo, actions, snackbar)
     // A long list's main button scrolls away with the card, so a floating one stands in for it.
     var mainButtonShown by remember { mutableStateOf(true) }
     val songList = state.result?.takeIf { state.isSongList && it.tracks.isNotEmpty() }
@@ -1174,12 +1174,12 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
 }
 
 @Composable
-private fun HistoryUndoEffect(state: UiState, actions: ScreenActions, snackbar: SnackbarHostState) {
-    val clearedMessage = stringResource(if (state.removedOneFromHistory) R.string.history_removed else R.string.history_cleared)
+private fun HistoryUndoEffect(undo: HistoryUndo?, actions: ScreenActions, snackbar: SnackbarHostState) {
+    if (undo == null) return
+    val clearedMessage = stringResource(if (undo.removedOne) R.string.history_removed else R.string.history_cleared)
     val undoLabel = stringResource(R.string.undo_button)
     // Each removal or clear gets its own offer, replacing one still showing.
-    LaunchedEffect(state.canUndoClearHistory, state.historyUndoId) {
-        if (!state.canUndoClearHistory) return@LaunchedEffect
+    LaunchedEffect(undo) {
         val result = snackbar.showSnackbar(clearedMessage, actionLabel = undoLabel, duration = SnackbarDuration.Long)
         if (result == SnackbarResult.ActionPerformed) actions.onUndoClearHistory() else actions.onForgetClearedHistory()
     }

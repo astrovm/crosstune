@@ -635,17 +635,12 @@ public class ChangedLinesFactoryTest {
     }
 
     @Test
-    public void onlyTheStepOfTheRecentUndoIdIsExcluded() {
-        String file = "MainViewModel.kt";
+    public void changesToRecentAndUndoAreTested() {
         String model = "com/astrovm/crosstune/MainViewModel";
-        String entry = "(Lcom/astrovm/crosstune/HistoryEntry;)V";
-        String step = "Replaced integer addition with subtraction";
-        assertTrue(AppMutationExclusions.matches(changedCall(model, file, "clearHistory", step)));
-        assertTrue(AppMutationExclusions.matches(changedCall(model, file, "removeHistoryEntry", entry, step)));
-        assertFalse(AppMutationExclusions.matches(changedCall(model, file, "clearHistory", "removed call to com/astrovm/crosstune/HistoryStore::clear")));
-        assertFalse(AppMutationExclusions.matches(changedCall(model, file, "removeHistoryEntry", entry, "removed call to com/astrovm/crosstune/MainViewModel::setUiState")));
-        assertFalse(AppMutationExclusions.matches(changedCall(model, file, "undoClearHistory", step)));
-        assertFalse(AppMutationExclusions.matches(changedCall(model + "$clearHistory$1", file, "clearHistory", step)));
+        String change = "removed call to com/astrovm/crosstune/MainViewModel::setUiState";
+        assertFalse(AppMutationExclusions.matches(changedCall(model, "MainViewModel.kt", "clearHistory", change)));
+        assertFalse(AppMutationExclusions.matches(changedCall(model, "MainViewModel.kt", "removeHistoryEntry", "(Lcom/astrovm/crosstune/HistoryEntry;)V", change)));
+        assertFalse(AppMutationExclusions.matches(changedCall(model, "MainViewModel.kt", "undoClearHistory", change)));
     }
 
     @Test

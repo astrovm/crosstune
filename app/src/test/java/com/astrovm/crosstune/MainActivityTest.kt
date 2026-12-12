@@ -3282,7 +3282,7 @@ class MainActivityTest {
         composeRule.waitForIdle()
         assertTextAbsent(string(R.string.undo_button))
         val model = ViewModelProvider(checkNotNull(controller) { "Expected controller to be non-null" }.get())[MainViewModel::class.java]
-        assertFalse(model.uiState.canUndoClearHistory)
+        assertNull(model.uiState.historyUndo)
         assertTrue(HistoryStore(prefs()).load().isEmpty())
     }
 

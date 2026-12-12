@@ -3587,6 +3587,25 @@ class MainViewModelTest {
     }
 
     @Test
+    fun undoKeepsNewLookupsAndCannotRestoreAnExpiredRemoval() {
+        val model = model()
+        fun choose(title: String) {
+            model.chooseSong(MusicMetadata(title, "Band"))
+            until("saved $title") { model.uiState.history.firstOrNull()?.metadata?.title == title }
+        }
+        choose("First")
+        model.clearHistory()
+        choose("Second")
+        model.undoClearHistory()
+        assertEquals(listOf("Second", "First"), model.uiState.history.map { it.metadata.title })
+        model.removeHistoryEntry(model.uiState.history.first())
+        model.forgetClearedHistory()
+        model.undoClearHistory()
+        assertEquals("First", model.uiState.history.single().metadata.title)
+        assertEquals(model.uiState.history, HistoryStore(prefs()).load())
+    }
+
+    @Test
     fun aSongSpotifyPlaysLookedUpAgainIsSavedAsSpotifys() {
         // Offline: a song an app plays is known by its name, so its lookup can't fail, only its cover isn't found.
         fake.handler = { throw java.io.IOException("offline") }
@@ -8351,6 +8370,31 @@ class MainViewModelTest {
         assertEquals(before, model().uiState.visualsShade)
         model.setVisualsShade(0.4f, save = true)
         assertEquals(0.4f, model().uiState.visualsShade)
+    }
+
+    @Test
+    fun savedChoicesFallBackIndependentlyAndOldTranslationsUseTheWordsSize() {
+        prefs().edit().putString("theme", "retired").putString("not_found", "SEARCH")
+            .putString("lyrics_words_as", "retired").putFloat("words_scale", 1.4f).commit()
+        val state = model().uiState
+        assertEquals(ThemeMode.SYSTEM, state.theme)
+        assertEquals(NotFoundAction.SEARCH, state.notFoundAction)
+        assertEquals(WordsAs.WRITTEN, state.learning.wordsAs)
+        assertEquals(1.4f, state.learning.translationScale)
+        assertNull(state.learning.centered)
+    }
+
+    @Test
+    fun floatingOptionsChangeAtOnceButAreSavedTogetherOnlyWhenAsked() {
+        val model = model()
+        assertEquals(FloatingOptions(), model.uiState.floating)
+        val moved = FloatingOptions(background = 0.6f, scale = 1.2f, previousLine = true, nextLine = false,
+            locked = true, left = 25, top = 80, visuals = true)
+        model.setFloating(moved, save = false)
+        assertEquals(moved, model.uiState.floating)
+        assertEquals(FloatingOptions(), model().uiState.floating)
+        model.setFloating(moved, save = true)
+        assertEquals(moved, model().uiState.floating)
     }
 
     @Test
