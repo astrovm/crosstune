@@ -4581,19 +4581,64 @@ class MainViewModelTest {
             )
         }
 
-        fun waitForRequest() = until("reading the original reply") { started.count == 0L }
+        private lateinit var pending: Set<Job>
 
-        fun finish(partial: (() -> Boolean)? = null) {
+        fun start(model: MainViewModel, request: () -> Unit) {
+            val before = model.jobs()
+            request()
+            pending = model.jobs() - before
+            until("reading the original reply") { started.count == 0L }
+        }
+
+        fun finish(cancelled: Boolean = false, partial: (() -> Boolean)? = null) {
             first.countDown()
             try {
                 if (partial != null) until("the first part on the moved line", partial)
             } finally {
                 rest.countDown()
             }
-            until("the reply consumed and closed") { closed.count == 0L }
-            idle()
+            ended(pending)
+            assertEquals("the response closed", 0L, closed.count)
+            assertEquals("cancel only a removed line", cancelled, pending.single().isCancelled)
             assertEquals(1, requests.get())
         }
+    }
+
+    /** The sheet can lose an answer as it's rewritten, before a reply already on the wire finishes. */
+    @Test
+    fun anAnswerDoesNotPutHelpBackOnAClearedSheet() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val chat = account(openAi, accountFile(), signedIn = true)
+        val model = model()
+        val tutor = ChatGptTutor(chat, LookupCache(File.createTempFile("help", ".json").apply { delete() }, Dispatchers.Unconfined))
+        val sea = Word("海")
+        val sheet = androidx.compose.runtime.mutableStateOf(UiState(lyricsFor = song, lyrics = "夜の海", word = WordMeaning(sea)))
+        val help = Tutoring(sheet, model.viewModelScope, tutor, null, SavedLinesStore(prefs()), { "en" }, { true }) { line, _ -> line }
+        val explanation = LineStream("explain that line", "Hello")
+        val examples = LineStream("example sentences", """[{"sentence":"海が見える","meaning":"I see the sea"}]""")
+        fake.handler = { request -> explanation.respond(request) ?: examples.respond(request) ?: checkNotNull(openAi.answer(request)) }
+        explanation.start(model) { help.explainLine(0) }
+        examples.start(model) { help.findExamples(0) }
+        assertTrue(sheet.value.learning.explanation?.writing == true)
+        assertNotNull(sheet.value.learning.examples)
+        sheet.value = sheet.value.copy(learning = Learning())
+        explanation.finish()
+        examples.finish()
+        assertEquals(Learning(), sheet.value.learning)
+        assertTrue(sheet.value.savedLines.isEmpty())
+    }
+
+    @Test
+    fun aRemovedVerseLosesItsFinishedHelpEvenWithoutARequest() {
+        val help = Learning(
+            explanation = LineExplanation(1, "The sea", done = true),
+            questionsAbout = 1, questions = listOf(LineQuestion("why", "Because", done = true)),
+            examples = WordExamples(Word("海"), 1)
+        )
+        val sheet = androidx.compose.runtime.mutableStateOf(UiState(lyricsFor = song, lyrics = "City", learning = help))
+        val tutoring = Tutoring(sheet, model().viewModelScope, null, null, SavedLinesStore(prefs()), { "en" }, { true }) { line, _ -> line }
+        tutoring.linesMoved(MovedLines(listOf("City", "Sea"), listOf("City"))::of)
+        assertEquals(Learning(), sheet.value.learning)
     }
 
     /**
@@ -4610,12 +4655,11 @@ class MainViewModelTest {
         model.tutoring.explainLine(line)
         until("explained") { model.uiState.learning.explanation?.done == true }
         model.tutoring.lookUpWord(Word("海"), line)
-        model.tutoring.findExamples(line)
-        stream.waitForRequest()
+        stream.start(model) { model.tutoring.findExamples(line) }
         copying.countDown()
         until("the words timed by the copy") { model.uiState.lyricLines.size == 2 }
         val then = model.uiState.learning.examples
-        stream.finish()
+        stream.finish(cancelled = line == 1)
         return then to model
     }
 
@@ -4661,9 +4705,8 @@ class MainViewModelTest {
         model.tutoring.lookUpWord(Word("海"), 2)
         model.tutoring.findExamples(2)
         until("the examples") { model.uiState.learning.examples?.asking?.let { it.value != null || it.failed } == true }
-        model.tutoring.askAboutLine(asking, "why")
+        stream.start(model) { model.tutoring.askAboutLine(asking, "why") }
         assertEquals(asking, model.uiState.learning.questionsAbout)
-        stream.waitForRequest()
         if (answered) {
             stream.finish()
             until("answered") { model.uiState.learning.questions.lastOrNull()?.done == true }
@@ -4685,7 +4728,7 @@ class MainViewModelTest {
             if (asking == 2) stream.finish {
                 val now = model.uiState.learning
                 now.questionsAbout == 1 && now.questions == listOf(LineQuestion("why", "Bec"))
-            } else stream.finish()
+            } else stream.finish(cancelled = asking == 1)
         }
         return model
     }
@@ -4738,14 +4781,13 @@ class MainViewModelTest {
         val stream = LineStream("explain that line", "Hello")
         val model = timedByACopy(copying = copying, chatGpt = chatGpt, openAi = openAi, chatGptFirst = stream::respond)
         until("signed in, and translated") { model.uiState.chatGpt.email != null && model.uiState.learning.translations.isNotEmpty() }
-        model.tutoring.explainLine(line)
+        stream.start(model) { model.tutoring.explainLine(line) }
         assertEquals(LineExplanation(line), model.uiState.learning.explanation)
-        stream.waitForRequest()
         copying.countDown()
         until("the words timed by the copy") { model.uiState.lyricLines.size == 2 }
         val then = model.uiState.learning.explanation
         if (line == 2) stream.finish { model.uiState.learning.explanation == LineExplanation(1, "Hel") }
-        else stream.finish()
+        else stream.finish(cancelled = line == 1)
         return then to model
     }
 

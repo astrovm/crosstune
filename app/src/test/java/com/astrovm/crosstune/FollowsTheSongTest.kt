@@ -22,6 +22,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
@@ -624,6 +625,37 @@ class FollowsTheSongTest {
     private fun lineTop(text: String): Float {
         val list = compose.onNode(hasScrollToIndexAction()).getBoundsInRoot().top
         return (compose.onNode(hasTestTag(LYRIC_LINE_TAG) and hasText(text)).getBoundsInRoot().top - list).value
+    }
+
+    @Test
+    fun pausingWhileReadingAheadKeepsTheSameVerseInView() {
+        lyricLines = (0 until 50).map { LyricLine(it * 4_000L, "Line $it") }
+        following = playingFrom(8_500)
+        words()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(32)
+        settles()
+        val top = lineTop("Line 33")
+        following = pausedAt(9_000)
+        passes(1_000)
+        assertEquals(top, lineTop("Line 33"), 1f)
+    }
+
+    @Test
+    fun adjustingAPausedVideoKeepsTheReadersPlaceUntilASeek() {
+        lyricLines = (0 until 50).map { LyricLine(it * 4_000L, "Line $it") }
+        val paused = pausedAt(11_950).copy(video = true)
+        following = paused
+        words()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(32)
+        settles()
+        val top = lineTop("Line 33")
+        // The app has not moved. Taking 100 ms off the video's lead now lights the next line.
+        following = paused.copy(clock = paused.clock.copy(positionMs = 12_050))
+        passes(1_000)
+        assertEquals(top, lineTop("Line 33"), 1f)
+        following = pausedAt(80_000).copy(video = true)
+        passes(1_000)
+        assertEquals(184f, lineTop("Line 20"), 1f)
     }
 
     @Test
