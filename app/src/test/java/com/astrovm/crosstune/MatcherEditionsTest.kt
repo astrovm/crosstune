@@ -144,6 +144,44 @@ class MatcherEditionsTest {
     }
 
     @Test
+    fun aRadioEditOrItsVideoWinsOverTheLongAlbumTake() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 210_000)
+        val album = row("Song", "Artist • Album • 4:30", "album000000")
+        val longer = apple("Song", "Artist", 270_000, 12, "Album")
+        val both = apple("Song", "Artist", 210_000, 11, "Song - Single") + "," + longer
+        for (catalog in listOf(both, longer, null)) {
+            for (label in listOf("Radio Edit", "Single Version")) {
+                val edit = row("Song ($label)", "Artist • Single • 3:30", "radio000000")
+                assertEquals("$catalog $label", "radio000000", opens(link, listOf(album, edit), emptyList(), catalog))
+            }
+            for (label in listOf("Radio Edit", "Official Video")) {
+                val video = row("Artist - Song ($label)", "Artist • 500 views • 3:30", "video000000")
+                assertEquals("$catalog $label", "video000000", opens(link, listOf(album), listOf(video), catalog))
+            }
+        }
+    }
+
+    @Test
+    fun aDifferentTakeOrAnotherChannelCannotDisplaceTheAlbumCut() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 210_000)
+        val album = row("Song", "Artist • Album • 4:30", "album000000")
+        val longer = apple("Song", "Artist", 270_000, 12, "Album")
+        val videoAtLinkLength = row("Artist - Song (Radio Edit)", "Artist • 500 views • 3:30", "video000000")
+        val shorter = row("Song", "Artist • Album • 2:30", "short000000")
+        assertEquals("short000000", opens(link, listOf(shorter), listOf(videoAtLinkLength), apple("Song", "Artist", 150_000, 12, "Album")))
+        val near = row("Artist - Song (Radio Edit)", "Artist • 500 views • 3:33", "video000000")
+        assertEquals("video000000", opens(link, listOf(album), listOf(near), longer))
+        for (video in listOf(
+            row("Artist - Song (Radio Edit)", "Fan • 500 views • 3:30", "video000000"),
+            row("Artist - Song (Radio Edit)", "Artist • 500 views • 3:34", "video000000"),
+            row("Artist - Song (Live)", "Artist • 500 views • 3:30", "video000000"),
+            row("Artist - Other (Official Video)", "Artist • 500 views • 3:30", "video000000")
+        )) {
+            assertEquals("album000000", opens(link, listOf(album), listOf(video), longer))
+        }
+    }
+
+    @Test
     fun aRadioEditsLinkOpensTheAlbumsTakeWhereThatsAllThereIs() {
         val radioEdit = MusicMetadata("Song", "Artist", lengthMs = 210_000)
         val album = listOf(row("Song", "Artist • Album • 4:30", "album000000"))

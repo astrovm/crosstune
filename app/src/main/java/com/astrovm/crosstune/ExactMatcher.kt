@@ -1681,7 +1681,10 @@ internal class ExactMatcher(
     private fun knownVideoFitsSource(row: Row, names: Names, sourceLength: Long?, rejectedLengths: List<Long>): Boolean {
         val length = row.lengthMs ?: return false
         if (videoNamesDifferentEdition(row.name, names)) return false
-        if (names.lengthsMs.isNotEmpty() && !sameLength(row, names)) return false
+        // Without a matching catalog length, only the artist's own video can be the shorter edit.
+        if (names.lengthsMs.isNotEmpty() && !sameLength(row, names)) {
+            return length < rejectedLengths.min() && fitsSource(row, sourceLength) && isTheSongsVideo(row, names)
+        }
         val own = isOwnVideo(row, names)
         if (own && names.appleFound && videoRecordingTitle(row.name, names) == SongNames.normalize(names.requestedTitle)) return true
         if (sourceLength == null || kotlin.math.abs(length - sourceLength) > SAME_LENGTH_MS) return false
