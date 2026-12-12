@@ -1589,6 +1589,19 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun theAlbumCanBeMissingOrKaraokeCanBeTheRequestedTake() = runBlocking {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 90_000)
+        val url = "https://music.youtube.com/watch?v=studio00000"
+        namesAndTabs(songs = listOf(youTubeMusicRow("Song", "Artist", videoId = "studio00000")))
+        assertEquals(url, matcher("US").find(MusicService.YOUTUBE_MUSIC, link))
+        val row = youTubeMusicRow("曲", "Artist • Hits (Karaoke) • 1:30", videoId = "studio00000")
+        for (requested in listOf(link.copy(title = "Song (Karaoke)"), link.copy(album = "Hits (Karaoke)"))) {
+            namesAndTabs(songs = listOf(row))
+            assertEquals(url, ExactMatcher(fake.client(), "US", pick = { _, _, _ -> 0 }).find(MusicService.YOUTUBE_MUSIC, requested))
+        }
+    }
+
+    @Test
     fun onlyTheLinksOrTheCatalogsAlbumCanIdentifyATaggedRecording() = runBlocking {
         val link = MusicMetadata("Song", "Artist", lengthMs = 90_000)
         val album = "Hits (Remix)"

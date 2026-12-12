@@ -353,7 +353,7 @@ internal object SongNames {
             val pass = cut.cuts
             cut.cutGuests(narrow, credit = false, since)
             since = pass
-        } while (cut.cuts > since)
+        } while (cut.cuts != since)
         val kept = if (cut.isBlank()) title else narrow.kept(cut)
         return withoutEditionTag(CutTitle(kept))
     }

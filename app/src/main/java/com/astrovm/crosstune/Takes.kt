@@ -66,7 +66,6 @@ internal object Takes {
 
     /** Non-live notes on the release. An unplugged concert is a live recording, not a competing arrangement. */
     fun albumVersions(album: String): Set<Take> {
-        if (album.none { it in TAG_BRACKET_OPENS || it in TitleDelimiters.DASHES }) return emptySet()
         val tags = tagsOf(SongNames.withoutEditionTag(SongNames.narrow(album)))
         return tags.filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) }
             .flatMap(::otherTakesOf).toSet()
