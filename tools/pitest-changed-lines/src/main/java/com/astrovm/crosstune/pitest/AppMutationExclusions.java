@@ -162,9 +162,8 @@ final class AppMutationExclusions {
         place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__688929502$lambda$0", 3724, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "729a5b909474"),
         place("LyricsScreen.kt", "LyricsScreenKt", "BreathingButton$lambda$0", 2129, "val breath by transition.animateFloat(1f, 0.35f, infiniteRep", "c3ef9e2795db"),
         place("LyricsScreen.kt", "LyricsScreenKt", "BreathingButton$lambda$2$0$0$0", 2132, "Icon(painterResource(icon), contentDescription = stringResou", "d3be53198c32"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$18", 1781, "CoverArt(song.artworkUrl, loadArtwork, size = 40.dp)", "422a622f2df6"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$18$0$1$0$0", 1788, "items(lines, key = { \"line|${it.text}\" }) { line ->", "225758778e56"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$18$0$1$0$2", 1808, "items(others, key = { \"kept|${it.text}|${it.line}\" }) { save", "9d179e8c41a5"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$17$0$1$0$0", 1788, "items(lines, key = { \"line|${it.text}\" }) { line ->", "225758778e56"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$17$0$1$0$2", 1808, "items(others, key = { \"kept|${it.text}|${it.line}\" }) { save", "9d179e8c41a5"),
         place("LyricsScreen.kt", "LyricsScreenKt", "ChordedLine$lambda$14$0", 2922, 2930, "val places = layout?.let { chordPlaces(chords.over, labels.m", "}", "87c68657a311"),
         place("LyricsScreen.kt", "LyricsScreenKt", "LineAction$lambda$1", 3514, "leadingIcon = { AppIcon(icon, contentDescription = null, mod", "faa9939688da"),
         place("LyricsScreen.kt", "LyricsScreenKt", "ListenAlongButton$lambda$1", 2104, "val background by animateColorAsState(if (listening) Materia", "87c936f58f4b"),
@@ -666,10 +665,8 @@ final class AppMutationExclusions {
         if (BAR_TOOL_LOOKS.contains(method)) return true;
         if ((method.equals("LitButton") || method.equals("BreathingButton$lambda$2") || method.equals("MenuAction$lambda$0$1")) &&
             change.equals("negated conditional")) return true;
-        // The cover beside the song's name over the lines to choose. The name and the lines stay in scope.
-        if (method.equals("ChooseLinesSheet$lambda$18") && change.equals(CALL + "com/astrovm/crosstune/ComponentsKt::CoverArt-942rkJo")) return true;
         // The lines' rows keep nothing of their own, as the sheet holds what's checked, so their keys change nothing.
-        return (method.equals("ChooseLinesSheet$lambda$18$0$1$0$0") || method.equals("ChooseLinesSheet$lambda$18$0$1$0$2")) &&
+        return (method.equals("ChooseLinesSheet$lambda$17$0$1$0$0") || method.equals("ChooseLinesSheet$lambda$17$0$1$0$2")) &&
             change.equals("replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::" + method);
     }
 
