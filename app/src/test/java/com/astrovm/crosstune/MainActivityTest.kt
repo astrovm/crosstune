@@ -3272,6 +3272,7 @@ class MainActivityTest {
         assertTrue(HistoryStore(prefs()).load().isEmpty())
 
         // Clearing can be undone for a while, which brings the shortcuts back too.
+        assertTextShown(string(R.string.history_cleared))
         click(string(R.string.undo_button))
         waitUntil(TIMEOUT_MS) { dynamicShortcuts().isNotEmpty() }
         assertEquals(1, HistoryStore(prefs()).load().size)
