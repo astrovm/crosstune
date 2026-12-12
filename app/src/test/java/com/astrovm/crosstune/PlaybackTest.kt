@@ -38,6 +38,7 @@ import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.media3.common.FlagSet
@@ -74,6 +75,7 @@ import java.time.Duration
 import java.util.concurrent.ConcurrentHashMap
 import org.junit.Test
 import org.json.JSONObject
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowApplicationPackageManager
 import org.robolectric.shadows.ShadowLog
@@ -182,6 +184,115 @@ class PlaybackTest {
         collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.nowPlayingUpdates().collect { seen += it } }
         shadowOf(Looper.getMainLooper()).idle()
         return seen
+    }
+
+    private val sponsor = "Limited ads, thanks to Some Brand"
+
+    private fun sponsoredPlayback(
+        title: String = "Song • Ana, Bea",
+        artist: String = sponsor,
+        packageName: String = "com.spotify.music"
+    ) {
+        allow()
+        sounding()
+        val music = player(packageName, "Music App", title, artist, album = "An Album", duration = 180_000,
+            art = mapOf(MediaMetadata.METADATA_KEY_ART_URI to "https://example.com/cover.jpg"))
+        shadowOf(sessions).addController(music)
+    }
+
+    private fun withSponsoredModel(check: (MainViewModel, FakeSpotify) -> Unit) {
+        sponsoredPlayback()
+        val fake = FakeSpotify()
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else "{}")
+        }
+        val client = fake.inlineClient()
+        val model = MainViewModel(
+            LinkResolver(client, Dispatchers.Unconfined), ExactMatcher(client, ioDispatcher = Dispatchers.Unconfined),
+            lyricsFinder = LyricsFinder(client, "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined),
+            playback = playback, preferences = app.getSharedPreferences("sponsored-playback-test", Context.MODE_PRIVATE),
+            interception = LinkInterception(app), artwork = ArtworkLoader(client, Dispatchers.Unconfined),
+            listener = SongHearing { Heard.Nothing }, systemDispatcher = Dispatchers.Unconfined,
+            mayCapture = { false }, phone = Phone.OTHER
+        )
+        try {
+            model.viewModelScope.launch { model.watchPlayingNow() }
+            shadowOf(Looper.getMainLooper()).idle()
+            check(model, fake)
+        } finally {
+            model.viewModelScope.cancel()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
+    fun theBarShowsTheSongAndAllArtistsInASponsoredSession() = withSponsoredModel { model, _ ->
+        val playing = checkNotNull(model.uiState.playingNow).song
+        assertEquals("Song" to "Ana, Bea", playing.title to playing.artist)
+    }
+
+    @Test
+    fun recentKeepsTheSongAndAllArtistsInASponsoredSession() = withSponsoredModel { model, _ ->
+        model.openPlayingNow()
+        shadowOf(Looper.getMainLooper()).idle()
+        val kept = HistoryStore(app.getSharedPreferences("sponsored-playback-test", Context.MODE_PRIVATE)).load().single().metadata
+        assertEquals("Song" to "Ana, Bea", kept.title to kept.artist)
+    }
+
+    @Test
+    fun theLyricsFinderLooksUpTheSongAndAllArtistsInASponsoredSession() = withSponsoredModel { model, fake ->
+        model.peekPlayingNow()
+        model.playerLyrics()
+        shadowOf(Looper.getMainLooper()).idle()
+        val asked = fake.requestedUrls.map { it.toHttpUrl() }.first { it.host == "lrclib.net" && it.queryParameter("track_name") != null }
+        assertEquals("Song" to "Ana, Bea", asked.queryParameter("track_name") to asked.queryParameter("artist_name"))
+    }
+
+    @Test
+    fun theMatcherLooksUpTheSongAndAllArtistsInASponsoredSession() = withSponsoredModel { model, fake ->
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        shadowOf(Looper.getMainLooper()).idle()
+        model.openPlayingNow()
+        shadowOf(Looper.getMainLooper()).idle()
+        val asked = fake.requestedUrls.indexOfFirst { it.toHttpUrl().encodedPath == "/youtubei/v1/search" }
+        assertTrue("No catalog search was sent", asked >= 0)
+        assertEquals("Song Ana, Bea", JSONObject(fake.requestBodies[asked]).getString("query"))
+    }
+
+    @Test
+    fun aSponsoredSongKeepsTheSeparatorInItsTitle() {
+        sponsoredPlayback(title = "Song • Reprise • Ana")
+        val named = checkNotNull(playback.songForRecognition()).metadata
+        assertEquals("Song • Reprise" to "Ana", named.title to named.artist)
+        assertNotNull(followed(MusicMetadata("Song • Reprise", "Ana")).last())
+    }
+
+    @Test
+    fun spotifysSongTitleWithASeparatorStaysWholeWithARealArtist() {
+        sponsoredPlayback(title = "Song • Reprise", artist = "Ana")
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song • Reprise" to "Ana", named.title to named.artist)
+    }
+
+    @Test
+    fun spotifyRequiresTheSponsorWordingAtTheStartOfTheArtistField() {
+        sponsoredPlayback(artist = "Ana, $sponsor")
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song • Ana, Bea" to "Ana, $sponsor", named.title to named.artist)
+    }
+
+    @Test
+    fun spotifyKeepsBothFieldsWhenTheSponsoredTitleHasNoSeparator() {
+        sponsoredPlayback(title = "Song")
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song" to sponsor, named.title to named.artist)
+    }
+
+    @Test
+    fun anotherAppWithTheSameWordingKeepsBothFields() {
+        sponsoredPlayback(packageName = "com.example.player")
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song • Ana, Bea" to sponsor, named.title to named.artist)
     }
 
     /**

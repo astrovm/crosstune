@@ -454,9 +454,18 @@ internal class MediaSessionPlayback(
      */
     private fun MediaController.names(metadata: MediaMetadata): Pair<String, String> {
         val title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
-        val artist = artistOf(metadata)
-        if (MusicService.ofPackage(packageName) != MusicService.PRESTO_MUSIC) return title to artist
-        return Presto.song(title, Presto.musicians(artist)).let { it.title to it.artist }
+        val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
+        return when (MusicService.ofPackage(packageName)) {
+            MusicService.SPOTIFY -> {
+                // In a sponsored session, the artist field thanks the sponsor. The credits are at the end of the title.
+                // Split at the last separator so a separator in the song's name stays with the song.
+                if (artist.startsWith(SPONSORED_ARTIST_PREFIX) && SPOTIFY_SEPARATOR in title) {
+                    title.substringBeforeLast(SPOTIFY_SEPARATOR) to title.substringAfterLast(SPOTIFY_SEPARATOR)
+                } else title to artistOf(metadata, artist)
+            }
+            MusicService.PRESTO_MUSIC -> Presto.song(title, Presto.musicians(artist)).let { it.title to it.artist }
+            else -> title to artist
+        }
     }
 
     /**
@@ -466,18 +475,15 @@ internal class MediaSessionPlayback(
      * song marked so, and only when what's left still starts with the album artist: an artist with a "•" in the name
      * stays whole. A song whose first artist isn't the album artist keeps the words (Issue #1405).
      */
-    private fun MediaController.artistOf(metadata: MediaMetadata): String {
-        val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
-        // Only Spotify marks it, and the mark is another binder call on a path asked of many times per change.
-        if (MusicService.ofPackage(packageName) != MusicService.SPOTIFY) return artist
+    private fun MediaController.artistOf(metadata: MediaMetadata, artist: String): String {
         // Another app's extras: before Android 13 the first read unparcels them all, and one of a class Crosstune doesn't
         // have throws, which would end the flow that asked.
         val recommended = runCatching { playbackStateNow?.extras?.getBoolean(RECOMMENDATION) }.getOrNull() == true
         val alone = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.takeIf { it.isNotBlank() }
         if (!recommended || alone == null) return artist
-        val cut = artist.substringBeforeLast(RECOMMENDED_AFTER, "").takeIf { it.startsWith(alone) } ?: return artist
+        val cut = artist.substringBeforeLast(SPOTIFY_SEPARATOR, "").takeIf { it.startsWith(alone) } ?: return artist
         // The words are Spotify's own, in the phone's language: Recent takes the same off songs saved before (Issue #1415).
-        recommendedWords.seen(artist.substringAfterLast(RECOMMENDED_AFTER), alone)
+        recommendedWords.seen(artist.substringAfterLast(SPOTIFY_SEPARATOR), alone)
         return cut
     }
 
@@ -2076,8 +2082,11 @@ private val YOUTUBE_APPS = setOf(MusicService.YOUTUBE, MusicService.YOUTUBE_MUSI
 /** Where Spotify marks a song it picked by itself, in its playback state's extras: see [MediaSessionPlayback]'s artistOf. */
 private const val RECOMMENDATION = "com.spotify.music.extra.IS_RECOMMENDATION"
 
-/** What Spotify puts between who sings a song it picked and the words that say so. */
-private const val RECOMMENDED_AFTER = " • "
+/** What Spotify puts before its recommendation note, or before the credits in a sponsored title. */
+private const val SPOTIFY_SEPARATOR = " • "
+
+/** What Spotify puts before the sponsor's name instead of the artist, in English. */
+private const val SPONSORED_ARTIST_PREFIX = "Limited ads, thanks to "
 
 /** Longer than any free YouTube Music ad: the longest seen was 2:14. */
 internal const val LONGEST_AD_MS = 150_000L
