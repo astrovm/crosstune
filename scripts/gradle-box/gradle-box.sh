@@ -207,7 +207,7 @@ process_start() {
 
 owner_gone() {
     local pid=$1 expected=$2 actual
-    if actual=$(process_start "$pid"); then
+    if [[ $expected != unknown ]] && actual=$(process_start "$pid"); then
         [[ $actual != "$expected" ]]
     else
         # If the process still exists but we could not read its start time, leave its box alone.
@@ -219,8 +219,8 @@ owner_gone() {
 }
 
 if [[ $scope == unverified ]] || ! started_at=$(process_start "$$"); then
-    # Build as before this cleanup. Do not publish an owner that a trusted reaper could misread.
-    scope=unverified
+    # An unreadable start time doesn't change which PIDs we see. Keep looking after this queue.
+    # For this build only, a reaper must wait for the PID to disappear.
     started_at=unknown
 fi
 box_prefix=gradle-box-v2-$scope-
@@ -513,8 +513,7 @@ box=(--rm --name "$box_name" "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --
 if [[ $scope != unverified ]]; then
     # Only this scope's box names, read-only. Bind the directory, not the file: a bind of
     # the file keeps the old record readable after the reaper unlinks it.
-    box+=(--label "$box_label" -v "$owners:$owners:ro"
-        -e "GRADLE_BOX_OWNER=$owner_ticket" -e "GRADLE_BOX_NAME=$box_name")
+    box+=(--label "$box_label" -v "$owners:$owners:ro")
 fi
 # So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take
 # malloc arenas of their own, which Gradle on an M1 filled with 1.4 GiB. With two arenas the daemon's peak during R8
@@ -590,6 +589,14 @@ else
 fi
 # The box's own memory, which the machine's pressure above doesn't show, is told from inside it.
 run=(bash "$root/scripts/gradle-box/in-box.sh" "${run[@]}")
+if [[ $scope != unverified ]]; then
+    # Send the check with the request. The checkout can change before a remote Podman starts
+    # the container. Read the whole owner record, including any revocation on the second line.
+    read -r guard <<'GUARD'
+if owner=$(cat "$1" 2>/dev/null) && [[ $owner == "$2" ]]; then shift 2; exec "$@"; fi; echo "gradle-box: the owner is gone" >&2; exit 1
+GUARD
+    run=(bash -c "$guard" gradle-box "$owner_ticket" "$box_name" "${run[@]}")
+fi
 child=
 stopped=
 trap 'stopped=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' INT TERM
@@ -598,7 +605,7 @@ if [[ $host == Linux ]]; then
     # The Podman client must not create a box after a killed shell's owner record is reaped.
     # Check the parent after arming PR_SET_PDEATHSIG, in case it already died before prctl.
     # Exec keeps the same PID, so the shell still forwards a stop directly to Podman.
-    # A system that refuses prctl (a seccomp policy) still has the in-box owner check.
+    # A system that refuses prctl (a seccomp policy) still has the box's owner check.
     # Check the parent anyway, so a shell that died before this line starts no box.
     # BASHPID, not $$: the parent is the shell that runs this line, which is $$ only
     # outside a subshell.

@@ -1213,10 +1213,13 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         name = run.split(" --name ")[1].split()[0]
         self.assertRegex(name, fr"^{self.box_prefix('mac-test')}{box.pid}-\w+_\d{{2}}_\d{{2}}\d{{4}}-[0-9a-f]{{32}}$")
 
-    def test_an_intel_mac_runs_the_box_as_it_is_with_nothing_of_apple_silicons(self):
+    def intel_mac(self):
         self.tool("uname", 'case "$1" in -s) echo Darwin;; -m) echo x86_64;; esac\n')
         # An Intel Mac's sysctl knows no such name.
         self.tool("sysctl", 'test "$2" = kern.bootsessionuuid && echo mac-test\n')
+
+    def test_an_intel_mac_runs_the_box_as_it_is_with_nothing_of_apple_silicons(self):
+        self.intel_mac()
         box = self.start("a", "help", FAKE_NO_IMAGE="1")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
@@ -1578,18 +1581,29 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                 self.assertEqual(output.count("gradle-box: skipping the late box sweep"), 1, output)
                 self.assertTrue((self.dir / f"started.{listing}").exists())
 
-    def delayed_creation(self, during_removal):
+    def delayed_creation(self, during_removal=False, change=None):
         gradlew = self.box_that_runs()
+        if change == "ps":
+            self.intel_mac()
         self.hold("creation")
         if during_removal:
             self.hold("removal")
         first = self.start("late", "help", slots="2", FAKE_GRADLEW=str(gradlew))
         try:
             self.wait_for("received", first)
+            owner, = (self.dir / "state" / "owners").glob(f"*/*.{first.pid}")
             first.kill()
             first.wait(timeout=10)
+            if change == "ps":
+                self.tool("ps", "exit 1\n")
             second = self.start("second", "help", slots="2", FAKE_GRADLEW=str(gradlew))
             self.wait_for("removing" if during_removal else "ran", second)
+            if change == "checkout":
+                # An older checkout has no owner check in its entry point.
+                entry = self.checkout("late") / "scripts" / "gradle-box" / "in-box.sh"
+                entry.write_text('exec "$@"\n')
+            elif change == "owner":
+                owner.write_text("new-name\n")
             self.release("creation")
             late_output, _ = first.communicate(timeout=10)
         finally:
@@ -1608,14 +1622,29 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.delayed_creation(during_removal=True)
 
     def test_a_reused_owner_record_cannot_start_the_old_workload(self):
-        owner = self.dir / "owner"
-        owner.write_text("new-name\n")
-        box = self.start_script(BOX.with_name("in-box.sh"), "touch", str(self.dir / "wrong"),
-                                GRADLE_BOX_OWNER=str(owner), GRADLE_BOX_NAME="old-name")
-        output, _ = box.communicate(timeout=10)
-        self.assertEqual(box.returncode, 1, output)
-        self.assertIn("owner", output)
-        self.assertFalse((self.dir / "wrong").exists())
+        self.delayed_creation(change="owner")
+
+    def test_switching_the_checkout_cannot_let_a_late_build_through(self):
+        self.delayed_creation(change="checkout")
+
+    def test_a_mac_that_loses_ps_still_reaps_a_dead_launcher(self):
+        self.delayed_creation(change="ps")
+
+    def test_a_mac_without_a_start_time_keeps_its_build_while_the_pid_is_live(self):
+        self.intel_mac()
+        self.tool("ps", "exit 1\n")
+        self.hold("a")
+        first = self.start("a", "help", slots="2")
+        self.wait_for("started.a", first)
+        self.assertIn(f"{self.box_prefix('mac-test')}{first.pid}-unknown-", self.box_names()[0])
+        self.tool("ps", "echo recovered\n")
+        second = self.start("b", "help", slots="2")
+        output, _ = second.communicate(timeout=10)
+        self.assertEqual(second.returncode, 0, output)
+        self.assertEqual(self.removed(), [])
+        self.release("a")
+        output, _ = first.communicate(timeout=10)
+        self.assertEqual(first.returncode, 0, output)
 
     def test_a_reaper_cannot_free_a_slot_if_it_cannot_revoke_the_owner(self):
         owners = self.dir / "state" / "owners" / self.box_scope()
@@ -1641,14 +1670,15 @@ exec {shlex.quote(shutil.which("cat"))} "$@"
                 self.assertEqual(self.asked(), [])
 
     def test_another_reaper_can_finish_before_this_one_takes_the_lock(self):
-        env = self.small_mac()
+        self.intel_mac()
+        gradlew = self.box_that_runs()
         owners = self.dir / "state" / "owners" / self.box_scope("mac-test")
         owners.mkdir(parents=True)
         owner = owners / f"1.{os.getpid()}"
         name = f"{self.box_prefix('mac-test')}{os.getpid()}-0-{'a' * 32}"
         owner.write_text(name + "\n")
         self.tool("ps", f'if [ "$4" = {os.getpid()} ]; then rm {shlex.quote(str(owner))}; fi\necho start\n')
-        box = self.start("race", "help", **env)
+        box = self.start("race", "help", FAKE_GRADLEW=str(gradlew))
         output, _ = box.communicate(timeout=10)
         self.assertEqual(box.returncode, 0, output)
         self.assertFalse(owner.exists())
