@@ -99,7 +99,7 @@ internal class DownloadParts(private val dir: File, url: String, sha256: String,
         if (!part.name.startsWith(prefix) || !part.isFile || Files.isSymbolicLink(part.toPath())) return false
         val total = part.total()
         val limit = if (total == -1L) maxBytes else total
-        return limit in 1..maxBytes && part.length() in 1 until limit &&
+        return limit <= maxBytes && part.length() in 1 until limit &&
             now - part.lastModified() in 0..MAX_PART_AGE_MS
     }
 }
@@ -191,7 +191,7 @@ private fun Response.downloadTotal(part: File, maxBytes: Long): Long? {
         return total
     }
     if (body.contentLength() > maxBytes || header("Content-Range") != null) return null
-    if (part.length() > 0) part.outputStream().close()
+    if (part.length() != 0L) part.writeBytes(byteArrayOf())
     return body.contentLength()
 }
 
@@ -214,7 +214,7 @@ private suspend fun <T> Call.executeCancellable(block: (Response) -> T): T = cor
 /** The saved bytes are untrusted. Hash them again before adding any bytes from the new response. */
 private fun File.prefixDigest(keepGoing: () -> Boolean): MessageDigest {
     val digest = MessageDigest.getInstance("SHA-256")
-    if (length() > 0) forEachBlock(BUFFER) { bytes, count ->
+    if (length() != 0L) forEachBlock(BUFFER) { bytes, count ->
         if (!keepGoing()) throw IOException("Download stopped")
         digest.update(bytes, 0, count)
     }

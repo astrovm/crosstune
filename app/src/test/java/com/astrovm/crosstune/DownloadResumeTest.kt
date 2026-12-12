@@ -185,6 +185,16 @@ class DownloadResumeTest {
     }
 
     @Test
+    fun theFirstReportedTotalMustLeaveRoomForAtLeastOneMoreByte() = runBlocking {
+        serve(0, 40_000, broken = true, length = -1)
+        assertNull(model().file())
+        serve(40_000, range = "bytes 40000-39999/40000", length = -1)
+        assertNull(model().file())
+        assertEquals(40_000L, sent)
+        assertEquals(emptyList<String>(), dir.list()?.toList())
+    }
+
+    @Test
     fun onlyOneRecentPrefixSmallerThanTheExpectedFileSurvivesARestart() = runBlocking {
         for (size in listOf(0L, 66_000L, 66_001L, WhisperModel.SIZE + 1)) {
             val part = interrupt()
