@@ -7861,7 +7861,7 @@ class ListeningTest {
     }
 
     /** A request can end before the app reads its answer and asks for more. Wait for the words themselves. */
-    private fun waitForFinishedWords() = waitUntil(TIMEOUT_MS) { controllerModel().wordsReadyToKeep() }
+    private fun waitForFinishedWords(timeoutMs: Long = TIMEOUT_MS) = waitUntil(timeoutMs) { controllerModel().wordsReadyToKeep() }
 
     /** The title follows the lines in a separate request, after the screen stops saying it's translating. */
     private fun waitForTranslatedTitle() {
@@ -8366,9 +8366,9 @@ class ListeningTest {
     private fun lrclibRequests() = fake.requestedUrls.count { it.toHttpUrl().host == "lrclib.net" }
 
     /** The words shown closed, as they're kept, and opened again: kept, so LRCLIB isn't asked again. */
-    private fun closedAndOpenedAgain(meanwhile: () -> Unit = {}) {
+    private fun closedAndOpenedAgain(timeoutMs: Long = TIMEOUT_MS, meanwhile: () -> Unit = {}) {
         val looked = closedAndOpenedHolding(meanwhile)
-        waitForFinishedWords()
+        waitForFinishedWords(timeoutMs)
         assertEquals(looked, lrclibRequests())
     }
 
@@ -8472,7 +8472,7 @@ class ListeningTest {
         settle()
         assertFalse(readingShown("こぼ"))
         // UniDic comes meanwhile, as for another song shown on Wi-Fi.
-        closedAndOpenedAgain { TestUniDic.files.copyRecursively(File(app.noBackupFilesDir, "unidic/files")) }
+        closedAndOpenedAgain(UNIDIC_MS) { TestUniDic.files.copyRecursively(File(app.noBackupFilesDir, "unidic/files")) }
         waitUntil(UNIDIC_MS) { readingShown("こぼ") }
     }
 
