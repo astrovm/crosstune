@@ -73,6 +73,8 @@ if [ "$1" = "build" ]; then
     exit "${FAKE_BUILD_EXIT:-0}"
 fi
 if [ "$1" = "start" ]; then
+    # The remote Podman service holds no lock on the launcher's machine.
+    exec 9>&-
     test "$2" = --attach && test "$3" = "$(cat "$FAKE_DIR/name.$FAKE_RUN")" || exit 125
     echo "$$" > "$FAKE_DIR/client.$FAKE_RUN"
     while [ -e "$FAKE_DIR/hold.start.$FAKE_RUN" ]; do sleep 0.05; done
