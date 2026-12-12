@@ -2880,11 +2880,8 @@ private fun FixBarPlace.canFloatPlayButton(nav: Int): Boolean =
 
 @Composable
 private fun PlaylistEnd(list: MusicMetadata, state: UiState, actions: ScreenActions, floats: Boolean, visible: Boolean) {
-    if (floats) {
-        Spacer(Modifier.height(PlayButtonRoom))
-    } else {
-        Box(Modifier.fillMaxWidth().lastRow(), contentAlignment = Alignment.Center) {
-            PlayButton(list, state, actions, visible)
-        }
+    // Keep the same row height in both places. The top bar uses it to decide whether to scroll with the page.
+    Box(Modifier.fillMaxWidth().height(PlayButtonRoom).lastRow(), contentAlignment = Alignment.Center) {
+        if (!floats) PlayButton(list, state, actions, visible)
     }
 }

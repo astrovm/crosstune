@@ -274,11 +274,21 @@ class FixBarRoomTest {
         assertWhole(song(0), "Last Recent song above Play all")
     }
 
-    private fun scrollPlaylist(): Pair<MutableState<UiState>, SemanticsNodeInteraction> {
+    @Test
+    @Config(qualifiers = "en-w320dp-h267dp", fontScale = 2f)
+    fun aPlaylistWithoutRecentKeepsTheSameRoomAsPlayAllMoves() {
+        // A pinned 124 dp top bar would leave 71 dp. Keep the 72 dp row whether the button floats or scrolls.
+        val (_, play) = scrollPlaylist(history = emptyList())
+        val heights = eachFrame(frames = 12, change = {}) { page().height }
+        assertTrue("Page heights: $heights", heights.all { it == 195f })
+        assertWhole(play, "Play all")
+    }
+
+    private fun scrollPlaylist(history: List<HistoryEntry> = recent(1)): Pair<MutableState<UiState>, SemanticsNodeInteraction> {
         val url = "https://open.spotify.com/playlist/1"
         val playlist = MusicLink(MusicService.SPOTIFY, ItemType.PLAYLIST, "1", url)
         val list = MusicMetadata("List", "", ItemType.PLAYLIST, url = url, tracks = List(40) { MusicMetadata("Track $it", "Band") })
-        val state = mutableStateOf(UiState(link = playlist, result = list, installed = setOf(MusicService.YOUTUBE_MUSIC), canFollowApps = true, history = recent(1)))
+        val state = mutableStateOf(UiState(link = playlist, result = list, installed = setOf(MusicService.YOUTUBE_MUSIC), canFollowApps = true, history = history))
         show(state, navigation = 48)
         scrollPage(100_000f)
         val app = ApplicationProvider.getApplicationContext<Context>()
