@@ -42,7 +42,7 @@ internal fun httpClient(): OkHttpClient =
     OkHttpClient.Builder().callTimeout(CALL_TIMEOUT_SECONDS, TimeUnit.SECONDS).build()
 
 /** Monotonic milliseconds for tracking download progress without relying on Android's SystemClock. */
-internal fun downloadClockMs(): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime())
+internal val downloadClockMs = { TimeUnit.NANOSECONDS.toMillis(System.nanoTime()) }
 
 /**
  * Total call timeout for a file of at most [maxBytes] bytes: connect budget plus transfer time at
