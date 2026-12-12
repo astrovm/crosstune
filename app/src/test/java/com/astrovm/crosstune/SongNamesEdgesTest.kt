@@ -285,6 +285,17 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun theYearInsideALiveTagIsNotASecondTitle() {
+        for (title in listOf("Thunderstruck (Live - 1991)", "Highway to Hell [Live - 1991]", "Song（Live - 1991）", "Song (Live (Tour) - 1991)")) {
+            assertEquals(listOf(title), SongNames.titleNames(title))
+        }
+        for ((left, right) in listOf("曲 (Live)" to "Song (Live)", "曲" to "Song", "Song (Part" to "Another")) {
+            val title = "$left - $right"
+            assertEquals(listOf(title, left, right), SongNames.titleNames(title))
+        }
+    }
+
+    @Test
     fun aNameWrittenBothWaysApartByAWideSpaceGoesByEachWay() {
         // As YouTube Music names Anri's song: both ways, then its romaji and English.
         val anri = "悲しみがとまらない　I CAN'T STOP THE LONELINESS - Kanashimi ga Tomaranai I CAN'T STOP THE LONELINESS"
