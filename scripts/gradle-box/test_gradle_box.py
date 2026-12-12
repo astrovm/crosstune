@@ -72,14 +72,29 @@ if [ "$1" = "build" ]; then
     echo "$$ $*" >> "$FAKE_DIR/asked"
     exit "${FAKE_BUILD_EXIT:-0}"
 fi
-echo "$$ $*" >> "$FAKE_DIR/asked"
-if [ -n "$FAKE_TRACK_BOXES" ]; then
-    for arg in "$@"; do
-        case "$previous" in --name) name=$arg;; --label) label=$arg;; esac
-        previous=$arg
+if [ "$1" = "start" ]; then
+    test "$2" = --attach && test "$3" = "$(cat "$FAKE_DIR/name.$FAKE_RUN")" || exit 125
+    echo "$$" > "$FAKE_DIR/client.$FAKE_RUN"
+    box="$FAKE_DIR/boxes/$3"
+    touch "$FAKE_DIR/started.$FAKE_RUN"
+    while [ -e "$FAKE_DIR/hold.$FAKE_RUN" ]; do
+        if [ -n "$FAKE_TRACK_BOXES" ] && [ ! -e "$box" ]; then break; fi
+        sleep 0.05
     done
+    if [ -n "$FAKE_TRACK_BOXES" ]; then rm -f "$box"; fi
+    exit "${FAKE_EXIT:-0}"
+fi
+test "$1" = create || exit 125
+echo "$$ $*" >> "$FAKE_DIR/asked"
+for arg in "$@"; do
+    case "$previous" in --name) name=$arg;; --label) label=$arg;; esac
+    previous=$arg
+done
+echo "$name" > "$FAKE_DIR/name.$FAKE_RUN"
+if [ -n "$FAKE_TRACK_BOXES" ]; then
     mkdir -p "$FAKE_DIR/boxes"
     box="$FAKE_DIR/boxes/$name"
+    if [ -n "$FAKE_FINISH_CREATE" ]; then trap 'touch "$FAKE_DIR/saw-stop"; exit 0' TERM; fi
     touch "$FAKE_DIR/launching.$FAKE_RUN"
     while [ -e "$FAKE_DIR/hold.launch.$FAKE_RUN" ]; do sleep 0.05; done
     printf '%s\\n' "$label" > "$box"
@@ -94,13 +109,7 @@ if [ -n "$FAKE_DOWNLOADS" ]; then
         esac
     done
 fi
-touch "$FAKE_DIR/started.$FAKE_RUN"
-while [ -e "$FAKE_DIR/hold.$FAKE_RUN" ]; do
-    if [ -n "$FAKE_TRACK_BOXES" ] && [ ! -e "$box" ]; then break; fi
-    sleep 0.05
-done
-if [ -n "$FAKE_TRACK_BOXES" ]; then rm -f "$box"; fi
-exit "${FAKE_EXIT:-0}"
+exit "${FAKE_CREATE_EXIT:-0}"
 """
 
 
@@ -262,7 +271,7 @@ class GradleBoxTest(unittest.TestCase):
         """A podman that runs what the box is asked in its working folder, with a gradlew that says where it ran."""
         podman = self.dir / "bin" / "podman"
         podman.write_text(f"""#!{sys.executable}
-import os, subprocess, sys, time
+import json, os, subprocess, sys, time
 from pathlib import Path
 args = sys.argv[1:]
 folder = Path(os.environ["FAKE_DIR"])
@@ -270,10 +279,18 @@ if args[:1] == ["rm"] and (folder / "hold.removal").exists():
     (folder / "removing").touch()
     while (folder / "hold.removal").exists():
         time.sleep(0.02)
-if args[:1] != ["run"]:
+if args[:1] == ["create"]:
+    with (folder / "asked").open("a") as asked:
+        asked.write(" ".join(args) + "\\n")
+    if os.environ["FAKE_RUN"] == "late":
+        (folder / "received").touch()
+        while (folder / "hold.creation").exists():
+            time.sleep(0.02)
+    (folder / args[args.index("--name") + 1]).write_text(json.dumps(args))
     sys.exit(0)
-with open(os.path.join(os.environ["FAKE_DIR"], "asked"), "a") as asked:
-    asked.write(" ".join(args) + "\\n")
+if args[:2] != ["start", "--attach"]:
+    sys.exit(0)
+args = json.loads((folder / args[2]).read_text())
 at = next(i for i, arg in enumerate(args) if arg.startswith("localhost/crosstune-gradle-box:"))
 command = args[at + 1:]
 for i, option in enumerate(args[:at]):
@@ -289,13 +306,6 @@ for i, arg in enumerate(command):
         command[i] = copy
     elif arg == "./gradlew":
         command[i] = os.environ["FAKE_GRADLEW"]
-if os.environ["FAKE_RUN"] == "late":
-    # A remote service already has the request. It can outlive even a Linux client.
-    command = ["sh", "-c", '''
-        touch "$FAKE_DIR/received"
-        while [ -e "$FAKE_DIR/hold.creation" ]; do sleep 0.02; done
-        exec "$@"
-    ''', "sh", *command]
 sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
 """)
         gradlew = self.dir / "gradlew"
@@ -1463,7 +1473,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.hold("first")
         first = self.start("first", "help")
         self.wait_for("started.first")
-        pid = int(self.asked()[0].split(" ", 1)[0])
+        pid = int((self.dir / "client.first").read_text())
         first.terminate()
         first.communicate(timeout=20)
         with self.assertRaises(ProcessLookupError):
@@ -1581,31 +1591,27 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                 self.assertEqual(output.count("gradle-box: skipping the late box sweep"), 1, output)
                 self.assertTrue((self.dir / f"started.{listing}").exists())
 
-    def delayed_creation(self, during_removal=False, change=None):
+    def delayed_creation(self, during_removal=False, lose_ps=False):
+        # Unlike a local client on Linux, the Mac's Podman can deliver a create request
+        # even after its launcher has died and a replacement has taken the slot.
+        self.intel_mac()
         gradlew = self.box_that_runs()
-        if change == "ps":
-            self.intel_mac()
         self.hold("creation")
         if during_removal:
             self.hold("removal")
         first = self.start("late", "help", slots="2", FAKE_GRADLEW=str(gradlew))
         try:
             self.wait_for("received", first)
-            owner, = (self.dir / "state" / "owners").glob(f"*/*.{first.pid}")
+            name, = self.box_names()
             first.kill()
             first.wait(timeout=10)
-            if change == "ps":
+            if lose_ps:
                 self.tool("ps", "exit 1\n")
             second = self.start("second", "help", slots="2", FAKE_GRADLEW=str(gradlew))
             self.wait_for("removing" if during_removal else "ran", second)
-            if change == "checkout":
-                # An older checkout has no owner check in its entry point.
-                entry = self.checkout("late") / "scripts" / "gradle-box" / "in-box.sh"
-                entry.write_text('exec "$@"\n')
-            elif change == "owner":
-                owner.write_text("new-name\n")
             self.release("creation")
-            late_output, _ = first.communicate(timeout=10)
+            first.communicate(timeout=10)
+            self.assertTrue((self.dir / name).exists(), "the delayed create reached Podman")
         finally:
             for gate in ("creation", "removal"):
                 (self.dir / f"hold.{gate}").unlink(missing_ok=True)
@@ -1613,78 +1619,35 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertEqual(second.returncode, 0, output)
         self.assertEqual((self.dir / "ran").read_text().splitlines(),
                          [f"{self.checkout('second')} --no-daemon help"])
-        self.assertIn("owner", late_output)
 
     def test_no_late_build_after_reaping_and_a_new_start(self):
-        self.delayed_creation(during_removal=False)
+        self.delayed_creation()
 
     def test_no_late_build_between_podman_removal_and_ticket_cleanup(self):
         self.delayed_creation(during_removal=True)
 
-    def test_a_reused_owner_record_cannot_start_the_old_workload(self):
-        self.delayed_creation(change="owner")
-
-    def test_switching_the_checkout_cannot_let_a_late_build_through(self):
-        self.delayed_creation(change="checkout")
-
     def test_a_mac_that_loses_ps_still_reaps_a_dead_launcher(self):
-        self.delayed_creation(change="ps")
+        self.delayed_creation(during_removal=True, lose_ps=True)
 
-    def test_a_mac_without_a_start_time_keeps_its_build_while_the_pid_is_live(self):
-        self.intel_mac()
-        self.tool("ps", "exit 1\n")
-        self.hold("a")
-        first = self.start("a", "help", slots="2")
-        self.wait_for("started.a", first)
-        self.assertIn(f"{self.box_prefix('mac-test')}{first.pid}-unknown-", self.box_names()[0])
-        self.tool("ps", "echo recovered\n")
-        second = self.start("b", "help", slots="2")
-        output, _ = second.communicate(timeout=10)
-        self.assertEqual(second.returncode, 0, output)
-        self.assertEqual(self.removed(), [])
-        self.release("a")
-        output, _ = first.communicate(timeout=10)
-        self.assertEqual(first.returncode, 0, output)
-
-    def test_a_reaper_cannot_free_a_slot_if_it_cannot_revoke_the_owner(self):
-        owners = self.dir / "state" / "owners" / self.box_scope()
-        owners.mkdir(parents=True)
-        owner = owners / f"1.{os.getpid()}"
-        self.tool("cat", f'''
-if [ "$1" = {shlex.quote(str(owner))} ]; then
-    if [ "$FAIL" = read ]; then exit 1; fi
-    {shlex.quote(shutil.which("cat"))} "$1"
-    # A write failure even for a test running as root.
-    rm "$1" && mkdir "$1"
-    exit
-fi
-exec {shlex.quote(shutil.which("cat"))} "$@"
-''')
-        for failure in ("read", "write"):
-            with self.subTest(failure=failure):
-                owner.write_text(f"{self.box_prefix()}{os.getpid()}-0-{'a' * 32}\n")
-                box = self.start(failure, "help", FAIL=failure)
-                output, _ = box.communicate(timeout=10)
-                self.assertNotEqual(box.returncode, 0, output)
-                self.assertEqual(self.removed(), [])
-                self.assertEqual(self.asked(), [])
-
-    def test_another_reaper_can_finish_before_this_one_takes_the_lock(self):
-        self.intel_mac()
-        gradlew = self.box_that_runs()
-        owners = self.dir / "state" / "owners" / self.box_scope("mac-test")
-        owners.mkdir(parents=True)
-        owner = owners / f"1.{os.getpid()}"
-        name = f"{self.box_prefix('mac-test')}{os.getpid()}-0-{'a' * 32}"
-        owner.write_text(name + "\n")
-        self.tool("ps", f'if [ "$4" = {os.getpid()} ]; then rm {shlex.quote(str(owner))}; fi\necho start\n')
-        box = self.start("race", "help", FAKE_GRADLEW=str(gradlew))
+    def test_a_failed_create_never_starts_the_build(self):
+        box = self.start("create", "help", FAKE_CREATE_EXIT="125")
         output, _ = box.communicate(timeout=10)
-        self.assertEqual(box.returncode, 0, output)
-        self.assertFalse(owner.exists())
-        self.assertEqual((self.dir / "ran").read_text().splitlines(), [f"{self.checkout('race')} --no-daemon help"])
+        self.assertEqual(box.returncode, 125, output)
+        self.assertFalse((self.dir / "started.create").exists())
 
-    def test_failed_removal_keeps_the_revoked_owner_for_the_next_waiter(self):
+    def test_stopping_during_a_successful_create_removes_the_box_without_starting(self):
+        self.hold("launch.cancel")
+        box = self.start("cancel", "help", FAKE_TRACK_BOXES="1", FAKE_FINISH_CREATE="1")
+        self.wait_for("launching.cancel", box)
+        box.terminate()
+        output, _ = box.communicate(timeout=10)
+        self.assertEqual(box.returncode, 143, output)
+        self.assertTrue((self.dir / "saw-stop").exists())
+        self.assertFalse((self.dir / "started.cancel").exists())
+        name, = self.box_names()
+        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
+
+    def test_failed_removal_keeps_the_owner_for_the_next_waiter(self):
         owners = self.dir / "state" / "owners" / self.box_scope()
         owners.mkdir(parents=True)
         owner = owners / f"1.{os.getpid()}"
@@ -1695,12 +1658,28 @@ exec {shlex.quote(shutil.which("cat"))} "$@"
             output, _ = failed.communicate(timeout=10)
             self.assertNotEqual(failed.returncode, 0, output)
             self.assertEqual(self.asked(), [])
-            self.assertEqual(owner.read_text().splitlines(), [name, "revoked"])
+            self.assertEqual(owner.read_text().splitlines(), [name])
         retry = self.start("retry", "help")
         output, _ = retry.communicate(timeout=10)
         self.assertEqual(retry.returncode, 0, output)
         self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"] * 3)
         self.assertFalse(owner.exists())
+
+    def test_a_mac_without_a_start_time_keeps_its_build_while_the_pid_is_live(self):
+        self.intel_mac()
+        self.tool("ps", "exit 1\n")
+        self.hold("a")
+        first = self.start("a", "help", slots="2")
+        self.wait_for("started.a", first)
+        self.assertIn(f"{self.box_prefix('mac-test')}{first.pid}-no.start-", self.box_names()[0])
+        self.tool("ps", "echo recovered\n")
+        second = self.start("b", "help", slots="2")
+        output, _ = second.communicate(timeout=10)
+        self.assertEqual(second.returncode, 0, output)
+        self.assertEqual(self.removed(), [])
+        self.release("a")
+        output, _ = first.communicate(timeout=10)
+        self.assertEqual(first.returncode, 0, output)
 
     @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
     def test_a_killed_launcher_cannot_create_a_box_after_a_waiter_takes_the_spare_slot(self):
@@ -1856,7 +1835,7 @@ args = sys.argv[1:]
 os.environ["HOME"] = os.environ["PODMAN_HOME"]
 if args[:2] == ["image", "exists"]:
     sys.exit(0)
-if args[0] == "run":
+if args[0] == "create":
     if not args[args.index("--name") + 1].startswith({prefix!r}):
         sys.exit("not this test's container name")
     at = next(i for i, arg in enumerate(args) if arg.startswith("localhost/crosstune-gradle-box:"))
@@ -1870,6 +1849,8 @@ if args[0] == "run":
                            stdout=names, check=True)
         work = "exit 0"
     args = [*args[:at], "--rootfs", {str(rootfs)!r}, "sh", "-c", work, "sh", root]
+elif args[:2] == ["start", "--attach"] and len(args) == 3 and args[2].startswith({prefix!r}):
+    pass
 elif args[0] == "ps":
     if args != ["ps", "--all", "--filter", {label_filter!r}, "--filter", {name_filter!r}, "--format", "{{{{.Names}}}}"]:
         sys.exit("not a listing scoped to this test's containers")

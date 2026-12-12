@@ -207,7 +207,7 @@ process_start() {
 
 owner_gone() {
     local pid=$1 expected=$2 actual
-    if [[ $expected != unknown ]] && actual=$(process_start "$pid"); then
+    if [[ $expected != no.start ]] && actual=$(process_start "$pid"); then
         [[ $actual != "$expected" ]]
     else
         # If the process still exists but we could not read its start time, leave its box alone.
@@ -219,9 +219,10 @@ owner_gone() {
 }
 
 if [[ $scope == unverified ]] || ! started_at=$(process_start "$$"); then
-    # An unreadable start time doesn't change which PIDs we see. Keep looking after this queue.
-    # For this build only, a reaper must wait for the PID to disappear.
-    started_at=unknown
+    # Losing ps need not stop us looking after the other boxes in this process view.
+    # Keep this build while its PID lives. A dot makes older reapers skip the unknown start
+    # instead of mistaking a later successful read for a reused PID.
+    started_at=no.start
 fi
 box_prefix=gradle-box-v2-$scope-
 box_label=io.github.astrovm.crosstune.gradle-box.scope=$scope
@@ -232,7 +233,7 @@ box_name=$box_prefix$$-$started_at-$nonce
 
 box_owner_gone() {
     local name=$1
-    [[ $name == "$box_prefix"* && ${name#"$box_prefix"} =~ ^([1-9][0-9]*)-([a-zA-Z0-9_]+)-[0-9a-f]{32}$ ]] || return 1
+    [[ $name == "$box_prefix"* && ${name#"$box_prefix"} =~ ^([1-9][0-9]*)-([a-zA-Z0-9_]+|no[.]start)-[0-9a-f]{32}$ ]] || return 1
     [[ $# == 1 || ${BASH_REMATCH[1]} == "$2" ]] || return 1
     owner_gone "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
 }
@@ -254,18 +255,6 @@ reap_owned_boxes() {
         entry=${owned##*/}
         pid=${entry##*.}
         box_owner_gone "$name" "$pid" || continue
-        # A remote run can arrive even after rm finds nothing (Issue #1442). Revoke permission
-        # to start first. Keep the name on line one so a failed or interrupted rm can be retried.
-        # A box that already read the old record exists by now, so rm will catch it.
-        exec 7>"$state/queue.lock"
-        lock 7
-        if [[ -f $owned ]]; then
-            current=$(cat "$owned") || return 1
-            if [[ $current == "$name" ]]; then
-                echo revoked >> "$owned" || return 1
-            fi
-        fi
-        exec 7>&-
         remove_orphaned_box "$name" || return 1
         # Another reaper may have finished first. Do not remove a new ticket or start marker that
         # has since taken its place, even if the clock moved back and the PID was reused.
@@ -511,9 +500,7 @@ box=(--rm --name "$box_name" "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --
     -v "$root:$root" -v "$sdk:$sdk:ro" -v "$home:$home"
     -w "$root" -e "ANDROID_HOME=$sdk" -e "GRADLE_USER_HOME=$home")
 if [[ $scope != unverified ]]; then
-    # Only this scope's box names, read-only. Bind the directory, not the file: a bind of
-    # the file keeps the old record readable after the reaper unlinks it.
-    box+=(--label "$box_label" -v "$owners:$owners:ro")
+    box+=(--label "$box_label")
 fi
 # So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take
 # malloc arenas of their own, which Gradle on an M1 filled with 1.4 GiB. With two arenas the daemon's peak during R8
@@ -589,14 +576,6 @@ else
 fi
 # The box's own memory, which the machine's pressure above doesn't show, is told from inside it.
 run=(bash "$root/scripts/gradle-box/in-box.sh" "${run[@]}")
-if [[ $scope != unverified ]]; then
-    # Send the check with the request. The checkout can change before a remote Podman starts
-    # the container. Read the whole owner record, including any revocation on the second line.
-    read -r guard <<'GUARD'
-if owner=$(cat "$1" 2>/dev/null) && [[ $owner == "$2" ]]; then shift 2; exec "$@"; fi; echo "gradle-box: the owner is gone" >&2; exit 1
-GUARD
-    run=(bash -c "$guard" gradle-box "$owner_ticket" "$box_name" "${run[@]}")
-fi
 child=
 stopped=
 trap 'stopped=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' INT TERM
@@ -605,10 +584,8 @@ if [[ $host == Linux ]]; then
     # The Podman client must not create a box after a killed shell's owner record is reaped.
     # Check the parent after arming PR_SET_PDEATHSIG, in case it already died before prctl.
     # Exec keeps the same PID, so the shell still forwards a stop directly to Podman.
-    # A system that refuses prctl (a seccomp policy) still has the box's owner check.
-    # Check the parent anyway, so a shell that died before this line starts no box.
-    # BASHPID, not $$: the parent is the shell that runs this line, which is $$ only
-    # outside a subshell.
+    # If prctl is refused, a late create can leave an empty box, but only the live shell
+    # can start it. BASHPID names this shell even inside a subshell.
     launch+=(python3 -c 'import ctypes, os, signal, sys
 PR_SET_PDEATHSIG = 1
 libc = ctypes.CDLL(None, use_errno=True)
@@ -618,17 +595,33 @@ if os.getppid() != int(sys.argv[1]):
     sys.exit(128 + signal.SIGKILL)
 os.execvp(sys.argv[2], sys.argv[2:])' "$BASHPID")
 fi
-"${launch[@]}" podman run "${box[@]}" "$image" "${run[@]}" &
-child=$!
-[[ -z $stopped ]] || kill -TERM "$child" 2>/dev/null || true
-# A stop ends the wait early, with 128 and the signal: while the build still runs, wait again for its own code.
-while :; do
-    status=0
-    wait "$child" || status=$?
-    if ((status <= 128)) || ! kill -0 "$child" 2>/dev/null; then
-        break
+# The launcher must still be alive when Podman finishes creating the box (Issue #1442).
+# A delayed create can leave an idle box for the next sweep. A delayed start can only
+# refer to a box that already existed when the reaper tried to remove it.
+wait_for_box() {
+    child=$!
+    [[ -z $stopped ]] || kill -TERM "$child" 2>/dev/null || true
+    # A signal can end wait early. If the command is still running, wait for its own code.
+    while :; do
+        status=0
+        wait "$child" || status=$?
+        if ((status <= 128)) || ! kill -0 "$child" 2>/dev/null; then
+            break
+        fi
+    done
+    child=
+}
+
+"${launch[@]}" podman create "${box[@]}" "$image" "${run[@]}" >/dev/null &
+wait_for_box
+if ((status == 0)); then
+    if [[ -n $stopped ]]; then
+        remove_orphaned_box "$box_name"
+        return 143
     fi
-done
+    nice -n 10 podman start --attach "$box_name" &
+    wait_for_box
+fi
 ((status != 0)) || keep_downloads
 lost=$((($(stalled total) - stalled_before) / 1000000))
 if ((lost >= 5)); then
