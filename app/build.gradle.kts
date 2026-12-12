@@ -694,6 +694,9 @@ pitest {
     outputFormats.set(listOf("XML", "HTML"))
     timestampedReports.set(false)
     verbose.set(providers.gradleProperty("mutateVerbose").map { it.toBoolean() }.orElse(false))
+    // The process collecting coverage indexes the Android classpath and keeps the coverage of
+    // the whole suite, even when only one part is mutated. Its heap is separate from the test JVMs.
+    mainProcessJvmArgs.set(listOf("-Xmx5g"))
     // Each mutant's tests run on Robolectric, with the Android runtimes the test task is told of.
     // Each mutant's classes are loaded again, and their adapters and stubs fill the JIT's small code
     // heap for them long before the Java heap fills, which PIT reports as a MEMORY_ERROR. One code
