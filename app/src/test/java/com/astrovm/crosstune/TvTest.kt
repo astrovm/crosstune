@@ -280,7 +280,7 @@ class TvTest {
     }
 
     @Test
-    fun aFocusedLineKeepsTheRemoteAfterTimingDropsABlankLine() = withRetimedLyrics { retime ->
+    fun aFocusedLineKeepsTheRemoteAfterTimingDropsABlankLine() = withRetimedLyrics { retime, _ ->
         val line = composeRule.onNodeWithText("Verse 3")
         line.performScrollTo().requestFocus()
         line.assertIsFocused()
@@ -289,7 +289,7 @@ class TvTest {
     }
 
     @Test
-    fun theLitVerseKeepsItsWordsAfterTimingDropsABlankLine() = withRetimedLyrics { retime ->
+    fun theLitVerseKeepsItsWordsAfterTimingDropsABlankLine() = withRetimedLyrics { retime, _ ->
         val sung = composeRule.onNodeWithText("Verse 2")
         sung.assertIsSelected()
         retime()
@@ -297,7 +297,7 @@ class TvTest {
     }
 
     @Test
-    fun aPausedSongKeepsTheSameVerseInViewAfterTimingDropsABlankLine() = withRetimedLyrics { retime ->
+    fun aPausedSongKeepsTheSameVerseInViewAfterTimingDropsABlankLine() = withRetimedLyrics { retime, _ ->
         composeRule.onNode(hasScrollToNodeAction())
             .performScrollToNode(hasText("Verse 35"))
         val line = composeRule.onNodeWithText("Verse 34")
@@ -308,27 +308,69 @@ class TvTest {
         assertEquals(before, line.getBoundsInRoot().top)
     }
 
-    private fun withRetimedLyrics(check: (() -> Unit) -> Unit) {
+    @Test
+    fun aTranslatedVerseKeepsTheRemoteAfterTimingArrives() = withRetimedLyrics(untimed = true) { retime, _ ->
+        val line = composeRule.onNodeWithText("Verse 3")
+        line.performScrollTo().requestFocus()
+        line.assertIsFocused()
+        retime()
+        line.assertIsFocused()
+        line.performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onNodeWithText("Verse 4").assertIsFocused()
+    }
+
+    @Test
+    fun aPausedReaderStaysPutAfterTimingLightsADifferentLineButFollowsASeek() = withRetimedLyrics(earlier = true) { retime, seek ->
+        composeRule.onNodeWithText("Verse 2").assertIsSelected()
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Verse 35"))
+        val line = composeRule.onNodeWithText("Verse 34")
+        val top = line.getBoundsInRoot().top
+        retime()
+        line.assertIsDisplayed()
+        assertEquals(top, line.getBoundsInRoot().top)
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Verse 3"))
+        composeRule.onNodeWithText("Verse 3").assertIsSelected()
+        seek(49_000)
+        composeRule.onNodeWithText("Verse 49").assertIsDisplayed().assertIsSelected()
+    }
+
+    private fun withRetimedLyrics(
+        untimed: Boolean = false,
+        earlier: Boolean = false,
+        check: (retime: () -> Unit, seek: (Long) -> Unit) -> Unit
+    ) {
         val rough = (0 until 60).map { LyricLine(it * 1000L, if (it == 1) "" else "Verse $it") }
         val state = mutableStateOf(UiState(
             phone = Phone.TV,
             lyricsFor = MusicMetadata("On the coast", "Band"),
             lyrics = rough.joinToString("\n") { it.text },
-            lyricLines = rough,
-            lyricsTimedByEar = true,
+            lyricLines = if (untimed) emptyList() else rough,
+            learning = Learning(translation = untimed, translations = if (untimed) rough.map { "Meaning of ${it.text}" } else emptyList()),
+            lyricsTimedByEar = !untimed,
             following = Following(PlaybackClock(2_050, SystemClock.elapsedRealtime(), playing = false), "Player", canSeek = true)
         ))
         val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
             screen.get().setContent { CrosstuneTheme { CrosstuneScreen(state.value, ScreenActions()) } }
             composeRule.waitForIdle()
-            check {
-                val timed = rough.filter { it.text.isNotEmpty() }
+            check({
+                val timed = rough.filter { it.text.isNotEmpty() }.map {
+                    if (earlier && it.text == "Verse 3") it.copy(timeMs = 2_400) else it
+                }
                 composeRule.runOnIdle {
-                    state.value = state.value.copy(lyricLines = timed, lyrics = timed.joinToString("\n") { it.text }, lyricsTimedByEar = false)
+                    val help = state.value.learning
+                    state.value = state.value.copy(
+                        lyricLines = timed, lyrics = timed.joinToString("\n") { it.text }, lyricsTimedByEar = false,
+                        learning = help.copy(translations = help.translations.filterIndexed { i, _ -> i != 1 })
+                    )
                 }
                 composeRule.waitForIdle()
-            }
+            }, { at ->
+                composeRule.runOnIdle {
+                    state.value = state.value.copy(following = Following(PlaybackClock(at, SystemClock.elapsedRealtime(), playing = false), "Player", canSeek = true))
+                }
+                composeRule.waitForIdle()
+            })
         } finally {
             screen.pause().stop().destroy()
         }
