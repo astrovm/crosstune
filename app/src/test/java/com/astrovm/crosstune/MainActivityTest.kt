@@ -5374,7 +5374,6 @@ class MainActivityTest {
         shadowOf(app.packageManager).installPackage(installedApp(tidal, "TIDAL"))
         linksShowHere()
         prefs().edit().putString("default_target", "TIDAL").commit()
-        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", ComponentName(app, NowPlayingListener::class.java).flattenToString())
         // TIDAL names both editions alike. Only its track number tells them apart.
         val receiver = MediaSession(app, "tidal")
         val music = MediaController(app, receiver.sessionToken)
@@ -5398,6 +5397,7 @@ class MainActivityTest {
             }
             FakeSpotify.html(request, body)
         }
+        val restoreAccess = grantNotificationAccess(app)
         try {
             launch()
             resolveTyped("https://www.deezer.com/track/123")
@@ -5405,6 +5405,7 @@ class MainActivityTest {
             assertEquals("https://tidal.com/browse/track/35986332", model().destinationUrl())
             check()
         } finally {
+            restoreAccess()
             PlaybackTest.AppAsked.calls.clear()
             sessions.clearControllers()
             receiver.release()

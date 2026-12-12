@@ -2,7 +2,6 @@ package com.astrovm.crosstune
 
 import android.app.AlarmManager
 import android.app.Application
-import android.content.ComponentName
 import android.content.Context
 import android.content.pm.verify.domain.DomainVerificationUserState
 import android.media.AudioManager
@@ -16,9 +15,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Looper
 import android.os.SystemClock
-import android.provider.Settings
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.core.app.NotificationManagerCompat
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
@@ -7732,7 +7729,7 @@ class MainViewModelTest {
     fun theWordsOfARadiosSongStayAsItSaysTheSongLongerEachMinuteThenGoOnToTheNextSong() {
         // As VRadio played a station on a TV (Issue #1581), through Android's sessions as Crosstune reads them: no ID, and as the
         // song's length, how long its stream has played and up to 3 minutes more, longer each minute it plays on.
-        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", ComponentName(app, NowPlayingListener::class.java).flattenToString())
+        val restoreAccess = grantNotificationAccess(app)
         shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(true)
         val sessions = shadowOf(app.getSystemService(MediaSessionManager::class.java))
         val receiver = MediaSession(app, "com.ilv.vradio")
@@ -7792,9 +7789,7 @@ class MainViewModelTest {
             sessions.clearControllers()
             receiver.release()
             shadowOf(app.getSystemService(AudioManager::class.java)).setIsMusicActive(false)
-            Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
-            // AndroidX keeps the allowed listeners until it's asked again after the setting changed.
-            NotificationManagerCompat.getEnabledListenerPackages(app)
+            restoreAccess()
         }
     }
 
@@ -11587,7 +11582,10 @@ class MainViewModelTest {
         // In an app that takes no list, as Tidal, the first song is asked for instead.
         val playback = FakePlayback().apply { access = true }
         dropped(playlistModel(playback, MusicService.TIDAL)) { it.playAll() }
-        assertEquals(1, playback.songsAsked.size)
+        until("asked for the first song") { playback.songsAsked.isNotEmpty() }
+        val (song, app) = playback.songsAsked.single()
+        assertEquals("First Song", song.title)
+        assertEquals(MusicService.TIDAL.packageName, app)
     }
 
     private val playlistLink = "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M"
