@@ -833,20 +833,20 @@ private class Sides(private val all: PaddingValues, private val bottom: Boolean)
  */
 internal fun endRoom(gap: Int, nav: Int, last: Int, shown: Int): Int = nav + (shown - nav - last).coerceIn(0, gap)
 
-/** How tall a page's last row is, as [lastRow] says, for [endRoom]; 0 where the page marks none. */
+/** Recent and Play all can both end the page. Leave enough room to scroll either one fully into view. */
 @Stable
 internal class PageEnd {
-    var last by mutableIntStateOf(0)
+    val heights = androidx.compose.runtime.mutableStateMapOf<Any, Int>()
+    val last: Int get() = heights.values.maxOrNull() ?: 0
 }
-
 internal val LocalPageEnd = staticCompositionLocalOf { PageEnd() }
 
-/** Marks the page's last row, as the last song in Recent, so the room under the page leaves it room to rest in sight. */
 @Composable
 internal fun Modifier.lastRow(): Modifier {
     val end = LocalPageEnd.current
-    DisposableEffect(end) { onDispose { end.last = 0 } }
-    return onSizeChanged { end.last = it.height }
+    val row = remember { Any() }
+    DisposableEffect(end, row) { onDispose { end.heights.remove(row) } }
+    return onSizeChanged { end.heights[row] = it.height }
 }
 
 /** The room at the top of the main page, over the first thing on it. */
@@ -1112,10 +1112,9 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
     val snackbar = remember { SnackbarHostState() }
     val undo = state.historyUndo
     if (undo != null) HistoryUndoEffect(undo, actions, snackbar)
-    // A long list's main button scrolls away with the card, so a floating one stands in for it.
+    var pageHeight by remember { mutableIntStateOf(0) }
     var mainButtonShown by remember { mutableStateOf(true) }
-    val songList = state.result?.takeIf { state.isSongList && it.tracks.isNotEmpty() }
-
+    val songList = state.result?.takeIf { state.isSongList }
     val bar = state.playingBarContent()
     // What an app plays with no song named is listened to only while its bar is on screen.
     val naming = bar is PlayingUnnamed
@@ -1129,16 +1128,17 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
     val fixPlace = rememberFixBarPlace(shown = toFix > 0, playing = bar != null, scroll = scroll, next = linkFocus)
     val fixBarInPage = toFix > 0 && fixPlace.inPage
     val nav = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+    val floats = songList != null && pageHeight >= with(LocalDensity.current) { (PlayButtonRoom * 2).roundToPx() }
     Page(
         title = stringResource(R.string.app_name),
         titleLeading = { AppLogo() },
         actions = { MainTopActions(state, actions, onOpenPractice, onOpenSettings) },
         bottomBar = { MainBottomBar(toFix, fixBarInPage, bar, fixPlace, actions) },
         snackbarHost = { SnackbarHost(snackbar) },
-        floatingActionButton = { songList?.let { PlayButton(it, state, actions, visible = !mainButtonShown) } },
+        floatingActionButton = { if (floats) PlayButton(songList, state, actions, visible = !mainButtonShown) },
         scrollState = scroll,
         room = fixPlace.page,
-        scrolling = fixPlace.scrolling,
+        scrolling = fixPlace.scrolling.onSizeChanged { pageHeight = it.height },
         // What's playing stays at the bottom, or the navigation bar does. The bar of things to fix can go into the page,
         // so it isn't counted there, but the page keeps room for all of it.
         bottomBars = { if (bar != null) fixPlace.playingHeight else nav },
@@ -1171,6 +1171,8 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
             )
         }
         MainHistorySection(state, actions)
+        // Leave the last song clear of Play all. Where it and Undo can't stack, put Play all at the end instead.
+        songList?.let { PlaylistEnd(it, state, actions, floats, visible = !mainButtonShown) }
     }
 }
 
@@ -1202,9 +1204,9 @@ private fun MainTopActions(state: UiState, actions: ScreenActions, onOpenPractic
 
 @Composable
 private fun MainBottomBar(toFix: Int, fixBarInPage: Boolean, bar: Any?, fixPlace: FixBarPlace, actions: ScreenActions) {
+    // Scaffold uses the taller of the two, keeping Undo and Play all above navigation even as the bars disappear.
+    Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
     Column {
-        // What's broken stays in sight until it's fixed, over what's playing, once it isn't asked below the field.
-        // Moved into the page, it goes from here at once rather than fade out, so it's never in both places.
         if (!fixBarInPage) {
             AnimatedVisibility(visible = toFix > 0, enter = Motion.appear, exit = Motion.disappear) {
                 // Clear of the window's sides as the page is, so it's as wide, and as tall, as in the page.
@@ -1234,8 +1236,6 @@ private fun MainResultSection(state: UiState, actions: ScreenActions, onMainButt
             Column {
                 ResultCard(it, state, actions, onMainButtonShown = onMainButtonShown)
                 if (it.tracks.isNotEmpty()) PlaylistSongs(it, state, actions)
-                // Room to scroll the last song out from under the floating button.
-                if (state.isSongList) Spacer(Modifier.height(72.dp))
             }
         }
     }
@@ -2868,5 +2868,16 @@ private fun PracticeButton(due: Int, onClick: () -> Unit) {
         }
     ) {
         IconButton(onClick = onClick, modifier = Modifier.returnsFocus(Screen.PRACTICE_LIST)) { AppIcon(R.drawable.ic_school, contentDescription = description) }
+    }
+}
+
+/** A floating Play all needs this much room, and as much again for Undo, between the pinned bars. */
+private val PlayButtonRoom = 72.dp
+
+@Composable
+private fun PlaylistEnd(list: MusicMetadata, state: UiState, actions: ScreenActions, floats: Boolean, visible: Boolean) {
+    // Keep the same row height in both places. The top bar uses it to decide whether to scroll with the page.
+    Box(Modifier.fillMaxWidth().height(PlayButtonRoom).lastRow(), contentAlignment = Alignment.Center) {
+        if (!floats) PlayButton(list, state, actions, visible)
     }
 }

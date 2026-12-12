@@ -3,10 +3,12 @@ package com.astrovm.crosstune
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Looper
 import android.view.View
 import org.robolectric.Shadows.shadowOf
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -213,6 +215,106 @@ class FixBarRoomTest {
 
     /** The page's scrolling column, which the bar is inside once it's in the page. */
     private fun page(): Rect = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).fetchSemanticsNode().boundsInRoot
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h731dp", fontScale = 1f)
+    fun undoAfterClearingRecentStaysAboveTheNavigationBar() {
+        val removed = HistoryUndo(recent(13), removedOne = true)
+        val state = mutableStateOf(allBroken.copy(playingNow = null, history = recent(12), historyUndo = removed))
+        show(state, navigation = 48)
+        assertTrue(pinned())
+        val button = compose.onNode(hasText(string(R.string.undo_button)) and hasClickAction())
+        val gap = page().bottom - bounds(button).bottom
+
+        // Clearing Recent moves Things to fix into the page. Undo still needs the same gap under it.
+        val cleared = HistoryUndo(state.value.history, removedOne = false)
+        state.value = state.value.copy(history = emptyList(), historyUndo = cleared)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertWhole(button, "Undo")
+        val bottom = bounds(compose.onRoot()).bottom - 48
+        assertTrue("Undo at ${bounds(button)} under the navigation bar from $bottom", bounds(button).bottom <= bottom)
+        assertEquals("Leave room for the navigation bar only once", gap, bottom - bounds(button).bottom, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h731dp", fontScale = 1f)
+    fun floatingPlayAllStaysAboveTheNavigationBar() {
+        val (_, floating) = scrollPlaylist()
+        assertWhole(floating, "Play all")
+        val bottom = bounds(compose.onRoot()).bottom - 48
+        assertTrue("Play all at ${bounds(floating)} under navigation from $bottom", bounds(floating).bottom <= bottom)
+        assertTrue("Recent must scroll clear of Play all", bounds(song(0)).bottom <= bounds(floating).top)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h156dp", fontScale = 1f)
+    fun undoOnAShortPlaylistScreenClearsTheStatusBar() {
+        val (state, play) = scrollPlaylist()
+        scrollPage(100_000f)
+        assertWhole(play, "Play all at the end of the list")
+        assertTrue(bounds(play).bottom <= bounds(compose.onRoot()).bottom - 48)
+        val undo = HistoryUndo(state.value.history, removedOne = false)
+        state.value = state.value.copy(history = emptyList(), historyUndo = undo)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        val button = compose.onNode(hasText(string(R.string.undo_button)) and hasClickAction())
+        assertWhole(button, "Undo")
+        assertTrue("Undo at ${bounds(button)} under the status bar", bounds(button).top >= 24)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h196dp", fontScale = 1f)
+    fun shortPlaylistLeavesRoomForTheLastRecentSong() {
+        val (_, play) = scrollPlaylist()
+        scrollPage(100_000f)
+        assertWhole(play, "Play all")
+        song(0).performScrollTo()
+        compose.waitForIdle()
+        assertWhole(song(0), "Last Recent song above Play all")
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h267dp", fontScale = 2f)
+    fun aPlaylistWithoutRecentKeepsTheSameRoomAsPlayAllMoves() {
+        // A pinned 124 dp top bar would leave 71 dp. Keep the 72 dp row whether the button floats or scrolls.
+        val (_, play) = scrollPlaylist(history = emptyList())
+        val heights = eachFrame(frames = 12, change = {}) { page().height }
+        assertTrue("Page heights: $heights", heights.all { it == 195f })
+        assertWhole(play, "Play all")
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h235dp", fontScale = 2f)
+    fun undoAbovePinnedFixesStaysClearOfTheStatusBar() {
+        val (state, _) = scrollPlaylist(canFollowApps = false)
+        val undo = HistoryUndo(state.value.history, removedOne = false)
+        state.value = state.value.copy(history = emptyList(), historyUndo = undo)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertTrue(pinned())
+        val button = compose.onNode(hasText(string(R.string.undo_button)) and hasClickAction())
+        assertWhole(button, "Undo")
+        assertTrue("Undo at ${bounds(button)} under the status bar", bounds(button).top >= 24)
+    }
+
+    private fun scrollPlaylist(history: List<HistoryEntry> = recent(1), canFollowApps: Boolean = true): Pair<MutableState<UiState>, SemanticsNodeInteraction> {
+        val url = "https://open.spotify.com/playlist/1"
+        val playlist = MusicLink(MusicService.SPOTIFY, ItemType.PLAYLIST, "1", url)
+        val list = MusicMetadata("List", "", ItemType.PLAYLIST, url = url, tracks = List(40) { MusicMetadata("Track $it", "Band") })
+        val state = mutableStateOf(UiState(link = playlist, result = list, installed = setOf(MusicService.YOUTUBE_MUSIC), canFollowApps = canFollowApps, history = history))
+        show(state, navigation = 48)
+        scrollPage(100_000f)
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val play = app.getString(R.string.play_all_in, string(R.string.target_youtube_music))
+        val buttons = compose.onAllNodes(hasContentDescription(play) and hasClickAction())
+        compose.waitUntil(5_000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            buttons.fetchSemanticsNodes().size == 2
+        }
+        compose.waitForIdle()
+        return state to buttons[1]
+    }
 
     @Test
     fun atTheBiggestFontInANarrowWindowRecentCanBeScrolledTo() {
