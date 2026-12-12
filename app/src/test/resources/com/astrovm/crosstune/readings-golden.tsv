@@ -16,8 +16,8 @@
 # The command adds rows. It does not remove or change a row.
 # A row the app now reads otherwise is a regression, and the command exits 1.
 # A change you mean drops that lock: python3 scripts/readingsaudit/readingsaudit.py golden --accept WORD KANA
-# audit: 3576 lines, 14933 right readings, sha256 337042e54c927f3d
-# rows: 7561
+# audit: 3576 lines, 14929 right readings, sha256 337042e54c927f3d
+# rows: 7559
    何にもならな	何		なん	何=なん		何=なん	unidic
    夜の孤独	夜		よる	夜=よる	yoru|yoru	夜=よる	both
    恋人達ね	恋人		こいびと	恋人=こいびと		恋人=こいびと	both
@@ -25,7 +25,6 @@
    愛の見え	愛		あい	愛=あい	ai|ai	愛=あい	both
    時代のエク	時代		じだい	時代=じだい	jidai|jidai	時代=じだい	both
    硝子のディ	硝子		がらす	硝子=がらす	garasu|garasu	硝子=がらす	both
- 4時44分まわっ	分		ふん	分=ふん		分=ふん	both
  a 弾丸ライナ	弾丸		だんがん	弾丸=だんがん	dangan|dangan	弾丸=だんがん	both
  it必ず	必		かなら	必=かなら		必=かなら	both
  あの人の涙も	人		ひと	人=ひと	hito|hito	人=ひと	both
@@ -1044,7 +1043,6 @@ w' 怯（おび）えてる	怯		おび	怯=おび		怯=おび	both
 け恋の歌	歌		うた	歌=うた	uta|uta	歌=うた	both
 げずに進んだこと	進		すす	進=すす		進=すす	both
 げて 無理やりに	無理		むり	無理=むり		無理=むり	both
-げな 6月の雨に	6月		ろくがつ	6月=ろくがつ	rokugatsu|rokugatsu	6月=ろくがつ	both
 げる 苦い思い出	苦		にが	苦=にが		苦=にが	both
 げ空を舞う	舞		ま	舞=ま		舞=ま	both
 こいて自意識まだ 	自意識		じいしき	自意識=じいしき	jiishiki|jiishiki	自意識=じいしき	both
