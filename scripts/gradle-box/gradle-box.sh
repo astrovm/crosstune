@@ -198,7 +198,7 @@ process_start() {
         [[ ${fields[19]:-} =~ ^[0-9]+$ ]] || return 1
         printf '%s\n' "${fields[19]}"
     else
-        info=$(TZ=UTC0 LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null) || return 1
+        info=$(TZ=UTC0 LC_ALL=C PATH=/usr/bin:/bin ps -o lstart= -p "$pid" 2>/dev/null) || return 1
         info=${info//[[:space:]]/}
         [[ -n $info ]] || return 1
         printf '%s\n' "${info//:/_}"
@@ -220,9 +220,8 @@ owner_gone() {
 
 if [[ $scope == unverified ]]; then
     started_at=unknown
-elif ! started_at=$(process_start "$$") && ! started_at=$(PATH=/usr/bin:/bin process_start "$$"); then
-    # A Mac may find a different ps on PATH. If even the system one cannot identify this
-    # launcher, a waiter could reuse our slot while Podman is still starting the build.
+elif ! started_at=$(process_start "$$"); then
+    # A waiter needs a real start time to tell a reused PID from a live Mac launcher.
     echo "gradle-box: cannot read the launcher's start time. No build was submitted. Try again." >&2
     return 1
 fi
@@ -367,14 +366,14 @@ done
 printf '%s\n' "${checkouts[@]}" > "$state/checkouts.$$"
 mv "$state/checkouts.$$" "$checkout_ticket"
 echo "$memory" > "$state/ticket.$$"
-if [[ $started_at != unknown ]]; then
+if [[ $scope != unverified ]]; then
     printf '%s\n' "$box_name" > "$state/owner.$$"
     mv "$state/owner.$$" "$owner_ticket"
 fi
 mv "$state/ticket.$$" "$ticket"
 exec 7>&-
 sdk_properties=
-trap 'rm -f "$ticket" "$checkout_ticket" "$started_ticket" ${owner_ticket:+"$owner_ticket"} "$state/started.$$.tmp"; if [[ -n $sdk_properties ]]; then rm -f "$sdk_properties"; fi' EXIT
+trap 'rm -f "$ticket" "$checkout_ticket" "$started_ticket" "$owner_ticket" "$state/started.$$.tmp"; if [[ -n $sdk_properties ]]; then rm -f "$sdk_properties"; fi' EXIT
 
 # How many asked before this build and aren't done, and the memory they asked for, added up. A ticket
 # with nothing in it is from a checkout whose script doesn't write it: that one asked for 16 or less.
@@ -474,6 +473,10 @@ while :; do
     sleep 1
 done
 
+# The previous owner can die while we list boxes. Check again with the slot locked
+# before touching the Gradle home it may have been using.
+reap_owned_boxes
+
 echo "$slots" > "$state/started.$$.tmp"
 mv "$state/started.$$.tmp" "$started_ticket"
 
@@ -501,7 +504,7 @@ fi
 box=(--rm --name "$box_name" "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
     -v "$root:$root" -v "$sdk:$sdk:ro" -v "$home:$home"
     -w "$root" -e "ANDROID_HOME=$sdk" -e "GRADLE_USER_HOME=$home")
-if [[ $started_at != unknown ]]; then
+if [[ $scope != unverified ]]; then
     box+=(--label "$box_label")
 fi
 # So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take
@@ -580,54 +583,69 @@ fi
 run=(bash "$root/scripts/gradle-box/in-box.sh" "${run[@]}")
 child=
 stopped=
-trap 'stopped=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' INT TERM
+trap 'stopped=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' HUP INT TERM
 launch=(nice -n 10)
 if [[ $host == Linux ]]; then
     # The Podman client must not create a box after a killed shell's owner record is reaped.
     # Check the parent after arming PR_SET_PDEATHSIG, in case it already died before prctl.
     # Exec keeps the same PID, so the shell still forwards a stop directly to Podman.
-    # If prctl is refused, a late create can leave an empty box, but only the live shell
-    # can start it. BASHPID names this shell even inside a subshell.
+    # If prctl is refused, the box still waits for the launcher below. BASHPID names
+    # the parent even inside a subshell, where $$ can name another shell.
     launch+=(python3 -c 'import ctypes, os, signal, sys
 PR_SET_PDEATHSIG = 1
 libc = ctypes.CDLL(None, use_errno=True)
-if libc.prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGKILL), 0, 0, 0) != 0 and sys.argv[3] == "create":
+if libc.prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGKILL), 0, 0, 0) != 0:
     print(f"gradle-box: Podman runs without a parent-death signal: {os.strerror(ctypes.get_errno())}", file=sys.stderr)
 if os.getppid() != int(sys.argv[1]):
     sys.exit(128 + signal.SIGKILL)
 os.execvp(sys.argv[2], sys.argv[2:])' "$BASHPID")
 fi
-# The launcher must still be alive when Podman finishes creating the box (Issue #1442).
-# A delayed create can leave an idle box for the next sweep. A delayed start can only
-# refer to a box that already existed when the reaper tried to remove it.
-wait_for_box() {
-    child=$!
-    [[ -z $stopped ]] || kill -TERM "$child" 2>/dev/null || true
-    # A signal can end wait early. If the command is still running, wait for its own code.
-    while :; do
-        status=0
-        wait "$child" || status=$?
-        if ((status <= 128)) || ! kill -0 "$child" 2>/dev/null; then
-            break
-        fi
-    done
-    child=
-}
-
-"${launch[@]}" podman create "${box[@]}" "$image" "${run[@]}" >/dev/null &
-wait_for_box
-if [[ -n $stopped ]]; then
-    # Stopping during creation cancels the build even if Podman finished creating the box.
-    status=143
-elif ((status == 0)); then
-    "${launch[@]}" podman start --attach "$box_name" &
-    wait_for_box
-fi
+# A remote Podman can accept a request after the launcher dies, even after an older
+# checkout has reused the slot (Issue #1442). The box asks this launcher to let it run.
+# Send the check with the request so switching checkouts cannot change it. The Gradle
+# home is already shared with the box. Each request has its own random name there.
+request=$home/.gradle-box-$nonce
+guard=$(cat <<'BASH'
+request=$1
+shift
+: > "$request" || exit 125
+for ((n=0; n<100; n++)); do
+    if [[ -f $request.go ]]; then
+        rm -f "$request.go"
+        exec "$@"
+    fi
+    sleep 0.05
+done
+rm -f "$request"
+echo "gradle-box: no answer from the launcher. No build was started." >&2
+exit 125
+BASH
+)
+"${launch[@]}" podman run "${box[@]}" "$image" bash -c "$guard" gradle-box "$request" "${run[@]}" &
+child=$!
+[[ -z $stopped ]] || kill -TERM "$child" 2>/dev/null || true
+while [[ -z $stopped ]] && kill -0 "$child" 2>/dev/null; do
+    if [[ -f $request ]]; then
+        # A timed-out box may already have removed its request.
+        mv "$request" "$request.go" 2>/dev/null || true
+        break
+    fi
+    sleep 0.05
+done
+# A stop ends the wait early, with 128 and the signal: while the build still runs, wait again for its own code.
+while :; do
+    status=0
+    wait "$child" || status=$?
+    if ((status <= 128)) || ! kill -0 "$child" 2>/dev/null; then
+        break
+    fi
+done
+rm -f "$request" "$request.go"
 if ((status == 0)) && [[ -z $stopped ]]; then
     keep_downloads
 else
-    # --rm only acts on a box that ran. If removal fails, leave the owner file for the next
-    # launcher to retry by name, even if it cannot list boxes. Keep the build's exit code.
+    # A failed client can leave a box running. If removal fails, keep the owner
+    # for another waiter to retry and report the original exit code.
     remove_orphaned_box "$box_name" || owner_ticket=
 fi
 lost=$((($(stalled total) - stalled_before) / 1000000))

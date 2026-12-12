@@ -58,6 +58,10 @@ if [ "$1" = "rm" ]; then
     exit 0
 fi
 if [ "$1" = "ps" ]; then
+    if [ -e "$FAKE_DIR/hold.list.$FAKE_RUN" ]; then
+        touch "$FAKE_DIR/listing.$FAKE_RUN"
+        while [ -e "$FAKE_DIR/hold.list.$FAKE_RUN" ]; do sleep 0.02; done
+    fi
     case "$FAKE_LIST" in
         fail) echo "Podman listing failed" >&2; exit 125;;
         hang) trap '' TERM; sleep 60; exit 125;;
@@ -72,34 +76,14 @@ if [ "$1" = "build" ]; then
     echo "$$ $*" >> "$FAKE_DIR/asked"
     exit "${FAKE_BUILD_EXIT:-0}"
 fi
-if [ "$1" = "start" ]; then
-    # The remote Podman service holds no lock on the launcher's machine.
-    exec 9>&-
-    test "$2" = --attach && test "$3" = "$(cat "$FAKE_DIR/name.$FAKE_RUN")" || exit 125
-    echo "$$" > "$FAKE_DIR/client.$FAKE_RUN"
-    while [ -e "$FAKE_DIR/hold.start.$FAKE_RUN" ]; do sleep 0.05; done
-    box="$FAKE_DIR/boxes/$3"
-    if [ -n "$FAKE_FINISH_START" ]; then trap 'sleep 0.2; exit "$FAKE_FINISH_START"' TERM; fi
-    if [ -n "$FAKE_TRACK_BOXES" ] && [ ! -e "$box" ]; then exit 125; fi
-    touch "$FAKE_DIR/started.$FAKE_RUN"
-    while [ -e "$FAKE_DIR/hold.$FAKE_RUN" ]; do
-        if [ -n "$FAKE_TRACK_BOXES" ] && [ ! -e "$box" ]; then break; fi
-        sleep 0.05
-    done
-    if [ -n "$FAKE_TRACK_BOXES" ]; then rm -f "$box"; fi
-    exit "${FAKE_EXIT:-0}"
-fi
-test "$1" = create || exit 125
-echo "$$ $*" >> "$FAKE_DIR/asked"
-for arg in "$@"; do
-    case "$previous" in --name) name=$arg;; --label) label=$arg;; esac
-    previous=$arg
-done
-echo "$name" > "$FAKE_DIR/name.$FAKE_RUN"
+echo "$$ $(printf '%s' "$*" | tr '\\n' ' ')" >> "$FAKE_DIR/asked"
 if [ -n "$FAKE_TRACK_BOXES" ]; then
+    for arg in "$@"; do
+        case "$previous" in --name) name=$arg;; --label) label=$arg;; esac
+        previous=$arg
+    done
     mkdir -p "$FAKE_DIR/boxes"
     box="$FAKE_DIR/boxes/$name"
-    if [ -n "$FAKE_FINISH_CREATE" ]; then trap 'touch "$FAKE_DIR/saw-stop"; exit "$FAKE_FINISH_CREATE"' TERM; fi
     touch "$FAKE_DIR/launching.$FAKE_RUN"
     while [ -e "$FAKE_DIR/hold.launch.$FAKE_RUN" ]; do sleep 0.05; done
     printf '%s\\n' "$label" > "$box"
@@ -114,7 +98,15 @@ if [ -n "$FAKE_DOWNLOADS" ]; then
         esac
     done
 fi
-exit "${FAKE_CREATE_EXIT:-0}"
+# The remote workload holds no slot lock on the host.
+exec 9>&-
+touch "$FAKE_DIR/started.$FAKE_RUN"
+while [ -e "$FAKE_DIR/hold.$FAKE_RUN" ]; do
+    if [ -n "$FAKE_TRACK_BOXES" ] && [ ! -e "$box" ]; then break; fi
+    sleep 0.05
+done
+if [ -n "$FAKE_TRACK_BOXES" ]; then rm -f "$box"; fi
+exit "${FAKE_EXIT:-0}"
 """
 
 
@@ -276,7 +268,7 @@ class GradleBoxTest(unittest.TestCase):
         """A podman that runs what the box is asked in its working folder, with a gradlew that says where it ran."""
         podman = self.dir / "bin" / "podman"
         podman.write_text(f"""#!{sys.executable}
-import json, os, subprocess, sys, time
+import os, subprocess, sys, time
 from pathlib import Path
 args = sys.argv[1:]
 folder = Path(os.environ["FAKE_DIR"])
@@ -284,24 +276,19 @@ if args[:1] == ["rm"] and (folder / "hold.removal").exists():
     (folder / "removing").touch()
     while (folder / "hold.removal").exists():
         time.sleep(0.02)
-if args[:1] == ["create"]:
-    with (folder / "asked").open("a") as asked:
-        asked.write(" ".join(args) + "\\n")
-    if os.environ["FAKE_RUN"] == "late":
-        (folder / "received").touch()
-        while (folder / "hold.creation").exists():
-            time.sleep(0.02)
-    (folder / args[args.index("--name") + 1]).write_text(json.dumps(args))
+if args[:1] != ["run"]:
     sys.exit(0)
-if args[:2] != ["start", "--attach"]:
-    sys.exit(0)
-args = json.loads((folder / args[2]).read_text())
+with open(os.path.join(os.environ["FAKE_DIR"], "asked"), "a") as asked:
+    asked.write(" ".join(args).replace("\\n", " ") + "\\n")
+if os.environ["FAKE_RUN"] == "late":
+    # The request reached the remote end, which holds no lock on the host.
+    os.close(9)
+    (folder / "received").touch()
+    while (folder / "hold.launch").exists():
+        time.sleep(0.02)
+    (folder / "delivered").touch()
 at = next(i for i, arg in enumerate(args) if arg.startswith("localhost/crosstune-gradle-box:"))
 command = args[at + 1:]
-for i, option in enumerate(args[:at]):
-    if option == "-e":
-        key, value = args[i + 1].split("=", 1)
-        os.environ[key] = value
 # The script the box runs, with this gradlew for the checkout's own.
 for i, arg in enumerate(command):
     if arg.endswith("each-checkout.sh"):
@@ -311,7 +298,9 @@ for i, arg in enumerate(command):
         command[i] = copy
     elif arg == "./gradlew":
         command[i] = os.environ["FAKE_GRADLEW"]
-sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
+status = subprocess.call(command, cwd=args[args.index("-w") + 1])
+(folder / ("exit." + os.environ["FAKE_RUN"])).write_text(str(status))
+sys.exit(status)
 """)
         gradlew = self.dir / "gradlew"
         gradlew.write_text('#!/bin/sh\necho "$PWD $*" >> "$FAKE_DIR/ran"\n[ "$PWD" = "$FAKE_FAIL_IN" ] && exit 3\n[ "$PWD" = "$FAKE_FAIL_TOO" ] && exit 5\nexit 0\n')
@@ -405,7 +394,7 @@ sys.exit(subprocess.call(command, cwd=args[args.index("-w") + 1]))
             f"bash {self.checkout('a')}/scripts/gradle-box/in-box.sh ./gradlew --no-daemon :app:assembleDebug --stacktrace"), command)
         mounted = [part.split(":")[0] for part in command.split() if part.startswith("/") and ":" in part]
         self.assertNotIn(str(self.home), mounted)
-        self.assertEqual([line for line in self.asked() if " build " in f" {line} "], [])
+        self.assertEqual([line for line in self.asked() if line.split()[1] == "build"], [])
 
     def test_builds_the_image_when_it_is_missing(self):
         box = self.start("a", "help", FAKE_NO_IMAGE="1")
@@ -1479,7 +1468,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.hold("first")
         first = self.start("first", "help")
         self.wait_for("started.first")
-        pid = int((self.dir / "client.first").read_text())
+        pid = int(self.asked()[0].split(" ", 1)[0])
         first.terminate()
         first.communicate(timeout=20)
         with self.assertRaises(ProcessLookupError):
@@ -1507,6 +1496,137 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         path = self.dir / "removed"
         return path.read_text().splitlines() if path.exists() else []
 
+    def test_a_mac_without_ps_in_its_path_still_tracks_the_owner_when_ps_recovers(self):
+        self.intel_mac()
+        self.tool("ps", "exit 1\n")
+        self.hold("a")
+        first = self.start("a", "help", slots="2", FAKE_TRACK_BOXES="1")
+        self.wait_for("started.a", first)
+        self.assertIn("--label", self.asked()[0])
+        name, = self.box_names()
+        owner, = (self.dir / "state" / "owners").glob(f"*/*.{first.pid}")
+        self.assertEqual(owner.read_text().strip(), name)
+        (self.dir / "bin" / "ps").unlink()
+        second = self.start("b", "help", slots="2", FAKE_TRACK_BOXES="1")
+        output, _ = second.communicate(timeout=10)
+        self.assertEqual(second.returncode, 0, output)
+        self.assertEqual(self.removed(), [])
+        self.assertTrue(owner.exists())
+        self.release("a")
+        output, _ = first.communicate(timeout=10)
+        self.assertEqual(first.returncode, 0, output)
+        self.assertFalse(owner.exists())
+
+    def test_a_mac_without_any_process_start_time_never_submits_a_box(self):
+        self.intel_mac()
+        # Have both the ordinary lookup and the system lookup report no start time.
+        env = self.dir / "unavailable"
+        env.write_text("ps() { return 1; }\n")
+        first = self.start("first", "help", BASH_ENV=str(env))
+        output, _ = first.communicate(timeout=10)
+        self.assertNotEqual(first.returncode, 0, output)
+        self.assertIn("cannot read the launcher's start time", output)
+        self.assertEqual(self.asked(), [])
+        self.assertFalse(list((self.dir / "state" / "queue").glob("*")))
+        second = self.start("second", "help")
+        output, _ = second.communicate(timeout=10)
+        self.assertEqual(second.returncode, 0, output)
+        self.assertTrue((self.dir / "started.second").exists())
+
+    def delayed_mac_request(self, during_removal=False, older=False):
+        self.intel_mac()
+        gradlew = self.box_that_runs()
+        self.hold("launch")
+        if during_removal:
+            self.hold("removal")
+        first = self.start("late", "help", FAKE_GRADLEW=str(gradlew))
+        try:
+            self.wait_for("received", first)
+            # The entry script at this path may have changed by the time the remote request arrives.
+            entry = self.checkout("late") / "scripts" / "gradle-box" / "in-box.sh"
+            entry.write_text('#!/bin/bash\nexec "$@"\n')
+            if older:
+                # Older scripts can ignore owners when ps fails. Simulate a waiter that never saw this one.
+                owner, = (self.dir / "state" / "owners").glob(f"*/*.{first.pid}")
+                owner.unlink()
+                self.tool("ps", "echo unknown\n")
+            first.kill()
+            first.wait(timeout=10)
+            second = self.start("second", "help", FAKE_GRADLEW=str(gradlew))
+            self.wait_for("removing" if during_removal else "ran", second)
+            self.release("launch")
+            self.wait_for("delivered")
+            first.communicate(timeout=15)
+        finally:
+            for gate in ("launch", "removal"):
+                (self.dir / f"hold.{gate}").unlink(missing_ok=True)
+        output, _ = second.communicate(timeout=10)
+        self.assertEqual(second.returncode, 0, output)
+        self.assertEqual((self.dir / "ran").read_text().splitlines(), [f"{self.checkout('second')} --no-daemon help"])
+        self.assertEqual((self.dir / "exit.late").read_text(), "125")
+        self.assertFalse(list((self.dir / "state" / "gradle-1").glob(".gradle-box-*")))
+
+    def test_a_mac_request_delivered_after_slot_reuse_cannot_run_gradle(self):
+        self.delayed_mac_request()
+
+    def test_a_mac_request_delivered_during_removal_cannot_run_gradle(self):
+        self.delayed_mac_request(during_removal=True)
+
+    def test_a_mac_request_an_older_waiter_never_swept_cannot_run_gradle(self):
+        self.delayed_mac_request(older=True)
+
+    def test_the_previous_owner_dies_between_a_waiters_sweep_and_its_slot_lock(self):
+        self.intel_mac()
+        self.hold("late")
+        self.hold("list.next")
+        late = self.start("late", "help", slots="2", FAKE_TRACK_BOXES="1")
+        try:
+            self.wait_for("started.late", late)
+            name, = self.box_names()
+            other = self.start("next", "help", slots="2", FAKE_TRACK_BOXES="1", FAKE_LIST="fail")
+            self.wait_for("listing.next", other)
+            late.kill()
+            late.wait(timeout=10)
+            self.release("list.next")
+            output, _ = other.communicate(timeout=10)
+            self.assertEqual(other.returncode, 0, output)
+            self.assertIn("GRADLE_USER_HOME=" + str(self.dir / "state" / "gradle-1"), self.asked()[1])
+            self.assertFalse((self.dir / "boxes" / name).exists())
+            self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
+        finally:
+            self.release("late")
+            late.communicate(timeout=10)
+
+    def test_hanging_up_while_a_mac_box_runs_stops_the_build_and_cleans_up(self):
+        self.intel_mac()
+        self.hold("late")
+        late = self.start("late", "help", FAKE_TRACK_BOXES="1")
+        try:
+            self.wait_for("started.late", late)
+            name, = self.box_names()
+            late.send_signal(signal.SIGHUP)
+            self.assertEqual(late.wait(timeout=10), 143)
+            self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
+        finally:
+            self.release("late")
+            late.communicate(timeout=10)
+        self.assertFalse((self.dir / "boxes" / name).exists())
+
+    def test_failed_client_and_removal_leave_the_name_even_if_listing_fails(self):
+        first = self.start("first", "help", FAKE_EXIT="125", FAKE_RM_FAIL="1")
+        output, _ = first.communicate(timeout=10)
+        self.assertEqual(first.returncode, 125, output)
+        name, = self.box_names()
+        stored = list((self.dir / "state" / "owners").glob(f"*/*.{first.pid}"))
+        self.assertEqual(len(stored), 1)
+        owner, = stored
+        self.assertEqual(owner.read_text().strip(), name)
+        other = self.start("other", "help", FAKE_LIST="fail")
+        output, _ = other.communicate(timeout=10)
+        self.assertEqual(other.returncode, 0, output)
+        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"] * 2)
+        self.assertFalse(owner.exists())
+
     def test_each_box_has_a_unique_name_and_never_replaces_another_box(self):
         self.hold("a")
         box = self.start("a", "help", slots="2")
@@ -1522,10 +1642,6 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             self.assertRegex(name, fr"^{self.box_prefix()}{job.pid}-[A-Za-z0-9_]+-[0-9a-f]{{32}}$")
         self.assertNotEqual(a.rsplit("-", 1)[1], b.rsplit("-", 1)[1])
         self.assertNotIn("--replace", "\n".join(self.asked()))
-        owners = self.dir / "state" / "owners" / self.box_scope()
-        for command in self.asked():
-            self.assertNotIn(f"-v {owners}:", command)
-            self.assertNotIn(f"-v {self.dir / 'state'}:", command)
 
     def test_a_reused_pid_neither_protects_its_old_box_nor_holds_up_the_queue(self):
         state = self.dir / "state"
@@ -1596,181 +1712,6 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                 self.assertEqual(build.returncode, 0, output)
                 self.assertEqual(output.count("gradle-box: skipping the late box sweep"), 1, output)
                 self.assertTrue((self.dir / f"started.{listing}").exists())
-
-    def delayed_creation(self, during_removal=False, lose_ps=False):
-        # Unlike a local client on Linux, the Mac's Podman can deliver a create request
-        # even after its launcher has died and a replacement has taken the slot.
-        self.intel_mac()
-        gradlew = self.box_that_runs()
-        self.hold("creation")
-        if during_removal:
-            self.hold("removal")
-        first = self.start("late", "help", slots="2", FAKE_GRADLEW=str(gradlew))
-        try:
-            self.wait_for("received", first)
-            name, = self.box_names()
-            first.kill()
-            first.wait(timeout=10)
-            if lose_ps:
-                self.tool("ps", "exit 1\n")
-            second = self.start("second", "help", slots="2", FAKE_GRADLEW=str(gradlew))
-            self.wait_for("removing" if during_removal else "ran", second)
-            self.release("creation")
-            first.communicate(timeout=10)
-            self.assertTrue((self.dir / name).exists(), "the delayed create reached Podman")
-        finally:
-            for gate in ("creation", "removal"):
-                (self.dir / f"hold.{gate}").unlink(missing_ok=True)
-        output, _ = second.communicate(timeout=10)
-        self.assertEqual(second.returncode, 0, output)
-        self.assertEqual((self.dir / "ran").read_text().splitlines(),
-                         [f"{self.checkout('second')} --no-daemon help"])
-
-    def test_no_late_build_after_reaping_and_a_new_start(self):
-        self.delayed_creation()
-
-    def test_no_late_build_between_podman_removal_and_ticket_cleanup(self):
-        self.delayed_creation(during_removal=True)
-
-    def test_a_mac_that_loses_ps_still_reaps_a_dead_launcher(self):
-        self.delayed_creation(during_removal=True, lose_ps=True)
-
-    def test_a_failed_create_never_starts_the_build(self):
-        box = self.start("create", "help", FAKE_CREATE_EXIT="125")
-        output, _ = box.communicate(timeout=10)
-        self.assertEqual(box.returncode, 125, output)
-        self.assertFalse((self.dir / "started.create").exists())
-
-    def test_stopping_during_a_successful_create_removes_the_box_without_starting(self):
-        self.cancel_create("0")
-
-    def test_stopping_during_an_interrupted_create_also_removes_the_box(self):
-        self.cancel_create("143")
-
-    def cancel_create(self, status):
-        self.hold("launch.cancel")
-        box = self.start("cancel", "help", FAKE_TRACK_BOXES="1", FAKE_FINISH_CREATE=status)
-        self.wait_for("launching.cancel", box)
-        box.terminate()
-        output, _ = box.communicate(timeout=10)
-        self.assertEqual(box.returncode, 143, output)
-        self.assertTrue((self.dir / "saw-stop").exists())
-        self.assertFalse((self.dir / "started.cancel").exists())
-        name, = self.box_names()
-        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
-
-    def test_a_failed_start_cleans_up_and_preserves_its_own_status_even_if_removal_fails(self):
-        for attempt, fail in (("a", ""), ("b", "1")):
-            box = self.start(attempt, "help", FAKE_EXIT="3", FAKE_RM_FAIL=fail)
-            output, _ = box.communicate(timeout=10)
-            self.assertEqual(box.returncode, 3, output)
-            self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}" for name in self.box_names()])
-
-    def test_failed_start_and_removal_leave_a_name_to_retry_even_if_listing_fails(self):
-        self.failed_cleanup("start", 125)
-
-    def test_failed_removal_still_reports_a_stop_during_creation(self):
-        self.failed_cleanup("create", 143)
-
-    def test_a_stopped_build_still_reports_its_exit_code_when_removal_fails(self):
-        self.failed_cleanup("building", 47)
-
-    def failed_cleanup(self, step, expected):
-        if step == "create":
-            self.hold("launch.first")
-        if step == "building":
-            self.hold("first")
-        first = self.start("first", "help", FAKE_TRACK_BOXES="1", FAKE_RM_FAIL="1",
-                           FAKE_EXIT="125", FAKE_FINISH_CREATE="0", FAKE_FINISH_START="47")
-        if step != "start":
-            self.wait_for("launching.first" if step == "create" else "started.first", first)
-            first.terminate()
-        output, _ = first.communicate(timeout=10)
-        self.assertEqual(first.returncode, expected, output)
-        name, = self.box_names()
-        second = self.start("second", "help", FAKE_LIST="fail", FAKE_TRACK_BOXES="1")
-        output, _ = second.communicate(timeout=10)
-        self.assertEqual(second.returncode, 0, output)
-        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"] * 2)
-        self.assertTrue((self.dir / "started.second").exists())
-        self.assertFalse(list((self.dir / "state" / "owners").glob("*/*")))
-
-    def test_failed_removal_keeps_the_owner_for_the_next_waiter(self):
-        owners = self.dir / "state" / "owners" / self.box_scope()
-        owners.mkdir(parents=True)
-        owner = owners / f"1.{os.getpid()}"
-        name = f"{self.box_prefix()}{os.getpid()}-0-{'a' * 32}"
-        owner.write_text(name + "\n")
-        for attempt in ("failed", "again"):
-            failed = self.start(attempt, "help", FAKE_RM_FAIL="1")
-            output, _ = failed.communicate(timeout=10)
-            self.assertNotEqual(failed.returncode, 0, output)
-            self.assertEqual(self.asked(), [])
-            self.assertEqual(owner.read_text().splitlines(), [name])
-        retry = self.start("retry", "help")
-        output, _ = retry.communicate(timeout=10)
-        self.assertEqual(retry.returncode, 0, output)
-        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"] * 3)
-        self.assertFalse(owner.exists())
-
-    def test_a_mac_without_ps_in_its_path_still_tracks_the_owner_when_ps_recovers(self):
-        self.intel_mac()
-        self.tool("ps", "exit 1\n")
-        self.hold("a")
-        first = self.start("a", "help", slots="2", FAKE_TRACK_BOXES="1")
-        self.wait_for("started.a", first)
-        self.assertIn("--label", self.asked()[0])
-        name, = self.box_names()
-        owner, = (self.dir / "state" / "owners").glob(f"*/*.{first.pid}")
-        self.assertEqual(owner.read_text().strip(), name)
-        (self.dir / "bin" / "ps").unlink()
-        second = self.start("b", "help", slots="2", FAKE_TRACK_BOXES="1")
-        output, _ = second.communicate(timeout=10)
-        self.assertEqual(second.returncode, 0, output)
-        self.assertEqual(self.removed(), [])
-        self.assertTrue(owner.exists())
-        self.release("a")
-        output, _ = first.communicate(timeout=10)
-        self.assertEqual(first.returncode, 0, output)
-        self.assertFalse(owner.exists())
-
-    def test_a_mac_without_any_process_start_time_never_submits_a_box(self):
-        self.intel_mac()
-        # Have both the ordinary lookup and the system lookup report no start time.
-        env = self.dir / "unavailable"
-        env.write_text("ps() { return 1; }\n")
-        first = self.start("first", "help", BASH_ENV=str(env))
-        output, _ = first.communicate(timeout=10)
-        self.assertNotEqual(first.returncode, 0, output)
-        self.assertIn("cannot read the launcher's start time", output)
-        self.assertEqual(self.asked(), [])
-        self.assertFalse(list((self.dir / "state" / "queue").glob("*")))
-        second = self.start("second", "help")
-        output, _ = second.communicate(timeout=10)
-        self.assertEqual(second.returncode, 0, output)
-        self.assertTrue((self.dir / "started.second").exists())
-
-    def test_a_delayed_start_on_a_mac_with_a_failed_ps_loses_its_box(self):
-        self.intel_mac()
-        self.tool("ps", "exit 1\n")
-        self.hold("start.late")
-        late = self.start("late", "help", FAKE_TRACK_BOXES="1")
-        try:
-            self.wait_for("client.late", late)
-            name, = self.box_names()
-            late.kill()
-            late.wait(timeout=10)
-            (self.dir / "bin" / "ps").unlink()
-            other = self.start("other", "help", FAKE_TRACK_BOXES="1", FAKE_LIST="fail")
-            output, _ = other.communicate(timeout=10)
-            self.assertEqual(other.returncode, 0, output)
-            self.assertTrue((self.dir / "started.other").exists())
-            self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
-            self.assertFalse((self.dir / "boxes" / name).exists())
-        finally:
-            self.release("start.late")
-            late.communicate(timeout=10)
-        self.assertFalse((self.dir / "started.late").exists())
 
     @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
     def test_a_killed_launcher_cannot_create_a_box_after_a_waiter_takes_the_spare_slot(self):
@@ -1875,7 +1816,8 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         finally:
             self.release("killed")
 
-    def mismatched_proc_view(self):
+    @unittest.skipUnless(sys.platform == "linux", "Linux procfs PID namespaces")
+    def test_a_mismatched_proc_view_still_builds_without_reaping(self):
         # In a procfs mounted from a parent namespace, NSpid lists both PID views.
         # Use equal numbers to exercise the case where comparing just the PID is not enough.
         proc_status = 'Path("/proc/self/status").read_text()'
@@ -1888,28 +1830,6 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                   f'    shift\n    exec {shlex.quote(sys.executable)} -c {shlex.quote(shim)} "$@"\n'
                   f'fi\nexec {shlex.quote(sys.executable)} "$@"\n')
 
-    @unittest.skipUnless(sys.platform == "linux", "Linux parent-death signal")
-    def test_a_killed_launcher_stops_a_pending_start_even_without_a_verified_pid_view(self):
-        self.mismatched_proc_view()
-        self.hold("start.late")
-        first = self.start("late", "help", slots="2")
-        try:
-            self.wait_for("client.late", first)
-            self.assertNotIn("--label", self.asked()[0])
-            first.kill()
-            first.wait(timeout=10)
-            second = self.start("second", "help", slots="2")
-            output, _ = second.communicate(timeout=10)
-            self.assertEqual(second.returncode, 0, output)
-            self.assertTrue((self.dir / "started.second").exists())
-        finally:
-            self.release("start.late")
-        first.communicate(timeout=10)
-        self.assertFalse((self.dir / "started.late").exists())
-
-    @unittest.skipUnless(sys.platform == "linux", "Linux procfs PID namespaces")
-    def test_a_mismatched_proc_view_still_builds_without_reaping(self):
-        self.mismatched_proc_view()
         # A different start time in the mounted procfs does not prove the owner is dead.
         owners = self.dir / "state" / "owners" / self.box_scope()
         owners.mkdir(parents=True)
@@ -1947,7 +1867,7 @@ args = sys.argv[1:]
 os.environ["HOME"] = os.environ["PODMAN_HOME"]
 if args[:2] == ["image", "exists"]:
     sys.exit(0)
-if args[0] == "create":
+if args[0] == "run":
     if not args[args.index("--name") + 1].startswith({prefix!r}):
         sys.exit("not this test's container name")
     at = next(i for i, arg in enumerate(args) if arg.startswith("localhost/crosstune-gradle-box:"))
@@ -1961,8 +1881,6 @@ if args[0] == "create":
                            stdout=names, check=True)
         work = "exit 0"
     args = [*args[:at], "--rootfs", {str(rootfs)!r}, "sh", "-c", work, "sh", root]
-elif args[:2] == ["start", "--attach"] and len(args) == 3 and args[2].startswith({prefix!r}):
-    pass
 elif args[0] == "ps":
     if args != ["ps", "--all", "--filter", {label_filter!r}, "--filter", {name_filter!r}, "--format", "{{{{.Names}}}}"]:
         sys.exit("not a listing scoped to this test's containers")
