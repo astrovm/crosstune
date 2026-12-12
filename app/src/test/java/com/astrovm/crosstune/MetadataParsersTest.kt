@@ -1142,6 +1142,18 @@ class MetadataParsersTest {
     }
 
     @Test
+    fun deezerPlaylistRowsKeepEachEditionAndLeaveInvalidFlagsUnknown() {
+        val tracks = """[
+            {"title":"Song","explicit_lyrics":false},
+            {"title":"Song","explicit_lyrics":true},
+            {"title":"Other","explicit_lyrics":"no"},
+            {"title":"Last"}
+        ]"""
+        val playlist = MetadataParsers.deezer(json("""{"title":"Mix","tracks":{"data":$tracks}}"""), ItemType.PLAYLIST)
+        assertEquals(listOf(false, true, null, null), playlist?.tracks?.map { it.explicit })
+    }
+
+    @Test
     fun deezerPlaylistRowsKeepAnInstrumentalAlbumOnlyWhenItsNameSaysSo() {
         val tracks = """[{"title":"A","link":"https://www.deezer.com/track/456","album":{"title":"Album (Instrumentals)"}},{"title":"B","album":{"title":"Album"}},{"title":"C"}]"""
         val listed = checkNotNull(MetadataParsers.deezer(json("""{"title":"Mix","tracks":{"data":$tracks}}"""), ItemType.PLAYLIST)).tracks

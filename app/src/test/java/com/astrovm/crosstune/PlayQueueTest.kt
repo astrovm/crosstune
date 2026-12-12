@@ -666,7 +666,7 @@ class PlayQueueTest {
             phone.inApp(tidal).value = changed
             lookup.complete("https://tidal.com/browse/track/2")
             assertTrue(phone.songsAsked.isEmpty())
-            queue.stop()
+            assertFalse(file.exists())
         }
     }
 
@@ -712,15 +712,32 @@ class PlayQueueTest {
 
     @Test
     fun aDifferentTidalRecordingWithoutAQueueNumberOverridesTheSkip() {
+        finishSkipWithRecording("$tidal:TRACK::166")
+        assertTrue(phone.songsAsked.isEmpty())
+        assertFalse(file.exists())
+    }
+
+    @Test
+    fun losingTheQueueNumberForTheSameTidalRecordingStillLetsTheSkipFinish() {
+        finishSkipWithRecording("$tidal:TRACK::155")
+        assertEquals(listOf(tracks[1] to tidal), phone.songsAsked)
+    }
+
+    @Test
+    fun losingBothTidalNumbersDuringTheLookupStillLetsTheSkipFinish() {
+        finishSkipWithRecording(null)
+        assertEquals(listOf(tracks[1] to tidal), phone.songsAsked)
+    }
+
+    private fun finishSkipWithRecording(recordingId: String?) {
         val lookup = CompletableDeferred<String?>()
         val queue = PlayQueue(phone, { _, _ -> null }, { _, _ -> lookup.await() }, file, scope, Dispatchers.Unconfined)
         queue.playingInTidal()
         val first = tracks.first().copy(recordingId = "$tidal:TRACK::155")
         phone.inApp(tidal).value = AppPlays(first, 155)
         queue.skipping(phone).skipFrom(1)
-        phone.inApp(tidal).value = AppPlays(first.copy(recordingId = "$tidal:TRACK::166"), null)
+        phone.inApp(tidal).value = AppPlays(first.copy(recordingId = recordingId), null)
         lookup.complete("https://tidal.com/browse/track/2")
-        assertTrue(phone.songsAsked.isEmpty())
     }
 
     @Test
