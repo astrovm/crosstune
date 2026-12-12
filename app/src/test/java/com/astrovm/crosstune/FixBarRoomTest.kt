@@ -3,10 +3,12 @@ package com.astrovm.crosstune
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Looper
 import android.view.View
 import org.robolectric.Shadows.shadowOf
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.foundation.ScrollState
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.click
@@ -238,24 +240,45 @@ class FixBarRoomTest {
     @Test
     @Config(qualifiers = "en-w411dp-h731dp", fontScale = 1f)
     fun floatingPlayAllStaysAboveTheNavigationBar() {
+        val (_, floating) = scrollPlaylist()
+        assertWhole(floating, "Play all")
+        val bottom = bounds(compose.onRoot()).bottom - 48
+        assertTrue("Play all at ${bounds(floating)} under navigation from $bottom", bounds(floating).bottom <= bottom)
+        assertTrue("Recent must scroll clear of Play all", bounds(song(0)).bottom <= bounds(floating).top)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h156dp", fontScale = 1f)
+    fun undoOnAShortPlaylistScreenClearsTheStatusBar() {
+        val (state, play) = scrollPlaylist()
+        scrollPage(100_000f)
+        assertWhole(play, "Play all at the end of the list")
+        assertTrue(bounds(play).bottom <= bounds(compose.onRoot()).bottom - 48)
+        val undo = HistoryUndo(state.value.history, removedOne = false)
+        state.value = state.value.copy(history = emptyList(), historyUndo = undo)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        val button = compose.onNode(hasText(string(R.string.undo_button)) and hasClickAction())
+        assertWhole(button, "Undo")
+        assertTrue("Undo at ${bounds(button)} under the status bar", bounds(button).top >= 24)
+    }
+
+    private fun scrollPlaylist(): Pair<MutableState<UiState>, SemanticsNodeInteraction> {
         val url = "https://open.spotify.com/playlist/1"
         val playlist = MusicLink(MusicService.SPOTIFY, ItemType.PLAYLIST, "1", url)
-        val list = MusicMetadata("List", "", ItemType.PLAYLIST, url = url, tracks = List(40) { MusicMetadata("Song $it", "Band") })
-        val state = UiState(link = playlist, result = list, installed = setOf(MusicService.YOUTUBE_MUSIC), canFollowApps = true)
-        show(mutableStateOf(state), navigation = 48)
+        val list = MusicMetadata("List", "", ItemType.PLAYLIST, url = url, tracks = List(40) { MusicMetadata("Track $it", "Band") })
+        val state = mutableStateOf(UiState(link = playlist, result = list, installed = setOf(MusicService.YOUTUBE_MUSIC), canFollowApps = true, history = recent(1)))
+        show(state, navigation = 48)
         scrollPage(100_000f)
         val app = ApplicationProvider.getApplicationContext<Context>()
         val play = app.getString(R.string.play_all_in, string(R.string.target_youtube_music))
         val buttons = compose.onAllNodes(hasContentDescription(play) and hasClickAction())
         compose.waitUntil(5_000) {
-            shadowOf(android.os.Looper.getMainLooper()).idle()
+            shadowOf(Looper.getMainLooper()).idle()
             buttons.fetchSemanticsNodes().size == 2
         }
         compose.waitForIdle()
-        val floating = buttons[1]
-        assertWhole(floating, "Play all")
-        val bottom = bounds(compose.onRoot()).bottom - 48
-        assertTrue("Play all at ${bounds(floating)} under navigation from $bottom", bounds(floating).bottom <= bottom)
+        return state to buttons[1]
     }
 
     @Test

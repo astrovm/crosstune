@@ -1114,8 +1114,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
     if (undo != null) HistoryUndoEffect(undo, actions, snackbar)
     // A long list's main button scrolls away with the card, so a floating one stands in for it.
     var mainButtonShown by remember { mutableStateOf(true) }
-    val songList = state.result?.takeIf { state.isSongList && it.tracks.isNotEmpty() }
-
+    val songList = state.result?.takeIf { state.isSongList }
     val bar = state.playingBarContent()
     // What an app plays with no song named is listened to only while its bar is on screen.
     val naming = bar is PlayingUnnamed
@@ -1129,13 +1128,14 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
     val fixPlace = rememberFixBarPlace(shown = toFix > 0, playing = bar != null, scroll = scroll, next = linkFocus)
     val fixBarInPage = toFix > 0 && fixPlace.inPage
     val nav = WindowInsets.navigationBars.getBottom(LocalDensity.current)
+    val floats = songList != null && fixPlace.canFloatPlayButton(nav)
     Page(
         title = stringResource(R.string.app_name),
         titleLeading = { AppLogo() },
         actions = { MainTopActions(state, actions, onOpenPractice, onOpenSettings) },
         bottomBar = { MainBottomBar(toFix, fixBarInPage, bar, fixPlace, actions) },
         snackbarHost = { SnackbarHost(snackbar) },
-        floatingActionButton = { songList?.let { PlayButton(it, state, actions, visible = !mainButtonShown) } },
+        floatingActionButton = { if (floats) PlayButton(songList, state, actions, visible = !mainButtonShown) },
         scrollState = scroll,
         room = fixPlace.page,
         scrolling = fixPlace.scrolling,
@@ -1171,6 +1171,8 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
             )
         }
         MainHistorySection(state, actions)
+        // Leave the last song clear of Play all. Where it and Undo can't stack, put Play all at the end instead.
+        songList?.let { PlaylistEnd(it, state, actions, floats, visible = !mainButtonShown) }
     }
 }
 
@@ -1234,8 +1236,6 @@ private fun MainResultSection(state: UiState, actions: ScreenActions, onMainButt
             Column {
                 ResultCard(it, state, actions, onMainButtonShown = onMainButtonShown)
                 if (it.tracks.isNotEmpty()) PlaylistSongs(it, state, actions)
-                // Room to scroll the last song out from under the floating button.
-                if (state.isSongList) Spacer(Modifier.height(72.dp))
             }
         }
     }
@@ -2868,5 +2868,23 @@ private fun PracticeButton(due: Int, onClick: () -> Unit) {
         }
     ) {
         IconButton(onClick = onClick, modifier = Modifier.returnsFocus(Screen.PRACTICE_LIST)) { AppIcon(R.drawable.ic_school, contentDescription = description) }
+    }
+}
+
+private val PlayButtonRoom = 72.dp
+
+/** Room for the floating button and an Undo message of its own height above it. */
+@Composable
+private fun FixBarPlace.canFloatPlayButton(nav: Int): Boolean =
+    room - maxOf(nav, playingHeight) >= with(LocalDensity.current) { (PlayButtonRoom * 2).roundToPx() }
+
+@Composable
+private fun PlaylistEnd(list: MusicMetadata, state: UiState, actions: ScreenActions, floats: Boolean, visible: Boolean) {
+    if (floats) {
+        Spacer(Modifier.height(PlayButtonRoom))
+    } else {
+        Box(Modifier.fillMaxWidth().lastRow(), contentAlignment = Alignment.Center) {
+            PlayButton(list, state, actions, visible)
+        }
     }
 }
