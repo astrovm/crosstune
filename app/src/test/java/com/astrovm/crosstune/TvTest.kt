@@ -334,12 +334,36 @@ class TvTest {
         composeRule.onNodeWithText("Verse 49").assertIsDisplayed().assertIsSelected()
     }
 
+    @Test
+    fun aPausedSeekAfterTimingCanReturnToTheSameRowNumberWithOtherWords() = withRetimedLyrics { retime, seek ->
+        composeRule.onNodeWithText("Verse 2").assertIsSelected()
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Verse 35"))
+        retime()
+        seek(3_000)
+        composeRule.onNodeWithText("Verse 3").assertIsSelected().assertIsDisplayed()
+    }
+
+    @Test
+    fun aFocusedVerseKeepsTheRemoteAfterTimingAndWritingInJapanese() = withRetimedLyrics(restore = true) { write, _ ->
+        val line = composeRule.onNodeWithText("kimi to aruku michi de")
+        line.performScrollTo().requestFocus()
+        line.assertIsFocused()
+        write()
+        composeRule.onNodeWithText("君と歩く道で").assertIsFocused().performKeyInput { pressKey(Key.DirectionDown) }
+        composeRule.onNodeWithText("僕はずっと待っているよ").assertIsFocused()
+    }
+
     private fun withRetimedLyrics(
         untimed: Boolean = false,
         earlier: Boolean = false,
+        restore: Boolean = false,
         check: (retime: () -> Unit, seek: (Long) -> Unit) -> Unit
     ) {
-        val rough = (0 until 60).map { LyricLine(it * 1000L, if (it == 1) "" else "Verse $it") }
+        val japanese = listOf("明日の空は青いから", "君と歩く道で", "僕はずっと待っているよ")
+        val rough = if (restore) {
+            listOf("ashita no sora wa aoi kara", "kimi to aruku michi de", "boku wa zutto matte iru yo")
+                .mapIndexed { i, text -> LyricLine(i * 1_000L, text) }
+        } else (0 until 60).map { LyricLine(it * 1000L, if (it == 1) "" else "Verse $it") }
         val state = mutableStateOf(UiState(
             phone = Phone.TV,
             lyricsFor = MusicMetadata("On the coast", "Band"),
@@ -354,14 +378,16 @@ class TvTest {
             screen.get().setContent { CrosstuneTheme { CrosstuneScreen(state.value, ScreenActions()) } }
             composeRule.waitForIdle()
             check({
-                val timed = rough.filter { it.text.isNotEmpty() }.map {
+                val timed = if (restore) rough.mapIndexed { i, line -> line.copy(text = japanese[i]) }
+                else rough.filter { it.text.isNotEmpty() }.map {
                     if (earlier && it.text == "Verse 3") it.copy(timeMs = 2_400) else it
                 }
                 composeRule.runOnIdle {
                     val help = state.value.learning
                     state.value = state.value.copy(
                         lyricLines = timed, lyrics = timed.joinToString("\n") { it.text }, lyricsTimedByEar = false,
-                        learning = help.copy(translations = help.translations.filterIndexed { i, _ -> i != 1 })
+                        learning = if (restore) Learning(script = Script.JAPANESE, fromRomaji = true)
+                        else help.copy(translations = help.translations.filterIndexed { i, _ -> i != 1 })
                     )
                 }
                 composeRule.waitForIdle()
