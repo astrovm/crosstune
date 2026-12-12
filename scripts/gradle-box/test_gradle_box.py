@@ -95,7 +95,7 @@ echo "$name" > "$FAKE_DIR/name.$FAKE_RUN"
 if [ -n "$FAKE_TRACK_BOXES" ]; then
     mkdir -p "$FAKE_DIR/boxes"
     box="$FAKE_DIR/boxes/$name"
-    if [ -n "$FAKE_FINISH_CREATE" ]; then trap 'touch "$FAKE_DIR/saw-stop"; exit 0' TERM; fi
+    if [ -n "$FAKE_FINISH_CREATE" ]; then trap 'touch "$FAKE_DIR/saw-stop"; exit "$FAKE_FINISH_CREATE"' TERM; fi
     touch "$FAKE_DIR/launching.$FAKE_RUN"
     while [ -e "$FAKE_DIR/hold.launch.$FAKE_RUN" ]; do sleep 0.05; done
     printf '%s\\n' "$label" > "$box"
@@ -1637,8 +1637,14 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertFalse((self.dir / "started.create").exists())
 
     def test_stopping_during_a_successful_create_removes_the_box_without_starting(self):
+        self.cancel_create("0")
+
+    def test_stopping_during_an_interrupted_create_also_removes_the_box(self):
+        self.cancel_create("143")
+
+    def cancel_create(self, status):
         self.hold("launch.cancel")
-        box = self.start("cancel", "help", FAKE_TRACK_BOXES="1", FAKE_FINISH_CREATE="1")
+        box = self.start("cancel", "help", FAKE_TRACK_BOXES="1", FAKE_FINISH_CREATE=status)
         self.wait_for("launching.cancel", box)
         box.terminate()
         output, _ = box.communicate(timeout=10)
@@ -1647,6 +1653,13 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertFalse((self.dir / "started.cancel").exists())
         name, = self.box_names()
         self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
+
+    def test_a_failed_start_cleans_up_and_preserves_its_own_status_even_if_removal_fails(self):
+        for attempt, fail in (("a", ""), ("b", "1")):
+            box = self.start(attempt, "help", FAKE_EXIT="3", FAKE_RM_FAIL=fail)
+            output, _ = box.communicate(timeout=10)
+            self.assertEqual(box.returncode, 3, output)
+            self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}" for name in self.box_names()])
 
     def test_failed_removal_keeps_the_owner_for_the_next_waiter(self):
         owners = self.dir / "state" / "owners" / self.box_scope()

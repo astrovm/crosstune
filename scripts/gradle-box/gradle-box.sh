@@ -613,15 +613,21 @@ wait_for_box() {
 
 "${launch[@]}" podman create "${box[@]}" "$image" "${run[@]}" >/dev/null &
 wait_for_box
-if ((status == 0)); then
-    if [[ -n $stopped ]]; then
-        remove_orphaned_box "$box_name"
-        return 143
-    fi
+if ((status == 0)) && [[ -z $stopped ]]; then
     "${launch[@]}" podman start --attach "$box_name" &
     wait_for_box
 fi
-((status != 0)) || keep_downloads
+# A signal can interrupt wait just as create finishes, or before start reaches Podman.
+# --rm only removes a box that actually ran. Removal also works if there is no box left.
+if [[ -n $stopped ]]; then
+    remove_orphaned_box "$box_name"
+    return 143
+fi
+if ((status == 0)); then
+    keep_downloads
+else
+    remove_orphaned_box "$box_name" || return "$status"
+fi
 lost=$((($(stalled total) - stalled_before) / 1000000))
 if ((lost >= 5)); then
     echo "gradle-box: the machine was out of memory for $lost s of this build. A test that timed out may have waited on that, not on the app (Issue #852)." >&2
