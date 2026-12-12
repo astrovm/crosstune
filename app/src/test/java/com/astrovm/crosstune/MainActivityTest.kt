@@ -5305,6 +5305,17 @@ class MainActivityTest {
         }
     }
 
+    @Test
+    @Config(shadows = [PlaybackTest.AppAsked::class])
+    fun anIgnoredTidalPlayOpensTheCleanLinkEvenIfTheExplicitEditionIsPlaying() {
+        withCleanSongOnTidal(paused = 35986331, playing = true) {
+            assertTidalPlay("playFromMediaId TRACK::35986332")
+            shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 3_000))
+            composeRule.waitForIdle()
+            assertEquals("https://tidal.com/browse/track/35986332", nextStartedActivity()?.dataString)
+        }
+    }
+
     private fun assertTidalPlay(expected: String) {
         val play = string(R.string.play_in_background, "TIDAL")
         waitUntil { composeRule.onAllNodes(hasContentDescription(play) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
@@ -5313,7 +5324,7 @@ class MainActivityTest {
         assertEquals(listOf(expected), PlaybackTest.AppAsked.calls)
     }
 
-    private fun withCleanSongOnTidal(paused: Long?, check: () -> Unit) {
+    private fun withCleanSongOnTidal(paused: Long?, playing: Boolean = false, check: () -> Unit) {
         val tidal = MusicService.TIDAL.packageName
         shadowOf(app.packageManager).installPackage(installedApp(tidal, "TIDAL"))
         linksShowHere()
@@ -5329,7 +5340,7 @@ class MainActivityTest {
             .putLong(MediaMetadata.METADATA_KEY_DURATION, 186_000)
             .apply { if (paused != null) putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "TRACK::$paused") }.build())
         shadowOf(music).setPlaybackState(PlaybackState.Builder()
-            .setState(PlaybackState.STATE_PAUSED, 30_000, 1f, SystemClock.elapsedRealtime())
+            .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, 30_000, 1f, SystemClock.elapsedRealtime())
             .apply { if (paused != null) setActiveQueueItemId(paused) }.build())
         val sessions = shadowOf(app.getSystemService(MediaSessionManager::class.java))
         sessions.addController(music)

@@ -131,12 +131,14 @@ internal object RecordingKey {
         return if (number > 0) "$TIDAL_TRACK$number" else null
     }
 
-    /** The clean and explicit editions can have the same name and length. A duration alone can't tell them apart. */
-    fun anotherTidalTrack(recording: String?, url: String): Boolean {
-        val app = MusicService.TIDAL.packageName
-        if (recording?.startsWith("$app:$TIDAL_TRACK") != true) return false
+    /** A duration alone can't distinguish a clean recording from the explicit edition. */
+    fun tidalRecording(recording: String?): String? =
+        recording?.takeIf { it.startsWith("${MusicService.TIDAL.packageName}:$TIDAL_TRACK") }
+
+    fun anotherTidalTrack(recording: String?, url: String?): Boolean {
+        val current = tidalRecording(recording) ?: return false
         val requested = tidalMediaId(url) ?: return false
-        return recording != "$app:$requested"
+        return current != "${MusicService.TIDAL.packageName}:$requested"
     }
 
     /** A player can omit the album. Keep the link's evidence only for an identified recording. */

@@ -2415,8 +2415,9 @@ internal class MainViewModel(
     ): Seen? {
         val over = uiState.player?.over
         val seen = { following: Following?, playing: Heard.Song? ->
-            following != null && sameApp(app, following.appPackage, interception::isInstalled) ||
-                following == null && playing != null && startedAsked(playing, app, over, link)
+            if (following != null) {
+                sameApp(app, following.appPackage, interception::isInstalled) && !RecordingKey.anotherTidalTrack(following.recording, link)
+            } else playing != null && startedAsked(playing, app, over, link)
         }
         val held = withTimeoutOrNull(withinMs) {
             val both = combine(source.follow(song), source.nowPlayingUpdates(), ::Pair)
@@ -2688,6 +2689,7 @@ internal class MainViewModel(
     private fun startedAsked(playing: Heard.Song, app: String?, over: MusicMetadata?, link: String?): Boolean =
         // An ad under the song's name is no song started: free YouTube Music plays them so.
         app != null && !playing.ad && sameApp(app, playing.app, interception::isInstalled) &&
+            !RecordingKey.anotherTidalTrack(playing.metadata.recordingId, link) &&
             (over == null || !sameSong(playing.metadata, over) || link?.let { playedAs[app to it] }?.let { sameSong(playing.metadata, it) } == true)
 
     fun closePlayer() {

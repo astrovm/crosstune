@@ -699,6 +699,31 @@ class PlayQueueTest {
     }
 
     @Test
+    fun tidalGoingOnToRadioWhileASkipIsLookedUpStillPlaysTheNextSong() {
+        val lookup = CompletableDeferred<String?>()
+        val queue = PlayQueue(phone, { _, _ -> null }, { _, _ -> lookup.await() }, file, scope, Dispatchers.Unconfined)
+        queue.playingInTidal()
+        tidalPlays("Song 1", 155)
+        queue.skipping(phone).skipFrom(1)
+        tidalPlays("Radio", 143, after = 155)
+        lookup.complete("https://tidal.com/browse/track/2")
+        assertEquals(listOf(tracks[1] to tidal), phone.songsAsked)
+    }
+
+    @Test
+    fun aDifferentTidalRecordingWithoutAQueueNumberOverridesTheSkip() {
+        val lookup = CompletableDeferred<String?>()
+        val queue = PlayQueue(phone, { _, _ -> null }, { _, _ -> lookup.await() }, file, scope, Dispatchers.Unconfined)
+        queue.playingInTidal()
+        val first = tracks.first().copy(recordingId = "$tidal:TRACK::155")
+        phone.inApp(tidal).value = AppPlays(first, 155)
+        queue.skipping(phone).skipFrom(1)
+        phone.inApp(tidal).value = AppPlays(first.copy(recordingId = "$tidal:TRACK::166"), null)
+        lookup.complete("https://tidal.com/browse/track/2")
+        assertTrue(phone.songsAsked.isEmpty())
+    }
+
+    @Test
     fun aRadioSongGettingItsNumberDuringTheLookupStillGivesWayToTheList() {
         val lookup = CompletableDeferred<String?>()
         val queue = PlayQueue(phone, { _, _ -> null }, { _, _ -> lookup.await() }, file, scope, Dispatchers.Unconfined)
