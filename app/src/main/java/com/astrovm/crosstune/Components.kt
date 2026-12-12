@@ -70,8 +70,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.border
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.Key
@@ -486,9 +484,9 @@ internal fun PickedChoice(text: String, picked: Boolean, onClick: () -> Unit, ic
  * button, nor looking left of the button the row, so a remote or keyboard is sent between them here.
  */
 internal class RowButtonFocus {
-    private val row = FocusRequester()
+    private val row = RemoteTarget()
     /** The button's, to give the remote back to it once what it opened is put away. */
-    val button = FocusRequester()
+    val button = RemoteTarget()
     private var onButton = false
 
     /** On the row, before what makes it clickable. */
@@ -503,10 +501,10 @@ internal class RowButtonFocus {
             // Only a move made is the key's: a row with no button, as All songs, lets it go on.
             to?.requestFocus() == true
         }
-        .focusRequester(row)
+        .remoteTarget(row)
 
     /** On the button inside it. */
-    val buttonModifier: Modifier = Modifier.focusRequester(button).onFocusChanged { onButton = it.isFocused }
+    val buttonModifier: Modifier = Modifier.remoteTarget(button).onFocusChanged { onButton = it.isFocused }
 
     /** Gives the remote to the row, as when the song it opened is put away; false while the row isn't placed yet. */
     private fun focusRow(): Boolean = row.requestFocus()

@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -63,7 +62,7 @@ internal fun PracticeList(state: UiState, actions: ScreenActions, onBack: () -> 
     // The song whose lines are being chosen, by its name and singer, so it stays chosen on a turn.
     var editing by rememberSaveable { mutableStateOf<List<String>?>(null) }
     // Its pencil, which the remote goes back to as the sheet is put away; gone on a turn, when the screen's own takes it.
-    var opener by remember { mutableStateOf<FocusRequester?>(null) }
+    var opener by remember { mutableStateOf<RemoteTarget?>(null) }
     Page(
         title = stringResource(R.string.saved_practice),
         snackbarHost = { SnackbarHost(snackbar) },
@@ -116,7 +115,7 @@ private fun PracticeRow(
     onClick: () -> Unit,
     modifier: Modifier,
     below: String? = null,
-    edit: ((pencil: FocusRequester) -> Unit)? = null,
+    edit: ((pencil: RemoteTarget) -> Unit)? = null,
     leading: @Composable () -> Unit
 ) {
     val focus = rememberRowButtonFocus()

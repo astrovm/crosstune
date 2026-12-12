@@ -61,9 +61,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
-import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -133,7 +131,7 @@ private val LocalSheetsDrag = staticCompositionLocalOf { false }
  * an opener of its own to give the remote back to, and says whether it gave the remote somewhere itself.
  */
 internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
-    val screen = FocusRequester()
+    val screen = RemoteTarget()
     val shown = mutableStateListOf<Overlay>()
 
     /**
@@ -150,7 +148,8 @@ internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
 
     /** [overlay] put away: the remote goes back to its opener, unless the last one, with none of its own, was given somewhere. */
     fun gone(overlay: Overlay) {
-        val own = overlay.opener !== screen
+        // A screen can close with its sheet. Its opener has gone too, so let the screen underneath take the remote.
+        val own = overlay.opener !== screen && overlay.opener.attached
         if (shown.isEmpty() && putAway(own)) return
         overlay.opener.requestFocus()
     }
@@ -203,8 +202,8 @@ private suspend fun PointerInputScope.tellsTheSheets(overlays: Overlays) = await
 }
 
 /** One dialog or sheet shown, and what to give the remote back to when it's put away. */
-internal class Overlay(val content: State<@Composable () -> Unit>, val opener: FocusRequester) {
-    val focus = FocusRequester()
+internal class Overlay(val content: State<@Composable () -> Unit>, val opener: RemoteTarget) {
+    val focus = RemoteTarget()
 }
 
 /** Whether this is drawn in an activity's window, over which a dialog or sheet can open a window of its own. */
@@ -221,7 +220,7 @@ internal fun WithOverlays(inside: Boolean, overlays: Overlays, touch: Boolean, c
     CompositionLocalProvider(LocalOverlays provides overlays, LocalSheetsDrag provides touch) {
         // Seen above the screen and its sheets alike, so a tap that lands beside a sheet going out still reaches what it's on.
         Box(if (touch) Modifier.pointerInput(overlays) { tellsTheSheets(overlays) } else Modifier) {
-            Box(Modifier.focusRequester(overlays.screen).focusGroup()) { content() }
+            Box(Modifier.remoteTarget(overlays.screen).focusGroup()) { content() }
             overlays.shown.forEach { key(it) { OverlayFrame(it) } }
         }
     }
@@ -243,7 +242,7 @@ private fun OverlayFrame(overlay: Overlay) {
             // Said to be a dialog, as the window it stands in for is.
             .semantics { dialog() }
             .onFocusChanged { focused = it.hasFocus }
-            .focusRequester(overlay.focus)
+            .remoteTarget(overlay.focus)
             .keepsTheRemote()
     ) { overlay.content.value() }
 }
@@ -260,7 +259,7 @@ private val MOVES = setOf(FocusDirection.Up, FocusDirection.Down, FocusDirection
 
 /** Shows [content] in [overlays] for as long as this is in the composition. */
 @Composable
-private fun InOverlay(overlays: Overlays, opener: FocusRequester?, content: @Composable () -> Unit) {
+private fun InOverlay(overlays: Overlays, opener: RemoteTarget?, content: @Composable () -> Unit) {
     val latest = rememberUpdatedState(content)
     DisposableEffect(overlays) {
         val overlay = Overlay(latest, opener ?: overlays.shown.lastOrNull()?.focus ?: overlays.screen)
@@ -286,7 +285,7 @@ internal fun ScreenAlert(
     icon: (@Composable () -> Unit)? = null,
     title: (@Composable () -> Unit)? = null,
     text: (@Composable () -> Unit)? = null,
-    opener: FocusRequester? = null
+    opener: RemoteTarget? = null
 ) {
     val overlays = LocalOverlays.current
     if (overlays == null) {
@@ -300,7 +299,7 @@ internal fun ScreenAlert(
 /** A [ModalBottomSheet], or on a TV its place in the screen, which gives the remote back to [opener] once it's put away. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ScreenSheet(onDismiss: () -> Unit, opener: FocusRequester? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun ScreenSheet(onDismiss: () -> Unit, opener: RemoteTarget? = null, content: @Composable ColumnScope.() -> Unit) {
     val overlays = LocalOverlays.current
     if (overlays == null) {
         // Open all the way, so one back closes it rather than lowering it halfway first. Kept clear of the

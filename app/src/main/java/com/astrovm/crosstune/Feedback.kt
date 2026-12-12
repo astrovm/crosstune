@@ -402,7 +402,7 @@ internal class ReportSender(
 
 /** What's wrong is said on GitHub, or by email, either filled in with [report]. */
 @Composable
-internal fun ReportDialog(report: Report, onDismiss: () -> Unit, opener: FocusRequester? = null) {
+internal fun ReportDialog(report: Report, onDismiss: () -> Unit, opener: RemoteTarget? = null) {
     val open = rememberWebOpener()
     ScreenAlert(
         onDismissRequest = onDismiss,
@@ -430,7 +430,7 @@ internal fun ReportDialog(report: Report, onDismiss: () -> Unit, opener: FocusRe
  * [status] is how it's going. Sent, it says so and closes.
  */
 @Composable
-internal fun SongReportDialog(status: ReportStatus?, onSend: (String) -> Unit, onDismiss: () -> Unit, opener: FocusRequester? = null) {
+internal fun SongReportDialog(status: ReportStatus?, onSend: (String) -> Unit, onDismiss: () -> Unit, opener: RemoteTarget? = null) {
     var comment by rememberSaveable { mutableStateOf("") }
     SendDialog(
         status, R.drawable.ic_feedback, stringResource(R.string.report_problem), R.string.report_what_goes, onSend = { onSend(comment) }, onDismiss = onDismiss, opener = opener
@@ -452,7 +452,7 @@ internal fun SongReportDialog(status: ReportStatus?, onSend: (String) -> Unit, o
  * knows it: [status] is how it's going. Sent, it says so and closes.
  */
 @Composable
-internal fun WrongReadingDialog(word: Word, shown: List<String>, status: ReportStatus?, onSend: (right: String) -> Unit, onDismiss: () -> Unit, opener: FocusRequester? = null) {
+internal fun WrongReadingDialog(word: Word, shown: List<String>, status: ReportStatus?, onSend: (right: String) -> Unit, onDismiss: () -> Unit, opener: RemoteTarget? = null) {
     var right by rememberSaveable { mutableStateOf("") }
     SendDialog(
         status, R.drawable.ic_flag, stringResource(R.string.reading_wrong), R.string.reading_what_goes, onSend = { onSend(right) }, onDismiss = onDismiss, opener = opener
@@ -494,7 +494,7 @@ private fun SendDialog(
     @StringRes whatGoes: Int,
     onSend: () -> Unit,
     onDismiss: () -> Unit,
-    opener: FocusRequester?,
+    opener: RemoteTarget?,
     content: @Composable (sending: Boolean) -> Unit
 ) {
     val sending = status == ReportStatus.SENDING

@@ -111,12 +111,42 @@ class ReturningFocusTest {
     }
 
     @Test
+    fun onlyTheTargetNowOnTheButtonTakesTheRemote() {
+        val first = RemoteTarget()
+        val next = RemoteTarget()
+        var target by mutableStateOf<RemoteTarget?>(first)
+        compose.setContent {
+            Column {
+                Box(Modifier.size(48.dp).testTag("other").focusable())
+                target?.let { Box(Modifier.size(48.dp).remoteTarget(it).testTag("button").focusable()) }
+            }
+        }
+        compose.runOnIdle {
+            assertTrue(first.requestFocus())
+            target = next
+        }
+        compose.onNodeWithTag("button").assertIsFocused()
+        compose.onNodeWithTag("other").requestFocus()
+        compose.runOnIdle {
+            assertFalse(first.requestFocus())
+            assertTrue(next.requestFocus())
+        }
+        compose.onNodeWithTag("button").assertIsFocused()
+        compose.runOnIdle { target = null }
+        compose.runOnIdle { assertFalse(next.requestFocus()) }
+    }
+
+    @Test
     fun theLayoutInspectorNamesItWithItsKey() {
         isDebugInspectorInfoEnabled = true
         try {
             val value = Modifier.returnsFocus("tool") as InspectableValue
             assertEquals("returnsFocus", value.nameFallback)
             assertEquals(listOf(ValueElement("key", "tool")), value.inspectableElements.toList())
+            val target = RemoteTarget()
+            val remote = Modifier.remoteTarget(target) as InspectableValue
+            assertEquals("remoteTarget", remote.nameFallback)
+            assertEquals(listOf(ValueElement("target", target)), remote.inspectableElements.toList())
         } finally {
             isDebugInspectorInfoEnabled = false
         }
