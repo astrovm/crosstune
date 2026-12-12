@@ -4263,6 +4263,58 @@ class ReadingsTest {
     }
 
     @Test
+    fun aNumberBeforeACounterIsSaidAsJapaneseSaysItThere() {
+        // Issue #1569: a digit before some counters is said otherwise than alone, 4時 よじ, not よんじ. Each line's kana, then
+        // its romaji as said and as typed, which are the same but for ようか.
+        val said = mapOf(
+            // Hours, and the hour as the last word of a longer number.
+            "4時" to "よじ yoji", "7時" to "しちじ shichiji", "9時" to "くじ kuji", "14時" to "じゅうよじ juuyoji",
+            "17時" to "じゅうしちじ juushichiji", "19時" to "じゅうくじ juukuji", "24時" to "にじゅうよじ nijuuyoji",
+            "４時" to "よじ yoji", "１４時" to "じゅうよじ juuyoji", "四時" to "よじ yoji", "十四時" to "じゅうよじ juuyoji",
+            "4時に" to "よじに yoji ni",
+            // Months, which the dictionaries already say so.
+            "4月" to "しがつ shigatsu", "7月" to "しちがつ shichigatsu", "9月" to "くがつ kugatsu",
+            // People and years.
+            "4人" to "よにん yonin", "14人" to "じゅうよにん juuyonin", "4年" to "よねん yonen",
+            "2024年" to "にせんにじゅうよねん nisennijuuyonen", "3804年" to "さんぜんはっぴゃくよねん sanzenhappyakuyonen",
+            "1604年" to "せんろっぴゃくよねん senroppyakuyonen", "9374年" to "きゅうせんさんびゃくななじゅうよねん kyuusensanbyakunanajuuyonen",
+            // Days: the same words for the day of the month and for so many days.
+            "2日" to "ふつか futsuka", "3日" to "みっか mikka", "4日" to "よっか yokka", "5日" to "いつか itsuka",
+            "6日" to "むいか muika", "7日" to "なのか nanoka", "8日" to "ようか yooka youka", "9日" to "ここのか kokonoka",
+            "10日" to "とおか tooka", "14日" to "じゅうよっか juuyokka", "20日" to "はつか hatsuka", "24日" to "にじゅうよっか nijuuyokka",
+            "2日間" to "ふつかかん futsukakan", "二十四日" to "にじゅうよっか nijuuyokka",
+            // The first of a month is ついたち after the month.
+            "5月1日" to "ごがつついたち gogatsu tsuitachi", "4月1日に" to "しがつついたちに shigatsu tsuitachi ni",
+            "毎月1日" to "まいつきついたち maitsuki tsuitachi"
+        )
+        // Where the counter doesn't change the number, a number in digits stays as written; and so does one day, いちにち,
+        // where no month says it's a date.
+        val kept = mapOf(
+            "3時" to "さんじ", "12時" to "12じ", "12日" to "12にち", "11日" to "11にち", "30日" to "30にち", "100日" to "100にち",
+            "04時" to "04じ", "10004年" to "10004ねん", "5人" to "ごにん", "1.4時" to "1.よんじ", "1.5日" to "1.ごにち",
+            "1日中" to "いちにちちゅう", "1日1回" to "いちにちいっかい", "毎日1日" to "まいにちいちにち"
+        )
+        // Every line that reads otherwise, so one run shows them all.
+        val wrong = mutableListOf<String>()
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
+            for ((line, expected) in said) {
+                val romaji = expected.substringAfter(' ')
+                // ようか is said yooka and typed youka; the rest are typed as said.
+                val (spoken, typed) = if (romaji.endsWith(" youka")) romaji.substringBefore(" youka") to "youka" else romaji to romaji
+                val got = read(line)
+                val reads = "${got.reading} ${got.romanized} ${got.typed}"
+                if (reads != "${expected.substringBefore(' ')} $spoken $typed") wrong += "$line ${if (withUniDic) "UniDic" else "IPADIC"}: $reads"
+            }
+            for ((line, kana) in kept) {
+                val got = read(line).reading
+                if (got != kana) wrong += "$line ${if (withUniDic) "UniDic" else "IPADIC"}: $got"
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    @Test
     fun aHalfAndEnoughBeforeATimeAreMinutes() {
         for (withUniDic in listOf(false, true)) {
             val read = { line: String -> (if (withUniDic) TestUniDic.reading { reading(line) } else reading(line)).reading }
@@ -4445,6 +4497,37 @@ class ReadingsTest {
     }
 
     @Test
+    fun aNumberSaidBeforeItsCounterKeepsItsSoundWhereTheSongsWordsReadTheCounter() {
+        // The song's words read 時 じ, inside our one word 4時 よじ: the 4 keeps the rest of it, よ, as it isn't said as written.
+        for (withUniDic in listOf(false, true)) {
+            fun fixed(line: String, kanji: String, kana: String): LineReading {
+                fun read() = Readings.corrected(Readings.of(listOf(line), Script.JAPANESE), listOf(ReadingFix(0, kanji, kana, Reader.SUNG))).single()
+                return if (withUniDic) TestUniDic.reading(::read) else read()
+            }
+            val hour = fixed("だが 4時44分", "時", "じ")
+            assertEquals("$withUniDic", listOf("だが よじ44ふん", "daga yoji 44fun", "daga yoji 44fun"), listOf(hour.reading, hour.romanized, hour.typed))
+            assertEquals("$withUniDic", listOf(Ruby("4", "よ"), Ruby("時", "じ", Reader.SUNG)), hour.parts.filter { it.text in setOf("4", "時") })
+            assertEquals("$withUniDic", "juuyoji", fixed("14時", "時", "じ").romanized)
+            assertEquals("$withUniDic", "futsuka", fixed("2日", "日", "か").romanized)
+            // Where the song's words read the counter otherwise than ours, the digits can't be told apart from it: they stay as written.
+            assertEquals("$withUniDic", "4toki", fixed("4時", "時", "とき").romanized)
+        }
+    }
+
+    @Test
+    fun aWordJmdictListsIsNotTakenFromTheEndOfALongerNumber() {
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> (if (withUniDic) TestUniDic.reading { reading(line) } else reading(line)).reading }
+            // JMdict's 三日 is みっか, but in 十三日 it's the end of thirteen: じゅうさんにち, not じゅうみっか.
+            assertEquals("$withUniDic", "じゅうさんにち", read("十三日"))
+            assertEquals("$withUniDic", "じゅうににちに", read("十二日に"))
+            // A word it lists from the number's start stays: 二十日 はつか, 十四日 じゅうよっか.
+            assertEquals("$withUniDic", "はつか", read("二十日"))
+            assertEquals("$withUniDic", "じゅうよっか", read("十四日"))
+        }
+    }
+
+    @Test
     fun aJapaneseLineWrittenChinasWayIsWrittenAndReadAsJapanWritesIt() {
         // 瞬间 is how China writes 瞬間, which the dictionary reads; the line ends in China's comma.
         val line = Readings.asJapanWrites("真実の瞬间はいつも，")
@@ -4485,9 +4568,9 @@ class ReadingsTest {
             assertEquals("$withUniDic", "kumo ga mada futari no kage o nokosu kara", line.romanized)
             assertEquals("$withUniDic", "ひとつになる", read("1つになる").reading)
             assertEquals("$withUniDic", "ふたりで", read("２人で").reading)
-            // Part of a bigger number, it's that number.
+            // Part of a bigger number, it's that number, as written where the counter doesn't change how it's said.
             assertTrue("$withUniDic", read("12人で").reading.startsWith("12"))
-            assertTrue("$withUniDic", read("2024年").reading.startsWith("2024"))
+            assertTrue("$withUniDic", read("2025年").reading.startsWith("2025"))
         }
     }
 
