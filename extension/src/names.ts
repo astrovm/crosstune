@@ -12,7 +12,7 @@ const wordSplit = /[^a-z0-9]+/;
 const conjunction = /\s+(?:and|y|und|et)\s+/i;
 
 /** A guest credited in the title, as "(feat. Emel)", which some services leave out. */
-const featuring = /\s*[(（\[［]\s*(?:feat|ft|featuring)\b[^()（）\[\]［］]*[)）\]］](?!\p{M})|(?<!\p{Nd})\s+(?:feat|ft|featuring)\.?\s+[^()（）\[\]［］]*?(?=\s*[(（\[［]|$)/giu;
+const featuring = /\s*[(（\[［]\s*(?:feat|ft|featuring)\b[^()（）\[\]［］]*[)）\]］](?!\p{M})|(?<![\p{Nd}\s])\s+(?:feat|ft|featuring)\.?\s[^()（）\[\]［］]*?(?=\s*[(（\[［]|$)/giu;
 
 const EDITION_WORDS = String.raw`original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)`;
 /** The song a film or show opens, ends or plays it in, or its soundtrack. */
@@ -35,7 +35,7 @@ const OTHER_RECORDING = new Set(["live", "remix", "acoustic", "demo", "instrumen
 
 // A recording note belongs to the row even when only the album carries it. A compilation name like
 // "Acoustic Covers Collection" or a song like "Live Forever" has no such note.
-const recordingTags = /[(\[【〔]([^()\[\]【】〔〕]*)[)\]】〕]|\s[-–—]\s+([^()\[\]【】〔〕]*?)(?=\s[-–—]\s|[(\[【〔]|$)/gu;
+const recordingTags = /[(\[【〔]([^()\[\]【】〔〕]*)[)\]】〕]|\s[-–—]\s([^()\[\]【】〔〕]*?)(?=\s[-–—]\s|[(\[【〔]|$)/gu;
 const recordings = [
   ["remix", /^(?:remix\b|リミックス|리믹스|混音)|\bremix(?:\s+(?:version|edit|ver))?$/u],
   ["karaoke", /^(?:karaoke\b|ktv\b|カラオケ|伴唱|卡拉ok|노래방)/u],
@@ -57,7 +57,6 @@ function recordingNotes(name: string): Set<string> {
 /** The extension has the link's title, but no store lookup for its album. */
 export function anotherAlbumTake(album: string, title: string): boolean {
   const takes = recordingNotes(album);
-  if (takes.size === 0) return false;
   const requested = recordingNotes(title);
   return [...takes].some((take) => !requested.has(take));
 }
@@ -78,9 +77,8 @@ export function words(title: string): Set<string> {
 /** Leave the recording labels intact, including ones that also say when it was remastered. */
 export function withoutFeaturing(title: string): string {
   // Styled letters can occupy two positions in the title. Keep the original offsets of the words we read.
-  if (title.normalize("NFKC") === title) return title.replace(featuring, "");
   const starts: number[] = [];
-  const read = title.replace(/[\p{L}．]/gu, (letter, at: number) => {
+  const read = title.replace(/(?![a-z])[\p{L}．]/giu, (letter, at: number) => {
     const plain = letter.normalize("NFKC");
     if (plain.length !== 1) return letter;
     if (letter.length === 2) starts.push(at - starts.length);
