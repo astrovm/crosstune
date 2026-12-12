@@ -213,7 +213,8 @@ class PlaybackTest {
             playback = playback, preferences = app.getSharedPreferences("sponsored-playback-test", Context.MODE_PRIVATE),
             interception = LinkInterception(app), artwork = ArtworkLoader(client, Dispatchers.Unconfined),
             listener = SongHearing { Heard.Nothing }, systemDispatcher = Dispatchers.Unconfined,
-            mayCapture = { false }, phone = Phone.OTHER
+            translationLanguage = { "en" }, mayCalibrate = { false }, mayCapture = { false },
+            newLinePlayer = { error("No practice audio while following a song") }, phone = Phone.OTHER
         )
         try {
             model.viewModelScope.launch { model.watchPlayingNow() }
@@ -286,6 +287,20 @@ class PlaybackTest {
         sponsoredPlayback(title = "Song")
         val named = checkNotNull(playback.nowPlaying()).metadata
         assertEquals("Song" to sponsor, named.title to named.artist)
+    }
+
+    @Test
+    fun spotifyKeepsTheSongWhenTheSponsorLineHasNoCredit() {
+        sponsoredPlayback(title = "Song •  ")
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song •" to sponsor, named.title.trim() to named.artist)
+    }
+
+    @Test
+    fun spotifyKeepsTheCreditWhenThereIsNoTitleBeforeIt() {
+        sponsoredPlayback(title = "  • Ana")
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("• Ana" to sponsor, named.title.trim() to named.artist)
     }
 
     @Test

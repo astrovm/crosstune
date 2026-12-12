@@ -457,11 +457,14 @@ internal class MediaSessionPlayback(
         val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
         return when (MusicService.ofPackage(packageName)) {
             MusicService.SPOTIFY -> {
-                // In a sponsored session, the artist field thanks the sponsor. The credits are at the end of the title.
-                // Split at the last separator so a separator in the song's name stays with the song.
-                if (artist.startsWith(SPONSORED_ARTIST_PREFIX) && SPOTIFY_SEPARATOR in title) {
-                    title.substringBeforeLast(SPOTIFY_SEPARATOR) to title.substringAfterLast(SPOTIFY_SEPARATOR)
-                } else title to artistOf(metadata, artist)
+                // A sponsored session thanks the sponsor in the artist field. Split only a complete credit,
+                // at the last separator so any earlier one stays in the song's name.
+                if (artist.startsWith(SPONSORED_ARTIST_PREFIX)) {
+                    val song = title.substringBeforeLast(SPOTIFY_WORDS_AFTER, "").trim()
+                    val credit = title.substringAfterLast(SPOTIFY_WORDS_AFTER).trim()
+                    if (song.isNotEmpty() && credit.isNotEmpty()) return song to credit
+                }
+                title to artistOf(metadata, artist)
             }
             MusicService.PRESTO_MUSIC -> Presto.song(title, Presto.musicians(artist)).let { it.title to it.artist }
             else -> title to artist
@@ -481,9 +484,9 @@ internal class MediaSessionPlayback(
         val recommended = runCatching { playbackStateNow?.extras?.getBoolean(RECOMMENDATION) }.getOrNull() == true
         val alone = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.takeIf { it.isNotBlank() }
         if (!recommended || alone == null) return artist
-        val cut = artist.substringBeforeLast(SPOTIFY_SEPARATOR, "").takeIf { it.startsWith(alone) } ?: return artist
+        val cut = artist.substringBeforeLast(SPOTIFY_WORDS_AFTER, "").takeIf { it.startsWith(alone) } ?: return artist
         // The words are Spotify's own, in the phone's language: Recent takes the same off songs saved before (Issue #1415).
-        recommendedWords.seen(artist.substringAfterLast(SPOTIFY_SEPARATOR), alone)
+        recommendedWords.seen(artist.substringAfterLast(SPOTIFY_WORDS_AFTER), alone)
         return cut
     }
 
@@ -2073,9 +2076,6 @@ private val YOUTUBE_APPS = setOf(MusicService.YOUTUBE, MusicService.YOUTUBE_MUSI
 
 /** Where Spotify marks a song it picked by itself, in its playback state's extras: see [MediaSessionPlayback]'s artistOf. */
 private const val RECOMMENDATION = "com.spotify.music.extra.IS_RECOMMENDATION"
-
-/** What Spotify puts before its recommendation note, or before the credits in a sponsored title. */
-private const val SPOTIFY_SEPARATOR = " • "
 
 /** What Spotify puts before the sponsor's name instead of the artist, in English. */
 private const val SPONSORED_ARTIST_PREFIX = "Limited ads, thanks to "
