@@ -456,8 +456,7 @@ def right_ids(song, results, videos):
     """The videoIds of the song results and videos that are the song: named so, and as long as its recording, as a
     1:35 TV edit is no 4:56 recording, whatever its name."""
     native = {analyze.bare(n["title"]) for n in song["native"]} | {analyze.normalize(n["title"]) for n in song["native"]}
-    wanted = analyze.artists(song["artist"]) | {a for n in song["native"] for a in analyze.artists(n["artist"])}
-    wanted |= {alias for artist in wanted for alias in ARTIST_ALIASES.get(artist, set())}
+    credits = [song["artist"], *(n["artist"] for n in song["native"])]
     source_title = title_takes(song["title"])
     source_release = album_takes(song.get("album", ""), song["title"], song.get("artist", ""), release=True) - ({"studio"} if source_title else set())
     source_takes = (source_title | source_release) or {"studio"}
@@ -497,6 +496,8 @@ def right_ids(song, results, videos):
     evidence = [r["details"][0] for r in results if r["id"] and same_version(song["title"], r["name"], (r["details"][1:2] or [""])[0])
                 and not says_another(r) and as_long(r, song, SONG_LENGTH_MS)]
     whole = whole_credit(song["artist"], evidence)
+    wanted = {name for credit in credits for name in credited(credit, whole)}
+    wanted |= {alias for artist in wanted for alias in ARTIST_ALIASES.get(artist, set())}
 
     def by_whole(row):
         # As ExactMatcher.byWholeCredit: a credit whose leads are in another script, "リード feat. Guest" for "Lead", may be
@@ -506,14 +507,14 @@ def right_ids(song, results, videos):
 
     # Checked by eye, it's the song, whatever its name says: "(Directors Edit Version)" for "(Director's Edit Version)".
     ids = {r["id"] for r in results if r["id"] and fits_album(r) and as_long(r, song, SONG_LENGTH_MS) and (
-        by_eye(r) or (named(r) and analyze.artists(r["details"][0]) & wanted and by_whole(r) and not says_another(r)))}
+        by_eye(r) or (named(r) and credited(r["details"][0], whole) & wanted and by_whole(r) and not says_another(r)))}
     # A recording whose album says it is another take does not become right in the videos tab.
     different = {r["id"] for r in results if not fits_album(r)} - ids
     named_only = set()
     for v in videos:
         if not v["id"] or v["id"] in different or not named(v) or says_another(v) or not as_long(v, song, VIDEO_LENGTH_MS):
             continue
-        if own_channel(v["details"][0], [song["artist"]] + [n["artist"] for n in song["native"]] + ([] if whole else list(wanted)), whole):
+        if own_channel(v["details"][0], credits + ([] if whole else list(wanted)), whole):
             ids.add(v["id"])
         elif any(a in analyze.normalize(v["name"]) for a in wanted):
             named_only.add(v["id"])

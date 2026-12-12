@@ -20,6 +20,13 @@ LYRICS_VIDEO = {"id": "Kl5G4bAwpOg", "name": "Lemon - 米津玄師｜歌詞あ�
 
 
 class RightIdsTest(unittest.TestCase):
+    def test_wide_and_narrow_credits_match_whole_and_as_a_list(self):
+        song = {"title": "Song", "artist": "ＡＣ／ＤＣ", "native": []}
+        row = {"id": "row", "name": "Song", "details": ["AC/DC", "Studio", "4:00"]}
+        self.assertEqual(["row"], replay.right_ids(song, [row], []))
+        self.assertEqual(["row"], replay.right_ids(dict(song, artist="Other", native=[dict(song, store="JP")]), [row], []))
+        self.assertEqual(["row"], replay.right_ids(dict(song, artist="Ａ／Ｂ"), [dict(row, details=["B", "Studio", "4:00"])], []))
+
     def test_an_album_can_name_the_rows_recording_even_when_the_title_does_not(self):
         song = {"title": "Song", "artist": "Artist", "album": "Studio", "native": []}
         studio = {"id": "studio", "name": "Song", "details": ["Artist", "Studio", "4:00"]}
