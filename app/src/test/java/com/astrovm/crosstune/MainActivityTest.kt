@@ -1705,11 +1705,19 @@ class MainActivityTest {
         composeRule.runOnIdle { phone.inApp(tidal).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 35986331) }
         waitUntil { phone.linksAsked.size == 2 }
         assertEquals("https://tidal.com/browse/track/35986351", phone.linksAsked.last())
+        // The phone can sleep through the first preview. On return, only the next track is visible.
+        val second = MusicMetadata("Highway to Hell (Live - 1991)", "AC/DC", recordingId = "$tidal:TRACK::35986351")
+        composeRule.runOnIdle { phone.onThePhone = Heard.Song(second, null, app = tidal) }
+        composeRule.waitForIdle()
+        assertEquals(second.title, model().uiState.player?.song?.title)
     }
 
     @Test
     fun playAllOpensTheMatchedTidalLinkIfAnotherEditionKeepsPlaying() {
         val phone = requestTidalList(previousId = 444)
+        composeRule.runOnIdle { phone.inApp(MusicService.TIDAL.packageName).value = AppPlays(MusicMetadata("Radio", "Band"), 143, previousId = 444) }
+        composeRule.waitForIdle()
+        assertEquals(1, phone.linksAsked.size)
         shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 1_000))
         waitUntil { shadowOf(app).peekNextStartedActivity() != null }
         assertEquals("https://tidal.com/browse/track/35986331", nextStartedActivity()?.dataString)
@@ -1755,6 +1763,11 @@ class MainActivityTest {
         launch()
         resolveTyped("https://www.deezer.com/playlist/16080573863")
         waitForText(first)
+        if (previousId != null) {
+            val previous = checkNotNull(phone.inApp(tidal).value).song
+            val tracks = listOf(previous, MusicMetadata("Old list", "Band"))
+            runBlocking { MainActivity.playQueue(app).play(tracks, MusicService.TIDAL, tidal, 1, listOf(previous)) }
+        }
         click(string(R.string.play_all_in, string(MusicService.TIDAL.labelRes)))
         waitUntil { phone.linksAsked.isNotEmpty() }
         assertEquals("https://tidal.com/browse/track/35986331", phone.linksAsked.single())

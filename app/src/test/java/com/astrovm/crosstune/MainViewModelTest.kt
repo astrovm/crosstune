@@ -7381,11 +7381,11 @@ class MainViewModelTest {
         model.setReadings(true)
         until("start the dictionary") { model.uiState.learning.script == Script.JAPANESE && dictionary.waiting > 0 }
         assertNull(model.uiState.chatGpt.email)
-        accountRead.release()
+        runBlocking(Dispatchers.IO) { accountRead.release() }
         until("load the saved account") { model.uiState.chatGpt.email != null }
         until("apply the correction after loading the account") {
             dictionary.release()
-            accountRead.release()
+            runBlocking(Dispatchers.IO) { accountRead.release() }
             model.uiState.learning.lines.firstOrNull()?.parts?.firstOrNull() == Ruby("明日", "あす", Reader.CHATGPT)
         }
     }

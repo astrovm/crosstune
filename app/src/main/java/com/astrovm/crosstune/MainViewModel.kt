@@ -2144,6 +2144,8 @@ internal class MainViewModel(
         val app = destination.packageName ?: return
         val first = tracks.first()
         cancelTrackWork()
+        // The old list must not advance while the first song of its replacement is being found.
+        if (service.playsAskedSongs) playQueue?.stop()
         viewModelScope.launchKept({ trackJob = it }) {
             uiState = uiState.copy(isMatching = true)
             val link = try {
@@ -2167,7 +2169,8 @@ internal class MainViewModel(
                 playQueue?.play(tracks, service, app, 1, listOf(first), name)
             } else {
                 closePlayer()
-                openTrack(first)
+                if (link == null) openTrack(first)
+                else effectChannel.send(opening(link, app, finishAfterOpen = false, song = first))
             }
         }
     }
@@ -2429,7 +2432,7 @@ internal class MainViewModel(
         val seen = { following: Following?, playing: Heard.Song? ->
             if (following != null) {
                 sameApp(app, following.appPackage, interception::isInstalled) && !RecordingKey.anotherTidalTrack(following.recording, link)
-            } else playing != null && startedAsked(playing, app, over, link)
+            } else playing != null && !RecordingKey.anotherTidalTrack(playing.metadata.recordingId, link) && startedAsked(playing, app, over, link)
         }
         val held = withTimeoutOrNull(withinMs) {
             val both = combine(source.follow(song), source.nowPlayingUpdates(), ::Pair)
@@ -2701,7 +2704,6 @@ internal class MainViewModel(
     private fun startedAsked(playing: Heard.Song, app: String?, over: MusicMetadata?, link: String?): Boolean =
         // An ad under the song's name is no song started: free YouTube Music plays them so.
         app != null && !playing.ad && sameApp(app, playing.app, interception::isInstalled) &&
-            !RecordingKey.anotherTidalTrack(playing.metadata.recordingId, link) &&
             (over == null || !sameSong(playing.metadata, over) || link?.let { playedAs[app to it] }?.let { sameSong(playing.metadata, it) } == true)
 
     fun closePlayer() {
