@@ -9,6 +9,19 @@ import org.junit.Test
 class SongNamesVersionTest {
 
     @Test
+    fun editionTagsReadWideAndStyledGuestsAndKeepTheSongsOwnLetters() {
+        for (guest in listOf("（ｆｅａｔ． Guest）", "(𝐟𝐞𝐚𝐭. Guest)", "［ＦＴ． Guest］", "𝐟𝐞𝐚𝐭. Guest")) {
+            assertEquals(guest, "Ｓｏｎｇ", SongNames.withoutEditionTag("Ｓｏｎｇ $guest (2019 Remaster)"))
+            assertEquals(guest, "Song (Live)", SongNames.withoutEditionTag("Song (Live) $guest"))
+        }
+        assertEquals("Song", SongNames.withoutEditionTag("Song （ｆｅａｔ． Guest (𝐟𝐭. B)）"))
+        assertEquals("Song", SongNames.withoutEditionTag("Song (fｅat. Guest)"))
+        for (title in listOf("6 ｆｔ． Under", "Song （ｆｅａｔｈｅｒ）", "（ｆｅａｔ． Guest）", "Song （ｆｅａｔ． Guest）́")) {
+            assertEquals(title, title, SongNames.withoutEditionTag(title))
+        }
+    }
+
+    @Test
     fun aTitleThatSaysItsACoverNamesItsSong() {
         assertEquals(SongNames.Covered("Bring Me to Life", null), SongNames.coverOf("Bring Me to Life (Cyberpunk Shamisen Cover)"))
         assertEquals(SongNames.Covered("Creep", null), SongNames.coverOf("Creep - Acoustic Cover"))

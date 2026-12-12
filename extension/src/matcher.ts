@@ -14,7 +14,7 @@ import {
 } from "./apis.ts";
 import { Unreachable } from "./http.ts";
 import { num, obj, objects, str, type Obj } from "./json.ts";
-import { artists, creditsArtist, sameVersion, wholeArtist } from "./names.ts";
+import { anotherAlbumTake, artists, creditsArtist, sameVersion, wholeArtist } from "./names.ts";
 import { serviceFor, searchQuery, type ItemType, type Metadata, type Service } from "./services.ts";
 
 /** What looking for something came to: found, not there, or no answer, e.g. offline, which says neither. */
@@ -683,6 +683,7 @@ async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: stri
     // A song's album may say what version it is, "Song" on "… Remix".
     const album = isSong ? (details[1] ?? "") : "";
     if (!matches(metadata, name, artist === "" ? name : artist, album)) continue;
+    if (isSong && anotherAlbumTake(album, metadata.title)) continue;
     let url: string | undefined;
     if (isSong) {
       const id = str(obj(item["playlistItemData"])?.["videoId"]);

@@ -92,14 +92,14 @@ class HistoryStoreTest {
                 }
             }
         }
-        // This PR's version is past the one every kind has, which is past every kind's own floor.
-        assertEquals(listOf(31, 30, 29, 29), listOf(MATCH_VERSION, YOUTUBE_SEARCH_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
+        // A change to title matching applies to every service.
+        assertEquals(listOf(32, 32, 32, 32), listOf(MATCH_VERSION, YOUTUBE_SEARCH_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
         store.replace(entries)
         // Kept now, each stays.
         assertEquals(entries, HistoryStore(preferences).load())
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
-        // Albums and playlists as kept before answers were kept by their link; songs and artists at the version every kind has.
-        val kept = kinds.map { if (it == ItemType.ALBUM || it == ItemType.PLAYLIST) beforeLinksCounted else BASE_MATCH_VERSION }
+        // Albums and playlists before answers were kept by their link, songs and artists before wide guest markers.
+        val kept = kinds.map { if (it == ItemType.ALBUM || it == ItemType.PLAYLIST) beforeLinksCounted else BASE_MATCH_VERSION - 1 }
         for (index in 0 until old.length()) {
             val destinations = old.getJSONObject(index).getJSONObject("destinations")
             for ((service, current) in versions[index]) {
@@ -111,7 +111,7 @@ class HistoryStoreTest {
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
-        // Each is old where it's kept below its version now: every album and playlist, and songs on TIDAL and the YouTube services.
+        // All those answers need another lookup.
         assertEquals(
             versions.mapIndexed { index, current -> current.mapValues { (_, version) -> kept[index].takeIf { it != version } } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }
@@ -130,7 +130,7 @@ class HistoryStoreTest {
         val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
         val destinations = saved.getJSONObject(0).getJSONObject("destinations")
         val previous = YOUTUBE_SEARCH_MATCH_VERSION - 1
-        for (key in listOf(music, video, other)) destinations.getJSONObject(key).put("matcher", previous)
+        for (key in listOf(music, video)) destinations.getJSONObject(key).put("matcher", previous)
         preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
 
         val older = miss.copy(olderMatcher = previous)

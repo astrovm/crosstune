@@ -51,9 +51,13 @@ internal object SongNames {
         val asWritten = narrow.read === text
         // A guest is cut only between characters as a person sees them: never a mark from its letter.
         val cut = CutTitle(if (asWritten) text else guestBracketsOnly(narrow), TitleDelimiters.tagOpens, TitleDelimiters.tagCloses).apply {
-            cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit)?.takeIf { end -> narrow.breaksAt(at) && narrow.breaksAt(end) } }
+            cutGuests(narrow, credit)
         }
         return if (asWritten) cut.toString() else narrow.kept(cut)
+    }
+
+    private fun CutTitle.cutGuests(narrow: NarrowText, credit: Boolean, since: Int = CutTitle.ALL) {
+        cutEach(since) { at, word -> guestEnd(this, at, word, credit)?.takeIf { end -> narrow.breaksAt(at) && narrow.breaksAt(end) } }
     }
 
     /**
@@ -338,7 +342,21 @@ internal object SongNames {
      * "Song - Remastered 2012", "Song (2003 Remaster)" and "Song (feat. A)" are the song itself; "Song
      * (Live; 2013 Remaster)" and "Song - Stereo MC's Remix" are other recordings, so they keep their tags.
      */
-    fun withoutEditionTag(title: String): String = withoutEditionTag(CutTitle(title))
+    fun withoutEditionTag(title: String): String {
+        val narrow = NarrowText(title)
+        // A styled letter elsewhere in the title must not change the order in which guests and editions are cut.
+        val wideGuest = narrow.read !== title && featuringWord.findAll(narrow.read).any { !title.startsWith(it.value, narrow.start(it.range.first)) }
+        if (!wideGuest) return withoutEditionTag(CutTitle(title))
+        val cut = CutTitle(narrow.read)
+        var since = CutTitle.ALL
+        do {
+            val pass = cut.cuts
+            cut.cutGuests(narrow, credit = false, since)
+            since = pass
+        } while (cut.cuts > since)
+        val kept = if (cut.isBlank()) title else narrow.kept(cut)
+        return withoutEditionTag(CutTitle(kept))
+    }
 
     /** [withoutEditionTag] on [cut], which counts the steps it takes. */
     internal fun withoutEditionTag(cut: CutTitle): String {

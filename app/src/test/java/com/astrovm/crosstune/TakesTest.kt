@@ -100,6 +100,30 @@ class TakesTest {
     }
 
     @Test
+    fun anAlbumKeepsArrangementsApartFromLiveShowsAndEditions() {
+        assertEquals(setOf(Takes.Take.KARAOKE, Takes.Take.REMIX), Takes.albumVersions("Hits (Live) (Karaoke) [Remix]"))
+        assertEquals(setOf(Takes.Take.REMIX), Takes.albumVersions("Hits (Unplugged) (Remix)"))
+        for (name in listOf("Live Forever", "Hits (Live & Unplugged)", "Hits - Radio Edit", "Hits (Short Version)", "Hits (Album Version)")) {
+            assertTrue(name, Takes.albumVersions(name).isEmpty())
+        }
+    }
+
+    @Test
+    fun looseVersionWordsSayWhichTakeInAnyScript() {
+        for ((take, words) in mapOf(
+            Takes.Take.REMIX to listOf("Remix", "ＲＥＭＩＸ", "リミックス", "리믹스", "混音"),
+            Takes.Take.ACOUSTIC to listOf("Acoustic", "Acústico", "アコースティック"),
+            Takes.Take.KARAOKE to listOf("Karaoke", "カラオケ", "노래방"),
+            Takes.Take.INSTRUMENTAL to listOf("Off Vocal", "Instrumental", "伴奏")
+        )) for (word in words) {
+            assertEquals(word, setOf(take), Takes.looseTakes("Song $word Version"))
+        }
+        for (name in listOf("Song Mix", "Song Ver", "Song Session", "Live Forever", "Song (feat. Cover Band)")) {
+            assertTrue(name, Takes.looseTakes(name).isEmpty())
+        }
+    }
+
+    @Test
     fun aTagThatOnlyHoldsAWordOfATakeSaysNothing() {
         val none = listOf(
             // A show's name in quotes, a credit, a guest, a producer, another song's name and a version no list holds.
@@ -160,7 +184,7 @@ class TakesTest {
         // A word of a place's or a session's name after "Unplugged" is no take, and the word reads in any script or width.
         for (album in listOf("Album (Live)", "Album (Unplugged)", "Album (2019 Unplugged)", "Album [Unplugged]", "Album - Unplugged",
             "Album - Live at Home", "Album (MTV Unplugged) (Live)", "Album (Unplugged at the Bass Concert Hall)", "Album (Unplugged at the Mix Lounge)",
-            "Album (Unplugged Piano Session)", "Album (アンプラグド)", "Album (언플러그드)", "Album (Ｕｎｐｌｕｇｇｅｄ)", "Album (Unplugged) (Remix)",
+            "Album (Unplugged Piano Session)", "Album (アンプラグド)", "Album (언플러그드)", "Album (Ｕｎｐｌｕｇｇｅｄ)",
             "Album（Unplugged）", "Album【Unplugged】", "Album (UNPLUGGED)", "Album (Unplugged Version)", "Album (Unplugged Ver.)",
             "Album (Unplugged Session)", "Album (Unplugged Live)", "Album (Unplugged 2019)", "Album (Unplugged in New York)",
             "Album (Unplugged Remastered)", "Album (Unplugged) (Deluxe Edition)", "Album (Unplugged Edit)", "Album (Unplugged Acoustic)",
@@ -170,7 +194,8 @@ class TakesTest {
             assertTrue(album, Takes.saysLiveOnAlbum(album))
         }
         // A tag that starts with how a live take was played but says another take too is that other take: "(Session Remix)".
-        for (album in listOf("Album", "Album (Remix)", "Album (Karaoke)", "Album (Acoustic)", "Album (MTV Unplugged)", "Unplugged",
+        for (album in listOf("Album (Unplugged) (Remix)", "Album (Live Remix)", "Album (ライブ カバー)", "Album (Live) (Karaoke)",
+            "Album", "Album (Remix)", "Album (Karaoke)", "Album (Acoustic)", "Album (MTV Unplugged)", "Unplugged",
             "Album (Session Remix)", "Album (Tour Remix)", "Album (Concert Cover)", "Album (MTV Remix)", "Album (Ver. Remix)", "Album (Unplugged Remix)",
             "Album (Unplugged Karaoke)", "Album (アンプラグド カラオケ)", "Album (Ｕｎｐｌｕｇｇｅｄ Ｒｅｍｉｘ)", "Album (Unpluggedness)", "Album (Unplugged2019)",
             // A Latin take after "Unplugged" in another script, and a take before a version word or a year, plural or in two words.

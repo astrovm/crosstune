@@ -12,7 +12,7 @@ const wordSplit = /[^a-z0-9]+/;
 const conjunction = /\s+(?:and|y|und|et)\s+/i;
 
 /** A guest credited in the title, as "(feat. Emel)", which some services leave out. */
-const featuring = /\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]/gi;
+const featuring = /\s*[(（\[［]\s*(?:feat|ft|featuring)\b[^()（）\[\]［］]*[)）\]］](?!\p{M})|(?<!\p{Nd})\s+(?:feat|ft|featuring)\.?\s+[^()（）\[\]［］]*?(?=\s*[(（\[［]|$)/giu;
 
 const EDITION_WORDS = String.raw`original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)`;
 /** The song a film or show opens, ends or plays it in, or its soundtrack. */
@@ -33,6 +33,35 @@ const editionTag = new RegExp(
 /** Words in a tag that make it another recording, though it also says it's remastered or in mono. */
 const OTHER_RECORDING = new Set(["live", "remix", "acoustic", "demo", "instrumental", "unplugged", "karaoke", "cover", "session", "sessions"]);
 
+// A recording note belongs to the row even when only the album carries it. A compilation name like
+// "Acoustic Covers Collection" or a song like "Live Forever" has no such note.
+const recordingTags = /[(\[【〔]([^()\[\]【】〔〕]*)[)\]】〕]|\s[-–—]\s+([^()\[\]【】〔〕]*?)(?=\s[-–—]\s|[(\[【〔]|$)/gu;
+const recordings = [
+  ["remix", /^(?:remix\b|リミックス|리믹스|混音)|\bremix(?:\s+(?:version|edit|ver))?$/u],
+  ["karaoke", /^(?:karaoke\b|ktv\b|カラオケ|伴唱|卡拉ok|노래방)/u],
+  ["instrumental", /^(?:(?:instrumental|inst|off\s+vocal)\b|伴奏|オフ・?[ボヴ]ーカル|インスト|纯音乐|純音樂|인스트)/u],
+  ["acoustic", /^(?:acoustic\b|ac[uú]stic[oa]\b|unplugged\b|弾き語り|アコースティック|アンプラグド|어쿠스틱)/u],
+  ["cover", /^(?:cover\b|カバー|カヴァー|翻唱|커버|歌ってみた)|\bcover$/u],
+] as const;
+
+function recordingNotes(name: string): Set<string> {
+  const notes = new Set<string>();
+  for (const match of name.normalize("NFKC").toLowerCase().matchAll(recordingTags)) {
+    const tag = match.slice(1).join("").trim().replace(/^(?:live\b|en vivo\b|ao vivo\b|en directo\b|ライブ|라이브|現場|现场)\s*/u, "");
+    const take = recordings.find(([, pattern]) => pattern.test(tag));
+    if (take) notes.add(take[0]);
+  }
+  return notes;
+}
+
+/** The extension has the link's title, but no store lookup for its album. */
+export function anotherAlbumTake(album: string, title: string): boolean {
+  const takes = recordingNotes(album);
+  if (takes.size === 0) return false;
+  const requested = recordingNotes(title);
+  return [...takes].some((take) => !requested.has(take));
+}
+
 /** What a name adds at its end, in brackets or after a dash: "(2018 Remix)", "[Live]", " - Remastered". */
 const trailingTag = /(?:\s*[(\[][^()\[\]]*[)\]]|\s+[-–]\s+[^-–]*)$/;
 
@@ -48,7 +77,27 @@ export function words(title: string): Set<string> {
 
 /** Leave the recording labels intact, including ones that also say when it was remastered. */
 export function withoutFeaturing(title: string): string {
-  return title.replace(featuring, "");
+  // Styled letters can occupy two positions in the title. Keep the original offsets of the words we read.
+  if (title.normalize("NFKC") === title) return title.replace(featuring, "");
+  const starts: number[] = [];
+  const read = title.replace(/[\p{L}．]/gu, (letter, at: number) => {
+    const plain = letter.normalize("NFKC");
+    if (plain.length !== 1) return letter;
+    if (letter.length === 2) starts.push(at - starts.length);
+    return plain;
+  });
+  let extra = 0;
+  function original(at: number) {
+    while ((starts[extra] ?? Infinity) < at) extra++;
+    return at + extra;
+  }
+  let kept = "";
+  let from = 0;
+  for (const match of read.matchAll(featuring)) {
+    kept += title.slice(from, original(match.index));
+    from = original(match.index + match[0].length);
+  }
+  return kept + title.slice(from);
 }
 
 /**

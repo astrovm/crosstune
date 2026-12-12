@@ -272,7 +272,7 @@ class AlbumEditionTest {
         val damn = metadata("https://www.deezer.com/album/$DEEZER_CLEAN").copy(explicit = null, upc = null)
         fun onTidal(album: MusicMetadata) = runBlocking { matcher.lookFor(MusicService.TIDAL, album) }
         // What was found before editions counted, kept under the key it had then, isn't taken.
-        runBlocking { cache.put("find@$BASE_MATCH_VERSION|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${damn.url.orEmpty()}", "https://tidal.com/browse/album/999") }
+        runBlocking { cache.put("find@29|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${damn.url.orEmpty()}", "https://tidal.com/browse/album/999") }
         // Saying neither, Deezer's first opens, the explicit one.
         assertEquals(EXPLICIT, onTidal(damn))
         // Saying only its barcode, or only its edition, isn't what was found saying neither.
@@ -682,7 +682,7 @@ class AlbumEditionTest {
         // A playlist looked up as an album keeps its version. A TIDAL song from before recording codes is looked up again.
         runBlocking {
             cache.put("$before|edition|null|$kind", EXPLICIT.url)
-            cache.put("find@$BASE_MATCH_VERSION|TIDAL|TRACK|DNA.|Kendrick Lamar|", "https://tidal.com/browse/track/1")
+            cache.put("find@29|TIDAL|TRACK|DNA.|Kendrick Lamar|", "https://tidal.com/browse/track/1")
         }
         assertEquals(EXPLICIT, runBlocking { remembered.lookFor(MusicService.TIDAL, unsaid.copy(type = ItemType.PLAYLIST, tracks = emptyList())) })
         assertTrue(again.requestedUrls.isEmpty())

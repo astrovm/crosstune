@@ -58,8 +58,31 @@ internal object Takes {
      * elsewhere is no take: "(Unplugged at the Mix Lounge)" and "(アンプラグド・ピアノ・セッション)" are the live take's.
      * "(MTV Unplugged)" starts with no such word; [namesUnpluggedShow] reads it as a live album directly.
      */
-    fun saysLiveOnAlbum(album: String): Boolean =
-        tagsOf(album).any { isLiveTag(it, includeUnclearLive = true) } || tagsOf(SongNames.narrow(album)).any(::unpluggedTag)
+    fun saysLiveOnAlbum(album: String): Boolean {
+        val tags = tagsOf(SongNames.narrow(album))
+        // A live remix belongs to the remix, whether the notes share brackets or have their own.
+        return tags.any { unpluggedTag(it) || isLiveTag(it, includeUnclearLive = true) } && albumVersions(album).isEmpty()
+    }
+
+    /** Non-live notes on the release. An unplugged concert is a live recording, not a competing arrangement. */
+    fun albumVersions(album: String): Set<Take> {
+        if (album.none { it in TAG_BRACKET_OPENS || it in TitleDelimiters.DASHES }) return emptySet()
+        val tags = tagsOf(SongNames.withoutEditionTag(SongNames.narrow(album)))
+        return tags.filterNot { unpluggedTag(it) || tagNamesUnpluggedShow(it) && !saysAnotherVersionThanLive(it) }
+            .flatMap(::otherTakesOf).toSet()
+    }
+
+    /** Where a title leaves a take outside its brackets, read the same words and marks as in a tag. */
+    fun looseTakes(title: String): Set<Take> {
+        val text = SongNames.narrow(SongNames.withoutFeaturing(title))
+        val words = SongNames.wordList(text)
+        val letters = SongNames.normalize(text)
+        return buildSet {
+            words.mapNotNullTo(this, OTHER_FIRST_WORDS::get)
+            words.zipWithNext().mapNotNullTo(this) { (first, second) -> OTHER_PAIRS[first + second] }
+            OTHER_MARKS.forEach { (mark, take) -> if (mark in letters) add(take) }
+        }
+    }
 
     private fun unpluggedTag(tag: String): Boolean {
         // Words in any script, and apart where the script changes, so "アンプラグドRemix" is two words, as "Unplugged Remix" is.
@@ -294,7 +317,7 @@ internal object Takes {
         "カラオケ", "伴唱", "卡拉ok", "노래방", "伴奏", "伴奏版", "オフボーカル", "オフヴォーカル", "オフボ", "インスト", "纯音乐", "純音樂", "인스트"
     ).map(SongNames::normalize)
     private val OTHER_FIRST_WORDS = kinds(
-        Take.KARAOKE to "karaoke ktv", Take.INSTRUMENTAL to "instrumental inst", Take.ACOUSTIC to "acoustic unplugged", Take.DEMO to "demo",
+        Take.KARAOKE to "karaoke ktv", Take.INSTRUMENTAL to "instrumental inst", Take.ACOUSTIC to "acoustic acustico acustica unplugged", Take.DEMO to "demo",
         Take.COVER to "cover", Take.PIANO to "piano", Take.GUITAR to "guitar", Take.REMIX to "remix", Take.MUSIC_BOX to "orgel musicbox",
         Take.A_CAPPELLA to "acapella acappella cappella", Take.SHORT to "short"
     )

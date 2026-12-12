@@ -275,9 +275,9 @@ class TitlesAgainstMainTest {
             // "Band（feat. X）" is "Band", as main read "Band (feat. X)": a guest opened by a wide bracket, or marked in wide
             // letters, is cut as the plain one is (Issue #1471). Held to main's reading of the title with its wide guest
             // written plain, the same where it's read here: a word main didn't read as a marker, "ｆｅａｔｈｅｒ", stays.
-            Better("a guest marked in wide letters is cut", setOf("featuring")) { reading ->
+            Better("a guest marked in wide letters is cut", setOf("featuring", "withoutEditionTag")) { reading ->
                 val here = reading.here()
-                reading.variant(TitleFuzz.PLAIN_GUEST)?.whole("featuring")?.let { main -> main == (here?.let(TitleFuzz::plainGuests) ?: here) } == true
+                reading.variant(TitleFuzz.PLAIN_GUEST)?.whole(reading.field)?.let { main -> main == (here?.let(TitleFuzz::plainGuests) ?: here) } == true
             },
         )
 
