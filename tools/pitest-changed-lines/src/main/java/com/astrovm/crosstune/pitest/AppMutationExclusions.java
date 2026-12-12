@@ -105,6 +105,7 @@ final class AppMutationExclusions {
         place("Destinations.kt", "DestinationStore", "_init_$lambda$1", 89, "private val isInstalled: (String) -> Boolean = { true }", "b9debf6c6cf1"),
         place("ExactMatcher.kt", "ExactMatcher", "beforeTrailingWord", 2526, "if (start < 1 || !isPatternSpace(this[start - 1]) || !endsWi", "7644b9f900ca"),
         place("ExactMatcher.kt", "ExactMatcher", "deezerNames", 2798, "val artistId = deezerArtistId(first) ?: return emptyList()", "8459e35a3ae5"),
+        place("ExactMatcher.kt", "ExactMatcher", "deezerSongRow", 2040, "val credited = maxOf(eligible.minOfOrNull { SongNames.artist", "0e05299756a3"),
         place("ExactMatcher.kt", "ExactMatcher", "equivalentAlbumReleases", 2108, 2111, "if (live || !names.appleFound) return emptySet()", "if (primary != null && group.size > 1) {", "0def2fb07959"),
         place("ExactMatcher.kt", "ExactMatcher", "anotherScriptSong", 2998, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
         place("ExactMatcher.kt", "ExactMatcher", "knownVideoFitsSource", 1681, "if (videoNamesDifferentEdition(row.name, names)) return fals", "3decf0d8e206"),
@@ -540,6 +541,8 @@ final class AppMutationExclusions {
             // only reads rows with one, and appleSongRow's chooseNamedRecording has already picked a lone row.
             case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && line == 2108 ||
                 change.equals(boundary) && line == 2111;
+            // Of two rows that credit as few artists, either credits the fewest.
+            case "deezerSongRow" -> change.equals(boundary) && line == 2040;
             // Java's empty list and Kotlin's are the same empty list to every caller.
             case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && line == 2798;
             // The title is trimmed by SongNames.bareTitle first, so the word starts at 1 only after a space that isn't there.
