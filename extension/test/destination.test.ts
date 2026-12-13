@@ -2005,6 +2005,7 @@ test("Spotify and YouTube Music use recording length before treating a slash as 
   for (const mins of [3, 4]) {
     const id = mins === 3 ? "duo" : "solo";
     apis.spotifySong = async (key) => ({
+      isMusicVideo: undefined,
       url: "https://open.spotify.com/track/" + key,
       metadata: key === "solo" ? { ...metadata, artist: "Ann" } : { ...metadata, lengthMs: mins * 60_000 },
     });
