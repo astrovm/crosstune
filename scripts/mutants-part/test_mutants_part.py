@@ -345,6 +345,12 @@ class Run(unittest.TestCase):
         self.assertIn("the last line", out.getvalue())
         self.assertNotIn("Stopping PIT", out.getvalue())
 
+    def test_a_byte_pit_prints_that_is_no_utf8_is_shown_replaced(self):
+        # A test's own output can hold any byte: the part shows it replaced and goes on.
+        _, status, out = self.run_part(writes_failing=True, prints="printf 'caf\\351\\n'\n", extra=("--stop-after", "5"))
+        self.assertEqual(status, 0)
+        self.assertIn("caf\ufffd", out.splitlines())
+
     def test_a_broken_run_that_ends_in_time_still_fails(self):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_part(writes_failing=True, prints="exit 3\n", extra=("--stop-after", "5"))
