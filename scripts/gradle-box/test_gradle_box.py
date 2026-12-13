@@ -2323,6 +2323,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
     def test_a_connection_podman_does_not_know_starts_no_box(self):
         for listing, text in (("unknown", None), ("unreadable", "Error: no connections file\n"), ("none", "null\n"),
                               ("nameless", '[{"URI": "ssh://c"}]'), ("addressless", '[{"Name": "c"}]'),
+                              ("null-entry", "[null]"), ("blank-address", '[{"Name": "c", "URI": " "}]'),
                               ("empty-address", '[{"Name": "c", "URI": ""}]'), ("null-address", '[{"Name": "c", "URI": null}]'),
                               ("multiline", json.dumps([{"Name": "c", "URI": self.A_URI + "\nhost=elsewhere"}]))):
             with self.subTest(listing=listing):
