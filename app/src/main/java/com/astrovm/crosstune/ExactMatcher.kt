@@ -87,6 +87,7 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Apple has on a karaoke album (Issue #1552).
  * Version 31 takes a Deezer song's own recording and edition on TIDAL, and keeps the first rank of a repeated album barcode.
  * Version 32 keeps bands together, reads wide guest markers and checks partial artist names only against the lead.
+ * Version 33 prefers the audio recording to a video on Spotify.
  * Version 34 checks Apple's romanized credit and rules out an added part or a much longer namesake on YouTube.
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
@@ -2869,16 +2870,8 @@ internal class ExactMatcher(
         val album = found?.editions?.singleOrNull()?.takeIf {
             (matches(metadata, it.optString("trackName"), it.optString("artistName")) ||
                 linkedArtist && SongNames.sameVersion(metadata.title, it.optString("trackName"), "")) &&
-                metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false
+                fitsAppleLength(metadata, it)
         }?.optString("collectionName")?.let(SongNames::normalize)?.takeIf(String::isNotEmpty)
-        // The link's own album says so too: a song on "Live at Budokan (Deluxe Edition)" is the live take.
-        val linkAlbum = metadata.album.orEmpty()
-        val albums = found?.editions.orEmpty().filter { edition ->
-            metadata.linkLengthMs?.let { sameRecordingLength(edition.optLong("trackTimeMillis"), it) } != false
-        }.map { Triple(it.optString("collectionName"), it.optString("trackName"), it.optString("artistName")) } +
-            Triple(linkAlbum, metadata.title, metadata.artist)
-        val takesOnAlbum = albums.flatMap { (collection, title, artist) -> takesOf(collection, title, artist) }.toSet() +
-            setOfNotNull(Takes.Take.LIVE.takeIf { liveRelease(linkAlbum, metadata.title, metadata.artist) })
         // A later search can find the native credit without supplying the missing spelling YouTube uses.
         val searchFailed = search.asked.failed && (found == null || !artists.map(SongNames::normalize).containsAll(search.unconfirmed))
         val complete = !searchFailed && unanswered.none { it == "US" || it in homes }
@@ -2886,7 +2879,7 @@ internal class ExactMatcher(
         return Names(
             titles, artists, lengthsMs, japaneseTitle, metadata.title, metadata.artist, linkedAppleEdition(metadata, found?.editions.orEmpty()), album,
             emptyList(), found != null, ids, hasAmbiguousSourceEdition(metadata, found), primaryEdition(metadata, found),
-            explicitness(metadata, found?.editions.orEmpty()), takesOnAlbum, searchFailed, complete, unanswered, editionAlbum(metadata, found), wholeCredit
+            explicitness(metadata, found?.editions.orEmpty()), albumTakes(metadata, found), searchFailed, complete, unanswered, editionAlbum(metadata, found), wholeCredit
         )
     }
 
@@ -2942,8 +2935,21 @@ internal class ExactMatcher(
     private suspend fun trackIn(id: Long, store: String, searched: Map<String, List<JSONObject>>): JSONObject? =
         searched[store]?.firstOrNull { it.optLong("trackId") == id } ?: appleLookup(id, store)?.takeIf { it.optLong("trackId") == id }
 
+    private fun fitsAppleLength(metadata: MusicMetadata, edition: JSONObject) =
+        metadata.linkLengthMs?.let { sameRecordingLength(edition.optLong("trackTimeMillis"), it) } != false
+
+    /** Only a matching edition can tell us the take. The link's own album counts too. */
+    private fun albumTakes(metadata: MusicMetadata, found: AppleSong?): Set<Takes.Take> {
+        val album = metadata.album.orEmpty()
+        val takes = found?.editions.orEmpty().filter { fitsAppleLength(metadata, it) }.flatMap {
+            takesOf(it.optString("collectionName"), it.optString("trackName"), it.optString("artistName"))
+        }.toSet()
+        return takes + takesOf(album, metadata.title, metadata.artist) +
+            setOfNotNull(Takes.Take.LIVE.takeIf { liveRelease(album, metadata.title, metadata.artist) })
+    }
+
     private fun editionAlbum(metadata: MusicMetadata, found: AppleSong?): String? = found?.editions.orEmpty()
-        .filter { metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false }
+        .filter { fitsAppleLength(metadata, it) }
         .map { SongNames.normalize(it.optString("collectionName")) }.distinct().singleOrNull()?.takeIf(String::isNotEmpty)
 
     /** How long Deezer says [metadata]'s song is, when its search has it. */
@@ -3100,7 +3106,7 @@ internal class ExactMatcher(
             }
         if (song != null) return@answer AppleSong(song, listOf(song) + named.filter { it !== song })
         romanizedSong(metadata, left, search) ?: left.firstOrNull {
-            metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false
+            fitsAppleLength(metadata, it)
         }?.takeUnless { inLatinLetters(metadata, it) } // Already checked every store for this recording.
             ?.takeIf { namedAtHome(metadata, it, search.results) }?.let { AppleSong(it, listOf(it)) }
     }

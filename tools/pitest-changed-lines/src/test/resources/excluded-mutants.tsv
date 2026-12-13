@@ -114,19 +114,19 @@ CrosstuneWidget.kt:323-323 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0$0	323	r
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	340	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	348	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 Destinations.kt:89-89 DestinationStore::_init_$lambda$1	89	replaced boolean return with false for com/astrovm/crosstune/DestinationStore::_init_$lambda$1	1
-ExactMatcher.kt:1863-1863 ExactMatcher::knownVideoFitsSource	1863	replaced boolean return with true for com/astrovm/crosstune/ExactMatcher::knownVideoFitsSource	1
-ExactMatcher.kt:2232-2232 ExactMatcher::deezerSongRow	2232	changed conditional boundary	1
-ExactMatcher.kt:2300-2303 ExactMatcher::equivalentAlbumReleases	2300	replaced return value with Collections.emptySet for com/astrovm/crosstune/ExactMatcher::equivalentAlbumReleases	1
-ExactMatcher.kt:2300-2303 ExactMatcher::equivalentAlbumReleases	2303	changed conditional boundary	1
-ExactMatcher.kt:2658-2658 ExactMatcher::pickedFrom	2658	changed conditional boundary	1
-ExactMatcher.kt:2723-2723 ExactMatcher::beforeTrailingWord	2723	changed conditional boundary	1
-ExactMatcher.kt:3005-3005 ExactMatcher::deezerNames	3005	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
-ExactMatcher.kt:3253-3253 ExactMatcher::anotherScriptSong	3253	changed conditional boundary	1
-ExactMatcher.kt:3316-3319 ExactMatcher::withoutLatinCredit	3316	changed conditional boundary	1
-ExactMatcher.kt:3316-3319 ExactMatcher::withoutLatinCredit	3316	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3316-3319 ExactMatcher::withoutLatinCredit	3317	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3316-3319 ExactMatcher::withoutLatinCredit	3319	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
-ExactMatcher.kt:3467-3467 ExactMatcher::titleIn	3467	changed conditional boundary	1
+ExactMatcher.kt:1864-1864 ExactMatcher::knownVideoFitsSource	1864	replaced boolean return with true for com/astrovm/crosstune/ExactMatcher::knownVideoFitsSource	1
+ExactMatcher.kt:2233-2233 ExactMatcher::deezerSongRow	2233	changed conditional boundary	1
+ExactMatcher.kt:2301-2304 ExactMatcher::equivalentAlbumReleases	2301	replaced return value with Collections.emptySet for com/astrovm/crosstune/ExactMatcher::equivalentAlbumReleases	1
+ExactMatcher.kt:2301-2304 ExactMatcher::equivalentAlbumReleases	2304	changed conditional boundary	1
+ExactMatcher.kt:2659-2659 ExactMatcher::pickedFrom	2659	changed conditional boundary	1
+ExactMatcher.kt:2724-2724 ExactMatcher::beforeTrailingWord	2724	changed conditional boundary	1
+ExactMatcher.kt:3011-3011 ExactMatcher::deezerNames	3011	replaced return value with Collections.emptyList for com/astrovm/crosstune/ExactMatcher::deezerNames	1
+ExactMatcher.kt:3259-3259 ExactMatcher::anotherScriptSong	3259	changed conditional boundary	1
+ExactMatcher.kt:3322-3325 ExactMatcher::withoutLatinCredit	3322	changed conditional boundary	1
+ExactMatcher.kt:3322-3325 ExactMatcher::withoutLatinCredit	3322	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3322-3325 ExactMatcher::withoutLatinCredit	3323	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3322-3325 ExactMatcher::withoutLatinCredit	3325	replaced return value with "" for com/astrovm/crosstune/ExactMatcher::withoutLatinCredit	1
+ExactMatcher.kt:3473-3473 ExactMatcher::titleIn	3473	changed conditional boundary	1
 Feedback.kt:410-410 ComposableSingletons$FeedbackKt::lambda_1839583395$lambda$0	410	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:534-535 FeedbackKt::SendDialog$lambda$2$1	534	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 Feedback.kt:534-535 FeedbackKt::SendDialog$lambda$2$1	535	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
