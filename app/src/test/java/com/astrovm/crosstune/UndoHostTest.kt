@@ -79,6 +79,8 @@ class UndoHostTest {
                 node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
                 val layout = layouts.single()
                 assertFalse("$label is cut off", layout.hasVisualOverflow)
+                val breaks = (0 until layout.lineCount - 1).map { layout.getLineEnd(it, visibleEnd = true) }
+                assertTrue("$label breaks inside a word at $breaks", endsAtWords(label, breaks))
                 val box = node.getUnclippedBoundsInRoot()
                 assertTrue("$label is outside the offer at $box", box.top >= 0.dp && box.bottom <= 72.dp)
             }
