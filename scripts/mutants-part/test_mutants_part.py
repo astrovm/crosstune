@@ -1,10 +1,12 @@
 import contextlib
 import io
 import itertools
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -199,7 +201,7 @@ class Lived(unittest.TestCase):
 class Run(unittest.TestCase):
     """A whole part, with Gradle as a script that writes what PIT would."""
 
-    def run_part(self, writes_failing, prints="", extra=(), failing=True):
+    def run_part(self, writes_failing, prints="", extra=(), failing=True, part=("0", "1")):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         sources = root / "src/com/astrovm/crosstune"
@@ -213,7 +215,7 @@ class Run(unittest.TestCase):
             "<mutation status='KILLED'><sourceFile>A.kt</sourceFile><lineNumber>1</lineNumber><description>k</description></mutation></mutations>\nEOF\n"
         )
         if writes_failing:
-            script += f"printf 'com.astrovm.crosstune.SomeTest.flaky\\n' > {reports}/failing-tests.txt\n"
+            script += f"printf 'com.astrovm.crosstune.SomeTest.flaky\\ncom.astrovm.crosstune.OtherTest.slow\\n' > {reports}/failing-tests.txt\n"
         (root / "gradle.sh").write_text(script)
         names = ("SOURCES", "LINES", "REPORT", "SHAPES", "FAILING")
         saved = tuple(getattr(mutants_part, name) for name in names)
@@ -226,29 +228,43 @@ class Run(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             asked = ["--failing", str(root / "failing.txt")] if failing else []
-            status = mutants_part.main(["0", "1", "--gradle", f"sh {root}/gradle.sh", "--lived", str(root / "lived.txt"), *asked, *extra])
+            status = mutants_part.main([*part, "--gradle", f"sh {root}/gradle.sh", "--lived", str(root / "lived.txt"), *asked, *extra])
         return root, status, out.getvalue()
 
     def test_a_test_that_failed_before_any_change_is_left_out_and_named(self):
         root, status, out = self.run_part(writes_failing=True)
         self.assertEqual(status, 0)
-        # Verbose, so the log says why it failed, and left out rather than stopping the part.
-        self.assertIn("-PmutateVerbose=true -PmutateSkipFailing=true", (root / "args").read_text())
-        self.assertEqual((root / "failing.txt").read_text(), "com.astrovm.crosstune.SomeTest.flaky\n")
-        self.assertIn("Left out, as it failed before any change: com.astrovm.crosstune.SomeTest.flaky", out)
+        # PIT on the part's lines, verbose so the log says why a test failed, and with that test left out rather than
+        # stopping the part.
+        self.assertEqual((root / "args").read_text().split(),
+                         [":app:pitestDebug", f"-PmutateLines={root / 'lines.txt'}", "-PmutateVerbose=true", "-PmutateSkipFailing=true"])
+        self.assertEqual((root / "failing.txt").read_text(), "com.astrovm.crosstune.SomeTest.flaky\ncom.astrovm.crosstune.OtherTest.slow\n")
+        self.assertIn("Left out, as it failed before any change: com.astrovm.crosstune.SomeTest.flaky", out.splitlines())
+        self.assertIn("Left out, as it failed before any change: com.astrovm.crosstune.OtherTest.slow", out.splitlines())
         self.assertEqual((root / "lived.txt").read_text().split(" [")[0], "A.kt:2  survived: negated conditional")
         self.assertIn("1 of 2 changes caught by a test.", out)
 
     def test_with_no_file_asked_for_the_tests_left_out_are_named_in_the_log_alone(self):
         root, status, out = self.run_part(writes_failing=True, failing=False)
         self.assertEqual(status, 0)
-        self.assertIn("Left out, as it failed before any change: com.astrovm.crosstune.SomeTest.flaky", out)
+        self.assertIn("Left out, as it failed before any change: com.astrovm.crosstune.SomeTest.flaky", out.splitlines())
         self.assertFalse((root / "failing.txt").exists())
+
+    def test_an_empty_part_runs_nothing_and_says_so(self):
+        # Two lines in three parts: the first is empty.
+        root, status, out = self.run_part(writes_failing=True, part=("0", "3"))
+        self.assertEqual(status, 0)
+        self.assertFalse((root / "args").exists())
+        self.assertIn("Part 0 of 3 is empty.", out.splitlines())
+        self.assertIn("0 of 0 changes caught by a test.", out.splitlines())
+        # Nothing lived, and no test from an earlier run's file is named.
+        self.assertEqual((root / "lived.txt").read_text(), "")
+        self.assertEqual((root / "failing.txt").read_text(), "")
 
     def test_with_no_word_of_the_tests_that_failed_the_part_is_broken(self):
         with self.assertRaises(SystemExit) as raised:
             self.run_part(writes_failing=False)
-        self.assertIn("FailingTests", str(raised.exception))
+        self.assertEqual(str(raised.exception), "PIT wrote no failing-tests.txt: the FailingTests plugin in tools/pitest-changed-lines didn't run.")
 
     # What PIT, run verbose, prints as it goes: a change and where it is, then what came of it, as the minion says it
     # and as PIT's own process does. The second change is killed, and the third never ends.
@@ -271,8 +287,9 @@ class Run(unittest.TestCase):
                                           extra=("--stop-after", "0.03", "--unfinished", str(unfinished)))
         self.assertLess(time.monotonic() - started, 30)
         self.assertEqual(status, 0)
-        # What it printed still shows in the job's log.
+        # What it printed still shows in the job's log, and so does why it stopped.
         self.assertIn("detected = SURVIVED", out)
+        self.assertIn("Stopping PIT at the part's time limit, 0.03 minutes.", out.splitlines())
         self.assertEqual((root / "lived.txt").read_text().splitlines(), [
             "A.kt:1  no result: changed conditional boundary [class=pkg.A method=read([I)V mutator=org.pitest.Boundary index=5]",
             "A.kt:2  survived: negated conditional [class=pkg.A method=read([I)V mutator=org.pitest.Negate index=7]",
@@ -331,6 +348,87 @@ class Run(unittest.TestCase):
     def test_a_broken_run_that_ends_in_time_still_fails(self):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_part(writes_failing=True, prints="exit 3\n", extra=("--stop-after", "5"))
+
+    def test_a_broken_run_with_no_time_limit_fails(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_part(writes_failing=True, prints="exit 3\n")
+
+    def test_a_pit_that_ignores_the_stop_is_killed_and_the_log_says_why_at_once(self):
+        # PIT ignores SIGTERM here, so the part waits out the grace and kills it. The log says the part is stopping as
+        # it stops, not only when the part ends: a job watched live, or cut off, still shows it.
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        (root / "src").mkdir()
+        (root / "src/A.kt").write_text("a1\n")
+        (root / "gradle.sh").write_text("trap '' TERM\necho started\nsleep 60\n")
+        code = (
+            "import sys; from pathlib import Path; import mutants_part as m\n"
+            f"root = Path({str(root)!r}); m.GRACE_SECONDS = 2\n"
+            "m.SOURCES, m.LINES = root / 'src', root / 'lines.txt'\n"
+            "m.REPORT, m.SHAPES, m.FAILING = root / 'mutations.xml', root / 'shapes.tsv', root / 'failing-tests.txt'\n"
+            "sys.exit(m.main(['0', '1', '--gradle', f'sh {root}/gradle.sh', '--stop-after', '0.01']))\n"
+        )
+        started = time.monotonic()
+        with subprocess.Popen([sys.executable, "-c", code], cwd=Path(mutants_part.__file__).parent, stdout=subprocess.PIPE,
+                              text=True) as part:
+            said = {}
+            for line in part.stdout:
+                said.setdefault(line.strip(), time.monotonic())
+            ended = time.monotonic()
+        self.assertEqual(part.returncode, 0)
+        stopping = said["Stopping PIT at the part's time limit, 0.01 minutes."]
+        self.assertLess(stopping, ended - 1, "the stop was said only when the part ended")
+        # Killed after the grace, long before PIT's own minute.
+        self.assertGreater(ended - stopping, 1.5)
+        self.assertLess(ended - started, 30)
+        self.assertIn("Part 0 of 1 stopped at its time limit of 0.01 minutes, after PIT started 0 of its changes: the rest "
+                      "have no result, so what lived there is not listed.", said)
+
+    def test_a_part_that_breaks_while_pit_runs_leaves_no_timer_to_hold_the_job_open(self):
+        # A line PIT prints that the part can't read ends it with an error. A timer still waiting must not keep the job
+        # open after that: the one that stops PIT, before the time runs out, and the one that kills it, after.
+        def broken(line):
+            if line.startswith("unreadable"):
+                raise RuntimeError("unreadable line")
+
+        for command, seconds in ((["sh", "-c", "echo unreadable"], 60),
+                                 (["sh", "-c", "trap '' TERM; echo started; sleep 0.5; echo unreadable"], 0.05)):
+            with self.subTest(command=command[-1]):
+                before = set(threading.enumerate())
+                with mock.patch.object(mutants_part.Progress, "read", side_effect=broken), \
+                        contextlib.redirect_stdout(io.StringIO()), self.assertRaises(RuntimeError):
+                    mutants_part.run_for(command, seconds)
+                waiting = [thread for thread in set(threading.enumerate()) - before if isinstance(thread, threading.Timer)]
+                self.addCleanup(lambda timers=waiting: [timer.cancel() for timer in timers])
+                self.assertTrue(waiting)
+                self.assertTrue(all(timer.daemon is True for timer in waiting))
+
+
+class Setup(unittest.TestCase):
+    def test_the_failing_tests_are_read_where_the_plugin_writes_them(self):
+        plugin = (mutants_part.ROOT / "tools/pitest-changed-lines/src/main/java/com/astrovm/crosstune/pitest/FailingTests.java").read_text()
+        name = re.search(r'static final String FILE = "([^"]+)";', plugin).group(1)
+        # PIT writes a plugin's file in its report folder, next to mutations.xml.
+        self.assertEqual(mutants_part.FAILING, mutants_part.REPORT.parent / name)
+
+    def test_a_part_stopped_at_its_limit_ends_before_its_job_does(self):
+        workflow = (mutants_part.ROOT / ".github/workflows/mutants-weekly.yml").read_text()
+        job = re.split(r"\n  [a-z]+:\n", workflow.split("\n  part:\n", 1)[1], maxsplit=1)[0]
+        limit = int(re.search(r"timeout-minutes: (\d+)", job).group(1))
+        stop_after = float(re.search(r"--stop-after (\S+)", job).group(1))
+        # The job's own steps before and after PIT took under a minute in run 49118678951: five minutes leaves room
+        # for a slow runner.
+        self.assertLessEqual(stop_after + mutants_part.GRACE_SECONDS / 60 + 5, limit)
+
+    def test_the_help_says_what_each_option_is_for(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            mutants_part.main(["--help"])
+        said = " ".join(out.getvalue().split())
+        for option in ("--failing FAILING where to write the tests that failed before any change",
+                       "--stop-after MINUTES stop PIT after this long and list what it got to",
+                       "--unfinished UNFINISHED where to say the part stopped at its time limit; empty when it ended"):
+            self.assertIn(option, said)
 
 
 class Branch(unittest.TestCase):
