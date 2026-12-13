@@ -7,8 +7,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -18,10 +21,12 @@ import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import kotlin.time.Duration.Companion.seconds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * The reminder bell, and the time it offers, follow what they were given last: the reminder, the actions, whether it
@@ -81,16 +86,28 @@ class ReminderBellTakesWhatItIsGivenTest {
         compose.onNodeWithContentDescription(blocked).assertExists()
     }
 
+    /** How many of the bell's pixels are drawn in [color] itself: the inside of its icon, away from its smoothed edges. */
+    private fun pixelsIn(color: Color): Int {
+        val image = compose.onNode(SemanticsMatcher.keyIsDefined(ReminderIcon)).captureToImage().asAndroidBitmap()
+        val argb = color.toArgb()
+        return (0 until image.width).sumOf { x -> (0 until image.height).count { y -> image.getPixel(x, y) == argb } }
+    }
+
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun theBellOffTakesTheQuietColorOfEachThemeItIsDrawnIn() {
         bell()
         val day = compose.runOnIdle { quiet }
+        assertTrue(pixelsIn(day) > 0)
+        // And it says the color it's drawn in, which is how other tests see its look.
         assertEquals(day, tint())
         compose.runOnIdle { dark = true }
         val night = compose.runOnIdle { quiet }
         assertNotEquals(day, night)
-        // Only its color changed: it is still the bell that is off.
+        assertTrue(pixelsIn(night) > 0)
+        assertEquals(0, pixelsIn(day))
         assertEquals(night, tint())
+        // Only its color changed: it is still the bell that is off.
         assertEquals(R.drawable.ic_notifications, icon())
     }
 

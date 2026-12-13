@@ -251,7 +251,9 @@ class PreviewAndThemeTest {
         assertEquals(listOf(Color.Black, Day), surfaces.take(2))
     }
 
+    /** From Android 12, the first with wallpaper colors, on. */
     @Test
+    @Config(sdk = [31, 36])
     fun theWallpapersColorsAreAndroidsOwn() {
         val colors = mutableListOf<Color>()
         lateinit var expected: List<Color>
@@ -263,6 +265,7 @@ class PreviewAndThemeTest {
         }
         composeRule.waitForIdle()
         assertEquals(expected, colors.take(2))
+        assertTrue("Android's own colors, not the logo's: $colors", VioletLight !in colors && Violet !in colors)
     }
 
     @Test
@@ -364,22 +367,6 @@ class PreviewAndThemeTest {
         composeRule.waitForIdle()
 
         assertEquals(listOf(Violet, VioletLight, Violet), primaries)
-    }
-
-    @Test
-    @Config(sdk = [31])
-    fun fromAndroid12OnTheWallpapersColorsAreAndroidsOwn() {
-        val colors = mutableListOf<Color>()
-        lateinit var expected: List<Color>
-        composeRule.setContent {
-            val context = LocalContext.current
-            expected = listOf(dynamicDarkColorScheme(context).primary, dynamicLightColorScheme(context).primary)
-            CrosstuneTheme(darkTheme = true, palette = Palette.WALLPAPER) { colors += MaterialTheme.colorScheme.primary }
-            CrosstuneTheme(darkTheme = false, palette = Palette.WALLPAPER) { colors += MaterialTheme.colorScheme.primary }
-        }
-        composeRule.waitForIdle()
-        assertEquals(expected, colors.take(2))
-        assertTrue("Android's own colors, not the logo's: $colors", VioletLight !in colors && Violet !in colors)
     }
 
     @Test

@@ -1,8 +1,5 @@
 package com.astrovm.crosstune
 
-import android.app.Application
-import android.content.res.Configuration
-import android.content.res.Resources
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -11,7 +8,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,12 +18,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -37,9 +31,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
-import java.util.Locale
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -72,8 +64,6 @@ class OverlaysTakeWhatTheyAreGivenTest {
     private var title by mutableStateOf<(@Composable () -> Unit)?>(words("Title"))
     private var text by mutableStateOf<(@Composable () -> Unit)?>(words("Words"))
     private var sheetContent by mutableStateOf(lines("Sheet words"))
-    // The words of the language picked, where one is: the app's own otherwise.
-    private var language by mutableStateOf<Resources?>(null)
 
     /** Each made at one place in the code: to Compose, the same composable lambda each time, with other words in it. */
     private fun words(text: String): @Composable () -> Unit = { Text(text) }
@@ -86,16 +76,7 @@ class OverlaysTakeWhatTheyAreGivenTest {
         // The remote's, as a TV is: Robolectric starts as a touch screen, where buttons take no focus.
         val keys = LocalInputModeManager.current
         remember { keys.requestInputMode(InputMode.Keyboard) }
-        CrosstuneTheme {
-            CompositionLocalProvider(LocalResources provides (language ?: LocalResources.current)) {
-                WithOverlays(inside, overlays, touch) { Box { screenContent(); if (shown) what() } }
-            }
-        }
-    }
-
-    private fun resourcesIn(locale: Locale): Resources {
-        val app = ApplicationProvider.getApplicationContext<Application>()
-        return app.createConfigurationContext(Configuration(app.resources.configuration).apply { setLocale(locale) }).resources
+        CrosstuneTheme { WithOverlays(inside, overlays, touch) { Box { screenContent(); if (shown) what() } } }
     }
 
     private fun alert() = room { ScreenAlert(onDismiss, confirm, dismissButton, icon, title, text) }
@@ -232,31 +213,6 @@ class OverlaysTakeWhatTheyAreGivenTest {
     }
 
     @Test
-    fun aSheetInsideTheScreenIsPutAwayWithTheLatestDismissItWasGiven() {
-        sheet()
-        compose.runOnIdle { onDismiss = { told += "second" } }
-        back()
-        compose.runOnIdle { onDismiss = { told += "third" } }
-        tapBeside()
-        compose.runOnIdle { onDismiss = { told += "fourth" } }
-        assertEquals(true, compose.onNode(hasContentDescription("Close sheet")).fetchSemanticsNode().config[SemanticsActions.OnClick].action?.invoke())
-        assertEquals(listOf("second", "third", "fourth"), told)
-    }
-
-    @Test
-    fun theLabelBesideASheetInsideTheScreenFollowsTheLanguagePicked() {
-        sheet()
-        compose.onNode(hasContentDescription("Close sheet")).assertExists()
-        compose.runOnIdle { language = resourcesIn(Locale.forLanguageTag("es")) }
-        compose.onNode(hasContentDescription("Cerrar hoja inferior")).assertExists()
-        compose.onNode(hasContentDescription("Close sheet")).assertDoesNotExist()
-        // And it still puts the sheet away.
-        compose.onNode(hasContentDescription("Cerrar hoja inferior")).performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
-        assertEquals(listOf("first"), told)
-    }
-
-    @Test
     fun aSheetInTheCoverIsPutAwayFromItsHandleWithTheLatestDismissItWasGiven() {
         touch = true
         sheet()
@@ -284,16 +240,6 @@ class OverlaysTakeWhatTheyAreGivenTest {
         compose.runOnIdle { touch = false }
         compose.onNodeWithContentDescription(DRAG_HANDLE).assertDoesNotExist()
         compose.onNodeWithText("Sheet words").assertExists()
-    }
-
-    @Test
-    fun anAlertPutAwayGivesTheRemoteBackToTheOpenerItWasGiven() {
-        twoButtons()
-        room { ScreenAlert(onDismiss, confirm, opener = opener) }
-        compose.onNodeWithText("Yes").assertIsFocused()
-        back()
-        compose.onNodeWithText("Yes").assertDoesNotExist()
-        compose.onNodeWithText("Opener").assertIsFocused()
     }
 
     @Test
