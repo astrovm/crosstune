@@ -238,11 +238,10 @@ private fun ExactReminderRow(state: UiState, onClick: () -> Unit) {
         LabelAndValue(
             label = {
                 Column {
-                    LabelText(stringResource(R.string.practice_reminder_exact), style = MaterialTheme.typography.bodyLarge)
-                    Text(
+                    SettingLabel(stringResource(R.string.practice_reminder_exact), style = MaterialTheme.typography.bodyLarge)
+                    SettingLabel(
                         stringResource(R.string.practice_reminder_late),
-                        style = MaterialTheme.typography.bodySmall.copy(hyphens = Hyphens.Auto),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
@@ -377,7 +376,7 @@ private fun ReportRow() {
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        LabelText(stringResource(R.string.report_problem), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        SettingLabel(stringResource(R.string.report_problem), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         AppIcon(R.drawable.ic_feedback, contentDescription = null, modifier = Modifier.size(20.dp))
     }
     if (reporting) ReportDialog(Report(appVersion()), onDismiss = { reporting = false }, opener = reportRow)
@@ -422,7 +421,7 @@ private fun AboutPage(scroll: ScrollState, onBack: () -> Unit, onOpen: (String?)
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LabelAndValue(label = { LabelText(stringResource(R.string.settings_version), style = MaterialTheme.typography.bodyLarge) }, modifier = Modifier.weight(1f)) {
+                LabelAndValue(label = { SettingLabel(stringResource(R.string.settings_version), style = MaterialTheme.typography.bodyLarge) }, modifier = Modifier.weight(1f)) {
                     Text(text = appVersion(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -433,7 +432,7 @@ private fun AboutPage(scroll: ScrollState, onBack: () -> Unit, onOpen: (String?)
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LabelText(stringResource(R.string.privacy_policy), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                SettingLabel(stringResource(R.string.privacy_policy), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 AppIcon(R.drawable.ic_open_in_new, contentDescription = null, modifier = Modifier.size(20.dp))
             }
             PageRow(stringResource(R.string.settings_licenses), opener(LICENSES_PAGE), onOpen = { onOpen(LICENSES_PAGE) })
@@ -637,7 +636,7 @@ private const val VISUALS_PAGE = "visuals"
 private fun VisualsListRow(settings: VisualsSettings, modifier: Modifier, onOpen: () -> Unit) {
     val names = presetNames()
     LabelAndValue(
-        label = { LabelText(stringResource(R.string.settings_visuals_title), style = MaterialTheme.typography.bodyLarge) },
+        label = { SettingLabel(stringResource(R.string.settings_visuals_title), style = MaterialTheme.typography.bodyLarge) },
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         SummaryValue(stringResource(R.string.visuals_list_summary, names.count(settings::shows), names.size), mark = null)
@@ -692,7 +691,7 @@ private fun StepsRow(
     Column(modifier = modifier.fillMaxWidth().padding(start = inset, end = inset, top = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) AppIcon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
-            LabelAndValue(label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) }, modifier = Modifier.weight(1f)) {
+            LabelAndValue(label = { SettingLabel(label, style = MaterialTheme.typography.bodyLarge) }, modifier = Modifier.weight(1f)) {
                 Text(shown, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
@@ -716,19 +715,24 @@ private fun PageRow(label: String, modifier: Modifier, value: String? = null, on
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // The name takes the room it needs; with a value, that takes the rest, at the row's end.
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = if (value == null) Modifier.weight(1f) else Modifier)
-        if (value != null) {
-            // An account's address can be long: it gives way, never the row's name.
-            Text(
-                value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)
-            )
+        // Measure the arrow first. An address that cannot fit beside the name goes under it.
+        if (value == null) {
+            SettingLabel(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        } else {
+            LabelAndValue(
+                label = { SettingLabel(label, style = MaterialTheme.typography.bodyLarge) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.padding(end = 4.dp)
+                )
+            }
         }
         AppIcon(R.drawable.ic_chevron_right, contentDescription = null, modifier = Modifier.size(20.dp))
     }
@@ -743,7 +747,7 @@ private const val SOURCES_PAGE = "sources"
 internal fun SourcesRow(sources: List<SourceSettings>, modifier: Modifier, onOpen: () -> Unit) {
     val trouble = sources.firstNotNullOfOrNull { it.trouble() }
     LabelAndValue(
-        label = { LabelText(stringResource(R.string.settings_links_title), style = MaterialTheme.typography.bodyLarge) },
+        label = { SettingLabel(stringResource(R.string.settings_links_title), style = MaterialTheme.typography.bodyLarge) },
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         SummaryValue(
@@ -1292,7 +1296,7 @@ internal fun VisualRow(name: String, settings: VisualsSettings, canTurnOff: Bool
             label = {
                 Column {
                     // Similar preset names can differ only at their ends.
-                    LabelText(name, style = MaterialTheme.typography.bodyLarge)
+                    SettingLabel(name, style = MaterialTheme.typography.bodyLarge)
                     if (name in settings.heavy) HeavyNote()
                 }
             },
@@ -1530,7 +1534,7 @@ private fun MenuRow(
     val room = (FOCUS_RING_ROOM - inset).coerceAtLeast(0.dp)
     Box(Modifier.fillMaxWidth().ringRoom(room) { clickable(role = Role.Button) { expanded = true }.then(modifier) }) {
         LabelAndValue(
-            label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
+            label = { SettingLabel(label, style = MaterialTheme.typography.bodyLarge) },
             modifier = Modifier.padding(horizontal = inset, vertical = 16.dp)
         ) {
             Box {
@@ -1579,7 +1583,7 @@ private fun PaletteRow(selected: Palette, onSelect: (Palette) -> Unit) {
     val context = LocalContext.current
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
         // The picked one by name, as the other rows say theirs, since a swatch alone doesn't say it.
-        LabelAndValue(label = { LabelText(stringResource(R.string.setting_color), style = MaterialTheme.typography.bodyLarge) }) {
+        LabelAndValue(label = { SettingLabel(stringResource(R.string.setting_color), style = MaterialTheme.typography.bodyLarge) }) {
             SummaryValue(stringResource(selected.labelRes), mark = null)
         }
         // All in sight, spread across the row, onto another only on a screen too narrow for them.
@@ -1656,33 +1660,13 @@ internal fun TranslateIntoRow(into: String?, onSelect: (String?) -> Unit) {
 /** Picks the languages the user reads, whose songs aren't translated: as many as they like, so the list stays open. */
 @Composable
 internal fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    LabelAndValue(
-        label = { LabelText(stringResource(R.string.setting_untranslated), style = MaterialTheme.typography.bodyLarge) },
-        modifier = Modifier
-            .fillMaxWidth()
-            .ringRoom { clickable(role = Role.Button) { expanded = true }.padding(vertical = 16.dp) }
-    ) {
-        val none = stringResource(R.string.untranslated_none)
-        Box {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = AppLanguage.untranslatedTags.filter { it in untranslated }.joinToString { AppLanguage.displayName(it) }.ifEmpty { none },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    // A long list moves under the name and runs out at the row's end, never one word cut short.
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                ValueChevron(expanded)
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                AppLanguage.untranslatedTags.forEach { tag ->
-                    val picked = tag in untranslated
-                    PickedChoice(AppLanguage.displayName(tag), picked, onClick = { onChange(if (picked) untranslated - tag else untranslated + tag) }) { LanguageMark(tag) }
-                }
-            }
+    val none = stringResource(R.string.untranslated_none)
+    val names = AppLanguage.untranslatedTags.filter { it in untranslated }.joinToString { AppLanguage.displayName(it) }
+    MenuRow(stringResource(R.string.setting_untranslated), names.ifEmpty { none }, inset = 0.dp) {
+        // Keep the menu open so several languages can be picked in one visit.
+        AppLanguage.untranslatedTags.forEach { tag ->
+            val picked = tag in untranslated
+            PickedChoice(AppLanguage.displayName(tag), picked, onClick = { onChange(if (picked) untranslated - tag else untranslated + tag) }) { LanguageMark(tag) }
         }
     }
 }
@@ -1933,7 +1917,7 @@ private fun SourcePage(
 private fun NotAllowedRow(fixing: Boolean, actions: ScreenActions) {
     Row(modifier = Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         LabelAndValue(
-            label = { LabelText(stringResource(R.string.setup_not_allowed), style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.error)) },
+            label = { SettingLabel(stringResource(R.string.setup_not_allowed), style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.error)) },
             modifier = Modifier.weight(1f)
         ) {
             OneTapButton(stringResource(R.string.allow_button), actions.onAllowLinks, fixing = fixing)
