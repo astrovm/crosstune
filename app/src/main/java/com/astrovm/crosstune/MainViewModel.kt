@@ -3462,8 +3462,8 @@ internal class MainViewModel(
             moved.of(line)?.let(::repeatLine)
         }
         followSavedLines(song)
-        // Lines kept while the words had no timing are timed by the copy's.
-        timeSavedLines(song)
+        // A synchronized copy also replaces provisional times from the singing heard for these words.
+        timeSavedLines(song, heardFor = timedHearing)
         // They may end elsewhere now, so a place heard past the end of what plays may be in them, or no longer.
         keepInTime()
     }
@@ -4086,7 +4086,8 @@ internal class MainViewModel(
         return heardStretches.sumOf { it.toMs - it.fromMs } >= minOf(wanted, kept)
     }
 
-    private val playerLengthMs get() = appFollowing?.durationMs?.takeIf { it > 0 }
+    // Players can omit the length briefly when buffering. Keep their last positive answer for this play.
+    private var playerLengthMs: Long? = null
 
     /** How long [song] is, where the app plays it, as the singing heard is timed by its clock: as the app says, or else the song or its words. */
     private fun untimedLengthMs(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found) = playerLengthMs ?: song.lengthMs ?: sheet.lengthMs
@@ -4981,6 +4982,7 @@ internal class MainViewModel(
         // would be: how far the last one was ahead, where the song was heard in it and where its lines were heard
         // sung, by its clock, say nothing of this one.
         if (playing?.let(::playsAnother) == true) switchedPlay()
+        playing?.durationMs?.takeIf { it > 0 }?.let { playerLengthMs = it }
         playing?.clock?.let(::noteClock)
         // Listening by itself only lines up what the app plays: once it plays this no more, there's
         // nothing for it, and the microphone would hear the room, as between two songs.
@@ -5211,6 +5213,7 @@ internal class MainViewModel(
      * words, with the hearings that was learnt by, so the next play is heard and lined up again, or its lead loaded.
      */
     private fun newPlay() {
+        playerLengthMs = null
         // A while of singing heard in what played would be placed in what plays now.
         singingJob?.cancel()
         singingJob = null
@@ -6109,6 +6112,11 @@ internal class MainViewModel(
         return copy(repeat = SavedRepeat.of(lines, index, place, matches.size))
     }
 
+    private fun SavedLine.needsOccurrence(texts: List<String>): Boolean {
+        val words = line ?: text
+        return repeat == null && heardFor == null && texts.indexOf(words) != texts.lastIndexOf(words)
+    }
+
     /** Older cards only have a time. Don't choose between repeats until they can all be compared. */
     private fun SavedLine.occurrenceIn(lines: List<String>, timed: List<LyricLine>): Int? {
         val words = line ?: text
@@ -6223,15 +6231,16 @@ internal class MainViewModel(
         uiState.savedLines.filter { it.isOf(song) }.forEach { saved ->
             // Only withdraw a time supplied by this recording's singing, even if another time happened to agree.
             val fromHere = heardFor != null && saved.heardFor == heardFor
-            val replace = again || fromHere
-            if (saved.timed && !replace) return@forEach
+            // A legacy card has a time but no occurrence. Upgrade it only once we can compare every repeat.
+            val legacy = saved.takeIf { heardFor != null && it.needsOccurrence(texts) }
+            if (saved.timed && !again && !fromHere && legacy == null) return@forEach
             val index = saved.occurrenceIn(texts, before) ?: saved.occurrenceIn(texts, lines) ?: return@forEach
             val now = when {
                 lines.getOrNull(index)?.heard == true -> saved.timedAt(index)
                 fromHere -> saved.copy(startMs = null, endMs = null, nextMs = null, heardFor = null)
                 else -> return@forEach
             }
-            uiState = uiState.copy(savedLines = savedLinesStore.timed(now, again, heardFor))
+            uiState = uiState.copy(savedLines = savedLinesStore.timed(now, again, heardFor, legacy))
         }
         cards.timingChanged()
     }

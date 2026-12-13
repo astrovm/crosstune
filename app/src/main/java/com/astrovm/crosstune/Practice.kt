@@ -713,12 +713,16 @@ internal class PracticeCards(
         val current = practice.line ?: return
         val updated = practice.withTiming(uiState.savedLines)
         val line = updated.queue.first()
-        val next = if (line == current) updated else {
+        val next = if (line.samePlayback(current)) updated else {
             stopAudio()
             updated.copy(video = null, sound = if (line.timed) LineSound.PLAYED else LineSound.NONE)
         }
         uiState = uiState.copy(practice = next)
     }
+
+    /** A duration, a cover or a review edit can arrive while the same line is playing. */
+    private fun SavedLine.samePlayback(previous: SavedLine): Boolean =
+        app == previous.app && timed == previous.timed && LineWindow.of(this, leadMs) == LineWindow.of(previous, previous.leadMs)
 
     /** Turns the card and applies the sound setting of its back. */
     fun turn() {

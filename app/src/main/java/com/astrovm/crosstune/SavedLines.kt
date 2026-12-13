@@ -439,9 +439,9 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
      * A correction to [heardFor] only replaces a time still from that hearing when we write it.
      * A length it already has stays when the new timing has none, so a later look at the words does not forget the recording.
      */
-    fun timed(line: SavedLine, again: Boolean = false, heardFor: String? = null): List<SavedLine> = update(line) {
+    fun timed(line: SavedLine, again: Boolean = false, heardFor: String? = null, legacy: SavedLine? = null): List<SavedLine> = update(line) {
         val fromHere = heardFor != null && it.heardFor == heardFor
-        if (again || !it.timed || fromHere) it.withTimingFrom(line) else it
+        if (again || !it.timed || fromHere || it == legacy) it.withTimingFrom(line) else it
     }
 
     /** Keeps each line kept as the first of [changes] as the second, practised as far as it had been. */
