@@ -239,7 +239,7 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "RubyLine_jA1GFJw$lambda$7$0$2", "replaced return value with null for " + screen + "::RubyLine_jA1GFJw$lambda$7$0$2")));
 
         String singletons = "com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt";
-        String songsLike = "lambda_456252034$lambda$0";
+        String songsLike = "lambda__736348084$lambda$0";
         assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, songsLike, "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc")));
         assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, songsLike, "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
         String translation = "lambda__2020745791$lambda$0";
