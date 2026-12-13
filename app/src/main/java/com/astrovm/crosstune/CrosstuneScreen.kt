@@ -83,7 +83,6 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.annotation.DrawableRes
@@ -2160,7 +2159,7 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
                     AppIcon(R.drawable.ic_expand_more, contentDescription = stringResource(R.string.choose_app_button), modifier = Modifier.padding(start = 4.dp).size(18.dp).flipWhen(expanded))
                 }
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            ScreenMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 DestinationChoices(state.destinations, state.installed, state.resultDestination) { destination ->
                     expanded = false
                     actions.onResultTargetChange(destination)
@@ -2191,7 +2190,7 @@ private fun MoreTools(tools: List<Tool>) {
                 )
             }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ScreenMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             tools.forEach { tool ->
                 DropdownMenuItem(
                     text = { Text(tool.description) },

@@ -60,7 +60,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
@@ -589,7 +588,7 @@ private fun PlayerMenu(ready: Boolean, actions: ScreenActions) {
         }) {
             AppIcon(R.drawable.ic_more_vert, contentDescription = stringResource(R.string.more_button))
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ScreenMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.copy_link_button)) },
                 leadingIcon = { AppIcon(R.drawable.ic_content_copy, contentDescription = null) },
@@ -1008,7 +1007,7 @@ private fun SleepButton(sleep: Sleep?, songEnds: Boolean, actions: ScreenActions
                 )
             }
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        ScreenMenu(expanded = open, onDismissRequest = { open = false }) {
             SLEEP_MINUTES.forEach { minutes ->
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.player_sleep_minutes, minutes)) },
