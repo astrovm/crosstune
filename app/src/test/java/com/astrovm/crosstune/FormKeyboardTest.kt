@@ -46,13 +46,13 @@ class FormKeyboardTest {
 
     private lateinit var view: View
 
-    /** The keyboard, [tall] over the foot of the window, or gone at 0. */
-    private fun keyboard(tall: Dp) {
+    /** A keyboard can also be visible without asking Android for room, as Gboard is on a TV. */
+    private fun keyboard(tall: Dp, visible: Boolean = tall > 0.dp) {
         val px = with(composeRule.density) { tall.roundToPx() }
         composeRule.runOnIdle {
             ViewCompat.dispatchApplyWindowInsets(
                 view,
-                WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px)).setVisible(WindowInsetsCompat.Type.ime(), px > 0).build()
+                WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, px)).setVisible(WindowInsetsCompat.Type.ime(), visible).build()
             )
         }
         composeRule.waitForIdle()
@@ -329,6 +329,39 @@ class FormKeyboardTest {
         assertTrue("Add still shown, scrolled to the top", !button(R.string.add_button).over(0.dp))
         keyboard(280.dp)
         assertTrue("Add brought back over the keyboard, with nothing typed in", !button(R.string.add_button).over(280.dp))
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    fun gboardOnATvLeavesBothButtonsInViewEvenWithoutAskingAndroidForRoom() {
+        composeRule.setContent {
+            view = LocalView.current
+            CrosstuneTheme { SettingsScreen(UiState(phone = Phone.TV), ScreenActions(), onBack = {}, openSource = "sources") }
+        }
+        button(R.string.add_custom_destination_button).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        field(R.string.custom_name_label).requestFocus()
+        val bottom = page().bottom
+        // Android TV at 1080p gives a visible IME with no inset. Its touchable region starts at y=600.
+        keyboard(0.dp, visible = true)
+        assertEquals(keyboardTop(240.dp), page().bottom)
+        assertTrue(button(R.string.add_button).over(240.dp))
+        assertTrue(button(R.string.cancel_button).over(240.dp))
+        keyboard(256.dp)
+        assertEquals(keyboardTop(256.dp), page().bottom)
+        keyboard(0.dp)
+        assertEquals(bottom, page().bottom)
+    }
+
+    @Test
+    fun aFloatingKeyboardOnAPhoneLeavesThePageAtItsFullHeight() {
+        composeRule.setContent {
+            view = LocalView.current
+            CrosstuneTheme { SettingsScreen(UiState(phone = Phone.OTHER), ScreenActions(), onBack = {}, openSource = "sources") }
+        }
+        val bottom = page().bottom
+        keyboard(0.dp, visible = true)
+        assertEquals(bottom, page().bottom)
     }
 
     @Test
