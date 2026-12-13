@@ -1624,6 +1624,13 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun anAcousticLabelAloneDoesNotIdentifyAPickersSong() = runBlocking {
+        val link = MusicMetadata("Fake Song (Acústico)", "Fake Band", lengthMs = 90_000)
+        namesAndTabs(songs = listOf(youTubeMusicRow("Tsuzuku (Acoustic)", "偽バンド • Live Best • 1:30", videoId = "another0000")))
+        assertNull(ExactMatcher(fake.client(), "US", pick = { _, _, _ -> 0 }).find(MusicService.YOUTUBE_MUSIC, link))
+    }
+
+    @Test
     fun aLiveRemixAlbumDoesNotExcuseALiveRow() = runBlocking {
         val link = MusicMetadata("Song", "Artist", lengthMs = 90_000)
         for (tag in listOf("(Live Remix)", "(Live Cover)", "(Live Acoustic)", "(En Vivo Remix)", "- Live Remix", "(ライブ リミックス)",

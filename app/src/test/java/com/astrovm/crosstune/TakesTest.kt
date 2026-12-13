@@ -103,6 +103,8 @@ class TakesTest {
     fun anAlbumKeepsArrangementsApartFromLiveShowsAndEditions() {
         assertEquals(setOf(Takes.Take.KARAOKE, Takes.Take.REMIX), Takes.albumVersions("Hits (Live) (Karaoke) [Remix]"))
         assertEquals(setOf(Takes.Take.REMIX), Takes.albumVersions("Hits (Unplugged) (Remix)"))
+        assertEquals(setOf(Takes.Take.ACOUSTIC), Takes.albumVersions("Hits (Acústico)"))
+        assertEquals(setOf(Takes.Take.ACOUSTIC), Takes.albumVersions("Hits (Live (Acústica))"))
         for (name in listOf("Live Forever", "Hits (Live & Unplugged)", "Hits - Radio Edit", "Hits (Short Version)", "Hits (Album Version)")) {
             assertTrue(name, Takes.albumVersions(name).isEmpty())
         }
