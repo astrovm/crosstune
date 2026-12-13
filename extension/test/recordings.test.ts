@@ -414,3 +414,34 @@ test("an album can still identify a concert after its guest or remaster label is
     assert.equal(anotherAlbumTake(name, "Song (Live)"), false, name);
   }
 });
+
+test("a slow Spotify page cannot use up YouTube's search time or hide the right take", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const search = "https://music.youtube.com/youtubei/v1/search";
+  const rows = { contents: { sectionListRenderer: { contents: [{ musicShelfRenderer: { contents: [vocal, instrumental] } }] } } };
+  for (const saysAlbum of [true, false]) {
+    let page: AbortSignal | undefined;
+    const net = internet([
+      ["https://open.spotify.com/embed/track/", spotifyEmbed("Live Forever", "AC/DC", 90_000)],
+      [spotify, (_, init) => {
+        page = init?.signal;
+        return new Promise<string>((resolve) => {
+          if (saysAlbum) setTimeout(() => resolve('<meta property="og:description" content="AC/DC · Hits (Instrumental) · Song · 2026"/>'), 2_499);
+        });
+      }],
+      [search, JSON.stringify(rows)],
+    ]);
+    const opening = decide(spotify, "youtubemusic", { fetch: net.fetch, country: "US" });
+    await new Promise<void>((turn) => setImmediate(turn));
+    assert.ok(net.asked.some((url) => url.startsWith(search)), "search while the page is still answering");
+    assert.equal(page?.aborted, false);
+    t.mock.timers.tick(2_499);
+    await new Promise<void>((turn) => setImmediate(turn));
+    assert.equal(page?.aborted, saysAlbum);
+    t.mock.timers.tick(1);
+    assert.equal(page?.aborted, true);
+    const id = saysAlbum ? "backing0000" : "vocals00000";
+    assert.deepEqual(await opening, { kind: "go", how: "exact", url: "https://music.youtube.com/watch?v=" + id });
+    assert.equal(net.asked.length, 3);
+  }
+});
