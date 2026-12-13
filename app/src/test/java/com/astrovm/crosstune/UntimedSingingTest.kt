@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -383,6 +384,44 @@ class UntimedSingingTest {
         plays(positionMs = 200_000, durationMs = 283_000)
         composeRule.mainClock.advanceTimeBy(2_000L)
         assertEquals(listOf(176_490L), playback.seeks.toList())
+    }
+
+    @Test
+    fun aLineRepeatedAsItsTimedAgainRepeatsOnlyTillTheNextLineHeard() {
+        val gate = Gate()
+        MainActivity.systemDispatcher = gate
+        // The second line is sung just before the first while heard ends, and the third just after it.
+        playsOn(mapOf(0 to 2_000L, 1 to 17_000L, 2 to 19_600L))
+        val heardSo = singing.answer
+        val second = CompletableDeferred<Unit>()
+        singing.answer = {
+            if (singing.hears == 2) second.await()
+            heardSo()
+        }
+        singing.most = 2
+        openLyrics()
+        plays(durationMs = 200_000)
+        waitUntil { state().lyricsTimedByEar && singing.hears == 2 }
+        assertEquals(listOf(2_000L, 17_000L) + List(4) { LyricLine.NOT_HEARD }, lineStarts())
+        // The second while is worked out as the second line is repeated: till then, it's repeated till it's sung through.
+        gate.held = true
+        second.complete(Unit)
+        waitUntil { gate.queued.isNotEmpty() }
+        composeRule.runOnIdle { model().repeatLine(1) }
+        assertEquals(listOf(17_000L), playback.seeks.toList())
+        gate.letGo()
+        waitUntil { lineStarts()[2] == 19_600L }
+        // Timed again, it's repeated still, from its start.
+        assertEquals(1, state().repeating)
+        assertEquals(listOf(17_000L, 17_000L), playback.seeks.toList())
+        // In the line, the app plays on.
+        plays(positionMs = 18_000, durationMs = 200_000)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_100))
+        assertEquals(listOf(17_000L, 17_000L), playback.seeks.toList())
+        // Where the third line is heard to start, short of where the second was sung through, it goes back to the second's start.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(900))
+        assertEquals(listOf(17_000L, 17_000L, 17_000L), playback.seeks.toList())
+        assertEquals(1, state().repeating)
     }
 
     @Test
