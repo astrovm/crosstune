@@ -3662,7 +3662,7 @@ internal fun StudyRows(items: List<List<Ruby>>, style: TextStyle, scale: Float, 
     val rightToLeftApp = LocalLayoutDirection.current == LayoutDirection.Rtl
     val line = remember(items, rightToLeftApp) { bidiLine(items, rightToLeftApp) }
     val measurer = rememberTextMeasurer()
-    val space = remember(measurer, style) { measurer.measure(" ", style).multiParagraph.maxIntrinsicWidth.roundToInt() }
+    val space = remember(measurer, style) { measurer.spaceInLine(style) }
     // Arabic or Hebrew words in the line read right to left, as they would in one Text of it.
     BidiRows(line, space, modifier) { piece ->
         Column(horizontalAlignment = Alignment.CenterHorizontally) {

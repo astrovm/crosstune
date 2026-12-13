@@ -245,7 +245,7 @@ class BidiRowsTest {
             CompositionLocalProvider(LocalDensity provides Density(1f)) {
                 val style = TextStyle(fontSize = 40.sp)
                 val measurer = rememberTextMeasurer()
-                val space = measurer.measure(" ", style).multiParagraph.maxIntrinsicWidth.roundToInt()
+                val space = measurer.spaceInLine(style)
                 Box(Modifier.width(width.dp)) {
                     BidiRows(line, space, Modifier.testTag("rows")) { piece -> Text(piece.text, style = style.copy(textDirection = piece.direction), modifier = Modifier.testTag(piece.text)) }
                 }

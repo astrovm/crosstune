@@ -8,11 +8,17 @@ import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.offset
 import java.text.Bidi
+import kotlin.math.roundToInt
+
+/** Letter spacing can make a space between two letters narrower or wider than one measured alone. */
+internal fun TextMeasurer.spaceInLine(style: TextStyle) = measure("a a", style).getBoundingBox(1).width.roundToInt()
 
 /**
  * A piece of a line drawn on its own: its [text], from [start] in the line, with the [reading] over it, if any. Its letters are all
