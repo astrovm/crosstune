@@ -1234,18 +1234,54 @@ internal class ExactMatcher(
      * from the first few. Only songs: ListenBrainz knows no albums or artists, see [canMatchExactly].
      */
     private suspend fun findOnSpotify(metadata: MusicMetadata): Answer {
-        val ids = apis.spotifyIds(metadata.title, metadata.artist).take(SPOTIFY_PAGES)
-        val pages = coroutineScope { ids.map { id -> async { tried { apis.spotifySong(id) } } }.awaitAll() }
-        // Keep duration and whole-credit checks ahead of the preference for audio, and service order within each group.
-        val songs = pages.mapNotNull { it.getOrNull() }.sortedBy { it.video }.map { it.song }
+        val pages = spotifyPages(metadata.title, metadata.artist)
         fun named(found: List<MusicMetadata>) =
             byWholeCredit(metadata, found.filter { matches(metadata, it.title, it.artist) }, opens = { asLong(metadata, it) { song -> song.lengthMs } && it.url != null }) { it.artist }
         // ListenBrainz learns of a song a while after it's out; a new one is among its artist's most played.
-        val found = named(songs).ifEmpty { named(artistsSongs(metadata)) }
+        val found = named(pages.songs).ifEmpty { named(artistsSongs(metadata)) }
         val url = asLongAs(metadata, found) { it.lengthMs }?.url
-        val failed = pages.firstNotNullOfOrNull { it.exceptionOrNull() }
-        if (url == null && failed != null) throw failed
-        return Answer(url, lasting = failed == null)
+        if (url != null) return Answer(url, lasting = pages.failure == null)
+        pages.failure?.let { throw it }
+        return spotifyCollaboration(metadata) ?: Answer(null)
+    }
+
+    private class SpotifyPages(val songs: List<MusicMetadata>, val failure: Throwable?)
+
+    private suspend fun spotifyPages(title: String, artist: String): SpotifyPages {
+        val ids = apis.spotifyIds(title, artist).take(SPOTIFY_PAGES)
+        val pages = coroutineScope { ids.map { id -> async { tried { apis.spotifySong(id) } } }.awaitAll() }
+        // Keep duration and whole-credit checks ahead of the preference for audio, and service order within each group.
+        val songs = pages.mapNotNull { it.getOrNull() }.sortedBy { it.video }.map { it.song }
+        return SpotifyPages(songs, pages.firstNotNullOfOrNull { it.exceptionOrNull() })
+    }
+
+    /** Deezer lists one artist on a playlist, even when two made the recording. Check the track before asking again. */
+    private suspend fun spotifyCollaboration(song: MusicMetadata): Answer? {
+        val code = song.isrc ?: return null
+        val length = song.linkLengthMs ?: return null
+        val link = song.url?.let(MusicLinks::linkFor) ?: return null
+        if (link.service != MusicService.DEEZER || link.type != ItemType.TRACK) return null
+        val data = tried { deezer("track/${link.id}") }.getOrThrow() ?: return null
+        if (data.optString("id") != link.id) return null
+        val track = MetadataParsers.deezer(data, ItemType.TRACK) ?: return null
+        if (track.isrc != code || track.lengthMs != length || track.explicit != song.explicit ||
+            track.title != song.title || track.artist != song.artist) return null
+        val credits = data.optJSONArray("contributors").objects()
+            .filter { it.optString("role") in setOf("Main", "Featured") }
+            .mapNotNull { person -> person.nonBlankString("name")?.let { it to person.optString("role") } }
+            .distinctBy { it.first }
+        if (credits.size != 2 || credits.first().first != song.artist) return null
+        val (other, role) = credits.last()
+        val full = "${song.artist}, $other"
+        val pages = spotifyPages(song.title, full)
+        fun matching(songs: List<MusicMetadata>) = songs.firstOrNull {
+            it.url != null && it.artist.split(',').map { name -> name.trim() } == listOf(song.artist, other) &&
+                SongNames.sameVersion(song.title, it.title) && asLong(song, it) { found -> found.lengthMs }
+        }?.url
+        // Only a second lead has the song on their artist page. Don't search every contributor's catalogue.
+        val url = matching(pages.songs) ?: if (role == "Main") matching(artistsSongs(song.copy(artist = other))) else null
+        if (url == null) pages.failure?.let { throw it }
+        return Answer(url, lasting = pages.failure == null)
     }
 
     /** The most played songs on Spotify of the first artist [metadata] credits. */
