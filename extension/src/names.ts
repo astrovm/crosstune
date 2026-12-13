@@ -93,6 +93,7 @@ const OTHER_LAST_WORDS = kinds([
 const TAKE_QUALIFIERS = new Set(["version", "ver", "edit", "edition"]);
 const TAKE_ENDINGS = new Set([...OTHER_LAST_WORDS.keys(), "remixes", "covers", "instrumentals", "inst"]);
 const SHOW_PLACES = new Set(["in", "at", "from", "live"]);
+const LIVE_PRESENTATION_WORDS = "live vivo directo ver unplugged mtv session sessions concert tour ライブ 라이브";
 
 const OTHER_MARKS: ReadonlyArray<readonly [string, string]> = [...kinds([
   ["karaoke", "カラオケ 伴唱 卡拉ok 노래방"],
@@ -180,8 +181,19 @@ function unpluggedTag(tag: string): boolean {
   return !endsInTake(list.slice(0, end));
 }
 
+function saysAnotherVersionThanLive(tag: string): boolean {
+  return saysAnotherVersion(tag, LIVE_PRESENTATION_WORDS, "");
+}
+
 function tagNamesUnpluggedShow(tag: string): boolean {
-  const open = [...tag].findIndex((ch) => TAG_BRACKET_OPENS.includes(ch));
+  if (saysAnotherVersionThanLive(tag)) return false;
+  let open = -1;
+  for (let i = 0; i < tag.length; i++) {
+    if (TAG_BRACKET_OPENS.includes(tag.charAt(i))) {
+      open = i;
+      break;
+    }
+  }
   const head = open >= 0 ? tag.slice(0, open) : tag;
   const list = wordList(head);
   const at = list.indexOf("unplugged");
@@ -319,7 +331,7 @@ function albumNotes(name: string, song: string): Set<string> {
 export function anotherAlbumTake(album: string, title: string, sourceAlbum?: string, candidate?: string): boolean {
   const onSource = albumNotes(str(sourceAlbum), title);
   const requested = new Set([...titleNotes(title), ...onSource]);
-  const found = new Set([...titleNotes(str(candidate)), ...albumNotes(album, candidate ?? title)]);
+  const found = new Set([...takesInTags(withoutEditionTag(str(candidate))), ...albumNotes(album, candidate ?? title)]);
   return requested.has("live") !== found.has("live") || [...found].some((take) => !requested.has(take)) || [...onSource].some((take) => !found.has(take));
 }
 
@@ -524,9 +536,9 @@ export function sameVersion(title: string, candidate: string, album = ""): boole
   const bare = bareTitle(named);
   if (bare === named || normalize(bare) !== normalize(bareTitle(withoutEditionTag(candidate)))) return false;
   // What the tags say, "(Remix)", has to be said there too.
-  const version = words(named.slice(bare.length));
+  const version = new Set(writtenWords(named.slice(bare.length)));
   if (version.size === 0) return false;
-  const said = new Set([...words(candidate), ...words(album)]);
+  const said = new Set([...writtenWords(candidate), ...writtenWords(album)]);
   return [...version].every((word) => said.has(word));
 }
 

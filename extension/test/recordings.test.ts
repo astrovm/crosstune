@@ -82,6 +82,63 @@ test("live arrangements on live albums match while studio links still reject tag
   assert.equal(sameRecording("Song (Piano Karaoke Version)", "Song (Piano Karaoke Version)", "Hits (Piano)"), false);
 });
 
+test("competing takes inside an unplugged show tag reject a plain live recording", () => {
+  for (const album of [
+    "Hits (Unplugged in Tokyo Remix)",
+    "Hits (Unplugged in Tokyo Karaoke)",
+    "Hits (Unplugged Live Remix)",
+    "Hits (Unplugged Live Cover)",
+    "Hits (MTV Unplugged Live Remix)",
+    "Hits (MTV Unplugged in New York Remix)",
+    "Hits (MTV Unplugged at Studio Karaoke)",
+    "Hits (MTV Unplugged (Karaoke))",
+    "Hits (🎸 MTV Unplugged(Remix))",
+  ]) {
+    assert.equal(sameRecording("Song (Live)", "Song (Live)", album), false, album);
+  }
+  assert.equal(anotherAlbumTake("Hits (MTV Unplugged カラオケ)", "Song"), false);
+  assert.equal(sameRecording("Song (Live)", "Song", "Hits (MTV Unplugged カラオケ)"), false);
+  assert.equal(sameRecording("Song (Live)", "Song", "Hits (MTV Unplugged ライブ)"), true);
+  for (const album of [
+    "Hits (MTV Unplugged Live)",
+    "Hits (MTV Unplugged in New York)",
+    "Hits (Unplugged at the Mix Lounge)",
+    "Hits (MTV Unplugged (Deluxe))",
+    "Hits (MTV Unplugged ライブ)",
+    "Hits (MTV Unplugged 라이브)",
+    "Hits (MTV Unplugged in Concert)",
+    "Hits (MTV Unplugged Live Session)",
+    "Hits (MTV Unplugged Live Sessions)",
+    "Hits (MTV Unplugged Live Tour)",
+    "Hits (MTV Unplugged Live Ver)",
+    "Hits (MTV Unplugged Live En Vivo)",
+    "Hits (MTV Unplugged Live En Directo)",
+  ]) {
+    assert.equal(sameRecording("Song (Live)", "Song (Live)", album), true, album);
+  }
+});
+
+test("candidate tags are not re-scanned loosely for unplugged or incidental venue words", () => {
+  assert.equal(sameRecording("Song", "Song (Unplugged)", "MTV Unplugged", "MTV Unplugged"), true);
+  assert.equal(sameRecording("Song", "Song (MTV Unplugged)", "MTV Unplugged", "MTV Unplugged"), true);
+  assert.equal(sameRecording("Song", "Song (Unplugged)", "Hits", "Hits (Unplugged)"), true);
+  assert.equal(sameRecording("Song", "Song (アンプラグド)", "Hits (アンプラグド)", "Hits (アンプラグド)"), true);
+  assert.equal(sameRecording("Song (Live)", "Song (Unplugged)", "Hits (Unplugged)"), true);
+  assert.equal(sameRecording("Song (Live)", "Song (Live at Piano Bar)", "Hits (Live)"), true);
+  assert.equal(anotherAlbumTake("Hits (Live)", "Song", "Hits (Live)", "Song (Live at Piano Bar)"), false);
+  assert.equal(sameRecording("Song", "Song (Short Version)", "Hits"), true);
+  assert.equal(sameRecording("Song", "Song (アンプラグド)", "Hits", "Hits"), false);
+  assert.equal(sameRecording("Song", "Song (ボーナストラック)", "Hits", "Hits"), false);
+  assert.equal(sameRecording("Song (!!!)", "Song (Special)", "Hits"), false);
+});
+
+test("unplugged show tags locate nested brackets across surrogate pairs", () => {
+  assert.equal(anotherAlbumTake("Hits (🎸 MTV Unplugged(Deluxe))", "Song"), true);
+  assert.equal(anotherAlbumTake("Hits (🎸🎸 MTV Unplugged (Deluxe))", "Song"), true);
+  assert.equal(anotherAlbumTake("Hits (🎸 MTV Unplugged (Deluxe) (2020))", "Song"), true);
+  assert.equal(anotherAlbumTake("Hits ((MTV Unplugged))", "Song"), false);
+});
+
 function row(album: string, videoId: string, title = "Live Forever") {
   const flexColumns = [title, album === "" ? "AC/DC" : `AC/DC • ${album} • 1:30`].map((text) => ({
     musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text }] } },
