@@ -397,6 +397,24 @@ class ExactMatcherTest {
         assertEquals("https://music.youtube.com/watch?v=studio00000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
     }
 
+    /** A row can come with its artist alone, no album or length after it. It is on no album the link names. */
+    @Test
+    fun aRowWhoseAlbumIsUnsaidIsOnNoNamedAlbum() = runBlocking {
+        fun watch(id: String) = "https://music.youtube.com/watch?v=$id"
+        val best = youTubeMusicRow("Song", "Artist • Best • 4:00", videoId = "best0000000")
+        val studio = youTubeMusicRow("Song", "Artist • Studio • 4:00", videoId = "studio00000")
+        val bare = youTubeMusicRow("Song", "Artist", videoId = "bare0000000")
+        namesAndTabs(songs = listOf(bare, best, studio))
+        assertEquals(watch("studio00000"), matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "Artist", lengthMs = 240_000, album = "Studio")))
+        // Nor does a live name pick between a live album's row and one that doesn't say its album.
+        val live = MusicMetadata("Song (Live)", "Artist")
+        val budokan = youTubeMusicRow(live.title, "Artist • Live at Budokan • 4:00", videoId = "budokan0000")
+        namesAndTabs(songs = listOf(budokan))
+        assertEquals(watch("budokan0000"), matcher("US").find(MusicService.YOUTUBE_MUSIC, live))
+        namesAndTabs(songs = listOf(budokan, youTubeMusicRow(live.title, "Artist", videoId = "bare0000000")))
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, live))
+    }
+
     @Test
     fun aLiveSourceCanChooseTheLiveAlbumBesideAStudioRow() = runBlocking {
         val song = MusicMetadata("Song (Live)", "アーティスト", lengthMs = 90_000)
@@ -2886,6 +2904,13 @@ class ExactMatcherTest {
             source().put("contributors", JSONArray()),
             source().put("contributors", JSONArray().put(JSONObject().put("name", "Guest").put("role", "Main"))),
             source().put("contributors", JSONArray().put(JSONObject().put("name", song.artist).put("role", "Main"))),
+            // A nameless second credit is no one to search for, and a recording credited to another first is another's.
+            source().put("contributors", JSONArray().put(JSONObject().put("name", song.artist).put("role", "Main"))
+                .put(JSONObject().put("name", " ").put("role", "Featured"))),
+            source().put("contributors", JSONArray().put(JSONObject().put("name", "Angie Martinez").put("role", "Main"))
+                .put(JSONObject().put("name", song.artist).put("role", "Main"))),
+            source().apply { remove("duration") },
+            source().put("title", ""),
             JSONObject().put("error", JSONObject().put("code", 800))
         )) {
             credits.clear()
@@ -2904,7 +2929,8 @@ class ExactMatcherTest {
         }
         for (other in listOf(
             song.copy(url = null), song.copy(url = "https://www.deezer.com/album/7333173"),
-            song.copy(url = "https://open.spotify.com/track/5exwTxfCoV8RwqGinCaXJs"), song.copy(isrc = null), song.copy(lengthMs = null)
+            song.copy(url = "https://open.spotify.com/track/5exwTxfCoV8RwqGinCaXJs"), song.copy(url = "https://www.example.com/track/7333173"),
+            song.copy(isrc = null), song.copy(lengthMs = null)
         )) assertNull(matcher().findForList(MusicService.SPOTIFY, other))
     }
 

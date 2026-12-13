@@ -273,4 +273,19 @@ class ServiceApisTest {
         fake.handler = { request -> FakeSpotify.html(request, "[]") }
         assertTrue(runCatching { runBlocking { apis().prestoTracks("8269533", MusicMetadata("Kind Of Blue", "Miles Davis", ItemType.ALBUM)) } }.exceptionOrNull() is org.json.JSONException)
     }
+
+    @Test
+    fun aSpotifyAlbumThatIsGoneListsNoSongsButAnUnreadablePageIsAFailure() {
+        val id = "2cCgsczHC4dG2TSSPSxzL5"
+        for (code in listOf(404, 410)) {
+            fake.handler = { request -> FakeSpotify.html(request, "Gone", code = code) }
+            assertEquals(emptyList<MusicMetadata>(), runBlocking { apis().spotifyAlbumSongs(id) })
+        }
+        assertEquals("https://open.spotify.com/embed/album/$id", fake.requestedUrls.last())
+        // A page without its song list, or a busy Spotify, must not read as an album with no songs.
+        for (code in listOf(200, 429)) {
+            fake.handler = { request -> FakeSpotify.html(request, "<html></html>", code = code) }
+            assertTrue(runCatching { runBlocking { apis().spotifyAlbumSongs(id) } }.exceptionOrNull() is IOException)
+        }
+    }
 }

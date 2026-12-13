@@ -465,6 +465,23 @@ class MusicBrainzTest {
         assertEquals(ExactMatcher.Match.Failed, spotifyAlbumLookup(songs = "Busy").lookFor(MusicService.SPOTIFY, ashanti))
     }
 
+    @Test
+    fun aCopyOnTheSpotifyAlbumWithoutItsOwnLinkIsNotAnotherCopy() = ask {
+        val noLink = "NoLink"
+        fun songs(vararg ids: String) = FakeSpotify.artistPage(ashanti.artist, *ids.map { Triple(ashanti.title, it, 96) }.toTypedArray())
+            .replace("\"uri\":\"spotify:track:$noLink\",", "").replace("\"duration\"", "\"isExplicit\":false,\"duration\"")
+        assertEquals("https://open.spotify.com/track/$spotifySong", spotifyAlbumLookup(songs = songs(noLink, spotifySong)).findForList(MusicService.SPOTIFY, ashanti))
+        assertNull(spotifyAlbumLookup(songs = songs(noLink)).findForList(MusicService.SPOTIFY, ashanti))
+    }
+
+    @Test
+    fun aSpotifyAlbumIsLookedUpOnlyWithACodeAnAlbumALengthAndAnArtist() = ask {
+        fake.handler = { request -> error("Unexpected request ${request.url}") }
+        for (song in listOf(
+            ashanti.copy(isrc = " "), ashanti.copy(album = " "), ashanti.copy(lengthMs = 0), ashanti.copy(lengthMs = -95_000), ashanti.copy(artist = " ")
+        )) assertNull(song.toString(), brainz().spotifyAlbum(song))
+    }
+
     private fun spotifyArtist(name: String, file: File = File(folder.root, "musicbrainz.json")) = ask { brainz(file).spotifyArtist(name) }
 
     @Test
