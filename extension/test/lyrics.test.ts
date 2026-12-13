@@ -756,3 +756,12 @@ test("the artist list keeps literal names unless the credit includes a protected
   assert.equal(artistInside("AlBo feat. V", "The Al & Bo feat. Q"), true);
   assert.equal(artistInside("The Al & Bo feat. Q", "Al & Bo feat. V"), true);
 });
+
+test("two guest-only credits do not identify the same lead", () => {
+  assert.equal(artistInside("feat. Alpha", "feat. Beta"), false);
+  assert.equal(artistInside("(ft. Ann) feat. Alpha", "(ft. Bo) feat. Beta"), false);
+  assert.equal(artistInside("featuring (ft. Ann)", "Featuring Band"), false);
+  assert.equal(artistInside("Al & Bo feat. Q", "(feat. Ann) Al Bo"), true);
+  assert.equal(artistInside("The Al & Bo feat. Q", "AlBo"), true);
+  assert.equal(artistInside("AlBo", "The Al & Bo feat. Q"), true);
+});

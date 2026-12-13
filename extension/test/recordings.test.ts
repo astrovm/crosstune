@@ -401,3 +401,10 @@ test("an album can name a remix in a different case but must keep its name", () 
   assert.equal(sameRecording("Song (Straße Remix)", "Song", "HITS (STRAẞE REMIX)"), true);
   assert.equal(sameRecording("Song (Straße Remix)", "Song", "HITS (STRASSE REMIX)"), false);
 });
+
+test("an album can still identify a concert after its guest or remaster label is removed", () => {
+  for (const name of ["Hits ((feat. Jane) Unplugged)", "Hits (Unplugged - Remastered)"]) {
+    assert.equal(anotherAlbumTake(name, "Song"), true, name);
+    assert.equal(anotherAlbumTake(name, "Song (Live)"), false, name);
+  }
+});
