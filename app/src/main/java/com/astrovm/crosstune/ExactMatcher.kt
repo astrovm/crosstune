@@ -1343,7 +1343,7 @@ internal class ExactMatcher(
         // A solo page cannot open this collaboration, so it must not start the cutoff for other pages.
         val pages = spotifyPages(song.copy(artist = full), lastCall) { matchesCollaboration(song, other, it) }
         // Only a second lead has the song on their artist page. Don't search every contributor's catalogue.
-        val url = pages.songs.firstNotNullOfOrNull { it.url } ?: if (role == "Main") {
+        val url = if (pages.songs.isNotEmpty()) pages.songs.first().url else if (role == "Main") {
             pages.failure?.takeIf(::rateLimited)?.let { throw it }
             artistsSongs(spotifyArtistId(other)).firstOrNull { matchesCollaboration(song, other, it) }?.url
         } else null
