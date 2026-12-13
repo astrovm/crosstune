@@ -313,6 +313,113 @@ class MusicBrainzTest {
         }
     }
 
+    private val ashanti = MusicMetadata(
+        "We Wish You A Merry Christmas", "Ashanti", url = "https://www.deezer.com/track/1121639",
+        lengthMs = 95_000, album = "Ashanti's Christmas", isrc = "USDJ20301176", explicit = false
+    )
+    private val spotifyAlbum = "2cCgsczHC4dG2TSSPSxzL5"
+    private val spotifySong = "40Csl9mJYjxBlu4pl2CHTG"
+    private val christmasRecording = "d91c4c18-6c3d-4a43-80bc-f32599db4a9f"
+
+    private fun albumSearch(code: String = "USDJ20301176", id: String = christmasRecording) =
+        JSONObject().put("id", id).put("isrcs", JSONArray().put(code)).put("title", ashanti.title)
+            .put("artist-credit", JSONArray().put(JSONObject().put("name", ashanti.artist)))
+            .put("length", 95_827)
+
+    private fun edition(album: String = "Ashanti’s Christmas", id: String = spotifyAlbum, status: String = "Official") =
+        JSONObject().put("title", album).put("status", status).put(
+            "relations", JSONArray().put(JSONObject().put("url", JSONObject().put("resource", "https://open.spotify.com/album/$id")))
+        )
+
+    private fun albumTrack(credit: String = ashanti.artist, title: String = ashanti.title, seconds: Int = 96, explicit: Boolean = false) =
+        FakeSpotify.artistPage(credit, Triple(title, spotifySong, seconds))
+            .replace("\"duration\"", "\"isExplicit\":$explicit,\"duration\"")
+
+    private fun spotifyAlbumLookup(
+        recordings: List<JSONObject> = listOf(albumSearch()), releases: List<JSONObject> = listOf(edition()),
+        songs: String = albumTrack(), requests: MutableList<String> = mutableListOf()
+    ): ExactMatcher {
+        fake.handler = { request ->
+            val url = request.url
+            requests.add(url.encodedPath)
+            val reply = when (url.host) {
+                "labs.api.listenbrainz.org" -> """[{"spotify_track_ids":[]}]"""
+                "api.deezer.com" -> """{"error":{"code":800}}"""
+                "musicbrainz.org" -> when (url.pathSegments.last()) {
+                    "recording" -> {
+                        assertTrue(url.queryParameter("query").orEmpty().contains(ashanti.title))
+                        assertTrue(url.queryParameter("query").orEmpty().contains(ashanti.artist))
+                        assertFalse(url.toString().contains("USDJ20301176"))
+                        JSONObject().put("recordings", JSONArray(recordings)).toString()
+                    }
+                    "release" -> {
+                        assertEquals(christmasRecording, url.queryParameter("recording"))
+                        assertEquals("url-rels", url.queryParameter("inc"))
+                        JSONObject().put("releases", JSONArray(releases)).toString()
+                    }
+                    else -> error("Unexpected request $url")
+                }
+                "open.spotify.com" -> {
+                    assertEquals("/embed/album/$spotifyAlbum", url.encodedPath)
+                    songs
+                }
+                else -> error("Unexpected request $url")
+            }
+            FakeSpotify.html(request, reply)
+        }
+        return ExactMatcher(fake.client(), "AR")
+    }
+
+    @Test
+    fun spotifyCanFindAnOlderSongOnItsOwnAlbumWithoutSendingTheRecordingCode() = ask {
+        val requests = mutableListOf<String>()
+        val matcher = spotifyAlbumLookup(
+            recordings = listOf(albumSearch("other"), albumSearch(), albumSearch()),
+            releases = listOf(edition("Hits for Kids"), edition(), edition()), requests = requests
+        )
+        assertEquals("https://open.spotify.com/track/$spotifySong", matcher.findForList(MusicService.SPOTIFY, ashanti))
+        assertEquals(1, requests.count { it.endsWith("/recording") })
+        assertEquals(1, requests.count { it.endsWith("/release") })
+        assertEquals(1, requests.count { it.startsWith("/embed/album/") })
+    }
+
+    @Test
+    fun anAlbumIsNotGuessedFromAnUnrelatedRecordingOrAnAmbiguousRelease() = ask {
+        val other = "3f553abe-a205-4560-9cb5-3631b495bd72"
+        for (rows in listOf(
+            listOf(albumSearch("wrong")), listOf(albumSearch().put("id", "")), listOf(albumSearch(), albumSearch(id = other)),
+            listOf(albumSearch().put("title", "Other")), listOf(albumSearch().put("artist-credit", JSONArray()))
+        )) {
+            val requests = mutableListOf<String>()
+            assertNull(spotifyAlbumLookup(recordings = rows, requests = requests).findForList(MusicService.SPOTIFY, ashanti))
+            assertFalse(requests.any { it.endsWith("/release") })
+        }
+        for (rows in listOf(
+            listOf(edition("Hits for Kids")), listOf(edition(status = "Bootleg")), listOf(edition(id = "bad")),
+            listOf(edition(), edition(id = "50o3Wm98DQENFLiiX3zd5B")),
+            listOf(edition().put("relations", JSONArray().put(JSONObject())))
+        )) {
+            val requests = mutableListOf<String>()
+            assertNull(spotifyAlbumLookup(releases = rows, requests = requests).findForList(MusicService.SPOTIFY, ashanti))
+            assertFalse(requests.any { it.startsWith("/embed/album/") })
+        }
+        for (item in listOf(ashanti.copy(isrc = null), ashanti.copy(album = null), ashanti.copy(lengthMs = null))) {
+            val requests = mutableListOf<String>()
+            assertNull(spotifyAlbumLookup(requests = requests).findForList(MusicService.SPOTIFY, item))
+            assertFalse(requests.any { it.endsWith("/recording") })
+        }
+    }
+
+    @Test
+    fun theSpotifyAlbumMustNameTheSameArtistAndSongAtTheRightLengthAndEdition() = ask {
+        for (songs in listOf(
+            albumTrack(credit = "Ashanti's Band"), albumTrack(title = "We Wish You A Merry Christmas (Live)"),
+            albumTrack(seconds = 130), albumTrack(explicit = true), albumTrack().replace(spotifySong, "bad"),
+            FakeSpotify.artistPage(ashanti.artist, Triple(ashanti.title, spotifySong, 95), Triple(ashanti.title, "4UjYZS6Jbt3lee27qmiNOu", 96))
+        )) assertNull(spotifyAlbumLookup(songs = songs).findForList(MusicService.SPOTIFY, ashanti))
+        assertEquals(ExactMatcher.Match.Failed, spotifyAlbumLookup(songs = "Busy").lookFor(MusicService.SPOTIFY, ashanti))
+    }
+
     private fun spotifyArtist(name: String, file: File = File(folder.root, "musicbrainz.json")) = ask { brainz(file).spotifyArtist(name) }
 
     @Test
