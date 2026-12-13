@@ -1587,6 +1587,10 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             self.wait_for("listing.next", other)
             late.kill()
             late.wait(timeout=10)
+            # The launcher's last sleep may still hold the file open briefly.
+            import fcntl
+            with (self.dir / "state" / "slot-1.lock").open() as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
             self.release("list.next")
             output, _ = other.communicate(timeout=10)
             self.assertEqual(other.returncode, 0, output)
@@ -1596,6 +1600,30 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         finally:
             self.release("late")
             late.communicate(timeout=10)
+
+    def test_the_box_handles_term_after_approval_before_running_gradle(self):
+        self.intel_mac()
+        gradlew = self.box_that_runs()
+        # Stop the shell inside the box just when it accepts its launcher's reply.
+        env = self.dir / "cancel"
+        env.write_text('if [[ $0 == gradle-box ]]; then rm() { kill -TERM "$$"; }; fi\n')
+        box = self.start("stop", "help", FAKE_GRADLEW=str(gradlew), BASH_ENV=str(env))
+        output, _ = box.communicate(timeout=20)
+        # A shell without the trap returns -15 here. As PID 1 it could ignore TERM altogether.
+        self.assertEqual((self.dir / "exit.stop").read_text(), "143", output)
+        self.assertEqual(box.returncode, 143, output)
+        self.assertFalse((self.dir / "ran").exists())
+        self.assertFalse(list((self.dir / "state" / "gradle-1").glob(".gradle-box-*")))
+
+    def test_the_next_user_of_a_slot_clears_leftover_requests_after_a_forced_stop(self):
+        home = self.dir / "state" / "gradle-1"
+        home.mkdir(parents=True)
+        for name in (".gradle-box-old.request", ".gradle-box-other.request.go", ".gradle-box-keep"):
+            (home / name).touch()
+        box = self.start("first", "help")
+        output, _ = box.communicate(timeout=20)
+        self.assertEqual(box.returncode, 0, output)
+        self.assertEqual([path.name for path in home.glob(".gradle-box-*")], [".gradle-box-keep"])
 
     def test_hanging_up_while_a_mac_box_runs_stops_the_build_and_cleans_up(self):
         self.intel_mac()

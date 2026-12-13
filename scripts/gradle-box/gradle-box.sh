@@ -604,8 +604,12 @@ fi
 # checkout has reused the slot (Issue #1442). The box asks this launcher to let it run.
 # Send the check with the request so switching checkouts cannot change it. The Gradle
 # home is already shared with the box. Each request has its own random name there.
-request=$home/.gradle-box-$nonce
+# A forced stop can leave one of these files behind. Only this launcher owns the slot now.
+rm -f "$home"/.gradle-box-*.request "$home"/.gradle-box-*.request.go
+request=$home/.gradle-box-$nonce.request
 guard=$(cat <<'BASH'
+# As PID 1 the shell needs a handler to honor a stop before it hands over to in-box.sh.
+trap 'exit 143' HUP INT TERM
 request=$1
 shift
 : > "$request" || exit 125
