@@ -124,6 +124,14 @@ class ArtistBeforeTest {
         // A singer named where a tag starts, though a name before it ended there: "feat [" is one, "[x Instrumental" another.
         assertFalse(SongNames.saysInstrumental("Song feat [x Instrumental]", ""))
         assertTrue(SongNames.saysInstrumental("Song feat. A [Instrumental]", ""))
+        // Known bands split on joins like "(with ...)" in ArtistBefore too, matching SongNames.artists.
+        assertFalse(SongNames.saysInstrumental("AC/DC (with Guest) - Instrumental", "AC/DC"))
+        assertFalse(SongNames.saysInstrumental("AC/DC【with Guest】 - Instrumental", "AC/DC"))
+        assertFalse(SongNames.saysInstrumental("AC/DC (with Guest) & Other - Instrumental", "AC/DC"))
+        assertFalse(SongNames.saysInstrumental("AC/DC & Guest - Instrumental", "AC/DC"))
+        assertFalse(SongNames.saysInstrumental("A×AC/DC - Instrumental", "AC/DC"))
+        assertTrue(SongNames.saysInstrumental("  with AC/DC - Instrumental", "AC/DC"))
+        assertTrue(SongNames.saysInstrumental("Band (with Guest) - Instrumental", "Band"))
     }
 
     private fun String.escaped() = map { if (it.code in ' '.code..'~'.code) "$it" else "\\u%04X".format(it.code) }.joinToString("")

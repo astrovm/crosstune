@@ -877,18 +877,19 @@ internal class LyricsFinder(
         // check, so look up the credit again. Keep that recording first in the offline fallback.
         if (beforeGuestCheck.any { keptAt(metadata, it) != null }) return SavedLook(null, null)
         val earlier = keptEarlier(metadata)
-        // Version 18 can also hold a partial match for a single artist. Short credits could
-        // never match part of a name. Keep the separate initials and lead upgrades below.
-        if (version == CACHE_VERSION && earlier?.first?.source == LRCLIB && SongNames.couldMatchPart(metadata.artist)) {
-            return SavedLook(null, null)
-        }
+        val sheet = earlier?.first
+        // Versions 17 to 19 can also hold a partial match or split band credit from another site.
+        // Short credits could never match part of a name. Keep YouTube Music and the upgrades below.
+        val recheck = SongNames.couldMatchPart(metadata.artist) || SongNames.bandName(metadata.artist) != null
+        if (sheet != null && sheet.source != YOUTUBE_MUSIC && recheck) return SavedLook(null, null)
         if (version != INITIALS_CACHE_VERSION && version != LEAD_ARTIST_CACHE_VERSION) return SavedLook(null, earlier)
         val prior = keptAt(metadata, CACHE_VERSION)
         // Keep existing sheets that might have corrections. Plain words are still useful if a new search has none.
         // NetEase's words from before its checks aren't among them: main's recheck drops them when the services have none.
-        val unchecked = earlier?.first?.source?.startsWith(NETEASE) == true
+        val unchecked = sheet?.source?.startsWith(NETEASE) == true
+        val fallback = if (prior != null) prior.first else sheet?.takeUnless { unchecked }
         return SavedLook(prior?.takeIf { keptBeforeUpgrade(version, it.first, metadata) },
-            earlier?.takeIf { keptBeforeUpgrade(version, it.first, metadata) }, unchecked, prior?.first ?: earlier?.first?.takeUnless { unchecked })
+            earlier?.takeIf { keptBeforeUpgrade(version, it.first, metadata) }, unchecked, fallback)
     }
 
     /** Whether a sheet kept before [version] is already good enough to skip the upgrade lookup. */

@@ -234,7 +234,8 @@ class RightIdsTest(unittest.TestCase):
                     self.assertEqual([], replay.right_ids(song, [row], []))
                     self.assertEqual(["row"], replay.right_ids(song, [dict(row, details=[band, "Album", "3:00"])], []))
         for whole in (None, "AC/DC"):
-            self.assertEqual({"acdc", "guest", "acdcwithguest"}, replay.credited("AC/DC [with Guest]", whole))
+            for credit in ("AC/DC [with Guest]", "AC/DC 【with Guest】", "AC/DC 〔with Guest〕"):
+                self.assertEqual({"acdc", "guest", "acdcwithguest"}, replay.credited(credit, whole), (credit, whole))
         self.assertEqual(["AC/DC", "Simon & Garfunkel"], replay.artist_names("AC/DC & Simon & Garfunkel"))
         self.assertEqual({"x", "y", "xy"}, replay.credited("X/Y"))
         for artist in ("ＡＣ／ＤＣ ｆｅａｔ． Guest", "ＡＣ／ＤＣ（feat. Guest）"):

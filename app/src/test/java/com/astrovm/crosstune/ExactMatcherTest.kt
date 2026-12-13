@@ -1223,6 +1223,7 @@ class ExactMatcherTest {
         assertEquals("https://lenalinus.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Lena&Linus")) })
         respond(page("acdc", "AC/DC"))
         assertEquals("https://acdc.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "AC/DC")) })
+        assertEquals("https://acdc.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "AC/DC [with Guest]")) })
         respond(page("linus", "Linus"))
         assertEquals("https://linus.bandcamp.com/track/song", runBlocking { matcher().find(MusicService.BANDCAMP, MusicMetadata("Song", "Lena&Linus")) })
         // A page named for more than the credit is still someone else's.

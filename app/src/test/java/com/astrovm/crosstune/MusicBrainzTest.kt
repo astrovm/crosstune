@@ -67,9 +67,12 @@ class MusicBrainzTest {
     fun onlyKnownBandsNeedANewReleaseLookup() {
         val file = File(folder.root, "musicbrainz.json")
         val old = LookupCache(file, Dispatchers.Unconfined)
-        for (artist in listOf("AC/DC", "Ann/Bea")) ask { old.keep("release|Song|$artist", """{"year":1979}""") }
+        val credits = listOf("AC/DC", "AC/DC & Guest", "AC/DC [with Guest]", "Ann/Bea")
+        for (artist in credits) ask { old.keep("release|Song|$artist", """{"year":1979}""") }
         answering(listOf(recording("band", "1980", title = "Song", credit = "AC/DC")))
-        assertEquals(1980, facts(MusicMetadata("Song", "AC/DC"))?.year)
+        for (artist in listOf("AC/DC", "AC/DC & Guest", "AC/DC [with Guest]")) {
+            assertEquals(artist, 1980, facts(MusicMetadata("Song", artist))?.year)
+        }
         assertEquals(1979, facts(MusicMetadata("Song", "Ann/Bea"))?.year)
     }
 

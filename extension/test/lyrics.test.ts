@@ -674,3 +674,29 @@ test("a punctuation-only lead does not make the next artist a lead", async () =>
   assert.equal(found(await lyrics("Corvo Lantern")).words, "Words");
   assert.equal(artistInside(song.artist, "Corvo"), false);
 });
+
+test("artist matching parity covers guest-only credits, leading commas, guestless wholes, and brackets", () => {
+  // Guest-only credits never count as a lead for partial matching, while exact guest matches still hold.
+  assert.equal(artistInside("Corvo", "feat. Corvo Lantern"), false);
+  assert.equal(artistInside("feat. Corvo Lantern", "Corvo"), false);
+  assert.equal(artistInside("Corvo", "(feat. Corvo Lantern)"), false);
+  assert.equal(artistInside("Corvo", "feat. Corvo"), true);
+  assert.equal(artistInside("Corvo", "(feat. Corvo)"), true);
+
+  // Leading commas do not stop joiner splitting.
+  assert.equal(leadArtist(", Band with Guest"), ", Band");
+  assert.equal(artistInside("Lantern", ", Fake Band with Lantern Club"), false);
+
+  // Guest-stripped whole credits still match the same credit written differently.
+  assert.equal(artistInside("Al & Bo feat. Q", "Al-Bo"), true);
+  assert.equal(artistInside("Al-Bo", "Al & Bo feat. Q"), true);
+  assert.equal(artistInside("Al & Bobby", "Al-Bobby Band"), true);
+
+  // CJK version brackets split joiners, and conjunctions inside brackets stay unsplit in listed().
+  assert.equal(artistInside("Corvo", "Fake Duo【with Corvo Lantern】"), false);
+  assert.equal(artistInside("Corvo", "Fake Duo〔with Corvo Lantern〕"), false);
+  assert.equal(artistInside("Corvo Lantern", "Fake Duo【with Corvo Lantern】"), true);
+  assert.equal(leadArtist("Fake Duo【with Corvo Lantern】"), "Fake Duo");
+  assert.equal(leadArtist("AC/DC【with Guest】"), "AC/DC");
+  assert.equal(artistInside("Corvo", "Band (and Corvo)"), false);
+});

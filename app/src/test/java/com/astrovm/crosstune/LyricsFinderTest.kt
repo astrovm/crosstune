@@ -3484,21 +3484,28 @@ class LyricsFinderTest {
 
     @Test
     fun aMissAfterTheInitialsUpgradeStillShowsAnotherSitesWordsSavedLongBefore() = reviewInitialsCache { cache ->
-        cache.put("18\u0000${RecordingKey.of(reviewSong)}", """{"words":${quote(reviewWords)},"source":"lrclib","lines":[]}""")
+        cache.put("18\u0000${RecordingKey.of(reviewSong)}", """{"words":${quote(reviewWords)},"source":"youtube_music","lines":[]}""")
+        val shortArtist = MusicMetadata("Band - Winter X Tide", "Band", url = "file:///music/tide.ogg")
+        cache.put("18\u0000${RecordingKey.of(shortArtist)}", """{"words":${quote(reviewWords)},"lines":[]}""")
         everywhere("[]", null)
         val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
         assertEquals(reviewWords, (finder.firstLook(reviewSong).lyrics as? Lyrics.Found)?.words)
+        assertEquals(reviewWords, (finder.firstLook(shortArtist).lyrics as? Lyrics.Found)?.words)
     }
 
     @Test
     fun initialsCacheUpgradeDoesNotBringBackUncheckedNetEaseWords() = reviewInitialsCache { cache ->
-        val playing = reviewSong.copy(lengthMs = 140_000)
-        val oldKey = "17\u0000${RecordingKey.of(playing)}"
-        cache.put(oldKey, """{"words":"Old NetEase line","source":"netease","lines":[[1000,"Old NetEase line"]]}""")
-        everywhere("[]", null)
         val finder = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache)
-        assertEquals(Lyrics.None, finder.firstLook(playing).lyrics)
-        assertNull(cache.get("${LyricsFinder.cacheVersion(playing)}\u0000${RecordingKey.of(playing)}"))
+        everywhere("[]", null)
+        for (playing in listOf(
+            reviewSong.copy(lengthMs = 140_000),
+            MusicMetadata("Band - Winter X Tide", "Band", url = "file:///music/tide.ogg", lengthMs = 140_000)
+        )) {
+            val oldKey = "17\u0000${RecordingKey.of(playing)}"
+            cache.put(oldKey, """{"words":"Old NetEase line","source":"netease","lines":[[1000,"Old NetEase line"]]}""")
+            assertEquals(Lyrics.None, finder.firstLook(playing).lyrics)
+            assertNull(cache.get("${LyricsFinder.cacheVersion(playing)}\u0000${RecordingKey.of(playing)}"))
+        }
     }
 
     /** NetEase says the review song is instrumental; nothing else has words for it. */
@@ -4704,22 +4711,32 @@ class LyricsFinderTest {
     fun aGuestNamedOnlyInTheOldAnswerCannotKeepTheWrongWords() {
         for (version in listOf(18, 20, 25)) checkGuestOnlyInAnswer(version)
         checkGuestOnlyInAnswer(18, artist = "Corvo", wrongCredit = "Fake Duo (with Corvo Band)")
+        checkGuestOnlyInAnswer(18, artist = "AC/DC", wrongCredit = "DC")
+        checkGuestOnlyInAnswer(18, source = LyricsFinder.LETRAS)
+        checkGuestOnlyInAnswer(18, source = "${LyricsFinder.LRCLIB}+${LyricsFinder.YOUTUBE_MUSIC}")
+        checkGuestOnlyInAnswer(18, artist = "Corvo feat. Lantern", wrongCredit = "Lantern Band", rightCredit = "Corvo")
     }
 
-    private fun checkGuestOnlyInAnswer(version: Int, artist: String = "The Walkers", wrongCredit: String = "Fake Duo (with Walkers Band)") {
+    private fun checkGuestOnlyInAnswer(
+        version: Int,
+        artist: String = "The Walkers",
+        wrongCredit: String = "Fake Duo (with Walkers Band)",
+        source: String = LyricsFinder.LRCLIB,
+        rightCredit: String = artist
+    ) {
         val song = MusicMetadata("Song", artist, lengthMs = 180_000)
         val cache = LookupCache(File.createTempFile("lyrics-credit", ".json").apply { deleteOnExit() }, Dispatchers.Unconfined)
         val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, cache = cache)
         runBlocking {
             val old = "$version\u0000${RecordingKey.of(song)}"
-            val sheet = """{"words":"Wrong","source":"lrclib","length":180000,"lines":[[10000,"Wrong"]]}"""
+            val sheet = """{"words":"Wrong","source":${quote(source)},"length":180000,"lines":[[10000,"Wrong"]]}"""
             kotlinx.coroutines.withContext(Pinning("song")) { cache.put(old, sheet) }
             fake.handler = { throw IOException("offline") }
             val offline = finder.firstLook(song)
             assertEquals("Wrong", (offline.lyrics as Lyrics.Found).words)
             assertTrue(offline.fallback)
             val wrong = answer(song.title, wrongCredit, "Wrong", "[00:10.00] Wrong")
-            val right = answer(song.title, song.artist, "Right", "[00:10.00] Right")
+            val right = answer(song.title, rightCredit, "Right", "[00:10.00] Right")
             respond("[$wrong,$right]")
             assertEquals("Right", (finder.lyricsOf(song) as Lyrics.Found).words)
             assertEquals(sheet, cache.get(old))
@@ -4960,11 +4977,11 @@ class LyricsFinderTest {
                 val preserved = finder.firstLook(otherSong).lyrics as Lyrics.Found
                 assertEquals("Other take", preserved.words)
 
-                // Earlier (v18) non-NetEase well-timed fitting sheet is kept with no network call.
+                // Earlier (v18) YouTube Music well-timed fitting sheet is kept with no network call.
                 val earlierSong = MusicMetadata("Earlier Song", credit, lengthMs = 267_000)
                 cache.put(
                     "18\u0000${RecordingKey.of(earlierSong)}",
-                    """{"words":"Earlier one\nEarlier two","length":266000,"source":"lrclib","lines":[[10000,"Earlier one"],[20000,"Earlier two"]]}"""
+                    """{"words":"Earlier one\nEarlier two","length":266000,"source":"youtube_music","lines":[[10000,"Earlier one"],[20000,"Earlier two"]]}"""
                 )
                 fake.requestedUrls.clear()
                 assertEquals("Earlier one\nEarlier two", (finder.firstLook(earlierSong).lyrics as Lyrics.Found).words)

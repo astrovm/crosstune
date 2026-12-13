@@ -1426,7 +1426,7 @@ internal class ExactMatcher(
         // too, as [SongNames.artists] has it: "Lena&Linus" and "AC/DC" are on pages named for all of it. The name must be the
         // song's own [credit]'s too: a "DC"'s song is on no "AC/DC" page.
         val theirs = SongNames.artists(credit, SongNames.bandName(metadata.artist))
-        return (SongNames.artistNames(metadata.artist) + metadata.artist).filter { SongNames.wholeArtist(it) in theirs }.any { name ->
+        return (SongNames.lookupArtists(metadata.artist) + metadata.artist).filter { SongNames.wholeArtist(it) in theirs }.any { name ->
             // "The" only counts as an article when it is a word of its own: not in "Thelonious".
             listOf(name, SongNames.withoutArticle(name)).map(SongNames::normalize).any { candidate ->
                 candidate.isNotEmpty() && pageSuffixes.any { suffix -> host == candidate + suffix }

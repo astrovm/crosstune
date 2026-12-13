@@ -82,7 +82,7 @@ ARTIST_ALIASES = {"fairouz": {"fairuz"}, "fairuz": {"fairouz"}}
 LEADING_ARTICLE = re.compile(r"^the\s+", re.IGNORECASE)
 CREDIT_SEPARATOR = re.compile(r"\s*(?:,|&|\+|/|\bx\b|\b(?:featuring|feat|ft)(?=[.\s()\[\]]|$)\.?)\s*", re.IGNORECASE)
 KNOWN_BAND = re.compile(r"\b(?:AC\s*/\s*DC|Simon\s*&\s*Garfunkel)\b", re.IGNORECASE)
-LATER_NAME_JOIN = re.compile(r"(?<=[\s(\[])(?:(?i:with|versus|vs\.?|con)|v\.)(?=\s)|×")
+LATER_NAME_JOIN = re.compile(r"(?<=[\s(\[【〔])(?:(?i:with|versus|vs\.?|con)|v\.)(?=\s)|×")
 CONJUNCTION = re.compile(r"\s+(?:and|y|und|et)\s+", re.IGNORECASE)
 
 

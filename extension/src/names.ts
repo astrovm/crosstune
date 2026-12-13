@@ -110,11 +110,42 @@ const leadSeparators = new Set([",", "，", "&", "＆", "+", "＋", "/", "／", 
 const leadGuestStart = /^(?:featuring|feat|ft)(?:\.|\s)/i;
 const leadWrittenGuest = /\s+(?:featuring|feat|ft)(?:\.\s*|\s+)(.*)$/i;
 // A capital V. can be a middle initial. A multiplication sign needs no spaces.
-const leadWordJoin = /(?<=[\s(\[])(?:with|versus|vs\.?|con|v\.|x|and|y|und|et)(?=\s)|×/gi;
+const laterNameJoin = /(?<=[\s(\[【〔])(?:with|versus|vs\.?|con|v\.)(?=\s)|×/gi;
+const leadWordJoin = /(?<=[\s(\[【〔])(?:with|versus|vs\.?|con|v\.|x|and|y|und|et)(?=\s)|×/gi;
 
 function asList(credit: string): string {
   const first = credit.search(/\S/);
-  return credit.replace(leadWordJoin, (join: string, index: number) => index <= first || join === "V." ? join : ",");
+  return credit.replace(laterNameJoin, (join: string, index: number) => index <= first || join === "V." ? join : ",");
+}
+
+function withoutGuests(credit: string): string {
+  const trimmed = credit.normalize("NFKC").trim();
+  if (leadGuestStart.test(trimmed)) return "";
+  let result = "";
+  let at = 0;
+  while (at < trimmed.length) {
+    const open = leadGuestOpen.indexOf(trimmed[at] ?? "");
+    if (open >= 0) {
+      const close = trimmed.indexOf(leadGuestClose[open] ?? "", at + 1);
+      if (close >= 0) {
+        const inside = trimmed.slice(at + 1, close).trim();
+        const marker = leadGuestStart.exec(inside);
+        if (marker !== null && normalize(inside.slice(marker[0].length)) !== "") {
+          at = close + 1;
+          continue;
+        }
+      }
+    }
+    result += trimmed[at];
+    at++;
+  }
+  const rest = result.trim();
+  if (leadGuestStart.test(rest)) return "";
+  const written = leadWrittenGuest.exec(rest);
+  if (written !== null && written.index > 0 && normalize(written[1] ?? "") !== "") {
+    return rest.slice(0, written.index).trim();
+  }
+  return rest;
 }
 
 function withoutLeadGuests(credit: string): string {
@@ -193,8 +224,13 @@ function firstListArtist(credit: string): string {
 }
 
 function firstBeforeJoiner(credit: string): string {
-  const at = asList(credit).indexOf(",");
-  return at > 0 ? credit.slice(0, at).replace(/[(\[]\s*$/, "").trim() : credit;
+  const first = credit.search(/\S/);
+  for (const match of credit.matchAll(leadWordJoin)) {
+    if (match.index > first && match[0] !== "V.") {
+      return credit.slice(0, match.index).replace(/[\s(\[【〔]+$/, "").trim();
+    }
+  }
+  return credit;
 }
 
 // A punctuation-only first name cannot be used for a retry or a partial match.
@@ -267,12 +303,22 @@ export function artistInside(name: string, credit: string): boolean {
   if (theirs.size === 0) return false;
   const ours = listed(credit);
   if (ours.size === 0 || [...theirs].some((key) => ours.has(key))) return true;
-  const a = firstCredit(name.normalize("NFKC").trim());
-  const b = firstCredit(credit.normalize("NFKC").trim());
-  if (bandName(a) || bandName(b)) return false;
-  const first = wholeArtist(a);
-  const other = wholeArtist(b);
-  return Math.min(first.length, other.length) >= MIN_PARTIAL_ARTIST && (first.includes(other) || other.includes(first));
+  const guestlessName = withoutGuests(name);
+  const guestlessCredit = withoutGuests(credit);
+  const wholeName = normalize(guestlessName.replace(leadingArticle, ""));
+  const wholeCredit = normalize(guestlessCredit.replace(leadingArticle, ""));
+  if (wholeName !== "" && (ours.has(wholeName) || wholeName === wholeCredit)) return true;
+  if (wholeCredit !== "" && theirs.has(wholeCredit)) return true;
+  const a = firstCredit(guestlessName);
+  const b = firstCredit(guestlessCredit);
+  if (a === "" || b === "" || bandName(a) || bandName(b)) return false;
+  const first = normalize(a.replace(leadingArticle, ""));
+  const other = normalize(b.replace(leadingArticle, ""));
+  if (first === "" || other === "") return false;
+  const shortA = first === wholeName ? [first] : [first, wholeName];
+  const shortB = other === wholeCredit ? [other] : [other, wholeCredit];
+  return shortA.some((s) => s.length >= MIN_PARTIAL_ARTIST && other.includes(s)) ||
+    shortB.some((s) => s.length >= MIN_PARTIAL_ARTIST && first.includes(s));
 }
 
 const guestCredit = /[(\[]\s*(?:feat|ft|featuring)\b\.?\s*([^()\[\]]*)[)\]]/gi;

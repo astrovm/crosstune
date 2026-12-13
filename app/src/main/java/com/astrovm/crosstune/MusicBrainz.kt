@@ -76,7 +76,7 @@ internal class MusicBrainz(
     suspend fun release(song: MusicMetadata): ReleaseFacts? {
         val artist = SongNames.firstArtist(song.artist) ?: return null
         val title = SongNames.withoutEditionTag(song.title).trim().ifEmpty { return null }
-        val key = "release|${song.title}|${song.artist}" + if (SongNames.bandName(song.artist) != null) "|band" else ""
+        val key = "release|${song.title}|${song.artist}" + if (SongNames.bandName(artist) != null) "|band" else ""
         cache.get(key)?.let { return read(it) }
         val facts = try {
             find(song, title, artist)

@@ -716,7 +716,7 @@ internal object SongNames {
         /** Once a name ended by a separator or a conjunction is theirs, it's before each later dash too. */
         private var settled = theirs.isEmpty()
         private val whole = Letters(leadingArticle.find(name)?.value?.length ?: 0)
-        private val separators = separatorsIn(name).iterator()
+        private val separators = artistSeparators(name).iterator()
         private var separator = separators.nextOrNull()
         private var piece = Piece(0)
 
@@ -1535,6 +1535,16 @@ internal object SongNames {
             }
         }
         return listed.toString()
+    }
+
+    /** Separators in [name], plus joins after a lead when a known band is named so [ArtistBefore] matches [artists]. */
+    private fun artistSeparators(name: String): List<IntRange> {
+        val base = separatorsIn(name)
+        if (!knownBand.containsMatchIn(name)) return base
+        var first = 0
+        while (isPatternSpace(name[first])) first++
+        val joins = (first + 1 until name.length).mapNotNull { at -> laterNameJoinEnd(name, at)?.let { at until it } }
+        return (base + joins).sortedBy { it.first }
     }
 
     /** A sign joins without spaces. A word can follow an opening bracket, as in "(with Guest)". */
