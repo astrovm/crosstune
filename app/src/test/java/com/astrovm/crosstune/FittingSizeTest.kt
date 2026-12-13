@@ -233,6 +233,23 @@ class FittingSizeTest {
         assertEquals(LineBreak.WordBreak.Phrase, drawn.layoutInput.style.lineBreak.wordBreak)
     }
 
+    @Test
+    @Config(sdk = [34])
+    fun android14StillNeedsBreaksBetweenKoreanWords() {
+        val drawn = fittedLayout("한국어 메뉴")
+        assertEquals("한국어 메뉴", drawn.layoutInput.text.text)
+        assertTrue(drawn.layoutInput.text.paragraphStyles.isNotEmpty())
+    }
+
+    @Test
+    @Config(sdk = [36])
+    fun android16BreaksKoreanByPhraseWithoutExtraParagraphs() {
+        val drawn = fittedLayout("한국어 메뉴")
+        assertEquals("한국어 메뉴", drawn.layoutInput.text.text)
+        assertTrue(drawn.layoutInput.text.paragraphStyles.isEmpty())
+        assertEquals(LineBreak.WordBreak.Phrase, drawn.layoutInput.style.lineBreak.wordBreak)
+    }
+
     private fun fittedLayout(value: String, room: Int = 300): TextLayoutResult {
         composeRule.setContent {
             CrosstuneTheme {

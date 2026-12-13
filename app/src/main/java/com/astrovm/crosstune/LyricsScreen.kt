@@ -15,6 +15,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.foundation.layout.RowScope
@@ -2435,6 +2436,37 @@ private fun LyricLines(
     FitAhead(ahead, room)
     val onSyncLine = actions.onSyncLine
     val onSeekLyrics = actions.onSeekLyrics
+    // The playing line and its controls can change without rebuilding the list of verses.
+    val verse: @Composable LazyItemScope.(Int, String) -> Unit = { index, text ->
+        // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
+        LineRoom(Modifier.widthIn(max = look.width).fadedAtEdges(list, index), Alignment.TopStart) {
+            val seen = lineRoom
+            SideEffect { room = seen }
+            val line = lines.getOrNull(index)
+            val wordsAtLine = line?.words.orEmpty()
+            LyricLineText(
+                text,
+                words = wordsAtLine,
+                timeMs = line?.timeMs ?: 0L,
+                nextMs = lines.knownEnd(index),
+                chords = chords.getOrNull(index),
+                following = following,
+                place = following?.let { index.compareTo(active) },
+                coming = index == coming && index > active && wordsAtLine.isEmpty(),
+                // Before the first line, e.g. in an intro, none is lit, so none is dimmed either.
+                waiting = active < 0,
+                onSeek = lineTap(line, index, syncing, following, onSyncLine, onSeekLyrics),
+                seekLabel = if (syncing) R.string.lyrics_sync_line else R.string.lyrics_jump,
+                onStudy = { onStudy(index) },
+                help = learning.helpFor(index),
+                textScale = learning.wordsScale,
+                centered = centered,
+                look = look,
+                // Before the first line, the first.
+                modifier = Modifier.focusIf(timed && index == maxOf(active, 0), sungLine).focusIf(index == studied, studiedLine)
+            )
+        }
+    }
     LazyColumn(
         state = list,
         contentPadding = linePadding(timed),
@@ -2442,36 +2474,7 @@ private fun LyricLines(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.remoteTarget(words).fillMaxSize()
     ) {
-        itemsIndexed(texts, key = { index, _ -> keys[index] }) { index, text ->
-            // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
-            LineRoom(Modifier.widthIn(max = look.width).fadedAtEdges(list, index), Alignment.TopStart) {
-                val seen = lineRoom
-                SideEffect { room = seen }
-                val line = lines.getOrNull(index)
-                val wordsAtLine = line?.words.orEmpty()
-                LyricLineText(
-                    text,
-                    words = wordsAtLine,
-                    timeMs = line?.timeMs ?: 0L,
-                    nextMs = lines.knownEnd(index),
-                    chords = chords.getOrNull(index),
-                    following = following,
-                    place = following?.let { index.compareTo(active) },
-                    coming = index == coming && index > active && wordsAtLine.isEmpty(),
-                    // Before the first line, e.g. in an intro, none is lit, so none is dimmed either.
-                    waiting = active < 0,
-                    onSeek = lineTap(line, index, syncing, following, onSyncLine, onSeekLyrics),
-                    seekLabel = if (syncing) R.string.lyrics_sync_line else R.string.lyrics_jump,
-                    onStudy = { onStudy(index) },
-                    help = learning.helpFor(index),
-                    textScale = learning.wordsScale,
-                    centered = centered,
-                    look = look,
-                    // Before the first line, the first.
-                    modifier = Modifier.focusIf(timed && index == maxOf(active, 0), sungLine).focusIf(index == studied, studiedLine)
-                )
-            }
-        }
+        itemsIndexed(texts, key = { index, _ -> keys[index] }, itemContent = verse)
     }
 }
 

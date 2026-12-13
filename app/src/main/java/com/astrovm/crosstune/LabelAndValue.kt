@@ -145,7 +145,9 @@ internal fun FittedValueText(value: String, style: TextStyle, room: Int) {
 private fun needsKoreanBreaks(text: String) =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA && text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL }
 
+// The menu value or the Korean label owns the restart scope. Both cache their measurements here.
 @Composable
+@NonRestartableComposable
 private fun FittedWords(value: String, style: TextStyle, room: Int, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
     val fontScale = LocalDensity.current.fontScale
@@ -231,27 +233,10 @@ internal fun LabelText(text: String, style: TextStyle, modifier: Modifier = Modi
 
 /** Fit Settings labels in their row. Other screens keep their own text sizes. */
 @Composable
+@NonRestartableComposable
 internal fun SettingLabel(text: String, style: TextStyle, modifier: Modifier = Modifier) {
     if (needsKoreanBreaks(text)) {
-        val measurer = rememberTextMeasurer()
-        val fontScale = LocalDensity.current.fontScale
-        val widths = remember(text, style, measurer) {
-            val measured = joinValueWords(text)
-            LabelWidths(
-                word = text.split(' ').fold(0) { widest, word -> maxOf(widest, measurer.measure(word, style).size.width) },
-                whole = measurer.measure(text, style).size.width,
-                heightAt = { width ->
-                    val room = width.coerceAtLeast(0)
-                    val (drawn, fitted) = fitWords(text, measured, style, room, fontScale, measurer)
-                    measurer.measure(drawn, fitted, constraints = Constraints(maxWidth = room)).size.height
-                }
-            )
-        }
-        Layout(modifier = modifier, measurePolicy = widths, content = {
-            BoxWithConstraints(propagateMinConstraints = true) {
-                FittedWords(text, style, constraints.maxWidth, Modifier)
-            }
-        })
+        KoreanLabel(text, style, modifier)
     } else {
         Text(
             text = text,
@@ -260,6 +245,29 @@ internal fun SettingLabel(text: String, style: TextStyle, modifier: Modifier = M
             modifier = modifier
         )
     }
+}
+
+@Composable
+private fun KoreanLabel(text: String, style: TextStyle, modifier: Modifier) {
+    val measurer = rememberTextMeasurer()
+    val fontScale = LocalDensity.current.fontScale
+    val widths = remember(text, style, measurer) {
+        val measured = joinValueWords(text)
+        LabelWidths(
+            word = text.split(' ').fold(0) { widest, word -> maxOf(widest, measurer.measure(word, style).size.width) },
+            whole = measurer.measure(text, style).size.width,
+            heightAt = { width ->
+                val room = width.coerceAtLeast(0)
+                val (drawn, fitted) = fitWords(text, measured, style, room, fontScale, measurer)
+                measurer.measure(drawn, fitted, constraints = Constraints(maxWidth = room)).size.height
+            }
+        )
+    }
+    Layout(modifier = modifier, measurePolicy = widths, content = {
+        BoxWithConstraints(propagateMinConstraints = true) {
+            FittedWords(text, style, constraints.maxWidth, Modifier)
+        }
+    })
 }
 
 /** A row asks how much space to leave before the label knows its width. BoxWithConstraints cannot answer that itself. */

@@ -231,88 +231,88 @@ ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	79	replaced return 
 ListeningScreen.kt:84-84 ComposableSingletons$ListeningScreenKt::lambda_318421735$lambda$0	84	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsFinder.kt:548-548 LyricsFinderKt::isLostLetter	548	changed conditional boundary	1
 LyricsFinder.kt:563-563 LyricsFinderKt::inCaseOf	563	changed conditional boundary	1
-LyricsScreen.kt:1262-1263 ComposableSingletons$LyricsScreenKt::lambda__2130154271$lambda$0	1262	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:1262-1263 ComposableSingletons$LyricsScreenKt::lambda__2130154271$lambda$0	1263	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
-LyricsScreen.kt:1296-1296 LyricsScreenKt::SingingModelOffer$lambda$6	1296	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
-LyricsScreen.kt:1308-1309 ComposableSingletons$LyricsScreenKt::lambda__157414285$lambda$0	1308	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:1308-1309 ComposableSingletons$LyricsScreenKt::lambda__157414285$lambda$0	1309	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
-LyricsScreen.kt:1333-1333 LyricsScreenKt::fadedEdges$lambda$0	1333	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
-LyricsScreen.kt:1333-1333 LyricsScreenKt::fadedEdges$lambda$0	1333	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedEdges$lambda$0	1
-LyricsScreen.kt:1334-1338 LyricsScreenKt::fadedEdges$lambda$1	1334	removed call to androidx/compose/ui/graphics/drawscope/ContentDrawScope::drawContent	1
-LyricsScreen.kt:1334-1338 LyricsScreenKt::fadedEdges$lambda$1	1335	Replaced float division with multiplication	1
-LyricsScreen.kt:1334-1338 LyricsScreenKt::fadedEdges$lambda$1	1336	Replaced float division with multiplication	1
-LyricsScreen.kt:1334-1338 LyricsScreenKt::fadedEdges$lambda$1	1336	Replaced float subtraction with addition	1
-LyricsScreen.kt:1334-1338 LyricsScreenKt::fadedEdges$lambda$1	1337	Replaced float subtraction with addition	1
-LyricsScreen.kt:1334-1338 LyricsScreenKt::fadedEdges$lambda$1	1337	removed call to androidx/compose/ui/graphics/drawscope/DrawScope::drawRect-AsUm42w$default	1
-LyricsScreen.kt:1334-1338 LyricsScreenKt::fadedEdges$lambda$1	1338	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedEdges$lambda$1	1
-LyricsScreen.kt:1338-1338 LyricsScreenKt::fadedEdges	1338	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedEdges	1
-LyricsScreen.kt:1353-1358 LyricsScreenKt::fadedAtEdges$lambda$0	1353	removed conditional - replaced equality check with false	2
-LyricsScreen.kt:1353-1358 LyricsScreenKt::fadedAtEdges$lambda$0	1353	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedAtEdges$lambda$0	1
-LyricsScreen.kt:1353-1358 LyricsScreenKt::fadedAtEdges$lambda$0	1354	Replaced float addition with subtraction	1
-LyricsScreen.kt:1353-1358 LyricsScreenKt::fadedAtEdges$lambda$0	1354	Replaced float division with multiplication	1
-LyricsScreen.kt:1353-1358 LyricsScreenKt::fadedAtEdges$lambda$0	1355	Replaced float division with multiplication	1
-LyricsScreen.kt:1353-1358 LyricsScreenKt::fadedAtEdges$lambda$0	1355	Replaced float subtraction with addition	2
-LyricsScreen.kt:1353-1358 LyricsScreenKt::fadedAtEdges$lambda$0	1355	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha	1
-LyricsScreen.kt:1353-1358 LyricsScreenKt::fadedAtEdges$lambda$0	1357	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
-LyricsScreen.kt:1353-1358 LyricsScreenKt::fadedAtEdges$lambda$0	1358	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedAtEdges$lambda$0	1
-LyricsScreen.kt:1358-1358 LyricsScreenKt::fadedAtEdges	1358	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedAtEdges	1
-LyricsScreen.kt:1478-1478 ComposableSingletons$LyricsScreenKt::lambda__2020745791$lambda$0	1478	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:1675-1675 LyricsScreenKt::SizeSlider	1675	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:1723-1723 LyricsScreenKt::StudyMenu$lambda$1	1723	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1
-LyricsScreen.kt:1786-1786 LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$0	1786	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$0	1
-LyricsScreen.kt:1806-1806 LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$2	1806	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$2	1
-LyricsScreen.kt:2102-2102 LyricsScreenKt::ListenAlongButton$lambda$1	2102	replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::ListenAlongButton$lambda$1	1
-LyricsScreen.kt:2107-2110 LyricsScreenKt::ListenAlongButton$lambda$3$0	2107	removed conditional - replaced equality check with false	1
-LyricsScreen.kt:2107-2110 LyricsScreenKt::ListenAlongButton$lambda$3$0	2108	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleX	1
-LyricsScreen.kt:2107-2110 LyricsScreenKt::ListenAlongButton$lambda$3$0	2109	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleY	1
-LyricsScreen.kt:2107-2110 LyricsScreenKt::ListenAlongButton$lambda$3$0	2110	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ListenAlongButton$lambda$3$0	1
-LyricsScreen.kt:2127-2127 LyricsScreenKt::BreathingButton$lambda$0	2127	replaced float return with 0.0f for com/astrovm/crosstune/LyricsScreenKt::BreathingButton$lambda$0	1
-LyricsScreen.kt:2130-2130 LyricsScreenKt::BreathingButton$lambda$2$0$0$0	2130	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha	1
-LyricsScreen.kt:2130-2130 LyricsScreenKt::BreathingButton$lambda$2$0$0$0	2130	removed conditional - replaced equality check with false	1
-LyricsScreen.kt:2130-2130 LyricsScreenKt::BreathingButton$lambda$2$0$0$0	2130	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::BreathingButton$lambda$2$0$0$0	1
-LyricsScreen.kt:2151-2151 LyricsScreenKt::LitButton$lambda$0	2151	replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::LitButton$lambda$0	1
-LyricsScreen.kt:2152-2152 LyricsScreenKt::LitButton$lambda$1	2152	replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::LitButton$lambda$1	1
-LyricsScreen.kt:2174-2203 LyricsScreenKt::VisualsMenu$lambda$1	2174	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1
-LyricsScreen.kt:2174-2203 LyricsScreenKt::VisualsMenu$lambda$1	2180	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:2174-2203 LyricsScreenKt::VisualsMenu$lambda$1	2203	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1
-LyricsScreen.kt:2247-2247 LyricsScreenKt::MenuAction	2247	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:2269-2269 LyricsScreenKt::MenuSwitch	2269	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2285	Replaced bitwise AND with OR	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2285	removed call to androidx/compose/runtime/Composer::skipToGroupEnd	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2285	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2285	removed call to androidx/compose/runtime/ComposerKt::traceEventStart	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2285	removed conditional - replaced equality check with false	3
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2287	Replaced Shift Left with Shift Right	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2287	Replaced bitwise OR with AND	2
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2289	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2289	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2289	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerEnd	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2289	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerStart	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2290	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2297	removed call to androidx/compose/runtime/Composer::endReplaceGroup	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2299	removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope	1
-LyricsScreen.kt:2285-2299 LyricsScreenKt::LoadingLines	2299	removed conditional - replaced equality check with false	1
-LyricsScreen.kt:2287-2287 LyricsScreenKt::LoadingLines$lambda$0	2287	replaced float return with 0.0f for com/astrovm/crosstune/LyricsScreenKt::LoadingLines$lambda$0	1
-LyricsScreen.kt:2681-2684 LyricsScreenKt::LyricLineText$lambda$4$0	2681	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleY	1
-LyricsScreen.kt:2681-2684 LyricsScreenKt::LyricLineText$lambda$4$0	2684	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
-LyricsScreen.kt:2738-2738 LyricsScreenKt::lineAlpha	2738	changed conditional boundary	1
-LyricsScreen.kt:2962-2970 LyricsScreenKt::ChordedLine$lambda$14$0	2962	Replaced float division with multiplication	1
-LyricsScreen.kt:2962-2970 LyricsScreenKt::ChordedLine$lambda$14$0	2970	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChordedLine$lambda$14$0	1
-LyricsScreen.kt:3090-3090 LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	3090	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	1
-LyricsScreen.kt:3563-3563 LyricsScreenKt::LineAction$lambda$1	3563	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:3773-3773 ComposableSingletons$LyricsScreenKt::lambda_456252034$lambda$0	3773	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:4031-4031 LyricsScreenKt::SongsNamed	4031	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:451-451 LyricsScreenKt$LyricsScreen$12$1$2$1$1::invokeSuspend	451	Replaced integer addition with subtraction	1
-LyricsScreen.kt:457-457 LyricsScreenKt$LyricsScreen$12$1$3$1::invoke-ZmokQxo	457	Replaced integer addition with subtraction	1
-LyricsScreen.kt:528-528 ComposableSingletons$LyricsScreenKt::lambda__2089500128$lambda$0	528	removed call to com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines	1
-LyricsScreen.kt:736-736 LyricsScreenKt::LyricsHeader$lambda$2	736	replaced Boolean return with False for com/astrovm/crosstune/LyricsScreenKt::LyricsHeader$lambda$2	1
-LyricsScreen.kt:736-736 LyricsScreenKt::LyricsHeader$lambda$2	736	replaced Boolean return with True for com/astrovm/crosstune/LyricsScreenKt::LyricsHeader$lambda$2	1
-LyricsScreen.kt:740-740 LyricsScreenKt$LyricsHeader$1$1::invokeSuspend	740	removed call to com/astrovm/crosstune/LyricsScreenKt::access$LyricsHeader$lambda$3	1
-LyricsScreen.kt:750-750 LyricsScreenKt::LyricsHeader$lambda$8$0	750	removed call to com/astrovm/crosstune/LyricsScreenKt::LyricsHeader$lambda$3	1
-LyricsScreen.kt:802-802 LyricsScreenKt$LyricsHeader$2$2$1::invoke$lambda$3	802	removed call to androidx/compose/ui/input/pointer/PointerInputChange::consume	1
-LyricsScreen.kt:812-812 LyricsScreenKt::LyricsHeader$lambda$9$2$0	812	Replaced float division with multiplication	1
-LyricsScreen.kt:812-812 LyricsScreenKt::LyricsHeader$lambda$9$2$0	812	Replaced float subtraction with addition	1
-LyricsScreen.kt:812-812 LyricsScreenKt::LyricsHeader$lambda$9$2$0	812	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha	1
+LyricsScreen.kt:1263-1264 ComposableSingletons$LyricsScreenKt::lambda__2130154271$lambda$0	1263	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:1263-1264 ComposableSingletons$LyricsScreenKt::lambda__2130154271$lambda$0	1264	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
+LyricsScreen.kt:1297-1297 LyricsScreenKt::SingingModelOffer$lambda$6	1297	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
+LyricsScreen.kt:1309-1310 ComposableSingletons$LyricsScreenKt::lambda__157414285$lambda$0	1309	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:1309-1310 ComposableSingletons$LyricsScreenKt::lambda__157414285$lambda$0	1310	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
+LyricsScreen.kt:1334-1334 LyricsScreenKt::fadedEdges$lambda$0	1334	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
+LyricsScreen.kt:1334-1334 LyricsScreenKt::fadedEdges$lambda$0	1334	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedEdges$lambda$0	1
+LyricsScreen.kt:1335-1339 LyricsScreenKt::fadedEdges$lambda$1	1335	removed call to androidx/compose/ui/graphics/drawscope/ContentDrawScope::drawContent	1
+LyricsScreen.kt:1335-1339 LyricsScreenKt::fadedEdges$lambda$1	1336	Replaced float division with multiplication	1
+LyricsScreen.kt:1335-1339 LyricsScreenKt::fadedEdges$lambda$1	1337	Replaced float division with multiplication	1
+LyricsScreen.kt:1335-1339 LyricsScreenKt::fadedEdges$lambda$1	1337	Replaced float subtraction with addition	1
+LyricsScreen.kt:1335-1339 LyricsScreenKt::fadedEdges$lambda$1	1338	Replaced float subtraction with addition	1
+LyricsScreen.kt:1335-1339 LyricsScreenKt::fadedEdges$lambda$1	1338	removed call to androidx/compose/ui/graphics/drawscope/DrawScope::drawRect-AsUm42w$default	1
+LyricsScreen.kt:1335-1339 LyricsScreenKt::fadedEdges$lambda$1	1339	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedEdges$lambda$1	1
+LyricsScreen.kt:1339-1339 LyricsScreenKt::fadedEdges	1339	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedEdges	1
+LyricsScreen.kt:1354-1359 LyricsScreenKt::fadedAtEdges$lambda$0	1354	removed conditional - replaced equality check with false	2
+LyricsScreen.kt:1354-1359 LyricsScreenKt::fadedAtEdges$lambda$0	1354	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedAtEdges$lambda$0	1
+LyricsScreen.kt:1354-1359 LyricsScreenKt::fadedAtEdges$lambda$0	1355	Replaced float addition with subtraction	1
+LyricsScreen.kt:1354-1359 LyricsScreenKt::fadedAtEdges$lambda$0	1355	Replaced float division with multiplication	1
+LyricsScreen.kt:1354-1359 LyricsScreenKt::fadedAtEdges$lambda$0	1356	Replaced float division with multiplication	1
+LyricsScreen.kt:1354-1359 LyricsScreenKt::fadedAtEdges$lambda$0	1356	Replaced float subtraction with addition	2
+LyricsScreen.kt:1354-1359 LyricsScreenKt::fadedAtEdges$lambda$0	1356	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha	1
+LyricsScreen.kt:1354-1359 LyricsScreenKt::fadedAtEdges$lambda$0	1358	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
+LyricsScreen.kt:1354-1359 LyricsScreenKt::fadedAtEdges$lambda$0	1359	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedAtEdges$lambda$0	1
+LyricsScreen.kt:1359-1359 LyricsScreenKt::fadedAtEdges	1359	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedAtEdges	1
+LyricsScreen.kt:1479-1479 ComposableSingletons$LyricsScreenKt::lambda__2020745791$lambda$0	1479	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:1676-1676 LyricsScreenKt::SizeSlider	1676	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:1724-1724 LyricsScreenKt::StudyMenu$lambda$1	1724	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1
+LyricsScreen.kt:1787-1787 LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$0	1787	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$0	1
+LyricsScreen.kt:1807-1807 LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$2	1807	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$2	1
+LyricsScreen.kt:2103-2103 LyricsScreenKt::ListenAlongButton$lambda$1	2103	replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::ListenAlongButton$lambda$1	1
+LyricsScreen.kt:2108-2111 LyricsScreenKt::ListenAlongButton$lambda$3$0	2108	removed conditional - replaced equality check with false	1
+LyricsScreen.kt:2108-2111 LyricsScreenKt::ListenAlongButton$lambda$3$0	2109	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleX	1
+LyricsScreen.kt:2108-2111 LyricsScreenKt::ListenAlongButton$lambda$3$0	2110	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleY	1
+LyricsScreen.kt:2108-2111 LyricsScreenKt::ListenAlongButton$lambda$3$0	2111	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ListenAlongButton$lambda$3$0	1
+LyricsScreen.kt:2128-2128 LyricsScreenKt::BreathingButton$lambda$0	2128	replaced float return with 0.0f for com/astrovm/crosstune/LyricsScreenKt::BreathingButton$lambda$0	1
+LyricsScreen.kt:2131-2131 LyricsScreenKt::BreathingButton$lambda$2$0$0$0	2131	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha	1
+LyricsScreen.kt:2131-2131 LyricsScreenKt::BreathingButton$lambda$2$0$0$0	2131	removed conditional - replaced equality check with false	1
+LyricsScreen.kt:2131-2131 LyricsScreenKt::BreathingButton$lambda$2$0$0$0	2131	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::BreathingButton$lambda$2$0$0$0	1
+LyricsScreen.kt:2152-2152 LyricsScreenKt::LitButton$lambda$0	2152	replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::LitButton$lambda$0	1
+LyricsScreen.kt:2153-2153 LyricsScreenKt::LitButton$lambda$1	2153	replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::LitButton$lambda$1	1
+LyricsScreen.kt:2175-2204 LyricsScreenKt::VisualsMenu$lambda$1	2175	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1
+LyricsScreen.kt:2175-2204 LyricsScreenKt::VisualsMenu$lambda$1	2181	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:2175-2204 LyricsScreenKt::VisualsMenu$lambda$1	2204	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1
+LyricsScreen.kt:2248-2248 LyricsScreenKt::MenuAction	2248	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:2270-2270 LyricsScreenKt::MenuSwitch	2270	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2286	Replaced bitwise AND with OR	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2286	removed call to androidx/compose/runtime/Composer::skipToGroupEnd	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2286	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2286	removed call to androidx/compose/runtime/ComposerKt::traceEventStart	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2286	removed conditional - replaced equality check with false	3
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2288	Replaced Shift Left with Shift Right	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2288	Replaced bitwise OR with AND	2
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2290	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2290	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2290	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerEnd	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2290	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerStart	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2291	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2298	removed call to androidx/compose/runtime/Composer::endReplaceGroup	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2300	removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope	1
+LyricsScreen.kt:2286-2300 LyricsScreenKt::LoadingLines	2300	removed conditional - replaced equality check with false	1
+LyricsScreen.kt:2288-2288 LyricsScreenKt::LoadingLines$lambda$0	2288	replaced float return with 0.0f for com/astrovm/crosstune/LyricsScreenKt::LoadingLines$lambda$0	1
+LyricsScreen.kt:2684-2687 LyricsScreenKt::LyricLineText$lambda$4$0	2684	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleY	1
+LyricsScreen.kt:2684-2687 LyricsScreenKt::LyricLineText$lambda$4$0	2687	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
+LyricsScreen.kt:2741-2741 LyricsScreenKt::lineAlpha	2741	changed conditional boundary	1
+LyricsScreen.kt:2965-2973 LyricsScreenKt::ChordedLine$lambda$14$0	2965	Replaced float division with multiplication	1
+LyricsScreen.kt:2965-2973 LyricsScreenKt::ChordedLine$lambda$14$0	2973	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChordedLine$lambda$14$0	1
+LyricsScreen.kt:3093-3093 LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	3093	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	1
+LyricsScreen.kt:3566-3566 LyricsScreenKt::LineAction$lambda$1	3566	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:3776-3776 ComposableSingletons$LyricsScreenKt::lambda_456252034$lambda$0	3776	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:4034-4034 LyricsScreenKt::SongsNamed	4034	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:452-452 LyricsScreenKt$LyricsScreen$12$1$2$1$1::invokeSuspend	452	Replaced integer addition with subtraction	1
+LyricsScreen.kt:458-458 LyricsScreenKt$LyricsScreen$12$1$3$1::invoke-ZmokQxo	458	Replaced integer addition with subtraction	1
+LyricsScreen.kt:529-529 ComposableSingletons$LyricsScreenKt::lambda__2089500128$lambda$0	529	removed call to com/astrovm/crosstune/LyricsScreenKt::access$LoadingLines	1
+LyricsScreen.kt:737-737 LyricsScreenKt::LyricsHeader$lambda$2	737	replaced Boolean return with False for com/astrovm/crosstune/LyricsScreenKt::LyricsHeader$lambda$2	1
+LyricsScreen.kt:737-737 LyricsScreenKt::LyricsHeader$lambda$2	737	replaced Boolean return with True for com/astrovm/crosstune/LyricsScreenKt::LyricsHeader$lambda$2	1
+LyricsScreen.kt:741-741 LyricsScreenKt$LyricsHeader$1$1::invokeSuspend	741	removed call to com/astrovm/crosstune/LyricsScreenKt::access$LyricsHeader$lambda$3	1
+LyricsScreen.kt:751-751 LyricsScreenKt::LyricsHeader$lambda$8$0	751	removed call to com/astrovm/crosstune/LyricsScreenKt::LyricsHeader$lambda$3	1
+LyricsScreen.kt:803-803 LyricsScreenKt$LyricsHeader$2$2$1::invoke$lambda$3	803	removed call to androidx/compose/ui/input/pointer/PointerInputChange::consume	1
+LyricsScreen.kt:813-813 LyricsScreenKt::LyricsHeader$lambda$9$2$0	813	Replaced float division with multiplication	1
+LyricsScreen.kt:813-813 LyricsScreenKt::LyricsHeader$lambda$9$2$0	813	Replaced float subtraction with addition	1
+LyricsScreen.kt:813-813 LyricsScreenKt::LyricsHeader$lambda$9$2$0	813	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha	1
 LyricsTileService.kt:17-17 LyricsTileService::onClick	17	removed call to android/service/quicksettings/TileService::onClick	1
 MainActivity.kt:1252-1252 MainActivity::onDestroy	1252	removed call to androidx/activity/ComponentActivity::onDestroy	1
 MainActivity.kt:1294-1294 MainActivity::onNewIntent	1294	removed call to androidx/activity/ComponentActivity::onNewIntent	1
