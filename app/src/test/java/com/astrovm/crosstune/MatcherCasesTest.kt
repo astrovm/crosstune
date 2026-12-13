@@ -572,6 +572,7 @@ class MatcherCasesTest {
         val only = row("다른 노래 ($title)", title, length = "3:30")
         val song = Case("alias on an album", null, title = title, lengthMs = null, linkMs = 211_888, songs = listOf(only))
         assertEquals(null, find(song))
+        assertEquals(null, find(song.copy(deezerSeconds = 210)))
         assertEquals("song0", find(song.copy(lengthMs = 211_888)))
     }
 
