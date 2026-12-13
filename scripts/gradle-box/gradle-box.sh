@@ -655,7 +655,8 @@ while :; do
     fi
 done
 # A later user of this slot retries removal before submitting its request.
-rm -f "$request" "$request.go" || echo "gradle-box: could not remove the request files in $home" >&2
+# The terminal may have hung up, so even reporting the failure can fail.
+rm -f "$request" "$request.go" || echo "gradle-box: could not remove the request files in $home" >&2 || true
 if ((status == 0)) && [[ -z $stopped ]]; then
     keep_downloads
 else
@@ -665,7 +666,7 @@ else
 fi
 lost=$((($(stalled total) - stalled_before) / 1000000))
 if ((lost >= 5)); then
-    echo "gradle-box: the machine was out of memory for $lost s of this build. A test that timed out may have waited on that, not on the app (Issue #852)." >&2
+    echo "gradle-box: the machine was out of memory for $lost s of this build. A test that timed out may have waited on that, not on the app (Issue #852)." >&2 || true
 fi
 touch "$home"
 return "$status"

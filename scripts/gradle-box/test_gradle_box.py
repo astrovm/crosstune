@@ -1700,6 +1700,30 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
         self.assertIn("request files", output)
 
+    def test_a_hung_up_terminal_cannot_prevent_removal_of_a_failed_box(self):
+        # Disconnect stderr when request cleanup fails, after the client has exited.
+        env = self.dir / "disconnect"
+        env.write_text(
+            'rm() {\n'
+            '    if [[ $* == *.request.go && -f $FAKE_DIR/asked ]]; then\n'
+            '        exec 2>&-\n'
+            '        kill -HUP "$$"\n'
+            '        return 1\n'
+            '    fi\n'
+            '    command rm "$@"\n'
+            '}\n'
+        )
+        self.stall(lately=0, total_s=100)
+        self.hold("failed")
+        first = self.start("failed", "help", BASH_ENV=str(env), FAKE_EXIT="125")
+        self.wait_for("started.failed", first)
+        self.stall(lately=0, total_s=112)
+        self.release("failed")
+        output, _ = first.communicate(timeout=10)
+        self.assertEqual(first.returncode, 125, output)
+        name, = self.box_names()
+        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
+
     def test_failed_client_and_removal_leave_the_name_even_if_listing_fails(self):
         first = self.start("first", "help", FAKE_EXIT="125", FAKE_RM_FAIL="1")
         output, _ = first.communicate(timeout=10)
