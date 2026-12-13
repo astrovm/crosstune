@@ -4709,9 +4709,10 @@ class ListeningTest {
         opened: String? = "video:demo",
         appPackage: String? = null,
         appLengthMs: Long? = null,
+        lyricsSeconds: Int? = 52,
     ): FakePlayback {
         listeningAlong(hearing)
-        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"$synced"}]""" else "{}") }
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":$lyricsSeconds,"syncedLyrics":"$synced"}]""" else "{}") }
         val song = MusicMetadata("Demo", "Band", recordingId = opened)
         val phone = FakePlayback().apply {
             access = true
@@ -4966,6 +4967,36 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { LeadStore(prefs()).load(song) != null }
         composeRule.waitForIdle()
         assertEquals(0L, SavedLinesStore(prefs()).load().single().leadMs)
+    }
+
+    @Test
+    fun aVideoLengthOnACardIsNotTheLengthOfTheWordsOnAnotherVideo() {
+        videoWithWords(FakeHearing(), permission = false, durationMs = 230_000, lyricsSeconds = null)
+        waitForText("Demo two")
+        composeRule.runOnIdle { controllerModel().toggleSavedLine(1) }
+        val store = SavedLinesStore(prefs())
+        val card = store.load().single()
+        assertEquals(230_000L, card.lengthMs)
+        val edit = MusicMetadata(card.title, card.artist, recordingId = "video:other", lengthMs = 220_000)
+        val playing = Following(PlaybackClock(0, 0), "Video", canSeek = true, video = true, recording = edit.recordingId, durationMs = edit.lengthMs)
+        LeadStore(prefs()).save(edit, 20_000)
+        assertEquals(20_000L, store.leadFor(card, playing))
+    }
+
+    @Test
+    fun aVideoNamedAfterAHandCorrectionRestoresItsOriginalLeadOnReset() {
+        val phone = videoLinedUp(FakeHearing(), recording = null, matchId = "reference")
+        val playing = checkNotNull(phone.playing.value)
+        val video = MusicMetadata("Demo", "Band", recordingId = "$YOUTUBE:demo", lengthMs = playing.durationMs)
+        val leads = LeadStore(prefs())
+        composeRule.runOnIdle { controllerModel().nudgeSync(2_000) }
+        composeRule.runOnIdle { phone.playing.value = playing.copy(recording = video.recordingId) }
+        composeRule.waitForIdle()
+        val corrected = checkNotNull(leads.load(video))
+        assertEquals(12_000.0, corrected.toDouble(), 1_000.0)
+        composeRule.runOnIdle { controllerModel().resetSync() }
+        composeRule.waitForIdle()
+        assertEquals(corrected - 2_000, leads.load(video))
     }
 
     @Test

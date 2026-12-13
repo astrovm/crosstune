@@ -2160,6 +2160,22 @@ class PracticeCardsTest {
     }
 
     @Test
+    fun theMostRecentVideoCorrectionAppliesWhetherItCameWithTheLengthOrWithoutIt() {
+        val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
+        val video = Following(PlaybackClock(0, 0), "Video", canSeek = true, video = true, recording = song.recordingId, durationMs = 62_000)
+        val card = line().copy(lengthMs = 52_000)
+        val leads = LeadStore(preferences)
+        leads.save(song.copy(lengthMs = video.durationMs), 10_000)
+        leads.save(song, 12_000)
+        assertEquals(12_000L, store.leadFor(card, video))
+        leads.save(song.copy(lengthMs = video.durationMs), 11_000)
+        leads.save(song.copy(lengthMs = 90_000), 5_000)
+        assertEquals(11_000L, store.leadFor(card, video))
+        assertEquals(5_000L, store.leadFor(card, video.copy(durationMs = 90_000)))
+        assertEquals(12_000L, store.leadFor(card, video.copy(durationMs = null)))
+    }
+
+    @Test
     fun aCardWithOnlyTheVideoLengthKeepsALongIntroWithinTheUnknownLengthLimits() {
         val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
         val video = Following(PlaybackClock(0, 0), "Video", canSeek = true, video = true, recording = song.recordingId, durationMs = 230_000)
