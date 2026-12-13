@@ -91,6 +91,7 @@ class PracticeCardsTest {
         private fun <T> ask(what: () -> T): T = if (onItsThread) onCards(what) else what()
         fun start(song: MusicMetadata?, before: Before?) = ask { cards.start(song, before) }
         fun replay() = ask { cards.replay() }
+        fun timingChanged() = ask { cards.timingChanged() }
         fun turn() = ask { cards.turn() }
         fun readAs(readings: List<String>) = ask { cards.readAs(readings) }
         fun grade(grade: Grade) = ask { cards.grade(grade) }
@@ -285,6 +286,7 @@ class PracticeCardsTest {
     fun asksThatHaveNothingToActOnDoNothing() {
         val cards = cards()
         // No practice: nothing turns, plays, reads, grades, stops or goes back.
+        cards.timingChanged()
         cards.replay()
         cards.turn()
         cards.readAs(listOf("x"))
@@ -297,6 +299,7 @@ class PracticeCardsTest {
         // A practice with no cards left shows nothing, and has nothing to read, grade or replay.
         cards.start(null, before = null)
         assertEquals(0, checkNotNull(practice) { "Expected practice to be non-null" }.total)
+        cards.timingChanged()
         cards.replay()
         cards.readAs(listOf("x"))
         cards.turn()
@@ -1412,6 +1415,31 @@ class PracticeCardsTest {
         shows { it.copy(savedLines = store.practised(store.load().first { it.text == "Not due" }, Grade.EASY, 1_000_000L)) }
         cards(source = null).start(MusicMetadata("Demo", "Band"), before = null)
         assertEquals(listOf("Due"), checkNotNull(practice) { "Expected practice to be non-null" }.queue.map { it.text })
+    }
+
+    @Test
+    fun changingALaterCardsTimingLeavesTheCurrentSoundAndTheReviewOrderAlone() {
+        val first = line()
+        val second = line("Morning", start = 30_000)
+        keep(first, second)
+        youTubeHasTheSong()
+        val cards = cards(source = null)
+        cards.start(null, before = null)
+        waitForThePlayer()
+        cards.replay()
+        waitFor("the first card starts playing") { practice?.sound == LineSound.PLAYING }
+        val session = checkNotNull(practice)
+        val pauses = player.pauses
+        val earlier = second.copy(startMs = 3_000, endMs = 8_000, due = wall + 1, interval = 2)
+        shows { it.copy(savedLines = listOf(earlier)) }
+        cards.timingChanged()
+        assertEquals(session.copy(queue = listOf(checkNotNull(session.line), session.queue.last().copy(startMs = 3_000, endMs = 8_000))), practice)
+        assertEquals(pauses, player.pauses)
+        shows { it.copy(savedLines = listOf(earlier, first.copy(startMs = null, endMs = null))) }
+        cards.timingChanged()
+        assertEquals(pauses + 1, player.pauses)
+        assertNull(practice?.video)
+        assertEquals(LineSound.NONE, practice?.sound)
     }
 
     @Test

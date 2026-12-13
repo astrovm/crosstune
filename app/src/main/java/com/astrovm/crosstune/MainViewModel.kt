@@ -4042,7 +4042,7 @@ internal class MainViewModel(
                 heardStretches = heardStretches + heard
                 launchKept({ timingJob = it }) {
                     store?.save(song, words, heardStretches)
-                    timeByEar(song, sheet, again = true)
+                    timeByEar(song, sheet)
                 }.join()
                 // Where the lines in this while were put, by their number, so the phone check and a report can tell; never the words.
                 val timed = uiState.lyricLines.withIndex().filter { it.value.heard }
@@ -4106,7 +4106,7 @@ internal class MainViewModel(
         }
     }
 
-    private suspend fun timeByEar(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found, again: Boolean = false) {
+    private suspend fun timeByEar(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found) {
         val heard = heardStretches
         if (heard.isEmpty()) return
         val words = uiState.lyrics
@@ -4125,7 +4125,13 @@ internal class MainViewModel(
             val before = uiState.lyricLines
             uiState = uiState.copy(lyricLines = lines, lyricsTimedByEar = lines.isNotEmpty())
             followAgain()
-            timeSavedLines(song, again, before, heardFor = timedHearing)
+            uiState.repeating?.let { index ->
+                if (repeatWindow(before, index) != repeatWindow(lines, index)) {
+                    stopRepeating()
+                    repeatLine(index)
+                }
+            }
+            timeSavedLines(song, before = before, heardFor = timedHearing)
         }
     }
 
@@ -6227,6 +6233,7 @@ internal class MainViewModel(
             }
             uiState = uiState.copy(savedLines = savedLinesStore.timed(now, again, heardFor))
         }
+        cards.timingChanged()
     }
 
     /**
@@ -6302,16 +6309,19 @@ internal class MainViewModel(
 
     private var repeatJob: Job? = null
 
+    private fun repeatWindow(lines: List<LyricLine>, index: Int): LineWindow? {
+        val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return null
+        return LineWindow(start, LineWindow.playedUntil(start, endOf(lines, index), nextStart(lines, index)))
+    }
+
     /**
      * Has the music app play line [index] over and over: back to its start each time it reaches the
      * next line, until stopped. Only while the words follow an app that can be moved.
      */
     fun repeatLine(index: Int) {
         val song = uiState.lyricsFor ?: return
-        val lines = uiState.lyricLines
-        val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return
+        val (start, end) = repeatWindow(uiState.lyricLines, index) ?: return
         if (uiState.following?.let { it.canSeek && it.timingKnown } != true) return
-        val end = LineWindow.playedUntil(start, endOf(lines, index), nextStart(lines, index))
         repeatJob?.cancel()
         uiState = uiState.copy(repeating = index)
         playback?.seekTo(song, inApp(start))

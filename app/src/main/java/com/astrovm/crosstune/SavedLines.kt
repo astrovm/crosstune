@@ -179,6 +179,12 @@ internal data class SavedLine(
     /** Whether it can be practised: it has a reading or a meaning to recall, or a sound to recall it by. */
     val practisable get() = translation != null || reading != null || timed
 
+    /** Adopt a correction without changing this card's reading, side or review schedule. */
+    fun withTimingFrom(line: SavedLine) = copy(
+        startMs = line.startMs, endMs = line.endMs, nextMs = line.nextMs, lengthMs = line.lengthMs ?: lengthMs,
+        leadMs = line.leadMs, app = line.app ?: app, artworkUrl = artworkUrl ?: line.artworkUrl, repeat = line.repeat, heardFor = line.heardFor
+    )
+
     fun isSame(other: SavedLine) = text == other.text && title == other.title && artist == other.artist
 
     /** Whether it's from [song]. */
@@ -435,10 +441,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
      */
     fun timed(line: SavedLine, again: Boolean = false, heardFor: String? = null): List<SavedLine> = update(line) {
         val fromHere = heardFor != null && it.heardFor == heardFor
-        if (again || !it.timed || fromHere) it.copy(
-            startMs = line.startMs, endMs = line.endMs, nextMs = line.nextMs, lengthMs = line.lengthMs ?: it.lengthMs,
-            leadMs = line.leadMs, app = line.app ?: it.app, artworkUrl = it.artworkUrl ?: line.artworkUrl, repeat = line.repeat, heardFor = line.heardFor
-        ) else it
+        if (again || !it.timed || fromHere) it.withTimingFrom(line) else it
     }
 
     /** Keeps each line kept as the first of [changes] as the second, practised as far as it had been. */
