@@ -28,6 +28,8 @@ public class FailingTestsTest {
             .findFirst()
             .orElseThrow();
         assertTrue(factory.provides().isOnByDefault());
+        // PIT lists each feature it runs by what it says it does: this one names the file it writes.
+        assertTrue(factory.description().contains(FailingTests.FILE));
         return factory.createTestListener(file -> written.computeIfAbsent(file, f -> new StringWriter()));
     }
 

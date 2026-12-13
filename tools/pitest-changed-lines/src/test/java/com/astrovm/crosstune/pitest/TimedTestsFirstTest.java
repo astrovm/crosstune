@@ -7,14 +7,23 @@ import static org.junit.Assert.assertTrue;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.ServiceLoader;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.Timeout;
+import org.pitest.classinfo.ClassName;
+import org.pitest.classpath.CodeSource;
+import org.pitest.coverage.CoverageDatabase;
 import org.pitest.coverage.TestInfo;
+import org.pitest.mutationtest.engine.Location;
+import org.pitest.mutationtest.engine.MutationDetails;
+import org.pitest.mutationtest.engine.MutationIdentifier;
 import org.pitest.mutationtest.build.TestPrioritiser;
 import org.pitest.mutationtest.build.TestPrioritiserFactory;
 
@@ -81,10 +90,31 @@ public class TimedTestsFirstTest {
     private static List<String> order(List<TestInfo> fastestFirst) {
         TestPrioritiser fastest = mutation -> fastestFirst;
         TestPrioritiser timedFirst = TimedTestsFirst.order(fastest, new TimedTestsFirst.Limits(TimedTestsFirstTest::bytes));
-        return timedFirst.assignTests(null).stream().map(test -> {
+        return names(timedFirst.assignTests(null));
+    }
+
+    private static List<String> names(List<TestInfo> tests) {
+        return tests.stream().map(test -> {
             String owner = TestInfo.toDefiningClassName().apply(test).asJavaName();
             return owner.substring(Math.max(owner.lastIndexOf('$'), owner.lastIndexOf('.')) + 1) + "." + TimedTestsFirst.Limits.method(test.getName());
         }).collect(Collectors.toList());
+    }
+
+    /** [answer] as each method of [type] that answers [named], and null for the rest, which PIT doesn't ask here. */
+    private static <T> T only(Class<T> type, String named, Function<Object[], Object> answer) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type},
+            (proxy, method, args) -> method.getName().equals(named) ? answer.apply(args) : null));
+    }
+
+    @Test
+    public void pitsOwnOrderIsTheFastestTestsFirstWithinEachGroup() {
+        List<TestInfo> reach = List.of(test(NoLimit.class, "any", 30), test(TimedMethod.class, "limited", 20), test(TimedMethod.class, "open", 10));
+        CoverageDatabase coverage = only(CoverageDatabase.class, "getTestsForBlockLocation", args -> reach);
+        CodeSource code = only(CodeSource.class, "fetchClassBytes", args -> bytes(((ClassName) args[0]).asJavaName()));
+        Location where = Location.location(ClassName.fromString("com.example.Code"), "run", "()V");
+        MutationDetails mutation = new MutationDetails(new MutationIdentifier(where, 1, "NEGATE_CONDITIONALS"), "Code.java", "negated conditional", 1, 0);
+        TestPrioritiser timedFirst = new TimedTestsFirst().makeTestPrioritiser(new Properties(), code, coverage);
+        assertEquals(List.of("TimedMethod.limited", "TimedMethod.open", "NoLimit.any"), names(timedFirst.assignTests(mutation)));
     }
 
     @Test
@@ -111,6 +141,8 @@ public class TimedTestsFirstTest {
         assertEquals("itWorks", TimedTestsFirst.Limits.method("com.example.SomeTest.itWorks(com.example.SomeTest)"));
         assertEquals("itWorks", TimedTestsFirst.Limits.method("com.example.SomeTest.itWorks[2](com.example.SomeTest)"));
         assertEquals("itWorks", TimedTestsFirst.Limits.method("itWorks"));
+        assertEquals("itWorks", TimedTestsFirst.Limits.method("itWorks[0]"));
+        assertEquals("itWorks", TimedTestsFirst.Limits.method("com.example.SomeTest.itWorks[at 1.5x](com.example.SomeTest)"));
     }
 
     @Test

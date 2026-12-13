@@ -407,28 +407,33 @@ public class GeneratedCodeTest {
 
     @Test
     public void equalityOnlyAddsAnEmptyGapWhenTheSameCountsAreSubtracted() {
-        assertTrue(GeneratedCode.emptyOutputMixGap(gapComparison(1, Opcodes.ICONST_0)));
-        assertFalse(GeneratedCode.emptyOutputMixGap(gapComparison(2, Opcodes.ICONST_0)));
-        assertFalse(GeneratedCode.emptyOutputMixGap(gapComparison(1, Opcodes.ICONST_1)));
+        assertTrue(GeneratedCode.emptyOutputMixGap(jumpOf(tapIngest(1, Opcodes.ICONST_0, Opcodes.INVOKESPECIAL))));
+        assertFalse(GeneratedCode.emptyOutputMixGap(jumpOf(tapIngest(2, Opcodes.ICONST_0, Opcodes.INVOKESPECIAL))));
+        assertFalse(GeneratedCode.emptyOutputMixGap(jumpOf(tapIngest(1, Opcodes.ICONST_1, Opcodes.INVOKESPECIAL))));
+        // A take that another class may override could add what it's given otherwise.
+        assertFalse(GeneratedCode.emptyOutputMixGap(jumpOf(tapIngest(1, Opcodes.ICONST_0, Opcodes.INVOKEVIRTUAL))));
     }
 
-    private static AbstractInsnNode gapComparison(int recorded, int start) {
-        MethodNode method = new MethodNode();
+    /**
+     * TapRecording.ingest as Kotlin writes it: when more samples are expected than were read, take the gap, an array of
+     * [expected - recorded] from [start], by [call].
+     */
+    static MethodNode tapIngest(int recorded, int start, int call) {
+        MethodNode method = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, "ingest", "(IJ)V", null, null);
         Label noGap = new Label();
         method.visitVarInsn(Opcodes.ILOAD, 10);
         method.visitVarInsn(Opcodes.ILOAD, 1);
         method.visitJumpInsn(Opcodes.IF_ICMPLE, noGap);
-        var cutoff = method.instructions.getLast();
         method.visitVarInsn(Opcodes.ALOAD, 0);
         method.visitVarInsn(Opcodes.ILOAD, 10);
         method.visitVarInsn(Opcodes.ILOAD, recorded);
         method.visitInsn(Opcodes.ISUB);
         method.visitIntInsn(Opcodes.NEWARRAY, Opcodes.T_INT);
         method.visitInsn(start);
-        method.visitMethodInsn(Opcodes.INVOKESPECIAL, "com/astrovm/crosstune/PlayedSound$TapRecording", "take", "([II)V", false);
+        method.visitMethodInsn(call, "com/astrovm/crosstune/PlayedSound$TapRecording", "take", "([II)V", false);
         method.visitLabel(noGap);
         method.visitInsn(Opcodes.RETURN);
-        return cutoff;
+        return method;
     }
 
     private static boolean onlyReturnsNull(boolean otherReturnsAnswer) {

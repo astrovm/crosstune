@@ -535,6 +535,30 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(at(changedCall(listener, "SungWords.kt", "hearAgain", hear, nullHear), 183)));
     }
 
+    /** A mutant at [index] of [line] in [method] of [owner], in [file]. */
+    private static MutationDetails indexed(String owner, String file, String method, String change, int line, int index) {
+        Location location = Location.location(ClassName.fromString(owner), method, "()V");
+        return new MutationDetails(new MutationIdentifier(location, index, "CONDITIONALS_BOUNDARY"), file, change, line, 0);
+    }
+
+    @Test
+    public void aRuleForOneChangeOnALineLeavesTheSameChangeElsewhereOnTheLineIn() {
+        String notes = "com/astrovm/crosstune/SongNames$RecordingNotes";
+        String unknown = "languageUnknown_delegate$lambda$0";
+        String added = "Replaced integer addition with subtraction";
+        assertTrue(AppMutationExclusions.matches(indexed(notes, "SongNames.kt", unknown, added, 1253, 55)));
+        // The next place's count, not the count added to it.
+        assertFalse(AppMutationExclusions.matches(indexed(notes, "SongNames.kt", unknown, added, 1253, 33)));
+        String names = "com/astrovm/crosstune/SongNames";
+        String negated = "negated conditional";
+        assertTrue(AppMutationExclusions.matches(indexed(names, "SongNames.kt", "mayNameEdition", negated, 237, 45)));
+        assertFalse(AppMutationExclusions.matches(indexed(names, "SongNames.kt", "mayNameEdition", negated, 237, 34)));
+        String timing = "com/astrovm/crosstune/SungTiming";
+        String boundary = "changed conditional boundary";
+        assertTrue(AppMutationExclusions.matches(indexed(timing, "SungTiming.kt", "distinctWordStarts$app", boundary, 440, 294)));
+        assertFalse(AppMutationExclusions.matches(indexed(timing, "SungTiming.kt", "distinctWordStarts$app", boundary, 440, 273)));
+    }
+
     /** The same mutant, on [line] of its file. */
     private static MutationDetails reading(String owner, String method, String change, int line, int index) {
         Location location = Location.location(ClassName.fromString(owner), method, "()V");
@@ -997,6 +1021,31 @@ public class ChangedLinesFactoryTest {
             changed.begin(new ClassTree(code));
             List<MutationDetails> kept = owner.endsWith("/LyricsScreenKt") ? List.of(removed, other) : List.of(flipped, removed, other);
             assertEquals(kept, List.copyOf(changed.intercept(List.of(flipped, removed, other), null)));
+            changed.end();
+        }
+    }
+
+    @Test
+    public void anEmptyTapGapIsLeftOutOnlyWhereTheTapRecordingIngestsSamples() throws IOException {
+        String file = "PlayedSound.kt";
+        String boundary = "changed conditional boundary";
+        MutationInterceptor changed = interceptor(List.of("com/astrovm/crosstune/" + file + ":" + LINE));
+        for (String owner : List.of("com/astrovm/crosstune/PlayedSound$TapRecording", "com/astrovm/crosstune/PlayedSound")) {
+            MethodNode ingest = GeneratedCodeTest.tapIngest(1, Opcodes.ICONST_0, Opcodes.INVOKESPECIAL);
+            MethodNode other = GeneratedCodeTest.tapIngest(1, Opcodes.ICONST_0, Opcodes.INVOKESPECIAL);
+            other.name = "flush";
+            ClassNode code = new ClassNode();
+            code.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, owner, null, "java/lang/Object", null);
+            code.methods.add(ingest);
+            code.methods.add(other);
+            code.visitEnd();
+            int jump = ingest.instructions.indexOf(GeneratedCodeTest.jumpOf(ingest)) + 1;
+            MutationDetails gap = new MutationDetails(new MutationIdentifier(Location.location(ClassName.fromString(owner), ingest.name, ingest.desc), jump, "CONDITIONALS_BOUNDARY"), file, boundary, LINE, 0);
+            MutationDetails flipped = new MutationDetails(new MutationIdentifier(Location.location(ClassName.fromString(owner), ingest.name, ingest.desc), jump, "NEGATE_CONDITIONALS"), file, "negated conditional", LINE, 0);
+            MutationDetails elsewhere = new MutationDetails(new MutationIdentifier(Location.location(ClassName.fromString(owner), other.name, other.desc), jump, "CONDITIONALS_BOUNDARY"), file, boundary, LINE, 0);
+            changed.begin(new ClassTree(code));
+            List<MutationDetails> kept = owner.endsWith("$TapRecording") ? List.of(flipped, elsewhere) : List.of(gap, flipped, elsewhere);
+            assertEquals(kept, List.copyOf(changed.intercept(List.of(gap, flipped, elsewhere), null)));
             changed.end();
         }
     }

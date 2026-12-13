@@ -70,11 +70,9 @@ public final class TimedTestsFirst implements TestPrioritiserFactory {
 
         /** The method of JUnit 4's "com.example.SomeTest.itWorks(com.example.SomeTest)", or of one case of it, "itWorks[2]". */
         static String method(String name) {
-            int open = name.indexOf('(');
-            String path = open < 0 ? name : name.substring(0, open);
-            String method = path.substring(path.lastIndexOf('.') + 1);
-            int bracket = method.indexOf('[');
-            return bracket < 0 ? method : method.substring(0, bracket);
+            // Up to the case's bracket or the class's parenthesis, as a case's own name may hold a dot.
+            String path = name.split("[\\[(]", 2)[0];
+            return path.substring(path.lastIndexOf('.') + 1);
         }
     }
 
