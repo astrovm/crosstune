@@ -218,6 +218,7 @@
     <string name="player_sleep_off">Apagar</string>
     <string name="lyrics_jump">Ir acá</string>
     <string name="lyrics_sync">Ajustar el tiempo</string>
+    <string name="lyrics_sync_reason">Esta letra está sincronizada con otra grabación.</string>
     <string name="lyrics_sync_hint">Tocá la línea que escuchás ahora</string>
     <string name="lyrics_sync_line">Suena ahora</string>
     <string name="lyrics_sync_reset">Restablecer</string>

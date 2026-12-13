@@ -218,6 +218,7 @@
     <string name="player_sleep_off">बंद करें</string>
     <string name="lyrics_jump">यहाँ जाएँ</string>
     <string name="lyrics_sync">समय ठीक करें</string>
+    <string name="lyrics_sync_reason">इन बोलों का समय दूसरी रिकॉर्डिंग के अनुसार सेट किया गया था।</string>
     <string name="lyrics_sync_hint">जो पंक्ति अभी सुन रहे हैं, उस पर टैप करें</string>
     <string name="lyrics_sync_line">अभी गाई जा रही</string>
     <string name="lyrics_sync_reset">रीसेट करें</string>

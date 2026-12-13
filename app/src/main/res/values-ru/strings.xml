@@ -218,6 +218,7 @@
     <string name="player_sleep_off">Выключить</string>
     <string name="lyrics_jump">Перейти сюда</string>
     <string name="lyrics_sync">Исправить тайминг</string>
+    <string name="lyrics_sync_reason">Этот текст синхронизирован с другой записью.</string>
     <string name="lyrics_sync_hint">Нажмите строку, которую слышите сейчас</string>
     <string name="lyrics_sync_line">Звучит сейчас</string>
     <string name="lyrics_sync_reset">Сбросить</string>

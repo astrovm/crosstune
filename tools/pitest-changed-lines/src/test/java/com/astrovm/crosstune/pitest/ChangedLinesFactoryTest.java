@@ -359,10 +359,10 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(kinds, panel, "KindFrame", "removed call to androidx/compose/material3/SurfaceKt::Surface-T9BRK9s")));
         String beside = "com/astrovm/crosstune/ComposableSingletons$CardTypesPanelKt";
         String space = "removed call to androidx/compose/foundation/layout/SpacerKt::Spacer";
-        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__1685599661$lambda$0", glyph)));
-        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__1685599661$lambda$0", space)));
-        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__1103628281$lambda$0", glyph)));
-        assertFalse(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__1103628281$lambda$0", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
+        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__2123388960$lambda$0", glyph)));
+        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__2123388960$lambda$0", space)));
+        assertTrue(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__329694060$lambda$0", glyph)));
+        assertFalse(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__329694060$lambda$0", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
         assertFalse(AppMutationExclusions.matches(changedCall(beside, panel, "lambda__1103628282$lambda$0", glyph)));
     }
 

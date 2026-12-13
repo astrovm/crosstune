@@ -218,6 +218,7 @@
     <string name="player_sleep_off">關閉</string>
     <string name="lyrics_jump">跳到這裡</string>
     <string name="lyrics_sync">校準時間</string>
+    <string name="lyrics_sync_reason">歌詞時間與另一版錄音同步。</string>
     <string name="lyrics_sync_hint">輕觸你現在聽到的那一行</string>
     <string name="lyrics_sync_line">正在唱</string>
     <string name="lyrics_sync_reset">重設</string>

@@ -218,6 +218,7 @@
     <string name="player_sleep_off">Kapat</string>
     <string name="lyrics_jump">Buraya atla</string>
     <string name="lyrics_sync">Zamanlamayı düzelt</string>
+    <string name="lyrics_sync_reason">Bu şarkı sözleri başka bir kayıtla eşleştirildi.</string>
     <string name="lyrics_sync_hint">Şu an duyduğun satıra dokun</string>
     <string name="lyrics_sync_line">Şimdi söyleniyor</string>
     <string name="lyrics_sync_reset">Sıfırla</string>

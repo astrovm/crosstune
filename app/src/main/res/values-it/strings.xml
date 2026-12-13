@@ -219,6 +219,7 @@
     <string name="player_sleep_off">Disattiva</string>
     <string name="lyrics_jump">Vai qui</string>
     <string name="lyrics_sync">Correggi il tempo</string>
+    <string name="lyrics_sync_reason">Questo testo è stato sincronizzato con un’altra registrazione.</string>
     <string name="lyrics_sync_hint">Tocca la riga che senti ora</string>
     <string name="lyrics_sync_line">Cantata ora</string>
     <string name="lyrics_sync_reset">Ripristina</string>

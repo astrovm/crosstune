@@ -38,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,7 +55,9 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -88,7 +91,14 @@ internal fun CardTypesPanel(line: SavedLine, types: List<CardType>, turned: Bool
     val inside = fixing || type != null
     val goingBack = swipedAway(shown = editing to fixing) { if (fixing) fixing = false else if (editing != null) editing = null else onClose() }
     val change = { list: List<CardType>, save: Boolean -> actions.onCardTypesChange(list, save) }
-    LaunchedEffect(type?.id) { if (type == null) onPreview(null) }
+    // The editor replaces its pencil. On deletion use the pencil that took its place, or the last one left.
+    val input = LocalInputModeManager.current
+    val remote = remember { RemoteTarget() }
+    var edited by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(type?.id) {
+        if (type == null) onPreview(null) else edited = types.indexOf(type)
+        if (edited >= 0 && input.inputMode == InputMode.Keyboard) remote.requestFocus()
+    }
     val maxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.42f
     val scroll = rememberScrollState()
     Surface(
@@ -108,9 +118,12 @@ internal fun CardTypesPanel(line: SavedLine, types: List<CardType>, turned: Bool
                         ReadingFields(line, onSave = { readings -> actions.onReadCardAs(readings); fixing = false }, onCancel = { fixing = false })
                     }
                 }
-                type == null -> CardTypesList(line, types, turned, change, onEdit = { editing = it }, onFix = { fixing = true })
+                type == null -> CardTypesList(
+                    line, types, turned, change, onEdit = { editing = it }, onFix = { fixing = true },
+                    pencil = { index -> if (index == edited.coerceAtMost(types.lastIndex)) remote.modifier else Modifier }
+                )
                 else -> CardTypeEditor(
-                    type, onPreview,
+                    type, remote, onPreview,
                     change = { value, save -> change(types.replacing(type.id, value), save) },
                     onBack = { editing = null },
                     onDelete = {
@@ -118,7 +131,10 @@ internal fun CardTypesPanel(line: SavedLine, types: List<CardType>, turned: Bool
                         editing = null
                     },
                     preset = DEFAULT_CARD_TYPES.firstOrNull { it.id == type.id },
-                    onReset = { preset -> change(types.replacing(type.id, preset), true) }
+                    onReset = { preset ->
+                        if (input.inputMode == InputMode.Keyboard) remote.requestFocus()
+                        change(types.replacing(type.id, preset), true)
+                    }
                 )
             }
         }
@@ -135,11 +151,12 @@ private fun CardTypesList(
     turned: Boolean,
     change: (List<CardType>, Boolean) -> Unit,
     onEdit: (String) -> Unit,
-    onFix: () -> Unit
+    onFix: () -> Unit,
+    pencil: (Int) -> Modifier
 ) {
     val last = types.count { it.on } == 1
-    types.forEach { kind ->
-        KindRow(kind, line, last, onToggle = { on -> change(types.replacing(kind.id, kind.copy(on = on)), true) }, onEdit = { onEdit(kind.id) })
+    types.forEachIndexed { index, kind ->
+        KindRow(kind, line, last, pencil(index), onToggle = { on -> change(types.replacing(kind.id, kind.copy(on = on)), true) }, onEdit = { onEdit(kind.id) })
     }
     if (turned && line.readable.isNotEmpty()) {
         TextButton(onClick = onFix, modifier = Modifier.heightIn(min = 48.dp)) {
@@ -160,7 +177,7 @@ private fun CardTypesList(
 
 /** A kind of card in the list: what it is and what each side shows, lit while it's on, a tap to turn it on or off and a pencil to set its sides. */
 @Composable
-private fun KindRow(kind: CardType, line: SavedLine, last: Boolean, onToggle: (Boolean) -> Unit, onEdit: () -> Unit) {
+private fun KindRow(kind: CardType, line: SavedLine, last: Boolean, pencil: Modifier, onToggle: (Boolean) -> Unit, onEdit: () -> Unit) {
     val title = kind.title()
     val script = cardScript(line)
     // One kind always stays on, so there's always a card.
@@ -181,7 +198,7 @@ private fun KindRow(kind: CardType, line: SavedLine, last: Boolean, onToggle: (B
                 }
             }
         }
-        IconButton(onClick = onEdit) { AppIcon(R.drawable.ic_edit, contentDescription = "$title, ${stringResource(R.string.card_type_edit)}") }
+        IconButton(onClick = onEdit, modifier = pencil) { AppIcon(R.drawable.ic_edit, contentDescription = "$title, ${stringResource(R.string.card_type_edit)}") }
     }
 }
 
@@ -215,11 +232,11 @@ internal data class CardPreview(val type: CardType, val back: Boolean)
 
 /** One kind of card: its name, and which side the card above shows, there to be set by tapping its lines. */
 @Composable
-private fun CardTypeEditor(type: CardType, onPreview: (CardPreview?) -> Unit, change: (CardType, Boolean) -> Unit, onBack: () -> Unit, onDelete: () -> Unit, preset: CardType?, onReset: (CardType) -> Unit) {
+private fun CardTypeEditor(type: CardType, remote: RemoteTarget, onPreview: (CardPreview?) -> Unit, change: (CardType, Boolean) -> Unit, onBack: () -> Unit, onDelete: () -> Unit, preset: CardType?, onReset: (CardType) -> Unit) {
     val title = type.title()
     var back by remember(type.id) { mutableStateOf(false) }
     LaunchedEffect(type, back) { onPreview(CardPreview(type, back)) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(remote.modifier, verticalAlignment = Alignment.CenterVertically) {
         BackButton(onBack)
         LabeledTextField(
             value = type.name ?: title, onValueChange = { change(type.copy(name = it), true) }, singleLine = true,

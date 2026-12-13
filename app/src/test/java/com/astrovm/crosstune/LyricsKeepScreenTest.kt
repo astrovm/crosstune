@@ -110,15 +110,38 @@ class LyricsKeepScreenTest {
         strip.assertDoesNotExist()
         shown = shown.copy(following = player)
         strip.assertExists()
+        shown = shown.copy(following = player.copy(ad = true))
+        strip.assertDoesNotExist()
+        shown = shown.copy(following = player)
+        strip.assertExists()
         composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_sync_done)).performClick()
         shown = shown.copy(lyricsFor = song.copy(artworkUrl = "https://example.com/cover.jpg"))
         strip.assertDoesNotExist()
     }
 
     @Test
+    fun findingADifferentLengthWhileFixingTimingByHandKeepsTheManualInstructions() {
+        val player = following(playing = false)
+        var shown by mutableStateOf(state(player))
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(shown, ScreenActions()) } }
+        val sync = composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_sync))
+        val hint = composeRule.onNodeWithText(composeRule.activity.getString(R.string.lyrics_sync_hint))
+        sync.performClick()
+        hint.assertExists()
+        shown = shown.copy(lyricsOffTake = true)
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.lyrics_sync_reason)).assertDoesNotExist()
+        shown = shown.copy(following = null)
+        hint.assertDoesNotExist()
+        shown = shown.copy(following = player)
+        hint.assertExists()
+        sync.performClick()
+        hint.assertDoesNotExist()
+    }
+
+    @Test
     fun onlyAnAutomaticTimingOfferExplainsTheDifferentRecording() {
         show(state(following(playing = false)).copy(lyricsOffTake = true))
-        val reason = composeRule.onNodeWithText("These lyrics were timed for another recording.")
+        val reason = composeRule.onNodeWithText(composeRule.activity.getString(R.string.lyrics_sync_reason))
         reason.assertExists()
         composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_sync_done)).performClick()
         reason.assertDoesNotExist()

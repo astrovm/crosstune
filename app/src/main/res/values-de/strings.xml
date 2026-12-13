@@ -218,6 +218,7 @@
     <string name="player_sleep_off">Ausschalten</string>
     <string name="lyrics_jump">Hierhin springen</string>
     <string name="lyrics_sync">Timing korrigieren</string>
+    <string name="lyrics_sync_reason">Dieser Liedtext wurde auf eine andere Aufnahme abgestimmt.</string>
     <string name="lyrics_sync_hint">Tippe auf die Zeile, die du gerade hörst</string>
     <string name="lyrics_sync_line">Läuft gerade</string>
     <string name="lyrics_sync_reset">Zurücksetzen</string>

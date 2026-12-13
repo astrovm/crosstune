@@ -303,20 +303,26 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         remote.wordsBack()
     }
     // Putting the words in time: a line tapped is the one being sung. Only while something says where the song is.
-    var syncingAsked by rememberSaveable(song) { mutableStateOf(false) }
-    val syncing = syncingAsked && state.lyricLines.isNotEmpty() && state.following != null && !state.lyricsTimedByEar
+    var timingPrompt by rememberSaveable(song) { mutableStateOf<TimingPrompt?>(null) }
+    val track = state.following?.takeUnless { it.ad }
+    val showPrompt = when (timingPrompt) {
+        TimingPrompt.AUTOMATIC -> track != null
+        TimingPrompt.MANUAL -> state.following != null
+        null -> false
+    }
+    val syncing = showPrompt && state.lyricLines.isNotEmpty() && !state.lyricsTimedByEar
     // Words timed for another take of the song are likely off, so putting them in time is offered once for each song, as soon as
     // there's a clock. Keyed on the song too: the next song's words can be timed for another take as well, with nothing between.
     // Not on the clock coming to say where the song is: a video's does as a hearing lines it up, while the words aren't taken as off;
     // once that's done, they're taken as off again only if it found no lead it trusts.
     var offered by rememberSaveable(song) { mutableStateOf(false) }
-    LaunchedEffect(song, state.lyricsOffTake, state.following != null) {
-        if (state.lyricsOffTake && state.following?.timingKnown == true && !offered) {
+    LaunchedEffect(song, state.lyricsOffTake, track != null) {
+        if (state.lyricsOffTake && track?.timingKnown == true && !offered) {
             offered = true
-            syncingAsked = true
+            if (timingPrompt == null) timingPrompt = TimingPrompt.AUTOMATIC
         }
     }
-    val unsyncing = swipedAway(enabled = syncing) { syncingAsked = false }
+    val unsyncing = swipedAway(enabled = syncing) { timingPrompt = null }
     val onlyVisuals = visualsOnly && state.visuals
     // How far the words have come back, by Back, or by a swipe in from a side, which with Android's
     // bars hidden comes to the screen rather than as Back.
@@ -505,7 +511,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                 FollowOffer(actions, fixing = state.fixingInOneTap == OneTapFix.FOLLOW, onDismiss = { followOffered = false })
             }
             AnimatedVisibility(visible = syncing, modifier = Modifier.goingAway(unsyncing, TransformOrigin(0.5f, 0f)).onFocusChanged { onTiming = it.hasFocus }) {
-                SyncStrip(state.lyricsSynced, actions, onDone = { syncingAsked = false })
+                SyncStrip(state.lyricsSynced, timingPrompt == TimingPrompt.AUTOMATIC, actions, onDone = { timingPrompt = null })
             }
             Box(
                 modifier = Modifier
@@ -572,7 +578,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
         }
         LyricsActions(
             state, actions, toolsShown, syncing, onOnlyVisuals = { visualsOnly = true },
-            onSync = { syncingAsked = !syncing },
+            onSync = { timingPrompt = if (syncing) null else TimingPrompt.MANUAL },
             onChooseLines = { practise -> choosing = practise },
             menu = barMenu,
             onMenuChange = {
@@ -2591,13 +2597,15 @@ internal fun Learning.helpFor(index: Int): LineHelp? {
 /** How far the arrows on the strip move all the words. */
 private const val NUDGE_MS = 500L
 
+private enum class TimingPrompt { AUTOMATIC, MANUAL }
+
 /**
  * A strip over the words while they're put in time: tap the line being sung, as often as it takes.
  * Reset puts them back as they were found, once any line was moved.
  */
 @Composable
-private fun SyncStrip(synced: Boolean, actions: ScreenActions, onDone: () -> Unit) {
-    Strip(R.string.lyrics_sync_hint, centered = true) {
+private fun SyncStrip(synced: Boolean, automatic: Boolean, actions: ScreenActions, onDone: () -> Unit) {
+    Strip(R.string.lyrics_sync_hint, centered = true, reason = if (automatic) R.string.lyrics_sync_reason else null) {
         IconButton(onClick = { actions.onNudgeSync(-NUDGE_MS) }) {
             AppIcon(R.drawable.ic_chevron_right, contentDescription = stringResource(R.string.lyrics_sync_earlier), modifier = Modifier.rotate(180f))
         }
@@ -2619,7 +2627,7 @@ private fun FollowOffer(actions: ScreenActions, fixing: Boolean, onDismiss: () -
 /** A strip over the words: what it [says], and its tools beside that, [centered] on it or a little apart. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Strip(@StringRes says: Int, centered: Boolean, tools: @Composable RowScope.() -> Unit) {
+private fun Strip(@StringRes says: Int, centered: Boolean, @StringRes reason: Int? = null, tools: @Composable RowScope.() -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -2633,7 +2641,10 @@ private fun Strip(@StringRes says: Int, centered: Boolean, tools: @Composable Ro
             modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
         ) {
             val width = if (stacked) Modifier.fillMaxWidth() else Modifier.weight(1f)
-            Text(stringResource(says), style = MaterialTheme.typography.bodyMedium, modifier = if (centered) width.align(Alignment.CenterVertically) else width)
+            Column(if (centered) width.align(Alignment.CenterVertically) else width) {
+                if (reason != null) Text(stringResource(reason), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(says), style = MaterialTheme.typography.bodyMedium)
+            }
             Row(verticalAlignment = Alignment.CenterVertically, content = tools)
         }
     }

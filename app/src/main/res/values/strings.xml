@@ -171,6 +171,7 @@
     <string name="player_sleep_off">Turn off</string>
     <string name="lyrics_jump">Jump here</string>
     <string name="lyrics_sync">Fix the timing</string>
+    <string name="lyrics_sync_reason">These lyrics were timed for another recording.</string>
     <string name="lyrics_sync_hint">Tap the line you hear now</string>
     <string name="lyrics_sync_line">Sung now</string>
     <string name="lyrics_sync_reset">Reset</string>
