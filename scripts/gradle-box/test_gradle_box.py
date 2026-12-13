@@ -42,6 +42,7 @@ FAKE_PODMAN = """#!/bin/sh
 via="${CONTAINER_CONNECTION:-}|${CONTAINER_HOST:-}|${CONTAINER_SSHKEY:-}"
 if [ "$1" = "system" ]; then
     echo "$* $via" >> "$FAKE_DIR/system"
+    if [ "$FAKE_CONNECTION_ERROR" = 1 ]; then exit 125; fi
     cat "$FAKE_DIR/connections.json" 2>/dev/null || echo "[]"
     exit 0
 fi
@@ -288,6 +289,8 @@ import os, subprocess, sys, time
 from pathlib import Path
 args = sys.argv[1:]
 folder = Path(os.environ["FAKE_DIR"])
+if args[:1] == ["system"]:
+    print("[]")
 if args[:1] == ["info"]:
     print(os.environ["FAKE_MACHINE"])
 if args[:1] == ["rm"] and (folder / "hold.removal").exists():
@@ -399,6 +402,7 @@ sys.exit(status)
         self.assertNotIn("MATCHCHECK", self.asked()[0])
 
     def test_runs_gradle_in_the_container_with_only_what_it_needs(self):
+        self.intel_mac()
         box = self.start("a", ":app:assembleDebug", "--stacktrace")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
@@ -1837,7 +1841,8 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         gradlew = self.box_that_runs()
         # Stop the shell inside the box just when it accepts its launcher's reply.
         env = self.dir / "cancel"
-        env.write_text('if [[ $0 == gradle-box ]]; then rm() { kill -TERM "$$"; }; fi\n')
+        # Bash 3.2 sets $0 to the command name only after reading BASH_ENV.
+        env.write_text('rm() { if [[ $0 == gradle-box ]]; then kill -TERM "$$"; else command rm "$@"; fi; }\n')
         self.check_cancel_before_build(gradlew, env)
 
     def test_term_while_reading_initial_memory_pressure_prevents_gradle_from_starting(self):
@@ -2317,7 +2322,8 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
 
     def test_a_connection_podman_does_not_know_starts_no_box(self):
         for listing, text in (("unknown", None), ("unreadable", "Error: no connections file\n"), ("none", "null\n"),
-                              ("nameless", '[{"URI": "ssh://c"}]'), ("addressless", '[{"Name": "c"}]')):
+                              ("nameless", '[{"URI": "ssh://c"}]'), ("addressless", '[{"Name": "c"}]'),
+                              ("empty-address", '[{"Name": "c", "URI": ""}]'), ("null-address", '[{"Name": "c", "URI": null}]')):
             with self.subTest(listing=listing):
                 if text is None:
                     self.connections()
@@ -2328,6 +2334,19 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                 self.assertEqual(box.returncode, 1, output)
                 self.assertEqual(output, "gradle-box: podman has no connection named c\n")
                 self.assertEqual(self.asked(), [])
+
+    def test_an_unreadable_default_cannot_leave_a_build_without_a_connection_record(self):
+        env = self.on_a_mac()
+        for name, listing in (("failed", None), ("garbled", "Error: unavailable"), ("wrong", "{}"),
+                              ("missing-name", '[{"Default": true}]'), ("empty-name", '[{"Default": true, "Name": ""}]')):
+            with self.subTest(name=name):
+                if listing is not None:
+                    (self.dir / "connections.json").write_text(listing)
+                box = self.start(name, "help", FAKE_CONNECTION_ERROR="1" if listing is None else "0", **env)
+                output, _ = box.communicate(timeout=20)
+                self.assertEqual(box.returncode, 1, output)
+                self.assertIn("cannot read the default Podman connection", output)
+                self.assertFalse((self.dir / f"started.{name}").exists())
 
     def test_off_linux_with_no_default_connection_the_box_goes_where_podman_sends_it(self):
         env = self.on_a_mac()
