@@ -104,14 +104,19 @@ class ReadingsTest {
         Triple("パンだり", "pan dari", listOf("パン", "だり")),
         Triple("けんだり", "ken dari", listOf("けん", "だり")),
         Triple("ほんだり", "hon dari", listOf("ほん", "だり")),
+        Triple("♪とんだり", "♪ tondari", listOf("とんだり")),
+        // IPADIC reads these as つく, なる and いる with an ending.
+        Triple("つかんだり", "tsukandari", listOf("つかんだり")),
+        Triple("ならんだり", "narandari", listOf("ならんだり")),
+        Triple("いたんだり", "itandari", listOf("いたんだり")),
     ))
 
     @Test
     fun kanaVoicedTariLooksUpTheVerb() {
-        fun lookups() = listOf("とんだり", "すんだり", "しんだり", "かんだり", "のんだり", "えらんだり").map {
-            Readings.words(it, Script.JAPANESE).first().lookup
+        fun lookups() = listOf("とんだり", "すんだり", "しんだり", "かんだり", "のんだり", "えらんだり", "つかんだり", "ならんだり", "いたんだり", "♪とんだり").map {
+            Readings.words(it, Script.JAPANESE).last().lookup
         }
-        val expected = listOf("とぶ", "すむ", "しぬ", "かむ", "のむ", "えらぶ")
+        val expected = listOf("とぶ", "すむ", "しぬ", "かむ", "のむ", "えらぶ", "つかむ", "ならぶ", "いたむ", "とぶ")
         assertEquals(expected, lookups())
         assertEquals(expected, TestUniDic.reading(::lookups))
         fun phrase() = Readings.words("とんだりはねたり", Script.JAPANESE).map { it.lookup }
@@ -148,6 +153,7 @@ class ReadingsTest {
         Triple("新だり", "shin dari", listOf("新", "だり")),
         Triple("時たり", "toki tari", listOf("時", "たり")),
         Triple("太郎だり", "taroo dari", listOf("太郎", "だり")),
+        Triple("お母さんだり", "okaasan dari", listOf("お母さん", "だり")),
         Triple("本たり", "hon tari", listOf("本", "たり")),
     ))
 

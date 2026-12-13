@@ -128,9 +128,10 @@ internal object Readings {
      * 33 to read full-width numbers as half-width ones and look up phrase-final いい after でも as the adjective.
      * 34 to read grouped and decimal numbers whole, say minutes and other counters with the numbers before them,
      * keep digits except where their sound changes, and keep a word's sound when another reading is corrected.
+     * 35 to look up a kana verb before だり that IPADIC splits as another verb, つかんだり as つかむ, not つく.
      * Read old and half-width kana, separate voicing marks and long vowels in lyrics and tapped words.
      */
-    const val VERSION = 34
+    const val VERSION = 35
 
     /** The script [lines] are in: any kana is Japanese, as Japanese mixes kana with kanji, which Chinese never does. */
     fun scriptOf(lines: List<String>): Script? {
@@ -2271,10 +2272,13 @@ internal object Readings {
 
     private fun Piece.mistakenTariVerb() = kind == "動詞" && surface.endsWith('ん') && base.last() !in "むぶぬ"
 
-    /** A kana stem split as nouns can still be the voiced form of a known verb. */
+    /**
+     * A kana stem split as nouns, or as another verb and its ending, つか + ん in つかんだり, can still be the voiced form
+     * of a known verb, つかむ.
+     */
     private fun voicedTariStem(pieces: List<Piece>): Pair<Int, String>? {
         if (pieces.lastOrNull()?.surface?.endsWith('ん') != true || pieces.last().kind == "動詞") return null
-        val suffix = pieces.takeLastWhile { piece -> piece.kind != "動詞" && piece.surface.all { it in 'ぁ'..'ん' } }.ifEmpty { return null }
+        val suffix = pieces.takeLastWhile { piece -> piece.surface.all { it in 'ぁ'..'ん' } }.ifEmpty { return null }
         for (from in suffix.indices) {
             val stem = suffix.drop(from).joinToString("") { it.surface }
             if (stem.length < 2) continue
