@@ -345,6 +345,12 @@ test("a recording kind keeps its meaning when one service translates it", () => 
   assert.equal(anotherAlbumTake("Hits (Live)", "Song (Live (Piano))"), false);
 });
 
+test("outside a tag, the two words of a TV edit must each appear in the title", () => {
+  assert.equal(anotherAlbumTake("Hits (Short)", "Song TV Size"), false);
+  assert.equal(anotherAlbumTake("Hits (Short)", "Song TV"), true);
+  assert.equal(anotherAlbumTake("Hits (Short)", "Song TVSize"), true);
+});
+
 test("a backing track of an unplugged show cannot stand for the show", () => {
   for (const suffix of ["Versions", "Ver.", "Edit", "バージョン", "버전", "2023"]) {
     const album = `Hits (Unplugged Karaoke ${suffix})`;
