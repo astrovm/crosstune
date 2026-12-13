@@ -2323,7 +2323,8 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
     def test_a_connection_podman_does_not_know_starts_no_box(self):
         for listing, text in (("unknown", None), ("unreadable", "Error: no connections file\n"), ("none", "null\n"),
                               ("nameless", '[{"URI": "ssh://c"}]'), ("addressless", '[{"Name": "c"}]'),
-                              ("empty-address", '[{"Name": "c", "URI": ""}]'), ("null-address", '[{"Name": "c", "URI": null}]')):
+                              ("empty-address", '[{"Name": "c", "URI": ""}]'), ("null-address", '[{"Name": "c", "URI": null}]'),
+                              ("multiline", json.dumps([{"Name": "c", "URI": self.A_URI + "\nhost=elsewhere"}]))):
             with self.subTest(listing=listing):
                 if text is None:
                     self.connections()
@@ -2338,6 +2339,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
     def test_an_unreadable_default_cannot_leave_a_build_without_a_connection_record(self):
         env = self.on_a_mac()
         for name, listing in (("failed", None), ("garbled", "Error: unavailable"), ("wrong", "{}"),
+                              ("ambiguous", '[{"Default": true, "Name": "a"}, {"Default": true, "Name": "b"}]'),
                               ("missing-name", '[{"Default": true}]'), ("empty-name", '[{"Default": true, "Name": ""}]')):
             with self.subTest(name=name):
                 if listing is not None:
