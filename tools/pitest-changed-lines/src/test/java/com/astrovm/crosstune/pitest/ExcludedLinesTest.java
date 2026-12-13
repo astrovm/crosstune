@@ -44,6 +44,10 @@ public class ExcludedLinesTest {
     private static final String[][] LINES = {
         {"ShazamSignature.kt", "76", "if (processed >= DELAY) pickPeaks("},
         {"ShazamSignature.kt", "90", "for (k in 10..1014)"},
+        {"SmallKanaTokenizer.kt", "326", "val first = maxOf(0, at - known.longestSearch + 1)"},
+        {"SmallKanaTokenizer.kt", "310", "val limit = maxOf(0, at - known.longestSearch + 1)"},
+        {"SmallKanaTokenizer.kt", "311", "var first = at - 1"},
+        {"SmallKanaTokenizer.kt", "312", "while (first > limit && Readings.isKana(text[first - 1])) first--"},
         {"SongNames.kt", "1143", "if (ours.size <= theirs.size) ours to theirs"},
         {"SungTiming.kt", "368", "chain.getOrNull(k - 1), chain.getOrNull(k + 1)"},
         {"SungTiming.kt", "453", "for (i in 1..n) for (j in 1..m)"},

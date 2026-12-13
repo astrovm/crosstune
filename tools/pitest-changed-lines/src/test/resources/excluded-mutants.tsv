@@ -476,6 +476,10 @@ SettingsScreen.kt:998-998 SettingsScreenKt::NoticeLink	998	removed call to com/a
 ShazamSignature.kt:76-76 ShazamSignature::peaks	76	changed conditional boundary	1
 ShazamSignature.kt:90-90 ShazamSignature::pickPeaks	90	changed conditional boundary	1
 ShizukuShell.kt:18-18 ShizukuShell::getRoot	18	replaced boolean return with false for com/astrovm/crosstune/ShizukuShell::getRoot	1
+SmallKanaTokenizer.kt:310-312 SmallKanaTokenizer::crossingWord	310	Replaced integer addition with subtraction	1
+SmallKanaTokenizer.kt:310-312 SmallKanaTokenizer::crossingWord	311	Replaced integer subtraction with addition	1
+SmallKanaTokenizer.kt:310-312 SmallKanaTokenizer::crossingWord	312	Replaced integer subtraction with addition	1
+SmallKanaTokenizer.kt:326-326 SmallKanaTokenizer::adjectiveCrossing	326	Replaced integer addition with subtraction	1
 SongNames.kt:1143-1143 SongNames::titleWordsMatch	1143	changed conditional boundary	1
 SongRecognizers.kt:13-13 SongRecognizer::getPackageName	13	replaced return value with "" for com/astrovm/crosstune/SongRecognizer::getPackageName	1
 SongRecognizers.kt:60-60 RecognizeSongActivity::onCreate	60	removed call to android/app/Activity::onCreate	1

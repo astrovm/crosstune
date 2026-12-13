@@ -301,6 +301,8 @@ final class AppMutationExclusions {
         place("ShazamSignature.kt", "ShazamSignature", "peaks", 76, "if (processed >= DELAY) pickPeaks(spectra, spread, position,", "46c6e79137cf"),
         place("ShazamSignature.kt", "ShazamSignature", "pickPeaks", 90, "for (k in 10..1014) {", "4febc4ea2542"),
         place("ShizukuShell.kt", "ShizukuShell", "getRoot", 18, "override val root = false", "9ceff5833344"),
+        place("SmallKanaTokenizer.kt", "SmallKanaTokenizer", "adjectiveCrossing", 326, "val first = maxOf(0, at - known.longestSearch + 1)", "b91ea617a91a"),
+        place("SmallKanaTokenizer.kt", "SmallKanaTokenizer", "crossingWord", 310, 312, "val limit = maxOf(0, at - known.longestSearch + 1)", "while (first > limit && Readings.isKana(text[first - 1])) f", "f5a557027443"),
         place("SongNames.kt", "SongNames", "titleWordsMatch", 1143, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
         place("SongRecognizers.kt", "RecognizeSongActivity", "onCreate", 60, "super.onCreate(savedInstanceState)", "eb4f52b99eca"),
         place("SongRecognizers.kt", "SongRecognizer", "getPackageName", 13, "internal data class SongRecognizer(val packageName: String, ", "37be369d7295"),
@@ -476,6 +478,8 @@ final class AppMutationExclusions {
                     method.equals("isLostLetter") && mutation.getLineNumber() == 548 ||
                     // A spelling is a word the pattern matched, never empty, so its first letter is always there to capitalize.
                     method.equals("inCaseOf") && mutation.getLineNumber() == 563 && mutation.getId().getFirstIndex() == 184);
+            case "SmallKanaTokenizer.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SmallKanaTokenizer") &&
+                equivalentTokenizerMutant(method, change, mutation.getLineNumber());
             case "Readings.kt" -> equivalentReadingsMutant(mutation.getClassName().asInternalName(), method, change,
                 mutation.getLineNumber(), mutation.getId().getFirstIndex());
             // Equivalent mutants of the YouTube Music matcher.
@@ -521,6 +525,21 @@ final class AppMutationExclusions {
             case "classical" -> change.equals(boundary) && line == 2605;
             // No adjective in either dictionary, nor one the readings make, is a single letter.
             case "stemOfVerb" -> change.equals(boundary) && line == 2729;
+            default -> false;
+        };
+    }
+
+    private static boolean equivalentTokenizerMutant(String method, String change, int line) {
+        String addition = "Replaced integer addition with subtraction";
+        String subtraction = "Replaced integer subtraction with addition";
+        return switch (method) {
+            // No listed word is longer than longestSearch, so one that starts further back ends at [at] or before it,
+            // and crosses nothing there.
+            case "adjectiveCrossing" -> change.equals(addition) && line == 326;
+            // The same for crossingWord's limit. The search back starts on the kana at [at] and the one before it, both
+            // kana as checked above, so starting it two later comes back to at - 1. Starting the run two letters early,
+            // on letters that aren't kana, finds no word: old-kana.txt lists small-kana words in hiragana alone.
+            case "crossingWord" -> change.equals(addition) && line == 310 || change.equals(subtraction) && (line == 311 || line == 312);
             default -> false;
         };
     }

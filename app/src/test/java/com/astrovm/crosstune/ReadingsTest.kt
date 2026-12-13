@@ -2821,6 +2821,11 @@ class ReadingsTest {
         assertEquals(0..4, crossing("あいっえお", 4))
         assertEquals(1..5, crossing("漢あいっえお", 2))
         assertNull(crossing("あいっえあか", 3))
+        // A listed word longer than what is left of the line crosses nothing there, and nothing reads past the line's end.
+        val short = "あいっえ"
+        val tokens = plain.tokenize(short)
+        assertTrue(tokens.map { it.surface }.toString(), tokens.size > 1)
+        for (index in 1 until tokens.size) assertNull(tokenizer.crossingFor(short, tokens, index))
     }
 
     @Test
@@ -2836,6 +2841,27 @@ class ReadingsTest {
         assertEquals(0 to 2, tokenizer.searchWindow(text, tokens, 2, 0, 0..4))
         assertEquals(1 to 2, tokenizer.searchWindow(text, tokens, 2, 0, 2..4))
         assertEquals(1 to 2, tokenizer.searchWindow(text, tokens, 2, 0, null))
+    }
+
+    @Test
+    fun aKnownWordThatReachesTheEndOfItsSmallKanaGetsNoMadeUpWordBesideIt() {
+        val tokenizer = SmallKanaTokenizer { Readings.oldKana }
+        // IPADIC has きゃ, said short for ければ: no unknown word of the same letters is made up to say the ゃ with the き.
+        val alone = tokenizer.searched("きゃ", 0).orEmpty()
+        assertEquals(listOf("きゃ" to true), alone.map { it.surface to it.isKnown })
+        // A made-up きゃ would end where IPADIC's does, and lead the search to a word that it has not.
+        assertEquals(listOf("りゃ", "う", "た"), tokenizer.searched("りゃうた", 0)?.map { it.surface })
+    }
+
+    @Test
+    fun smallVowelsThatOnlyDrawOutAWordKeepKuromojisSplit() {
+        val tokenizer = SmallKanaTokenizer { Readings.oldKana }
+        val plain = Tokenizer.Builder().build()
+        // ぇぁ draws out the ね, so no word there starts wrong, and Kuromoji's own split stands.
+        for (line in listOf("ねぇぁ", "ねぇぁぁー", "わたしねぇぁ")) {
+            assertEquals(line, plain.tokenize(line).map { it.surface }, tokenizer.tokenize(line).map { it.surface })
+        }
+        assertEquals(listOf("ね", "ぇぁ"), tokenizer.tokenize("ねぇぁ").map { it.surface })
     }
 
     @Test
