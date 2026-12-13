@@ -286,6 +286,21 @@ class UntimedSingingTest {
 
     @Test
     fun aRestartHeardDuringTheCorrectionSupersedesTheFirstPlay() {
+        restartDuringCorrection()
+        assertEquals(176_490L, cards.load().single().startMs)
+    }
+
+    @Test
+    fun aRestartLeavesAnIndependentTimeForTheSameLineAlone() {
+        restartDuringCorrection {
+            val kept = cards.load().single()
+            cards.timed(kept.copy(startMs = 170_000, endMs = 172_000, heardFor = null), again = true)
+        }
+        assertEquals(170_000L, cards.load().single().startMs)
+        assertEquals(cards.load(), state().savedLines)
+    }
+
+    private fun restartDuringCorrection(whileHeld: () -> Unit = {}) {
         val gate = Gate()
         MainActivity.systemDispatcher = gate
         keepRecordedChorus(null, save = 27)
@@ -296,6 +311,7 @@ class UntimedSingingTest {
         gate.held = true
         reportDuration(283_000)
         waitUntil { gate.queued.isNotEmpty() }
+        whileHeld()
         // The old calculation sees a single play. The next hearing starts the song again.
         answer.complete(Sung(startedAt, emptyList()))
         waitUntil { gate.queued.size >= 2 }
@@ -306,7 +322,47 @@ class UntimedSingingTest {
         gate.letGo()
         composeRule.waitForIdle()
         assertEquals(176_490L, lineStarts()[27])
-        assertEquals(176_490L, cards.load().single().startMs)
+    }
+
+    @Test
+    fun aDurationWithdrawsTheChorusFromPracticeAlreadyOpen() {
+        keepRecordedChorus(null, save = 27)
+        reopenAndHear()
+        composeRule.runOnIdle { model().practiseSong() }
+        val practice = checkNotNull(state().practice)
+        assertEquals(176_490L, practice.line?.startMs)
+        reportDuration(283_000)
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        val corrected = checkNotNull(state().practice)
+        assertEquals(null, checkNotNull(corrected.line).startMs)
+        assertEquals(LineSound.NONE, corrected.sound)
+        val seeks = playback.seeks.toList()
+        composeRule.runOnIdle { model().replayLine() }
+        composeRule.waitForIdle()
+        assertEquals(seeks, playback.seeks.toList())
+        // Once the hearing supports the line again, the same card can play it.
+        reportDuration(284_001)
+        val restored = checkNotNull(state().practice)
+        assertEquals(176_490L, restored.line?.startMs)
+        assertEquals(practice.line?.cardType, restored.line?.cardType)
+        assertEquals(LineSound.PLAYED, restored.sound)
+        composeRule.runOnIdle { model().stopPractice() }
+    }
+
+    @Test
+    fun aDurationStopsRepeatingOnlyWhenTheChorusLosesItsTiming() {
+        recordedChorusWithPlayerDuration(null)
+        composeRule.runOnIdle { model().repeatLine(27) }
+        assertEquals(176_490L, playback.seeks.last())
+        reportDuration(284_001)
+        assertEquals(27, state().repeating)
+        assertEquals(listOf(176_490L), playback.seeks.toList())
+        reportDuration(283_000)
+        assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+        assertEquals(null, state().repeating)
+        plays(positionMs = 200_000, durationMs = 283_000)
+        composeRule.mainClock.advanceTimeBy(2_000L)
+        assertEquals(listOf(176_490L), playback.seeks.toList())
     }
 
     @Test
