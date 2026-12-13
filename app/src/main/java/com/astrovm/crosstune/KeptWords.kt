@@ -73,6 +73,7 @@ internal data class KeptWords(
         /** The words kept as [json] wrote them; null when they can't be read, so they're worked out again. */
         fun from(json: String): KeptWords? = try {
             val kept = JSONObject(json)
+            // Old restorations could put a line break inside a verse and move the following rows.
             KeptWords(
                 kept.getString("lyrics"),
                 kept.getJSONArray("lines").list(::line),
@@ -109,7 +110,7 @@ internal data class KeptWords(
                     rows.getJSONArray(i).let { ReadingFix(it.getInt(0), it.getString(1), it.getString(2), Reader.SUNG) }
                 }.orEmpty(),
                 kept.optString("withoutChatGpt").takeIf(String::isNotEmpty),
-            )
+            ).takeUnless { it.japanese.orEmpty().any(String::hasLineBreak) }
         } catch (_: JSONException) {
             null
         } catch (_: IllegalArgumentException) {
@@ -171,3 +172,5 @@ internal data class KeptWords(
         private fun <T> JSONArray.list(each: (JSONArray, Int) -> T): List<T> = (0 until length()).map { each(this, it) }
     }
 }
+
+internal fun String.hasLineBreak() = '\n' in this || '\r' in this

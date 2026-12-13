@@ -33,8 +33,6 @@ import okio.Source
 import okio.Timeout
 import okio.buffer
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.ResponseBody.Companion.asResponseBody
-import okio.buffer
 import java.time.Duration
 import java.net.ConnectException
 import java.net.InetSocketAddress
@@ -4450,11 +4448,17 @@ class MainViewModelTest {
         steppedStream(request, listOf(CountDownLatch(0) to first, held to rest))
 
     /** ChatGPT's answer to [request] streamed a part at a time, each once its latch lets it. */
-    private fun steppedStream(request: okhttp3.Request, steps: List<Pair<CountDownLatch, String>>): okhttp3.Response {
+    private fun steppedStream(
+        request: Request,
+        steps: List<Pair<CountDownLatch, String>>,
+        onRead: () -> Unit = {},
+        onClose: () -> Unit = {}
+    ): Response {
         val parts = ArrayDeque(steps)
         val source = object : okio.Source {
             override fun read(sink: okio.Buffer, byteCount: Long): Long {
                 val (gate, part) = parts.removeFirstOrNull() ?: return -1
+                onRead()
                 gate.await()
                 val bytes = part.encodeToByteArray()
                 sink.write(bytes)
@@ -4463,7 +4467,7 @@ class MainViewModelTest {
 
             override fun timeout() = okio.Timeout.NONE
 
-            override fun close() = Unit
+            override fun close() = onClose()
         }
         val body = source.buffer().asResponseBody(null)
         return FakeSpotify.html(request, "").newBuilder().body(body).build()
@@ -4559,6 +4563,84 @@ class MainViewModelTest {
         assertEquals(readingOf("都会の夜"), model.uiState.learning.lines[0])
     }
 
+    /** Stop the reader at its first byte, then between two pieces of the same reply. */
+    private inner class LineStream(private val instruction: String, private val answer: String) {
+        private val requests = java.util.concurrent.atomic.AtomicInteger()
+        private val started = CountDownLatch(1)
+        private val first = CountDownLatch(1)
+        private val rest = CountDownLatch(1)
+        private val closed = CountDownLatch(1)
+
+        fun respond(request: Request): Response? {
+            if (request.url.toString() != ChatGpt.RESPONSES_URL || instruction !in JSONObject(FakeSpotify.bodyOf(request)).getString("instructions")) return null
+            requests.incrementAndGet()
+            return steppedStream(
+                request,
+                listOf(first to FakeOpenAi.stream(answer.take(3), end = null), rest to FakeOpenAi.stream(answer.drop(3))),
+                onRead = started::countDown, onClose = closed::countDown
+            )
+        }
+
+        private lateinit var pending: Set<Job>
+
+        fun start(model: MainViewModel, request: () -> Unit) {
+            val before = model.jobs()
+            request()
+            pending = model.jobs() - before
+            until("reading the original reply") { started.count == 0L }
+        }
+
+        fun finish(cancelled: Boolean = false, partial: (() -> Boolean)? = null) {
+            first.countDown()
+            try {
+                if (partial != null) until("the first part on the moved line", partial)
+            } finally {
+                rest.countDown()
+            }
+            ended(pending)
+            assertEquals("the response closed", 0L, closed.count)
+            assertEquals("cancel only a removed line", cancelled, pending.single().isCancelled)
+            assertEquals(1, requests.get())
+        }
+    }
+
+    /** The sheet can lose an answer as it's rewritten, before a reply already on the wire finishes. */
+    @Test
+    fun anAnswerDoesNotPutHelpBackOnAClearedSheet() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val chat = account(openAi, accountFile(), signedIn = true)
+        val model = model()
+        val tutor = ChatGptTutor(chat, LookupCache(File.createTempFile("help", ".json").apply { delete() }, Dispatchers.Unconfined))
+        val sea = Word("海")
+        val sheet = androidx.compose.runtime.mutableStateOf(UiState(lyricsFor = song, lyrics = "夜の海", word = WordMeaning(sea)))
+        val help = Tutoring(sheet, model.viewModelScope, tutor, null, SavedLinesStore(prefs()), { "en" }, { true }) { line, _ -> line }
+        val explanation = LineStream("explain that line", "Hello")
+        val examples = LineStream("example sentences", """[{"sentence":"海が見える","meaning":"I see the sea"}]""")
+        fake.handler = { request -> explanation.respond(request) ?: examples.respond(request) ?: checkNotNull(openAi.answer(request)) }
+        explanation.start(model) { help.explainLine(0) }
+        examples.start(model) { help.findExamples(0) }
+        assertTrue(sheet.value.learning.explanation?.writing == true)
+        assertNotNull(sheet.value.learning.examples)
+        sheet.value = sheet.value.copy(learning = Learning())
+        explanation.finish()
+        examples.finish()
+        assertEquals(Learning(), sheet.value.learning)
+        assertTrue(sheet.value.savedLines.isEmpty())
+    }
+
+    @Test
+    fun aRemovedVerseLosesItsFinishedHelpEvenWithoutARequest() {
+        val help = Learning(
+            explanation = LineExplanation(1, "The sea", done = true),
+            questionsAbout = 1, questions = listOf(LineQuestion("why", "Because", done = true)),
+            examples = WordExamples(Word("海"), 1)
+        )
+        val sheet = androidx.compose.runtime.mutableStateOf(UiState(lyricsFor = song, lyrics = "City", learning = help))
+        val tutoring = Tutoring(sheet, model().viewModelScope, null, null, SavedLinesStore(prefs()), { "en" }, { true }) { line, _ -> line }
+        tutoring.linesMoved(MovedLines(listOf("City", "Sea"), listOf("City"))::of)
+        assertEquals(Learning(), sheet.value.learning)
+    }
+
     /**
      * Words whose line [line] ChatGPT explained, and is still giving example sentences of 海 for when another copy of the
      * song times them without their blank line, till it answers: the examples as the words were timed, and the model.
@@ -4567,18 +4649,17 @@ class MainViewModelTest {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val chatGpt = account(openAi, accountFile(), signedIn = true)
         val copying = CountDownLatch(1)
-        val model = timedByACopy(copying = copying, chatGpt = chatGpt, openAi = openAi)
+        val stream = LineStream("example sentences", """[{"sentence":"海が見える","meaning":"I see the sea"}]""")
+        val model = timedByACopy(copying = copying, chatGpt = chatGpt, openAi = openAi, chatGptFirst = stream::respond)
         until("signed in, and translated") { model.uiState.chatGpt.email != null && model.uiState.learning.translations.isNotEmpty() }
         model.tutoring.explainLine(line)
         until("explained") { model.uiState.learning.explanation?.done == true }
-        val answering = CountDownLatch(1)
-        openAi.reply = { body -> if ("example sentences" in body.getString("instructions")) answering.await(); 200 to FakeOpenAi.stream("""[{"sentence":"海が見える","meaning":"I see the sea"}]""") }
         model.tutoring.lookUpWord(Word("海"), line)
-        model.tutoring.findExamples(line)
+        stream.start(model) { model.tutoring.findExamples(line) }
         copying.countDown()
         until("the words timed by the copy") { model.uiState.lyricLines.size == 2 }
         val then = model.uiState.learning.examples
-        answering.countDown()
+        stream.finish(cancelled = line == 1)
         return then to model
     }
 
@@ -4591,24 +4672,32 @@ class MainViewModelTest {
     }
 
     @Test
-    fun examplesStillBeingWrittenForALineThatMovedStop() {
-        val (then, model) = examplesAskedWhileACopyTimesThem(2)
+    fun aRemovedLineReceivesNoLateExamples() {
+        val (then, model) = examplesAskedWhileACopyTimesThem(1)
         assertNull(then)
-        Thread.sleep(300)
-        idle()
-        // Their late answer, for the line where it was, never lands.
         assertNull(model.uiState.learning.examples)
+    }
+
+    @Test
+    fun examplesStillBeingWrittenFollowTheirLineAfterTiming() {
+        val (then, model) = examplesAskedWhileACopyTimesThem(2)
+        assertEquals(1, then?.index)
+        until("the examples") { model.uiState.learning.examples?.asking?.value != null }
+        val examples = model.uiState.learning.examples
+        assertEquals(1, examples?.index)
+        assertEquals(listOf(Example("海が見える", "I see the sea")), examples?.asking?.value)
     }
 
     /**
      * Words whose line 夜の海 ChatGPT explained, gave [examples] for, as its answer, and a question about line [asking] was
-     * asked of, answered once [answering] lets it, when another copy of the song times the words without their blank line.
+     * asked of, answered before or after the move, when another copy of the song times the words without their blank line.
      */
-    private fun askedOfALineWhileACopyTimesThem(examples: String, asking: Int, answering: CountDownLatch): MainViewModel {
+    private fun askedOfALineWhileACopyTimesThem(examples: String, asking: Int, answered: Boolean = false): MainViewModel {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val chatGpt = account(openAi, accountFile(), signedIn = true)
         val copying = CountDownLatch(1)
-        val model = timedByACopy(copying = copying, chatGpt = chatGpt, openAi = openAi)
+        val stream = LineStream("Answer the last question", "Because")
+        val model = timedByACopy(copying = copying, chatGpt = chatGpt, openAi = openAi, chatGptFirst = stream::respond)
         until("signed in") { model.uiState.chatGpt.email != null }
         model.tutoring.explainLine(2)
         until("explained") { model.uiState.learning.explanation?.done == true }
@@ -4616,23 +4705,37 @@ class MainViewModelTest {
         model.tutoring.lookUpWord(Word("海"), 2)
         model.tutoring.findExamples(2)
         until("the examples") { model.uiState.learning.examples?.asking?.let { it.value != null || it.failed } == true }
-        openAi.reply = { answering.await(); 200 to FakeOpenAi.stream("Because") }
-        model.tutoring.askAboutLine(asking, "why")
+        stream.start(model) { model.tutoring.askAboutLine(asking, "why") }
         assertEquals(asking, model.uiState.learning.questionsAbout)
-        if (answering.count == 0L) until("answered") { model.uiState.learning.questions.lastOrNull()?.done == true }
+        if (answered) {
+            stream.finish()
+            until("answered") { model.uiState.learning.questions.lastOrNull()?.done == true }
+        }
         copying.countDown()
         until("the words timed by the copy") { idle(); model.uiState.lyricLines.size == 2 }
         val learning = model.uiState.learning
         assertEquals(1, learning.explanation?.index)
         assertEquals("Hello", learning.explanation?.text)
         assertEquals(1, learning.examples?.index)
+        if (!answered) {
+            when (asking) {
+                1 -> assertNull(learning.questionsAbout)
+                else -> {
+                    assertEquals(if (asking == 0) 0 else 1, learning.questionsAbout)
+                    assertEquals(listOf(LineQuestion("why")), learning.questions)
+                }
+            }
+            if (asking == 2) stream.finish {
+                val now = model.uiState.learning
+                now.questionsAbout == 1 && now.questions == listOf(LineQuestion("why", "Bec"))
+            } else stream.finish(cancelled = asking == 1)
+        }
         return model
     }
 
     @Test
     fun whatChatGptSaidOfALineMovesWithItWhenACopyTimesTheWords() {
-        val answering = CountDownLatch(0)
-        val model = askedOfALineWhileACopyTimesThem("""[{"sentence":"海が見える","meaning":"I see the sea"}]""", asking = 2, answering = answering)
+        val model = askedOfALineWhileACopyTimesThem("""[{"sentence":"海が見える","meaning":"I see the sea"}]""", asking = 2, answered = true)
         val learning = model.uiState.learning
         assertEquals(listOf(Example("海が見える", "I see the sea")), learning.examples?.asking?.value)
         // Asked, and answered, before the words were timed anew: they're still about 夜の海, where it is now.
@@ -4642,30 +4745,29 @@ class MainViewModelTest {
 
     @Test
     fun aQuestionStillBeingAnsweredAboutALineThatStaysWhereItWasIsAnswered() {
-        val answering = CountDownLatch(1)
         // Examples that couldn't be had are still for that line.
-        val model = askedOfALineWhileACopyTimesThem("not a list", asking = 0, answering = answering)
+        val model = askedOfALineWhileACopyTimesThem("not a list", asking = 0)
         assertTrue(model.uiState.learning.examples?.asking?.failed == true)
         // 都会の夜 is still line 0: the question goes on.
         assertEquals(0, model.uiState.learning.questionsAbout)
-        assertEquals(listOf(LineQuestion("why")), model.uiState.learning.questions)
-        answering.countDown()
         until("answered") { model.uiState.learning.questions.lastOrNull()?.done == true }
         assertEquals(listOf(LineQuestion("why", "Because", done = true)), model.uiState.learning.questions)
         assertEquals(0, model.uiState.learning.questionsAbout)
     }
 
     @Test
-    fun aQuestionStillBeingAnsweredAboutALineThatMovedStops() {
-        val answering = CountDownLatch(1)
-        val model = askedOfALineWhileACopyTimesThem("not a list", asking = 2, answering = answering)
-        // It was asked of 夜の海 as line 2: it stops, to be asked again where it is now.
+    fun aRemovedLineReceivesNoLateAnswer() {
+        val model = askedOfALineWhileACopyTimesThem("not a list", asking = 1)
+        assertNull(model.uiState.learning.questionsAbout)
+        assertTrue(model.uiState.learning.questions.isEmpty())
+    }
+
+    @Test
+    fun aQuestionStillBeingAnsweredFollowsItsLineAfterTiming() {
+        val model = askedOfALineWhileACopyTimesThem("not a list", asking = 2)
+        until("answered") { model.uiState.learning.questions.lastOrNull()?.done == true }
         assertEquals(1, model.uiState.learning.questionsAbout)
-        assertEquals(emptyList<LineQuestion>(), model.uiState.learning.questions)
-        answering.countDown()
-        Thread.sleep(300)
-        idle()
-        assertEquals(emptyList<LineQuestion>(), model.uiState.learning.questions)
+        assertEquals(listOf(LineQuestion("why", "Because", done = true)), model.uiState.learning.questions)
     }
 
     /**
@@ -4676,16 +4778,16 @@ class MainViewModelTest {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val chatGpt = account(openAi, accountFile(), signedIn = true)
         val copying = CountDownLatch(1)
-        val model = timedByACopy(copying = copying, chatGpt = chatGpt, openAi = openAi)
+        val stream = LineStream("explain that line", "Hello")
+        val model = timedByACopy(copying = copying, chatGpt = chatGpt, openAi = openAi, chatGptFirst = stream::respond)
         until("signed in, and translated") { model.uiState.chatGpt.email != null && model.uiState.learning.translations.isNotEmpty() }
-        val answering = CountDownLatch(1)
-        openAi.reply = { answering.await(); 200 to FakeOpenAi.stream("Hello") }
-        model.tutoring.explainLine(line)
+        stream.start(model) { model.tutoring.explainLine(line) }
         assertEquals(LineExplanation(line), model.uiState.learning.explanation)
         copying.countDown()
         until("the words timed by the copy") { model.uiState.lyricLines.size == 2 }
         val then = model.uiState.learning.explanation
-        answering.countDown()
+        if (line == 2) stream.finish { model.uiState.learning.explanation == LineExplanation(1, "Hel") }
+        else stream.finish(cancelled = line == 1)
         return then to model
     }
 
@@ -4699,11 +4801,17 @@ class MainViewModelTest {
     }
 
     @Test
-    fun aLineStillBeingExplainedThatMovedStops() {
+    fun anExplanationStillBeingWrittenFollowsItsLineAfterTiming() {
         val (then, model) = explainedWhileACopyTimesThem(2)
+        assertEquals(LineExplanation(1), then)
+        until("explained") { model.uiState.learning.explanation?.done == true }
+        assertEquals(LineExplanation(1, "Hello", done = true), model.uiState.learning.explanation)
+    }
+
+    @Test
+    fun aRemovedLineReceivesNoLateExplanation() {
+        val (then, model) = explainedWhileACopyTimesThem(1)
         assertNull(then)
-        Thread.sleep(300)
-        idle()
         assertNull(model.uiState.learning.explanation)
     }
 
@@ -4820,15 +4928,47 @@ class MainViewModelTest {
     }
 
     @Test
+    fun reopeningAKeptSheetRetriesWritingTheWordsInTheirOwnScriptAfterABrokenReply() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val chatGpt = account(openAi, accountFile(), signedIn = true)
+        val romaji = listOf("ashita no sora wa aoi kara", "kimi to aruku michi de", "boku wa zutto matte iru yo")
+        val japanese = listOf("明日の空は青いから", "君と歩く道で", "僕はずっと待っているよ")
+        val tries = java.util.concurrent.atomic.AtomicInteger()
+        openAi.reply = { body ->
+            val reply = when {
+                "restore song lyrics written in romaji" !in body.getString("instructions") -> "[]"
+                tries.incrementAndGet() == 1 -> JSONArray(listOf("明日の空は\n青いから") + japanese.drop(1)).toString()
+                else -> JSONArray(japanese).toString()
+            }
+            200 to FakeOpenAi.stream(reply)
+        }
+        val model = timedByACopy(
+            words = romaji, chatGpt = chatGpt, openAi = openAi,
+            copy = "[00:10.00] ashita no sora wa aoi kara\\n[00:20.00] kimi to aruku michi de\\n[00:30.00] boku wa zutto matte iru yo"
+        )
+        until("the original words with the failed reply finished") { tries.get() == 1 && model.wordsReadyToKeep() }
+        assertEquals(romaji, model.uiState.wordLines)
+        repeat(2) {
+            model.dismissLyrics()
+            model.playerLyrics()
+            until("the restored words ready to keep") {
+                model.uiState.wordLines == japanese && model.wordsReadyToKeep()
+            }
+            assertEquals(2, tries.get())
+        }
+    }
+
+    @Test
     fun wordsChatGptWroteInTheirOwnScriptStaySoEachOnItsLineWhenACopyTimesThem() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val chatGpt = account(openAi, accountFile(), signedIn = true)
+        val romaji = listOf("ashita no sora wa aoi kara", "", "kimi to aruku michi de", "boku wa zutto matte iru yo")
         val japanese = listOf("明日の空は青いから", "", "君と歩く道で", "僕はずっと待っているよ")
         openAi.reply = { body -> 200 to FakeOpenAi.stream(if ("restore song lyrics written in romaji" in body.getString("instructions")) JSONArray(japanese).toString() else "[]") }
         val copying = CountDownLatch(1)
         // Found in romaji, with a blank line between the verses.
         val model = timedByACopy(
-            words = listOf("ashita no sora wa aoi kara", "", "kimi to aruku michi de", "boku wa zutto matte iru yo"),
+            words = romaji,
             copy = "[00:10.00] ashita no sora wa aoi kara\\n[00:20.00] kimi to aruku michi de\\n[00:30.00] boku wa zutto matte iru yo",
             copying = copying, chatGpt = chatGpt, openAi = openAi
         )
@@ -4838,6 +4978,7 @@ class MainViewModelTest {
         val shown = japanese.filter { it.isNotEmpty() }
         // Still in Japanese, each line where the copy times it, read as itself.
         assertEquals(listOf(10_000L, 20_000L, 30_000L), model.uiState.lyricLines.map { it.timeMs })
+        assertEquals(lineKeys(romaji.filter { it.isNotEmpty() }), model.uiState.learning.originalLineKeys)
         assertEquals(shown, model.uiState.wordLines)
         assertEquals(shown.map(::readingOf), model.uiState.learning.lines)
         // And so as they're put in time.
@@ -4849,6 +4990,7 @@ class MainViewModelTest {
     fun wordsStillBeingWrittenInTheirOwnScriptWhenACopyTimesThemLandOnTheTimedLines() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val chatGpt = account(openAi, accountFile(), signedIn = true)
+        val romaji = listOf("ashita no sora wa aoi kara", "", "kimi to aruku michi de", "boku wa zutto matte iru yo")
         val japanese = listOf("明日の空は青いから", "", "君と歩く道で", "僕はずっと待っているよ")
         val asked = java.util.concurrent.atomic.AtomicBoolean()
         val restoring = CountDownLatch(1)
@@ -4864,7 +5006,7 @@ class MainViewModelTest {
         val copying = CountDownLatch(1)
         try {
             val model = timedByACopy(
-                words = listOf("ashita no sora wa aoi kara", "", "kimi to aruku michi de", "boku wa zutto matte iru yo"),
+                words = romaji,
                 copy = "[00:10.00] ashita no sora wa aoi kara\\n[00:20.00] kimi to aruku michi de\\n[00:30.00] boku wa zutto matte iru yo",
                 copying = copying, chatGpt = chatGpt, openAi = openAi
             )
@@ -4880,6 +5022,7 @@ class MainViewModelTest {
                 model.uiState.learning.fromRomaji && model.uiState.wordLines == shown && model.uiState.learning.lines == shown.map(::readingOf)
             }
             assertEquals(listOf(10_000L, 20_000L, 30_000L), model.uiState.lyricLines.map { it.timeMs })
+            assertEquals(lineKeys(romaji.filter { it.isNotEmpty() }), model.uiState.learning.originalLineKeys)
             model.nudgeSync(500)
             assertEquals(shown, model.uiState.wordLines)
         } finally {

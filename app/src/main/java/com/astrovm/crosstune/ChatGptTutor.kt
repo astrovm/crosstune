@@ -112,7 +112,9 @@ internal class ChatGptTutor(
     suspend fun explain(song: MusicMetadata, lines: List<String>, index: Int, language: String, onText: (String) -> Unit): ChatGptReply {
         val line = lines.getOrNull(index) ?: return ChatGptReply.Failed
         val model = chatGpt.model() ?: return ChatGptReply.Failed
-        val key = "line4|$model|$language|${song.title}|${song.artist}|$index|$line"
+        // A timing source can drop blank lines. Repeated words still need the explanation for that occurrence.
+        val occurrence = lineKeys(lines)[index].second
+        val key = "line5|$model|$language|${song.title}|${song.artist}|$occurrence|$line"
         cache.get(key)?.let { return ChatGptReply.Answer(it) }
         val about = cache.get(songKey(model, language, song))?.let { "What the song is about:\n$it\n\n" }.orEmpty()
         // Tried on real songs with GPT-6-Luna: held to 45 words and thinking less, explanations
@@ -288,10 +290,17 @@ internal class ChatGptTutor(
                 effort = "low"
             )
         }) { array ->
-            val japanese = array.strings()
-            if (japanese.size != lines.size) null
-            // A line with no words, like a gap, stays one.
-            else japanese.mapIndexed { index, line -> if (lines[index].isBlank()) lines[index] else line.trim() }
+            val written = array.strings()
+            if (written.size != lines.size) return@cachedArray null
+            written.mapIndexed { index, line ->
+                // Keep gaps as they were. An extra break inside a verse would move all later rows.
+                val verse = line.trim()
+                when {
+                    lines[index].isBlank() -> lines[index]
+                    verse.hasLineBreak() -> return@cachedArray null
+                    else -> verse
+                }
+            }
         }
     }
 
@@ -464,10 +473,16 @@ internal class ChatGptTutor(
         shouldKeep: (JSONArray) -> Boolean = { true },
         parse: (JSONArray) -> T?
     ): T? {
-        val kept = cache.get(key) ?: (ask().array() ?: return null).toString()
-        val array = JSONArray(kept)
+        // Older versions kept restorations with extra line breaks. Ask again if a saved answer no longer fits.
+        cache.get(key)?.let { kept ->
+            parse(JSONArray(kept))?.let {
+                cache.save()
+                return it
+            }
+        }
+        val array = ask().array() ?: return null
         val result = parse(array) ?: return null
-        if (shouldKeep(array)) cache.keep(key, kept)
+        if (shouldKeep(array)) cache.keep(key, array.toString())
         return result
     }
 

@@ -16,7 +16,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -284,9 +283,9 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     // Saved lines take the place of the words, so only the words hold the screen, and only while a song plays.
     KeepScreenOn(state.following?.clock?.playing == true)
     SwipedBack(onBack = actions.onDismissLyrics)
-    // Where the timed words are scrolled to, kept out here so they're right where they were when they
+    // Where the words are scrolled to, kept out here so they're right where they were when they
     // come back, e.g. once the visuals come or go, with nothing to glide back to.
-    val timedList = rememberSaveable(song, saver = LazyListState.Saver) { LazyListState() }
+    val lyricList = rememberSaveable(song, saver = LazyListState.Saver) { LazyListState() }
     // Only the visuals, full screen, until a tap, Back or a swipe in from a side brings the words back.
     var visualsOnly by rememberSaveable { mutableStateOf(false) }
     // On a TV the remote starts on the bar, rather than walk every line to reach it, and Right from a line goes back there.
@@ -547,11 +546,8 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                                 modifier = Modifier.size(72.dp)
                             )
                         }
-                    } else if (shown == LyricsShown.TIMED) {
-                        TimedLyrics(state, actions, timedList, syncing, onStudy = openLine, sungLine = sungLine, words = wordsList, studied = lastStudied, studiedLine = studiedLine)
-                    } else if (state.learning.shows || (state.chords.on && state.chords.sheet != null)) {
-                        // Read line by line, each with what helps read it, or its chords.
-                        LyricLines(state, onStudy = openLine, studied = lastStudied, studiedLine = studiedLine, words = wordsList)
+                    } else if (shown == LyricsShown.LINES) {
+                        LyricLines(state, actions, lyricList, syncing, onStudy = openLine, sungLine = sungLine, words = wordsList, studied = lastStudied, studiedLine = studiedLine)
                     } else {
                         PlainLyrics(state.lyrics, state.learning.wordsScale, state.wordsCentered)
                     }
@@ -706,13 +702,14 @@ private fun HiddenSystemBars() {
 }
 
 
-private enum class LyricsShown { LOADING, FAILED, NONE, TIMED, PLAIN }
+private enum class LyricsShown { LOADING, FAILED, NONE, LINES, PLAIN }
 
 private fun lyricsShown(state: UiState): LyricsShown = when {
     state.isLoadingLyrics -> LyricsShown.LOADING
     state.lyricsFailed -> LyricsShown.FAILED
     state.lyrics.isEmpty() -> LyricsShown.NONE
-    state.lyricLines.isNotEmpty() -> LyricsShown.TIMED
+    // Keep the same list and its focused row as a translation or a chord sheet gains timing.
+    state.lyricLines.isNotEmpty() || state.learning.shows || (state.chords.on && state.chords.sheet != null) -> LyricsShown.LINES
     else -> LyricsShown.PLAIN
 }
 
@@ -2348,7 +2345,9 @@ internal fun rememberSungLine(lines: List<LyricLine>, following: Following?, byE
         // Lines put a little later as the singing's heard would light the one before again for a moment,
         // back and forth: the line lit stays lit till its new time comes, as it's that close. Moved by
         // the player, as a line tapped, it's lit at once.
-        keepCloseLine(lines, before.line?.value ?: -1, sung(), position(), sameClock = before.following == following)
+        // Keep a line by number only while the words are in the same rows.
+        val same = before.following == following && before.lines.map { it.text } == lines.map { it.text }
+        keepCloseLine(lines, before.line?.value ?: -1, sung(), position(), sameClock = same)
     }, following, lines, byEar) {
         val changes = SyncedLyrics.changes(lines, byEar)
         // The screen can take a while to start this, and the song plays on meanwhile.
@@ -2361,6 +2360,7 @@ internal fun rememberSungLine(lines: List<LyricLine>, following: Following?, byE
     }
     SideEffect {
         before.following = following
+        before.lines = lines
         before.line = active
     }
     return active.value
@@ -2369,6 +2369,7 @@ internal fun rememberSungLine(lines: List<LyricLine>, following: Following?, byE
 /** The song and the line lit as [rememberSungLine] last showed them, to keep a line close to its new time lit. */
 private class LitBefore {
     var following: Following? = null
+    var lines: List<LyricLine> = emptyList()
     var line: State<Int>? = null
 }
 
@@ -2378,12 +2379,12 @@ private fun keepCloseLine(lines: List<LyricLine>, lit: Int, next: Int, position:
     } ?: lit
 
 /**
- * Timed words, one line at a time. While the song is followed the line being sung is lit, those
+ * Words with timing, chords or help, one line at a time. While the song is followed the line being sung is lit, those
  * sung dim behind it, and the list glides to keep it a third of the way down; tapping a line moves
  * the music app there when it can.
  */
 @Composable
-private fun TimedLyrics(
+private fun LyricLines(
     state: UiState,
     actions: ScreenActions,
     list: LazyListState,
@@ -2398,48 +2399,125 @@ private fun TimedLyrics(
     studiedLine: FocusRequester
 ) {
     val lines = state.lyricLines
-    val following = state.following?.ahead(state.linesEarlyMs)
+    val timed = lines.isNotEmpty()
+    val player = state.following?.takeIf { timed }
+    val following = player?.ahead(state.linesEarlyMs)
     val active = rememberSungLine(lines, following, state.lyricsTimedByEar)
     // Set to, the line coming next brightens a moment before it's lit, so the eye is there first. Set
     // off, a moment of 0, that's the line lit, so none brightens ahead. A line timed word by word
     // doesn't: its words light one by one, which is hint enough, and brightening the next line among
     // them would change two lines at once, with its first word dimming again as the line is lit.
     val coming = rememberSungLine(lines, following?.ahead(state.nextLineAheadMs), state.lyricsTimedByEar)
-    val chords = rememberChords(state.chords, lines.map { it.text })
-    val third = with(LocalDensity.current) { 160.dp.roundToPx() }
+    val texts = remember(lines, state.lyrics) { state.wordLines }
+    val learning = state.learning
+    val centered = state.wordsCentered
+    val keys = learning.originalLineKeys.takeIf { it.size == texts.size } ?: remember(texts) { lineKeys(texts) }
+    val chords = rememberChords(state.chords, texts)
     val look = WordsLook.on(state.phone)
-    LaunchedEffect(active) {
-        SystemClock.elapsedRealtime().let { now -> TimingLog.note("lit $active at $now pos ${state.following?.clock?.positionAt(now)}") }
-        if (active >= 0) list.bringToThird(active, third)
+    val scroll = remember(list) { LyricScroll() }
+    val pausedAt = state.following?.pausedAt()
+    // Plain text and players without a song clock have no verse to follow.
+    if (player?.timingKnown == true) {
+        val third = with(LocalDensity.current) { 160.dp.roundToPx() }
+        LaunchedEffect(list, active, pausedAt) {
+            val now = SystemClock.elapsedRealtime()
+            TimingLog.note("lit $active at $now pos ${player.clock.positionAt(now)}")
+            if (scroll.follows(active, pausedAt)) list.bringToThird(active, third)
+        }
+    } else {
+        // Keep where the player is paused so arriving timing does not jump back to its verse.
+        SideEffect { scroll.hold(pausedAt) }
     }
-    val ahead = rememberLinesAhead(remember(lines) { lines.map { it.text } }, chords, state.learning, look, page = following == null, state.wordsCentered)
-    WordsList(lines, ahead, list, look, top = 24.dp, bottom = 160.dp, Modifier.focusRequester(words)) { index, line ->
-        LyricLineText(
-            line.text,
-            words = line.words,
-            timeMs = line.timeMs,
-            nextMs = ChordSheets.knownEnd(line, lines.getOrNull(index + 1)?.takeIf { it.heard }?.timeMs),
-            chords = chords.getOrNull(index),
-            following = following,
-            place = following?.let { index.compareTo(active) },
-            coming = index == coming && index > active && line.words.isEmpty(),
-            // Before the first line, e.g. in an intro, none is lit, so none is dimmed either.
-            waiting = active < 0,
-            // Tapping a line puts the words in time with it while syncing; otherwise it moves the music app there, when it can.
-            onSeek = when {
-                syncing && line.heard -> ({ actions.onSyncLine(index) })
-                following?.canSeek == true && following.timingKnown && line.heard -> ({ actions.onSeekLyrics(line.timeMs) })
-                else -> null
-            },
-            seekLabel = if (syncing) R.string.lyrics_sync_line else R.string.lyrics_jump,
-            onStudy = { onStudy(index) },
-            help = state.learning.helpFor(index),
-            textScale = state.learning.wordsScale,
-            centered = state.wordsCentered,
-            look = look,
-            // Before the first line, the first.
-            modifier = Modifier.focusIf(index == maxOf(active, 0), sungLine).focusIf(index == studied, studiedLine)
-        )
+    val ahead = rememberLinesAhead(texts, chords, learning, look, page = following == null, centered)
+    // Each line fitted to the room a line has, away from the screen, so lines scrolled to are fitted by then.
+    var room by remember { mutableIntStateOf(Constraints.Infinity) }
+    FitAhead(ahead, room)
+    val onSyncLine = actions.onSyncLine
+    val onSeekLyrics = actions.onSeekLyrics
+    LazyColumn(
+        state = list,
+        contentPadding = linePadding(timed),
+        verticalArrangement = Arrangement.spacedBy(look.gap),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.focusRequester(words).fillMaxSize()
+    ) {
+        itemsIndexed(texts, key = { index, _ -> keys[index] }) { index, text ->
+            // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
+            LineRoom(Modifier.widthIn(max = look.width).fadedAtEdges(list, index), Alignment.TopStart) {
+                val seen = lineRoom
+                SideEffect { room = seen }
+                val line = lines.getOrNull(index)
+                val wordsAtLine = line?.words.orEmpty()
+                LyricLineText(
+                    text,
+                    words = wordsAtLine,
+                    timeMs = line?.timeMs ?: 0L,
+                    nextMs = lines.knownEnd(index),
+                    chords = chords.getOrNull(index),
+                    following = following,
+                    place = following?.let { index.compareTo(active) },
+                    coming = index == coming && index > active && wordsAtLine.isEmpty(),
+                    // Before the first line, e.g. in an intro, none is lit, so none is dimmed either.
+                    waiting = active < 0,
+                    onSeek = lineTap(line, index, syncing, following, onSyncLine, onSeekLyrics),
+                    seekLabel = if (syncing) R.string.lyrics_sync_line else R.string.lyrics_jump,
+                    onStudy = { onStudy(index) },
+                    help = learning.helpFor(index),
+                    textScale = learning.wordsScale,
+                    centered = centered,
+                    look = look,
+                    // Before the first line, the first.
+                    modifier = Modifier.focusIf(timed && index == maxOf(active, 0), sungLine).focusIf(index == studied, studiedLine)
+                )
+            }
+        }
+    }
+}
+
+private fun linePadding(timed: Boolean) =
+    PaddingValues(start = LINE_MARGIN, end = LINE_MARGIN, top = if (timed) 24.dp else 16.dp, bottom = if (timed) 160.dp else BAR_ROOM)
+
+private fun List<LyricLine>.knownEnd(index: Int) =
+    getOrNull(index)?.let { ChordSheets.knownEnd(it, getOrNull(index + 1)?.takeIf { next -> next.heard }?.timeMs) }
+
+/** Tapping a timed line puts the words in time with it while syncing, or moves the music app there. */
+private fun lineTap(
+    line: LyricLine?,
+    index: Int,
+    syncing: Boolean,
+    following: Following?,
+    onSyncLine: (Int) -> Unit,
+    onSeekLyrics: (Long) -> Unit
+): (() -> Unit)? = when {
+    line == null || !line.heard -> null
+    syncing -> ({ onSyncLine(index) })
+    following?.canSeek == true && following.timingKnown -> ({ onSeekLyrics(line.timeMs) })
+    else -> null
+}
+
+// Adjusting a video's lead leaves the player in place. Closing it leaves the song in place.
+private data class PausedAt(val player: Long, val song: Long)
+
+private fun Following.pausedAt() = if (clock.playing) null else PausedAt(reportedPositionMs ?: clock.positionMs, clock.positionMs)
+
+/** While paused, follow a seek even if a timing correction put a different verse at the old row. */
+private class LyricScroll {
+    private var last = -1
+    private var paused: PausedAt? = null
+
+    fun hold(pausedAt: PausedAt?) {
+        last = -1
+        paused = pausedAt
+    }
+
+    fun follows(active: Int, pausedAt: PausedAt?): Boolean {
+        val before = paused
+        val moved = if (before != null && pausedAt != null) {
+            before.player != pausedAt.player && before.song != pausedAt.song
+        } else last != active
+        last = active
+        paused = pausedAt
+        return moved && active >= 0
     }
 }
 
@@ -2453,51 +2531,12 @@ private suspend fun LazyListState.bringToThird(index: Int, third: Int) {
     else scrollToItem(index, scrollOffset = -third)
 }
 
-/** Words with no timings, line by line, when each has something under it to help read it. */
-@Composable
-private fun LyricLines(state: UiState, onStudy: (Int) -> Unit, studied: Int?, studiedLine: FocusRequester, words: FocusRequester) {
-    val lines = state.lyrics.lines()
-    val chords = rememberChords(state.chords, lines)
-    val list = rememberLazyListState()
-    val look = WordsLook.on(state.phone)
-    WordsList(lines, rememberLinesAhead(lines, chords, state.learning, look, page = true, state.wordsCentered), list, look, top = 16.dp, bottom = BAR_ROOM, Modifier.focusRequester(words)) { index, line ->
-        LyricLineText(
-            line, place = null, chords = chords.getOrNull(index), onSeek = null, onStudy = { onStudy(index) }, help = state.learning.helpFor(index),
-            textScale = state.learning.wordsScale, centered = state.wordsCentered, look = look, modifier = Modifier.focusIf(index == studied, studiedLine)
-        )
-    }
-}
-
 /** Attaches [requester] when [here] is true, as to the line being sung or the line last open to study. */
 private fun Modifier.focusIf(here: Boolean, requester: FocusRequester): Modifier = if (here) focusRequester(requester) else this
 
 /** The lines of the words shown, or empty when there are none, as while loading; timed words don't fall back to plain ones. */
 private fun shownWordLines(state: UiState): List<String> =
     if (state.lyricLines.isEmpty() && state.lyrics.isEmpty()) emptyList() else state.wordLines
-
-/** A song's [lines] down the screen, each no wider than reads well and fading out at the list's edges. */
-@Composable
-private fun <T> WordsList(lines: List<T>, ahead: List<FitLine>, list: LazyListState, look: WordsLook, top: Dp, bottom: Dp, modifier: Modifier, line: @Composable (Int, T) -> Unit) {
-    // Each line fitted to the room a line has, away from the screen, so lines scrolled to are fitted by then.
-    var room by remember { mutableIntStateOf(Constraints.Infinity) }
-    FitAhead(ahead, room)
-    LazyColumn(
-        state = list,
-        contentPadding = PaddingValues(start = LINE_MARGIN, end = LINE_MARGIN, top = top, bottom = bottom),
-        verticalArrangement = Arrangement.spacedBy(look.gap),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier.fillMaxSize()
-    ) {
-        itemsIndexed(lines) { index, one ->
-            // As wide as each line is laid out, so one with a word wider than that is made smaller to keep the word whole.
-            LineRoom(Modifier.widthIn(max = look.width).fadedAtEdges(list, index), Alignment.TopStart) {
-                val seen = lineRoom
-                SideEffect { room = seen }
-                line(index, one)
-            }
-        }
-    }
-}
 
 /** The room on each side of a song's lines. */
 private val LINE_MARGIN = 24.dp
@@ -2614,7 +2653,7 @@ private fun LyricLineText(
     onStudy: () -> Unit,
     help: LineHelp? = null,
     waiting: Boolean = false,
-    seekLabel: Int = R.string.lyrics_jump,
+    seekLabel: Int,
     textScale: Float,
     centered: Boolean,
     look: WordsLook,

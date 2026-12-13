@@ -720,11 +720,19 @@ class ChatGptTest {
         assertEquals(reply, runBlocking { tutor.explain(song, lines, 1, "es") { written += it } })
         assertEquals(1, openAi.asked.size)
         assertTrue(written.isEmpty())
+        // A blank line changes the number, but this is still the same part of the song.
+        val spaced = listOf("Shock!", "", lines[1], "Shock!")
+        assertEquals(reply, runBlocking { tutor.explain(song, spaced, 2, "es") { written += it } })
+        assertEquals(1, openAi.asked.size)
+        assertTrue(written.isEmpty())
         // The same words elsewhere in the song are another line, asked about on their own.
         answering("A cry at the start.")
         runBlocking { tutor.explain(song, lines, 0, "es") {} }
         answering("A cry again at the end.")
         assertEquals(ChatGptReply.Answer("A cry again at the end."), runBlocking { tutor.explain(song, lines, 2, "es") {} })
+        val calls = openAi.asked.size
+        assertEquals(ChatGptReply.Answer("A cry again at the end."), runBlocking { tutor.explain(song, spaced, 3, "es") {} })
+        assertEquals(calls, openAi.asked.size)
         // What couldn't be explained isn't kept, so it's asked again; a line that isn't there isn't asked.
         openAi.reply = { 429 to "" }
         assertEquals(ChatGptReply.LimitReached, runBlocking { tutor.explain(song.copy(title = "Other"), lines, 0, "es") {} })
@@ -1271,6 +1279,53 @@ class ChatGptTest {
         assertTrue(!openAi.asked.last().getJSONArray("input").getJSONObject(0).getString("content").contains("What you said"))
     }
 
+
+    @Test
+    fun restoringOneLineCannotInsertAnExtraRowOrKeepTheBrokenReply() {
+        val tutor = tutor()
+        val lines = listOf("ashita no sora wa aoi kara", "kimi to aruku michi de", "boku wa zutto matte iru yo")
+        val answer = listOf("明日の空は青いから", "君と歩く道で", "僕はずっと待っているよ")
+        for (separator in listOf("\n", "\r", "\r\n")) {
+            answering(JSONArray(listOf("明日の空は${separator}青いから") + answer.drop(1)).toString())
+            assertNull(runBlocking { tutor.fromRomaji(aSong, lines) })
+        }
+        answering(JSONArray(answer).toString())
+        assertEquals(answer, runBlocking { tutor.fromRomaji(aSong, lines) })
+        assertEquals(4, openAi.asked.size)
+    }
+
+    @Test
+    fun aRestorationCachedBeforeWeCheckedForExtraLinesIsReplacedOnce() {
+        val chat = signedIn()
+        val cache = LookupCache(File(folder.root, "answers.json"), Dispatchers.Unconfined)
+        val tutor = ChatGptTutor(chat, cache)
+        val model = runBlocking { chat.model() }
+        for ((script, prefix) in listOf(Script.JAPANESE to "romaji", Script.KOREAN to "hangul")) {
+            val lines = listOf("kimi", "uta")
+            val key = "$prefix|$model|Song|Band|${lines.hashCode()}"
+            runBlocking { cache.keep(key, JSONArray(listOf("君\nの", "歌")).toString()) }
+            val answer = if (script == Script.JAPANESE) listOf("君", "歌") else listOf("그대", "노래")
+            answering(JSONArray(answer).toString())
+            assertEquals(answer, runBlocking { tutor.fromRomaji(aSong, lines, script) })
+            assertEquals(JSONArray(answer).toString(), runBlocking { cache.peek(key) })
+            assertEquals(answer, runBlocking { tutor.fromRomaji(aSong, lines, script) })
+        }
+        assertEquals(2, openAi.asked.size)
+    }
+
+    @Test
+    fun lineBreaksAroundAWholeRestoredVerseAreTrimmed() {
+        val tutor = tutor()
+        answering(JSONArray(listOf(" \r\n君\n", "\n歌\r\n ")).toString())
+        assertEquals(listOf("君", "歌"), runBlocking { tutor.fromRomaji(aSong, listOf("kimi", "uta")) })
+    }
+
+    @Test
+    fun anExtraBreakInAnExistingGapDoesNotDiscardTheSong() {
+        val tutor = tutor()
+        answering(JSONArray(listOf("君", "\n", "歌")).toString())
+        assertEquals(listOf("君", " ", "歌"), runBlocking { tutor.fromRomaji(aSong, listOf("kimi", " ", "uta")) })
+    }
 
     @Test
     fun japaneseInRomajiIsWrittenInJapaneseLineByLine() {

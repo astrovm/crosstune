@@ -3325,9 +3325,7 @@ internal class MainViewModel(
         timeSavedLines(song, heardFor = HeardSongs.keyOf(song, answer.words).takeIf { answer.lines.isNotEmpty() })
         learn()
         chords()
-        // Japanese in romaji or Korean in Latin letters is written back in its own script, so it
-        // reads like any song in it.
-        if (usesChatGpt()) romanizedScript(answer.words)?.let { writeInOwnScript(song, it) }
+        restoreIfNeeded(song)
     }
 
     /** Restore saved points for these timestamps, including when retiming returns the sheet they were set on. */
@@ -3434,6 +3432,7 @@ internal class MainViewModel(
         }
         learn()
         chords()
+        restoreIfNeeded(song)
         return true
     }
 
@@ -3498,7 +3497,11 @@ internal class MainViewModel(
      */
     private fun linesMoved(moved: MovedLines) {
         val learning = uiState.learning
-        uiState = uiState.copy(learning = learning.copy(lines = moved.carried(learning.lines).orEmpty(), translations = moved.carried(learning.translations).orEmpty()))
+        uiState = uiState.copy(learning = learning.copy(
+            lines = moved.carried(learning.lines).orEmpty(),
+            translations = moved.carried(learning.translations).orEmpty(),
+            originalLineKeys = moved.carried(learning.originalLineKeys).orEmpty()
+        ))
         heardReadingSheet?.let { sheet ->
             val now = wordLines()
             val carried = moved.carried(sheet.base)
@@ -4957,7 +4960,8 @@ internal class MainViewModel(
         val lead = leadNow ?: return if (calibrationAttempted || known) app.copy(timingKnown = known)
             else uiState.lyricsFor?.let(::heardFollowing) ?: app.copy(timingKnown = false)
         val speed = leadSpeed
-        return app.copy(clock = app.clock.copy(positionMs = leadFromMs - lead + ((app.clock.positionMs - leadFromMs) * speed).toLong(), speed = app.clock.speed * speed))
+        val position = leadFromMs - lead + ((app.clock.positionMs - leadFromMs) * speed).toLong()
+        return app.copy(clock = app.clock.copy(positionMs = position, speed = app.clock.speed * speed), reportedPositionMs = app.clock.positionMs)
     }
 
     /** [positionMs] in the song, where the app playing it has it: later, in a video ahead of it. */
@@ -6007,6 +6011,12 @@ internal class MainViewModel(
 
     private var restoreJob: Job? = null
 
+    // Show the Latin spelling while waiting. Even if the whole sheet was saved, an
+    // unsuccessful answer last time must not prevent a new try when the words reopen.
+    private fun restoreIfNeeded(song: MusicMetadata) {
+        if (restored == null && usesChatGpt()) romanizedScript(uiState.lyrics)?.let { writeInOwnScript(song, it) }
+    }
+
     /**
      * Has ChatGPT write [song]'s words, found in Latin letters, in [script], Japanese or Korean, each
      * line timed as found; then they're worked out again in it, with readings of their own.
@@ -6017,12 +6027,13 @@ internal class MainViewModel(
             val written = tutor?.fromRomaji(song, lines, script) ?: return@launchKept
             if (uiState.lyricsFor != song) return@launchKept
             val forNow = forShown(lines, written) ?: return@launchKept
+            val keys = lineKeys(wordLines())
             restored = forNow
             stopLearning()
             uiState = uiState.copy(
                 lyrics = forNow.joinToString("\n"),
                 lyricLines = shown(uiState.lyricLines),
-                learning = uiState.learning.fresh(Readings.displayScriptOf(forNow)).copy(fromRomaji = true),
+                learning = uiState.learning.fresh(Readings.displayScriptOf(forNow)).copy(fromRomaji = true, originalLineKeys = keys),
                 chords = uiState.chords.fresh()
             )
             followSavedLines(song)

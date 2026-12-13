@@ -3587,6 +3587,47 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aRejectedInitialsQueryDoesNotRepeatOnEveryOpen() {
+        for (code in listOf(400, 404, 410, 422)) checkInitialsRetry(code, retry = false)
+    }
+
+    @Test
+    fun aBusyInitialsSearchCanStillTimeTheWordsOnTheNextOpen() {
+        for (code in listOf(408, 429, 503)) checkInitialsRetry(code, retry = true)
+    }
+
+    @Test
+    fun anOfflineInitialsSearchCanStillTimeTheWordsOnTheNextOpen() {
+        checkInitialsRetry(code = null, retry = true)
+    }
+
+    private fun checkInitialsRetry(code: Int?, retry: Boolean) = reviewInitialsCache { cache ->
+        val playing = reviewSong.copy(lengthMs = 140_000)
+        val page = youTubeMusicPage(reviewWords.lines()[0] to 2_000, reviewWords.lines()[1] to 7_000)
+        everywhere("[${answer("Winter X Tide", playing.artist, reviewWords)}]", page, watching("2:20"))
+        initialsSearch(playing.artist)
+        val respond = fake.handler
+        val searches = java.util.concurrent.atomic.AtomicInteger()
+        fake.handler = { request ->
+            val initials = request.url.encodedPath == "/youtubei/v1/search" && "W X T" in FakeSpotify.bodyOf(request)
+            if (initials && (searches.incrementAndGet() == 1 || !retry)) {
+                if (code == null) throw IOException("offline")
+                FakeSpotify.html(request, "", code = code)
+            } else respond(request)
+        }
+        suspend fun reopen() = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache).lyricsOf(playing) as Lyrics.Found
+        val first = reopen()
+        assertEquals(reviewWords, first.words)
+        assertTrue(first.lines.isEmpty())
+        assertEquals(1, searches.get())
+        val later = reopen()
+        assertEquals(reviewWords, later.words)
+        assertEquals("HTTP $code", if (retry) listOf(2_000L, 7_000L) else emptyList(), later.lines.map { it.timeMs })
+        assertEquals(later.lines, reopen().lines)
+        assertEquals("HTTP $code", if (retry) 2 else 1, searches.get())
+    }
+
+    @Test
     fun aTimedOutInitialsSearchLeavesThePlainWordsToBeTimedNextTime() = reviewInitialsCache { cache ->
         val playing = reviewSong.copy(lengthMs = 140_000)
         val page = youTubeMusicPage(reviewWords.lines()[0] to 2_000, reviewWords.lines()[1] to 7_000)

@@ -591,6 +591,8 @@ internal data class Learning(
     val katakanaAsHiragana: Boolean = false,
     /** Set when the words were found in Latin letters, and ChatGPT wrote them in Japanese or Korean. */
     val fromRomaji: Boolean = false,
+    /** A line keeps the remote when its Latin letters are replaced with Japanese or Korean. */
+    val originalLineKeys: List<Pair<String, Int>> = emptyList(),
     /** The words most worth learning from the song, as ChatGPT finds them. */
     val wordsToKnow: Asking<List<KeyWord>>? = null,
     /** How hard the song's words are, and what it covers or samples, once ChatGPT found out. */

@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -94,7 +95,7 @@ internal class Tutoring(
     private fun streamExplanation(
         index: Int,
         keepJob: (Job) -> Unit,
-        isWriting: () -> Boolean,
+        current: () -> LineExplanation?,
         apply: (LineExplanation) -> Unit,
         ask: suspend ((String) -> Unit) -> ChatGptReply,
         onDone: ((LineExplanation) -> Unit)? = null
@@ -103,9 +104,10 @@ internal class Tutoring(
         scope.launchKept(keepJob) {
             val reply = ask { text ->
                 // Written as it comes, unless it's done by the time this is shown.
-                asWritten { if (isWriting()) apply(LineExplanation(index, text)) }
+                asWritten { current()?.let { if (it.writing) apply(it.copy(text = text)) } }
             }
-            val explanation = explained(index, reply)
+            ensureActive()
+            val explanation = explained(current()?.index ?: return@launchKept, reply)
             apply(explanation)
             if (explanation.done) onDone?.invoke(explanation)
         }
@@ -124,6 +126,7 @@ internal class Tutoring(
             val reply = ask(before.map { it.question to it.answer }) { text ->
                 asWritten { if (isWriting()) apply(before + LineQuestion(asked, text)) }
             }
+            ensureActive()
             apply(before + answered(asked, reply))
         }
     }
@@ -138,7 +141,7 @@ internal class Tutoring(
         streamExplanation(
             index = index,
             keepJob = { explanationJob = it },
-            isWriting = { uiState.learning.explanation?.let { it.index == index && it.writing } == true },
+            current = { uiState.learning.explanation },
             apply = { updateLearning { copy(explanation = it) } },
             ask = { onText -> tutor.explain(song, lines, index, into(), onText) },
             // A line kept already keeps its explanation too.
@@ -158,13 +161,15 @@ internal class Tutoring(
         val before = if (learning.questionsAbout == index) learning.questions.filter { it.done } else emptyList()
         val explanation = learning.explanation?.takeIf { it.index == index && it.done }?.text
         questionJob?.cancel()
+        val lines = uiState.wordLines
+        updateLearning { copy(questionsAbout = index) }
         streamQuestion(
             asked = asked,
             before = before,
             keepJob = { questionJob = it },
             isWriting = { uiState.learning.questions.lastOrNull()?.writing == true },
-            apply = { questions -> updateLearning { copy(questionsAbout = index, questions = questions) } },
-            ask = { earlier, onText -> tutor.askAboutLine(song, uiState.wordLines, index, explanation, earlier, asked, into(), onText) }
+            apply = { questions -> updateLearning { copy(questions = questions) } },
+            ask = { earlier, onText -> tutor.askAboutLine(song, lines, index, explanation, earlier, asked, into(), onText) }
         )
     }
 
@@ -182,7 +187,7 @@ internal class Tutoring(
         streamExplanation(
             index = MainViewModel.SONG,
             keepJob = { songExplanationJob = it },
-            isWriting = { uiState.learning.songExplanation?.writing == true },
+            current = { uiState.learning.songExplanation },
             apply = { updateLearning { copy(songExplanation = it) } },
             ask = { onText -> tutor.explainSong(song, lines, into(), onText) }
         )
@@ -254,7 +259,7 @@ internal class Tutoring(
         streamExplanation(
             index = MainViewModel.SONG,
             keepJob = { artistJob = it },
-            isWriting = { uiState.learning.artist?.writing == true },
+            current = { uiState.learning.artist },
             apply = { updateLearning { copy(artist = it) } },
             ask = { onText -> tutor.aboutArtist(song, into(), onText) }
         )
@@ -271,8 +276,9 @@ internal class Tutoring(
         examplesJob?.cancel()
         updateLearning { copy(examples = WordExamples(word, index)) }
         scope.launchKept({ examplesJob = it }) {
-            val examples = tutor.examples(word.lookup, line, song, into())
-            updateLearning { copy(examples = WordExamples(word, index, Asking(examples, failed = examples == null))) }
+            val answer = tutor.examples(word.lookup, line, song, into())
+            ensureActive()
+            updateLearning { copy(examples = examples?.copy(asking = Asking(answer, failed = answer == null))) }
         }
     }
 
@@ -304,35 +310,18 @@ internal class Tutoring(
         listOf(wordJob, explanationJob, songExplanationJob, songFactsJob, questionJob, songQuestionJob, wordsToKnowJob, artistJob, examplesJob).forEach { it?.cancel() }
     }
 
-    /**
-     * The words shown are in other lines now, line [Int] before at [moved]'s, or gone: what was asked about a line moves
-     * with it. What's still being asked goes on while its line is where it was; it's asked of that line there, so
-     * once the line's elsewhere, or gone, it stops, to be asked again.
-     */
+    /** Answers are written to the current line as they arrive. Only a line that disappeared loses its request. */
     fun linesMoved(moved: (Int) -> Int?) {
-        val learning = uiState.learning
-        val explanation = learning.explanation?.let { explained -> movedOrStopped(explained.index, explained.writing, explanationJob, moved)?.let { explained.copy(index = it) } }
-        val examples = learning.examples?.let { found -> movedOrStopped(found.index, found.asking.value == null && !found.asking.failed, examplesJob, moved)?.let { found.copy(index = it) } }
-        val about = learning.questionsAbout?.let(moved)
-        val answering = learning.questions.any { it.writing } && about != learning.questionsAbout
-        if (answering) questionJob?.cancel()
-        uiState = uiState.copy(
-            learning = learning.copy(
-                explanation = explanation,
+        fun destination(index: Int, job: Job?): Int? = moved(index).also { if (it == null) job?.cancel() }
+        updateLearning {
+            val about = questionsAbout?.let { destination(it, questionJob) }
+            copy(
+                explanation = explanation?.let { old -> destination(old.index, explanationJob)?.let { old.copy(index = it) } },
                 questionsAbout = about,
-                // The questions answered before still are, wherever their line is now.
-                questions = if (about == null) emptyList() else learning.questions.filterNot { answering && it.writing },
-                examples = examples
+                questions = if (about == null) emptyList() else questions,
+                examples = examples?.let { old -> destination(old.index, examplesJob)?.let { old.copy(index = it) } }
             )
-        )
-    }
-
-    /** Where line [index] is now, by [moved]; null when it's gone, or when what's still [asking] about it, its [job], had to stop as it moved. */
-    private fun movedOrStopped(index: Int, asking: Boolean, job: Job?, moved: (Int) -> Int?): Int? {
-        val now = moved(index)
-        if (!asking || now == index) return now
-        job?.cancel()
-        return null
+        }
     }
 
     /** Stops the explanations and the artist's answer being written, as another model is picked to write them. */

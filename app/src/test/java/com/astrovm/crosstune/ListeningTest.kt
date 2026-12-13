@@ -5108,6 +5108,7 @@ class ListeningTest {
         // It names what it plays, is paused, says nothing of it for a moment, as it loads, and plays on from further in.
         says(PlaybackClock(32_000, now), "$YOUTUBE:demo")
         says(PlaybackClock(33_000, now, playing = false), "$YOUTUBE:demo")
+        assertEquals(33_000L, controllerModel().uiState.following?.reportedPositionMs)
         says(PlaybackClock(33_000, now, playing = false), null)
         says(PlaybackClock(45_000, now), "$YOUTUBE:demo")
         composeRule.runOnIdle {
