@@ -44,7 +44,7 @@ public class ExcludedLinesTest {
     private static final String[][] LINES = {
         {"ShazamSignature.kt", "76", "if (processed >= DELAY) pickPeaks("},
         {"ShazamSignature.kt", "90", "for (k in 10..1014)"},
-        {"SongNames.kt", "1178", "if (ours.size <= theirs.size) ours to theirs"},
+        {"SongNames.kt", "1190", "if (ours.size <= theirs.size) ours to theirs"},
         {"SungTiming.kt", "368", "chain.getOrNull(k - 1), chain.getOrNull(k + 1)"},
         {"SungTiming.kt", "453", "for (i in 1..n) for (j in 1..m)"},
         {"SungTiming.kt", "589", "for (i in 1..heard.length)"},

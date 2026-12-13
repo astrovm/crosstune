@@ -134,8 +134,18 @@ class ArtistBeforeTest {
         assertTrue(SongNames.saysInstrumental("Band (with Guest) - Instrumental", "Band"))
         assertTrue(SongNames.saysInstrumental("Band (with Guest) - Instrumental - AC/DC", "Band"))
         assertEquals(listOf(false, false, true), dashes("Band (with Guest) - Instrumental - AC/DC - Song", "Band"))
+        assertEquals(listOf(true), dashes("Band (with Guest) AC/DC~Song", "Band"))
+        val atBandEnd = SongNames.ArtistBefore("Band (with Guest) AC/DC", "Band")
+        assertFalse(atBandEnd.isTheirs(22))
+        assertTrue(atBandEnd.isTheirs(23))
+        assertEquals(listOf(true, true), dashes("AC/DC (with Guest) - Instrumental - Instrumental", "AC/DC"))
         assertFalse(SongNames.saysInstrumental("ＡＣ／ＤＣ (with Guest) - Instrumental", "AC/DC"))
         assertTrue(SongNames.saysInstrumental("AC/DC (with Guest) - Instrumental", "Other"))
+        // Once a known band is before a dash, joined credits split instead of keeping unsplit pieces or settled matches.
+        assertTrue(SongNames.saysInstrumental("AC/DC, A×B - Instrumental", "AB"))
+        assertTrue(SongNames.saysInstrumental("AC/DC, Foo with Duo - Instrumental", "Foo with Duo Band"))
+        assertTrue(SongNames.saysInstrumental("A×B, AC/DC - Instrumental", "AB"))
+        assertEquals(listOf(true, true, false), dashes("A×B, Foo - x - AC/DC - Instrumental", "AB"))
     }
 
     private fun String.escaped() = map { if (it.code in ' '.code..'~'.code) "$it" else "\\u%04X".format(it.code) }.joinToString("")

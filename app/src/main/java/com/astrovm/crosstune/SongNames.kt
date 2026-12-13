@@ -709,19 +709,31 @@ internal object SongNames {
      * a tilde starts no letter, mark or word of what's before it, so what's before one reads as the start of what's before
      * the next: the names that end before it stay, and the last name and the whole only go on.
      */
-    internal class ArtistBefore(private val name: String, by: String) {
+    internal class ArtistBefore private constructor(
+        private val name: String,
+        private val by: String,
+        withBandJoins: Boolean,
+    ) {
+        constructor(name: String, by: String) : this(name, by, withBandJoins = false)
+
         private val theirs = artists(by).toList()
         private val longest = theirs.map(String::length).maxOrNull() ?: 0
+        private val bandAt = if (withBandJoins) null else bandEnd(name)
+        private var withBand: ArtistBefore? = null
 
         /** Once a name ended by a separator or a conjunction is theirs, it's before each later dash too. */
         private var settled = theirs.isEmpty()
         private val whole = Letters(leadingArticle.find(name)?.value?.length ?: 0)
-        private val separators = separatorsIn(name).iterator()
+        private val separators = (if (withBandJoins) bandSeparatorsIn(name) else separatorsIn(name)).iterator()
         private var separator = separators.nextOrNull()
         private var piece = Piece(0)
 
         /** Whether what's before [dash], the next dash asked of, is by them. */
         fun isTheirs(dash: Int): Boolean {
+            if (bandAt != null && dash >= bandAt) {
+                val split = withBand ?: ArtistBefore(name, by, withBandJoins = true).also { withBand = it }
+                return split.isTheirs(dash)
+            }
             var ended = separator
             // A separator that ends where the dash starts ends a name before it too: "A, B x - Song".
             while (!settled && ended != null && ended.last + 1 <= dash) {
@@ -732,7 +744,7 @@ internal object SongNames {
             }
             if (settled) return true
             whole.readTo(dash)
-            return whole.areTheirs(0) || piece.isTheirs(dash) || bandPrefixIsTheirs(name, dash, ::nameIsTheirs)
+            return whole.areTheirs(0) || piece.isTheirs(dash)
         }
 
         /** Whether a name between separators, or one of the names a conjunction joins in it, is theirs, as [artists] splits it. */
@@ -1537,10 +1549,31 @@ internal object SongNames {
         return listed.toString()
     }
 
-    /** Whether [name] before [dash] holds a known band whose joined credits match [matches], matching [artists]. */
-    private fun bandPrefixIsTheirs(name: String, dash: Int, matches: (String) -> Boolean): Boolean {
-        val narrow = narrowName(name.substring(0, dash))
-        return knownBand.containsMatchIn(narrow) && namesIn(asList(narrow)).any(matches)
+    /** End offset in [name] of its first [knownBand] match, or null when none appears. */
+    private fun bandEnd(name: String): Int? {
+        val narrow = NarrowText(name)
+        val found = knownBand.find(narrow.read) ?: return null
+        return narrow.start(found.range.last + 1)
+    }
+
+    /** Separators in [name], plus the joins [asList] replaces with commas when a known band appears. */
+    private fun bandSeparatorsIn(name: String): List<IntRange> {
+        val narrow = NarrowText(name)
+        val credit = narrow.read
+        val joins = ArrayList<IntRange>()
+        var named = false
+        var resume = 0
+        for (at in credit.indices) {
+            if (at < resume) continue
+            val end = if (named) laterNameJoinEnd(credit, at) else null
+            if (end != null) {
+                joins += narrow.start(at) until narrow.start(end)
+                resume = end
+            } else {
+                named = named || !isPatternSpace(credit[at])
+            }
+        }
+        return (separatorsIn(name) + joins).sortedBy { it.first }
     }
 
     /** A sign joins without spaces. A word can follow an opening bracket, as in "(with Guest)". */
