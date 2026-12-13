@@ -346,7 +346,10 @@ internal class WhisperModel(
     } catch (dismissed: ModelDownloadDismissed) {
         // Not now can arrive while the automatic download still owns the prefix. Wait for it to let go.
         withContext(NonCancellable + ioDispatcher) {
-            fetching.withLock { DownloadParts(dir, url, sha256, SIZE).sweep(published = true) }
+            fetching.withLock {
+                DownloadParts(dir, url, sha256, SIZE).sweep(published = true)
+                Unit
+            }
         }
         throw dismissed
     }

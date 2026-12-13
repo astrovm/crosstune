@@ -99,7 +99,7 @@ internal class DownloadParts(private val dir: File, url: String, sha256: String,
         if (!part.name.startsWith(prefix) || !part.isFile || Files.isSymbolicLink(part.toPath())) return false
         val total = part.total()
         val limit = if (total == -1L) maxBytes else total
-        return limit <= maxBytes && part.length() in 1 until limit &&
+        return limit <= maxBytes && part.length() in 1..limit &&
             now - part.lastModified() in 0..MAX_PART_AGE_MS
     }
 }
@@ -151,6 +151,7 @@ internal suspend fun OkHttpClient.fetchChecked(
     // A caller replacing an older file cannot tell a successful install by its presence.
     installed: () -> Boolean = { false },
     resumeOnCancel: Boolean = false,
+    publish: suspend (File) -> Boolean = { it.renameTo(file) },
 ): Boolean {
     if (!keepGoing()) return false
     val parent = file.absoluteFile.parentFile ?: return false
@@ -163,20 +164,14 @@ internal suspend fun OkHttpClient.fetchChecked(
     }
     var published = false
     try {
+        val savedComplete = part.savedComplete(sha256, keepGoing)
         // Count only bytes this attempt owns. Another writer's prefix cannot save us any space.
         if (!hasRoom(part.length())) return false
-        val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
-        if (part.length() > 0) request.header("Range", "bytes=${part.length()}-")
-        val call = downloadClient(maxBytes, keepGoing, readTimeoutMs).newCall(request.build())
-        published = call.executeCancellable { response ->
-            val total = response.downloadTotal(part, maxBytes) ?: return@executeCancellable false
-            part = part.withTotal(total)
-            val allowed = { !call.isCanceled() && keepGoing() }
-            val checked = copyHashed(response.body.byteStream(), part, sha256, maxBytes, total, allowed, clockMs, sync)
-            val complete = checked && allowed() && part.renameTo(file)
-            if (!complete) part.delete()
-            complete
-        }
+        val verified = savedComplete || downloadToPart(
+            url, sha256, maxBytes, keepGoing, readTimeoutMs, clockMs, part
+        ) { part = it }
+        if (!verified) return false
+        published = part.publishVerified(keepGoing, sync, publish)
         return published
     } catch (_: IOException) {
         currentCoroutineContext().ensureActive()
@@ -185,6 +180,68 @@ internal suspend fun OkHttpClient.fetchChecked(
         // Another instance can finish while this call is still waiting for bytes.
         parts.release(part, resumeOnCancel) { published || installed() }
     }
+}
+
+private fun File.savedComplete(sha256: String, keepGoing: () -> Boolean): Boolean {
+    if (length() != total()) return false
+    if (prefixDigest(keepGoing).hex() == sha256) return true
+    writeBytes(byteArrayOf())
+    return false
+}
+
+private suspend fun File.publishVerified(
+    keepGoing: () -> Boolean,
+    sync: (FileOutputStream) -> Unit,
+    publish: suspend (File) -> Boolean,
+): Boolean {
+    if (!syncPart(this, sync)) {
+        delete()
+        return false
+    }
+    currentCoroutineContext().ensureActive()
+    if (!keepGoing()) return false
+    val published = try {
+        publish(this)
+    } catch (_: IOException) {
+        false
+    }
+    if (!published) delete()
+    return published
+}
+
+private suspend fun OkHttpClient.downloadToPart(
+    url: String,
+    sha256: String,
+    maxBytes: Long,
+    keepGoing: () -> Boolean,
+    readTimeoutMs: Long,
+    clockMs: () -> Long,
+    part: File,
+    onPartRenamed: (File) -> Unit,
+): Boolean {
+    var current = part
+    val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
+    if (current.length() > 0) request.header("Range", "bytes=${current.length()}-")
+    val call = downloadClient(maxBytes, keepGoing, readTimeoutMs).newCall(request.build())
+    return call.executeCancellable { response ->
+        val total = response.downloadTotal(current, maxBytes) ?: return@executeCancellable false
+        current = current.withTotal(total).also(onPartRenamed)
+        val allowed = { !call.isCanceled() && keepGoing() }
+        val checked = copyHashed(response.body.byteStream(), current, sha256, maxBytes, total, allowed, clockMs)
+        if (!checked) {
+            current.delete()
+            return@executeCancellable false
+        }
+        current = current.withTotal(current.length()).also(onPartRenamed)
+        true
+    }
+}
+
+private fun syncPart(part: File, sync: (FileOutputStream) -> Unit): Boolean = try {
+    FileOutputStream(part, true).use(sync)
+    true
+} catch (_: IOException) {
+    false
 }
 
 /** A full response replaces any prefix. A rejected range forces a fresh request next time. */
@@ -231,9 +288,8 @@ private fun File.prefixDigest(keepGoing: () -> Boolean): MessageDigest {
 }
 
 /**
- * Copies [input] into [part] and syncs it to disk before returning true, only when the whole stream
- * matches [sha256] without exceeding [maxBytes], losing [keepGoing], or dropping below
- * [DOWNLOAD_MIN_BYTES_PER_SECOND].
+ * Copies [input] into [part] and returns true only when the whole stream matches [sha256] without
+ * exceeding [maxBytes], losing [keepGoing], or dropping below [DOWNLOAD_MIN_BYTES_PER_SECOND].
  */
 private fun copyHashed(
     input: InputStream,
@@ -243,7 +299,6 @@ private fun copyHashed(
     total: Long,
     keepGoing: () -> Boolean,
     clockMs: () -> Long,
-    sync: (FileOutputStream) -> Unit,
 ): Boolean {
     val digest = part.prefixDigest(keepGoing)
     val limit = if (total == -1L) maxBytes else total
@@ -263,8 +318,8 @@ private fun copyHashed(
             val elapsedMs = nowMs - windowStartMs
             val tooSlow = elapsedMs >= DOWNLOAD_PROGRESS_WINDOW_MS &&
                 windowBytes * 1_000L < DOWNLOAD_MIN_BYTES_PER_SECOND * elapsedMs
-            if (written > limit || tooSlow) return false
-            if (!keepGoing()) throw IOException("Download stopped")
+            if (written > limit) return false
+            if (tooSlow || !keepGoing()) throw IOException("Download stopped")
             if (elapsedMs >= DOWNLOAD_PROGRESS_WINDOW_MS) {
                 windowStartMs = nowMs
                 windowBytes = 0L
@@ -272,21 +327,10 @@ private fun copyHashed(
             digest.update(buffer, 0, read)
             out.write(buffer, 0, read)
         }
-        if (!completeBody(written, total, offset) || digest.hex() != sha256) return false
-        try {
-            sync(out)
-        } catch (_: IOException) {
-            return false
-        }
     }
-    return true
-}
-
-/** A short body can be resumed. An empty range would ask for the same bytes forever. */
-private fun completeBody(written: Long, total: Long, offset: Long): Boolean {
-    if (written >= total) return true
-    if (written == offset) return false
-    throw IOException("Incomplete download")
+    // A short body can be resumed. An empty range would ask for the same bytes forever.
+    if (written < total && written > offset) throw IOException("Incomplete download")
+    return digest.hex() == sha256
 }
 
 private const val BUFFER = 64 * 1024

@@ -118,6 +118,25 @@ class UniDicTest {
     }
 
     @Test
+    fun aFailedDownloadAfterAnotherInstanceInstallsLeavesNoExtraFile() = runBlocking {
+        val archive = dictionaryArchive(NAMES)
+        val digest = sha256(archive)
+        val parts = DownloadParts(dir, "https://maven.test/unidic.jar", digest, UniDic.SIZE)
+        val saved = parts.claim()
+        saved.writeBytes(archive.copyOf(100))
+        parts.release(saved, resumeOnCancel = true) { false }
+        val fake = FakeSpotify().apply {
+            handler = { request ->
+                // Another instance finishes installing the dictionary while this attempt is waiting for the server.
+                assertTrue(File(dir, "files").mkdirs())
+                FakeSpotify.image(request, byteArrayOf(), 503)
+            }
+        }
+        assertFalse(uniDic(fake, sha256 = digest).fetched { createTempDirTracked("files.", it) })
+        assertEquals(listOf("files"), dir.list()?.toList())
+    }
+
+    @Test
     fun closingTheAppDuringExtractionKeepsTheArchiveUntilTheDictionaryIsInstalled() = runBlocking {
         val archive = dictionaryArchive(NAMES)
         val digest = sha256(archive)

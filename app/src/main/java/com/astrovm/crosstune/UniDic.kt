@@ -14,13 +14,14 @@ import com.atilika.kuromoji.unidic.Tokenizer
 import com.atilika.kuromoji.util.ResourceResolver
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -68,33 +69,27 @@ internal class UniDic(
     /** Fetches the jar Maven Central has UniDic in, and unpacks its files, when there's room for them. */
     private suspend fun fetched(): Boolean = fetched { createTempDirTracked("files.", it) }
 
-    internal suspend fun fetched(makeUnpackDir: (File) -> File): Boolean {
-        var jar: File? = null
+    internal suspend fun fetched(makeUnpackDir: (File) -> File): Boolean = client.fetchChecked(
+        url, sha256, File(dir, LEGACY_JAR), SIZE, keepGoing = mayFetch,
+        hasRoom = { saved -> availableSpace(dir) >= room - saved },
+        installed = files::isDirectory, resumeOnCancel = true,
+        publish = { jar -> extract(jar, makeUnpackDir) }
+    )
+
+    private suspend fun extract(jar: File, makeUnpackDir: (File) -> File): Boolean {
         var unpacking: File? = null
         return try {
-            jar = createTempFileTracked("unidic.", ".jar", dir)
-            val ready = client.fetchChecked(
-                url, sha256, jar, SIZE, keepGoing = mayFetch,
-                hasRoom = { saved -> availableSpace(dir) >= room - saved },
-                installed = files::isDirectory, resumeOnCancel = true
-            )
-            if (!ready) return false
             unpacking = makeUnpackDir(dir)
-            if (!unpack(jar, unpacking) || (!unpacking.renameTo(files) && !files.isDirectory)) return false
-            // A second download may have stopped after our jar arrived but before the dictionary was ready.
-            DownloadParts(dir, url, sha256, SIZE).sweep(published = true)
-            true
-        } catch (_: IOException) {
-            false
+            unpack(jar, unpacking) && (unpacking.renameTo(files) || files.isDirectory)
         } finally {
-            jar?.let(::deleteTrackedTemp)
             unpacking?.let(::deleteTrackedTemp)
         }
     }
 
-    private fun unpack(jar: File, unpacking: File): Boolean = openArchive(jar).use { zip ->
+    private suspend fun unpack(jar: File, unpacking: File): Boolean = openArchive(jar).use { zip ->
         // Only the dictionary's own files, by the names known here, so nothing in the jar picks where one lands.
         NAMES.all { name ->
+            currentCoroutineContext().ensureActive()
             // A jar without all of them is no use.
             val entry = zip.getEntry(FILES_IN_JAR + name) ?: return@all false
             copyEntry(zip, entry, File(unpacking, name))

@@ -216,7 +216,8 @@ class HttpTest {
                 clockMs = { trickleNow },
             ),
         )
-        assertEquals(emptyList<String>(), trickleDir.list()?.toList().orEmpty())
+        assertFalse(File(trickleDir, "trickle.bin").exists())
+        assertArrayEquals(byteArrayOf(1), checkNotNull(trickleDir.listFiles()).single().readBytes())
 
         // A 35 s cell handoff silence followed by 120 KB before the 60 s window finishes cleanly.
         var handoffNow = 100_000L
@@ -254,7 +255,10 @@ class HttpTest {
                 clockMs = { shortNow },
             ),
         )
-        assertEquals(emptyList<String>(), shortDir.list()?.toList().orEmpty())
+        assertFalse(File(shortDir, "short.bin").exists())
+        val shortSaved = checkNotNull(shortDir.listFiles()).single().readBytes()
+        assertTrue(shortSaved.size in 1 until shortBytes.size)
+        assertArrayEquals(shortBytes.copyOf(shortSaved.size), shortSaved)
 
         // Meeting the exact 2 KB/s floor across two 60 s windows succeeds.
         var steadyNow = 100_000L
@@ -290,7 +294,8 @@ class HttpTest {
                 clockMs = { burstNow },
             ),
         )
-        assertEquals(emptyList<String>(), burstDir.list()?.toList().orEmpty())
+        assertFalse(File(burstDir, "burst.bin").exists())
+        assertArrayEquals(burst, checkNotNull(burstDir.listFiles()).single().readBytes())
     }
 
     @Test

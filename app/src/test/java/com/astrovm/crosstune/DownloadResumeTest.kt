@@ -500,7 +500,7 @@ class DownloadResumeTest {
         serve(40_000)
         assertFalse(fake.client().fetchChecked(url, hash, file, 66_000L, { allowed }, sync = { allowed = false }))
         assertFalse(file.exists())
-        assertFalse(part.exists())
+        assertEquals(66_000L, part.length())
         assertEquals(66_000L, sent)
     }
 
@@ -611,5 +611,27 @@ class DownloadResumeTest {
         assertArrayEquals(bytes.copyOf(40_000), part.readBytes())
         assertArrayEquals(bytes, checkNotNull(model.fetchAnyway()).readBytes())
         assertEquals(listOf(null, "bytes=40000-", "bytes=40000-"), ranges)
+    }
+
+    @Test
+    fun cancellingMidReadStopsImmediatelyAndKeepsTheSavedPrefix() = runBlocking {
+        val part = interrupt()
+        serve(40_000)
+        val file = File(dir, "weights")
+        var reads = 0
+        val transfer = launch {
+            fake.client().fetchChecked(
+                url, hash, file, 66_000L, { true },
+                clockMs = {
+                    if (reads++ > 0) cancel()
+                    0L
+                },
+                resumeOnCancel = true,
+            )
+        }
+        transfer.join()
+        assertTrue(transfer.isCancelled)
+        assertFalse(file.exists())
+        assertArrayEquals(bytes.copyOf(40_000), part.readBytes())
     }
 }
