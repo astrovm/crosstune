@@ -272,6 +272,8 @@ import os, subprocess, sys, time
 from pathlib import Path
 args = sys.argv[1:]
 folder = Path(os.environ["FAKE_DIR"])
+if args[:1] == ["info"]:
+    print(os.environ["FAKE_MACHINE"])
 if args[:1] == ["rm"] and (folder / "hold.removal").exists():
     (folder / "removing").touch()
     while (folder / "hold.removal").exists():
@@ -289,6 +291,10 @@ if os.environ["FAKE_RUN"] == "late":
     (folder / "delivered").touch()
 at = next(i for i, arg in enumerate(args) if arg.startswith("localhost/crosstune-gradle-box:"))
 command = args[at + 1:]
+for i, option in enumerate(args[:at]):
+    if option == "-e":
+        key, value = args[i + 1].split("=", 1)
+        os.environ[key] = value
 # The script the box runs, with this gradlew for the checkout's own.
 for i, arg in enumerate(command):
     if arg.endswith("each-checkout.sh"):
@@ -390,6 +396,8 @@ sys.exit(status)
         self.assertNotIn("/usr/bin/git", command)
         self.assertNotIn("GRADLE_BOX_AMD64_ON_ARM", command)
         self.assertNotIn("MALLOC_ARENA_MAX", command)
+        self.assertNotIn("MALLOC_MMAP_THRESHOLD_", command)
+        self.assertNotIn("MALLOC_TRIM_THRESHOLD_", command)
         self.assertTrue(command.endswith(
             f"{self.checkout('a')}/scripts/gradle-box/in-box.sh ./gradlew --no-daemon :app:assembleDebug --stacktrace"), command)
         mounted = [part.split(":")[0] for part in command.split() if part.startswith("/") and ":" in part]
@@ -912,6 +920,66 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         homes = {part for command in self.asked() for part in command.split() if part.startswith("GRADLE_USER_HOME=")}
         self.assertEqual(len(homes), 2, self.asked())
 
+    def test_half_the_hosts_ram_limits_the_box_even_when_it_runs_alone(self):
+        for i, (kib, request, limit) in enumerate((
+            (32765976, None, "15999m"),  # A little under 32 GiB. Rounding first would allow 16 GiB.
+            (64 * 2**20, "999999999", "32768m"),
+            (64 * 2**20, "32", "32g"),
+            (64 * 2**20, None, "16g"),
+            (2**20, "1", "512m"),
+        )):
+            with self.subTest(kib=kib, request=request):
+                self.meminfo.write_text(f"MemTotal: {kib} kB\n")
+                box = self.start(str(i), "help", GRADLE_BOX_MEMORY=request)
+                output, _ = box.communicate(timeout=20)
+                self.assertEqual(box.returncode, 0, output)
+                self.assertIn(f"--memory {limit} --memory-swap {limit}", self.asked()[-1])
+
+    def mac_memory(self, gib):
+        self.tool("sysctl", f'case "$2" in hw.memsize) echo {gib * 2**30};; kern.bootsessionuuid) echo mac-test;; *) exit 1;; esac\n')
+
+    def test_a_capped_box_runs_alone_even_when_the_next_vm_is_larger(self):
+        self.mac_memory(8)
+        self.hold("first")
+        env = dict(slots=None, GRADLE_BOX_MEMINFO=str(self.dir / "none"))
+        first = self.start("first", "help", **env, FAKE_MACHINE="3865470566 3", GRADLE_BOX_MEMORY="16")
+        self.wait_for("started.first")
+        self.assertEqual((self.dir / "state" / "started" / str(first.pid)).read_text().strip(), "1")
+        second = self.start("second", "help", **env, FAKE_MACHINE="4294967296 4", GRADLE_BOX_MEMORY="1")
+        self.said(second, "waiting, 1 ahead of you")
+        self.assertFalse((self.dir / "started.second").exists())
+        self.release("first")
+        for box in (first, second):
+            output, _ = box.communicate(timeout=20)
+            self.assertEqual(box.returncode, 0, output)
+        self.assertTrue((self.dir / "started.second").exists())
+
+    def test_a_large_podman_machine_still_reserves_half_the_macs_ram(self):
+        self.tool("uname", "echo Darwin\n")
+        self.mac_memory(8)
+        box = self.start("mac", "help", GRADLE_BOX_MEMINFO=str(self.dir / "none"),
+                         FAKE_MACHINE=f"{6 * 2**30} 4", GRADLE_BOX_MEMORY=None)
+        output, _ = box.communicate(timeout=20)
+        self.assertEqual(box.returncode, 0, output)
+        self.assertIn("--memory 4096m --memory-swap 4096m", self.asked()[0])
+
+    def test_invalid_memory_cannot_start_an_unlimited_box(self):
+        for i, request in enumerate(("0", "-1", "1+1", "08", "1000000000", "99999999999999999999")):
+            with self.subTest(request=request):
+                box = self.start(str(i), "help", GRADLE_BOX_MEMORY=request)
+                output, _ = box.communicate(timeout=20)
+                self.assertNotEqual(box.returncode, 0, output)
+                self.assertIn("GRADLE_BOX_MEMORY", output)
+        self.assertEqual(self.asked(), [])
+
+    def test_a_missing_ram_reading_stops_before_launch(self):
+        self.meminfo.write_text("MemFree: 1000000 kB\n")
+        box = self.start("unknown", "help")
+        output, _ = box.communicate(timeout=20)
+        self.assertNotEqual(box.returncode, 0, output)
+        self.assertIn("memory budget", output)
+        self.assertEqual(self.asked(), [])
+
     def test_asking_for_more_slots_than_fit_in_memory_still_waits(self):
         self.hold("first")
         first = self.start("first", "help", slots="2", GRADLE_BOX_MEMORY="100000")
@@ -925,14 +993,14 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertTrue((self.dir / "started.second").exists())
 
     def test_builds_run_side_by_side_while_what_they_ask_for_fits(self):
-        # 64 GiB of RAM leaves 48 for builds: two that ask for 16 fit, and a third that asks for 32 doesn't.
+        # Half of 64 GiB holds two 16 GiB builds. A third must wait even if another slot is free.
         for run in ("first", "second", "third"):
             self.hold(run)
         first = self.start("first", "help", slots=None, GRADLE_BOX_MEMORY="16")
         self.wait_for("started.first")
         second = self.start("second", "help", slots=None, GRADLE_BOX_MEMORY="16")
         self.wait_for("started.second")
-        third = self.start("third", "help", slots=None, GRADLE_BOX_MEMORY="32")
+        third = self.start("third", "help", slots=None, GRADLE_BOX_MEMORY="16")
         self.said(third, "waiting, 2 ahead of you")
         self.assertFalse((self.dir / "started.third").exists())
         self.release("first")
@@ -946,9 +1014,9 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
     def test_a_small_build_waits_behind_a_big_one_that_asked_first(self):
         for run in ("first", "big", "small"):
             self.hold(run)
-        first = self.start("first", "help", slots=None, GRADLE_BOX_MEMORY="32")
+        first = self.start("first", "help", slots=None, GRADLE_BOX_MEMORY="24")
         self.wait_for("started.first")
-        big = self.start("big", "help", slots=None, GRADLE_BOX_MEMORY="32")
+        big = self.start("big", "help", slots=None, GRADLE_BOX_MEMORY="24")
         self.said(big, "waiting, 1 ahead of you")
         small = self.start("small", "help", slots=None, GRADLE_BOX_MEMORY="8")
         self.said(small, "waiting, 2 ahead of you")
@@ -973,11 +1041,11 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
     def test_a_build_gets_the_share_of_the_cpus_that_its_memory_is(self):
         # nproc can honour a container's CPU limit while os.cpu_count() counts the whole host.
         self.tool("nproc", "echo 12\n")
-        half = self.start("half", "help", slots=None, GRADLE_BOX_MEMORY="24")
+        half = self.start("half", "help", slots=None, GRADLE_BOX_MEMORY="16")
         half.communicate(timeout=20)
-        whole = self.start("whole", "help", slots=None, GRADLE_BOX_MEMORY="48")
+        whole = self.start("whole", "help", slots=None, GRADLE_BOX_MEMORY="32")
         whole.communicate(timeout=20)
-        alone = self.start("alone", "help", slots="1", GRADLE_BOX_MEMORY="24")
+        alone = self.start("alone", "help", slots="1", GRADLE_BOX_MEMORY="16")
         alone.communicate(timeout=20)
         asked = [command.split() for command in self.asked()]
         self.assertEqual([command[command.index("--cpus") + 1] for command in asked], ["6", "12", "12"])
@@ -991,10 +1059,10 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         started = self.dir / "state" / "started"
         started.mkdir()
         (started / str(os.getpid())).write_text("3\n")
-        fits = self.start("fits", "help", slots=None, GRADLE_BOX_MEMORY="32")
+        fits = self.start("fits", "help", slots=None, GRADLE_BOX_MEMORY="16")
         fits.communicate(timeout=20)
         self.assertTrue((self.dir / "started.fits").exists())
-        waits = self.start("waits", "help", slots=None, GRADLE_BOX_MEMORY="33")
+        waits = self.start("waits", "help", slots=None, GRADLE_BOX_MEMORY="17")
         self.said(waits, "waiting, 1 ahead of you")
         self.assertFalse((self.dir / "started.waits").exists())
         old.unlink()
@@ -1146,23 +1214,26 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertNotIn("memory", output)
 
     def test_off_linux_the_box_gets_no_more_than_podmans_machine_has(self):
+        self.mac_memory(64)
         box = self.start("a", "help", GRADLE_BOX_MEMINFO=str(self.dir / "none"), GRADLE_BOX_MEMORY="16", FAKE_MACHINE="3221225472 3")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
-        self.assertIn("podman's machine has 3.0 GiB, so the build gets that, not 16", output)
+        self.assertIn("limiting the build to 3072 MiB (requested 16 GiB)", output)
         command = self.asked()[0]
         self.assertIn("--cpus 3 ", command)
         self.assertIn("--memory 3072m --memory-swap 3072m", command)
 
     def test_off_linux_the_box_never_gets_more_than_a_machine_between_whole_gib(self):
-        for run, machine, memory, said, limit in (("most", "3865470566 3", "16", "3.6 GiB", "3686m"), ("least", "536870912 1", "1", "0.5 GiB", "512m")):
+        self.mac_memory(64)
+        for run, machine, memory, limit in (("most", "3865470566 3", "16", 3686), ("least", "536870912 1", "1", 512)):
             box = self.start(run, "help", GRADLE_BOX_MEMINFO=str(self.dir / "none"), GRADLE_BOX_MEMORY=memory, FAKE_MACHINE=machine)
             output, _ = box.communicate(timeout=20)
             self.assertEqual(box.returncode, 0, output)
-            self.assertIn(f"podman's machine has {said}", output)
-            self.assertIn(f"--memory {limit} --memory-swap {limit}", self.asked()[-1])
+            self.assertIn(f"limiting the build to {limit} MiB", output)
+            self.assertIn(f"--memory {limit}m --memory-swap {limit}m", self.asked()[-1])
 
     def test_off_linux_a_box_that_fits_podmans_machine_is_told_nothing(self):
+        self.mac_memory(64)
         # The Mac's own count isn't the machine's.
         self.tool("nproc", "echo 99\n")
         box = self.start("a", "help", GRADLE_BOX_MEMINFO=str(self.dir / "none"), FAKE_MACHINE="17179869184 8")
@@ -1215,6 +1286,8 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertNotIn(f"-v {self.sdk}:", run)
         self.assertIn("-e GRADLE_BOX_AMD64_ON_ARM=1", run)
         self.assertIn("-e MALLOC_ARENA_MAX=2", run)
+        self.assertIn("-e MALLOC_MMAP_THRESHOLD_=131072", run)
+        self.assertIn("-e MALLOC_TRIM_THRESHOLD_=131072", run)
         name = run.split(" --name ")[1].split()[0]
         self.assertRegex(name, fr"^{self.box_prefix('mac-test')}{box.pid}-\w+_\d{{2}}_\d{{2}}\d{{4}}-[0-9a-f]{{32}}$")
 
@@ -1234,6 +1307,131 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             self.assertNotIn("-amd64", command)
         self.assertNotIn("GRADLE_BOX_AMD64_ON_ARM", run)
         self.assertNotIn("MALLOC_ARENA_MAX", run)
+        self.assertNotIn("MALLOC_MMAP_THRESHOLD_", run)
+        self.assertNotIn("MALLOC_TRIM_THRESHOLD_", run)
+
+    def small_mac(self):
+        self.tool("uname", "echo Darwin\n")
+        self.tool("sysctl", 'case "$2" in hw.optional.arm64) echo 1;; hw.memsize) echo 34359738368;; kern.bootsessionuuid) echo mac-test;; esac\n')
+        return dict(FAKE_GRADLEW=str(self.box_that_runs()), GRADLE_BOX_MEMINFO=str(self.dir / "none"),
+                    FAKE_MACHINE=f"{7900 * 1024**2} 8", GRADLE_BOX_MEMORY="16")
+
+    def test_small_mac_ci_uses_fresh_gradle_processes_in_one_box_then_runs_the_full_gate(self):
+        env = self.small_mac()
+        gradlew = Path(env["FAKE_GRADLEW"])
+        gradlew.write_text('#!/bin/sh\necho "$PWD $*" >> "$FAKE_DIR/ran"\necho "${GRADLE_OPTS:-}" >> "$FAKE_DIR/gradle_opts"\nexit 0\n')
+        build_jvm = "-Dorg.gradle.jvmargs=-Xmx2048m -XX:+UseSerialGC -XX:MaxHeapFreeRatio=20 -XX:MinHeapFreeRatio=10 -XX:ReservedCodeCacheSize=64m -Dfile.encoding=UTF-8"
+        test_jvm = "-Dorg.gradle.jvmargs=-Xmx768m -XX:+UseSerialGC -XX:MaxHeapFreeRatio=20 -XX:MinHeapFreeRatio=10 -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Dfile.encoding=UTF-8"
+        build_tasks = ("compileDebugKotlin", "compileDebugUnitTestKotlin",
+                       "lintAnalyzeDebug", "lintAnalyzeDebugAndroidTest", "lintAnalyzeDebugUnitTest", "lintDebug",
+                       "assembleDebug", "compileReleaseKotlin", "assembleRelease")
+        test_tasks = ("testDebugUnitTest", "growthTests")
+        for i, args in enumerate(((":app:ci",), ("--max-workers=2", ":app:ci", "--stacktrace"),
+                                  (":app:ci", "--max-workers", "1"),
+                                  ("--info", "--offline", "--no-daemon", "--build-cache", ":app:ci"),
+                                  ("--no-build-cache", ":app:ci", "--console=plain"))):
+            with self.subTest(args=args):
+                if i:
+                    env["GRADLE_BOX_MEMORY"] = "11"
+                    env["FAKE_MACHINE"] = f"{16 * 1024**3} 8"
+                box = self.start("small", *args, **env)
+                output, _ = box.communicate(timeout=20)
+                self.assertEqual(box.returncode, 0, output)
+                self.assertIn("building :app:lintAnalyzeDebug separately", output)
+                self.assertIn("building :app:testDebugUnitTest separately", output)
+                self.assertEqual(len(self.asked()), i + 1)
+                ran = (self.dir / "ran").read_text().splitlines()
+                opts = (self.dir / "gradle_opts").read_text().splitlines()
+                (self.dir / "ran").unlink()
+                (self.dir / "gradle_opts").unlink()
+                root = self.checkout("small")
+                init = root / "scripts" / "gradle-box" / "small-mac-tests.init.gradle"
+                self.assertTrue(init.is_file())
+                tail = f"--no-watch-fs {' '.join(args)}"
+                expected = [f"{root} --no-daemon {build_jvm} {tail.replace(':app:ci', f':app:{task}')}" for task in build_tasks]
+                expected += [f"{root} --no-daemon --init-script {init} {test_jvm} {tail.replace(':app:ci', f':app:{task}')}" for task in test_tasks]
+                expected.append(f"{root} --no-daemon --init-script {init} {test_jvm} {tail}")
+                self.assertEqual(ran, expected)
+                self.assertEqual(opts, ["-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=32m"] * len(expected))
+
+    def test_small_mac_ci_stops_on_failure_in_build_test_or_final_gate_and_still_builds_other_checkout(self):
+        for stage, expected_count in ((":app:compileDebugKotlin", 1), (":app:testDebugUnitTest", 10), (":app:ci", 12)):
+            with self.subTest(stage=stage):
+                env = self.small_mac()
+                first = self.checkout("small")
+                other = self.checkout("other")
+                gradlew = Path(env["FAKE_GRADLEW"])
+                gradlew.write_text(
+                    '#!/bin/sh\necho "$PWD $*" >> "$FAKE_DIR/ran"\n'
+                    f'if [ "$PWD" = "{first}" ]; then for a in "$@"; do [ "$a" = "{stage}" ] && exit 3; done; fi\n'
+                    'exit 0\n'
+                )
+                box = self.start("small", f"--also={other}", ":app:ci", **env)
+                output, _ = box.communicate(timeout=20)
+                self.assertEqual(box.returncode, 3, output)
+                ran = (self.dir / "ran").read_text().splitlines()
+                (self.dir / "ran").unlink()
+                self.assertEqual(sum(line.startswith(str(first)) for line in ran), expected_count)
+                self.assertEqual(sum(line.startswith(str(other)) for line in ran), 12)
+                self.assertTrue(ran[-1].startswith(f"{other} --no-daemon --init-script {first}/scripts/gradle-box/small-mac-tests.init.gradle "), ran[-1])
+                self.assertTrue(ran[-1].endswith(" --no-watch-fs :app:ci"), ran[-1])
+
+    def test_the_box_leaves_other_gradle_commands_and_larger_machines_alone(self):
+        env = self.small_mac()
+        gradlew = Path(env["FAKE_GRADLEW"])
+        gradlew.write_text('#!/bin/sh\necho "$PWD $*" >> "$FAKE_DIR/ran"\necho "${GRADLE_OPTS:-}" >> "$FAKE_DIR/gradle_opts"\nexit 0\n')
+        for args in (("help",), (":app:ci", "anotherTask"), ("--dry-run", ":app:ci"),
+                     ("--rerun-tasks", ":app:ci"), ("-Pvalue=a b", ":app:ci"),
+                     ("-x", ":app:ci"), (":app:ci", "--continue"), (":app:ci", ":app:ci"),
+                     ("--max-workers=0", ":app:ci"), (":app:ci", "--max-workers"),
+                     ("--max-workers", "0", ":app:ci"), ("--max-workers", "-1", ":app:ci"),
+                     ("--offline",), (":app:ci",)):
+            with self.subTest(args=args):
+                if args == (":app:ci",):
+                    env["FAKE_MACHINE"] = f"{12 * 1024**3} 8"
+                box = self.start("plain", *args, **env)
+                output, _ = box.communicate(timeout=20)
+                self.assertEqual(box.returncode, 0, output)
+                self.assertEqual((self.dir / "ran").read_text().splitlines(),
+                                 [f"{self.checkout('plain')} --no-daemon {' '.join(args)}"])
+                self.assertEqual((self.dir / "gradle_opts").read_text().splitlines(), [""])
+                (self.dir / "ran").unlink()
+                (self.dir / "gradle_opts").unlink()
+
+    def test_a_small_intel_mac_runs_ci_once(self):
+        env = self.small_mac()
+        self.mac_memory(8)
+        box = self.start("intel", ":app:ci", **env)
+        output, _ = box.communicate(timeout=20)
+        self.assertEqual(box.returncode, 0, output)
+        self.assertEqual((self.dir / "ran").read_text().splitlines(),
+                         [f"{self.checkout('intel')} --no-daemon :app:ci"])
+
+    def test_split_ci_does_not_build_in_the_wrong_folder_if_an_extra_checkout_disappears(self):
+        env = self.small_mac()
+        other = self.checkout("gone")
+        gradlew = Path(env["FAKE_GRADLEW"])
+        gradlew.write_text(f'#!/bin/sh\necho "$PWD" >> "$FAKE_DIR/ran"\n'
+                           f'if [ -d "{other}" ]; then mv "{other}" "{other}.moved"; fi\n')
+        box = self.start("first", f"--also={other}", ":app:ci", **env)
+        output, _ = box.communicate(timeout=20)
+        self.assertNotEqual(box.returncode, 0, output)
+        self.assertIn(str(other), output)
+        self.assertEqual((self.dir / "ran").read_text().splitlines(), [str(self.checkout("first"))] * 12)
+
+    def test_small_mac_test_init_script_caps_test_workers_without_changing_growth_tests(self):
+        script = (BOX.parent / "small-mac-tests.init.gradle").read_text()
+        for expected in (
+            'if (t.name != "growthTests")',
+            't.maxHeapSize = "1408m"',
+            't.maxParallelForks = 1',
+            't.forkEvery = 10L',
+            '"-XX:+UseSerialGC"',
+            '"-XX:MaxHeapFreeRatio=20"',
+            '"-XX:MinHeapFreeRatio=10"',
+            '"-XX:ReservedCodeCacheSize=64m"',
+        ):
+            self.assertIn(expected, script)
 
     def test_the_sdk_override_applies_when_each_checkout_names_a_host_sdk(self):
         roots = (self.checkout("a"), self.checkout("b"))

@@ -148,6 +148,50 @@ class MeaningAsReadTest {
     }
 
     @Test
+    fun separateMarksAndHalfWidthLettersFindTheSameRowAsOneKana() {
+        ReadingMeanings.goBy(mapOf("方" to mapOf("ほう" to listOf("h"), "ぼう" to listOf("b"), "ぽう" to listOf("p"))))
+        for ((sound, expected) in listOf("ﾎｰ" to "h", "ﾎｳ" to "h", "ﾎﾞｰ" to "b", "ほ\u3099う" to "b", "ほ゛〜" to "b", "ほ゜う" to "p", "ホ\u309aー" to "p")) {
+            assertEquals(sound, listOf(expected), ReadingMeanings.of(Word("方", reading = sound)))
+            assertEquals(sound, listOf(expected), ReadingMeanings.of(Word("方々", reading = "べつ", lookup = "方", lookupKana = sound)))
+        }
+        ReadingMeanings.goBy(mapOf("印" to mapOf("しるし" to listOf("mark"))))
+        assertEquals(listOf("mark"), ReadingMeanings.of(Word("印", reading = "し\u3099るし")))
+        ReadingMeanings.goBy(mapOf("車" to mapOf("かあ" to listOf("car"))))
+        assertEquals(listOf("car"), ReadingMeanings.of(Word("車", reading = "ｶｰ")))
+    }
+
+    @Test
+    fun aLongReadingOnlyExpandsTheShortRowsInTheTable() {
+        ReadingMeanings.goBy(mapOf("方" to mapOf("ほう" to listOf("direction"))))
+        assertNull(ReadingMeanings.of(Word("方", reading = "ほー".repeat(1000))))
+        assertNull(ReadingMeanings.of(Word("方", reading = "ほ")))
+        assertEquals("<direction>", lookUp(Word("方", reading = "ﾎ〜"))?.meaning)
+    }
+
+    @Test
+    fun aRowMatchesExactlyTheSpellingsThatTheLongMarksAllow() {
+        val random = kotlin.random.Random(1512)
+        repeat(120) {
+            val reading = List(7) { "ほーせーっんゐゑー".random(random) }.joinToString("")
+            val forms = ReadingMeanings.spellings(reading)
+            for (row in listOf(forms.random(random), reading.replace('ー', 'あ'))) {
+                ReadingMeanings.goBy(mapOf("字" to mapOf(row to listOf("match"))))
+                assertEquals("$reading / $row", row in forms, ReadingMeanings.of(Word("字", reading = reading)) != null)
+            }
+        }
+    }
+
+    @Test
+    fun theVoicedWRowDrawsOutItsVowels() {
+        for ((sound, spelled) in listOf("ヷ" to "あ", "ヸ" to "い", "ヹ" to "い", "ヺ" to "う")) {
+            ReadingMeanings.goBy(mapOf("字" to mapOf(sound + spelled to listOf("voiced"))))
+            assertEquals(listOf("voiced"), ReadingMeanings.of(Word("字", reading = "${sound}ー")))
+        }
+        ReadingMeanings.goBy(mapOf("字" to mapOf("ゐい" to listOf("unvoiced"))))
+        assertEquals(listOf("unvoiced"), ReadingMeanings.of(Word("字", reading = "ヸー")))
+    }
+
+    @Test
     fun aLongMarkReadsAsTheVowelItDrawsOut() {
         // ちゅー is ちゅう, ジュー じゅう: a lyric's ruby can write either.
         assertEquals(listOf("medium (size)", "in", "during"), ReadingMeanings.of(Word("中", reading = "ちゅー")))
@@ -176,6 +220,99 @@ class MeaningAsReadTest {
         // A long mark with no kana before it, or after ん, stays as it is.
         assertEquals(listOf("ーあ"), ReadingMeanings.spellings("ーあ"))
         assertEquals(listOf("んー"), ReadingMeanings.spellings("んー"))
+        // The old ゐ and ゑ draw out い and え, as い and え do.
+        assertEquals(listOf("ゐい"), ReadingMeanings.spellings("ゐー"))
+        assertEquals(listOf("ゑい", "ゑえ"), ReadingMeanings.spellings("ゑー"))
+    }
+
+    @Test
+    fun aLongMarkSpelledAnotherWayIsFoundToo() {
+        ReadingMeanings.goBy(mapOf("方" to mapOf("ほう" to listOf("direction")), "背" to mapOf("せい" to listOf("height"))))
+        // A wave dash, a hyphen, a minus, a bar or the half-width mark right after a kana is the long mark: lyrics write ほー so.
+        val marks = listOf("〜", "～", "~", "‐", "−", "－", "―", "ｰ")
+        for (mark in marks + "ー") {
+            assertEquals(mark, listOf("direction"), ReadingMeanings.of(Word("方", reading = "ほ$mark")))
+        }
+        // They chain as ー does: せーー draws a long e out twice, which no row has.
+        assertEquals(listOf("height"), ReadingMeanings.of(Word("背", reading = "せ〜")))
+        assertNull(ReadingMeanings.of(Word("背", reading = "せ〜〜")))
+        ReadingMeanings.goBy(mapOf("背" to mapOf("せいい" to listOf("tall"))))
+        assertEquals(listOf("tall"), ReadingMeanings.of(Word("背", reading = "せ〜〜")))
+        // Katakana is hiragana first: ホ〜 is ほう.
+        ReadingMeanings.goBy(mapOf("方" to mapOf("ほう" to listOf("direction"))))
+        assertEquals(listOf("direction"), ReadingMeanings.of(Word("方", reading = "ホ〜")))
+        // An em dash is a pause, not a long mark.
+        assertNull(ReadingMeanings.of(Word("方", reading = "ほ—")))
+        // Between two words they're a range or decoration. Each of these has a row that it would find were its dash a ー, so a
+        // dash that wrongly became one is seen: after a letter, a space, a digit or a kanji, or at the start.
+        for (reading in marks.map { "a$it" } + listOf("ほ 〜う", "1〜", "日〜", "〜ほう", "ほa〜", "ほ・〜", "あ゛〜")) {
+            ReadingMeanings.goBy(mapOf("方" to mapOf(marks.fold(reading) { text, mark -> text.replace(mark, "ー") } to listOf("odd"))))
+            assertNull(reading, ReadingMeanings.of(Word("方", reading = reading)))
+        }
+        // A lone dash after nothing isn't the mark; a lone ー is.
+        ReadingMeanings.goBy(mapOf("方" to mapOf("ー" to listOf("long mark"))))
+        assertNull(ReadingMeanings.of(Word("方", reading = "〜")))
+        assertEquals(listOf("long mark"), ReadingMeanings.of(Word("方", reading = "ー")))
+    }
+
+    @Test
+    fun aLongMarkAfterASmallTsuDrawsOutNothing() {
+        // あっー is あっ said and held: the mark has no vowel to draw out, and the table's あっ is the row to find.
+        ReadingMeanings.goBy(mapOf("嗚呼" to mapOf("あっ" to listOf("oh"), "あ" to listOf("ah"))))
+        assertEquals(listOf("oh"), ReadingMeanings.of(Word("嗚呼", reading = "あっー")))
+        assertEquals(listOf("oh"), ReadingMeanings.of(Word("嗚呼", reading = "あっ〜〜")))
+        assertEquals(listOf("oh"), ReadingMeanings.of(Word("嗚呼", reading = "アッー")))
+        assertEquals(listOf("あっ"), ReadingMeanings.spellings("あっー"))
+        // Later in the word it draws out its own vowel, as before.
+        assertEquals(listOf("あっえい", "あっええ"), ReadingMeanings.spellings("あっーえー"))
+    }
+
+    @Test
+    fun aLongMarkAfterVuAndTheSmallLettersDrawsOutTheirVowel() {
+        ReadingMeanings.goBy(mapOf("ヴァイオリン" to mapOf("ゔう" to listOf("vu"))))
+        // ゔ is the う row, as ヴ is: ゔー is ゔう.
+        assertEquals(listOf("vu"), ReadingMeanings.of(Word("ヴァイオリン", reading = "ゔー")))
+        assertEquals(listOf("vu"), ReadingMeanings.of(Word("ヴァイオリン", reading = "ヴー")))
+        assertEquals(listOf("ゔう"), ReadingMeanings.spellings("ゔー"))
+        // ゎ and ゕ are the あ row, ゖ the え row.
+        assertEquals(listOf("ゎあ", "ゕあ", "ゖい", "ゖえ"), listOf("ゎー", "ゕー", "ゖー").flatMap(ReadingMeanings::spellings))
+    }
+
+    @Test
+    fun aRowSpelledOutBeatsOneWithALongMarkOfItsOwn() {
+        // A row that only spells out to it beats one with a ー of its own, as ー sorts after every hiragana: ほーお is asked for.
+        val long = "ほおー" to listOf("long")
+        val spelled = "ほおお" to listOf("spelled")
+        for (order in listOf(listOf(long, spelled), listOf(spelled, long))) {
+            ReadingMeanings.goBy(mapOf("方" to order.toMap()))
+            assertEquals(order.toString(), listOf("spelled"), ReadingMeanings.of(Word("方", reading = "ほーお")))
+        }
+    }
+
+    @Test
+    fun aLikelierLongVowelSpellingBeatsALowerDictionaryKey() {
+        // ほーかー spells ほうかあ, where ほおかー spells only ほおかあ: う sorts before お even though ほおかー sorts before ほーかー.
+        val likelier = "ほーかー" to listOf("likelier")
+        val lowerKey = "ほおかー" to listOf("lower")
+        for (order in listOf(listOf(likelier, lowerKey), listOf(lowerKey, likelier))) {
+            ReadingMeanings.goBy(mapOf("方" to order.toMap()))
+            assertEquals(order.toString(), listOf("likelier"), ReadingMeanings.of(Word("方", reading = "ほーかあ")))
+        }
+    }
+
+    @Test
+    fun twoRowsALongMarkCouldMatchGiveTheSameOneInAnyOrder() {
+        val rows = listOf("ほーお" to listOf("first"), "ほおー" to listOf("second"), "ほーう" to listOf("third"))
+        for (order in listOf(rows, rows.reversed(), listOf(rows[1], rows[2], rows[0]))) {
+            ReadingMeanings.goBy(mapOf("方" to order.toMap()))
+            // ほおお is what both ほーお and ほおー spell out: the one with the lower key, whichever row the table has first.
+            assertEquals(order.toString(), listOf("second"), ReadingMeanings.of(Word("方", reading = "ほおお")))
+        }
+        // A row written as asked beats one that only spells out to it.
+        for (order in listOf(rows, rows.reversed())) {
+            ReadingMeanings.goBy(mapOf("方" to (order + ("ほおお" to listOf("exact"))).toMap()))
+            assertEquals(listOf("exact"), ReadingMeanings.of(Word("方", reading = "ほおお")))
+        }
     }
 
     @Test

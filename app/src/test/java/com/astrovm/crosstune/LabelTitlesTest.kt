@@ -26,8 +26,11 @@ class LabelTitlesTest {
     @Test
     fun aLabelsTitleIsReadInParts() {
         assertEquals(listOf("Fake Song", "Fake Film", "Fake Singer"), LabelTitles.parts("Fake Song | Fake Film |  | Fake Singer "))
+        assertEquals(listOf("Fake Song", "Fake Film", "Fake Singer"), LabelTitles.parts("Fake Song | Fake Film| Fake Singer"))
         assertEquals(listOf("Fake Song|Fake Film"), LabelTitles.parts("Fake Song|Fake Film"))
         assertEquals(emptyList<String>(), LabelTitles.parts(" | "))
+        assertEquals(false, LabelTitles.isMultiPart("Fake Song | Fake Singer"))
+        assertEquals(true, LabelTitles.isMultiPart("Fake Song | Fake Film| Fake Singer"))
     }
 
     @Test
@@ -163,6 +166,90 @@ class LabelTitlesTest {
     private fun LyricsFinder.wordsOf(title: String, artist: String) = (runBlocking { lyricsOf(MusicMetadata(title, artist)) } as? Lyrics.Found)?.words
 
     @Test
+    fun anOrdinaryTitleAndOneArtistDoNotNameAnotherSong() {
+        val finder = finder(mapOf(("Home" to "Fake Band") to sung, ("Stacks" to "Fake Band") to sung))
+        for (title in listOf("Home Video", "Re: Stacks", "Home Lyrical")) {
+            asked.clear()
+            assertNull(title, finder.wordsOf("$title | Fake Band", "Fake Channel"))
+            assertEquals(listOf("$title | Fake Band" to "Fake Channel"), asked.distinct())
+        }
+    }
+
+    @Test
+    fun aLabelsFourthCreditCanNameTheSinger() {
+        val finder = finder(mapOf(("Fake Song" to "Fake Singer") to sung))
+        val credits = " | Fake Film | First Actor | Second Actor | Fake Singer | Fake Channel"
+        for (first in listOf("Full Video: Fake Song", "Fake Song 8K Video")) {
+            asked.clear()
+            assertEquals("First fake line\nSecond fake line", finder.wordsOf(first + credits, "Fake Label"))
+            assertEquals(listOf("Fake Label", "Fake Film", "First Actor", "Second Actor", "Fake Singer"),
+                asked.filter { it.first == "Fake Song" }.map { it.second })
+        }
+    }
+
+    @Test
+    fun aVideosQualityComesAfterTheUploadWords() {
+        val finder = finder(mapOf(("Fake Song" to "Fake Singer") to sung))
+        val title = "Fake Song Full Video Song 4k 60fps | Fake Film | First Actor | Second Actor | Fake Singer"
+        val video = checkNotNull(MetadataParsers.youtubeVideo(title, "Fake Channel"))
+        assertEquals("First fake line\nSecond fake line", finder.wordsOf(video.title, video.artist))
+    }
+
+    @Test
+    fun aVideosQualityIsNotAnUploadByItself() {
+        for (quality in listOf("4K", "8k", "HD", "60FPS", "4k 60fps")) {
+            assertEquals("Fake Song", LabelTitles.song("Fake Song Full Video Song $quality"))
+            assertNull(LabelTitles.song("Fake Song $quality"))
+            assertNull(LabelTitles.song("Full Video Song $quality"))
+        }
+        assertNull(LabelTitles.song("Fake Song Full Video Song 4k Remix"))
+        assertNull(LabelTitles.song("Fake Song Full Video Song 4k60"))
+        assertEquals("Fake Song 4K", LabelTitles.song("Fake Song 4K Full Video"))
+        assertEquals("Fake Song 4K", LabelTitles.song("Fake Film: Fake Song 4K"))
+    }
+
+    @Test
+    fun aTwoPartTitleNeedsAMultiWordUploadPhraseWhileAMultiPartLabelCanCutShorterShapes() {
+        assertNull(LabelTitles.song(listOf("Fake Song Full Song")))
+        assertNull(LabelTitles.song(listOf("Home Video", "Fake Band")))
+        assertNull(LabelTitles.song(listOf("Re: Stacks", "Fake Band")))
+        assertNull(LabelTitles.song(listOf("Fake Song - Fake Film", "Fake Band")))
+        assertEquals("Fake Song", LabelTitles.song(listOf("Fake Song Full Song", "Fake Band")))
+        assertEquals("Fake Song", LabelTitles.song(listOf("Fake Song Video", "Fake Film", "Fake Singer")))
+        assertEquals("Fake Song", LabelTitles.song(listOf("Full Video: Fake Song", "Fake Film", "Fake Singer")))
+        assertEquals("Fake Song", LabelTitles.song(listOf("Fake Song - Fake Film", "Fake Actor", "Fake Singer")))
+        assertEquals("Fake Song", LabelTitles.song(listOf("Fake Song  - Fake Film", "Fake Actor", "Fake Singer")))
+        assertEquals("Fake Song", LabelTitles.song(listOf("Fake Song – Fake Film", "Fake Actor", "Fake Singer")))
+        assertEquals("Fake Song", LabelTitles.song(listOf("Fake Song — Fake Film", "Fake Actor", "Fake Singer")))
+        assertEquals("Fake Song", LabelTitles.song(listOf("Fake Song - First – Second", "Fake Actor", "Fake Singer")))
+        assertEquals("Go", LabelTitles.song(listOf("Go - Fake Film", "Fake Actor", "Fake Singer")))
+        assertEquals("Fake Song (Live (2023)", LabelTitles.song(listOf("Fake Song (Live (2023) - Fake Film", "Fake Actor", "Fake Singer")))
+        assertEquals("Fake Song (Live - 2023)", LabelTitles.song(listOf("Fake Song (Live - 2023) - Fake Film", "Fake Actor", "Fake Singer")))
+        assertNull(LabelTitles.song(listOf(" - Fake Film", "Fake Actor", "Fake Singer")))
+        assertNull(LabelTitles.song(listOf("Fake Song (Live - 2023)", "Fake Film", "Fake Singer")))
+        assertNull(LabelTitles.song(listOf("Fake Song (Live - )", "Fake Film", "Fake Singer")))
+        assertNull(LabelTitles.song(listOf("Fake Song", "Fake Film", "Fake Singer")))
+    }
+
+    @Test
+    fun anArtistsOwnMultiPartUploadStillSplitsAtItsDash() {
+        for (channel in listOf("Fake Band", "Fake BandVEVO")) {
+            val video = checkNotNull(MetadataParsers.youtubeVideo("Fake Band - Fake Song | Live Session | Fake Venue", channel))
+            assertEquals("Fake Song | Live Session | Fake Venue", video.title)
+            assertEquals("Fake Band", video.artist)
+        }
+    }
+
+    @Test
+    fun aLabelsSongBeforeItsFilmsDashHasTheNamedSingersWords() {
+        val singers = "Fake Composer, Fake Singer, Fake Writer"
+        val finder = finder(mapOf(("Fake Song" to singers) to sung))
+        val title = "Fake Song - Fake Film | First Actor, Second Actor| $singers"
+        val video = checkNotNull(MetadataParsers.youtubeVideo(title, "Fake Channel"))
+        assertEquals("First fake line\nSecond fake line", finder.wordsOf(video.title, video.artist))
+    }
+
+    @Test
     fun aFilmSongFromALabelsChannelHasItsSingersWords() {
         // Report 150's shape: the film before a colon, "Full Song" after, and the singers in the next part.
         val finder = finder(mapOf(("Fake Song" to "Fake Singer, Other Singer") to sung))
@@ -262,10 +349,13 @@ class LabelTitlesTest {
     }
 
     @Test
-    fun aLabelSongWithNoWordsIsAskedOfYouTubeMusicAloneByFourArtistsAtMost() {
-        val parts = " | Fake Singer | Fake Film | Fake Actor | Fake Channel"
+    fun aLabelSongWithNoWordsIsAskedOfYouTubeMusicAloneByFiveArtistsAtMost() {
+        val parts = " | Fake Singer | Fake Film | First Actor | Second Actor | Fake Channel"
         assertEquals(Lyrics.None, runBlocking { finder(emptyMap()).lyricsOf(MusicMetadata("Fake Song Full Song$parts", "Fake-Label")) })
-        assertEquals(listOf("Fake-Label", "Fake Singer", "Fake Film", "Fake Actor"), asked.filter { it.first == "Fake Song" }.map { it.second })
+        assertEquals(
+            listOf("Fake-Label", "Fake Singer", "Fake Film", "First Actor", "Second Actor"),
+            asked.filter { it.first == "Fake Song" }.map { it.second }
+        )
         // LRCLIB, the store, NetEase and the rest get the same requests as for a title with nothing to leave out.
         val label = hosts.groupingBy { it }.eachCount()
         hosts.clear()

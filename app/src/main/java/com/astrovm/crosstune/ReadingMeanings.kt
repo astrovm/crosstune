@@ -37,10 +37,11 @@ internal object ReadingMeanings {
      * The English glosses of [word] read as shown, or null when the table doesn't have it so: the word as written read as
      * shown, 一日 いちにち even where IPADIC looks it up as 一 read いち, or else its [Word.lookup] read as the dictionary
      * gives that form, 来る くる for 来た. A sound voiced at the start, as in a compound, is the word unvoiced: 印 shown じるし, from
-     * 目印, is しるし. A long mark is the vowel it draws out, on either side: ほー is ほう, めえとる めーとる.
+     * 目印, is しるし. A long mark is the vowel it draws out, on either side: ほー is ほう, めえとる めーとる. Besides ー, the
+     * marks 〜 ～ ~ ‐ − － ― and ｰ are long marks right after a kana, and nothing else is.
      */
     fun of(word: Word): List<String>? {
-        val shown = word.reading?.inHiragana(true) ?: return null
+        val shown = word.reading ?: return null
         val looked = if (word.text == word.lookup) shown else word.lookupKana
         val table = loaded()
         return listOf(word.text to shown, word.lookup to looked).firstNotNullOfOrNull { (form, reading) ->
@@ -50,15 +51,35 @@ internal object ReadingMeanings {
     }
 
     /**
-     * The glosses of the one of [readings] that's [reading], or reads as it does with its first sound unvoiced, a long
-     * mark on either side read as the vowel it draws out: ちゅー is ちゅう, めえとる めーとる, ほー ほう or ほお.
+     * The glosses of the one of [readings] that's [shown], or reads as it does with its first sound unvoiced, a long
+     * mark on either side read as the vowel it draws out: ちゅー is ちゅう, めえとる めーとる, ほー ほう or ほお. A row
+     * written exactly as asked is found first. Otherwise the one with the lowest key of the rows that spell out to it
+     * goes, so the table's order never picks.
      */
-    private fun matching(readings: Map<String, List<String>>, reading: String): List<String>? =
-        listOf(reading, unvoiced(reading)).firstNotNullOfOrNull { said ->
-            readings[said] ?: spellings(said).firstNotNullOfOrNull { spelled ->
-                readings.entries.firstOrNull { spelled in spellings(it.key) }?.value
-            }
+    private fun matching(readings: Map<String, List<String>>, shown: String): List<String>? {
+        val reading = Readings.readingKana(shown)
+        return listOf(reading, unvoiced(reading)).firstNotNullOfOrNull { said ->
+            // Only expand the short readings in the shipped dictionary. A lyric can contain arbitrarily many marks.
+            // う sorts before お and い before え, so the lowest matching spelling is the likeliest.
+            readings[said] ?: readings.keys.flatMap { key ->
+                spellings(key).filter { spells(said, it) }.map { it to key }
+            }.minWithOrNull(compareBy({ it.first }, { it.second }))?.let { readings[it.second] }
         }
+    }
+
+    /** Whether [said] can be spelled [target]. Each long mark draws out the letter it actually followed. */
+    private fun spells(said: String, target: String): Boolean {
+        var at = 0
+        for (kana in said) {
+            val last = target.getOrNull(at - 1)
+            if (kana == LONG_MARK && last == SMALL_TSU) continue
+            val letter = target.getOrNull(at++) ?: return false
+            if (kana == LONG_MARK) {
+                if (letter !in drawnOut(last)) return false
+            } else if (letter != kana) return false
+        }
+        return at == target.length
+    }
 
     /**
      * A translation of glosses asked together, "skillful, skilled", with a gloss said twice once: Google gives
@@ -73,33 +94,34 @@ internal object ReadingMeanings {
     private val COMMAS = listOf(", ", "，", "、")
 
     /** [reading] with its first kana unvoiced, じるし as しるし, ぱ as は. */
-    private fun unvoiced(reading: String): String = Normalizer.normalize(reading.take(1), Normalizer.Form.NFD).take(1) + reading.drop(1)
+    private fun unvoiced(reading: String): String = Normalizer.normalize(reading.take(1), Normalizer.Form.NFD).take(1).inHiragana(true) + reading.drop(1)
 
     /**
      * Each way [reading] is written with its long marks spelled out, the likelier first: じょーず as じょうず, then
      * じょおず. JMdict spells a long o おう far more than おお, and a long e えい far more than ええ.
      */
     internal fun spellings(reading: String): List<String> = reading.fold(listOf("")) { written, kana ->
-        written.flatMap { before -> if (kana == LONG_MARK) drawnOut(before.lastOrNull()).map { before + it } else listOf(before + kana) }
+        written.flatMap { before ->
+            when {
+                kana != LONG_MARK -> listOf(before + kana)
+                // っ holds the sound, with no vowel to draw out: あっー is あっ.
+                before.lastOrNull() == SMALL_TSU -> listOf(before)
+                else -> drawnOut(before.lastOrNull()).map { before + it }
+            }
+        }
     }
 
     /** What a long mark after [kana] is written as, the likelier first: after こ, う or お; after か, あ; after ん, itself. */
-    private fun drawnOut(kana: Char?): List<Char> = when (val vowel = kana?.let(::vowelOf)) {
+    private fun drawnOut(kana: Char?): List<Char> = when (val vowel = kana?.let(Readings::vowelOf)) {
         null -> listOf(LONG_MARK)
         'お' -> listOf('う', 'お')
         'え' -> listOf('い', 'え')
         else -> listOf(vowel)
     }
 
-    /** The vowel [kana] ends in, or null for one that ends in none, as ん. */
-    private fun vowelOf(kana: Char): Char? = VOWEL_ROWS.entries.firstOrNull { kana in it.value }?.key
-
     /** The long mark, ー, which hiragana writes as katakana does. */
     private const val LONG_MARK = 'ー'
 
-    /** The kana of each vowel's row, small ones too. */
-    private val VOWEL_ROWS = mapOf(
-        'あ' to "あかがさざただなはばぱまやゃらわぁ", 'い' to "いきぎしじちぢにひびぴみりぃ", 'う' to "うくぐすずつづぬふぶぷむゆゅるぅ",
-        'え' to "えけげせぜてでねへべぺめれぇ", 'お' to "おこごそぞとどのほぼぽもよょろをぉ"
-    )
+    /** The small っ, which holds a sound. */
+    private const val SMALL_TSU = 'っ'
 }

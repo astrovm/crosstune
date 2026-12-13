@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
@@ -35,6 +36,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -541,15 +543,28 @@ class MainScreenTest {
         compose.onNodeWithText(string(R.string.type_track), useUnmergedTree = true).fetchSemanticsNode()
     }
 
+    private val lostSong = NotFoundOffer(
+        MusicMetadata("Lost song", "Band"), Destination.Service(MusicService.YOUTUBE_MUSIC),
+        MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1"), "https://music.youtube.com/search?q=Lost"
+    )
+
     @Test
     fun aSongMissingFromItsAppIsOfferedByThatAppsIconAndName() {
-        val offer = NotFoundOffer(
-            MusicMetadata("Lost song", "Band"), Destination.Service(MusicService.YOUTUBE_MUSIC),
-            MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1"), "https://music.youtube.com/search?q=Lost"
-        )
-        show(UiState(listening = true, notFoundOffer = offer))
+        show(UiState(listening = true, notFoundOffer = lostSong))
         compose.onNodeWithTag("destination-icon:YOUTUBE_MUSIC", useUnmergedTree = true).fetchSemanticsNode()
         compose.onNodeWithText("Lost song", useUnmergedTree = true).fetchSemanticsNode()
+    }
+
+    @Test
+    fun aDialogOverTheScreenDrawnOutsideAnActivityStaysInTheScreen() {
+        // As in the cover the floating lyrics draw over another app: a service's window, with no activity to open another over.
+        compose.setContent {
+            CompositionLocalProvider(LocalContext provides AppLanguage.words(app)) {
+                CrosstuneTheme { CrosstuneScreen(UiState(listening = true, notFoundOffer = lostSong), ScreenActions()) }
+            }
+        }
+        compose.onNodeWithText("Lost song", useUnmergedTree = true).fetchSemanticsNode()
+        assertEquals(1, compose.onAllNodes(isRoot()).fetchSemanticsNodes().size)
     }
 
     @Test

@@ -1918,7 +1918,12 @@ class MainActivityTest {
     }
 
     @Test
-    fun aPlaylistInSpotifyWaitsOutTheAdsBeforeItsFirstSong() {
+    fun aPlaylistInSpotifyWaitsOutTheAdsBeforeItsFirstSong() = afterSpotifyAd(skip = false)
+
+    @Test
+    fun nextAsSoonAsThePlayerReturnsAfterASpotifyAdOpensOnlyTheSecondSong() = afterSpotifyAd(skip = true)
+
+    private fun afterSpotifyAd(skip: Boolean) {
         val spotify = MusicService.SPOTIFY.packageName
         val phone = FakePlayback().apply { access = true }
         MainActivity.playbackFactory = { phone }
@@ -1954,12 +1959,21 @@ class MainActivityTest {
         // Then the first song: Crosstune comes back over it, and the list goes on.
         composeRule.runOnIdle {
             phone.playsAd = null
-            phone.playing.value = Following(PlaybackClock(101, SystemClock.elapsedRealtime()), "Spotify", canSeek = true, appPackage = spotify)
+            phone.playing.value = Following(PlaybackClock(101, SystemClock.elapsedRealtime()), "Spotify", canSeek = true, appPackage = spotify, canSkipNext = true)
         }
         playsOn()
         waitUntil { phone.cameBack == 1 }
-        composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("First Song", "Band"), 3) }
-        composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("Album Song", "Band"), 4) }
+        if (skip) {
+            // The player already follows the song. The queue's separate listener hasn't reported it yet.
+            val next = hasContentDescription(string(R.string.lyrics_next_song)) and isEnabled()
+            waitUntil { composeRule.onAllNodes(next).fetchSemanticsNodes().isNotEmpty() }
+            composeRule.onNode(next).performClick()
+            composeRule.waitForIdle()
+            assertEquals(emptyList<Boolean>(), phone.skips)
+        } else {
+            composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("First Song", "Band"), 3) }
+            composeRule.runOnIdle { phone.inApp(spotify).value = AppPlays(MusicMetadata("Album Song", "Band"), 4) }
+        }
         waitUntil { phone.opened.size == 2 }
         assertEquals(spotify to "https://open.spotify.com/track/${ids["Second Song"]}", phone.opened.last())
     }

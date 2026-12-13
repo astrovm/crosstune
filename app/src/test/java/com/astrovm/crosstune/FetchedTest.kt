@@ -30,7 +30,7 @@ class FetchedTest {
     private val url = "https://example.com/model.bin"
 
     private fun partFiles(file: File): List<String> =
-        file.parentFile?.list().orEmpty().filter { isFetchPartName(it, file.name) }
+        file.parentFile?.list().orEmpty().filter { it.endsWith(".part") }
 
     @Test
     fun onlyTheCompleteCheckedDownloadReplacesTheKeptFile() = runBlocking {
@@ -54,7 +54,7 @@ class FetchedTest {
     }
 
     @Test
-    fun aRejectedOrInterruptedDownloadClosesTheBodyAndLeavesNoPartialFile() = runBlocking {
+    fun anInterruptedDownloadClosesTheBodyAndKeepsOnlyThePrefix() = runBlocking {
         val file = File(files.root, "model/weights")
         val denied = serve(status = 503)
         assertFalse(http.client().fetchChecked(url, checksum, file, maxBytes = 100_000L, keepGoing = { true }))
@@ -65,11 +65,15 @@ class FetchedTest {
         assertFalse(http.client().fetchChecked(url, checksum, file, maxBytes = 100_000L, keepGoing = { true }))
         assertTrue(broken.closed)
         assertFalse(file.exists())
-        assertEquals(emptyList<String>(), partFiles(file))
+        val prefix = checkNotNull(file.parentFile?.listFiles()).single().readBytes()
+        assertTrue(prefix.size in 1 until bytes.size)
+        assertArrayEquals(bytes.copyOf(prefix.size), prefix)
     }
 
     @Test
     fun anUnwritablePartStillLeavesNoDownloadAndReadsNothing() = runBlocking {
+        val root = files.root.toPath().root.toFile()
+        assertFalse(http.client().fetchChecked(url, checksum, root, maxBytes = 100_000L, keepGoing = { true }))
         val parent = File(files.root, "not-a-dir").apply { writeText("keep") }
         val file = File(parent, "weights")
         val served = serve()
@@ -86,7 +90,7 @@ class FetchedTest {
         assertFalse(http.client().fetchChecked(url, checksum, file, maxBytes = 100_000L, keepGoing = { true }))
         assertTrue(badInput.closed)
         assertEquals("previous", file.readText())
-        assertEquals(emptyList<String>(), partFiles(file))
+        assertEquals(2, file.parentFile?.listFiles()?.size)
 
         val healthyInput = serve()
         var attemptedSync = false
@@ -102,7 +106,7 @@ class FetchedTest {
         assertTrue(attemptedSync)
         assertTrue(healthyInput.closed)
         assertEquals("previous", file.readText())
-        assertEquals(emptyList<String>(), partFiles(file))
+        assertEquals(listOf(file), file.parentFile?.listFiles()?.toList())
     }
 
     private fun serve(payload: ByteArray = bytes, status: Int = 200, failAfterChunk: Boolean = false): ServedFile {

@@ -3,10 +3,12 @@ package com.astrovm.crosstune
 import android.content.SharedPreferences
 import android.os.SystemClock
 import androidx.core.content.edit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -312,6 +314,9 @@ internal object HeardWords {
         }.toList()
 }
 
+/** Only an explicit dismissal discards a partial download when its job stops. */
+internal class ModelDownloadDismissed : CancellationException("Speech model download dismissed")
+
 /**
  * whisper.cpp's tiny model, which hears words on the phone, fetched the first time it's needed and
  * kept in [dir]. Only while [mayFetch] (on an unmetered network), as it's about 32 MB.
@@ -336,17 +341,33 @@ internal class WhisperModel(
     suspend fun file(): File? = get(anyway = false)
 
     /** The model, fetched now whatever the network, when asked for by hand; null when it couldn't be. */
-    suspend fun fetchAnyway(): File? = get(anyway = true)
+    suspend fun fetchAnyway(): File? = try {
+        get(anyway = true)
+    } catch (dismissed: ModelDownloadDismissed) {
+        // Not now can arrive while the automatic download still owns the prefix. Wait for it to let go.
+        withContext(NonCancellable + ioDispatcher) {
+            fetching.withLock {
+                DownloadParts(dir, url, sha256, SIZE).sweep(published = true)
+                Unit
+            }
+        }
+        throw dismissed
+    }
 
     private suspend fun get(anyway: Boolean): File? = withContext(ioDispatcher) {
         fetching.withLock {
-            sweepStale(dir)
+            sweepStale(dir, url, sha256)
             file.takeIf { it.isFile } ?: if (anyway || mayFetch()) fetch(anyway) else null
         }
     }
 
     private suspend fun fetch(anyway: Boolean): File? =
-        file.takeIf { client.fetchChecked(url, sha256, it, SIZE, keepGoing = if (anyway) { { true } } else mayFetch) }
+        file.takeIf {
+            client.fetchChecked(
+                url, sha256, it, SIZE, keepGoing = if (anyway) { { true } } else mayFetch,
+                installed = it::isFile, resumeOnCancel = true
+            )
+        }
 
     companion object {
         private const val NAME = "ggml-tiny-q5_1.bin"
@@ -355,7 +376,10 @@ internal class WhisperModel(
         const val SIZE = 32_152_673L
 
         /** Deletes leftover speech-model part files in [dir], including legacy `ggml-tiny-q5_1.bin.part`. */
-        fun sweepStale(dir: File) = sweepStaleTemps(dir) { isFetchPartName(it, NAME) }
+        fun sweepStale(dir: File, url: String = URL, sha256: String = SHA256) {
+            sweepStaleTemps(dir) { isFetchPartName(it, NAME) }
+            DownloadParts(dir, url, sha256, SIZE).sweep(published = File(dir, NAME).isFile)
+        }
     }
 }
 

@@ -333,8 +333,8 @@ MainActivity.kt:702-702 MainActivity::onCreate	702	removed call to androidx/acti
 MainViewModel.kt:1243-1243 MainViewModel$watchPlayingNow$2::invokeSuspend	1243	replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend	1
 MainViewModel.kt:373-373 MainViewModel::getUiState$delegate	373	replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate	1
 MetadataParsers.kt:496-496 MetadataParsers::beforeDescription	496	changed conditional boundary	2
-MetadataParsers.kt:721-723 MetadataParsers::beforeItInJapanese	721	changed conditional boundary	1
-MetadataParsers.kt:721-723 MetadataParsers::beforeItInJapanese	723	changed conditional boundary	1
+MetadataParsers.kt:723-725 MetadataParsers::beforeItInJapanese	723	changed conditional boundary	1
+MetadataParsers.kt:723-725 MetadataParsers::beforeItInJapanese	725	changed conditional boundary	1
 Milkdrop.kt:147-147 NativeMilkdrop::close	147	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDestroy	1
 Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
 Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
@@ -430,23 +430,23 @@ PracticeScreen.kt:535-546 PracticeScreenKt::Done$lambda$0	535	removed call to an
 PracticeScreen.kt:535-546 PracticeScreenKt::Done$lambda$0	536	removed call to androidx/compose/material3/IconKt::Icon-ww6aTOc	1
 PracticeScreen.kt:535-546 PracticeScreenKt::Done$lambda$0	546	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 PracticeScreen.kt:557-557 PracticeScreenKt::Done$lambda$1$1$0$0	557	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-Readings.kt:1037-1037 Readings::modernPiece	1037	changed conditional boundary	2
-Readings.kt:1124-1127 Readings::spelled	1124	changed conditional boundary	1
-Readings.kt:1124-1127 Readings::spelled	1127	changed conditional boundary	1
-Readings.kt:1149-1154 Readings::mixed	1149	changed conditional boundary	2
-Readings.kt:1149-1154 Readings::mixed	1154	changed conditional boundary	1
-Readings.kt:1276-1281 Readings::withGiven	1276	Replaced integer subtraction with addition	2
-Readings.kt:1276-1281 Readings::withGiven	1281	changed conditional boundary	1
-Readings.kt:2214-2214 Readings::classical	2214	changed conditional boundary	1
-Readings.kt:2332-2332 Readings::stemOfVerb	2332	changed conditional boundary	1
-Readings.kt:2480-2480 Readings::findKanji$lambda$1	2480	changed conditional boundary	1
-Readings.kt:3101-3101 Readings::isKana	3101	changed conditional boundary	1
-Readings.kt:3243-3243 Readings::said$lambda$3	3243	changed conditional boundary	1
-Readings.kt:823-826 Readings::okurigana	823	changed conditional boundary	2
-Readings.kt:823-826 Readings::okurigana	826	changed conditional boundary	1
-Readings.kt:944-944 Readings::writtenToday	944	Replaced integer addition with subtraction	1
-Readings.kt:971-971 Readings::knownToday	971	changed conditional boundary	1
-Readings.kt:993-993 Readings$OldKana::<init>	993	changed conditional boundary	1
+Readings.kt:1032-1032 Readings::writtenToday	1032	Replaced integer addition with subtraction	1
+Readings.kt:1059-1059 Readings::knownToday	1059	changed conditional boundary	1
+Readings.kt:1081-1081 Readings$OldKana::<init>	1081	changed conditional boundary	1
+Readings.kt:1125-1125 Readings::modernPiece	1125	changed conditional boundary	2
+Readings.kt:1212-1215 Readings::spelled	1212	changed conditional boundary	1
+Readings.kt:1212-1215 Readings::spelled	1215	changed conditional boundary	1
+Readings.kt:1237-1242 Readings::mixed	1237	changed conditional boundary	2
+Readings.kt:1237-1242 Readings::mixed	1242	changed conditional boundary	1
+Readings.kt:1377-1382 Readings::withGiven	1377	Replaced integer subtraction with addition	2
+Readings.kt:1377-1382 Readings::withGiven	1382	changed conditional boundary	1
+Readings.kt:2605-2605 Readings::classical	2605	changed conditional boundary	1
+Readings.kt:2729-2729 Readings::stemOfVerb	2729	changed conditional boundary	1
+Readings.kt:2877-2877 Readings::findKanji$lambda$1	2877	changed conditional boundary	1
+Readings.kt:3524-3524 Readings::isKana	3524	changed conditional boundary	1
+Readings.kt:3694-3694 Readings::said$lambda$3	3694	changed conditional boundary	1
+Readings.kt:911-914 Readings::okurigana	911	changed conditional boundary	2
+Readings.kt:911-914 Readings::okurigana	914	changed conditional boundary	1
 ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	77	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	78	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 RootShell.kt:13-13 RootShell$1::invoke	13	replaced Boolean return with False for com/astrovm/crosstune/RootShell$1::invoke	1
@@ -483,5 +483,5 @@ SungTiming.kt:368-368 SungTiming::backed	368	changed conditional boundary	1
 SungTiming.kt:453-453 SungTiming::found	453	changed conditional boundary	2
 SungTiming.kt:589-592 SungTiming::likeness	589	changed conditional boundary	1
 SungTiming.kt:589-592 SungTiming::likeness	592	changed conditional boundary	1
-SungWords.kt:181-181 SingingListener::hear	181	replaced return value with null for com/astrovm/crosstune/SingingListener::hear	2
+SungWords.kt:183-183 SingingListener::hear	183	replaced return value with null for com/astrovm/crosstune/SingingListener::hear	2
 Tutoring.kt:181-181 Tutoring::explainSong	181	removed call to kotlinx/coroutines/Job::cancel$default	1
