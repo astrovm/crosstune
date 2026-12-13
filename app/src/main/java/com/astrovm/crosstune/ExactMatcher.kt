@@ -1764,7 +1764,7 @@ internal class ExactMatcher(
      */
     private fun pickedByAlbum(plain: List<Row>, metadata: MusicMetadata, names: Names): Row? {
         val linkAlbums = listOfNotNull(metadata.album).filter(String::isNotBlank)
-        fun onAlbum(albums: List<String>, anyLength: Boolean) = listOf<(String) -> String>({ it }, SongNames::withoutEditionTag).firstNotNullOfOrNull { named ->
+        fun onAlbum(albums: List<String>, anyLength: Boolean) = albumNames.firstNotNullOfOrNull { named ->
             albums.firstNotNullOfOrNull { album -> plain.firstOrNull { row ->
                 (anyLength || asLongAsLink(row, metadata.linkLengthMs)) &&
                     sameAlbum(named(row.details.getOrNull(1).orEmpty()), named(album))
@@ -2121,7 +2121,9 @@ internal class ExactMatcher(
         val edition = sourceEdition(rows, explicit)
         if (sameDisplayedRows(rows)) return edition
         val namedAlbum = album?.takeIf(String::isNotBlank)?.let { name ->
-            rows.singleOrNull { sameAlbum(it.details.getOrNull(1).orEmpty(), name) }
+            albumNames.firstNotNullOfOrNull { named ->
+                rows.singleOrNull { sameAlbum(named(it.details.getOrNull(1).orEmpty()), named(name)) }
+            }
         }
         if (namedAlbum != null) return namedAlbum
         if (saysLive(requestedTitle)) return rows.singleOrNull(::rowIsLive)
@@ -3581,6 +3583,8 @@ internal class ExactMatcher(
                 !leadsInOneScript(leadArtists(artist), leadArtists(metadata.artist)))
 
     internal companion object {
+        private val albumNames = listOf<(String) -> String>({ it }, SongNames::withoutEditionTag)
+
         private const val APPLE_PROOF_WAIT_MS = 500L
         private const val EXPLICIT_WAIT_MS = 1_000L
 
