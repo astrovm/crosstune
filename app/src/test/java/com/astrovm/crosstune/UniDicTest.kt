@@ -99,6 +99,23 @@ class UniDicTest {
     }
 
     @Test
+    fun aFailedDownloadWhileTheDictionaryIsUnpackedLeavesNoExtraFile() = runBlocking {
+        val archive = dictionaryArchive(NAMES)
+        val digest = sha256(archive)
+        val first = uniDic(serving(archive), sha256 = digest)
+        assertTrue(first.fetched { folder ->
+            // The first jar is complete. Another request gets part of the same jar before the files appear.
+            val parts = DownloadParts(folder, "https://maven.test/unidic.jar", digest, UniDic.SIZE)
+            val second = parts.claim()
+            second.writeBytes(archive.copyOf(100))
+            parts.release(second, published = false, active = true)
+            assertTrue(second.exists())
+            createTempDirTracked("files.", folder)
+        })
+        assertEquals(listOf("files"), dir.list()?.toList())
+    }
+
+    @Test
     fun staleTempFilesAndUnpackDirsAreRemovedOnFirstUse() = runBlocking {
         dir.mkdirs()
         val staleJar = File(dir, "unidic.leftover.jar").apply { writeText("old jar") }
