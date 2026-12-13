@@ -2723,7 +2723,7 @@ internal object Readings {
     private fun namedBy(piece: Piece) = piece.subkind == "固有名詞" || inKatakana(piece)
 
     /** Whether [piece] is all katakana, long marks and all, as ダンサー. */
-    private fun inKatakana(piece: Piece) = piece.surface.all { it in 'ァ'..'ヺ' || it == 'ー' }
+    private fun inKatakana(piece: Piece) = joinedKana(piece.surface, attach = true).all { it in 'ァ'..'ヺ' || it == 'ー' }
 
     /** Whether [stem], an adjective's stem of kanji and し, goes on with て or た in [next], as only a verb can. */
     private fun stemOfVerb(stem: Piece, next: Piece) = stem.kind == "形容詞" && stem.surface.length > 1 && stem.surface.last() == 'し' &&
@@ -2747,7 +2747,7 @@ internal object Readings {
     private fun sideOf(piece: Piece) = piece.surface in SIDES || endsInKanjiOrKatakana(piece)
 
     /** Whether [piece] ends in kanji or katakana, as the first half of a compound does: 反対, サーバー, 日の丸. */
-    private fun endsInKanjiOrKatakana(piece: Piece) = piece.surface.last().let { isHan(it) || it in 'ァ'..'ヺ' || it == 'ー' }
+    private fun endsInKanjiOrKatakana(piece: Piece) = joinedKana(piece.surface, attach = true).last().let { isHan(it) || it in 'ァ'..'ヺ' || it == 'ー' }
 
     private val NUMBERS = setOf("数", "数詞")
     private const val RUN_INTO = "かきくけこさしすせそたちつてとはひふへほ"
@@ -3149,7 +3149,7 @@ internal object Readings {
             val beforeCopula = if (previous?.surface in setOf("なん", "ナン")) pieces.beforeNanCopula(at - 1) else null
             val separateCopula = copula && !orphanEnding && previous?.keepsCopula(beforeCopula) != true
             val continuesEnding = ending && !afterOrphan && !separateCopula
-            val continuesWord = continuesEnding && (previous?.kind != "助詞" || orphanEnding || afterTe) && previous?.surface?.any { it != 'ー' } == true
+            val continuesWord = previous != null && continuesEnding && (previous.kind != "助詞" || orphanEnding || afterTe) && previous.kana.any { it != 'ー' }
             // An opening mark or clause break starts a phrase; a closing quote keeps the word before it.
             val phraseMark = previous != null && (previous.surface in OPENING || previous.surface in "、。，．,.！？!?；;：:…" ||
                 (previous.surface == "\"" && straightQuotes % 2 == 1) ||

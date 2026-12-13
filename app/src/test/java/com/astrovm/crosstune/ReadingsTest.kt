@@ -3528,6 +3528,37 @@ class ReadingsTest {
     }
 
     @Test
+    fun halfWidthKanaKeepTheNextWordsReadingAndBoundary() {
+        val cases = listOf(
+            Triple("食べるーけど", "食べるｰけど", "taberuu kedo"),
+            Triple("食べるーーけど", "食べるｰｰけど", "taberuuu kedo"),
+            Triple("サーバー側", "ｻｰﾊﾞｰ側", "saabaagawa"),
+            Triple("ソファ側", "ｿﾌｧ側", "sofagawa"),
+            Triple("ダンサー手を上げる", "ﾀﾞﾝｻｰ手を上げる", "dansaa te o ageru"),
+            Triple("ファン手を振る", "ﾌｧﾝ手を振る", "fan te o furu"),
+            Triple("コーヒー印", "ｺｰﾋｰ印", "koohii jirushi"),
+            Triple("ハート印", "ﾊｰﾄ印", "haato jirushi"),
+            Triple("サーバー君", "ｻｰﾊﾞｰ君", "saabaakun")
+        )
+        fun check() {
+            for ((wide, narrow, romaji) in cases) {
+                val expected = reading(wide)
+                val line = reading(narrow)
+                assertEquals(wide, romaji, expected.romanized)
+                assertEquals(narrow, expected.reading, line.reading)
+                assertEquals(narrow, expected.romanized, line.romanized)
+                assertEquals(narrow, expected.typed, line.typed)
+                assertEquals(narrow, narrow, line.parts.joinToString("") { it.text })
+                val words = Readings.words(narrow, Script.JAPANESE)
+                assertEquals(narrow, narrow, words.joinToString("") { it.text })
+                assertEquals(narrow, Readings.words(wide, Script.JAPANESE).map { it.romanized }, words.map { it.romanized })
+            }
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
     fun aMarkWithNoVoicedKanaStaysOnTheLetterThatWasTapped() {
         fun checkLines() {
             for (kana in "あんア") {

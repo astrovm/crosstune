@@ -979,7 +979,7 @@ SPELLED_AS = {"お": "うお", "え": "いえ"}
 
 # Only expand half-width kana. Applying NFKC to the entire line would also rewrite unrelated letters and symbols.
 WIDTH = {chr(code): unicodedata.normalize("NFKC", chr(code)) for code in range(ord("ｦ"), ord("ﾝ") + 1) if chr(code) != "ｰ"}
-MARKS = {mark: "\u3099" for mark in "\u3099゛ﾞ"} | {mark: "\u309a" for mark in "\u309a゜ﾟ"}
+MARKS = dict.fromkeys("\u3099゛ﾞ", "\u3099") | dict.fromkeys("\u309a゜ﾟ", "\u309a")
 VOICED_W = dict(zip("わゐゑを", "ヷヸヹヺ"))
 
 
