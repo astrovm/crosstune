@@ -30,6 +30,8 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.ResolvedTextDirection
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -158,11 +160,13 @@ private fun FittedWords(value: String, style: TextStyle, room: Int, modifier: Mo
 
 /**
  * Use word joiners only to find the breaks. A paragraph boundary puts the next word
- * on a new line without moving the character offsets Android uses for accessibility.
+ * on a new line without moving the character offsets Android uses for accessibility,
+ * while keeping the original paragraph direction across synthetic breaks.
  */
 private fun valueAtBreaks(value: String, measured: String, lines: TextLayoutResult): AnnotatedString = buildAnnotatedString {
     append(value)
     var start = 0
+    var paragraphStart = 0
     var end = 0
     var at = 0
     for (line in 1 until lines.lineCount) {
@@ -171,12 +175,26 @@ private fun valueAtBreaks(value: String, measured: String, lines: TextLayoutResu
             at++
         }
         if (end > start && value[end - 1] != '\n') {
-            addStyle(ParagraphStyle(), start, end)
+            addStyle(paragraphStyle(value, start, end, lines, paragraphStart), start, end)
             start = end
+            paragraphStart = at
         }
     }
-    addStyle(ParagraphStyle(), start, value.length)
+    addStyle(paragraphStyle(value, start, value.length, lines, paragraphStart), start, value.length)
 }
+
+private fun paragraphStyle(value: String, start: Int, end: Int, lines: TextLayoutResult, measuredStart: Int): ParagraphStyle =
+    if ('\n' in value.subSequence(start, end)) {
+        ParagraphStyle()
+    } else {
+        ParagraphStyle(
+            textDirection = if (lines.getParagraphDirection(measuredStart) == ResolvedTextDirection.Rtl) {
+                TextDirection.Rtl
+            } else {
+                TextDirection.Ltr
+            }
+        )
+    }
 
 /** Between a label and the value under it. */
 private val STACKED_GAP = 2.dp
@@ -195,9 +213,13 @@ internal fun LabelText(text: String, style: TextStyle, modifier: Modifier = Modi
 @Composable
 internal fun SettingLabel(text: String, style: TextStyle, modifier: Modifier = Modifier) {
     if (needsKoreanBreaks(text)) {
-        val widthOf = rememberTextWidth()
-        val widths = remember(text, style, widthOf) {
-            LabelWidths(text.split(' ').maxOf { widthOf(it, style) }, widthOf(text, style))
+        val measurer = rememberTextMeasurer()
+        val widths = remember(text, style, measurer) {
+            LabelWidths(
+                word = text.split(' ').fold(0) { widest, word -> maxOf(widest, measurer.measure(word, style).size.width) },
+                whole = measurer.measure(text, style).size.width,
+                heightAt = { width -> measurer.measure(text, style, constraints = Constraints(maxWidth = width)).size.height }
+            )
         }
         Layout(modifier = modifier, measurePolicy = widths, content = {
             BoxWithConstraints(propagateMinConstraints = true) {
@@ -215,9 +237,11 @@ internal fun SettingLabel(text: String, style: TextStyle, modifier: Modifier = M
 }
 
 /** A row asks how much space to leave before the label knows its width. BoxWithConstraints cannot answer that itself. */
-private class LabelWidths(private val word: Int, private val whole: Int) : MeasurePolicy {
+private class LabelWidths(private val word: Int, private val whole: Int, private val heightAt: (Int) -> Int) : MeasurePolicy {
     override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = word
     override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = whole
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = heightAt(width)
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int) = heightAt(width)
 
     override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
         val label = measurables.single().measure(constraints)
