@@ -19,13 +19,11 @@
 # refresh it after many new dependencies: delete seed/ with no build running, and the next build that
 # succeeds makes it again.
 #
-# GRADLE_BOX_MEMORY is each build's limit in GiB, 16 by default: :app:ci holds about 13 at its peak,
-# between Gradle, the Kotlin compiler and the tests. Below 15 GiB only one test process runs at a
-# time. A few test classes (--tests) hold up to 6, so 7 is enough for them. Builds
-# run side by side while what they ask for, added up, fits in three quarters of the RAM, and one
-# always runs: three that ask for 7 run beside each other where one that asks for 16 runs alone. Each
-# gets the share of the CPUs that its memory is of that. GRADLE_BOX_SLOTS can lower how many run at
-# once, never raise it: every checkout shares the machine, so more than fit would run it out of memory.
+# All builds in this queue share half the host's RAM. GRADLE_BOX_MEMORY asks for whole GiB per
+# build (default 16). A request over budget runs alone at the cap. :app:ci holds about
+# 13 GiB at its peak. Below 15 GiB only one test process runs at a time. A few test classes
+# (--tests) hold up to 6 GiB, so 7 is enough. On a 32 GiB host two such builds fit together.
+# Each gets its share of the CPUs. GRADLE_BOX_SLOTS can lower how many run at once.
 #
 # A machine out of memory stalls a build so long that a test times out and looks broken (Issue #852).
 # So a build waits to start while every task on the machine waited on memory for more than
@@ -37,10 +35,8 @@
 # GiB, slows a build down once it holds that much, as the kernel takes pages back. Both show how a test
 # does on a busy machine, without making the machine busy. Neither changes the slots.
 #
-# On a Mac the box runs in podman's machine, which has to be on (`podman machine start`), so the memory
-# and the CPUs it can have are that machine's, not the Mac's (`podman machine set --memory` gives it more).
-# A box asking for more than is there gets what is there, and is told. Nothing here needs GNU's tools or a
-# newer bash than the Mac's own: locks are taken through python3, which is needed anyway.
+# On a Mac start the VM first (`podman machine start`). Builds share its CPUs and the smaller of
+# its memory and half the Mac's RAM. The Mac's own bash works. Locks use python3.
 #
 # On Apple Silicon the box builds and runs a Linux amd64 image, for Robolectric. Point GRADLE_BOX_ANDROID_HOME
 # at an Android SDK of its own with Linux tools: fill it with sdkmanager and REPO_OS_OVERRIDE=linux. With it
@@ -320,30 +316,40 @@ reap_late_boxes() {
 }
 
 memory=${GRADLE_BOX_MEMORY:-16}
-limit=${memory}g
+if [[ ! $memory =~ ^[1-9][0-9]{0,8}$ ]]; then
+    echo "gradle-box: GRADLE_BOX_MEMORY must be a positive whole number of GiB (up to 9 digits)" >&2
+    exit 1
+fi
+# Round down only after halving the host RAM. A Podman VM may already be smaller than that.
 if [[ -z $machine ]]; then
-    ram=$(awk '/^MemTotal/ { print int($2 / 1048576 + 0.5) }' "$meminfo")
+    available=$(awk '$1 == "MemTotal:" { print int($2 / 2048) }' "$meminfo")
     cores=$(nproc)
 else
-    # In MiB and rounded down, as a box asking for a byte more than the machine has isn't started.
+    host_bytes=$(sysctl -n hw.memsize)
+    available=$((host_bytes / 2097152))
     there=$((${machine% *} / 1048576))
-    ram=$((there / 1024))
     cores=${machine#* }
-    # All of a small machine goes to the one build: it is there for nothing else.
-    if ((memory * 1024 > there)); then
-        echo "gradle-box: podman's machine has $(awk -v mib="$there" 'BEGIN { printf "%.1f", mib / 1024 }') GiB, so the build gets that, not $memory. A full build needs more: podman machine set --memory" >&2
-        limit=${there}m
-        memory=$ram
-        ((memory >= 1)) || memory=1
-    fi
+    ((available <= there)) || available=$there
 fi
-# What every build together may ask for. One that asks for more than that still runs, alone.
-budget=$((ram * 3 / 4))
-((budget >= memory)) || budget=$memory
+if [[ ! $available =~ ^[1-9][0-9]*$ ]]; then
+    echo "gradle-box: cannot determine a positive memory budget in MiB" >&2
+    exit 1
+fi
+# Tickets use whole GiB across checkouts. A capped build takes the entire queue, even below 1 GiB.
+budget=$((available / 1024))
+((budget >= 1)) || budget=1
 # No more builds than fit at 1 GiB each, however small they ask.
 slots=${GRADLE_BOX_SLOTS:-$budget}
 ((slots <= budget)) || slots=$budget
 ((slots >= 1)) || slots=1
+limit=${memory}g
+if ((memory * 1024 > available)); then
+    echo "gradle-box: limiting the build to $available MiB (requested $memory GiB)" >&2
+    limit=${available}m
+    memory=$budget
+    # A waiter may have a larger VM or an older budget. The ticket alone rounds down fractional GiB.
+    slots=1
+fi
 cpus=$((cores * memory / budget))
 # With the builds at once held to fewer than fit, each has the room of those that don't run.
 ((cpus >= cores / slots)) || cpus=$((cores / slots))
