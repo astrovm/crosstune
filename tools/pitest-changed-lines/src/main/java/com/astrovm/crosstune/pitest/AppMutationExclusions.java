@@ -265,19 +265,19 @@ final class AppMutationExclusions {
         place("PracticeScreen.kt", "PracticeScreenKt", "Done$lambda$0", 535, 546, "Spacer(Modifier.weight(1f))", "Spacer(Modifier.weight(1f))", "78fb7fc988b7"),
         place("PracticeScreen.kt", "PracticeScreenKt", "Done$lambda$1$1$0$0", 557, "AppIcon(R.drawable.ic_play, contentDescription = null, modif", "c60366b41754"),
         place("PracticeScreen.kt", "PracticeScreenKt", "Grades$lambda$1", 310, "val dark = MaterialTheme.colorScheme.surface.luminance() < 0", "45d324228924"),
-        place("Readings.kt", "Readings", "classical", 2214, "return if (over.length > 1 && over.last() == 'れ' && after ==", "99cc1b45c03a"),
-        place("Readings.kt", "Readings", "findKanji$lambda$1", 2480, "generateSequence(line.indexOf(kanji).takeIf { it >= 0 }) { l", "8400a344613e"),
-        place("Readings.kt", "Readings", "isKana", 3101, "fun isKana(c: Char) = c in 'ぁ'..'ゟ' || c in '゠'..'ヿ'", "fa4fe75e6288"),
-        place("Readings.kt", "Readings", "knownToday", 971, "val token = tokens.first { at < it.position + it.surface.len", "cd2bbd0eea43"),
-        place("Readings.kt", "Readings", "mixed", 1149, 1154, "while (i < ours.size && j < theirs.size) {", "while (a.last().end != b.last().end) if (a.last().end < b.la", "697ab2f9b115"),
-        place("Readings.kt", "Readings", "modernPiece", 1037, "start <= change && change < ends[i] && writtenToday(line, at", "00a690e155da"),
-        place("Readings.kt", "Readings", "okurigana", 823, 826, "while (i < pieces.size && j < theirs.size) {", "while (a.last().end != b.last().end) if (a.last().end < b.la", "f5fc80ff8324"),
-        place("Readings.kt", "Readings", "said$lambda$3", 3243, "val start = if (starts[i] == 'ㄹ' && heard(ends.getOrElse(i -", "1e11e0ed67cb"),
-        place("Readings.kt", "Readings", "spelled", 1124, 1127, "val there = spelling.getOrElse(at) { ' ' }", "kana == 'ー' && out.isNotEmpty() -> LONG[romaji(out.last().to", "3773b29c6ab1"),
-        place("Readings.kt", "Readings", "stemOfVerb", 2332, "private fun stemOfVerb(stem: Piece, next: Piece) = stem.kind", "f139c521de2e"),
-        place("Readings.kt", "Readings", "withGiven", 1276, 1281, "val cut = reading.end - at - (part.text.length - rest.text.l", "if (rest.text.isNotEmpty()) out += rest", "16c939286639"),
-        place("Readings.kt", "Readings", "writtenToday", 944, "return (maxOf(0, at - longest + 1)..at).any { from ->", "368651e6beba"),
-        place("Readings.kt", "Readings$OldKana", "<init>", 993, "val longest = modern.maxOf { it.length }", "cb734c176c77"),
+        place("Readings.kt", "Readings", "classical", 2605, "return if (over.length > 1 && over.last() == 'れ' && after ==", "99cc1b45c03a"),
+        place("Readings.kt", "Readings", "findKanji$lambda$1", 2877, "generateSequence(line.indexOf(kanji).takeIf { it >= 0 }) { l", "8400a344613e"),
+        place("Readings.kt", "Readings", "isKana", 3524, "fun isKana(c: Char) = c in 'ぁ'..'ゟ' || c in '゠'..'ヿ'", "bb975e134821"),
+        place("Readings.kt", "Readings", "knownToday", 1059, "val token = tokens.first { at < it.position + it.surface.len", "cd2bbd0eea43"),
+        place("Readings.kt", "Readings", "mixed", 1237, 1242, "while (i < ours.size && j < theirs.size) {", "while (a.last().end != b.last().end) if (a.last().end < b.la", "697ab2f9b115"),
+        place("Readings.kt", "Readings", "modernPiece", 1125, "start <= change && change < ends[i] && writtenToday(line, at", "00a690e155da"),
+        place("Readings.kt", "Readings", "okurigana", 911, 914, "while (i < pieces.size && j < theirs.size) {", "while (a.last().end != b.last().end) if (a.last().end < b.la", "f5fc80ff8324"),
+        place("Readings.kt", "Readings", "said$lambda$3", 3694, "val start = if (starts[i] == 'ㄹ' && heard(ends.getOrElse(i -", "1e11e0ed67cb"),
+        place("Readings.kt", "Readings", "spelled", 1212, 1215, "val there = spelling.getOrElse(at) { ' ' }", "kana == 'ー' && out.isNotEmpty() -> LONG[romaji(out.last().to", "3773b29c6ab1"),
+        place("Readings.kt", "Readings", "stemOfVerb", 2729, "private fun stemOfVerb(stem: Piece, next: Piece) = stem.kind", "f139c521de2e"),
+        place("Readings.kt", "Readings", "withGiven", 1377, 1382, "val cut = reading.end - at - (part.text.length - rest.text.l", "if (rest.text.isNotEmpty()) out += rest", "16c939286639"),
+        place("Readings.kt", "Readings", "writtenToday", 1032, "return (maxOf(0, at - longest + 1)..at).any { from ->", "368651e6beba"),
+        place("Readings.kt", "Readings$OldKana", "<init>", 1081, "val longest = modern.maxOf { it.length }", "cb734c176c77"),
         place("ReminderBell.kt", "ReminderBellKt", "ReminderBell$lambda$6", 77, 78, "AppIcon(icon, contentDescription = null, modifier = Modifier", "Spacer(Modifier.width(8.dp))", "384f9f44cd59"),
         place("RootShell.kt", "RootShell", "getRoot", 18, "override val root = true", "3d9a5a215633"),
         place("RootShell.kt", "RootShell$1", "invoke", 13, "private val fileExists: (File) -> Boolean = File::exists,", "ec783a143f0d"),
@@ -489,38 +489,38 @@ final class AppMutationExclusions {
         String boundary = "changed conditional boundary";
         if (owner.equals("com/astrovm/crosstune/Readings$OldKana")) {
             // The longest word is as long whichever of two as long is kept.
-            return method.equals("<init>") && change.equals(boundary) && line == 993;
+            return method.equals("<init>") && change.equals(boundary) && line == 1081;
         }
         if (!owner.equals("com/astrovm/crosstune/Readings")) return false;
         return switch (method) {
             // Both dictionaries' pieces cover the whole line and are walked to the same place, so neither list runs out
             // first, and two ends compared there are never equal.
-            case "okurigana" -> change.equals(boundary) && (line == 823 || line == 826);
-            case "mixed" -> change.equals(boundary) && (line == 1149 || line == 1154);
+            case "okurigana" -> change.equals(boundary) && (line == 911 || line == 914);
+            case "mixed" -> change.equals(boundary) && (line == 1237 || line == 1242);
             // A start further back leaves no room for a spelling that reaches the kana.
-            case "writtenToday" -> change.equals("Replaced integer addition with subtraction") && line == 944;
+            case "writtenToday" -> change.equals("Replaced integer addition with subtraction") && line == 1032;
             // A changed kana never starts a word, as that is turned down above, so the word before never ends there.
-            case "knownToday" -> change.equals(boundary) && line == 971;
+            case "knownToday" -> change.equals(boundary) && line == 1059;
             // These change only a word said starting with a long mark, or with a ず or じ spelled づ or ぢ, and no word is.
-            case "spelled" -> change.equals(boundary) && (line == 1124 && index == 57 || line == 1127 && index == 110);
+            case "spelled" -> change.equals(boundary) && (line == 1212 && index == 57 || line == 1215 && index == 110);
             // What is left after a reading's cut joins the brackets before it, written with no reading.
             // Each given reading ends a part, as the pieces are cut there, so the cut is the whole part either way: only the
             // first and last subtractions of the cut. The middle one, what is cut already, makes the cut too short.
-            case "withGiven" -> change.equals(boundary) && line == 1281
-                || change.equals("Replaced integer subtraction with addition") && line == 1276 && (index == 136 || index == 144);
+            case "withGiven" -> change.equals(boundary) && line == 1382
+                || change.equals("Replaced integer subtraction with addition") && line == 1377 && (index == 136 || index == 144);
             // A kanji found again is found past the one before, never at the start.
-            case "findKanji$lambda$1" -> change.equals(boundary) && line == 2480;
+            case "findKanji$lambda$1" -> change.equals(boundary) && line == 2877;
             // A syllable has no syllable after the last one.
-            case "said$lambda$3" -> change.equals(boundary) && line == 3243 && index == 23;
+            case "said$lambda$3" -> change.equals(boundary) && line == 3694 && index == 23;
             // The first range of kana ends where the second starts, so the letter the first gains is kana already.
-            case "isKana" -> change.equals(boundary) && line == 3101 && index == 8;
+            case "isKana" -> change.equals(boundary) && line == 3524 && index == 8;
             // Each token starts and ends where a letter or a pair of the old spelling starts. A pair's change is at its
             // second letter, never there, and a changed ひ, ふ or へ that starts a token is turned down above.
-            case "modernPiece" -> change.equals(boundary) && line == 1037;
+            case "modernPiece" -> change.equals(boundary) && line == 1125;
             // Kana over kanji that are only れ would be a kanji read as れ alone, and neither dictionary reads one so.
-            case "classical" -> change.equals(boundary) && line == 2214;
+            case "classical" -> change.equals(boundary) && line == 2605;
             // No adjective in either dictionary, nor one the readings make, is a single letter.
-            case "stemOfVerb" -> change.equals(boundary) && line == 2332;
+            case "stemOfVerb" -> change.equals(boundary) && line == 2729;
             default -> false;
         };
     }
