@@ -77,6 +77,16 @@ class MatcherEditionsTest {
     private val deezerSong = """[{"title":"Song","artist":{"id":1,"name":"Artist"},"album":{"title":"Album"},"duration":240}]"""
 
     @Test
+    fun aDeezerNamesakeCannotExtendTheLinkPastTwiceItsLength() {
+        val long = listOf(row("Song", "Artist • Album • 4:00", "long0000000"))
+        fun open(length: Long?) = opens(song.copy(lengthMs = length), long, emptyList(), "", deezerSong)
+        assertEquals(null, open(90_000))
+        assertEquals(null, open(119_999))
+        assertEquals("long0000000", open(120_000))
+        assertEquals("long0000000", open(null))
+    }
+
+    @Test
     fun anExplicitAndACleanEditionOpenTheFirstAsMainDidWhereAppleCantTellThemApart() {
         val video = listOf(row("Artist - Song (Official Video)", "Artist • 10M views • 4:05", "video000000"))
         assertEquals("explicit000", opens(song, explicitFirst, emptyList(), bothAtApple, deezerSong))

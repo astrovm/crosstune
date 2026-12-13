@@ -1,5 +1,6 @@
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -38,7 +39,7 @@ class Services:
             artist = url.split("term=")[1].split("&")[0].replace("+", " ")
             store = url.split("country=")[1].split("&")[0]
             name = "偽の歌" if store == "JP" else "Fake Song"
-            return {"results": [{"kind": "song", "trackId": len(artist), "artistId": len(artist), "artistName": artist,
+            return {"results": [{"kind": "song", "trackId": 8 if store == "JP" else len(artist), "artistId": len(artist), "artistName": artist,
                                  "trackName": name, "collectionName": "Fake Album", "trackTimeMillis": 90_000}]}
         if url == collect.YTM_SEARCH:
             if body["params"] != collect.YTM_SONGS:
@@ -59,6 +60,17 @@ class CollectTest(unittest.TestCase):
             except SystemExit as stop:
                 return services.song_searches, str(stop.code), os.path.exists(os.path.join(out, "songs.json"))
             return services.song_searches, None, os.path.exists(os.path.join(out, "songs.json"))
+
+    def test_the_same_artist_and_duration_do_not_give_a_regional_track_the_us_id(self):
+        services = Services(lambda _: shelf("偽の歌"))
+        with tempfile.TemporaryDirectory() as out, patch.object(collect, "ARTISTS", ["Band"]), \
+                patch.object(collect, "fetch", services.fetch), patch.object(sys, "argv", ["collect.py", out]), \
+                contextlib.redirect_stderr(io.StringIO()):
+            collect.main()
+            with open(os.path.join(out, "songs.json"), encoding="utf-8") as kept:
+                [song] = json.load(kept)
+        self.assertEqual(4, song["id"])
+        self.assertEqual([{"store": "JP", "trackId": 8, "title": "偽の歌", "artist": "Band", "album": "Fake Album"}], song["native"])
 
     def test_rows_are_counted_in_a_songs_shelf_only(self):
         self.assertEqual(0, collect.song_rows(NO_RESULTS))

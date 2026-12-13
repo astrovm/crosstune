@@ -607,6 +607,23 @@ class PrepareTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "does not match index 1"):
                 replay.prepare(out)
 
+    def test_regional_tracks_keep_their_ids_and_an_old_capture_cannot_prove_a_match(self):
+        with tempfile.TemporaryDirectory() as out:
+            [legacy] = LEMON["native"]
+            native = [dict(legacy, trackId=8), dict(legacy, trackId=7, title="レモン"), dict(legacy, store="KR")]
+            song = dict(LEMON, id=7, artistId=42, album="Lemon", lengthMs=255_000, editionsMs=[255_000, 260_000],
+                        query="Lemon Kenshi Yonezu", native=native)
+            with open(os.path.join(out, "songs.json"), "w", encoding="utf-8") as kept:
+                json.dump([song], kept)
+            with contextlib.redirect_stderr(io.StringIO()):
+                replay.prepare(out)
+            with open(os.path.join(out, "replay.json"), encoding="utf-8") as kept:
+                [prepared] = json.load(kept)
+            track = {"trackId": 8, "trackName": "Lemon", "artistName": "米津玄師", "collectionName": "Lemon - Single",
+                     "trackTimeMillis": 255_000}
+            self.assertEqual({"JP": [track, dict(track, trackId=7, trackName="レモン")]}, prepared["native"])
+            self.assertEqual([7, None], [row.get("trackId") for row in prepared["us"]])
+
     def test_deezer_keeps_artist_names_from_raw_and_compact_captures(self):
         with tempfile.TemporaryDirectory() as out:
             raw = {"title": "Peace Sign", "title_short": "Peace Sign", "artist": {"id": 5289039, "name": "Kenshi Yonezu"}, "duration": 237}

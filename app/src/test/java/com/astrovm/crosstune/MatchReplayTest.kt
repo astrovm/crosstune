@@ -50,6 +50,20 @@ class MatchReplayTest {
     }
 
     @Test
+    fun regionalLookupsReturnOnlyTheRequestedTrackEvenWhenItComesSecond() {
+        val us = JSONObject().put("trackId", 7).put("artistId", 23)
+        val other = JSONObject().put("trackId", 8).put("artistId", 23)
+        val native = JSONObject().put("KR", JSONArray().put(other))
+        val song = JSONObject().put("us", JSONArray().put(us)).put("native", native)
+        val request = Request.Builder().url("https://itunes.apple.com/lookup?id=7&country=KR").build()
+        fun results(names: Boolean) = JSONObject(answer(request, song, emptyMap(), names, false).body.string()).getJSONArray("results")
+        assertEquals(0, results(true).length())
+        native.getJSONArray("KR").put(JSONObject().put("trackId", 7).put("artistName", "가짜밴드"))
+        assertEquals("가짜밴드", results(true).getJSONObject(0).getString("artistName"))
+        assertEquals(0, results(false).length())
+    }
+
+    @Test
     fun artistLookupsAreIndependentOfWhetherTheStoreHasTheSong() {
         val us = JSONObject().put("trackId", 7).put("artistId", 23)
         val song = JSONObject().put("us", JSONArray().put(us))
