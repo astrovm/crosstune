@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -942,6 +943,50 @@ class PlayQueueTest {
     }
 
     @Test
+    fun aConsumedSpotifySkipCannotAdvanceAgainFromTheOldSong() {
+        val queue = queue()
+        val playback = queue.skipping(phone)
+        runBlocking { queue.play(tracks.take(3), MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
+        phone.playing.value = spotifyPlayer()
+        phone.sessionSongs[0] = tracks.first()
+        spotifyPlays("Song 1", 3)
+        playback.skip(tracks.first(), true, session = 0)
+        // The lyrics' unbound control on the old song cannot take the list past song two.
+        playback.skipFrom(1)
+        assertEquals(listOf(spotify to linkOf(tracks[1])), phone.opened)
+    }
+
+    @Test
+    fun aMissingLinkReturnedAsTheSpotifyListStopsOrALateLinkAfterItsReplacedIsIgnored() {
+        val errors = mutableListOf<Throwable>()
+        val watched = CoroutineScope(scope.coroutineContext + CoroutineExceptionHandler { _, error -> errors += error })
+        for (replace in listOf(false, true)) {
+            lateinit var queue: PlayQueue
+            val requested = mutableListOf<MusicMetadata>()
+            queue = PlayQueue(phone, { _, _ -> null }, { _, song ->
+                requested += song
+                if (replace) {
+                    val other = tracks.takeLast(2)
+                    runBlocking { queue.play(other, MusicService.SPOTIFY, spotify, 1, other.take(1)) }
+                    linkOf(song)
+                } else {
+                    queue.stop()
+                    null
+                }
+            }, file, watched, Dispatchers.Unconfined)
+            runBlocking { queue.play(tracks.take(3), MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
+            phone.playing.value = spotifyPlayer()
+            phone.sessionSongs[0] = tracks.first()
+            queue.skipping(phone).skip(tracks.first(), true, session = 0)
+            assertEquals(listOf(tracks[1]), requested)
+            assertEquals(emptyList<Throwable>(), errors)
+            assertTrue(phone.opened.isEmpty())
+            assertEquals(replace, file.exists())
+            queue.stop()
+        }
+    }
+
+    @Test
     fun aNewSongDuringTheSpotifySkipLookupIsLeftAlone() {
         val lookup = CompletableDeferred<String?>()
         val queue = PlayQueue(phone, { _, _ -> null }, { _, _ -> lookup.await() }, file, scope, Dispatchers.Unconfined)
@@ -954,6 +999,7 @@ class PlayQueueTest {
         spotifyPlays("My pick", 27)
         lookup.complete(linkOf(tracks[1]))
         assertTrue(phone.opened.isEmpty())
+        assertFalse(file.exists())
         assertTrue(phone.skips.isEmpty())
     }
 

@@ -316,16 +316,19 @@ internal class PlayQueue(
         val song = queue.tracks.getOrNull(queue.to) ?: return stop()
         at = -1
         val from = if (queue.service.playsAskedSongs) playback.plays(queue.app).first() else null
-        save(queue.copy(to = queue.to + 1, part = listOf(song), first = null, heard = emptySet()))
+        val part = listOf(song)
+        save(queue.copy(to = queue.to + 1, part = part, first = null, heard = emptySet()))
         val link = linkOf(queue.service, song)
         if (queue.service.playsAskedSongs) {
             if (from != null && from.overriddenBy(playback.plays(queue.app).first())) return stop()
             if (!playback.playSong(song, queue.app, link)) stop()
             return
         }
-        // A different session or song may have taken over during the lookup.
+        // Keep any reordering, but leave a replacement list or a different session alone.
+        val current = playing ?: return
+        if (current.part !== part) return
         if (!stillCurrent()) return stop()
-        if (link == null) return playSong(checkNotNull(playing), stillCurrent)
+        if (link == null) return playSong(current, stillCurrent)
         openSong(queue, song, link)
     }
 
