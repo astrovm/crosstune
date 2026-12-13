@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -53,7 +54,7 @@ class LicensePageTest {
     private fun show() {
         val cache = LicenseCache()
         cache.words("en")
-        cache.make(Notices.all.first())
+        Notices.all.take(3).forEach(cache::make)
         compose.setContent {
             back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
             LocalInputModeManager.current.requestInputMode(InputMode.Keyboard)
@@ -166,6 +167,26 @@ class LicensePageTest {
         compose.runOnIdle { back.onBackPressed() }
         compose.waitForIdle()
         row("JMdict").assertIsFocused().assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-w411dp-h891dp", fontScale = 1f)
+    fun backClosesTheFocusedWorkFirstAndReturnsToEachRowInTurn() {
+        show()
+        fun focus(name: String) {
+            list().performScrollToNode(hasText(name) and hasClickAction())
+            row(name).requestFocus().assertIsFocused()
+        }
+        focus("Kuromoji")
+        press(Key.DirectionCenter)
+        focus("IPADIC")
+        press(Key.DirectionCenter)
+        focus("Kuromoji")
+        for (name in listOf("Kuromoji", "IPADIC")) {
+            compose.runOnIdle { back.onBackPressed() }
+            compose.waitForIdle()
+            row(name).assertIsFocused().assertIsDisplayed()
+        }
     }
 
     @Test

@@ -1291,6 +1291,45 @@ class FixBarRoomTest {
         back().assertIsNotDisplayed()
     }
 
+    @Test
+    @Config(qualifiers = "en-w320dp-h380dp", fontScale = 1f)
+    fun aLazyPageKeepsTheRoomAboveNavigationAndFollowsItsNewList() {
+        val keeps = mutableStateOf(0)
+        val other = mutableStateOf(false)
+        val title = mutableStateOf("One")
+        val lead = mutableStateOf(false)
+        val first = mutableStateOf("First")
+        showContent {
+            CrosstuneTheme {
+                val one = rememberLazyListState()
+                val two = rememberLazyListState()
+                val text = first.value
+                val icon: @Composable () -> Unit = if (lead.value) { { Text("Up") } } else { { BackIcon() } }
+                LazyPage(title.value, icon, if (other.value) two else one, keeps.value) {
+                    item { Text(text) }
+                    items(30) { Text("Row $it", Modifier.height(48.dp)) }
+                }
+            }
+        }
+        assertFalse(inThePage(back()))
+        // The 24 dp navigation bar is already out of the room the list can use.
+        keeps.value = page().height.toInt() + 1
+        compose.waitForIdle()
+        assertTrue(inThePage(back()))
+        scrollPage(200f)
+        back().assertIsNotDisplayed()
+        other.value = true
+        compose.waitForIdle()
+        back().assertIsDisplayed()
+        compose.onNodeWithText("First").assertIsDisplayed()
+        first.value = "Next"
+        compose.onNodeWithText("Next").assertIsDisplayed()
+        title.value = "Two"
+        compose.onNodeWithText("Two").assertIsDisplayed()
+        lead.value = true
+        compose.onNodeWithText("Up").assertIsDisplayed()
+    }
+
     private fun back() = compose.onNode(hasContentDescription(string(R.string.back_button)))
 
     @Composable
