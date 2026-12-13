@@ -693,6 +693,8 @@ async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: stri
     }
     if (url !== undefined) found.push({ url, lengthMs: lengthMsOf(details[details.length - 1] ?? "") });
   }
-  // An exact match anywhere in the results beats a close one at the top.
-  return asLongAs(metadata, found, (row) => row.lengthMs)?.url;
+  // A radio edit may find only the album track. A row over twice as long needs more than a matching name.
+  const wanted = metadata.lengthMs;
+  const eligible = isSong && wanted ? found.filter(({ lengthMs }) => (lengthMs ?? wanted) - wanted <= Math.max(wanted, SAME_LENGTH_MS)) : found;
+  return asLongAs(metadata, eligible, (row) => row.lengthMs)?.url;
 }
