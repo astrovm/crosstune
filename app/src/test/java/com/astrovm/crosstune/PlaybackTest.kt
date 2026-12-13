@@ -5271,6 +5271,9 @@ class PlaybackTest {
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Song - Live", "Fake Artist"))
         assertEquals("Fake Song - Live", playback.nowPlaying()?.metadata?.title)
+        ShadowMediaSessionManager.reset()
+        shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Artist - ", "Fake Artist"))
+        assertEquals("Fake Artist", playback.nowPlaying()?.metadata?.title)
     }
 
     @Test
@@ -5285,6 +5288,35 @@ class PlaybackTest {
         assertEquals(240_000L, song.lengthMs)
         assertEquals(240_000L, followed(song).last()?.durationMs)
         assertEquals(240_000L, followed(heard).last()?.durationMs)
+    }
+
+    @Test
+    fun aSessionThatNamesNoArtistGivesNoRecordingOfTheSong() {
+        allow()
+        sounding()
+        val app = "org.example.player"
+        shadowOf(sessions).addController(player(app, "Player", "Fake Song", null))
+        val track = MusicMetadata("Fake Song", "Fake Artist")
+        // Asked for by name, the session has the song, but with no one named as its artist it names no recording of it.
+        assertEquals(app, playback.appFor(track)?.packageName)
+        assertNull(playback.recording(track))
+    }
+
+    @Test
+    fun aSessionWithNothingNamedIsFollowedWithNoLengthAndAsNoVideo() {
+        allow()
+        sounding()
+        val app = "org.example.player"
+        val untitled = player(app, "Player", "", null)
+        shadowOf(untitled).setMetadata(null)
+        shadowOf(sessions).addController(untitled)
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(MusicMetadata("", "", unnamed = true), app).collect { seen += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        val followed = checkNotNull(seen.last())
+        assertEquals(app, followed.appPackage)
+        assertNull(followed.durationMs)
+        assertFalse(followed.video)
     }
 
     @Test
