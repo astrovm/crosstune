@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import com.astrovm.crosstune.ui.theme.Palette
 import org.junit.Assert.assertEquals
@@ -33,6 +34,21 @@ class SettingsWholeValuesTest {
         assertEquals(listOf("ChatGPT"), linesOf("ChatGPT"))
         assertEquals(listOf("カラー"), linesOf("カラー"))
         checkBreaks("アプリ情報")
+    }
+
+    @Test
+    fun aPageWithAnAddressKeepsItsTitleAndLeavesRoomForTheArrow() {
+        val email = "a.long.email.address@example.com"
+        settings("ja", 200, 5, email = email)
+        val title = layoutOf("ChatGPT")
+        val address = layoutOf(email)
+        assertEquals(listOf("ChatGPT"), linesOf(title))
+        assertTrue(address.getLineEnd(0, visibleEnd = true) > 0)
+        // The row keeps the arrow and both insets even with a long address.
+        val room = with(title.layoutInput.density) { (200 - 2 * 20 - 20).dp.roundToPx() }
+        assertTrue(address.size.width > room / 2)
+        assertTrue(address.size.width <= room)
+        assertTrue(title.size.width <= room)
     }
 
     @Test
@@ -113,12 +129,12 @@ class SettingsWholeValuesTest {
         }
     }
 
-    private fun settings(locale: String, width: Int, links: Int, disabledVisuals: Int = 0) {
+    private fun settings(locale: String, width: Int, links: Int, disabledVisuals: Int = 0, email: String? = null) {
         RuntimeEnvironment.setQualifiers("$locale-w${width}dp-h2400dp-420dpi")
         RuntimeEnvironment.setFontScale(2f)
         val intercepted = MusicService.entries.filter { it.canBeSource && it.opensTappedLinks }.take(links).toSet()
         val off = milkdropPresets(RuntimeEnvironment.getApplication().assets).take(disabledVisuals).toSet()
-        val state = UiState(palette = Palette.VIOLET, intercepted = intercepted, visualsSettings = VisualsSettings(off = off))
+        val state = UiState(palette = Palette.VIOLET, intercepted = intercepted, visualsSettings = VisualsSettings(off = off), chatGpt = ChatGptState(email = email))
         compose.setContent {
             CrosstuneTheme { SettingsScreen(state, ScreenActions(), onBack = {}) }
         }

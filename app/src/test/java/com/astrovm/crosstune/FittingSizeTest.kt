@@ -165,6 +165,9 @@ class FittingSizeTest {
         for (text in listOf("App-Sprache", "YouTube에서 재생", "한국어 (韓國語)")) {
             assertEquals(text, joinValueWords(text))
         }
+        val names = "Nederlands, 日本語, 한국어"
+        assertEquals("Nederlands, " + joinValueWords("日本語") + ", 한국어", joinValueWords(names))
+        assertTrue(WORD_JOINER in joinValueWords(names))
         val chinese = joinValueWords("在 YouTube Music 中播放")
         assertEquals("在 YouTube Music 中播${WORD_JOINER}放", chinese)
     }
