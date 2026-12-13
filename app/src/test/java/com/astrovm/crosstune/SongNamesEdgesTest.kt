@@ -39,12 +39,14 @@ class SongNamesEdgesTest {
                 assertFalse(credit, SongNames.artists(credit).contains(SongNames.normalize(piece)))
             }
             assertEquals(band, SongNames.leadArtist("$band [with Guest]"))
+            assertEquals(band, SongNames.firstArtist("$band [with Guest]"))
             assertEquals(band, SongNames.firstArtist("$band / Guest"))
             assertEquals("Fake Duo", SongNames.leadArtist("Fake Duo feat. $band"))
         }
         assertEquals(listOf("AC/DC", "Simon & Garfunkel"), SongNames.artistNames("AC/DC & Simon & Garfunkel"))
         assertEquals(listOf("A", "CDC"), SongNames.artistNames("A/CDC"))
         assertTrue(SongNames.sameArtist("Guest", "AC/DC [with Guest]"))
+        assertEquals(setOf("acdc", "guest", "acdcwithguest"), SongNames.artists("AC/DC [with Guest]", "AC/DC"))
         assertTrue(SongNames.sameArtist("Y", "X/Y"))
     }
 
@@ -472,7 +474,7 @@ class SongNamesEdgesTest {
         assertEquals(setOf("acdc", "acdcacdc"), SongNames.artists("AC/DC, AC/DC", "AC/DC"))
         // A name it holds that a conjunction joins is whole too; other names are split as ever.
         assertEquals(setOf("zionylennox", "q", "zionylennoxq"), SongNames.artists("Zion y Lennox & Q", "Zion y Lennox"))
-        assertEquals(setOf("simon", "garfunkel", "simongarfunkel"), SongNames.artists("Simon & Garfunkel", "Other"))
+        assertEquals(setOf("simongarfunkel"), SongNames.artists("Simon & Garfunkel", "Other"))
         assertEquals(SongNames.artists("A & B"), SongNames.artists("A & B", null))
         assertEquals(SongNames.artists("A & B"), SongNames.artists("A & B", " "))
         assertEquals("acdc", SongNames.wholeArtist("The AC/DC"))

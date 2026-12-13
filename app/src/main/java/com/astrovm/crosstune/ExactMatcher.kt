@@ -874,13 +874,15 @@ internal class ExactMatcher(
             }.also { cutOff.cancel() }
         }
 
+    private fun hasTidalId(item: JSONObject) = (item.optString("id").toLongOrNull() ?: 0L) > 0
+
     /** TIDAL's copies of the recording [isrc] that are the song by its name and artist. */
     private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> =
         apis.tidalTracksByIsrc(isrc).filter { item ->
             // Only the requested recording can inherit the edition Deezer gave for that code.
             val checkCode = metadata.isrc != null || metadata.explicit != null
             val sameCode = !checkCode || (item.code("isrc") ?: isrc).equals(isrc, ignoreCase = true)
-            sameCode && editionRank(metadata, item) < RANK_IF_NONE_FAILED && ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true
+            hasTidalId(item) && sameCode && editionRank(metadata, item) < RANK_IF_NONE_FAILED && ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true
         }
 
     /**
@@ -891,10 +893,14 @@ internal class ExactMatcher(
 
     private suspend fun deezerByName(metadata: MusicMetadata, lead: String? = null, opens: (JSONObject) -> Boolean): DeezerFound {
         fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name").orEmpty()
+        // A solo listing can still supply the band's code. Only TIDAL can confirm it belongs to the band.
+        val parts = SongNames.bandName(metadata.artist)?.let { SongNames.narrowName(it).split('/', '&').map { part -> SongNames.wholeArtist(part.trim()) } }.orEmpty()
         val found = searchDeezer(metadata).filter {
             val explicit = it.opt("explicit_lyrics") as? Boolean
             val otherEdition = metadata.type == ItemType.TRACK && explicit != null && metadata.explicit != null && explicit != metadata.explicit
-            !otherEdition && matches(metadata, it.optString("title"), artist(it))
+            val title = it.optString("title")
+            !otherEdition && (matches(metadata, title, artist(it)) ||
+                SongNames.wholeArtist(artist(it)) in parts && SongNames.sameVersion(metadata.title, title))
         }
         val whole = lead ?: wholeCredit(metadata, found.filter(opens).map(::artist))
         val named = byWholeCredit(found, whole, opens, ::artist)
@@ -908,7 +914,9 @@ internal class ExactMatcher(
      * failing counts as one more lookup that failed, so the name's other edition doesn't open after it.
      */
     private suspend fun findAlbumOnTidal(metadata: MusicMetadata): String? {
-        val own = metadata.upc?.let { upc -> tried { ofEdition(metadata, albumsOnTidal(metadata, upc)) } }
+        val own = metadata.upc?.let { upc ->
+            tried { ofEdition(metadata, byWholeCredit(albumsOnTidal(metadata, upc), SongNames.withoutGuests(metadata.artist), ::tidalArtists)) }
+        }
         val ownFound = own?.getOrNull()
         val found = ownFound?.takeIf { editionRank(metadata, it) < RANK_IF_NONE_FAILED }
             ?: tidalAlbumByName(metadata, own?.exceptionOrNull())?.takeIf { ownFound == null || editionRank(metadata, it) < RANK_IF_NONE_FAILED }
@@ -929,7 +937,7 @@ internal class ExactMatcher(
      * albums may have one barcode: TIDAL is asked for it once.
      */
     private suspend fun tidalAlbumByName(metadata: MusicMetadata, failed: Throwable?): JSONObject? {
-        val deezer = deezerByName(metadata) { true }
+        val deezer = deezerByName(metadata, metadata.upc?.let { SongNames.withoutGuests(metadata.artist) }) { true }
         // The last album can answer first. Share its lookup, so the first album still competes at its own rank.
         val asked = ConcurrentHashMap<String, Deferred<JSONObject?>>()
         suspend fun edition(upc: String): JSONObject? {
@@ -967,7 +975,7 @@ internal class ExactMatcher(
 
     /** TIDAL's albums under the barcode [upc] that are the album by its name and artist, the most played first. */
     private suspend fun albumsOnTidal(metadata: MusicMetadata, upc: String): List<JSONObject> =
-        mostPlayed(apis.tidalAlbumsByUpc(upc)).filter { matches(metadata, it.optString("title"), tidalArtists(it)) }
+        mostPlayed(apis.tidalAlbumsByUpc(upc)).filter { hasTidalId(it) && matches(metadata, it.optString("title"), tidalArtists(it)) }
 
     /** Of TIDAL's [albums], the one of the link's edition first, then the most played. */
     private fun ofEdition(metadata: MusicMetadata, albums: List<JSONObject>): JSONObject? = albums.minByOrNull { editionRank(metadata, it) }
@@ -1245,14 +1253,18 @@ internal class ExactMatcher(
             }?.let(::link)
         }
         val rows = apis.soundCloudSearch(if (tracks) "tracks" else "albums", query).mapNotNull { result ->
+            // SoundCloud gives milliseconds. Older uploads can omit the duration.
+            val duration = result.optLong("duration")
+            if (tracks && duration > 0 && !asLong(metadata, result) { duration }) return@mapNotNull null
             val user = result.optJSONObject("user") ?: return@mapNotNull null
             val uploader = user.optString("username")
             if (!user.optBoolean("verified") && !sameArtist(metadata, uploader)) return@mapNotNull null
             val song = if (tracks) ServiceApis.soundCloudTrack(result) ?: return@mapNotNull null
             else MusicMetadata(result.optString("title"), uploader, ItemType.ALBUM)
-            if (matches(metadata, song.title, song.artist)) song.artist to link(result) else null
+            val url = link(result) ?: return@mapNotNull null
+            if (matches(metadata, song.title, song.artist)) song.artist to url else null
         }
-        return byWholeCredit(metadata, rows, { it.second != null }) { it.first }.firstOrNull()?.second
+        return byWholeCredit(metadata, rows, { true }) { it.first }.firstOrNull()?.second
     }
 
     /** Like SoundCloud, anyone can upload to Audiomack, so only the artist's own or a verified account's upload counts. */

@@ -873,6 +873,9 @@ internal class LyricsFinder(
         val version = cacheVersion(metadata)
         val current = keptAt(metadata, version)
         if (current != null) return SavedLook(current, null)
+        // A sheet from before this credit check supersedes earlier upgrades. Recheck it even if an older
+        // sheet is well timed. Reading it last also keeps its timing first in the offline fallback.
+        if (version == LEAD_ARTIST_CACHE_VERSION && keptAt(metadata, BEFORE_GUEST_CHECK) != null) return SavedLook(null, null)
         val earlier = keptEarlier(metadata)
         if (version != INITIALS_CACHE_VERSION && version != LEAD_ARTIST_CACHE_VERSION) return SavedLook(null, earlier)
         val prior = keptAt(metadata, CACHE_VERSION)
@@ -2540,7 +2543,9 @@ internal class LyricsFinder(
         private const val INITIALS_CACHE_VERSION = 22
         // A lead artist search could keep another take, even with the right duration. Recheck those sheets online.
         private const val BEFORE_LEAD_TAKE_CHECK = 23
-        private const val LEAD_ARTIST_CACHE_VERSION = 24
+        // A guest's name could match part of another artist's. Keep those sheets for offline use only.
+        private const val BEFORE_GUEST_CHECK = 24
+        private const val LEAD_ARTIST_CACHE_VERSION = 25
         fun cacheVersion(song: MusicMetadata) = when {
             SongNames.leadArtist(song.artist) != null -> LEAD_ARTIST_CACHE_VERSION
             song.instrumentalAlbum != null -> INSTRUMENTAL_ALBUM_CACHE_VERSION
@@ -2557,7 +2562,7 @@ internal class LyricsFinder(
 
         /** Every version words are kept under that's still shown, offline, the newest first. */
         private val keptVersions = listOf(
-            LEAD_ARTIST_CACHE_VERSION, BEFORE_LEAD_TAKE_CHECK, INITIALS_CACHE_VERSION, INSTRUMENTAL_ALBUM_CACHE_VERSION, CACHE_VERSION,
+            LEAD_ARTIST_CACHE_VERSION, BEFORE_GUEST_CHECK, BEFORE_LEAD_TAKE_CHECK, INITIALS_CACHE_VERSION, INSTRUMENTAL_ALBUM_CACHE_VERSION, CACHE_VERSION,
             BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_LETTERS, BEFORE_NETEASE_ARTIST_CHECK, 16, 15
         )
 

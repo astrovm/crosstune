@@ -453,7 +453,8 @@ internal object SongNames {
      */
     fun artists(credit: String): Set<String> {
         val narrow = narrowName(credit)
-        return (namesIn(narrow) + artistName(narrow)).filter { it.isNotEmpty() }.toSet()
+        val list = if (knownBand.containsMatchIn(narrow)) asList(narrow) else narrow
+        return (namesIn(list) + artistName(narrow)).filter { it.isNotEmpty() }.toSet()
     }
 
     /** Each name in a credit read [narrowName], as [artists] reads them, but not the whole of it. */
@@ -469,7 +470,8 @@ internal object SongNames {
     fun artists(credit: String, whole: String?): Set<String> {
         val name = wholeArtist(whole.orEmpty())
         if (name.isEmpty()) return artists(credit)
-        val narrow = narrowName(credit)
+        val written = narrowName(credit)
+        val narrow = if (knownBand.containsMatchIn(written)) asList(written) else written
         val cuts = separatorsIn(narrow)
         // Where each name between the separators starts, and where it ends.
         val starts = listOf(0) + cuts.map { it.last + 1 }
@@ -482,7 +484,7 @@ internal object SongNames {
             names += if (last == null) narrow.substring(starts[at], ends[at]).trim().split(conjunction) else listOf(narrow.substring(starts[at], ends[last]))
             at = (last ?: at) + 1
         }
-        return (names + narrow).map(::artistName).filter { it.isNotEmpty() }.toSet()
+        return (names + written).map(::artistName).filter { it.isNotEmpty() }.toSet()
     }
 
     /** All of [credit] as one name, as [artists] reads the whole credit, whatever width, accents, case or spaces write it. */
@@ -493,17 +495,21 @@ internal object SongNames {
      * without a network request per lookup (MusicBrainz groups 66c662b6-6e2f-4930-8610-912e24c63ed1 and
      * 5d02f264-e225-41ff-83f7-d9b1f0b1874a). Keep the sign in the comparison: "AC/DC" says nothing about "A/CDC".
      */
+    private val knownBand = phoneRegex("""\b(?:AC\s*+/\s*+DC|Simon\s*+&\s*+Garfunkel)\b""", RegexOption.IGNORE_CASE)
+
     fun bandName(credit: String): String? {
         if (credit.none { it in "/&／＆" }) return null
         val lead = withoutGuests(credit).trim()
-        val key = withoutArticle(narrowName(lead)).lowercase(Locale.ROOT).filterNot(::isPatternSpace)
-        return lead.takeIf { key == "ac/dc" || key == "simon&garfunkel" }
+        return lead.takeIf { knownBand.matches(withoutArticle(narrowName(it))) }
     }
+
+    // Hide the separator only while finding cuts. Their places still point into the credit as written.
+    private fun keepBands(read: String) = knownBand.replace(read) { it.value.replace('/', '-').replace('&', '-') }
 
     /** A lookup by name needs the band itself, never a piece of its name. */
     fun lookupArtists(credit: String): List<String> {
-        val band = bandName(credit) ?: return artistNames(credit)
-        return listOf(band)
+        val band = bandName(credit) ?: leadArtist(credit)?.let(::bandName)
+        return if (band == null) artistNames(credit) else listOf(band)
     }
 
     /** What to ask for where a service indexes the first artist only. */
@@ -540,7 +546,7 @@ internal object SongNames {
         // Where the last name ends: a separator past it has no name after it.
         val ended = credit.indexOfLast { !it.isWhitespace() }
         val separators = ArrayList<IntRange>()
-        for (found in artistSeparator.matchesIn(narrow.read)) {
+        for (found in artistSeparator.matchesIn(keepBands(narrow.read))) {
             val range = found.range
             val start = narrow.start(range.first)
             val end = narrow.start(range.last + 1)
@@ -1036,8 +1042,12 @@ internal object SongNames {
         val named = MetadataParsers.youtubeVideo(title, artist)
         val inferred = named?.let { same(it.title, song.title) && (titleWordsMatch(title, song.title) || namesWithArtist(title, song, artist)) } == true
         if (!(same(title, song.title) || wordsMatch(title, song.title) || inferred)) return false
-        return compatibleArtists(artist, song.artist) ||
-            lookupArtists(song.artist).map(::words).any { it.isNotEmpty() && words(title).containsAll(it) }
+        if (compatibleArtists(artist, song.artist)) return true
+        // A guest must be credited by name. The word "Lantern" in "Lantern Band" isn't a credit for Lantern.
+        if (named != null && (sameArtist(named.artist, song.artist) ||
+                same(named.artist, song.title) && sameArtist(named.title, song.artist))) return true
+        val lead = words(firstArtist(song.artist).orEmpty())
+        return lead.isNotEmpty() && words(title).containsAll(lead)
     }
 
     /** A guessed artist/title split needs the artist too: "Live Forever - Live" may be a song with a live tag. */
@@ -1550,7 +1560,7 @@ internal object SongNames {
      * later names.
      */
     private fun firstNames(credit: String): List<String> {
-        if (bandName(credit) != null) return emptyList()
+        if (bandName(leadArtist(credit) ?: credit) != null) return emptyList()
         val guestless = withoutGuests(credit)
         // The first name of the credit read as a list ([asList]), and the whole of it as it's written.
         val listed = asList(guestless)
@@ -1577,7 +1587,7 @@ internal object SongNames {
     fun leadArtist(credit: String): String? {
         val trimmed = credit.trim(::isPatternSpace)
         if (trimmed.isEmpty() || startsWithGuestMarker(trimmed)) return null
-        val lead = bandName(trimmed) ?: firstBeforeJoiner(firstListArtist(withoutLeadGuests(trimmed)))
+        val lead = firstBeforeJoiner(firstListArtist(withoutLeadGuests(trimmed)))
         if (lead == trimmed) return null
         val key = normalize(lead)
         return lead.takeIf { key.isNotEmpty() && key != normalize(credit) }
@@ -1647,7 +1657,7 @@ internal object SongNames {
     /** The first artist before a list separator (",", "&", "+", "/", ";", "、", and wide forms) with an artist on both sides. */
     private fun firstListArtist(credit: String): String {
         val narrow = NarrowText(credit)
-        val read = narrow.read
+        val read = keepBands(narrow.read)
         val firstContent = read.indexOfFirst { !isPatternSpace(it) && it !in LEAD_SEPARATORS }
         val lastContent = read.indexOfLast { !isPatternSpace(it) && it !in LEAD_SEPARATORS }
         if (firstContent < 0) return credit

@@ -5240,7 +5240,7 @@ class ExactMatcherTest {
         val solo = """{"title":"Song","duration":180000,"user":{"username":"Ann"},"permalink_url":"https://soundcloud.com/ann/song"}"""
         soundCloud { "[$solo,$group]" }
         assertEquals("https://soundcloud.com/ann/song", find(MusicService.SOUNDCLOUD, annAndBea))
-        for (duration in listOf(0, 172000, 188000)) {
+        for (duration in listOf(0, 172_000, 188_000)) {
             soundCloud { "[$solo,${group.replace("360000", duration.toString())}]" }
             assertEquals("https://soundcloud.com/duo/song", find(MusicService.SOUNDCLOUD, annAndBea))
         }
@@ -5285,6 +5285,24 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aBandCanHaveItsBarcodeListedUnderOnePartOfItsName() {
+        val requests = mutableListOf<String>()
+        fake.handler = { request ->
+            FakeSpotify.html(request, when (val path = request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Other","artist":{"name":"DC"}},{"id":2,"title":"Record","artist":{"name":"Nobody"}},
+                    {"id":3,"title":"Record","artist":{"name":"DC"}}]}"""
+                "/album/1", "/album/2", "/album/3" -> {
+                    requests.add(path)
+                    """{"id":3,"upc":"300"}"""
+                }
+                else -> """{"items":[{"id":7,"title":"Record","artists":[{"name":"AC/DC"}]}]}"""
+            })
+        }
+        assertEquals("https://tidal.com/browse/album/7", find(MusicService.TIDAL, MusicMetadata("Record", "AC/DC", ItemType.ALBUM)))
+        assertEquals(listOf("/album/3"), requests)
+    }
+
+    @Test
     fun aMissingTidalIdCannotProveAGroupName() {
         fake.handler = { request ->
             val body = when (request.url.encodedPath) {
@@ -5292,6 +5310,9 @@ class ExactMatcherTest {
                 "/album/1" -> """{"id":1,"upc":"100"}"""
                 "/search/track" -> """{"data":[{"title":"Song","artist":{"name":"Ann"},"isrc":"A","duration":180}]}"""
                 else -> """{"items":[{"title":"Song","artists":[{"name":"Ann/Bea"}],"duration":180},
+                    {"id":0,"title":"Song","artists":[{"name":"Ann/Bea"}],"duration":180},
+                    {"id":-1,"title":"Song","artists":[{"name":"Ann/Bea"}],"duration":180},
+                    {"id":1.5,"title":"Song","artists":[{"name":"Ann/Bea"}],"duration":180},
                     {"id":7,"title":"Song","artists":[{"name":"Ann"}],"duration":180}]}"""
             }
             FakeSpotify.html(request, body)
