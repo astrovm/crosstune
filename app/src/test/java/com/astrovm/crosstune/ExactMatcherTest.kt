@@ -5209,6 +5209,9 @@ class ExactMatcherTest {
     fun bandCreditWithoutAWholeRowRejectsAnotherArtistsSong() {
         assertNull(youTubeMusicPicks("AC/DC", "DC", title = "Back In Black"))
         assertNull(youTubeMusicPicks("Simon & Garfunkel", "Simon"))
+        for (credit in listOf("AC/DC [with Guest]", "Fake Duo feat. AC/DC", "ＡＣ／ＤＣ ｆｅａｔ． Guest", "ＡＣ／ＤＣ（feat. Guest）")) {
+            assertEquals(credit, "row10000000", youTubeMusicPicks(credit, "DC", "AC/DC"))
+        }
     }
 
     @Test
@@ -5229,6 +5232,72 @@ class ExactMatcherTest {
             {"title":"Back In Black","user":{"username":"AC/DC"},"permalink_url":"https://soundcloud.com/acdc/song"}
         ]""" }
         assertEquals("https://soundcloud.com/acdc/song", find(MusicService.SOUNDCLOUD, backInBlack))
+    }
+
+    @Test
+    fun aDifferentLengthOnSoundCloudCannotProveAGroupNameOrOpen() {
+        val group = """{"title":"Song","duration":360000,"user":{"username":"Ann/Bea"},"permalink_url":"https://soundcloud.com/duo/song"}"""
+        val solo = """{"title":"Song","duration":180000,"user":{"username":"Ann"},"permalink_url":"https://soundcloud.com/ann/song"}"""
+        soundCloud { "[$solo,$group]" }
+        assertEquals("https://soundcloud.com/ann/song", find(MusicService.SOUNDCLOUD, annAndBea))
+        for (duration in listOf(0, 172000, 188000)) {
+            soundCloud { "[$solo,${group.replace("360000", duration.toString())}]" }
+            assertEquals("https://soundcloud.com/duo/song", find(MusicService.SOUNDCLOUD, annAndBea))
+        }
+        soundCloud { "[$group]" }
+        assertNull(find(MusicService.SOUNDCLOUD, annAndBea))
+        assertEquals("https://soundcloud.com/duo/song", find(MusicService.SOUNDCLOUD, annAndBea.copy(lengthMs = null)))
+        assertEquals("https://soundcloud.com/duo/song", find(MusicService.SOUNDCLOUD, annAndBea.copy(type = ItemType.ALBUM)))
+    }
+
+    @Test
+    fun aDirectTidalBarcodeKeepsTheWholeArtist() {
+        fake.handler = { request ->
+            val body = if (request.url.encodedPath == "/search/album") """{"data":[]}"""
+            else """{"items":[{"id":1,"title":"Record","artists":[{"name":"Ann"}]}]}"""
+            FakeSpotify.html(request, body)
+        }
+        val album = MusicMetadata("Record", "Ann/Bea", ItemType.ALBUM, upc = "100")
+        assertNull(find(MusicService.TIDAL, album))
+        fake.handler = { request ->
+            FakeSpotify.html(request, when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Ann"}}]}"""
+                "/album/1" -> """{"id":1,"upc":"200"}"""
+                else -> """{"items":[{"id":1,"title":"Record","artists":[{"name":"Ann"}]}]}"""
+            })
+        }
+        assertNull(find(MusicService.TIDAL, album))
+        respond("""{"items":[{"id":1,"title":"Record","artists":[{"name":"Ann"}]},{"id":7,"title":"Record","artists":[{"name":"Ann"},{"name":"Bea"}]}]}""")
+        assertEquals("https://tidal.com/browse/album/7", find(MusicService.TIDAL, album))
+    }
+
+    @Test
+    fun deezerCanSupplyTheBandsBarcodeUnderAnotherCredit() {
+        fake.handler = { request ->
+            FakeSpotify.html(request, when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Record","artist":{"name":"Ann"}},{"id":2,"title":"Record","artist":{"name":"Ann/Bea"}}]}"""
+                "/album/2" -> """{"id":2}"""
+                "/album/1" -> """{"id":1,"upc":"200"}"""
+                else -> """{"items":[{"id":1,"title":"Record","artists":[{"name":"Ann"}]},{"id":7,"title":"Record","artists":[{"name":"Ann/Bea"}]}]}"""
+            })
+        }
+        assertEquals("https://tidal.com/browse/album/7", find(MusicService.TIDAL, MusicMetadata("Record", "Ann/Bea", ItemType.ALBUM)))
+    }
+
+    @Test
+    fun aMissingTidalIdCannotProveAGroupName() {
+        fake.handler = { request ->
+            val body = when (request.url.encodedPath) {
+                "/search/album" -> """{"data":[{"id":1,"title":"Song","artist":{"name":"Ann"}}]}"""
+                "/album/1" -> """{"id":1,"upc":"100"}"""
+                "/search/track" -> """{"data":[{"title":"Song","artist":{"name":"Ann"},"isrc":"A","duration":180}]}"""
+                else -> """{"items":[{"title":"Song","artists":[{"name":"Ann/Bea"}],"duration":180},
+                    {"id":7,"title":"Song","artists":[{"name":"Ann"}],"duration":180}]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        assertEquals("https://tidal.com/browse/album/7", find(MusicService.TIDAL, annAndBea.copy(type = ItemType.ALBUM)))
+        assertEquals("https://tidal.com/browse/track/7", find(MusicService.TIDAL, annAndBea))
     }
 
     @Test

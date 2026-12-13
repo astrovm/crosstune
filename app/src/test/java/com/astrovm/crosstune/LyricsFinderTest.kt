@@ -4701,6 +4701,40 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun aPartialGuestMatchIsRefreshedWithoutLosingTheDownloadedSheet() {
+        val song = MusicMetadata("Song", "Corvo feat. Lantern", lengthMs = 180_000)
+        val cache = LookupCache(File.createTempFile("lyrics-guest", ".json").apply { deleteOnExit() }, Dispatchers.Unconfined)
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, cache = cache)
+        runBlocking {
+            val old = "24\u0000${RecordingKey.of(song)}"
+            val sheet = """{"words":"Lantern Band","source":"lrclib","length":180000,"lines":[[10000,"Lantern Band"]]}"""
+            // An older, well-timed sheet must not short-circuit the online check either.
+            val older = "${LyricsFinder.CACHE_VERSION}\u0000${RecordingKey.of(song)}"
+            cache.put(older, """{"words":"One\nTwo","length":180000,"lines":[[10000,"One"],[20000,"Two"]]}""")
+            kotlinx.coroutines.withContext(Pinning("song")) { cache.put(old, sheet) }
+            val preferences = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("guest-timing", Context.MODE_PRIVATE)
+            val sync = LyricsSyncStore(preferences)
+            val points = listOf(SyncPoint(10_000, 11_000))
+            sync.save(song, listOf(LyricLine(10_000, "Lantern Band")), points, byHand = true, ownTimes = true)
+            fake.handler = { throw IOException("offline") }
+            val offline = finder.firstLook(song)
+            assertTrue(offline.fallback)
+            val downloaded = offline.lyrics as Lyrics.Found
+            assertEquals("Lantern Band", downloaded.words)
+            assertEquals(points, sync.load(song, downloaded.lines))
+            respond("[${answer(song.title, "Lantern Band", "Wrong")},${answer(song.title, "Corvo", "Right", "[00:10.00] Right")}]")
+            val refreshed = finder.lyricsOf(song) as Lyrics.Found
+            assertEquals("Right", refreshed.words)
+            assertEquals(points, sync.load(song, refreshed.lines, ownTimes = true))
+            assertEquals(sheet, cache.get(old))
+            assertTrue(cache.pinnedSize() > 0)
+            fake.requestedUrls.clear()
+            assertEquals("Right", (finder.lyricsOf(song) as Lyrics.Found).words)
+            assertTrue(fake.requestedUrls.isEmpty())
+        }
+    }
+
+    @Test
     fun aLeadArtistAnswerKeptBeforeCheckingTheTakeIsLookedUpAgain() {
         val song = MusicMetadata("Love Song", "Band feat. Guest", lengthMs = 267_000)
         val cache = LookupCache(File.createTempFile("lyrics-lead", ".json").apply { deleteOnExit() }, Dispatchers.Unconfined)
