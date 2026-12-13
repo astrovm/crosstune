@@ -432,26 +432,26 @@ PracticeScreen.kt:535-546 PracticeScreenKt::Done$lambda$0	536	removed call to an
 PracticeScreen.kt:535-546 PracticeScreenKt::Done$lambda$0	546	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 PracticeScreen.kt:557-557 PracticeScreenKt::Done$lambda$1$1$0$0	557	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 RadioGarden.kt:181-181 RadioGarden::isKana	181	changed conditional boundary	1
-Readings.kt:1035-1035 Readings::writtenToday	1035	Replaced integer addition with subtraction	1
-Readings.kt:1062-1062 Readings::knownToday	1062	changed conditional boundary	1
-Readings.kt:1128-1128 Readings::modernPiece	1128	changed conditional boundary	2
-Readings.kt:1215-1218 Readings::spelled	1215	changed conditional boundary	1
-Readings.kt:1215-1218 Readings::spelled	1218	changed conditional boundary	1
-Readings.kt:1240-1245 Readings::mixed	1240	changed conditional boundary	2
-Readings.kt:1240-1245 Readings::mixed	1245	changed conditional boundary	1
-Readings.kt:1381-1386 Readings::withGiven	1381	Replaced integer subtraction with addition	2
-Readings.kt:1381-1386 Readings::withGiven	1386	changed conditional boundary	1
-Readings.kt:1986-1986 Readings::shiftedRead	1986	Replaced integer addition with subtraction	1
-Readings.kt:2613-2613 Readings::classical	2613	changed conditional boundary	1
-Readings.kt:2737-2737 Readings::stemOfVerb	2737	changed conditional boundary	1
-Readings.kt:3528-3528 Readings::isKana	3528	changed conditional boundary	1
-Readings.kt:3571-3571 Readings::romaji	3571	Replaced integer addition with subtraction	1
-Readings.kt:3698-3698 Readings::said$lambda$3	3698	changed conditional boundary	1
-Readings.kt:699-699 Readings::ipadicPieces	699	changed conditional boundary	1
-Readings.kt:768-768 Readings::drawnAuxiliaryHead	768	changed conditional boundary	2
-Readings.kt:812-812 Readings::longMarkLookup	812	changed conditional boundary	1
-Readings.kt:914-917 Readings::okurigana	914	changed conditional boundary	2
-Readings.kt:914-917 Readings::okurigana	917	changed conditional boundary	1
+Readings.kt:1036-1036 Readings::writtenToday	1036	Replaced integer addition with subtraction	1
+Readings.kt:1063-1063 Readings::knownToday	1063	changed conditional boundary	1
+Readings.kt:1129-1129 Readings::modernPiece	1129	changed conditional boundary	2
+Readings.kt:1216-1219 Readings::spelled	1216	changed conditional boundary	1
+Readings.kt:1216-1219 Readings::spelled	1219	changed conditional boundary	1
+Readings.kt:1241-1246 Readings::mixed	1241	changed conditional boundary	2
+Readings.kt:1241-1246 Readings::mixed	1246	changed conditional boundary	1
+Readings.kt:1384-1389 Readings::withGiven	1384	Replaced integer subtraction with addition	2
+Readings.kt:1384-1389 Readings::withGiven	1389	changed conditional boundary	1
+Readings.kt:1989-1989 Readings::shiftedRead	1989	Replaced integer addition with subtraction	1
+Readings.kt:2631-2631 Readings::classical	2631	changed conditional boundary	1
+Readings.kt:2755-2755 Readings::stemOfVerb	2755	changed conditional boundary	1
+Readings.kt:3546-3546 Readings::isKana	3546	changed conditional boundary	1
+Readings.kt:3589-3589 Readings::romaji	3589	Replaced integer addition with subtraction	1
+Readings.kt:3716-3716 Readings::said$lambda$3	3716	changed conditional boundary	1
+Readings.kt:700-700 Readings::ipadicPieces	700	changed conditional boundary	1
+Readings.kt:769-769 Readings::drawnAuxiliaryHead	769	changed conditional boundary	2
+Readings.kt:813-813 Readings::longMarkLookup	813	changed conditional boundary	1
+Readings.kt:915-918 Readings::okurigana	915	changed conditional boundary	2
+Readings.kt:915-918 Readings::okurigana	918	changed conditional boundary	1
 ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	77	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	78	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 RootShell.kt:13-13 RootShell$1::invoke	13	replaced Boolean return with False for com/astrovm/crosstune/RootShell$1::invoke	1

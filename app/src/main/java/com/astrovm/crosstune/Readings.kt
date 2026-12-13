@@ -130,6 +130,7 @@ internal object Readings {
      * keep digits except where their sound changes, and keep a word's sound when another reading is corrected.
      * 35 to look up a kana verb before だり that IPADIC splits as another verb, つかんだり as つかむ, not つく, and read
      * colloquial adjectives after a subject that ends in だけ or の, 足だけがいてえ and 走るのがおせえ.
+     * Use the month and words such as 付け to tell the first of a month from a day of time.
      * Read old and half-width kana, separate voicing marks and long vowels in lyrics and tapped words.
      */
     const val VERSION = 35
@@ -1288,6 +1289,8 @@ internal object Readings {
     /** Whether UniDic keeps whole, as the word [b], what IPADIC breaks up, [a]: kanji, 逢ひ in 逢 and ひ, or old kana, けふ in け and ふ. */
     private fun keptWhole(a: List<Piece>, b: List<Piece>): Boolean {
         val whole = b.singleOrNull() ?: return false
+        // UniDic can call 1日 the first of a month after any の, even in 休みの1日. Let days see the counter.
+        if (whole.surface in ONE_DAY) return false
         // 千夜 is a thousand nights, せんや, whatever name UniDic has for it.
         if (a.size == 2 && a[0].subkind in NUMBERS && a[1].surface == "夜") return false
         return a.size > 1 && (whole.surface.any(::isHan) || Furigana.modernKana(whole.surface, listOfNotNull(whole.spoken)) != null)
@@ -2089,7 +2092,7 @@ internal object Readings {
             // 分 after a number after 寸 or 割 is a tenth of it, ぶ: 四寸四分, 五割五分. Elsewhere, minutes.
             val tenth = piece.surface == "分" && last?.subkind in NUMBERS && beforeNumber != null && beforeNumber.surface.last() in TENTHS
             val count = last?.takeUnless { tenth }?.let { counted(it, piece) }
-            val saidCount = last?.let { saidBefore(it, beforeNumber, piece, next) }
+            val saidCount = last?.let { out.saidBefore(it, piece, next) }
             val digitMinutes = last?.let { minutesAfterDigits(it, piece) }
             val hundred = last?.takeIf { it.subkind in NUMBERS && piece.subkind in NUMBERS }?.let { hundreds(it.kana, piece.kana) }
             // A suffix after a mark or a space, or starting the line, is a suffix to nothing.
@@ -2509,10 +2512,9 @@ internal object Readings {
      * How a [number] and the counter [piece] after it sound, where the counter changes the word the number ends on, as
      * [SAID_BEFORE] has it: よん before 時, 人 and 年 is よ, 四時 よじ, 14人 じゅうよにん. Days, 日 read にち, have words of
      * their own, [DAYS], 二日 ふつか and 20日 はつか, and any number ending in four is よっか, 24日 にじゅうよっか; one day is
-     * ついたち only where the month or 付 marks a date. 2025年の1日 can also be one day in 2025, and 1日に
-     * can start a line about a length of time. Without a date cue, leave it to the dictionary.
+     * ついたち only where the line gives a date. See [firstDay].
      */
-    private fun saidBefore(number: Piece, before: Piece?, piece: Piece, next: Piece?): String? {
+    private fun List<Piece>.saidBefore(number: Piece, piece: Piece, next: Piece?): String? {
         if (number.subkind !in NUMBERS) return null
         // Spell out the number only for a counter that can change its sound.
         val first = piece.surface.first()
@@ -2520,21 +2522,37 @@ internal object Readings {
         if (changes == null && (first != '日' || !piece.kana.startsWith("にち"))) return null
         if (!piece.counts()) return null
         val said = saidNumber(number.kana.replace(",", "")) ?: number.kana
-        if (changes == null) return days(said, before, next)?.plus(piece.kana.drop(2))
+        if (changes == null) return days(said, piece, next)?.plus(piece.kana.drop(2))
         val change = changes.entries.firstOrNull { said.endsWith(it.key) } ?: return null
         return said.dropLast(change.key.length) + change.value + piece.kana
     }
 
     /** 十三日 ends in three, but never takes the reading of 三日 alone. JMdict can still read 十四日 and 二十日 whole. */
-    private fun days(said: String, before: Piece?, next: Piece?): String? {
+    private fun List<Piece>.days(said: String, piece: Piece, next: Piece?): String? {
+        val before = getOrNull(lastIndex - 1)
         val compound = before?.subkind in NUMBERS
         val afterTen = before != null && before.surface.endsWith("十")
         if (said.endsWith("じゅうなな") || afterTen && said == "なな") return said.dropLast(2) + "しちにち"
         if (said.endsWith("じゅうきゅう") || afterTen && said == "きゅう") return said.dropLast(3) + "くにち"
         if (compound) return null
+        if (said == "いち" && piece.surface == "日") return firstDay(before, next)
         return DAYS[said] ?: said.takeIf { it.endsWith("よん") }?.let { it.dropLast(2) + "よっか" }
-            ?: "ついたち".takeIf { said == "いち" && (monthBefore(before) || next?.surface == "付") }
     }
+
+    /**
+     * A month may name the date through の, as in 今月の1日. 2025年の1日 and 水曜日の1日 could just as well
+     * be a day in that year or on a Wednesday. Even 1日に at the start of a line can mean "per day".
+     * Keep いちにち unless this line names the month or dates an event. Only the noun 付け dates it,
+     * as in 1日付け, while 1日付けて can ask someone to wear something for a day.
+     */
+    private fun List<Piece>.firstDay(before: Piece?, next: Piece?): String {
+        val month = if (before?.surface == "の") getOrNull(lastIndex - 2) else before
+        val dated = next?.kind == "名詞" && next.surface in DATE_CUES
+        return if (monthBefore(month) || dated) "ついたち" else "いちにち"
+    }
+
+    private val ONE_DAY = setOf("1日", "１日", "一日")
+    private val DATE_CUES = setOf("付", "付け", "生まれ", "未明", "早朝", "午前", "正午", "午後")
 
     private val ONE = setOf("1", "１")
 
