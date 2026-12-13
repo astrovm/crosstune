@@ -357,7 +357,7 @@ internal object SongNames {
     private fun withoutEditionTag(title: String, context: GuestIn): String {
         val narrow = NarrowText(title)
         // A styled letter elsewhere in the title must not change the order in which guests and editions are cut.
-        val wideGuest = narrow.read !== title && featuringWord.findAll(narrow.read).any { !title.startsWith(it.value, narrow.start(it.range.first)) }
+        val wideGuest = narrow.read !== title && featuringWord.matchesIn(narrow.read).any { !title.startsWith(it.value, narrow.start(it.range.first)) || narrow.read.startsWith(".", it.range.last + 1) && title[narrow.start(it.range.last + 1)] != '.' }
         if (!wideGuest) return withoutEditionTag(CutTitle(title), context)
         val cut = CutTitle(narrow.read)
         var since = CutTitle.ALL

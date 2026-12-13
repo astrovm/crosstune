@@ -158,6 +158,19 @@ class CutTitleTest {
         assertThrows(IllegalStateException::class.java) { CutTitle("ab").cut(1, 1) }
     }
 
+    @Test
+    fun aWideDotAfterAnAsciiGuestMarkerIsCutInEditionChecksToo() {
+        for (title in listOf("Song feat． A", "Song ft． A", "Song feat． A (2019 Remaster)", "Song ft． A (2019 Remaster)")) {
+            assertEquals(title, "Song", SongNames.withoutEditionTag(title))
+        }
+        assertEquals("Song - Live", SongNames.withoutEditionTag("Song feat． A - Live"))
+        assertEquals("Song - Remix", SongNames.withoutEditionTag("Song ft． A - Remix"))
+        assertEquals("6 ft． Under", SongNames.withoutEditionTag("6 ft． Under"))
+        // An ASCII marker beside a styled letter elsewhere keeps the normal pass order.
+        assertEquals("(feat. 𝐚) - Remastered", SongNames.withoutEditionTag("(feat. 𝐚) - Remastered"))
+        assertEquals("(feat 𝐚) - Remastered", SongNames.withoutEditionTag("(feat 𝐚) - Remastered"))
+    }
+
     private fun steps(title: String): Long {
         val cut = CutTitle(title)
         assertEquals(title, SongNames.withoutEditionTag(title), SongNames.withoutEditionTag(cut))

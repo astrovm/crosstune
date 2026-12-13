@@ -915,6 +915,14 @@ class SongNamesEdgesTest {
         assertFalse(many("AC/DC Song"))
     }
 
+    @Test
+    fun asciiGuestMarkersWithAFullWidthDotMatchWithoutFeaturing() {
+        for (title in listOf("Song feat． A", "Song ft． A")) {
+            assertEquals(title, "Song", SongNames.withoutFeaturing(title))
+            assertEquals(title, "Song", SongNames.withoutEditionTag(title))
+        }
+    }
+
     private companion object {
         const val WARM_UP = 5_000
         const val READS = 1_000

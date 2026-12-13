@@ -5,7 +5,7 @@ import { decide } from "../src/destination.ts";
 import { linkFor } from "../src/links.ts";
 import { resolveMetadata } from "../src/resolver.ts";
 import { lookFor } from "../src/matcher.ts";
-import { anotherAlbumTake, withoutEditionTag, withoutFeaturing } from "../src/names.ts";
+import { anotherAlbumTake, sameRecording, withoutEditionTag, withoutFeaturing } from "../src/names.ts";
 import { internet, spotifyAlbumEmbed, spotifyEmbed, type Answered } from "./support.ts";
 
 test("only the guest disappears, even beside a styled letter", () => {
@@ -42,9 +42,44 @@ test("a live note can name another recording and several notes must all agree", 
   assert.equal(anotherAlbumTake("Hits - Mono - Instrumental", "Song"), true);
   assert.equal(anotherAlbumTake("Hits - Live  Karaoke (Mono)", "Song"), true);
   assert.equal(anotherAlbumTake("Hits (ReLive Mix)", "Song"), false);
-  assert.equal(anotherAlbumTake("Hits (Alive Instrumental)", "Song"), false);
+  assert.equal(anotherAlbumTake("Hits (Alive Acoustic)", "Song"), false);
+  assert.equal(anotherAlbumTake("Hits (Original Instrumental)", "Song"), true);
   assert.equal(anotherAlbumTake("Hits (Live Forever)", "Song"), false);
   assert.equal(anotherAlbumTake("Hits (2018 Remaster)", "Song"), false);
+});
+
+test("live arrangements on live albums match while studio links still reject tagged albums", () => {
+  for (const [title, album] of [
+    ["Song (Live Acoustic)", "MTV Unplugged"],
+    ["Song (Live Acoustic)", "Hits (Live)"],
+    ["Song (Live Remix)", "Hits (Live)"],
+    ["Song (Live) (Acoustic)", "Hits (Live)"],
+    ["Song (Live 2023)", "Hits (Live)"],
+    ["Song (Live Sessions)", "Hits (Live)"],
+    ["Song (Live Concert)", "Hits (Live)"],
+    ["Song (Live Performance)", "Hits (Live)"],
+    ["Song (ライブバージョン)", "ライブ"],
+    ["Song (2019 Live)", "Hits (Live)"],
+    ["Song (Live - 1991)", "Hits (Live)"],
+    ["Song Remix", "Hits (Remix)"],
+    ["Song (2020 Acoustic)", "Hits (Acoustic)"],
+    ["Song (Piano Karaoke Version)", "Hits (Karaoke)"],
+    ["Song (Acoustic Cover by Artist)", "Hits (Cover)"],
+  ] as const) {
+    assert.equal(sameRecording(title, title, album), true, `${title} / ${album}`);
+  }
+  for (const album of [
+    "Hits (Live 2023)",
+    "Hits (ライブバージョン)",
+    "Hits (Live Sessions)",
+    "Hits (Piano Karaoke Version)",
+  ]) {
+    assert.equal(sameRecording("Song", "Song", album), false, album);
+  }
+  assert.equal(sameRecording("Song (Live)", "Song (Live Acoustic)", "Hits (Live)"), false);
+  assert.equal(sameRecording("Song (Live Acoustic)", "Song", "Hits (Live)"), false);
+  assert.equal(sameRecording("Song (Acoustic Cover by Artist)", "Song (Acoustic Cover by Artist)", "Hits (Acoustic)"), false);
+  assert.equal(sameRecording("Song (Piano Karaoke Version)", "Song (Piano Karaoke Version)", "Hits (Piano)"), false);
 });
 
 function row(album: string, videoId: string, title = "Live Forever") {
