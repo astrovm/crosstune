@@ -4635,6 +4635,26 @@ class ReadingsTest {
     }
 
     @Test
+    fun theFirstOfTheMonthHasADateCueAndOneDayDoesNot() {
+        val readings = mapOf(
+            "1日付け" to "ついたちづけ", "１日生まれ" to "ついたちうまれ", "一日生まれ" to "ついたちうまれ",
+            "1日未明" to "ついたちみめい", "1日早朝" to "ついたちそうちょう", "1日午前" to "ついたちごぜん",
+            "1日正午" to "ついたちしょうご", "1日午後" to "ついたちごご",
+            "今月の1日" to "こんげつのついたち", "6月の1日" to "6がつのついたち", "毎月の1日に" to "まいつきのついたちに",
+            "1日に" to "1にちに", "1日間" to "1にちかん", "1日限り" to "1にちかぎり", "1日目" to "1にちめ",
+            "2025年の1日" to "2025ねんの1にち", "水曜日の1日" to "すいようびの1にち",
+            "1日生まれた" to "1にちうまれた", "1日付けて" to "1にちつけて", "1日間生まれ" to "1にちかんうまれ",
+            "11日生まれ" to "11にちうまれ", "1日中" to "いちにちじゅう", "1日1回" to "1にち1かい"
+        )
+        val wrong = mutableListOf<String>()
+        for (line in readings.keys) {
+            val actual = listOf(reading(line).reading, TestUniDic.reading { reading(line).reading })
+            if (actual.any { it != readings[line] }) wrong += "$line: $actual, want ${readings[line]}"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    @Test
     fun aNumberBeforeACounterIsSaidAsJapaneseSaysItThere() {
         // Issue #1569: a digit before some counters is said otherwise than alone, 4時 よじ, not よんじ. Each line's kana, then
         // its romaji as said and as typed, which are the same but for ようか.
