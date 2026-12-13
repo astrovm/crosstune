@@ -596,6 +596,10 @@ internal class SheetPull(private val scope: CoroutineScope) {
     private var taken = false
 
     fun touchStarted() {
+        // Hold the sheet under a finger that landed on it. Even between the down and
+        // up of one tap the spring can move a button past the finger. A lift still puts
+        // the sheet away, a pull catches it, and a touch Android takes back returns it.
+        if (goingOut) settling?.cancel()
         onIt.clear()
         touching = true
         taken = false
