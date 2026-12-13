@@ -213,7 +213,25 @@ class TitlesAgainstMainTest {
         /** A 「」 or 『』 with only spaces in it, as `isBlank` reads them. */
         private val BLANK_PAIR = Regex("""[「『][\s\p{Zs}\x{1C}-\x{1F}\x{2028}\x{2029}]*[」』]""")
 
+        private val guestAndRecording = phoneRegex(
+            """(?<!\d)\s+((?:ft\.?|feat\.?|featuring)\s+[^()\[\]]*?)(\s+[-–—]\s+[^()\[\]]*)""", RegexOption.IGNORE_CASE
+        )
+
+        /** "Song feat. A - Live" keeps exactly what "Song - Live" keeps. */
+        private fun keepsRecording(reading: Reading): Boolean {
+            val title = TitleFuzz.plainGuests(reading.title) ?: reading.title
+            val cut = title.replace(guestAndRecording) { match ->
+                val suffix = match.groupValues[2]
+                if (Takes.takesInTags(SongNames.narrow("Song$suffix")).isEmpty()) match.value else suffix
+            }
+            if (cut == title) return false
+            val expected = if (reading.field == "featuring") SongNames.withoutFeaturing(cut) else SongNames.withoutEditionTag(cut)
+            val here = reading.here() ?: return false
+            return expected == (TitleFuzz.plainGuests(here) ?: here)
+        }
+
         val BETTER = listOf(
+            Better("a recording after a guest stays", setOf("featuring", "withoutEditionTag"), ::keepsRecording),
             Better("a player's empty trailing field", setOf("playerSong")) { reading ->
                 reading.here() == withoutEmptyPlayerField(reading.main.whole("playerSong"))
             },

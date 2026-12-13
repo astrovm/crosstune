@@ -160,10 +160,10 @@ class CutTitleTest {
 
     private fun steps(title: String) = CutTitle(title).also { SongNames.withoutEditionTag(it) }.steps
 
-    /** Main's loop, with main's patterns, which read the whole title again on each pass. */
+    /** Main's loop, keeping a recording after a guest. Its patterns read the whole title again on each pass. */
     private object MainLoop {
         private val featuring = phoneRegex(
-            """\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]|(?<!\d)\s+(?:feat\.?|ft\.?|featuring)\s+[^()\[\]]*?(?=\s*[(\[]|$)""",
+            """\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]|(?<!\d)\s+(?:feat\.?|ft\.?|featuring)\s+([^()\[\]]*?)(?=\s*[(\[]|$)""",
             RegexOption.IGNORE_CASE
         )
         private val videoMark = phoneRegex("""\s*[(\[]\s*M/V\s*[)\]]|\s+M/V\b""", RegexOption.IGNORE_CASE)
@@ -176,12 +176,25 @@ class CutTitleTest {
         )
         private val otherRecording = setOf("live", "remix", "acoustic", "demo", "instrumental", "unplugged", "karaoke", "cover", "session", "sessions")
 
-        fun withoutFeaturing(title: String) = title.replace(featuring, "")
+        private val dash = phoneRegex("""\s+[-–—]\s""")
+
+        fun withoutFeaturing(title: String) = buildString {
+            var from = 0
+            while (true) {
+                val match = featuring.find(title, from) ?: break
+                append(title, from, match.range.first)
+                val guest = match.groupValues[1]
+                val start = dash.find(guest)?.range?.first
+                val kept = if (start != null && Takes.takesInTags(guest).isNotEmpty()) guest.length - start else 0
+                from = match.range.last + 1 - kept
+            }
+            append(title, from, title.length)
+        }
 
         fun withoutEditionTag(title: String): String {
             var stripped = title
             while (true) {
-                val unfeatured = stripped.replace(featuring, "").replace(videoMark, "")
+                val unfeatured = withoutFeaturing(stripped).replace(videoMark, "")
                 val tag = editionTag.find(unfeatured)?.value.orEmpty()
                 if (SongNames.words(tag).any { it in otherRecording }) return unfeatured
                 val shorter = unfeatured.replace(editionTag, "")

@@ -2298,7 +2298,7 @@ internal class ExactMatcher(
         fun markedAsVideo(row: Row, videos: List<Row>): Boolean = videos.any { it.id == row.id && !allows(it, video = true) }
     }
 
-    private class RequestedRecording(val live: Boolean, val part: NumberedPart?, val title: String)
+    private class RequestedRecording(val live: Boolean, val part: NumberedPart?, val title: String, val arrangement: Set<Takes.Take>?)
 
     /** These labels name a new performance, even when it runs as long as the original. */
     private val rerecordingLabels = listOf("fromthefirsttake", "重生版")
@@ -2334,12 +2334,16 @@ internal class ExactMatcher(
 
     private fun requestedRecording(title: String): RequestedRecording {
         val text = title.trim()
-        return RequestedRecording(Takes.liveAtEnd(text), numberedPart(text), SongNames.normalize(text))
+        return RequestedRecording(Takes.liveAtEnd(text), numberedPart(text), SongNames.normalize(text), liveArrangement(text))
     }
+
+    /** A live remix asks for both labels. Neither the concert alone nor a different live arrangement will do. */
+    private fun liveArrangement(title: String) = Takes.takesInTags(title).takeIf { Takes.Take.LIVE in it && it.size > 1 }
 
     private fun keepsRequestedRecording(wanted: RequestedRecording, name: String, album: String, artist: String, fullName: String = name): Boolean {
         val part = wanted.part?.number
         val keepsPart = part == null || part == (numberedPartBeforeNotes(name) ?: partOnAlbum(name, album))?.number
+        if (wanted.arrangement != null && wanted.arrangement != rowTakes(fullName, album, artist, listOf(artist))) return false
         if (!keepsRerecording(wanted, fullName, album)) return false
         return keepsPart && (!wanted.live || saysLive(name) || liveAlbum(album, name, artist))
     }
@@ -3027,13 +3031,18 @@ internal class ExactMatcher(
     private fun isAnotherTake(row: Row, names: Names): Boolean {
         val album = row.details.getOrNull(1).orEmpty()
         val artist = row.details.first()
-        val albumLive = liveAlbum(album, row.name, artist)
-        val tags = Takes.takesInTags(row.name, names.artists + artist)
-        val karaoke = (albumLive || Takes.Take.LIVE in tags) && karaokeAlbum(album)
-        val takes = tags + Takes.albumVersions(album) + setOfNotNull(Takes.Take.LIVE.takeIf { albumLive }, Takes.Take.KARAOKE.takeIf { karaoke })
+        val takes = rowTakes(row.name, album, artist, names.artists + artist)
+        liveArrangement(names.requestedTitle)?.let { return it != takes }
         return takes.any { take ->
             take !in names.takesOnAlbum && names.titles.none { excusesTake(it, take) } && (take != Takes.Take.LIVE || !names.severalRecordings)
         }
+    }
+
+    private fun rowTakes(name: String, album: String, artist: String, artists: Collection<String>): Set<Takes.Take> {
+        val albumLive = liveAlbum(album, name, artist)
+        val tags = Takes.takesInTags(name, artists)
+        val karaoke = (albumLive || Takes.Take.LIVE in tags) && karaokeAlbum(album)
+        return tags + Takes.albumVersions(album) + setOfNotNull(Takes.Take.LIVE.takeIf { albumLive }, Takes.Take.KARAOKE.takeIf { karaoke })
     }
 
     /** A loose "Remix" excuses only a remix. A word such as "mix" alone still leaves the kind open. */

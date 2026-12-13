@@ -77,6 +77,25 @@ class MatcherEditionsTest {
     private val deezerSong = """[{"title":"Song","artist":{"id":1,"name":"Artist"},"album":{"title":"Album"},"duration":240}]"""
 
     @Test
+    fun aLiveArrangementAllowsItsOwnRowButNoOtherTake() {
+        for (tag in listOf("Live Acoustic", "Live Remix", "Live Karaoke", "Live with Cover", "En Vivo Remix", "ライブカラオケ", "라이브 리믹스", "現場 翻唱")) {
+            val title = "Song ($tag)"
+            val link = MusicMetadata(title, "Artist", lengthMs = 240_000)
+            val catalog = apple(title, "Artist", 240_000, 11, "Hits")
+            val own = row(title, "Artist • Hits • 3:30", "own00000000")
+            assertEquals(title, "own00000000", opens(link, listOf(own), emptyList(), catalog))
+            val translated = row("歌", "Artist • Hits • 4:00", "studio00000")
+            assertEquals(title, null, opens(link, listOf(translated), emptyList(), catalog))
+            val extra = row("Song ($tag) (Instrumental)", "Artist • Hits • 4:00", "extra000000")
+            assertEquals(title, null, opens(link, listOf(extra), emptyList(), catalog))
+            for (other in listOf("Live", "Live Instrumental", "Live Demo")) {
+                val different = row("Song ($other)", "Artist • Hits • 3:30", "other000000")
+                assertEquals("$title vs $other", null, opens(link, listOf(different), emptyList(), catalog))
+            }
+        }
+    }
+
+    @Test
     fun anExplicitAndACleanEditionOpenTheFirstAsMainDidWhereAppleCantTellThemApart() {
         val video = listOf(row("Artist - Song (Official Video)", "Artist • 10M views • 4:05", "video000000"))
         assertEquals("explicit000", opens(song, explicitFirst, emptyList(), bothAtApple, deezerSong))

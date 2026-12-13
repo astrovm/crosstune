@@ -9,6 +9,22 @@ import org.junit.Test
 class SongNamesVersionTest {
 
     @Test
+    fun aWrittenGuestStopsBeforeASpacedDash() {
+        for (tag in listOf(" - Live", " - Remix", "  – Ｌｉｖｅ", "　－　Ｒｅｍｉｘ", " — Live (2019 Remaster)")) {
+            for (guest in listOf("feat. A", "ｆｔ． A-B", "𝐟𝐞𝐚𝐭. 𝐀")) {
+                assertEquals("𝐒ｏｎｇ$tag", SongNames.withoutFeaturing("𝐒ｏｎｇ $guest$tag"))
+            }
+        }
+        assertEquals("𝐒ｏｎｇ　－　Ｒｅｍｉｘ", SongNames.withoutEditionTag("𝐒ｏｎｇ feat. 𝐀　－　Ｒｅｍｉｘ"))
+        assertEquals("Song - Remix", SongNames.withoutEditionTag("Song feat. A - Remix"))
+        assertEquals("Song - Live", SongNames.withoutEditionTag("Song feat. A - Live"))
+        assertEquals("Song", SongNames.withoutFeaturing("Song ft. A -B"))
+        assertEquals("Song", SongNames.withoutFeaturing("Song ft. A- B"))
+        assertEquals("Song", SongNames.withoutFeaturing("Song ft. A【Live】 - Remaster"))
+        assertEquals("Band", SongNames.withoutGuests("Band ft. A - B"))
+    }
+
+    @Test
     fun editionTagsReadWideAndStyledGuestsAndKeepTheSongsOwnLetters() {
         for (guest in listOf("（ｆｅａｔ． Guest）", "(𝐟𝐞𝐚𝐭. Guest)", "［ＦＴ． Guest］", "𝐟𝐞𝐚𝐭. Guest")) {
             assertEquals(guest, "Ｓｏｎｇ", SongNames.withoutEditionTag("Ｓｏｎｇ $guest (2019 Remaster)"))
