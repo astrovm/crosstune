@@ -465,6 +465,70 @@ class UntimedSingingTest {
     }
 
     @Test
+    fun closingTheLyricsRefreshesThePlayersPreviewAfterTheChorusLostItsTiming() {
+        recordedChorusWithPlayerDuration(null)
+        waitUntil { model().wordsReadyToKeep() }
+        composeRule.runOnIdle { model().lyricsToPlayer() }
+        waitUntil { state().player?.lines?.getOrNull(27)?.timeMs == 176_490L }
+        composeRule.runOnIdle { model().playerLyrics() }
+        waitUntil { state().lyricsTimedByEar && state().following != null }
+        reportDuration(283_000)
+        waitUntil { lineStarts()[27] == LyricLine.NOT_HEARD }
+        composeRule.runOnIdle { model().dismissLyrics() }
+        assertEquals(LyricLine.NOT_HEARD, state().player?.lines?.get(27)?.timeMs)
+    }
+
+    @Test
+    fun writingTheWordsInJapaneseKeepsTheOriginalHearingForPractice() {
+        recordedChorusWithPlayerDuration(null)
+        waitUntil { model().wordsReadyToKeep() }
+        val source = checkNotNull(state().lyricsFor)
+        val key = HeardSongs.keyOf(source, state().lyrics)
+        checkNotNull(controller).destroyAndSettle()
+        playback.playing.value = null
+        // The stored sheet retains the source text and a separately restored display.
+        val disk = LookupCache(File(app.cacheDir, "kept_words.json"), Dispatchers.Unconfined)
+        val verse = "明日の空は青いから"
+        kotlinx.coroutines.runBlocking {
+            val (id, json) = disk.entries().single()
+            val sheet = checkNotNull(KeptWords.from(json))
+            val written = sheet.wordLines.toMutableList().apply { set(27, verse) }
+            val shown = sheet.lines.mapIndexed { index, cue -> cue.copy(text = written[index]) }
+            disk.keep(id, sheet.copy(lyrics = written.joinToString("\n"), lines = shown, japanese = written).json())
+            disk.flush()
+        }
+        openLyrics()
+        assertEquals(verse, state().lyricLines[27].text)
+        composeRule.runOnIdle { model().toggleSavedLine(27) }
+        assertEquals(key, cards.load().single().heardFor)
+        plays(durationMs = 283_000)
+        waitUntil { lineStarts()[27] == LyricLine.NOT_HEARD }
+        assertNull(cards.load().single().startMs)
+    }
+
+    @Test
+    fun aFirstLookupWithSynchronizedWordsReplacesTheTimeSavedByEar() {
+        singing.answer = { sung() }
+        openLyrics()
+        plays()
+        waitUntil { state().lyricsTimedByEar && model().wordsReadyToKeep() }
+        composeRule.runOnIdle { model().toggleSavedLine(0) }
+        assertEquals(2_000L, cards.load().single().startMs)
+        checkNotNull(controller).destroyAndSettle()
+        playback.playing.value = null
+        listOf("lyrics.json", "kept_words.json").forEach { File(app.cacheDir, it).delete() }
+        val synced = lines.mapIndexed { index, line -> "[00:${index * 3 + 10}.00] $line" }.joinToString("\n")
+        val sheet = JSONObject().put("trackName", "Demo").put("artistName", "Band").put("syncedLyrics", synced)
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[$sheet]" else """{"title":"Demo","author_name":"Band"}""")
+        }
+        openLyrics()
+        assertEquals(10_000L, lineStarts().first())
+        assertEquals(10_000L, cards.load().single().startMs)
+        assertNull(cards.load().single().heardFor)
+    }
+
+    @Test
     fun aDurationOnReopenClearsTheRejectedChorusFromPractice() {
         keepRecordedChorus(283_000, fresh = true, save = 27)
         val card = cards.load().single()

@@ -1429,6 +1429,9 @@ class PracticeCardsTest {
         shows { it.copy(savedLines = listOf(first.copy(lengthMs = 180_000))) }
         cards.timingChanged()
         assertEquals(180_000L, practice?.line?.lengthMs)
+        shows { it.copy(savedLines = listOf(first.copy(lengthMs = 180_000, app = spotify))) }
+        cards.timingChanged()
+        assertEquals(spotify, practice?.line?.app)
         assertEquals(LineSound.PLAYING, practice?.sound)
         assertEquals(played, playback.plays.toList())
         shows { it.copy(savedLines = listOf(first.copy(startMs = 14_000))) }
