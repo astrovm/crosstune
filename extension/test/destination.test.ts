@@ -2105,3 +2105,50 @@ test("a TIDAL result with no usable id is neither evidence nor playable", async 
     }
   }
 });
+
+test("ListenBrainz can return blank track IDs beside real ones", async () => {
+  const api = (reply: object) => new Apis(internet([
+    ["https://labs.api.listenbrainz.org/", JSON.stringify([reply])],
+  ]).fetch, "US");
+  const tracks = api({ spotify_track_ids: ["first", "", "  ", null, "second"] });
+  assert.deepEqual(await tracks.spotifyIds("Song", "Artist"), ["first", "second"]);
+  await assert.rejects(api({}).spotifyIds("Song", "Artist"), /Missing Spotify track IDs/);
+});
+
+test("TIDAL checks only the band's release codes before trying the ones filed under a member", async () => {
+  const apis = fixtureApis();
+  const metadata: Metadata = { type: "album", title: "Record", artist: "AC/DC" };
+  const album = (id: number, name: string) => ({ id, title: "Record", artist: { name }, artists: [{ name }] });
+  const member = album(1, "DC");
+  const band = album(2, "AC/DC");
+  const asked: string[] = [];
+  apis.deezer = async (path) => { asked.push(path); return { upc: path }; };
+  apis.tidalAlbumsByUpc = async (upc) => upc === "album/2" ? [band] : [member];
+  apis.deezerSearch = async () => [album(3, "Other"), member, band];
+  assert.deepEqual(await lookFor("tidal", metadata, apis), { kind: "found", url: "https://tidal.com/browse/album/2" });
+  assert.deepEqual(asked, ["album/2"]);
+  asked.length = 0;
+  apis.deezerSearch = async () => [album(3, "Other"), member];
+  assert.deepEqual(await lookFor("tidal", metadata, apis), { kind: "missing" });
+  assert.deepEqual(asked, ["album/1"]);
+});
+
+test("a Deezer result by half a band can supply the band's recording code but never a conflicting edition", async () => {
+  const apis = fixtureApis();
+  const metadata: Metadata = { type: "track", title: "Record", artist: "AC/DC", explicit: false };
+  const track = (name: string, isrc: string) => ({ title: "Record", artist: { name }, isrc, duration: 180 });
+  apis.deezerSearch = async () => [
+    track("Other", "other"),
+    { ...track("AC/DC", "explicit"), explicit_lyrics: true },
+    { ...track("DC", "solo"), explicit_lyrics: false },
+  ];
+  const asked: string[] = [];
+  apis.tidalTracksByIsrc = async (code) => {
+    asked.push(code);
+    return [{ ...track("DC", code), id: 1 }];
+  };
+  assert.deepEqual(await lookFor("tidal", metadata, apis), { kind: "missing" });
+  assert.deepEqual(asked, ["solo"]);
+  apis.tidalTracksByIsrc = async (code) => [{ ...track("AC/DC", code), id: 2 }];
+  assert.deepEqual(await lookFor("tidal", metadata, apis), { kind: "found", url: "https://tidal.com/browse/track/2" });
+});

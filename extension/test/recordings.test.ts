@@ -310,3 +310,61 @@ test("the whole concert word and its recording qualifiers matter in a title and 
   assert.equal(anotherAlbumTake("Hits (ピアノ)", "Song ピアノ"), false);
   assert.equal(anotherAlbumTake("Hits (ピアノ)", "Song"), true);
 });
+
+test("concert labels can name a venue, a year or how the show was recorded", () => {
+  for (const tag of [
+    "Vivo", "Directo", "En Vivo", "Ao Vivo", "En Directo", "2026 ライブ", "Live 2024",
+    "Live at Wembley", "Live from London", "Live in Tokyo", "Live on Air", "Live Performance",
+    "Live Version", "Live Ver.", "Live Recording", "Live Session", "Live Tour",
+    "MTV Unplugged at Home", "MTV Unplugged in Rome", "MTV Unplugged from LA", "MTV Unplugged Live 2023",
+  ]) {
+    assert.equal(anotherAlbumTake(`Hits (${tag})`, "Song"), true, tag);
+    assert.equal(anotherAlbumTake(`Hits (${tag})`, "Song (Live)"), false, tag);
+  }
+  for (const album of ["Hits - ", "Hits -Live", "Hits- Live", "Hits (MTV Unplugged 2000)", "Hits (特別アンプラグド)"]) {
+    assert.equal(anotherAlbumTake(album, "Song"), false, album);
+  }
+  assert.equal(anotherAlbumTake("Hits) (Live)", "Song"), true);
+  assert.equal(anotherAlbumTake("Hits (Live Unplugged)", "Song (Live)"), false);
+});
+
+test("a recording kind keeps its meaning when one service translates it", () => {
+  for (const [albumTag, songTag] of [
+    ["Karaoke", "カラオケ"], ["Off Vocal", "Instrumental"], ["Off Voice", "伴奏"],
+    ["KTV", "Karaoke"], ["2 ライブ リミックス", "Remix"], ["アコースティック", "Acoustic"],
+    ["カバー", "Cover"], ["ピアノ", "Piano"], ["ギター", "Guitar"], ["オルゴール", "Orgel"],
+    ["アカペラ", "A Cappella"], ["ショートサイズ", "TV Size"], ["Short", "TV Edit"],
+    ["En Vivo KTV", "Karaoke"], ["2023 インスト", "Instrumental"],
+  ] as const) {
+    const album = `Hits (${albumTag})`;
+    assert.equal(anotherAlbumTake(album, "Song"), true, album);
+    assert.equal(anotherAlbumTake(album, `Song ${songTag}`), false, album);
+  }
+  assert.equal(anotherAlbumTake("Hits (Off Vocal Version)", "Song Off Vocal"), false);
+  assert.equal(anotherAlbumTake("Hits (Live)", "Song (En Vivo Karaoke)"), false);
+  assert.equal(anotherAlbumTake("Hits (Live)", "Song (Live (Piano))"), false);
+});
+
+test("a backing track of an unplugged show cannot stand for the show", () => {
+  for (const suffix of ["Versions", "Ver.", "Edit", "バージョン", "버전", "2023"]) {
+    const album = `Hits (Unplugged Karaoke ${suffix})`;
+    assert.equal(anotherAlbumTake(album, "Song (Live)"), true, suffix);
+    assert.equal(anotherAlbumTake(album, "Song (Acoustic)"), true, suffix);
+    assert.equal(anotherAlbumTake(album, "Song (Karaoke)"), false, suffix);
+  }
+  for (const tag of ["Off Vocal", "Off Voice", "Remixes", "Covers", "Instrumentals", "Inst"]) {
+    assert.equal(anotherAlbumTake(`Hits (Unplugged ${tag})`, "Song (Live)"), true, tag);
+  }
+  assert.equal(anotherAlbumTake("Hits (Unplugged (Acoustic))", "Song (Live)"), true);
+  assert.equal(anotherAlbumTake("Hits", "Song (Live)", undefined, "Song (Unplugged (Acoustic))"), true);
+  assert.equal(anotherAlbumTake("Hits (Live Acoustic (Demo))", "Song (Acoustic)"), true);
+});
+
+test("an edition word or a credit may follow the recording kind", () => {
+  for (const suffix of ["Version", "Ver.", "Edit", "Edition", "by Sam"]) {
+    assert.equal(anotherAlbumTake(`Hits (Radio Karaoke ${suffix})`, "Song"), true, suffix);
+  }
+  assert.equal(anotherAlbumTake("Hits (Radio Karaoke (TV))", "Song"), false);
+  assert.equal(anotherAlbumTake("Hits (Acoustic (Cover))", "Song (Cover)"), false);
+  assert.equal(anotherAlbumTake("Hits - Demo - Cover", "Song (Cover)"), true);
+});

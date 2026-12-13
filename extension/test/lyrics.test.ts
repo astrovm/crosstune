@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findLyrics, parseLrc, type Lyrics, type Song } from "../src/lyrics.ts";
-import { artistInside, artistNames, leadArtist } from "../src/names.ts";
+import { artistInside, artistNames, bandName, leadArtist, wholeArtist } from "../src/names.ts";
 import { fixture, internet, type Answer, type Internet } from "./support.ts";
 
 const LRCLIB = "https://lrclib.net/api/search";
@@ -708,4 +708,18 @@ test("the credit without a guest can match a whole name in either list", () => {
   assert.equal(artistInside(band, list), true);
   assert.equal(artistInside("(feat. Jane) feat. Sam", "Other"), false);
   assert.equal(artistInside("Lead feat. Guest", "Other"), false);
+});
+
+test("a join at the start of a name or a middle initial does not introduce a guest", () => {
+  assert.equal(artistInside("  With Ann", "Ann"), false);
+  assert.equal(artistInside("  V. Ann", "Ann"), false);
+  assert.equal(artistInside("Ann V. Bea", "Ann"), false);
+  assert.equal(artistInside("Ann V. Bea", "Bea"), false);
+  assert.equal(artistInside("Ann v. Bea", "Bea"), true);
+  assert.equal(artistInside("Songbird feat. Ann", "Ann / Bea"), true);
+  assert.equal(wholeArtist("(feat. Ann)"), "featann");
+  assert.equal(bandName("The AC/DC (feat. Bea)"), "The AC/DC");
+  for (const name of ["Simon&Garfunkel", "Simon  & Garfunkel", "Simon &Garfunkel"]) {
+    assert.deepEqual(artistNames(name), [name]);
+  }
 });
