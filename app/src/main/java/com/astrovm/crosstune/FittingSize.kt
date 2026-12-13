@@ -53,9 +53,12 @@ internal fun rememberLargestSize(style: TextStyle, key: Any?, fits: (TextStyle) 
 }
 
 /** [rememberLargestSize] for a font that is [fontScale] times the usual. */
-internal fun largestSize(style: TextStyle, fontScale: Float, fits: (TextStyle) -> Boolean): TextUnit {
+internal fun largestSize(style: TextStyle, fontScale: Float, fits: (TextStyle) -> Boolean): TextUnit =
+    largestSizeDownTo(style, style.fontSize / fontScale, fits)
+
+internal fun largestSizeDownTo(style: TextStyle, floor: TextUnit, fits: (TextStyle) -> Boolean): TextUnit {
     val largest = style.fontSize.value
-    val smallest = minOf(largest / fontScale, largest)
+    val smallest = minOf(floor.value, largest)
     val sizes = (0..((largest - smallest) / SIZE_STEP).toInt()).map { largest - it * SIZE_STEP }
     return (sizes.firstOrNull { size -> fits(style.copy(fontSize = size.sp)) } ?: smallest).sp
 }

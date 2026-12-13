@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDefaults
@@ -17,14 +16,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
 
 /**
  * The 72 dp the page keeps over Play all has to fit the offer even with a large font. A long Undo
@@ -61,11 +61,23 @@ internal fun UndoHost(state: SnackbarHostState) {
 
 @Composable
 private fun UndoText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
-    val floor = with(LocalDensity.current) { minOf(10.dp.toSp().value, style.fontSize.value).sp }
-    Text(
-        text = text,
-        modifier = modifier,
-        style = style.copy(lineHeight = 1.2.em),
-        autoSize = TextAutoSize.StepBased(minFontSize = floor, maxFontSize = style.fontSize)
-    )
+    val measurer = rememberTextMeasurer()
+    val floor = with(LocalDensity.current) { 10.dp.toSp() }
+    BoxWithConstraints(modifier) {
+        // A word can still be split across two lines that fit. Measure with the same word
+        // boundaries as Settings and give the reader the original characters at those breaks.
+        val (label, fitted) = remember(text, style, constraints, measurer, floor) {
+            val measured = joinValueWords(text)
+            val look = style.copy(lineHeight = 1.2.em)
+            fun atSize(sized: TextStyle) =
+                valueAtBreaks(text, measured, measurer.measure(measured, sized, constraints = constraints))
+            val size = largestSizeDownTo(look, floor) { sized ->
+                val lines = measurer.measure(atSize(sized), sized, constraints = constraints)
+                !lines.hasVisualOverflow && endsAtWords(text, (0 until lines.lineCount - 1).map { lines.getLineEnd(it, visibleEnd = true) })
+            }
+            val chosen = look.copy(fontSize = size)
+            atSize(chosen) to chosen
+        }
+        Text(label, style = fitted)
+    }
 }
