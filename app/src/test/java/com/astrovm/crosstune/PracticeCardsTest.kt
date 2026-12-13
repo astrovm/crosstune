@@ -2160,6 +2160,18 @@ class PracticeCardsTest {
     }
 
     @Test
+    fun aCardWithOnlyTheVideoLengthKeepsALongIntroWithinTheUnknownLengthLimits() {
+        val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
+        val video = Following(PlaybackClock(0, 0), "Video", canSeek = true, video = true, recording = song.recordingId, durationMs = 230_000)
+        val card = line().copy(lengthMs = video.durationMs)
+        for ((lead, expected) in listOf(20_000L to 20_000L, 60_000L to 60_000L, 60_001L to 0L, -8_000L to -8_000L, -8_001L to 0L)) {
+            LeadStore(preferences).save(song, lead)
+            assertEquals(expected, store.leadFor(card, video))
+            assertEquals(expected, store.leadFor(card.copy(leadMs = lead), video.copy(recording = null)))
+        }
+    }
+
+    @Test
     fun practiceRejectsAnImpossibleVideoLead() {
         val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
         LeadStore(preferences).save(song, -27_000)

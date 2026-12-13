@@ -4969,9 +4969,17 @@ class ListeningTest {
     }
 
     @Test
-    fun theSameVideoPausedMovedAndNamedOnlyLaterKeepsItsLead() {
+    fun theSameVideoPausedMovedAndNamedOnlyLaterKeepsItsLead() = practiceAfterLateName("$YOUTUBE:demo")
+
+    @Test
+    fun aVideoNamedAfterOpeningTheWordsWithoutAnIdKeepsItsOwnIntroForPractice() = practiceAfterLateName(null)
+
+    @Test
+    fun aVideoNamedAfterOpeningAnotherLinkKeepsItsOwnIntroForPractice() = practiceAfterLateName("$YOUTUBE:other")
+
+    private fun practiceAfterLateName(opened: String?) {
         val hearing = FakeHearing()
-        val phone = videoWithWords(hearing, recording = null, opened = "$YOUTUBE:demo", appPackage = YOUTUBE)
+        val phone = videoWithWords(hearing, recording = null, opened = opened, appPackage = YOUTUBE)
         waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
         hearIntro(phone, hearing, 0..2)
         waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
@@ -5000,7 +5008,14 @@ class ListeningTest {
         assertEquals("Demo two", saved.text)
         assertEquals(10_000.0, saved.leadMs.toDouble(), 1_000.0)
         assertEquals(listOf(10_000L + saved.leadMs), phone.seeks.toList())
-        assertEquals(saved.leadMs, LeadStore(prefs()).load(checkNotNull(controllerModel().uiState.lyricsFor)))
+        val song = checkNotNull(controllerModel().uiState.lyricsFor)
+        val leads = LeadStore(prefs())
+        if (opened == "$YOUTUBE:demo") {
+            assertEquals(saved.leadMs, leads.load(song))
+        } else {
+            assertNull(leads.load(song))
+            assertEquals(saved.leadMs, leads.load(song.copy(recordingId = "$YOUTUBE:demo", lengthMs = 62_000)))
+        }
     }
 
     @Test
