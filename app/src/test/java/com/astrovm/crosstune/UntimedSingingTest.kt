@@ -716,6 +716,27 @@ class UntimedSingingTest {
     }
 
     @Test
+    fun aStreamsDurationCannotMarkTheRecordedFirstPlayComplete() {
+        keepRecordedChorus(null, fresh = true, save = 27)
+        val started = SystemClock.elapsedRealtime()
+        playback.playing.value = Following(PlaybackClock(130_000, started), "VRadio", canSeek = false,
+            appPackage = "com.ilv.vradio", durationMs = 283_000)
+        val shazam = Channel<Heard>(Channel.UNLIMITED)
+        MainActivity.hearingFactory = { SongHearing { shazam.receive() } }
+        try {
+            val before = singing.hears
+            openLyrics()
+            waitUntil { state().following?.timingKnown == false }
+            shazam.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, 0, started))
+            waitUntil { state().following?.timingKnown == true && singing.hears > before }
+            assertEquals(176_490L, lineStarts()[27])
+            assertEquals(176_490L, state().savedLines.single().startMs)
+        } finally {
+            MainActivity.hearingFactory = null
+        }
+    }
+
+    @Test
     fun aZeroPlayerLengthDoesNotMarkTheRecordedFirstPlayComplete() {
         recordedChorusWithPlayerDuration(0)
         assertEquals(176_490L, state().lyricLines[27].timeMs)
@@ -1413,6 +1434,9 @@ class UntimedSingingTest {
             playback.playing.value = playback.playing.value?.copy(durationMs = 600_000)
             composeRule.waitForIdle()
             assertEquals(0L, state().following?.clock?.positionAt(startedAt))
+            composeRule.runOnIdle { model().toggleSavedLine(1) }
+            assertEquals(lineMs(1), state().savedLines.single().startMs)
+            assertNull(state().savedLines.single().lengthMs)
         } finally {
             MainActivity.hearingFactory = null
         }
