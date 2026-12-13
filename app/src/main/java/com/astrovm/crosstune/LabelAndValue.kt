@@ -22,9 +22,10 @@ import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.MultiContentMeasurePolicy
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.text
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.ParagraphStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.Hyphens
@@ -97,9 +98,21 @@ internal fun MarkedValue(oneLine: Int, mark: (@Composable () -> Unit)?, chevron:
 
 private class MarkedValuePolicy(private val oneLine: Int) : MultiContentMeasurePolicy {
     override fun MeasureScope.measure(measurables: List<List<Measurable>>, constraints: Constraints): MeasureResult {
-        val mark = measurables[0].firstOrNull()?.measure(Constraints())
-        val chevron = measurables[1].single().measure(Constraints())
+        val limit = Constraints(maxWidth = constraints.maxWidth)
+        val mark = measurables[0].firstOrNull()?.measure(limit)
+        val chevron = measurables[1].single().measure(limit)
         val taken = (mark?.width ?: 0) + chevron.width
+        // In a narrow split window even the mark and arrow may not fit beside a single letter.
+        if (constraints.maxWidth - taken < minOf(oneLine, 24.dp.roundToPx())) {
+            val words = measurables[2].single().measure(limit)
+            val above = mark?.height ?: 0
+            val height = (above + words.height + chevron.height).coerceIn(constraints.minHeight, constraints.maxHeight)
+            return layout(constraints.maxWidth, height) {
+                mark?.placeRelative(0, 0)
+                words.placeRelative(0, above)
+                chevron.placeRelative(constraints.maxWidth - chevron.width, above + words.height)
+            }
+        }
         val words = measurables[2].single().measure(Constraints(maxWidth = if (constraints.hasBoundedWidth) (constraints.maxWidth - taken).coerceAtLeast(0) else Constraints.Infinity))
         val height = maxOf(mark?.height ?: 0, chevron.height, words.height).coerceAtLeast(constraints.minHeight)
         return layout((taken + words.width).coerceIn(constraints.minWidth, constraints.maxWidth), height) {
@@ -120,14 +133,39 @@ private class MarkedValuePolicy(private val oneLine: Int) : MultiContentMeasureP
 /** A value in the largest size that keeps its words whole. Screen readers get the original text, not its layout hints. */
 @Composable
 internal fun FittedValueText(value: String, style: TextStyle, room: Int) {
-    val drawn = remember(value) { if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) joinValueWords(value) else value }
-    val spoken = if (drawn == value) Modifier else Modifier.semantics { text = AnnotatedString(value) }
-    Text(
-        text = drawn,
-        style = rememberValueStyle(drawn, style, room),
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.testTag(MENU_VALUE_TAG).then(spoken)
-    )
+    val measured = remember(value) { if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) joinValueWords(value) else value }
+    val fitted = rememberValueStyle(measured, style, room)
+    val measurer = rememberTextMeasurer()
+    val drawn = remember(value, measured, measurer, fitted, room) {
+        if (measured == value) AnnotatedString(value)
+        else {
+            val lines = measurer.measure(measured, fitted, constraints = Constraints(maxWidth = room))
+            valueAtBreaks(value, measured, lines)
+        }
+    }
+    Text(text = drawn, style = fitted, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag(MENU_VALUE_TAG))
+}
+
+/**
+ * Use word joiners only to find the breaks. A paragraph boundary puts the next word
+ * on a new line without moving the character offsets Android uses for accessibility.
+ */
+private fun valueAtBreaks(value: String, measured: String, lines: TextLayoutResult): AnnotatedString = buildAnnotatedString {
+    append(value)
+    var start = 0
+    var end = 0
+    var at = 0
+    for (line in 1 until lines.lineCount) {
+        while (at < lines.getLineStart(line)) {
+            if (measured[at] == value[end]) end++
+            at++
+        }
+        if (end > start && value[end - 1] != '\n') {
+            addStyle(ParagraphStyle(), start, end)
+            start = end
+        }
+    }
+    addStyle(ParagraphStyle(), start, value.length)
 }
 
 /** Between a label and the value under it. */
@@ -140,7 +178,21 @@ private val STACKED_GAP = 2.dp
  */
 @Composable
 internal fun LabelText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
-    Text(text = text, style = style.copy(hyphens = Hyphens.Auto), modifier = modifier)
+    Text(
+        text = text,
+        style = style.copy(hyphens = Hyphens.Auto, lineBreak = valueLineBreak(text, style)),
+        autoSize = LabelSize(style),
+        modifier = modifier
+    )
+}
+
+/** Fit the actual lines between words without shrinking the label below its size at the usual font. */
+private data class LabelSize(val style: TextStyle) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        largestSize(style, fontScale) { sized ->
+            val lines = performLayout(constraints, text, sized.fontSize)
+            endsAtWords(text.text, (0 until lines.lineCount - 1).map { lines.getLineEnd(it, visibleEnd = true) })
+        }
 }
 
 /**

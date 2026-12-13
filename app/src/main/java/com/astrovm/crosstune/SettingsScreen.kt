@@ -239,10 +239,9 @@ private fun ExactReminderRow(state: UiState, onClick: () -> Unit) {
             label = {
                 Column {
                     LabelText(stringResource(R.string.practice_reminder_exact), style = MaterialTheme.typography.bodyLarge)
-                    Text(
+                    LabelText(
                         stringResource(R.string.practice_reminder_late),
-                        style = MaterialTheme.typography.bodySmall.copy(hyphens = Hyphens.Auto),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                         modifier = Modifier.padding(top = 2.dp)
                     )
                 }
@@ -717,7 +716,7 @@ private fun PageRow(label: String, modifier: Modifier, value: String? = null, on
         verticalAlignment = Alignment.CenterVertically
     ) {
         // The name takes the room it needs; with a value, that takes the rest, at the row's end.
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = if (value == null) Modifier.weight(1f) else Modifier)
+        LabelText(label, style = MaterialTheme.typography.bodyLarge, modifier = if (value == null) Modifier.weight(1f) else Modifier)
         if (value != null) {
             // An account's address can be long: it gives way, never the row's name.
             Text(
@@ -1656,33 +1655,13 @@ internal fun TranslateIntoRow(into: String?, onSelect: (String?) -> Unit) {
 /** Picks the languages the user reads, whose songs aren't translated: as many as they like, so the list stays open. */
 @Composable
 internal fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    LabelAndValue(
-        label = { LabelText(stringResource(R.string.setting_untranslated), style = MaterialTheme.typography.bodyLarge) },
-        modifier = Modifier
-            .fillMaxWidth()
-            .ringRoom { clickable(role = Role.Button) { expanded = true }.padding(vertical = 16.dp) }
-    ) {
-        val none = stringResource(R.string.untranslated_none)
-        Box {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = AppLanguage.untranslatedTags.filter { it in untranslated }.joinToString { AppLanguage.displayName(it) }.ifEmpty { none },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    // A long list moves under the name and runs out at the row's end, never one word cut short.
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-                ValueChevron(expanded)
-            }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                AppLanguage.untranslatedTags.forEach { tag ->
-                    val picked = tag in untranslated
-                    PickedChoice(AppLanguage.displayName(tag), picked, onClick = { onChange(if (picked) untranslated - tag else untranslated + tag) }) { LanguageMark(tag) }
-                }
-            }
+    val none = stringResource(R.string.untranslated_none)
+    val names = AppLanguage.untranslatedTags.filter { it in untranslated }.joinToString { AppLanguage.displayName(it) }
+    MenuRow(stringResource(R.string.setting_untranslated), names.ifEmpty { none }, inset = 0.dp) {
+        // Keep the menu open so several languages can be picked in one visit.
+        AppLanguage.untranslatedTags.forEach { tag ->
+            val picked = tag in untranslated
+            PickedChoice(AppLanguage.displayName(tag), picked, onClick = { onChange(if (picked) untranslated - tag else untranslated + tag) }) { LanguageMark(tag) }
         }
     }
 }
