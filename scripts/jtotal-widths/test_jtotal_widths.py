@@ -1,4 +1,5 @@
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -213,6 +214,23 @@ class WindowsFontsTest(unittest.TestCase):
             found = w.windows_fonts(Path(tmp))
         self.assertIn("msgothic.ttc: not on this machine", found)
         self.assertEqual(len(found), len(w.WINDOWS_FONTS))
+
+
+class PlaywrightPinTest(unittest.TestCase):
+    # The container compares with the Windows run, so both draw in the Chromium of one Playwright release. The
+    # image's own browsers follow its tag, which Renovate moves: Playwright 1.64.1 cannot start them.
+    def test_the_container_and_the_windows_run_install_the_chromium_of_one_playwright(self):
+        pins = {}
+        for path in (w.HERE / "Containerfile", w.REPO / ".github/workflows/jtotal-widths-windows.yml"):
+            # Comments say what a step does: only the commands count. A shell comment starts at a # after a space.
+            text = "\n".join(re.sub(r"(^|\s)#.*", "", line) for line in path.read_text(encoding="utf-8").splitlines())
+            found = re.findall(r"playwright==([0-9.]+)", text)
+            self.assertEqual(len(found), 1, f"{path.name} pins Playwright once")
+            pins[path.name] = found[0]
+            pinned = text.index(f"playwright=={found[0]}")
+            installs = re.search(r"playwright install(?: --[\w-]+)* chromium", text[pinned:])
+            self.assertIsNotNone(installs, f"{path.name} installs no Chromium after the pin")
+        self.assertEqual(len(set(pins.values())), 1, f"both pin one Playwright: {pins}")
 
 
 if __name__ == "__main__":
