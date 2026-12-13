@@ -2177,11 +2177,12 @@ class ExactMatcherTest {
         val answer = fake.handler
         val reading = CountDownLatch(1)
         val cancelled = CountDownLatch(1)
+        val otherCancellations = AtomicInteger()
         val closed = AtomicBoolean()
         fun stalled(request: Request) = if (artist) request.url.host == "musicbrainz.org" else request.url.pathSegments.last() == slow
         val client = fake.client().newBuilder().eventListener(object : EventListener() {
             override fun canceled(call: Call) {
-                if (stalled(call.request())) cancelled.countDown()
+                if (stalled(call.request())) cancelled.countDown() else otherCancellations.incrementAndGet()
             }
         }).build()
         fake.handler = { request ->
@@ -2209,6 +2210,7 @@ class ExactMatcherTest {
             assertEquals(0L, reading.count)
             assertEquals(ExactMatcher.Match.Found("https://open.spotify.com/track/$id", lasting = artist), result)
             assertEquals(0L, cancelled.count)
+            assertEquals(0, otherCancellations.get())
             assertTrue(closed.get())
         } finally {
             directory.deleteRecursively()
@@ -2269,14 +2271,34 @@ class ExactMatcherTest {
     }
 
     @Test
-    fun spotifyDoesNotRetryADeezerQuotaErrorInASuccessfulResponse() = runBlocking {
-        fake.handler = { request ->
-            val body = if (request.url.host == "api.deezer.com") """{"error":{"code":4,"message":"Quota limit exceeded"}}"""
-            else """[{"spotify_track_ids":[]}]"""
-            FakeSpotify.html(request, body)
+    fun spotifyRetriesAListOutageAfterAnEarlyArtistAnswerUnlessEitherServiceLimitedIt() = runTest {
+        for ((list, artist, attempts) in listOf(Triple(503, 503, 2), Triple(503, 200, 2), Triple(429, 503, 1))) {
+            val before = fake.callsStarted
+            fake.handler = { request -> FakeSpotify.html(request, "", code = list) }
+            val matcher = ExactMatcher(fake.inlineClient(), "AR", slowRequest(2_000), spotifyArtist = {
+                if (artist != 200) throw ServiceApis.ServiceException(artist)
+                null
+            })
+            assertEquals(ExactMatcher.Match.Failed, matcher.lookForList(MusicService.SPOTIFY, song))
+            assertEquals("$list after $artist", attempts, fake.callsStarted - before)
         }
-        assertEquals(ExactMatcher.Match.Failed, matcher().lookForList(MusicService.SPOTIFY, christmasSong))
-        assertEquals(1, fake.requestedUrls.count { it.startsWith("https://api.deezer.com/") })
+        val id = "2QihEF7BIfPCJjkB0c4Rrv"
+        spotifyKnows(listOf(id), mapOf(id to spotifyPage("Boston", "Stella Lefty · Boston · Song · 2026", 170)))
+        val matcher = ExactMatcher(fake.inlineClient(), "AR", slowRequest(2_000), spotifyArtist = { throw ServiceApis.ServiceException(429) })
+        assertEquals("https://open.spotify.com/track/$id", matcher.findForList(MusicService.SPOTIFY, MusicMetadata("Boston", "Stella Lefty")))
+    }
+
+    @Test
+    fun spotifyDoesNotRetryADeezerQuotaErrorInASuccessfulResponse() = runBlocking {
+        for ((code, attempts) in listOf(4 to 1, 700 to 2)) {
+            fake.requestedUrls.clear()
+            fake.handler = { request ->
+                val body = if (request.url.host == "api.deezer.com") """{"error":{"code":$code}}""" else """[{"spotify_track_ids":[]}]"""
+                FakeSpotify.html(request, body)
+            }
+            assertEquals(ExactMatcher.Match.Failed, matcher().lookForList(MusicService.SPOTIFY, christmasSong))
+            assertEquals(attempts, fake.requestedUrls.count { it.startsWith("https://api.deezer.com/") })
+        }
     }
 
     @Test
@@ -2534,9 +2556,9 @@ class ExactMatcherTest {
         val full = "Marshmello, $second"
         val embed = FakeSpotify.artistPage("Marshmello,\u00a0$second", Triple(song.title, id, 153))
         val who = mutableListOf<String>()
-        suspend fun find(role: String): String? {
+        suspend fun find(role: String, page: String = embed): String? {
             who.clear()
-            spotifyCollaboration(song, collaboration(song, second, role), full, null, "", embed)
+            spotifyCollaboration(song, collaboration(song, second, role), full, null, "", page)
             val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name ->
                 who.add(name)
                 "3RqBeV12Tt7A8xH3zBDDUF".takeIf { name == second }
@@ -2545,6 +2567,7 @@ class ExactMatcherTest {
         }
         assertEquals("https://open.spotify.com/track/$id", find("Main"))
         assertEquals(listOf(song.artist, second), who)
+        assertNull(find("Main", embed.replace(id, "")))
         for (role in listOf("Featured", "Producer")) {
             assertNull(find(role))
             assertEquals(listOf(song.artist), who)

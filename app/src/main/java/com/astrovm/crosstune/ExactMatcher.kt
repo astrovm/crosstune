@@ -23,6 +23,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -333,7 +334,7 @@ internal class ExactMatcher(
      */
     private class Answer(
         val url: String?, val toPick: ToPick? = null, val final: Boolean = true, val lasting: Boolean = true,
-        val waitForNames: Boolean = false, val artistVideo: String? = null,
+        val waitForNames: Boolean = false, val artistVideo: String? = null, val matchedAudio: Boolean = false,
         val localizedUrl: (suspend () -> String?)? = null
     )
 
@@ -348,7 +349,7 @@ internal class ExactMatcher(
      */
     private class Looked(
         val match: Match, val unsure: Boolean = false, val waitForNames: Boolean = false,
-        private val artistVideo: String? = null
+        private val artistVideo: String? = null, val matchedAudio: Boolean = false
     ) {
         fun matchAfterOutage(afterOutage: Boolean): Match =
             if (afterOutage && artistVideo != null) Match.Found(artistVideo) else match
@@ -387,7 +388,7 @@ internal class ExactMatcher(
         }
         val match = url?.let { Match.Found(it, answer.lasting) } ?: answer.toPick?.let { picked(it, answer.lasting) } ?: Match.Missing
         return if (match == Match.Missing && !answer.final) Looked(Match.Failed, unsure = true)
-        else Looked(match, unsure = !answer.lasting, waitForNames = answer.waitForNames, artistVideo = answer.artistVideo)
+        else Looked(match, unsure = !answer.lasting, waitForNames = answer.waitForNames, artistVideo = answer.artistVideo, matchedAudio = answer.matchedAudio)
     }
 
     /**
@@ -401,8 +402,11 @@ internal class ExactMatcher(
         return if (linked) timeoutMs * LINKED_ARTIST_PARTS / LOOKUP_PARTS else timeoutMs
     }
 
-    private fun rateLimited(failure: Throwable): Boolean =
-        failure is ServiceApis.ServiceException && failure.code == HTTP_TOO_MANY_REQUESTS
+    private fun rateLimited(failure: Throwable): Boolean = when (failure) {
+        is ServiceApis.ServiceException -> failure.code == HTTP_TOO_MANY_REQUESTS
+        is DeezerError -> failure.code == DEEZER_QUOTA
+        else -> false
+    }
 
     private suspend fun findOn(
         target: MusicService, metadata: MusicMetadata, loosely: Boolean, lastCall: TimeMark, queued: Boolean
@@ -411,7 +415,7 @@ internal class ExactMatcher(
         MusicService.DEEZER -> Answer(findOnDeezer(metadata))
         MusicService.BANDCAMP -> Answer(findOnBandcamp(metadata))
         MusicService.TIDAL -> Answer(findOnTidal(metadata))
-        MusicService.SPOTIFY -> findOnSpotify(metadata, lastCall, queued)
+        MusicService.SPOTIFY -> withContext(CancelBodyReads()) { findOnSpotify(metadata, lastCall, queued) }
         MusicService.SOUNDCLOUD -> Answer(findOnSoundCloud(metadata))
         MusicService.AUDIOMACK -> Answer(findOnAudiomack(metadata))
         MusicService.PRESTO_MUSIC -> Answer(findOnPresto(metadata))
@@ -523,7 +527,8 @@ internal class ExactMatcher(
         if (provisional == null && (looked.waitForNames || looked.match == Match.Failed)) {
             waitingAnswer(key, saved, retry, canStart = looked.waitForNames)?.let { return@withLock it }
         }
-        val match = if (looked.unsure && provisional != null) Match.Found(provisional, lasting = false)
+        // A recovered audio track beats a provisional video even if the video page is now down.
+        val match = if (looked.unsure && provisional != null && !looked.matchedAudio) Match.Found(provisional, lasting = false)
         else looked.matchAfterOutage(retry != null || earlier != null)
         rememberAnswer(key, saved, looked, match, retry, provisional)
     }
@@ -1248,13 +1253,19 @@ internal class ExactMatcher(
      * each song's own page says its name, artist and length, so the one that's this song is picked
      * from the first few. Only songs: ListenBrainz knows no albums or artists, see [canMatchExactly].
      */
-    private suspend fun findOnSpotify(metadata: MusicMetadata, lastCall: TimeMark, queued: Boolean): Answer = coroutineScope {
+    private suspend fun findOnSpotify(metadata: MusicMetadata, lastCall: TimeMark, queued: Boolean): Answer = supervisorScope {
         val pages = async { spotifyPages(metadata, lastCall) }
         // On a slow list the album lookup can run out of time. Ask MusicBrainz for the artist while
         // ListenBrainz is still busy. Only ask Spotify for the artist's songs if we need them.
         val artist = async(start = CoroutineStart.LAZY) { tried { spotifyArtistId(metadata.artist) } }
         try {
             if (queued && withTimeoutOrNull(SPOTIFY_HEAD_START_MS) { pages.join() } == null) artist.start()
+            // A failed list must not hide an earlier rate limit. A direct song still wins,
+            // and we never wait for an unfinished artist request just to check for a limit.
+            pages.join()
+            if (pages.isCancelled && artist.isCompleted) {
+                artist.await().exceptionOrNull()?.takeIf(::rateLimited)?.let { throw it }
+            }
             spotifyAnswer(metadata, lastCall, pages.await(), artist)
         } finally {
             artist.cancel()
@@ -1272,7 +1283,7 @@ internal class ExactMatcher(
             named(artistsSongs(artist.await().getOrThrow()))
         }
         val url = asLongAs(metadata, found) { it.lengthMs }?.url
-        if (url != null) return Answer(url, lasting = pages.failure == null)
+        if (url != null) return pages.answer(url)
         pages.failure?.let { throw it }
         val collaboration = spotifyCollaboration(metadata, lastCall)
         if (collaboration?.url != null) return collaboration
@@ -1288,17 +1299,22 @@ internal class ExactMatcher(
         }.mapNotNull { it.url?.let(MusicLinks::linkFor)?.url }.distinct().singleOrNull()
     }
 
-    private class SpotifyPages(val songs: List<MusicMetadata>, val failure: Throwable?)
+    private class SpotifyPages(val songs: List<MusicMetadata>, val failure: Throwable?, private val audio: List<String?>) {
+        fun answer(url: String?) = Answer(url, lasting = failure == null, matchedAudio = url in audio)
+    }
 
-    private suspend fun spotifyPages(song: MusicMetadata, lastCall: TimeMark): SpotifyPages {
+    private suspend fun spotifyPages(
+        song: MusicMetadata, lastCall: TimeMark, accepts: (MusicMetadata) -> Boolean = { matches(song, it.title, it.artist) }
+    ): SpotifyPages {
         val ids = apis.spotifyIds(song.title, song.artist).distinct().take(SPOTIFY_PAGES)
         val pages = copiesUnder(ids, lastCall, timeoutMs) { id ->
-            listOfNotNull(apis.spotifySong(id)).filter { matches(song, it.song.title, it.song.artist) }
+            listOfNotNull(apis.spotifySong(id)).filter { accepts(it.song) }
         }
         // Keep duration and whole-credit checks ahead of the preference for audio, and service order within each group.
-        val songs = pages.flatMap { it.getOrNull().orEmpty() }.sortedBy { it.video }.map { it.song }
+        val tracks = pages.flatMap { it.getOrNull().orEmpty() }.sortedBy { it.video }
+        val audio = tracks.filter { !it.video && asLong(song, it.song) { track -> track.lengthMs } }.map { it.song.url }
         val failures = pages.mapNotNull { it.exceptionOrNull() }
-        return SpotifyPages(songs, failures.firstOrNull(::rateLimited) ?: failures.firstOrNull())
+        return SpotifyPages(tracks.map { it.song }, failures.firstOrNull(::rateLimited) ?: failures.firstOrNull(), audio)
     }
 
     /** Deezer lists one artist on a playlist, even when two made the recording. Check the track before asking again. */
@@ -1319,18 +1335,18 @@ internal class ExactMatcher(
         if (credits.size != 2 || credits.first().first != song.artist) return null
         val (other, role) = credits.last()
         val full = "${song.artist}, $other"
-        val pages = spotifyPages(song.copy(artist = full), lastCall)
-        fun matching(songs: List<MusicMetadata>) = songs.firstOrNull {
-            it.url != null && it.artist.split(',').map { name -> name.trim() } == listOf(song.artist, other) &&
-                SongNames.sameVersion(song.title, it.title) && asLong(song, it) { found -> found.lengthMs }
-        }?.url
+        fun matching(track: MusicMetadata) =
+            track.url != null && track.artist.split(',').map { it.trim() } == listOf(song.artist, other) &&
+                SongNames.sameVersion(song.title, track.title) && asLong(song, track) { it.lengthMs }
+        // A solo page cannot open this collaboration, so it must not start the cutoff for other pages.
+        val pages = spotifyPages(song.copy(artist = full), lastCall, ::matching)
         // Only a second lead has the song on their artist page. Don't search every contributor's catalogue.
-        val url = matching(pages.songs) ?: if (role == "Main") {
+        val url = pages.songs.firstOrNull()?.url ?: if (role == "Main") {
             pages.failure?.takeIf(::rateLimited)?.let { throw it }
-            matching(artistsSongs(spotifyArtistId(other)))
+            artistsSongs(spotifyArtistId(other)).firstOrNull(::matching)?.url
         } else null
         if (url == null) pages.failure?.let { throw it }
-        return Answer(url, lasting = pages.failure == null)
+        return pages.answer(url)
     }
 
     private suspend fun spotifyArtistId(credit: String): String? =
@@ -3461,7 +3477,8 @@ internal class ExactMatcher(
         private const val FANS_AHEAD = 100L
 
         /** Deezer's errors for over its quota and for busy: any other question fails too, so they fail the lookup. */
-        private val DEEZER_BUSY = setOf(4, 700)
+        private const val DEEZER_QUOTA = 4
+        private val DEEZER_BUSY = setOf(DEEZER_QUOTA, 700)
 
         /** Deezer's error for no such thing, as an album taken down that its search still lists. */
         private const val DEEZER_NO_DATA = 800
