@@ -13,6 +13,9 @@ name: Mutants weekly
 # which CI runs one in 20 unless a pull request changes the matcher, the test or what main opened.
 # What the matcher calls lives in other files too, and a change there shows here within the week.
 # A failed matcher run goes in the "Missed mutants" issue too.
+#
+# A run by hand can name its parts, to run again those a week lost. One on a branch other than main
+# tests that branch: its report is the run's summary, and the issue gets nothing.
 on:
   schedule:
     - cron: "0 6 * * 6"
@@ -20,6 +23,9 @@ on:
     inputs:
       quarter:
         description: Which quarter of the parts to run, 0 to 3 (empty for this week's)
+        required: false
+      parts:
+        description: Which parts to run instead, 0 to 63, such as 48,54,55 (empty for a quarter)
         required: false
   pull_request:
     paths:
@@ -41,7 +47,7 @@ env:
   GIT_CONFIG_VALUE_0: main
 
 concurrency:
-  group: mutants-weekly-${{ github.event.pull_request.number || 'full' }}
+  group: mutants-weekly-${{ github.event.pull_request.number || github.ref_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -58,15 +64,23 @@ jobs:
       - name: Test the script
         run: python3 -m unittest discover -s scripts/mutants-part -p "test_*.py"
 
-      # A pull request tries the first part; a week runs its quarter.
+      # A pull request tries the first part; a week runs its quarter, and a run by hand the parts it names.
       - name: Pick the parts
         id: plan
         env:
           EVENT: ${{ github.event_name }}
           QUARTER: ${{ inputs.quarter }}
+          PARTS: ${{ inputs.parts }}
         run: |
           if [ "$EVENT" = pull_request ]; then
             echo 'parts=[0]' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -n "$PARTS" ]; then
+            [[ $PARTS =~ ^[0-9]+(,[0-9]+)*$ ]] || { echo "Parts must be numbers with commas, such as 48,54, got $PARTS" >&2; exit 1; }
+            parts=$(jq -Rc 'split(",") | map(tonumber) | unique' <<< "$PARTS")
+            jq -e 'all(. < 64)' <<< "$parts" > /dev/null || { echo "Parts must be 0 to 63, got $PARTS" >&2; exit 1; }
+            echo "parts=$parts" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           quarter=${QUARTER:-$(( $(date -u +%s) / 604800 % 4 ))}
@@ -93,9 +107,10 @@ jobs:
         with:
           gradle: read-only
 
-      # Lived changes are findings for the issue; only a run that never got to its tally fails.
+      # Lived changes are findings for the issue; only a run that never got to its tally fails. So is a test
+      # that failed before any change, which PIT leaves out.
       - name: Mutation testing
-        run: python3 scripts/mutants-part/mutants_part.py "${{ matrix.part }}" 64 --gradle "./gradlew --build-cache --configuration-cache" --lived "$RUNNER_TEMP/lived.txt"
+        run: python3 scripts/mutants-part/mutants_part.py "${{ matrix.part }}" 64 --gradle "./gradlew --build-cache --configuration-cache" --lived "$RUNNER_TEMP/lived.txt" --failing "$RUNNER_TEMP/failing.txt"
 
       - name: Upload what lived
         if: always()
@@ -104,6 +119,7 @@ jobs:
           name: mutants-part-${{ matrix.part }}
           path: |
             ${{ runner.temp }}/lived.txt
+            ${{ runner.temp }}/failing.txt
             app/build/reports/pitest/debug/
           retention-days: 14
           if-no-files-found: ignore
@@ -138,17 +154,29 @@ jobs:
           PARTS: ${{ needs.plan.outputs.parts }}
           JOBS: ${{ needs.part.result }}
           MATCHER: ${{ needs.matcher.result }}
+          # Only main's own code is what the issue lists; a branch's run is its summary alone.
+          POST: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+          REF: ${{ github.ref_name }}
         run: |
           : > all-lived.txt
+          : > failing.md
           missing_parts=""
           for part in $(jq -r '.[]' <<< "$PARTS"); do
             mapfile -t files < <(find "results/mutants-part-$part" -type f -name lived.txt 2>/dev/null)
-            if [ "${#files[@]}" -ne 1 ]; then
-              echo "Part $part has ${#files[@]} lived files, expected one." >&2
+            mapfile -t failing < <(find "results/mutants-part-$part" -type f -name failing.txt 2>/dev/null)
+            if [ "${#files[@]}" -ne 1 ] || [ "${#failing[@]}" -ne 1 ]; then
+              echo "Part $part has ${#files[@]} lived files and ${#failing[@]} failing files, expected one of each." >&2
               missing_parts="$missing_parts $part"
               continue
             fi
             cat "${files[0]}" >> all-lived.txt
+            if [ -s "${failing[0]}" ]; then
+              {
+                echo "**Part $part left out tests that failed before any change**, so what only they catch is listed as lived. Its log says why each failed:"
+                sed "s/.*/- \`&\`/" "${failing[0]}"
+                echo
+              } >> failing.md
+            fi
           done
           lived=$(sort -u all-lived.txt)
           parts=$(jq -r 'map(tostring) | join(", ")' <<< "$PARTS")
@@ -159,6 +187,7 @@ jobs:
               echo "**No results from part $part, so its mutants are not listed.** Rerun the failed jobs of the run."
               echo
             done
+            cat failing.md
             if [ "$JOBS" != success ]; then
               echo 'At least one part failed. Its results may be missing; see the run.'
             fi
@@ -166,7 +195,7 @@ jobs:
               echo "**The full MatcherCasesTest run ended $MATCHER**: a link may open another song than main's. See its job in the run."
               echo
             fi
-            if [ -z "$lived" ] && [ "$JOBS" = success ] && [ -z "$missing_parts" ]; then
+            if [ -z "$lived" ] && [ "$JOBS" = success ] && [ -z "$missing_parts" ] && [ ! -s failing.md ]; then
               echo 'Every change in these parts was caught by a test.'
             elif [ -z "$lived" ]; then
               echo 'No findings were recovered from the completed parts.'
@@ -182,8 +211,12 @@ jobs:
           if [ "$(wc -c < report.md)" -gt 1000000 ]; then
             printf '\nReport truncated. See the run artifacts for full results.\n' >> "$GITHUB_STEP_SUMMARY"
           fi
-          # A lost part is a finding too: it must reach the issue even when nothing lived.
+          # A lost part is a finding too: it must reach the issue even when nothing lived. So is a test left out.
           has_findings=false
-          if [ -n "$lived" ] || [ -n "$missing_parts" ] || [ "$MATCHER" != success ]; then has_findings=true; fi
-          scripts/mutants-post.sh report.md "$has_findings"
-          [ -z "$missing_parts" ] && [ "$MATCHER" = success ]
+          if [ -n "$lived" ] || [ -n "$missing_parts" ] || [ -s failing.md ] || [ "$MATCHER" != success ]; then has_findings=true; fi
+          if [ "$POST" = true ]; then
+            scripts/mutants-post.sh report.md "$has_findings"
+          else
+            echo "A run on $REF, not main: its report is the run's summary, not the issue."
+          fi
+          [ -z "$missing_parts" ] && [ ! -s failing.md ] && [ "$MATCHER" = success ]

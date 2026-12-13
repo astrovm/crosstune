@@ -8,7 +8,7 @@ import android.service.quicksettings.Tile
 import android.widget.RemoteViews
 import androidx.glance.ExperimentalGlanceApi
 import androidx.glance.appwidget.runComposition
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -171,23 +171,27 @@ class PickedLanguageEverywhereTest {
 
     @OptIn(ExperimentalGlanceApi::class)
     @Test
+    @Config(sdk = [26, 34])
     fun aWidgetAlreadyDrawingTakesALanguagePickedSince() = runBlocking {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         AppLanguage.set(activity, null)
         for ((widget, english, german) in listOf(
             Triple(CrosstuneWidget(), "Tap a music link in any app, or share one to Crosstune.", "Tippe in einer beliebigen App auf einen Musiklink oder teile ihn mit Crosstune."),
+            Triple(RecognizeWidget(), "Recognize", "Erkennen"),
             Triple(LyricsWidget(), "Lyrics", "Songtext")
         )) {
             AppLanguage.set(activity, null)
             val drawn = Channel<RemoteViews>(Channel.UNLIMITED)
-            // Glance keeps drawing the same content for a while, through updates, rather than start it over.
-            val session = launch(Dispatchers.Default) { widget.runComposition(app, sizes = listOf(CrosstuneWidget.LIST)).collect { drawn.send(it) } }
+            // Like Glance's launcher worker on Main, keep composing and copying the tree on one
+            // thread. Otherwise a copy can land between removing the placeholder and adding the button.
+            val size = if (widget is ActionWidget) DpSize(80.dp, 90.dp) else CrosstuneWidget.LIST
+            val session = launch { widget.runComposition(app, sizes = listOf(size)).collect { drawn.send(it) } }
             suspend fun next() = texts(withTimeout(20.seconds) { drawn.receive() }.apply(app, FrameLayout(app)))
-            next().let { assertTrue(it.toString(), english in it) }
+            next().let { assertTrue("Expected $english in $it", english in it) }
             AppLanguage.set(activity, "de")
             CrosstuneWidget.updateAllWidgets(app)
-            next().let { assertTrue(it.toString(), german in it) }
-            session.cancel()
+            next().let { assertTrue("Expected $german in $it", german in it) }
+            session.cancelAndJoin()
         }
     }
 
@@ -200,13 +204,13 @@ class PickedLanguageEverywhereTest {
         HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
             .add(HistoryEntry(MusicLink(MusicService.DEEZER, ItemType.ARTIST, "1", "https://www.deezer.com/artist/1"), MusicMetadata("Band", "", ItemType.ARTIST)))
         val drawn = Channel<RemoteViews>(Channel.UNLIMITED)
-        val session = launch(Dispatchers.Default) { CrosstuneWidget().runComposition(app, sizes = listOf(CrosstuneWidget.LIST)).collect { drawn.send(it) } }
+        val session = launch { CrosstuneWidget().runComposition(app, sizes = listOf(CrosstuneWidget.LIST)).collect { drawn.send(it) } }
         suspend fun next() = said(withTimeout(20.seconds) { drawn.receive() })
         next().let { assertTrue(it.toString(), "Artist, Deezer" in it) }
         AppLanguage.set(activity, "de")
         CrosstuneWidget.updateAllWidgets(app)
         next().let { assertTrue(it.toString(), "Künstler, Deezer" in it) }
-        session.cancel()
+        session.cancelAndJoin()
     }
 
     @OptIn(ExperimentalGlanceApi::class)
@@ -216,7 +220,7 @@ class PickedLanguageEverywhereTest {
         val store = HistoryStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
         store.add(HistoryEntry(MusicLink(MusicService.DEEZER, ItemType.TRACK, "1", "https://www.deezer.com/track/1"), MusicMetadata("First Song", "Band")))
         val drawn = Channel<RemoteViews>(Channel.UNLIMITED)
-        val session = launch(Dispatchers.Default) { CrosstuneWidget().runComposition(app, sizes = listOf(CrosstuneWidget.LIST)).collect { drawn.send(it) } }
+        val session = launch { CrosstuneWidget().runComposition(app, sizes = listOf(CrosstuneWidget.LIST)).collect { drawn.send(it) } }
         suspend fun next() = said(withTimeout(20.seconds) { drawn.receive() })
         next().let { assertTrue(it.toString(), "First Song" in it) }
         store.add(HistoryEntry(MusicLink(MusicService.DEEZER, ItemType.TRACK, "2", "https://www.deezer.com/track/2"), MusicMetadata("Second Song", "Band")))
@@ -225,7 +229,7 @@ class PickedLanguageEverywhereTest {
         do {
             val shown = next()
         } while ("Second Song" !in shown)
-        session.cancel()
+        session.cancelAndJoin()
     }
 
     @Test

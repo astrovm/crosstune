@@ -194,6 +194,54 @@ class Lived(unittest.TestCase):
         self.assertEqual([row.split(": ")[0] for row in rows], [f"B.kt:{i + 1}  {s.lower().replace('_', ' ')}" for i, s in enumerate(statuses)])
 
 
+class Run(unittest.TestCase):
+    """A whole part, with Gradle as a script that writes what PIT would."""
+
+    def run_part(self, writes_failing):
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        sources = root / "src/com/astrovm/crosstune"
+        sources.mkdir(parents=True)
+        (sources / "A.kt").write_text("a1\na2\n")
+        reports = root / "reports"
+        script = (
+            f"echo \"$@\" > {root}/args\n"
+            f"mkdir -p {reports} && cat > {reports}/mutations.xml <<'EOF'\n"
+            "<mutations><mutation status='SURVIVED'><sourceFile>A.kt</sourceFile><lineNumber>2</lineNumber><description>negated conditional</description></mutation>"
+            "<mutation status='KILLED'><sourceFile>A.kt</sourceFile><lineNumber>1</lineNumber><description>k</description></mutation></mutations>\nEOF\n"
+        )
+        if writes_failing:
+            script += f"printf 'com.astrovm.crosstune.SomeTest.flaky\\n' > {reports}/failing-tests.txt\n"
+        (root / "gradle.sh").write_text(script)
+        names = ("SOURCES", "LINES", "REPORT", "SHAPES", "FAILING")
+        saved = tuple(getattr(mutants_part, name) for name in names)
+        self.addCleanup(lambda: [setattr(mutants_part, name, value) for name, value in zip(names, saved)])
+        mutants_part.SOURCES, mutants_part.LINES = root / "src", root / "lines.txt"
+        mutants_part.REPORT, mutants_part.SHAPES, mutants_part.FAILING = reports / "mutations.xml", reports / "shapes.tsv", reports / "failing-tests.txt"
+        # One left from an earlier run is never read.
+        reports.mkdir()
+        mutants_part.FAILING.write_text("com.astrovm.crosstune.OldTest.gone\n")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            status = mutants_part.main(["0", "1", "--gradle", f"sh {root}/gradle.sh", "--lived", str(root / "lived.txt"), "--failing", str(root / "failing.txt")])
+        return root, status, out.getvalue()
+
+    def test_a_test_that_failed_before_any_change_is_left_out_and_named(self):
+        root, status, out = self.run_part(writes_failing=True)
+        self.assertEqual(status, 0)
+        # Verbose, so the log says why it failed, and left out rather than stopping the part.
+        self.assertIn("-PmutateVerbose=true -PmutateSkipFailing=true", (root / "args").read_text())
+        self.assertEqual((root / "failing.txt").read_text(), "com.astrovm.crosstune.SomeTest.flaky\n")
+        self.assertIn("Left out, as it failed before any change: com.astrovm.crosstune.SomeTest.flaky", out)
+        self.assertEqual((root / "lived.txt").read_text().split(" [")[0], "A.kt:2  survived: negated conditional")
+        self.assertIn("1 of 2 changes caught by a test.", out)
+
+    def test_with_no_word_of_the_tests_that_failed_the_part_is_broken(self):
+        with self.assertRaises(SystemExit) as raised:
+            self.run_part(writes_failing=False)
+        self.assertIn("FailingTests", str(raised.exception))
+
+
 class Branch(unittest.TestCase):
     """scripts/mutants.py, for a pull request, lists the same changes the weekly run does."""
 

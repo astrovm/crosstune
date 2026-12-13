@@ -727,6 +727,10 @@ pitest {
     outputFormats.set(listOf("XML", "HTML"))
     timestampedReports.set(false)
     verbose.set(providers.gradleProperty("mutateVerbose").map { it.toBoolean() }.orElse(false))
+    // A weekly part runs every test before it changes anything, and one that fails then, once in a while on a slow
+    // runner, stopped the whole part (Issue #1676). There PIT leaves that test out and goes on, and the part names it
+    // (FailingTests, in tools/pitest-changed-lines), as what only it catches then reads as lived.
+    skipFailingTests.set(providers.gradleProperty("mutateSkipFailing").map { it.toBoolean() }.orElse(false))
     // The process collecting coverage indexes the Android classpath and keeps the coverage of
     // the whole suite, even when only one part is mutated. Its heap is separate from the test JVMs.
     mainProcessJvmArgs.set(listOf("-Xmx5g"))

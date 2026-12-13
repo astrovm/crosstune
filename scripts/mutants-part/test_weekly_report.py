@@ -13,7 +13,7 @@ LOST_32 = '**No results from part 32, so its mutants are not listed.** Rerun the
 
 
 class WeeklyReport(unittest.TestCase):
-    def run_report(self, present, contents="", jobs="success", parts=(32,), matcher="success"):
+    def run_report(self, present, contents="", jobs="success", parts=(32,), matcher="success", failing="", post="true"):
         workflow = (ROOT / '.github/workflows/mutants-weekly.yml').read_text()
         step = workflow.split('      - name: List what lived in the open issue\n', 1)[1]
         script = step.split('        run: |\n', 1)[1]
@@ -47,9 +47,12 @@ if args[:2] in (["issue", "create"], ["issue", "comment"]):
                 file = root / f'results/mutants-part-{part}/_temp/lived.txt'
                 file.parent.mkdir(parents=True)
                 file.write_text(contents)
+                if failing is not None:
+                    (file.parent / 'failing.txt').write_text(failing)
             env = {**os.environ, 'PATH': f"{root / 'bin'}:{os.environ['PATH']}",
                    'PARTS': json.dumps(list(parts)), 'JOBS': jobs, 'MATCHER': matcher, 'RUN': 'https://example.invalid/run',
-                   'GITHUB_STEP_SUMMARY': str(root / 'summary'), 'GH_REPO': 'example/repo'}
+                   'GITHUB_STEP_SUMMARY': str(root / 'summary'), 'GH_REPO': 'example/repo',
+                   'POST': post, 'REF': 'main' if post == 'true' else 'a-branch'}
             result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], cwd=root, env=env, capture_output=True, text=True, check=False)
             self.posted = (root / 'posted.md').read_text() if (root / 'posted.md').exists() else ''
             return result, (root / 'summary').read_text() if (root / 'summary').exists() else ''
@@ -96,10 +99,75 @@ if args[:2] in (["issue", "create"], ["issue", "comment"]):
         self.assertIn('The full MatcherCasesTest run ended failure', summary)
         self.assertIn('The full MatcherCasesTest run ended failure', self.posted)
 
+    def test_a_test_left_out_is_named_reaches_the_issue_and_fails_the_report(self):
+        result, summary = self.run_report((32,), failing='com.astrovm.crosstune.SomeTest.flaky\n')
+        self.assertNotEqual(result.returncode, 0)
+        named = '**Part 32 left out tests that failed before any change**'
+        self.assertIn(named, summary)
+        self.assertIn('- `com.astrovm.crosstune.SomeTest.flaky`', summary)
+        self.assertIn(named, self.posted)
+        self.assertNotIn('Every change in these parts was caught', summary)
+
+    def test_a_part_without_its_failing_file_is_lost(self):
+        result, summary = self.run_report((32,), failing=None)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(LOST_32, summary)
+
+    def test_a_branch_run_reports_in_its_summary_alone(self):
+        result, summary = self.run_report((32,), 'Example.kt:3  survived: boundary\n', post='false')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Example.kt:3  survived: boundary', summary)
+        self.assertEqual(self.posted, '')
+        self.assertIn('A run on a-branch, not main', result.stdout)
+
     def test_a_clean_run_posts_nothing(self):
         result, _ = self.run_report((32,))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.posted, '')
+
+
+class PickTheParts(unittest.TestCase):
+    """The plan's step, with the real jq: a pull request tries part 0, a week its quarter, and a run by hand the parts it names."""
+
+    def plan(self, event='workflow_dispatch', quarter='', parts=''):
+        if shutil.which('jq') is None:
+            self.skipTest('jq is not installed')
+        workflow = (ROOT / '.github/workflows/mutants-weekly.yml').read_text()
+        step = workflow.split('      - name: Pick the parts\n', 1)[1]
+        script = step.split('        run: |\n', 1)[1].split('\n\n', 1)[0]
+        script = '\n'.join(line[10:] for line in script.splitlines()) + '\n'
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'output'
+            env = {**os.environ, 'EVENT': event, 'QUARTER': quarter, 'PARTS': parts, 'GITHUB_OUTPUT': str(output)}
+            result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env, capture_output=True, text=True, check=False)
+            written = output.read_text() if output.exists() else ''
+        return result, written
+
+    def test_named_parts_are_run_once_each_in_order(self):
+        result, written = self.plan(parts='62,48,54,48')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(written, 'parts=[48,54,62]\n')
+
+    def test_named_parts_win_over_a_quarter(self):
+        result, written = self.plan(quarter='1', parts='3')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(written, 'parts=[3]\n')
+
+    def test_a_part_past_63_or_not_a_number_is_refused(self):
+        for parts in ('64', '1,x', '1, 2', '-1'):
+            result, written = self.plan(parts=parts)
+            self.assertNotEqual(result.returncode, 0, parts)
+            self.assertEqual(written, '', parts)
+
+    def test_a_quarter_is_its_16_parts(self):
+        result, written = self.plan(quarter='3')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(written.removeprefix('parts=')), list(range(48, 64)))
+
+    def test_a_pull_request_tries_part_0_whatever_is_named(self):
+        result, written = self.plan(event='pull_request', parts='5')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(written, 'parts=[0]\n')
 
 
 if __name__ == '__main__':

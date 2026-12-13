@@ -200,6 +200,91 @@ class YouTubeMusicAdEndTest {
         assertFalse(history.waitsFor(next))
     }
 
+    @Test
+    fun aResetCountsForTheNextLengthOnlyUntilAnAdsLengthHasPassed() {
+        // The reset at 30 s, after item 20 s long played to its end, is said again AD_END_MS later only as a new length.
+        for ((after, waits) in listOf(AD_END_MS - 1 to true, AD_END_MS to false)) {
+            val history = YouTubeMusicAdEnd()
+            val old = item(20_000)
+            val next = item(240_000)
+            assertNull(history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000))
+            assertNull(history.heard(old, PlaybackClock(0, 30_000), 30_000, 30_000))
+            val at = 30_000 + after
+            assertNull(history.heard(next, PlaybackClock(after, at), at, at))
+            assertEquals("$after ms after the reset", waits, history.waitsFor(next))
+        }
+    }
+
+    @Test
+    fun aStartAtTheDeadlineIsLateAndOneJustBeforeStillConfirmsTheEnd() {
+        // pendingRestart's end began at 30 s, so its deadline is AD_END_MS later.
+        val deadline = 30_000 + AD_END_MS
+        assertNull(pendingRestart().heard(item(40_000), PlaybackClock(0, deadline), deadline, deadline))
+        assertEquals(item(20_000), pendingRestart().heard(item(40_000), PlaybackClock(0, deadline - 1), deadline - 1, deadline - 1))
+    }
+
+    @Test
+    fun aStartSaidAtDoubleSpeedIsProjectedBackByHalfItsPosition() {
+        // 1 s into the new item at double speed, said at 32 s, it started at 31.5 s: the deadline, so late.
+        assertNull(pendingRestart().heard(item(40_000), PlaybackClock(1_000, 32_000, speed = 2f), 32_000, 32_000))
+        // Said at 31.9 s, it started at 31.4 s, in time.
+        assertEquals(item(20_000), pendingRestart().heard(item(40_000), PlaybackClock(1_000, 31_900, speed = 2f), 31_900, 31_900))
+    }
+
+    @Test
+    fun anItemWithNoLengthYetBeginsNoAdEndAndNoneEndsIn() {
+        // Played on without a break, as an ad's end would, but a length of 0 is no length: there is nothing to keep or wait for.
+        for ((old, next) in listOf(item(0) to item(240_000), item(20_000) to item(0))) {
+            val history = YouTubeMusicAdEnd()
+            assertNull(history.heard(old, PlaybackClock(0, 10_000), 10_000, 10_000))
+            val position = maxOf(old.length, AD_END_MS)
+            assertNull(history.heard(next, PlaybackClock(position, 10_000 + position), 10_000 + position, 10_000 + position))
+            assertNull("${old.length} to ${next.length}", history.waitingSince)
+        }
+        // A length said with it is waited on, from when it came.
+        val history = YouTubeMusicAdEnd()
+        assertNull(history.heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000))
+        assertNull(history.heard(item(240_000), PlaybackClock(20_000, 30_000), 30_000, 30_000))
+        assertEquals(30_000L, history.waitingSince)
+    }
+
+    @Test
+    fun playbackReachesAnEndFromAnAdsLengthInAndWithinTheSameLengthOfIt() {
+        // Each played on at once into a new length: the old play reaches its end, so the end is waited on, or not.
+        for ((length, position, reaches) in listOf(
+            Triple(2_000L, AD_END_MS, true),
+            Triple(2_000L, AD_END_MS - 1, false),
+            Triple(20_000L, 20_000 - SteadyLengths.SAME_MS, true),
+            Triple(20_000L, 20_000 - SteadyLengths.SAME_MS - 1, false),
+        )) {
+            val history = YouTubeMusicAdEnd()
+            assertNull(history.heard(item(length), PlaybackClock(0, 10_000), 10_000, 10_000))
+            val at = 10_000 + position
+            assertNull(history.heard(item(240_000), PlaybackClock(position, at), at, at))
+            assertEquals("$length long, at $position", if (reaches) at else null, history.waitingSince)
+        }
+    }
+
+    @Test
+    fun aNewStartMustBeAClockStepBehindTheFirstAtTheFirstsOwnSpeed() {
+        // The first start is said at double speed, so a clock step is twice as far along it: 100 ms, not 50.
+        for ((behind, confirms) in listOf(SAME_CLOCK_MS * 2 + 10 to true, SAME_CLOCK_MS * 2 to false, SAME_CLOCK_MS + 10 to false)) {
+            val history = YouTubeMusicAdEnd()
+            assertNull(history.heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000))
+            val first = PlaybackClock(0, 30_000, speed = 2f)
+            assertNull(history.heard(item(20_000), first, 30_000, 30_000))
+            assertNull(history.heard(item(40_000), first, 30_000, 30_000))
+            assertTrue(history.waitsFor(item(40_000)))
+            // At 30.1 s the first start has played 200 ms.
+            val heard = history.heard(item(40_000), PlaybackClock(200 - behind, 30_100), 30_100, 30_100)
+            assertEquals("$behind ms behind", if (confirms) item(20_000) else null, heard)
+        }
+        // At its own speed, one exactly a clock step behind isn't yet a new start.
+        val atOne = pendingRestart()
+        assertNull(atOne.heard(item(40_000), PlaybackClock(100 - SAME_CLOCK_MS, 30_100), 30_100, 30_100))
+        assertEquals(item(20_000), pendingRestart().heard(item(40_000), PlaybackClock(100 - SAME_CLOCK_MS - 1, 30_100), 30_100, 30_100))
+    }
+
     private fun pendingRestart() = YouTubeMusicAdEnd().apply {
         heard(item(20_000), PlaybackClock(0, 10_000), 10_000, 10_000)
         heard(item(20_000), PlaybackClock(0, 30_000), 30_000, 30_000)
