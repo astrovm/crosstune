@@ -141,12 +141,23 @@ except BlockingIOError:
 
 meminfo=${GRADLE_BOX_MEMINFO:-/proc/meminfo}
 
-# What podman knows of its connections: with no name, the default's name; with one, that connection's URI.
+# A valid list without a default prints nothing. A failed lookup must not start an unpinned build.
 known_connection() {
     podman system connection list --format json | python3 -c 'import json, sys
 try:
-    found = next(c for c in json.load(sys.stdin) if (c["Name"] == sys.argv[1] if sys.argv[1:] else c.get("Default")))
-    print(found["URI"] if sys.argv[1:] else found["Name"])
+    connections = json.load(sys.stdin)
+    if not isinstance(connections, list):
+        sys.exit(1)
+    if sys.argv[1:]:
+        value = next(c["URI"] for c in connections if c["Name"] == sys.argv[1])
+    else:
+        defaults = [c["Name"] for c in connections if c["Default"]]
+        if not defaults:
+            sys.exit(0)
+        value, = defaults
+    if not isinstance(value, str) or not value.strip() or value.splitlines() != [value]:
+        sys.exit(1)
+    print(value)
 except (ValueError, TypeError, KeyError, StopIteration):
     sys.exit(1)' "$@"
 }
@@ -156,8 +167,14 @@ except (ValueError, TypeError, KeyError, StopIteration):
 # so a waiter freed the slot and checkout of a box still building (Issue #1658). So this launcher keeps the
 # connection it started with, even if the default changes meanwhile, and its owner record names it: a
 # waiter removes the box through that connection, and frees nothing while that connection can't.
-if [[ ! -r $meminfo && -z ${CONTAINER_CONNECTION:-} && -z ${CONTAINER_HOST:-} ]] && default_connection=$(known_connection); then
-    export CONTAINER_CONNECTION=$default_connection
+if [[ ! -r $meminfo && -z ${CONTAINER_CONNECTION:-} && -z ${CONTAINER_HOST:-} ]]; then
+    if ! default_connection=$(known_connection); then
+        echo "gradle-box: cannot read the default Podman connection" >&2
+        exit 1
+    fi
+    if [[ -n $default_connection ]]; then
+        export CONTAINER_CONNECTION=$default_connection
+    fi
 fi
 connection_uri=
 if [[ -n ${CONTAINER_CONNECTION:-} ]] && ! connection_uri=$(known_connection "$CONTAINER_CONNECTION"); then
@@ -300,7 +317,7 @@ remove_recorded_box() {
             sshkey=*) sshkey=${line#*=};;
             uri=*) uri=${line#*=};;
         esac
-    done < "$owned"
+    done <<< "$3"
     [[ -n $recorded ]] || { remove_orphaned_box "$name"; return; }
     if [[ -n $connection ]] && { ! now=$(known_connection "$connection") || [[ $now != "$uri" ]]; }; then
         cleanup_warning "the box $name ran through the Podman connection $connection, which is not at $uri any more. Delete $owned once that box is gone (Issue #1658)."
@@ -319,13 +336,17 @@ remove_recorded_box() {
 # from the ticket, which an older waiter may delete. Check this small directory on every wait.
 reap_owned_boxes() {
     [[ $scope != unverified ]] || return 0
-    local owned entry name pid current
+    local owned record entry name pid current
     for owned in "$owners"/*; do
-        IFS= read -r name 2>/dev/null < "$owned" || continue
+        # Take the name and connection from the same record even if another waiter
+        # has already finished removing it by the time we check the owner.
+        record=''
+        IFS= read -r -d '' record 2>/dev/null < "$owned" || [[ -n $record ]] || continue
+        name=${record%%$'\n'*}
         entry=${owned##*/}
         pid=${entry##*.}
         box_owner_gone "$name" "$pid" || continue
-        remove_recorded_box "$owned" "$name" || return 1
+        remove_recorded_box "$owned" "$name" "$record" || return 1
         # Another reaper may have finished first. Do not remove a new ticket or start marker that
         # has since taken its place, even if the clock moved back and the PID was reused.
         exec 7>"$state/queue.lock"
