@@ -1310,7 +1310,17 @@ class ScreenOverlaysTest {
     }
 
     @Test
-    fun inTheCoverAButtonThatEndsASheetPressedAsItGoesOutPutsItAwayOnce() {
+    fun inTheCoverAButtonThatEndsASheetPressedAsItGoesOutPutsItAwayOnce() = saveWhileSliding {
+        compose.onNodeWithText("Save").performTouchInput { down(center) }
+        compose.onNodeWithText("Save").performTouchInput { up() }
+    }
+
+    @Test
+    fun inTheCoverAQuickTapOnSaveAsTheSheetGoesOutSavesOnce() = saveWhileSliding {
+        compose.onNodeWithText("Save").performTouchInput { click() }
+    }
+
+    private fun saveWhileSliding(tap: () -> Unit) {
         var saved = 0
         screen(inside = true, touch = true) {
             ScreenSheet({ dismissed++ }) {
@@ -1325,9 +1335,7 @@ class ScreenOverlaysTest {
         compose.mainClock.autoAdvance = false
         flick()
         repeat(2) { compose.mainClock.advanceTimeByFrame() }
-        // A finger's tap: down, then up a moment after.
-        compose.onNodeWithText("Save").performTouchInput { down(center) }
-        compose.onNodeWithText("Save").performTouchInput { up() }
+        tap()
         assertEquals(1, saved)
         assertEquals(1, dismissed)
         // Out of sight later, it's not put away again.
