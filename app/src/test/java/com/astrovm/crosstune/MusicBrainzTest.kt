@@ -417,6 +417,17 @@ class MusicBrainzTest {
     }
 
     @Test
+    fun spotifyCanFindTheAlbumByItsSignEvenWhenTheEditionsHaveTheSameName() = ask {
+        for (suffix in listOf("", " (Deluxe)")) {
+            val song = ashanti.copy(album = "÷$suffix")
+            val releases = listOf(edition("+$suffix", id = "1cCgsczHC4dG2TSSPSxzL5"), edition("÷$suffix"))
+            val matcher = spotifyAlbumLookup(releases = releases)
+            assertEquals(song.album, "https://open.spotify.com/track/$spotifySong", matcher.findForList(MusicService.SPOTIFY, song))
+            assertNull(spotifyAlbumLookup(releases = releases.take(1)).findForList(MusicService.SPOTIFY, song))
+        }
+    }
+
+    @Test
     fun missingSpotifyMetadataDoesNotHoldBackARecordingOnceItIsNamed() = ask {
         for (early in listOf(ashanti.copy(isrc = null), ashanti.copy(album = null), ashanti.copy(explicit = true))) {
             val matcher = spotifyAlbumLookup()
