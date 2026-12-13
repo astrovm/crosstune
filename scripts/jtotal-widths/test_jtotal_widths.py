@@ -222,12 +222,14 @@ class PlaywrightPinTest(unittest.TestCase):
     def test_the_container_and_the_windows_run_install_the_chromium_of_one_playwright(self):
         pins = {}
         for path in (w.HERE / "Containerfile", w.REPO / ".github/workflows/jtotal-widths-windows.yml"):
-            text = path.read_text(encoding="utf-8")
+            # Comments say what a step does: only the commands count.
+            text = "\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
             found = re.findall(r"playwright==([0-9.]+)", text)
             self.assertEqual(len(found), 1, f"{path.name} pins Playwright once")
             pins[path.name] = found[0]
             pinned = text.index(f"playwright=={found[0]}")
-            self.assertTrue("playwright install chromium" in text[pinned:], f"{path.name} installs no Chromium after the pin")
+            installs = re.search(r"playwright install(?: --[\w-]+)* chromium", text[pinned:])
+            self.assertIsNotNone(installs, f"{path.name} installs no Chromium after the pin")
         self.assertEqual(len(set(pins.values())), 1, f"both pin one Playwright: {pins}")
 
 
