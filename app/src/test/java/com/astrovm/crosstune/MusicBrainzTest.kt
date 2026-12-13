@@ -367,7 +367,7 @@ class MusicBrainzTest {
             }
             FakeSpotify.html(request, reply)
         }
-        return ExactMatcher(fake.client(), "AR")
+        return ExactMatcher(fake.client(), "AR", missingForMs = 1_800_000L, spotifyAlbum = brainz()::spotifyAlbum)
     }
 
     @Test
@@ -381,6 +381,15 @@ class MusicBrainzTest {
         assertEquals(1, requests.count { it.endsWith("/recording") })
         assertEquals(1, requests.count { it.endsWith("/release") })
         assertEquals(1, requests.count { it.startsWith("/embed/album/") })
+    }
+
+    @Test
+    fun missingSpotifyMetadataDoesNotHoldBackARecordingOnceItIsNamed() = ask {
+        for (early in listOf(ashanti.copy(isrc = null), ashanti.copy(album = null), ashanti.copy(explicit = true))) {
+            val matcher = spotifyAlbumLookup()
+            assertNull(matcher.findForList(MusicService.SPOTIFY, early))
+            assertEquals("https://open.spotify.com/track/$spotifySong", matcher.findForList(MusicService.SPOTIFY, ashanti))
+        }
     }
 
     @Test

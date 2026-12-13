@@ -185,6 +185,10 @@ internal class ServiceApis(
     suspend fun spotifyArtistSongs(id: String): List<MusicMetadata> =
         spotifyPage("https://open.spotify.com/embed/artist/$id", MetadataParsers::spotifyTrackList).orEmpty()
 
+    /** An album that MusicBrainz lists for the recording, when its song has left the artist's most played. */
+    suspend fun spotifyAlbumSongs(id: String): List<MusicMetadata> =
+        spotifyPage("https://open.spotify.com/embed/album/$id", MetadataParsers::spotifyTrackList).orEmpty()
+
     // Audiomack
 
     /**

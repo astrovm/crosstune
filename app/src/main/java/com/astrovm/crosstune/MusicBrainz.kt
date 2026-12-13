@@ -103,6 +103,29 @@ internal class MusicBrainz(
         return id
     }
 
+    /**
+     * Find the recording by title and artist, then compare the source ISRC here on the phone. A release on
+     * Spotify must be both that recording's and the same album. Don't pick between conflicting album links.
+     */
+    suspend fun spotifyAlbum(song: MusicMetadata): String? {
+        val code = song.isrc?.takeIf { it.isNotBlank() } ?: return null
+        val title = song.album?.let(SongNames::normalize)?.takeIf { it.isNotBlank() } ?: return null
+        if ((song.lengthMs ?: 0) <= 0 || song.artist.isBlank()) return null
+        val wanted = SongNames.artists(song.artist)
+        val recording = recordings("recording:${quoted(song.title)} AND artist:${quoted(song.artist)}", ISRC_RECORDINGS)
+            .filter { code in it.optJSONArray("isrcs").strings() && SongNames.sameVersion(song.title, it.optString("title")) &&
+                credited(it).any(wanted::contains) }
+            .mapNotNull { it.nonBlankString("id") }.distinct().singleOrNull() ?: return null
+        val url = "$API/release".toHttpUrl().newBuilder()
+            .addQueryParameter("recording", recording).addQueryParameter("inc", "url-rels")
+            .addQueryParameter("limit", "100").build()
+        return get(url).getJSONArray("releases").objects()
+            .filter { it.optString("status") == "Official" && SongNames.normalize(it.optString("title")) == title }
+            .flatMap { it.optJSONArray("relations").objects() }
+            .mapNotNull { SPOTIFY_ALBUM.matchEntire(it.optJSONObject("url")?.optString("resource").orEmpty())?.groupValues?.get(1) }
+            .distinct().singleOrNull()
+    }
+
     private suspend fun findSpotifyArtist(name: String): String? {
         val search = "$API/artist".toHttpUrl().newBuilder().addQueryParameter("query", "artist:${quoted(name)}").addQueryParameter("limit", "5").build()
         // The first called just that, not one with more to their name, as a tribute act has. Should it be another artist
@@ -176,12 +199,15 @@ internal class MusicBrainz(
     }
 
     /** The recordings MusicBrainz has of [title] by [artist] on official albums, singles and EPs, 100 at most. */
-    private suspend fun search(title: String, artist: String): List<JSONObject> {
+    private suspend fun search(title: String, artist: String): List<JSONObject> =
+        recordings("recording:${quoted(title)} AND artist:${quoted(artist)} AND status:official AND primarytype:(album OR single OR ep)", 100)
+
+    private suspend fun recordings(query: String, limit: Int): List<JSONObject> {
         val url = "$API/recording".toHttpUrl().newBuilder()
-            .addQueryParameter("query", "recording:${quoted(title)} AND artist:${quoted(artist)} AND status:official AND primarytype:(album OR single OR ep)")
-            .addQueryParameter("limit", "100")
+            .addQueryParameter("query", query)
+            .addQueryParameter("limit", limit.toString())
             .build()
-        return get(url).optJSONArray("recordings").objects()
+        return get(url).getJSONArray("recordings").objects()
     }
 
     /**
@@ -326,6 +352,7 @@ internal class MusicBrainz(
 
         private const val API = "https://musicbrainz.org/ws/2"
         private val SPOTIFY_ARTIST = phoneRegex("""https://open\.spotify\.com/artist/([A-Za-z0-9]{22})""")
+        private val SPOTIFY_ALBUM = phoneRegex("""https://open\.spotify\.com/album/([A-Za-z0-9]{22})""")
         private const val YEAR_DIGITS = 4
 
         /** A song's recordings from its first year whose albums are looked at, to stay inside MusicBrainz's one request a second. */

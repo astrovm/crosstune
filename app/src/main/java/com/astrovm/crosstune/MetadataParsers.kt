@@ -904,7 +904,7 @@ internal object MetadataParsers {
     fun spotifyTrackList(html: String): List<MusicMetadata>? = spotifyEmbedList(html)?.objects()?.mapNotNull { track ->
         MusicMetadata(
             track.optString("title").ifBlank { return@mapNotNull null }, track.optString("subtitle"),
-            url = spotifyTrackUrl(track.optString("uri")), lengthMs = track.positiveLong("duration")
+            url = spotifyTrackUrl(track.optString("uri")), lengthMs = track.positiveLong("duration"), explicit = track.opt("isExplicit") as? Boolean
         )
     }
 

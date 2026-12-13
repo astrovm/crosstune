@@ -176,7 +176,9 @@ internal class ExactMatcher(
     private val lookupTime: TimeSource = TimeSource.Monotonic,
     private val artistAliasTimeoutMs: Long = ARTIST_ALIAS_WAIT_MS,
     private val appleProofWaitMs: Long = APPLE_PROOF_WAIT_MS,
-    private val explicitWaitMs: Long = EXPLICIT_WAIT_MS
+    private val explicitWaitMs: Long = EXPLICIT_WAIT_MS,
+    /** A Spotify album known to contain the source recording, see [MusicBrainz.spotifyAlbum]. */
+    private val spotifyAlbum: suspend (MusicMetadata) -> String? = { null }
 ) {
 
     /** What looking for something came to: found, not there, or no answer, e.g. offline, which says neither. */
@@ -426,7 +428,7 @@ internal class ExactMatcher(
             // A disco request already says so above, so each way of writing the album's disco note shares one answer.
             ?.let { "album=${if (edition.isEmpty()) SongNames.normalize(it) else Takes.withoutDiscoNote(it)}" }
         return (listOf("$kind@$version$edition", target?.name.orEmpty(), metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
-            listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey), album) + tidalEdition(target, metadata)).joinToString("|")
+            listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey), album) + editionKey(target, metadata)).joinToString("|")
     }
 
     /**
@@ -441,9 +443,10 @@ internal class ExactMatcher(
      * A song's or album's explicit and clean editions go by one name, and TIDAL finds each apart, so each is remembered apart there.
      * Always said for a TIDAL album, even when the link doesn't say, so what was found before editions counted is looked for again.
      * So is its kind of release, when it says, as an album and its single of one name are found apart, see [tidalCandidates].
-     * Elsewhere the edition isn't looked at, so it isn't remembered apart.
+     * Spotify can use an album and the source recording code to find a song that's missing by name.
      */
-    private fun tidalEdition(target: MusicService?, metadata: MusicMetadata): List<String> = when {
+    private fun editionKey(target: MusicService?, metadata: MusicMetadata): List<String> = when {
+        target == MusicService.SPOTIFY -> listOf("edition", metadata.explicit.toString(), metadata.isrc.orEmpty(), metadata.album.orEmpty())
         isTidalSong(target, metadata.type) -> listOf("edition", metadata.explicit.toString(), metadata.isrc.orEmpty())
         isTidalAlbum(target, metadata.type) -> listOfNotNull("edition", metadata.explicit.toString(), metadata.upc.orEmpty(), metadata.releaseType?.let { "kind=$it" })
         else -> emptyList()
@@ -1242,7 +1245,18 @@ internal class ExactMatcher(
         val url = asLongAs(metadata, found) { it.lengthMs }?.url
         if (url != null) return Answer(url, lasting = pages.failure == null)
         pages.failure?.let { throw it }
-        return spotifyCollaboration(metadata) ?: Answer(null)
+        val collaboration = spotifyCollaboration(metadata)
+        if (collaboration?.url != null) return collaboration
+        return Answer(spotifyAlbumTrack(metadata))
+    }
+
+    /** An album can have the same song twice, as a live take, a clean edit or a bonus track. Require one playable copy. */
+    private suspend fun spotifyAlbumTrack(song: MusicMetadata): String? {
+        val id = spotifyAlbum(song) ?: return null
+        return apis.spotifyAlbumSongs(id).filter { track ->
+            track.explicit == song.explicit && track.artist == song.artist &&
+                SongNames.sameVersion(song.title, track.title) && asLong(song, track) { it.lengthMs }
+        }.mapNotNull { it.url?.let(MusicLinks::linkFor)?.url }.distinct().singleOrNull()
     }
 
     private class SpotifyPages(val songs: List<MusicMetadata>, val failure: Throwable?)
