@@ -6,7 +6,7 @@ import pkg from "../package.json" with { type: "json" };
 import { Unreachable, json, parseJson, type Fetcher, type Reply } from "./http.ts";
 import { list, obj, objects, runsText, str, type Obj, listItems } from "./json.ts";
 import type { MusicLink } from "./links.ts";
-import { spotifyItem } from "./parsers.ts";
+import { spotifyAlbum, spotifyItem } from "./parsers.ts";
 import type { Metadata } from "./services.ts";
 
 export const YOUTUBE_MUSIC_SEARCH_URL = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
@@ -495,6 +495,18 @@ export class Apis {
     const ids = obj(answer[0])?.["spotify_track_ids"];
     if (!Array.isArray(ids)) throw new Unreachable("Missing Spotify track IDs");
     return ids.map(str).filter((id) => id.trim() !== "");
+  }
+
+  /** An album can distinguish two cuts of a song. A page that doesn't answer still leaves the track we know. */
+  async withSpotifyAlbum(track: Metadata, url: string, signal: AbortSignal): Promise<Metadata> {
+    try {
+      const page = await this.fetcher(url, { signal });
+      const album = page.ok ? spotifyAlbum(page.text) : "";
+      if (album !== "") return { ...track, album };
+    } catch (error) {
+      if (!(error instanceof Unreachable)) throw error;
+    }
+    return track;
   }
 
   /** A Spotify song's name, artist and length, from its embed page, which anyone can read; null when it's gone. */

@@ -164,9 +164,9 @@ async function lookUp(target: Service, metadata: Metadata, apis: Apis, timeoutMs
     case "soundcloud":
       return findOnSoundCloud(metadata, apis);
     case "youtubemusic":
-      return findOnYouTubeMusic(metadata, apis, YOUTUBE_MUSIC_WATCH_URL);
+      return findOnYouTubeMusic(metadata, apis, YOUTUBE_MUSIC_WATCH_URL, timeoutMs, done);
     case "youtube":
-      return findOnYouTubeMusic(metadata, apis, YOUTUBE_WATCH_URL);
+      return findOnYouTubeMusic(metadata, apis, YOUTUBE_WATCH_URL, timeoutMs, done);
     case "amazonmusic":
       return undefined;
   }
@@ -728,10 +728,15 @@ function lengthMsOf(text: string): number | undefined {
  * YouTube Music's search, filtered to songs, albums or artists. Songs are also watchable on
  * YouTube itself, which has no such filter, so [watchUrl] picks the site the video id opens on.
  */
-async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: string): Promise<string | undefined> {
+async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: string, timeoutMs: number, done: AbortSignal): Promise<string | undefined> {
   const isSong = metadata.type === "track";
   const params = isSong ? YOUTUBE_MUSIC_SONGS : metadata.type === "album" ? YOUTUBE_MUSIC_ALBUMS : YOUTUBE_MUSIC_ARTISTS;
-  const items = await apis.youtubeMusicSearch(searchQuery(metadata), params);
+  // The album helps choose among the answers, but the search only needs the title and artist. Asking in
+  // turn let a slow Spotify page use up the tab's eight seconds. Give that page half the lookup time.
+  const [items, track] = await Promise.all([
+    apis.youtubeMusicSearch(searchQuery(metadata), params),
+    metadata.spotifyTrackUrl === undefined ? metadata : apis.withSpotifyAlbum(metadata, metadata.spotifyTrackUrl, abortAfter(timeoutMs / 2, done)),
+  ]);
   const found: { url: string; artist: string; lengthMs: number | undefined }[] = [];
   for (const item of items) {
     const columns = objects(item["flexColumns"]).map(columnText);
@@ -741,7 +746,7 @@ async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: stri
     const artist = isSong ? (details[0] ?? "") : (details[1] ?? "");
     // A song's album may say what version it is, "Song" on "… Remix".
     const album = isSong ? str(details[1]) : undefined;
-    if (!matches(metadata, name, artist === "" ? name : artist, album)) continue;
+    if (!matches(track, name, artist === "" ? name : artist, album)) continue;
     let url: string | undefined;
     if (isSong) {
       const id = str(obj(item["playlistItemData"])?.["videoId"]);

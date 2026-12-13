@@ -18,6 +18,8 @@ export interface Metadata {
   lengthMs?: number;
   /** A track's own release, when the source names it. */
   album?: string;
+  /** Spotify's embed omits the release. The track page can name it while YouTube searches. */
+  spotifyTrackUrl?: string;
   /** A Deezer link's own item, as TIDAL finds a Deezer artist by it. */
   deezerId?: string;
   /** Where MusicBrainz may know another service's artist link by, as TIDAL finds an artist Deezer doesn't name by it. */

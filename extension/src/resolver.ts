@@ -57,18 +57,6 @@ async function soundCloudUpload(apis: Apis, url: string): Promise<Metadata | nul
   }
 }
 
-/** Only YouTube looks at the release. Spotify sometimes sends browsers just an empty player. */
-async function withSpotifyAlbum(track: Metadata, url: string, fetcher: Fetcher): Promise<Metadata> {
-  try {
-    const page = await fetcher(url);
-    const album = page.ok ? parse.spotifyAlbum(page.text) : "";
-    if (album !== "") return { ...track, album };
-  } catch (error) {
-    if (!(error instanceof Unreachable)) throw error;
-  }
-  return track;
-}
-
 /** What [link] is, by its service; null when the service doesn't say. */
 export async function resolveMetadata(link: MusicLink, fetcher: Fetcher, apis: Apis, target: Service): Promise<Metadata | null> {
   try {
@@ -89,7 +77,7 @@ export async function resolveMetadata(link: MusicLink, fetcher: Fetcher, apis: A
     switch (link.service) {
       case "spotify": {
         const item = parse.spotify(reply.text, link.type);
-        return item?.type === "track" && (target === "youtube" || target === "youtubemusic") ? withSpotifyAlbum(item, link.url, fetcher) : item;
+        return item?.type === "track" && (target === "youtube" || target === "youtubemusic") ? { ...item, spotifyTrackUrl: link.url } : item;
       }
       case "youtube":
       case "youtubemusic":

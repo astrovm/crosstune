@@ -260,15 +260,12 @@ test("only a Spotify song headed for a YouTube search needs the track page", asy
   assert.ok(track && release);
   const item = { title: "Song", artist: "Band", type: "track" };
   const embed = spotifyEmbed("Song", "Band");
-  for (const answer of [{ status: 403 }, "<html></html>"]) {
-    const net = internet([["https://open.spotify.com/embed/track/", embed], [spotify, answer]]);
-    assert.deepEqual(await resolveMetadata(track, net.fetch, new Apis(net.fetch, "US"), "youtube"), item);
-  }
   const net = internet([
     ["https://open.spotify.com/embed/track/", embed],
     ["https://open.spotify.com/embed/album/", spotifyAlbumEmbed("Hits", "Band")],
   ]);
   const apis = new Apis(net.fetch, "US");
+  assert.deepEqual(await resolveMetadata(track, net.fetch, apis, "youtube"), { ...item, spotifyTrackUrl: spotify });
   assert.deepEqual(await resolveMetadata(track, net.fetch, apis, "deezer"), item);
   assert.equal((await resolveMetadata(release, net.fetch, apis, "youtubemusic"))?.title, "Hits");
   const empty = internet([["https://open.spotify.com/embed/track/", "<html></html>"]]);
