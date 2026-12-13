@@ -9,7 +9,9 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.sp
@@ -35,6 +37,7 @@ class FittingSizeTest {
     private lateinit var style: TextStyle
     private lateinit var widthOf: (String, TextStyle) -> Int
     private lateinit var endsOf: (String, TextStyle, Int) -> List<Int>
+    private lateinit var measurer: TextMeasurer
     private var fontScale = 0f
 
     private fun measure() {
@@ -43,6 +46,7 @@ class FittingSizeTest {
                 style = MaterialTheme.typography.bodyMedium
                 widthOf = rememberTextWidth()
                 endsOf = rememberLineEnds()
+                measurer = rememberTextMeasurer()
                 fontScale = LocalDensity.current.fontScale
             }
         }
@@ -225,6 +229,7 @@ class FittingSizeTest {
         val value = "6個オン"
         val drawn = fittedLayout(value)
         assertEquals(value, drawn.layoutInput.text.text)
+        assertTrue("added synthetic breaks on API 33: ${drawn.layoutInput.text.paragraphStyles}", drawn.layoutInput.text.paragraphStyles.isEmpty())
         assertEquals(LineBreak.WordBreak.Phrase, drawn.layoutInput.style.lineBreak.wordBreak)
     }
 
@@ -275,5 +280,16 @@ class FittingSizeTest {
         val kingdom = widthOf("Kingdom", style)
         assertEquals(listOf(7, 14), endsOf("Kingdom United States", style, kingdom).take(2))
         assertEquals(emptyList<Int>(), endsOf("Kingdom United States", style, 100_000))
+    }
+
+    @Test
+    fun fittedValueStyleShrinksAndHyphenatesLatinWordsWhenRoomIsTooSmall() {
+        measure()
+        val kingdom = widthOf("Kingdom", style)
+        val shrunk = fittedValueStyle("Kingdom", style, kingdom - 1, fontScale, measurer)
+        assertTrue("${shrunk.fontSize} >= ${style.fontSize}", shrunk.fontSize < style.fontSize)
+        assertEquals(Hyphens.None, shrunk.hyphens)
+        val tight = fittedValueStyle("Kingdom", style, 1, fontScale, measurer)
+        assertEquals(Hyphens.Auto, tight.hyphens)
     }
 }

@@ -4,6 +4,7 @@ import android.icu.text.BreakIterator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.Hyphens
@@ -13,11 +14,18 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 
+private fun TextMeasurer.textWidth(text: String, style: TextStyle): Int = measure(text, style).size.width
+
+private fun TextMeasurer.lineEnds(text: String, style: TextStyle, room: Int): List<Int> {
+    val lines = measure(text, style, constraints = Constraints(maxWidth = room))
+    return (0 until lines.lineCount - 1).map { lines.getLineEnd(it, visibleEnd = true) }
+}
+
 /** How wide a text is drawn in a style, in pixels, at the font in use: to see whether it fits before it is laid out. */
 @Composable
 internal fun rememberTextWidth(): (String, TextStyle) -> Int {
     val measurer = rememberTextMeasurer()
-    return remember(measurer) { { text, style -> measurer.measure(text, style).size.width } }
+    return remember(measurer) { { text, style -> measurer.textWidth(text, style) } }
 }
 
 /**
@@ -29,12 +37,7 @@ internal fun rememberTextWidth(): (String, TextStyle) -> Int {
 @Composable
 internal fun rememberLineEnds(): (String, TextStyle, Int) -> List<Int> {
     val measurer = rememberTextMeasurer()
-    return remember(measurer) {
-        { text, style, room ->
-            val lines = measurer.measure(text, style, constraints = Constraints(maxWidth = room))
-            (0 until lines.lineCount - 1).map { lines.getLineEnd(it, visibleEnd = true) }
-        }
-    }
+    return remember(measurer) { { text, style, room -> measurer.lineEnds(text, style, room) } }
 }
 
 /**
@@ -166,18 +169,10 @@ internal fun valueHyphens(value: String, style: TextStyle, room: Int, widthOf: (
 
 /**
  * The style a value is drawn in: its line break by [valueLineBreak], its size by [valueSize], its line height with it, and its hyphenation by [valueHyphens].
- * It's worked out again only when what that reads changes: the value, its room, the style, the font scale, or the text measurer, which holds the density, the
- * layout direction and the font family resolver, so a change of any of them gives a new one.
  */
-@Composable
-internal fun rememberValueStyle(value: String, style: TextStyle, room: Int): TextStyle {
-    val widthOf = rememberTextWidth()
-    val endsOf = rememberLineEnds()
-    val fontScale = LocalDensity.current.fontScale
-    return remember(widthOf, endsOf, value, style, room, fontScale) {
-        val phrased = style.copy(lineBreak = valueLineBreak(value, style))
-        val size = valueSize(value, phrased, room, fontScale, widthOf, endsOf)
-        val sized = phrased.copy(fontSize = size, lineHeight = style.lineHeight * (size.value / style.fontSize.value))
-        sized.copy(hyphens = valueHyphens(value, sized, room, widthOf))
-    }
+internal fun fittedValueStyle(value: String, style: TextStyle, room: Int, fontScale: Float, measurer: TextMeasurer): TextStyle {
+    val phrased = style.copy(lineBreak = valueLineBreak(value, style))
+    val size = valueSize(value, phrased, room, fontScale, measurer::textWidth, measurer::lineEnds)
+    val sized = phrased.copy(fontSize = size, lineHeight = style.lineHeight * (size.value / style.fontSize.value))
+    return sized.copy(hyphens = valueHyphens(value, sized, room, measurer::textWidth))
 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.MultiContentMeasurePolicy
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
@@ -28,6 +29,7 @@ import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.ResolvedTextDirection
@@ -145,17 +147,31 @@ private fun needsKoreanBreaks(text: String) =
 
 @Composable
 private fun FittedWords(value: String, style: TextStyle, room: Int, modifier: Modifier) {
-    val measured = remember(value) { if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || needsKoreanBreaks(value)) joinValueWords(value) else value }
-    val fitted = rememberValueStyle(measured, style, room)
     val measurer = rememberTextMeasurer()
-    val drawn = remember(value, measured, measurer, fitted, room) {
-        if (measured == value) AnnotatedString(value)
-        else {
-            val lines = measurer.measure(measured, fitted, constraints = Constraints(maxWidth = room))
-            valueAtBreaks(value, measured, lines)
-        }
+    val fontScale = LocalDensity.current.fontScale
+    val (drawn, fitted) = remember(value, style, room, measurer) {
+        val measured = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || needsKoreanBreaks(value)) joinValueWords(value) else value
+        fitWords(value, measured, style, room, fontScale, measurer)
     }
     Text(text = drawn, style = fitted, modifier = modifier)
+}
+
+private fun fitWords(
+    value: String,
+    measured: String,
+    style: TextStyle,
+    room: Int,
+    fontScale: Float,
+    measurer: TextMeasurer
+): Pair<AnnotatedString, TextStyle> {
+    val fitted = fittedValueStyle(measured, style, room, fontScale, measurer)
+    val drawn = if (measured == value) {
+        AnnotatedString(value)
+    } else {
+        val lines = measurer.measure(measured, fitted, constraints = Constraints(maxWidth = room))
+        valueAtBreaks(value, measured, lines)
+    }
+    return drawn to fitted
 }
 
 /**
@@ -163,7 +179,7 @@ private fun FittedWords(value: String, style: TextStyle, room: Int, modifier: Mo
  * on a new line without moving the character offsets Android uses for accessibility,
  * while keeping the original paragraph direction across synthetic breaks.
  */
-private fun valueAtBreaks(value: String, measured: String, lines: TextLayoutResult): AnnotatedString = buildAnnotatedString {
+internal fun valueAtBreaks(value: String, measured: String, lines: TextLayoutResult): AnnotatedString = buildAnnotatedString {
     append(value)
     var start = 0
     var paragraphStart = 0
@@ -171,30 +187,34 @@ private fun valueAtBreaks(value: String, measured: String, lines: TextLayoutResu
     var at = 0
     for (line in 1 until lines.lineCount) {
         while (at < lines.getLineStart(line)) {
-            if (measured[at] == value[end]) end++
+            if (end < value.length && measured[at] == value[end]) end++
             at++
         }
         if (end > start && value[end - 1] != '\n') {
-            addStyle(paragraphStyle(value, start, end, lines, paragraphStart), start, end)
+            addStyle(paragraphStyle(measured, lines, paragraphStart, at), start, end)
             start = end
             paragraphStart = at
         }
     }
-    addStyle(paragraphStyle(value, start, value.length, lines, paragraphStart), start, value.length)
+    if (start < value.length) {
+        addStyle(paragraphStyle(measured, lines, paragraphStart, measured.length), start, value.length)
+    }
 }
 
-private fun paragraphStyle(value: String, start: Int, end: Int, lines: TextLayoutResult, measuredStart: Int): ParagraphStyle =
-    if ('\n' in value.subSequence(start, end)) {
-        ParagraphStyle()
-    } else {
-        ParagraphStyle(
-            textDirection = if (lines.getParagraphDirection(measuredStart) == ResolvedTextDirection.Rtl) {
-                TextDirection.Rtl
-            } else {
-                TextDirection.Ltr
-            }
-        )
+// Compose puts each ParagraphStyle on a new line, so spans with '\n' stay together.
+// Only if a soft-wrapped line is followed by an opposite-direction paragraph after '\n'
+// must we fall back to TextDirection.Content.
+private fun paragraphStyle(measured: String, lines: TextLayoutResult, measuredStart: Int, measuredEnd: Int): ParagraphStyle {
+    val direction = lines.getParagraphDirection(measuredStart)
+    val sameDirection = (measuredStart until measuredEnd - 1).all { at ->
+        measured[at] != '\n' || measured[at + 1] == '\n' || lines.getParagraphDirection(at + 1) == direction
     }
+    return if (sameDirection) {
+        ParagraphStyle(textDirection = if (direction == ResolvedTextDirection.Rtl) TextDirection.Rtl else TextDirection.Ltr)
+    } else {
+        ParagraphStyle()
+    }
+}
 
 /** Between a label and the value under it. */
 private val STACKED_GAP = 2.dp
@@ -214,11 +234,17 @@ internal fun LabelText(text: String, style: TextStyle, modifier: Modifier = Modi
 internal fun SettingLabel(text: String, style: TextStyle, modifier: Modifier = Modifier) {
     if (needsKoreanBreaks(text)) {
         val measurer = rememberTextMeasurer()
+        val fontScale = LocalDensity.current.fontScale
         val widths = remember(text, style, measurer) {
+            val measured = joinValueWords(text)
             LabelWidths(
                 word = text.split(' ').fold(0) { widest, word -> maxOf(widest, measurer.measure(word, style).size.width) },
                 whole = measurer.measure(text, style).size.width,
-                heightAt = { width -> measurer.measure(text, style, constraints = Constraints(maxWidth = width)).size.height }
+                heightAt = { width ->
+                    val room = width.coerceAtLeast(0)
+                    val (drawn, fitted) = fitWords(text, measured, style, room, fontScale, measurer)
+                    measurer.measure(drawn, fitted, constraints = Constraints(maxWidth = room)).size.height
+                }
             )
         }
         Layout(modifier = modifier, measurePolicy = widths, content = {
