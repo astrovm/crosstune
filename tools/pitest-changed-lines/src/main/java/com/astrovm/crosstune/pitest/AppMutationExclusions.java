@@ -468,7 +468,7 @@ final class AppMutationExclusions {
                     method.equals("key") && mutation.getLineNumber() == 933);
             // Both returns inside the recording's use already return null.
             case "SungWords.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/SingingListener") &&
-                method.equals("hear") && change.startsWith("replaced return value with null") && mutation.getLineNumber() == 181;
+                method.equals("hear") && change.startsWith("replaced return value with null") && mutation.getLineNumber() == 183;
             case "LyricsFinder.kt" -> mutation.getClassName().asInternalName().equals("com/astrovm/crosstune/LyricsFinderKt") &&
                 change.equals("changed conditional boundary") && (
                     // Code 0x7F is DEL, which is no letter, so a letter past plain ASCII is found the same from it or past it.

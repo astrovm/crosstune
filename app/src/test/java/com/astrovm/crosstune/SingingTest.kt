@@ -826,6 +826,22 @@ class SingingTest {
     }
 
     @Test
+    fun decliningTheModelBeforeAnyManualDownloadLeavesTheOfferClosed() {
+        singing.missing = true
+        openLyrics()
+        plays(positionMs = 1_000)
+        waitUntil { shown(R.string.singing_model_offer) }
+        composeRule.onNodeWithContentDescription(app.getString(R.string.singing_model_close)).performClick()
+        composeRule.waitForIdle()
+        assertFalse(shown(R.string.singing_model_offer))
+        val heard = singing.hears
+        plays(positionMs = 100)
+        waitUntil { singing.hears > heard }
+        assertEquals(0, singing.fetches)
+        assertFalse(shown(R.string.singing_model_offer))
+    }
+
+    @Test
     fun aFetchThatFailsSaysSoAndClosedTheModelIsntOfferedAgain() {
         singing.missing = true
         openLyrics()

@@ -77,8 +77,8 @@ internal class DownloadParts(private val dir: File, url: String, sha256: String,
         else saved.also { liveTempPaths += it.absoluteFile.normalize() }
     }
 
-    fun release(part: File, keep: Boolean, published: () -> Boolean) {
-        if (!keep) part.delete()
+    suspend fun release(part: File, resumeOnCancel: Boolean, published: () -> Boolean) {
+        if (!resumeOnCancel && !currentCoroutineContext().isActive) part.delete()
         synchronized(tempLock) {
             liveTempPaths.remove(part.absoluteFile.normalize())
             sweep(published())
@@ -183,8 +183,7 @@ internal suspend fun OkHttpClient.fetchChecked(
         return false
     } finally {
         // Another instance can finish while this call is still waiting for bytes.
-        val keep = resumeOnCancel || currentCoroutineContext().isActive
-        parts.release(part, keep) { published || installed() }
+        parts.release(part, resumeOnCancel) { published || installed() }
     }
 }
 
@@ -273,12 +272,7 @@ private fun copyHashed(
             digest.update(buffer, 0, read)
             out.write(buffer, 0, read)
         }
-        if (written < total) {
-            // An empty range ended normally. Asking for it again cannot advance this download.
-            if (written == offset) return false
-            throw IOException("Incomplete download")
-        }
-        if (digest.hex() != sha256) return false
+        if (!completeBody(written, total, offset) || digest.hex() != sha256) return false
         try {
             sync(out)
         } catch (_: IOException) {
@@ -286,6 +280,13 @@ private fun copyHashed(
         }
     }
     return true
+}
+
+/** A short body can be resumed. An empty range would ask for the same bytes forever. */
+private fun completeBody(written: Long, total: Long, offset: Long): Boolean {
+    if (written >= total) return true
+    if (written == offset) return false
+    throw IOException("Incomplete download")
 }
 
 private const val BUFFER = 64 * 1024
