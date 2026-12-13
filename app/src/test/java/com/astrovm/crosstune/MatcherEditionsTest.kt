@@ -84,6 +84,12 @@ class MatcherEditionsTest {
         assertEquals(null, open(119_999))
         assertEquals("long0000000", open(120_000))
         assertEquals("long0000000", open(null))
+        // Only Deezer knows which album has the translated title.
+        val alias = listOf(row("Song - 偽の歌", "Artist • Album • 4:00", "alias000000"))
+        assertEquals("alias000000", opens(song.copy(lengthMs = 120_000), alias, emptyList(), "", deezerSong))
+        assertEquals(null, opens(song.copy(lengthMs = 119_999), alias, emptyList(), "", deezerSong))
+        val part = listOf(row("偽の歌 Pt.2 - Song", "Artist • Album • 4:00", "part2000000"))
+        assertEquals(null, opens(song, part, emptyList(), "", deezerSong))
     }
 
     @Test

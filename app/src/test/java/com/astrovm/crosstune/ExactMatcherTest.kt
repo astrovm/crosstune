@@ -102,13 +102,21 @@ class ExactMatcherTest {
         val row = youTubeMusicRow(link.title, "Fake Band • Record • 1:30", videoId = "right000000")
         val us = JSONObject(appleSong(link.title, "Fake Band", 90_000)).put("artistId", 19)
         val home = appleSong(link.title, link.artist, 90_000, id = 8)
-        namesAndTabs(songs = listOf(row), apple = mapOf("US" to us.toString(), "KR" to home))
-        val answer = fake.handler
-        fake.handler = { request ->
-            if (request.url.queryParameter("id") == "19" && request.url.queryParameter("country") == "KR") throw IOException("offline")
-            answer(request)
+        suspend fun lookUp(translation: String, failedId: String): ExactMatcher.Match {
+            val translated = if (translation.isEmpty()) "" else appleSong(link.title, translation, 90_000, id = 8)
+            namesAndTabs(songs = listOf(row), apple = mapOf("US" to us.toString(), "KR" to home), elsewhere = mapOf("US" to translated))
+            val answer = fake.handler
+            fake.handler = { request ->
+                if (request.url.queryParameter("id") == failedId && request.url.queryParameter("country") == "KR") throw IOException("offline")
+                answer(request)
+            }
+            return matcher("US").lookFor(MusicService.YOUTUBE_MUSIC, link)
         }
-        assertEquals(ExactMatcher.Match.Failed, matcher("US").lookFor(MusicService.YOUTUBE_MUSIC, link))
+        assertEquals(ExactMatcher.Match.Failed, lookUp("", "19"))
+        assertEquals(ExactMatcher.Match.Failed, lookUp("Another Band", "19"))
+        assertEquals(ExactMatcher.Match.Failed, lookUp("", "7"))
+        assertEquals(ExactMatcher.Match.Missing, lookUp("", "none"))
+        assertEquals(ExactMatcher.Match.Found("https://music.youtube.com/watch?v=right000000"), lookUp("Fake Band", "19"))
     }
 
     @Test
@@ -120,6 +128,8 @@ class ExactMatcherTest {
             val part = youTubeMusicRow(title, "Band • Album • 1:30", videoId = "part2000000")
             namesAndTabs(songs = listOf(part, plain), apple = mapOf("US" to studio))
             assertEquals(title, "https://music.youtube.com/watch?v=plain000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, link))
+            namesAndTabs(songs = listOf(part))
+            assertNull(title, ExactMatcher(fake.client(), "US", pick = { _, _, _ -> 0 }).find(MusicService.YOUTUBE_MUSIC, link))
         }
     }
 
