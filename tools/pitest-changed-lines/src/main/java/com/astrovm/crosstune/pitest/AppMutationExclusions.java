@@ -106,11 +106,11 @@ final class AppMutationExclusions {
         place("ExactMatcher.kt", "ExactMatcher", "beforeTrailingWord", 2532, "if (start < 1 || !isPatternSpace(this[start - 1]) || !endsWi", "7644b9f900ca"),
         place("ExactMatcher.kt", "ExactMatcher", "deezerNames", 2806, "val artistId = deezerArtistId(first) ?: return emptyList()", "8459e35a3ae5"),
         place("ExactMatcher.kt", "ExactMatcher", "equivalentAlbumReleases", 2114, 2117, "if (live || !names.appleFound) return emptySet()", "if (primary != null && group.size > 1) {", "0def2fb07959"),
-        place("ExactMatcher.kt", "ExactMatcher", "anotherScriptSong", 3038, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
+        place("ExactMatcher.kt", "ExactMatcher", "anotherScriptSong", 3046, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
         place("ExactMatcher.kt", "ExactMatcher", "knownVideoFitsSource", 1687, "if (videoNamesDifferentEdition(row.name, names)) return fals", "3decf0d8e206"),
         place("ExactMatcher.kt", "ExactMatcher", "pickedFrom", 2467, "val off = row.lengthMs?.let { length -> search.names.lengths", "12178e5a0917"),
-        place("ExactMatcher.kt", "ExactMatcher", "titleIn", 3251, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
-        place("ExactMatcher.kt", "ExactMatcher", "withoutLatinCredit", 3100, 3103, "if (open < 1 || !title.endsWith(')')) return title", "if (')' in credit) return title", "d1fb5e6de38c"),
+        place("ExactMatcher.kt", "ExactMatcher", "titleIn", 3259, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
+        place("ExactMatcher.kt", "ExactMatcher", "withoutLatinCredit", 3108, 3111, "if (open < 1 || !title.endsWith(')')) return title", "if (')' in credit) return title", "d1fb5e6de38c"),
         place("Feedback.kt", "ComposableSingletons$FeedbackKt", "lambda__799765584$lambda$0", 410, "icon = { AppIcon(R.drawable.ic_feedback, contentDescription ", "272452b6a07a"),
         place("Feedback.kt", "FeedbackKt", "SendDialog$lambda$2$1", 534, 535, "else AppIcon(R.drawable.ic_send, contentDescription = null, ", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "6c4be8956ddf"),
         place("Feedback.kt", "Report", "getComment", 81, "val comment: String = \"\",", "836aaa691467"),
@@ -530,9 +530,9 @@ final class AppMutationExclusions {
         String boundary = "changed conditional boundary";
         return switch (method) {
             // U+007F is no letter, so a letter past 0x7f and one at 0x7f or past are the same letters.
-            case "anotherScriptSong" -> change.equals(boundary) && line == 3038;
+            case "anotherScriptSong" -> change.equals(boundary) && line == 3046;
             // SongNames.normalize keeps only letters and digits, so U+007F is never among them.
-            case "titleIn" -> change.equals(boundary) && line == 3251;
+            case "titleIn" -> change.equals(boundary) && line == 3259;
             // Of two equal offsets, either is the smallest.
             case "pickedFrom" -> change.equals(boundary) && line == 2467;
             // Java's empty set and Kotlin's are the same empty set to every caller.
@@ -549,7 +549,7 @@ final class AppMutationExclusions {
             // Each spelling is listed whole beside its cut, and blank ones are dropped. So the title left whole, a blank cut in
             // its place, and the lone space before a credit at 1 add nothing.
             case "withoutLatinCredit" -> (change.equals(boundary) || change.equals("replaced return value with \"\" for " + MATCHER + method)) &&
-                line == 3100 || change.equals("replaced return value with \"\" for " + MATCHER + method) && (line == 3101 || line == 3103);
+                line == 3108 || change.equals("replaced return value with \"\" for " + MATCHER + method) && (line == 3109 || line == 3111);
             default -> false;
         };
     }

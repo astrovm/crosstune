@@ -2894,19 +2894,27 @@ internal class ExactMatcher(
                     !SongNames.saysAnotherVersion(it.optString("trackName"), metadata.title, metadata.artist)
             }
         if (song != null) return@answer AppleSong(song, listOf(song) + named.filter { it !== song })
+        romanizedSong(metadata, left, searched, asked) ?: left.firstOrNull {
+            metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false
+        }?.takeUnless { inLatinLetters(metadata, it) } // Already checked every store for this recording.
+            ?.takeIf { namedAtHome(metadata, it, searched) }?.let { AppleSong(it, listOf(it)) }
+    }
+
+    /** Title and duration narrow the search. Only the same track or artist in another store can confirm the credit. */
+    private suspend fun romanizedSong(
+        metadata: MusicMetadata, left: List<JSONObject>, searched: Map<String, List<JSONObject>>, asked: Asked
+    ): AppleSong? {
         for (candidate in left) {
             if (!inLatinLetters(metadata, candidate)) continue
             val id = candidate.positiveLong("trackId") ?: continue
             val names = namesIn(namingStores(candidate), id, searched)
             if (namedByLinksArtist(names.mapNotNull { it.first }, metadata.artist) || artistAtHome(metadata.artist, candidate, asked)) {
-                return@answer AppleSong(candidate, listOf(candidate), names)
+                return AppleSong(candidate, listOf(candidate), names)
             }
             // A store that didn't answer may have the only credit in the link's script. Try again later.
             if (names.any { it.second }) asked.failed = true
         }
-        left.firstOrNull { metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false }
-            ?.takeUnless { inLatinLetters(metadata, it) } // Already checked every store for this recording.
-            ?.takeIf { namedAtHome(metadata, it, searched) }?.let { AppleSong(it, listOf(it)) }
+        return null
     }
 
     /**
