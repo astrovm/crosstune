@@ -115,6 +115,7 @@ CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	340	rem
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	348	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 Destinations.kt:89-89 DestinationStore::_init_$lambda$1	89	replaced boolean return with false for com/astrovm/crosstune/DestinationStore::_init_$lambda$1	1
 ExactMatcher.kt:1805-1805 ExactMatcher::knownVideoFitsSource	1805	replaced boolean return with true for com/astrovm/crosstune/ExactMatcher::knownVideoFitsSource	1
+ExactMatcher.kt:2164-2164 ExactMatcher::deezerSongRow	2164	changed conditional boundary	1
 ExactMatcher.kt:2232-2235 ExactMatcher::equivalentAlbumReleases	2232	replaced return value with Collections.emptySet for com/astrovm/crosstune/ExactMatcher::equivalentAlbumReleases	1
 ExactMatcher.kt:2232-2235 ExactMatcher::equivalentAlbumReleases	2235	changed conditional boundary	1
 ExactMatcher.kt:2585-2585 ExactMatcher::pickedFrom	2585	changed conditional boundary	1
