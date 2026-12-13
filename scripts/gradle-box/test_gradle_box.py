@@ -1668,6 +1668,38 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             late.communicate(timeout=10)
         self.assertFalse((self.dir / "boxes" / name).exists())
 
+    def test_cancelling_the_group_during_the_request_wait_still_cleans_up(self):
+        self.intel_mac()
+        # Deliver the signal to the shell, the client and the polling sleep together.
+        env = self.dir / "sleeping"
+        env.write_text('sleep() { if [[ $1 == 0.05 ]]; then touch "$FAKE_DIR/sleep.$FAKE_RUN"; command sleep 8; else command sleep "$@"; fi; }\n')
+        for sig in (signal.SIGHUP, signal.SIGTERM, signal.SIGINT):
+            run = str(int(sig))
+            with self.subTest(signal=sig):
+                self.hold(run)
+                first = self.start(run, "help", owned_jobs=[], BASH_ENV=str(env), FAKE_TRACK_BOXES="1")
+                try:
+                    self.wait_for("started." + run, first)
+                    self.wait_for("sleep." + run, first)
+                    name = self.box_names()[-1]
+                    os.killpg(first.pid, sig)
+                    output, _ = first.communicate(timeout=15)
+                    self.assertIn(f"rm --force --time 0 --ignore {name}", self.removed(), output)
+                    self.assertFalse((self.dir / "boxes" / name).exists(), output)
+                finally:
+                    self.release(run)
+                    self.stop(first)
+
+    def test_failed_request_cleanup_preserves_the_client_failure_and_removes_the_box(self):
+        rm = shlex.quote(shutil.which("rm"))
+        self.tool("rm", 'case "$*" in *.request.go) test ! -f "$FAKE_DIR/asked" || exit 1;; esac\nexec ' + rm + ' "$@"\n')
+        first = self.start("first", "help", FAKE_EXIT="125")
+        output, _ = first.communicate(timeout=10)
+        self.assertEqual(first.returncode, 125, output)
+        name, = self.box_names()
+        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
+        self.assertIn("request files", output)
+
     def test_failed_client_and_removal_leave_the_name_even_if_listing_fails(self):
         first = self.start("first", "help", FAKE_EXIT="125", FAKE_RM_FAIL="1")
         output, _ = first.communicate(timeout=10)

@@ -642,7 +642,9 @@ while [[ -z $stopped ]] && kill -0 "$child" 2>/dev/null; do
         mv "$request" "$request.go" 2>/dev/null || true
         break
     fi
-    sleep 0.05
+    # A signal to the process group interrupts sleep too. Still wait for the
+    # client and clean up its container before giving up the slot.
+    sleep 0.05 || break
 done
 # A stop ends the wait early, with 128 and the signal: while the build still runs, wait again for its own code.
 while :; do
@@ -652,7 +654,8 @@ while :; do
         break
     fi
 done
-rm -f "$request" "$request.go"
+# A later user of this slot retries removal before submitting its request.
+rm -f "$request" "$request.go" || echo "gradle-box: could not remove the request files in $home" >&2
 if ((status == 0)) && [[ -z $stopped ]]; then
     keep_downloads
 else
