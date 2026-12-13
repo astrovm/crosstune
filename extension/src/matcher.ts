@@ -30,7 +30,7 @@ const SPOTIFY_PAGES = 6;
 const TIDAL_CODES = 3;
 /** What firstFound takes only when none failed: TIDAL's album of the other edition, see editionRank. */
 const RANK_IF_NONE_FAILED = 2;
-/** A lookup of TIDAL's codes makes its last call one of this many parts of the lookup's time before its limit, as in the app. */
+/** A lookup of several copies makes its last call one of this many parts of the lookup's time before its limit, as in the app. */
 const LAST_CALL_PARTS = 10;
 /**
  * How many times the fans of each other artist of a name on Deezer the one taken for it must have, as in the app.
@@ -94,13 +94,12 @@ function asLongAs<T>(metadata: Metadata, named: T[], lengthMs: (found: T) => num
 
 /** [named] with those as long as the song first, when its length is known, each in the order found. */
 function asLongFirst<T>(metadata: Metadata, named: T[], lengthMs: (found: T) => number | undefined): T[] {
-  const wanted = metadata.lengthMs;
-  if (wanted === undefined) return named;
-  const asLong = (found: T): boolean => {
-    const length = lengthMs(found);
-    return length !== undefined && Math.abs(length - wanted) <= SAME_LENGTH_MS;
-  };
+  const asLong = (found: T) => sameLength(metadata, lengthMs(found));
   return [...named.filter(asLong), ...named.filter((found) => !asLong(found))];
+}
+
+function sameLength(metadata: Metadata, length: number | undefined): boolean {
+  return metadata.lengthMs === undefined || (length !== undefined && Math.abs(length - metadata.lengthMs) <= SAME_LENGTH_MS);
 }
 
 /** This, when it's a link to [service]: an answer that has something else where its link goes has none. */
@@ -152,7 +151,7 @@ async function lookUp(target: Service, metadata: Metadata, apis: Apis, timeoutMs
     case "tidal":
       return findOnTidal(metadata, apis, timeoutMs, done);
     case "spotify":
-      return findOnSpotify(metadata, apis);
+      return findOnSpotify(metadata, apis, timeoutMs);
     case "soundcloud":
       return findOnSoundCloud(metadata, apis);
     case "youtubemusic":
@@ -256,18 +255,21 @@ function mostPlayed(items: Obj[]): Obj[] {
   return [...items].sort((a, b) => num(b["popularity"]) - num(a["popularity"]));
 }
 
+/** Leave time to open the best match even when another page never answers. */
+function lastCallAt(timeoutMs: number): number {
+  return performance.now() + timeoutMs - timeoutMs / LAST_CALL_PARTS;
+}
+
 /**
- * What TIDAL has under each of [codes], all asked at once. Until one finds a copy, all are waited for, so only the lookup's own
- * time limit, [timeoutMs], cuts a slow one off, as on a slow network. Once one has found a copy, the rest have half the lookup's
- * time to find a more played one, but never past the lookup's [lastCall] (a performance.now() time), so what was found opens before
- * the lookup gives up. Then they're cut off and count as failed.
+ * Ask for each copy at once and keep the order of [codes]. Once a match is available, wait until
+ * [lastCall] at most for a better one. TIDAL also limits this wait to half the lookup's time.
  */
-async function copiesUnder(
+async function copiesUnder<T>(
   codes: string[],
-  timeoutMs: number,
   lastCall: number,
-  find: (code: string) => Promise<Obj[]>,
-): Promise<PromiseSettledResult<Obj[]>[]> {
+  find: (code: string) => Promise<T[]>,
+  waitMs = Infinity,
+): Promise<{ found: T[]; failed: Unreachable | undefined }> {
   let cutOff = (): void => {};
   const late = new Promise<"late">((resolve) => {
     cutOff = () => resolve("late");
@@ -275,12 +277,20 @@ async function copiesUnder(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const asks = codes.map(async (code) => {
     const copies = await Promise.race([find(code), late]);
-    if (copies === "late") throw new Unreachable(`TIDAL was late for ${code}`);
-    if (copies.length > 0) timer ??= setTimeout(cutOff, Math.min(timeoutMs / 2, lastCall - performance.now()));
+    if (copies === "late") throw new Unreachable(`Late answer for ${code}`);
+    if (copies.length > 0) timer ??= setTimeout(cutOff, Math.min(waitMs, lastCall - performance.now()));
     return copies;
   });
   try {
-    return await Promise.allSettled(asks);
+    const answers = await Promise.allSettled(asks);
+    let failed: Unreachable | undefined;
+    const found = answers.flatMap((answer) => {
+      if (answer.status === "fulfilled") return answer.value;
+      if (!(answer.reason instanceof Unreachable)) throw answer.reason;
+      failed ??= answer.reason;
+      return [];
+    });
+    return { found, failed };
   } finally {
     clearTimeout(timer);
   }
@@ -288,11 +298,11 @@ async function copiesUnder(
 
 /** A song's own code comes first. Only a missing recording needs Deezer's search for other releases. */
 async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number): Promise<string | undefined> {
-  const lastCall = performance.now() + timeoutMs - timeoutMs / LAST_CALL_PARTS;
+  const lastCall = lastCallAt(timeoutMs);
   const whole = wholeArtist(metadata.artist);
   const artist = (item: Obj) => tidalTrack(item)?.artist ?? "";
   const duration = (item: Obj) => num(item["duration"]) * 1000;
-  const asLong = (item: Obj) => metadata.lengthMs === undefined || Math.abs(duration(item) - metadata.lengthMs) <= SAME_LENGTH_MS;
+  const asLong = (item: Obj) => sameLength(metadata, duration(item));
   const sameEdition = (explicit: unknown) => metadata.explicit === undefined || typeof explicit !== "boolean" || explicit === metadata.explicit;
   const url = (item: Obj) => `https://tidal.com/browse/track/${num(item["id"])}`;
   const copies = async (isrc: string) => (await apis.tidalTracksByIsrc(isrc)).filter((item) => {
@@ -329,13 +339,9 @@ async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number
     const codes = asLongFirst(metadata, rows, duration).map((item) => code(item["isrc"])).filter((isrc) => !asked.has(isrc));
     const next = [...new Set(codes)].slice(0, TIDAL_CODES);
     for (const isrc of next) asked.add(isrc);
-    const answers = await copiesUnder(next, timeoutMs, lastCall, copies);
-    return answers.flatMap((answer) => {
-      if (answer.status === "fulfilled") return answer.value;
-      if (!(answer.reason instanceof Unreachable)) throw answer.reason;
-      failed ??= answer.reason;
-      return [];
-    });
+    const answers = await copiesUnder(next, lastCall, copies, timeoutMs / 2);
+    failed ??= answers.failed;
+    return answers.found;
   };
   const found = await ask(named.filter(first));
   const byWhole = (item: Obj) => creditsArtist(artist(item), whole);
@@ -627,11 +633,21 @@ async function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined
  * each song's own page says its name, artist and length, so the one that's this song is picked
  * from the first few. Only songs: ListenBrainz knows no albums or artists.
  */
-async function findOnSpotify(metadata: Metadata, apis: Apis): Promise<string | undefined> {
+async function findOnSpotify(metadata: Metadata, apis: Apis, timeoutMs: number): Promise<string | undefined> {
+  const lastCall = lastCallAt(timeoutMs);
   const ids = (await apis.spotifyIds(metadata.title, metadata.artist)).slice(0, SPOTIFY_PAGES);
-  const songs = (await Promise.all(ids.map((id) => apis.spotifySong(id)))).filter((song) => song !== null);
-  const named = songs.filter((song) => matches(metadata, song.metadata.title, song.metadata.artist));
-  return asLongAs(metadata, named, (song) => song.metadata.lengthMs)?.url;
+  const { found: named, failed } = await copiesUnder(ids, lastCall, async (id) => {
+    const song = await apis.spotifySong(id);
+    return song !== null && matches(metadata, song.metadata.title, song.metadata.artist) ? [song] : [];
+  });
+  if (named.length === 0 && failed !== undefined) throw failed;
+
+  const close = named.filter((song) => sameLength(metadata, song.metadata.lengthMs));
+  const best = close.length > 0 ? close : named;
+  // Keep ListenBrainz order unless Spotify confirms both the video and its audio alternative.
+  const first = best[0];
+  if (first?.isMusicVideo === true) return best.find((song) => song.isMusicVideo === false)?.url ?? first.url;
+  return first?.url;
 }
 
 /**

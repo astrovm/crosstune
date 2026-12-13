@@ -6,7 +6,7 @@ import pkg from "../package.json" with { type: "json" };
 import { Unreachable, json, parseJson, type Fetcher, type Reply } from "./http.ts";
 import { list, obj, objects, runsText, str, type Obj, listItems } from "./json.ts";
 import type { MusicLink } from "./links.ts";
-import { spotify } from "./parsers.ts";
+import { spotifyItem } from "./parsers.ts";
 import type { Metadata } from "./services.ts";
 
 export const YOUTUBE_MUSIC_SEARCH_URL = "https://music.youtube.com/youtubei/v1/search?prettyPrint=false";
@@ -496,12 +496,14 @@ export class Apis {
   }
 
   /** A Spotify song's name, artist and length, from its embed page, which anyone can read; null when it's gone. */
-  async spotifySong(id: string): Promise<{ metadata: Metadata; url: string } | null> {
+  async spotifySong(id: string): Promise<{ metadata: Metadata; url: string; isMusicVideo: boolean | undefined } | null> {
     const url = `https://open.spotify.com/track/${id}`;
     const reply = await this.fetcher(spotifyEmbedUrl("track", id));
-    if (!reply.ok) return null;
-    const metadata = spotify(reply.text, "track");
-    return metadata === null ? null : { metadata, url };
+    if (reply.status === 404) return null;
+    if (!reply.ok) throw new ServiceRefused(reply.status, new URL(reply.url).hostname);
+    const item = spotifyItem(reply.text, "track");
+    if (item === null) throw new Unreachable("Unreadable Spotify embed page");
+    return { ...item, url };
   }
 }
 

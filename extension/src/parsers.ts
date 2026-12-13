@@ -42,6 +42,11 @@ function removeSurrounding(text: string, mark: string): string {
  * a playlist only its name.
  */
 export function spotify(html: string, type: ItemType): Metadata | null {
+  return spotifyItem(html, type)?.metadata ?? null;
+}
+
+/** Only isMusicVideo says what the track itself is. An audio track can have a video too. */
+export function spotifyItem(html: string, type: ItemType): { metadata: Metadata; isMusicVideo: boolean | undefined } | null {
   const data = /<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1];
   if (data === undefined) return null;
   let entity: Obj | undefined;
@@ -61,12 +66,15 @@ export function spotify(html: string, type: ItemType): Metadata | null {
       : type === "album"
         ? str(entity["subtitle"]).trim()
         : "";
+  const metadata: Metadata = { title, artist, type };
   const lengthMs = num(entity["duration"]);
+  if (type === "track" && lengthMs > 0) metadata.lengthMs = lengthMs;
   if (type === "album") {
     const explicit = spotifyExplicit(entity["trackList"]);
-    return explicit === undefined ? { title, artist, type } : { title, artist, type, explicit };
+    if (explicit !== undefined) metadata.explicit = explicit;
   }
-  return type === "track" && lengthMs > 0 ? { title, artist, type, lengthMs } : { title, artist, type };
+  const video = entity["isMusicVideo"];
+  return { metadata, isMusicVideo: typeof video === "boolean" ? video : undefined };
 }
 
 /** How many songs Spotify's embed page lists at most. */

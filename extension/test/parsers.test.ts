@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { appleMusic, deezer, soundCloud, spotify, tidal, youtube } from "../src/parsers.ts";
-import { fixture } from "./support.ts";
+import { embedOf, fixture } from "./support.ts";
 
 test("a Spotify embed page names the song, its artist and its length", () => {
   assert.deepEqual(spotify(fixture("spotify-embed-track.html"), "track"), { title: "Never Gonna Give You Up", artist: "Rick Astley", type: "track", lengthMs: 213_573 });
@@ -18,10 +18,10 @@ test("a Spotify artist's or playlist's embed page is only its name", () => {
 });
 
 test("a song by several artists names them all, and a broken embed page is nothing", () => {
-  const data = (entity: object) => `<script id="__NEXT_DATA__">${JSON.stringify({ props: { pageProps: { state: { data: { entity } } } } })}</script>`;
-  assert.deepEqual(spotify(data({ name: "Song", artists: [{ name: "A" }, { name: " " }, { name: "B" }] }), "track"), { title: "Song", artist: "A, B", type: "track" });
+  assert.deepEqual(spotify(embedOf({ name: "Song", artists: [{ name: "A" }, { name: " " }, { name: "B" }] }), "track"), { title: "Song", artist: "A, B", type: "track" });
+  assert.deepEqual(spotify(embedOf({ name: "Playlist", duration: 200_000 }), "playlist"), { title: "Playlist", artist: "", type: "playlist" });
   assert.equal(spotify(`<script id="__NEXT_DATA__">{not json</script>`, "track"), null);
-  assert.equal(spotify(data({ name: " " }), "track"), null);
+  assert.equal(spotify(embedOf({ name: " " }), "track"), null);
 });
 
 test("a page with nothing to read is no metadata", () => {

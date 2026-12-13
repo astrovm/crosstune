@@ -6,7 +6,7 @@ import { decide, type Decision } from "../src/destination.ts";
 import type { Fetcher, Init } from "../src/http.ts";
 import { lookFor } from "../src/matcher.ts";
 import type { Metadata, Service } from "../src/services.ts";
-import { fixture, internet, spotifyAlbumEmbed, spotifyEmbed, type Answer, type Answered, type Internet } from "./support.ts";
+import { embedOf, fixture, internet, spotifyAlbumEmbed, spotifyEmbed, type Answer, type Answered, type Internet } from "./support.ts";
 
 const TRACK = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
 const ALBUM = "https://open.spotify.com/album/2noRn2Aes5aoNVsU6iWThc";
@@ -145,6 +145,18 @@ test("a song on TIDAL is found by the ISRC Deezer gives, on its most played rele
   assert.deepEqual(await run(TRACK, "tidal", net), { kind: "go", how: "exact", url: "https://tidal.com/browse/track/491206012" });
   assert.deepEqual(tokens, ["CzET4vdadNUFQ5JU"]);
   assert.ok(!net.asked.some((url) => url.includes("/search/tracks")));
+});
+
+test("TIDAL accepts the link's own recording when its length is unknown and keeps a failure if no other code answers", async () => {
+  const song: Metadata = { title: "Never Gonna Give You Up", artist: "Rick Astley", type: "track", isrc: "GBARL9300135" };
+  const lookup = (metadata: Metadata, page: Answer) => {
+    const net = internet([[TIDAL_ISRC, page], ["https://api.deezer.com/search/track", JSON.stringify({ data: [] })]]);
+    return lookFor("tidal", metadata, new Apis(net.fetch, "US"));
+  };
+  const copies = fixture("tidal-tracks-isrc.json");
+  assert.deepEqual(await lookup(song, copies), { kind: "found", url: "https://tidal.com/browse/track/491206012" });
+  assert.deepEqual(await lookup({ ...song, lengthMs: 300_000 }, copies), { kind: "missing" });
+  assert.deepEqual(await lookup(song, "unreachable"), { kind: "failed" });
 });
 
 test("a recording TIDAL doesn't have under one ISRC is looked up under the next", async () => {
@@ -1584,6 +1596,117 @@ test("Spotify is found through ListenBrainz and the song's own page", async () =
     how: "exact",
     url: `https://open.spotify.com/track/${id}`,
   });
+});
+
+// Deezer, ListenBrainz and Spotify's embed pages for Be Her on 2026-12-12, trimmed. The video came first.
+const BE_HER = "https://www.deezer.com/track/3834003271";
+const videoId = "1kltf0u3dVgbFzxYtBE0cp";
+const audioId = "05CjWFAcAlY6O9po6Qwakk";
+const beHer = { name: "Be Her", artists: [{ name: "Ella Langley" }], type: "track" };
+const video = embedOf({ ...beHer, duration: 217_749, isMusicVideo: true, hasVideo: true });
+const audio = embedOf({ ...beHer, duration: 217_240, isMusicVideo: false, hasVideo: false });
+const onSpotify = (id: string): Decision => ({ kind: "go", how: "exact", url: `https://open.spotify.com/track/${id}` });
+
+function spotifyPages(pages: [string, Answered][], duration = 217): Internet {
+  return internet([
+    ["https://api.deezer.com/track/3834003271", JSON.stringify({ title: "Be Her", artist: { name: "Ella Langley" }, duration })],
+    ["https://labs.api.listenbrainz.org/", JSON.stringify([{ spotify_track_ids: pages.map(([id]) => id) }])],
+    ...pages.map(([id, page]): [string, Answered] => [`https://open.spotify.com/embed/track/${id}`, page]),
+  ]);
+}
+
+test("Spotify opens Be Her on audio even though ListenBrainz lists the music video first", async () => {
+  const net = spotifyPages([[videoId, video], [audioId, audio]]);
+  assert.deepEqual(await run(BE_HER, "spotify", net), onSpotify(audioId));
+  assert.equal(net.asked.length, 4);
+});
+
+test("Spotify prefers the first matching audio only among songs of the same length rank", async () => {
+  const other = embedOf({ ...beHer, duration: 217_000, isMusicVideo: false, hasVideo: true });
+  const pages: [string, Answered][] = [
+    [videoId, video],
+    ["cover", embedOf({ ...beHer, artists: [{ name: "Someone Else" }], duration: 217_000, isMusicVideo: false })],
+    ["mix", embedOf({ ...beHer, name: "Be Her (Remix)", duration: 217_000, isMusicVideo: false })],
+    ["other", other],
+    [audioId, audio],
+  ];
+  for (const seconds of [217, 0, 300]) {
+    assert.deepEqual(await run(BE_HER, "spotify", spotifyPages(pages, seconds)), onSpotify("other"));
+  }
+  for (const duration of [208_999, 209_000, 225_000, 225_001, undefined]) {
+    const copy = embedOf({ ...beHer, duration, isMusicVideo: false });
+    const close = duration === 209_000 || duration === 225_000;
+    const pairOfSongs: [string, Answered][] = [[videoId, video], ["copy", copy]];
+    for (const pair of [pairOfSongs, [...pairOfSongs].reverse()]) {
+      assert.deepEqual(await run(BE_HER, "spotify", spotifyPages(pair)), onSpotify(close ? "copy" : videoId));
+    }
+  }
+});
+
+test("Spotify keeps ListenBrainz order when the first song or its alternative has no reliable video flag", async () => {
+  for (const isMusicVideo of [undefined, null, "true", "false", 0, 1, {}, []]) {
+    const unknown = embedOf({ ...beHer, duration: 217_000, isMusicVideo, hasVideo: true });
+    const first = spotifyPages([["first", unknown], [audioId, audio]]);
+    assert.equal((await new Apis(first.fetch, "US").spotifySong("first"))?.isMusicVideo, undefined);
+    assert.deepEqual(await run(BE_HER, "spotify", first), onSpotify("first"));
+    assert.deepEqual(await run(BE_HER, "spotify", spotifyPages([[videoId, video], ["second", unknown]])), onSpotify(videoId));
+  }
+  assert.deepEqual(await run(BE_HER, "spotify", spotifyPages([[videoId, video]])), onSpotify(videoId));
+});
+
+test("Spotify uses a matching song even when another page fails", async () => {
+  for (const page of ["unreachable", { status: 503 }, { status: 404 }, "<html></html>"]) {
+    assert.deepEqual(await run(BE_HER, "spotify", spotifyPages([["bad", page], [audioId, audio]])), onSpotify(audioId));
+    assert.deepEqual(await run(BE_HER, "spotify", spotifyPages([[videoId, video], ["bad", page]])), onSpotify(videoId));
+  }
+});
+
+test("Spotify waits for the first audio in ListenBrainz order even when the video answers at once", async (t) => {
+  const slow = held();
+  const net = spotifyPages([[videoId, video], [audioId, slow.route], ["another", audio]]);
+  const { answer } = await clocked(t, () => run(BE_HER, "spotify", net), () => setTimeout(() => slow.give(audio), 4_000));
+  assert.deepEqual(answer, onSpotify(audioId));
+});
+
+test("Spotify gives the first match the full lookup time when another page is gone", async (t) => {
+  const slow = held();
+  const net = spotifyPages([["gone", { status: 404 }], [audioId, slow.route]]);
+  const { answer } = await clocked(t, () => run(BE_HER, "spotify", net), () => setTimeout(() => slow.give(audio), 4_800));
+  assert.deepEqual(answer, onSpotify(audioId));
+});
+
+test("Spotify uses a matching song before a stalled page exhausts the lookup", async (t) => {
+  const slow = held();
+  const net = spotifyPages([["slow", slow.route], [audioId, audio]]);
+  const track: Metadata = { title: "Be Her", artist: "Ella Langley", type: "track", lengthMs: 217_000 };
+  const { answer, ms } = await clocked(t, () => lookFor("spotify", track, new Apis(net.fetch, "US"), 1_000));
+  assert.deepEqual(answer, { kind: "found", url: `https://open.spotify.com/track/${audioId}` });
+  assert.equal(ms, 900);
+  assert.equal(slow.signal()?.aborted, true);
+});
+
+test("Spotify treats a missing page as gone and a busy one as a failed lookup until the next try", async () => {
+  const gone = spotifyPages([["gone", { status: 404 }]]);
+  assert.deepEqual(await run(BE_HER, "spotify", gone), { kind: "go", how: "search", url: "https://open.spotify.com/search/Be%20Her%20Ella%20Langley" });
+  let tries = 0;
+  const retry = spotifyPages([
+    ["other", spotifyEmbed("Other", "Ella Langley")],
+    [audioId, () => ++tries === 1 ? { status: 503, text: audio } : audio],
+  ]);
+  assert.deepEqual(await run(BE_HER, "spotify", retry), { kind: "leave" });
+  assert.deepEqual(await run(BE_HER, "spotify", retry), onSpotify(audioId));
+  assert.deepEqual(await run(BE_HER, "spotify", spotifyPages([["offline", "unreachable"]])), { kind: "leave" });
+});
+
+test("Spotify cannot say a song is missing when the embed page is unreadable", async () => {
+  const net = spotifyPages([["bad", "<html></html>"]]);
+  await assert.rejects(new Apis(net.fetch, "US").spotifySong("bad"), /Unreadable Spotify embed page/);
+  assert.deepEqual(await run(BE_HER, "spotify", net), { kind: "leave" });
+});
+
+test("Spotify does not hide a programming error behind a matching page", async () => {
+  const net = spotifyPages([["bug", () => { throw new Error("bug"); }], [audioId, audio]]);
+  await assert.rejects(run(BE_HER, "spotify", net), /bug/);
 });
 
 test("Spotify without a known match opens its search", async () => {

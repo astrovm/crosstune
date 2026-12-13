@@ -58,7 +58,7 @@ export function spotifyAlbumEmbed(name: string, artist: string): string {
   return embedOf({ type: "album", name, subtitle: artist });
 }
 
-function embedOf(entity: object): string {
+export function embedOf(entity: object): string {
   const data = JSON.stringify({ props: { pageProps: { state: { data: { entity } } } } });
   return `<!doctype html><html><body><script id="__NEXT_DATA__" type="application/json">${data}</script></body></html>`;
 }
