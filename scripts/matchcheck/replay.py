@@ -81,6 +81,8 @@ ARTIST_ALIASES = {"fairouz": {"fairuz"}, "fairuz": {"fairouz"}}
 # "featuring" are whole words, so "FTISLAND" is no "ft" and "featuring" no "feat".
 LEADING_ARTICLE = re.compile(r"^the\s+", re.IGNORECASE)
 CREDIT_SEPARATOR = re.compile(r"\s*(?:,|&|\+|/|\bx\b|\b(?:featuring|feat|ft)(?=[.\s()\[\]]|$)\.?)\s*", re.IGNORECASE)
+KNOWN_BAND = re.compile(r"\b(?:AC\s*/\s*DC|Simon\s*&\s*Garfunkel)\b", re.IGNORECASE)
+LATER_NAME_JOIN = re.compile(r"(?<=[\s(\[])(?:(?i:with|versus|vs\.?|con)|v\.)(?=\s)|×")
 CONJUNCTION = re.compile(r"\s+(?:and|y|und|et)\s+", re.IGNORECASE)
 
 
@@ -116,7 +118,9 @@ def separator_spans(credit):
     named = len(credit) - len(credit.lstrip())
     ended = len(credit.rstrip())
     spans = []
-    for found in CREDIT_SEPARATOR.finditer(credit):
+    # Keep positions in the credit unchanged while skipping the separator in a band's name.
+    protected = KNOWN_BAND.sub(lambda band: band.group().replace("/", "-").replace("&", "-"), credit)
+    for found in CREDIT_SEPARATOR.finditer(protected):
         if not (breaks_at(credit, found.start()) and breaks_at(credit, found.end())):
             continue
         if named < found.start() or sum(c.isalpha() for c in found.group()) > 1 or ended <= found.end():
@@ -166,9 +170,12 @@ def credited(credit, whole=None):
     separators and all, so "AC / DC & Guest" and "ＡＣ／ＤＣ ＆ Guest" hold an "AC/DC", and "MAC/DC" none."""
     name = whole_name(whole or "")
     narrow = narrow_name(credit)
+    written = narrow
+    if KNOWN_BAND.search(narrow):
+        narrow = LATER_NAME_JOIN.sub(",", narrow)
     if not name:
         names = [part for piece in artist_names(narrow) for part in CONJUNCTION.split(piece)]
-        return {artist_name(n) for n in [*names, narrow]} - {""}
+        return {artist_name(n) for n in [*names, written]} - {""}
     cuts = separator_spans(narrow)
     starts = [0] + [end for _, end in cuts]
     ends = [start for start, _ in cuts] + [len(narrow)]
@@ -177,7 +184,7 @@ def credited(credit, whole=None):
         last = next((i for i in range(at, len(starts)) if artist_name(narrow[starts[at]:ends[i]]) == name), None)
         names += CONJUNCTION.split(narrow[starts[at]:ends[at]].strip()) if last is None else [narrow[starts[at]:ends[last]]]
         at = (at if last is None else last) + 1
-    return {artist_name(n) for n in [*names, narrow]} - {""}
+    return {artist_name(n) for n in [*names, written]} - {""}
 
 
 # What SongNames.withoutEditionTag cuts from a title, as it reads a name the same song's, in the patterns its comments give.
@@ -226,7 +233,7 @@ def without_edition_tag(title):
 def without_guests(credit):
     """SongNames.withoutGuests: a credit without its guests, wherever they are, "Band & Other" of "Band (feat. Guest) &
     Other"; one that's all guest leaves nothing."""
-    return CREDIT_GUEST.sub("", credit)
+    return CREDIT_GUEST.sub("", narrow_name(credit))
 
 
 def same_name(one, other):
@@ -274,8 +281,7 @@ def whole_credit(artist, credits):
     artist. A guest's song credited to its lead alone, "Band" for "Band feat. Guest", is the lead's, not a part's."""
     lead = without_guests(artist)
     # SongNames.bandName also knows these groups when the service only returns a namesake.
-    key = LEADING_ARTICLE.sub("", narrow_name(lead.strip())).lower()
-    if "".join(key.split()) in ("ac/dc", "simon&garfunkel"):
+    if KNOWN_BAND.fullmatch(LEADING_ARTICLE.sub("", lead.strip())):
         return lead.strip()
     whole = whole_name(lead)
     one = any(whole_name(without_guests(credit)) == whole for credit in credits)

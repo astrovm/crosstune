@@ -225,6 +225,24 @@ class RightIdsTest(unittest.TestCase):
         self.assertEqual({"lena", "linus", "lenalinus"}, replay.credited("Lena&Linus"))
         self.assertEqual({"a", "b", "ab"}, replay.credited("A / B"))
 
+    def test_a_known_band_anywhere_in_a_credit_never_credits_one_piece(self):
+        for band, part in (("AC/DC", "DC"), ("Simon & Garfunkel", "Simon")):
+            for artist in (f"{band} [with Guest]", f"Fake Duo feat. {band}", f"Guest & {band}", f"{band} / Guest", f"Guest (feat. {band})"):
+                with self.subTest(artist=artist):
+                    song = {"title": "Song", "artist": artist, "native": []}
+                    row = {"id": "row", "name": "Song", "details": [part, "Album", "3:00"]}
+                    self.assertEqual([], replay.right_ids(song, [row], []))
+                    self.assertEqual(["row"], replay.right_ids(song, [dict(row, details=[band, "Album", "3:00"])], []))
+        for whole in (None, "AC/DC"):
+            self.assertEqual({"acdc", "guest", "acdcwithguest"}, replay.credited("AC/DC [with Guest]", whole))
+        self.assertEqual(["AC/DC", "Simon & Garfunkel"], replay.artist_names("AC/DC & Simon & Garfunkel"))
+        self.assertEqual({"x", "y", "xy"}, replay.credited("X/Y"))
+        for artist in ("ＡＣ／ＤＣ ｆｅａｔ． Guest", "ＡＣ／ＤＣ（feat. Guest）"):
+            with self.subTest(artist=artist):
+                song = {"title": "Song", "artist": artist, "native": []}
+                self.assertEqual([], replay.right_ids(song, [{"id": "row", "name": "Song", "details": ["DC", "Album", "3:00"]}], []))
+                self.assertEqual("AC/DC", replay.whole_credit(artist, []))
+
     def test_a_result_credited_to_all_of_the_artist_makes_it_one_name(self):
         # Issue #1474, as ExactMatcher.byWholeCredit: with a result by "AC/DC", one by "DC" is another's.
         def song(artist):
@@ -251,7 +269,7 @@ class RightIdsTest(unittest.TestCase):
         video = {"id": "video000000", "name": "Song", "details": ["DC", "1M views", "3:00"]}
         self.assertEqual(["acdc0000000"], replay.right_ids(song("AC/DC"), [dc, acdc], [video]))
         self.assertEqual({"acdc", "guest", "acdcguest"}, replay.credited("AC/DC & Guest", "AC/DC"))
-        self.assertEqual({"simon", "garfunkel", "simongarfunkel"}, replay.credited("Simon & Garfunkel", "Other"))
+        self.assertEqual({"simongarfunkel"}, replay.credited("Simon & Garfunkel", "Other"))
         # No artist, as an artist's own link has, says nothing of a credit.
         self.assertIsNone(replay.whole_credit("", [""]))
         self.assertEqual("AC/DC", replay.whole_credit("AC/DC", ["DC", "The AC/DC"]))
@@ -413,11 +431,11 @@ class RightIdsTest(unittest.TestCase):
 
     def test_a_credit_is_without_its_guests_as_songnames_withoutguests_reads_it(self):
         # Each as SongNames.withoutGuests answered it in the app's own Kotlin: a guest anywhere, in "(" or "[" or written out
-        # up to the next tag; a credit of a guest alone leaves nothing, and "（" opens no tag.
+        # up to the next tag; a credit of a guest alone leaves nothing, including wide brackets.
         credits = [
             ("(feat. Guest)", ""),
             ("Band (feat. Guest) & Other", "Band & Other"),
-            ("Band （feat. Guest）", "Band （feat. Guest）"),
+            ("Band （feat. Guest）", "Band"),
             ("Band feat. Guest (Live)", "Band (Live)"),
             ("Band feat. Guest", "Band"),
             ("Band ft. Guest", "Band"),

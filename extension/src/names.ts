@@ -4,6 +4,13 @@
 
 const leadingArticle = /^the\s+/i;
 const artistSeparator = /[,&+\/]|\bx\b|\b(?:featuring|feat|ft)(?=[.\s()\[\]]|$)\.?/gi;
+// Mask only the sign, so every index still points to the name as written.
+const knownBand = /(?<![\p{L}\p{N}])(?:AC\s*\/\s*DC|Simon\s*&\s*Garfunkel)(?![\p{L}\p{N}])/giu;
+
+function keepBands(credit: string): string {
+  return credit.replace(knownBand, (band) => band.replace(/[&/]/, "-"));
+}
+
 const marks = /\p{M}+/gu;
 const lettersAndDigits = /[^\p{L}\p{N}]+/gu;
 const wordSplit = /[^a-z0-9]+/;
@@ -76,7 +83,8 @@ export function withoutEditionTag(title: string): string {
  */
 export function artists(credit: string): Set<string> {
   credit = credit.normalize("NFKC");
-  const names = [...artistNames(credit).flatMap((name) => name.split(conjunction)), credit];
+  const list = keepBands(credit) === credit ? credit : asList(credit);
+  const names = [...artistNames(list).flatMap((name) => name.split(conjunction)), credit];
   return new Set(names.map((name) => normalize(name.replace(leadingArticle, ""))).filter((name) => name !== ""));
 }
 
@@ -85,7 +93,7 @@ export function artistNames(credit: string): string[] {
   const names: string[] = [];
   let start = 0;
   const first = credit.search(/\S/);
-  for (const match of credit.matchAll(artistSeparator)) {
+  for (const match of keepBands(credit).matchAll(artistSeparator)) {
     if (match.index === first && match[0].length === 1 && credit.slice(first + 1).trim() !== "") continue;
     const name = credit.slice(start, match.index).trim();
     if (name !== "") names.push(name);
@@ -146,8 +154,8 @@ export function wholeArtist(credit: string): string {
 /** Known groups keep their punctuation even when the service has no result by the group. */
 export function bandName(credit: string): string | undefined {
   const lead = withoutLeadGuests(credit.normalize("NFKC"));
-  const key = lead.replace(leadingArticle, "").toLowerCase().replace(/\s/g, "");
-  return key === "ac/dc" || key === "simon&garfunkel" ? lead : undefined;
+  const name = lead.replace(leadingArticle, "");
+  return name.match(knownBand)?.[0] === name ? lead : undefined;
 }
 
 /** A known name can span several parts of a credit, as in "AC / DC & Guest". */
@@ -177,8 +185,9 @@ function firstListArtist(credit: string): string {
     }
   }
   if (first < 0) return credit;
+  const protectedName = keepBands(credit);
   for (let i = first + 1; i < last; i++) {
-    if (leadSeparators.has(credit[i] ?? "")) return credit.slice(0, i).trim();
+    if (leadSeparators.has(protectedName.charAt(i))) return credit.slice(0, i).trim();
   }
   return credit;
 }
@@ -188,11 +197,16 @@ function firstBeforeJoiner(credit: string): string {
   return at > 0 ? credit.slice(0, at).replace(/[(\[]\s*$/, "").trim() : credit;
 }
 
+// A punctuation-only first name cannot be used for a retry or a partial match.
+function firstCredit(credit: string): string {
+  return firstBeforeJoiner(firstListArtist(withoutLeadGuests(credit)));
+}
+
 /** The first artist credited in [credit], when it names more than one; undefined when [credit] names one or none. */
 export function leadArtist(credit: string): string | undefined {
   const trimmed = credit.normalize("NFKC").trim();
   if (trimmed === "" || leadGuestStart.test(trimmed)) return undefined;
-  const lead = bandName(trimmed) ?? firstBeforeJoiner(firstListArtist(withoutLeadGuests(trimmed)));
+  const lead = firstCredit(trimmed);
   if (lead === trimmed) return undefined;
   const key = normalize(lead);
   return key !== "" && key !== normalize(credit) ? lead : undefined;
@@ -237,10 +251,8 @@ const MIN_PARTIAL_ARTIST = 5;
 /** Exact names count anywhere in the credit. Only the first can stand for a longer name. */
 function listed(credit: string): Set<string> {
   const narrow = credit.normalize("NFKC");
-  const band = bandName(narrow);
-  const names = band === undefined ? artists(narrow) : new Set([wholeArtist(band)]);
-  const list = band === undefined ? asList(narrow) : narrow.trim().slice(band.length);
-  for (const name of artistNames(list)) {
+  const names = artists(narrow);
+  for (const name of artistNames(asList(narrow))) {
     for (const part of name.split(conjunction)) {
       const key = normalize(part.replace(leadingArticle, ""));
       if (key !== "") names.add(key);
@@ -255,9 +267,11 @@ export function artistInside(name: string, credit: string): boolean {
   if (theirs.size === 0) return false;
   const ours = listed(credit);
   if (ours.size === 0 || [...theirs].some((key) => ours.has(key))) return true;
-  if (bandName(name) || bandName(credit)) return false;
-  const first = wholeArtist(leadArtist(name) ?? name);
-  const other = wholeArtist(leadArtist(credit) ?? credit);
+  const a = firstCredit(name.normalize("NFKC").trim());
+  const b = firstCredit(credit.normalize("NFKC").trim());
+  if (bandName(a) || bandName(b)) return false;
+  const first = wholeArtist(a);
+  const other = wholeArtist(b);
   return Math.min(first.length, other.length) >= MIN_PARTIAL_ARTIST && (first.includes(other) || other.includes(first));
 }
 

@@ -295,6 +295,20 @@ async function copiesUnder(
   }
 }
 
+function hasTidalId(item: Obj): boolean {
+  const id = num(item["id"]);
+  return id > 0 && Number.isSafeInteger(id);
+}
+
+/** Deezer can list the band's recording under one part of its name. Only TIDAL can confirm that code. */
+function deezerCandidate(metadata: Metadata, row: Obj): boolean {
+  const title = str(row["title"]);
+  const artist = str(obj(row["artist"])?.["name"]);
+  if (matches(metadata, title, artist)) return true;
+  const band = bandName(metadata.artist);
+  return band !== undefined && sameVersion(metadata.title, title) && band.split(/[&/]/).some((part) => wholeArtist(part.trim()) === wholeArtist(artist));
+}
+
 /** A song's own code comes first. Only a missing recording needs Deezer's search for other releases. */
 async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number): Promise<string | undefined> {
   const lastCall = performance.now() + timeoutMs - timeoutMs / LAST_CALL_PARTS;
@@ -309,6 +323,7 @@ async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number
     const returned = code(item["isrc"]);
     const checkCode = metadata.isrc !== undefined || metadata.explicit !== undefined;
     if (checkCode && returned !== "" && returned.toUpperCase() !== isrc.toUpperCase()) return false;
+    if (!hasTidalId(item)) return false;
     const song = tidalTrack(item);
     return song !== null && matches(metadata, song.title, song.artist) && sameEdition(item["explicit"]);
   });
@@ -327,7 +342,7 @@ async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number
 
   const by = (item: Obj) => str(obj(item["artist"])?.["name"]);
   const named = (await apis.deezerSearch("track", searchQuery(metadata))).filter((item) =>
-    matches(metadata, str(item["title"]), by(item)) && sameEdition(item["explicit_lyrics"]) && code(item["isrc"]) !== "",
+    deezerCandidate(metadata, item) && sameEdition(item["explicit_lyrics"]) && code(item["isrc"]) !== "",
   );
   // A playable result credited to all of AC/DC rules out DC, even under another code. Without that
   // evidence, X/Y may be two artists and either name can open the song.
@@ -371,7 +386,7 @@ async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string 
   let ownFailure: Unreachable | undefined;
   if (metadata.upc !== undefined) {
     try {
-      own = await albumOnTidal(metadata, metadata.upc, apis);
+      own = await albumOnTidal(metadata, metadata.upc, apis, true);
     } catch (error) {
       if (!(error instanceof Unreachable)) throw error;
       ownFailure = error;
@@ -396,14 +411,21 @@ async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string 
  */
 async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreachable | undefined): Promise<Obj | undefined> {
   const by = (row: Obj) => str(obj(row["artist"])?.["name"]);
-  const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((result) =>
-    matches(metadata, str(result["title"]), by(result)),
-  );
-  const albums = byWholeCredit(metadata, named, by);
-  return firstFound(editionFirst(albums, metadata.explicit).slice(0, TIDAL_CODES), albumShape, (album) => editionRank(metadata, album), failed, async (album) => {
+  const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((row) => deezerCandidate(metadata, row));
+  const whole = wholeArtist(metadata.artist);
+  const together = metadata.upc !== undefined || bandName(metadata.artist) !== undefined || named.some((row) => wholeArtist(by(row)) === whole);
+  const first = (row: Obj) => !together || creditsArtist(by(row), whole);
+  const asked = new Map<string, Promise<Obj | undefined>>();
+  const under = async (album: Obj) => {
     const upc = code((await apis.deezer(`album/${num(album["id"])}`))?.["upc"]);
-    return upc === "" ? undefined : albumOnTidal(metadata, upc, apis);
-  });
+    if (upc === "") return undefined;
+    const answer = asked.get(upc) ?? albumOnTidal(metadata, upc, apis, together);
+    asked.set(upc, answer);
+    return answer;
+  };
+  const search = (rows: Obj[]) => firstFound(editionFirst(rows, metadata.explicit).slice(0, TIDAL_CODES),
+    albumShape, (album) => editionRank(metadata, album), failed, under);
+  return await search(named.filter(first)) ?? search(named.filter((row) => !first(row)));
 }
 
 /** An ISRC or barcode Deezer gives, without the spaces around it, as TIDAL finds none with them; only as text, which keeps its leading zeros. */
@@ -412,10 +434,10 @@ function code(value: unknown): string {
 }
 
 /** TIDAL's album under the barcode [upc] that's the album by its name and artist: of the link's edition first, then the most played. */
-async function albumOnTidal(metadata: Metadata, upc: string, apis: Apis): Promise<Obj | undefined> {
+async function albumOnTidal(metadata: Metadata, upc: string, apis: Apis, together: boolean): Promise<Obj | undefined> {
   const credit = (item: Obj) => objects(item["artists"]).map((artist) => str(artist["name"])).join(", ");
-  const albums = mostPlayed(await apis.tidalAlbumsByUpc(upc)).filter((item) => matches(metadata, str(item["title"]), credit(item)));
-  const named = byWholeCredit(metadata, albums, credit);
+  const albums = mostPlayed(await apis.tidalAlbumsByUpc(upc)).filter((item) => hasTidalId(item) && matches(metadata, str(item["title"]), credit(item)));
+  const named = together ? albums.filter((item) => creditsArtist(credit(item), wholeArtist(metadata.artist))) : byWholeCredit(metadata, albums, credit);
   // A stable sort, so each rank keeps the most played first.
   return named.sort((a, b) => editionRank(metadata, a) - editionRank(metadata, b))[0];
 }
@@ -663,6 +685,9 @@ async function findOnSoundCloud(metadata: Metadata, apis: Apis): Promise<string 
   const tracks = metadata.type === "track";
   const rows = await apis.soundCloudSearch(tracks ? "tracks" : "albums", query);
   const named = rows.flatMap((row) => {
+    // SoundCloud gives milliseconds. Older uploads can omit the duration.
+    const duration = num(row["duration"]);
+    if (tracks && duration > 0 && !fitsLength(metadata.lengthMs, duration)) return [];
     const user = obj(row["user"]);
     const song = tracks ? soundCloudTrack(row) : { title: str(row["title"]), artist: str(user?.["username"]) };
     const url = link(row);

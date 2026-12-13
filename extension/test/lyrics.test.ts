@@ -645,3 +645,32 @@ test("partial names identify a lead in either direction, never a later name", ()
   assert.equal(artistInside("Kane", "Kane and Gabe"), true);
   assert.equal(artistInside("Voice", "Fake Duo (with The Voice)"), true);
 });
+
+test("a guest or a co-artist can be a band with its own separator", async () => {
+  for (const [band, part] of [["AC/DC", "DC"], ["Simon & Garfunkel", "Simon"]] as const) {
+    for (const artist of [band + " [with Guest]", "Fake Duo feat. " + band, "Guest & " + band, band + " / Guest", "Guest (feat. " + band + ")"]) {
+      assert.equal(artistInside(part, artist), false, artist);
+      assert.equal(artistInside(artist, part), false, artist);
+      assert.equal(artistInside(band, artist), true, artist);
+    }
+    assert.equal(leadArtist(band + " [with Guest]"), band);
+    assert.equal(leadArtist(band + " / Guest"), band);
+    assert.equal(leadArtist("Fake Duo feat. " + band), "Fake Duo");
+  }
+  const net = internet(nothing);
+  await find({ title: "Song", artist: "AC/DC [with Guest]" }, net);
+  assert.deepEqual(net.asked.filter((url) => url.startsWith(LRCLIB)).map((url) => new URL(url).searchParams.get("artist_name")),
+    ["AC/DC [with Guest]", "AC/DC"]);
+  assert.deepEqual(artistNames("AC/DC & Simon & Garfunkel"), ["AC/DC", "Simon & Garfunkel"]);
+  assert.deepEqual(artistNames("A/CDC"), ["A", "CDC"]);
+  assert.equal(artistInside("Guest", "AC/DC [with Guest]"), true);
+  assert.equal(artistInside("Y", "X/Y"), true);
+});
+
+test("a punctuation-only lead does not make the next artist a lead", async () => {
+  const song = { title: "Song", artist: "!!!, Corvo Lantern" };
+  const lyrics = (artistName: string) => find(song, internet([[LRCLIB, JSON.stringify([{ trackName: song.title, artistName, plainLyrics: "Words" }])], ...nothing]));
+  assert.deepEqual(await lyrics("Corvo"), { kind: "none" });
+  assert.equal(found(await lyrics("Corvo Lantern")).words, "Words");
+  assert.equal(artistInside(song.artist, "Corvo"), false);
+});
