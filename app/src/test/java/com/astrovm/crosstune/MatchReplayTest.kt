@@ -222,7 +222,7 @@ class MatchReplayTest {
                 val id = url.queryParameter("id")?.toLongOrNull()
                 val us = song.getJSONArray("us").objects()
                 // A store without the track can still name its artist by ID.
-                if (us.any { it.positiveLong("artistId") == id }) proof("artist:$store|$id").optJSONObject(0)
+                if (id != null && us.any { it.positiveLong("artistId") == id }) proof("artist:$store|$id").optJSONObject(0)
                 else if (store == "US") us.firstOrNull { it.optLong("trackId") == id }
                 else if (names) song.getJSONObject("native").optJSONArray(store)?.objects()?.firstOrNull { it.optLong("trackId") == id }
                 else null

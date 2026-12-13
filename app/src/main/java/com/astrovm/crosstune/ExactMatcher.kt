@@ -2754,17 +2754,17 @@ internal class ExactMatcher(
         .filter { metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false }
         .map { SongNames.normalize(it.optString("collectionName")) }.distinct().singleOrNull()?.takeIf(String::isNotEmpty)
 
-    /** How long Deezer says [metadata]'s song is, when its search has it. */
-    private fun deezerLength(metadata: MusicMetadata, results: List<JSONObject>): Long? =
-        results.firstOrNull { matches(metadata, MetadataParsers.deezerTitle(it), it.optJSONObject("artist")?.optString("name").orEmpty()) }
-            ?.positiveLong("duration")?.times(1000)
+    /** How long Deezer says [metadata]'s song is, when its search has a compatible edit. */
+    private fun deezerLength(metadata: MusicMetadata, results: List<JSONObject>): Long? {
+        val source = metadata.linkLengthMs
+        return results.firstNotNullOfOrNull { result ->
+            if (!matches(metadata, MetadataParsers.deezerTitle(result), result.optJSONObject("artist")?.optString("name").orEmpty())) return@firstNotNullOfOrNull null
+            result.positiveLong("duration")?.times(1000)?.takeIf { source == null || compatibleEdit(it, source) }
+        }
+    }
 
     private fun addDeezerLength(metadata: MusicMetadata, results: List<JSONObject>, lengths: MutableList<Long>) {
-        if (lengths.isNotEmpty()) return
-        val length = deezerLength(metadata, results) ?: return
-        val source = metadata.linkLengthMs
-        // A same-name Deezer result cannot establish a longer edit than the link itself allows.
-        if (source == null || compatibleEdit(length, source)) lengths.add(length)
+        if (lengths.isEmpty()) deezerLength(metadata, results)?.let(lengths::add)
     }
 
     private fun appleNamedArtist(metadata: MusicMetadata, names: Names): Boolean {
@@ -2950,7 +2950,7 @@ internal class ExactMatcher(
      */
     private fun inLatinLetters(metadata: MusicMetadata, song: JSONObject): Boolean {
         val lengthMs = metadata.linkLengthMs ?: return false
-        return !metadata.artist.hasLatin() && SongNames.sameVersion(metadata.title, song.optString("trackName"), "") &&
+        return SongNames.artists(metadata.artist).isNotEmpty() && !metadata.artist.hasLatin() && SongNames.sameVersion(metadata.title, song.optString("trackName"), "") &&
             kotlin.math.abs(song.optLong("trackTimeMillis") - lengthMs) <= SAME_RECORDING_LENGTH_MS
     }
 
@@ -3374,7 +3374,8 @@ internal class ExactMatcher(
      * Loca". A guest both credits feature still leads neither, if the leads are in one script.
      */
     private fun looselyMatches(metadata: MusicMetadata, name: String, artist: String): Boolean =
-        SongNames.wordsMatch(name, metadata.title) && SongNames.leadInside(artist, metadata.artist) &&
+        SongNames.artists(metadata.artist).isNotEmpty() &&
+            SongNames.wordsMatch(name, metadata.title) && SongNames.leadInside(artist, metadata.artist) &&
             (SongNames.leadInside(SongNames.withoutGuests(artist), metadata.artist) ||
                 SongNames.leadInside(artist, SongNames.withoutGuests(metadata.artist)) ||
                 !leadsInOneScript(leadArtists(artist), leadArtists(metadata.artist)))

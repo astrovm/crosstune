@@ -90,6 +90,15 @@ class MatcherEditionsTest {
         assertEquals(null, opens(song.copy(lengthMs = 119_999), alias, emptyList(), "", deezerSong))
         val part = listOf(row("偽の歌 Pt.2 - Song", "Artist • Album • 4:00", "part2000000"))
         assertEquals(null, opens(song, part, emptyList(), "", deezerSong))
+        // An incompatible namesake, missing artist or zero duration first does not hide a compatible edit.
+        val editAlias = listOf(row("Song - 偽の歌", "Artist • Album • 2:30", "edit0000000"))
+        val mixed = """[
+            {"title":"Song","duration":150},
+            {"title":"Song","artist":{"id":1,"name":"Artist"},"album":{"title":"Album"},"duration":0},
+            {"title":"Song","artist":{"id":1,"name":"Artist"},"album":{"title":"Album"},"duration":240},
+            {"title":"Song","artist":{"id":1,"name":"Artist"},"album":{"title":"Album"},"duration":150}
+        ]"""
+        assertEquals("edit0000000", opens(song.copy(lengthMs = 90_000), editAlias, emptyList(), "", mixed))
     }
 
     @Test

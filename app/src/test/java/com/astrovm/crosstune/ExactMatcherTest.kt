@@ -116,6 +116,19 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aBlankOrSymbolArtistCannotOpenAnArbitraryArtistsSong() = runBlocking {
+        val songs = listOf(youTubeMusicRow("Fake Song", "Other Band • Record • 1:30", videoId = "other000000"))
+        val us = appleSong("Fake Song", "Other Band", 90_000)
+        val jp = appleSong("Fake Song", "Other Band", 90_000)
+        for (artist in listOf("", "   ", "!!!")) {
+            namesAndTabs(songs = songs, apple = mapOf("US" to us), elsewhere = mapOf("JP" to jp))
+            val match = matcher("US").lookFor(MusicService.YOUTUBE_MUSIC, MusicMetadata("Fake Song", artist, lengthMs = 90_000))
+            assertEquals("artist='$artist'", ExactMatcher.Match.Missing, match)
+            assertFalse("artist='$artist'", fake.requestedUrls.any { it.contains("/lookup?") })
+        }
+    }
+
+    @Test
     fun aFailedRegionalLookupIsNotProofThatTheArtistIsMissing() = runBlocking {
         val song = MusicMetadata("Fake Song", "가짜밴드", lengthMs = 90_000)
         val row = youTubeMusicRow(song.title, "Fake Band • Record • 1:30", videoId = "right000000")
