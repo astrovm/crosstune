@@ -61,6 +61,21 @@ class SongNamesEdgesTest {
     }
 
     @Test
+    fun anEmptyCreditOrAnEmptyBracketCannotNameTheArtistOfAnUpload() {
+        val empty = " 『\u3000 』"
+        assertFalse(SongNames.names(empty, "Fan", MusicMetadata(empty, "Corvo")))
+        assertFalse(SongNames.names("Fake Song", "Fan", MusicMetadata("Fake Song", "feat.")))
+    }
+
+    @Test
+    fun twoReleasesCanNameTheSameGuestButMustStillNameTheSameSong() {
+        val song = MusicMetadata("Fake Song", "Corvo feat. Lantern")
+        assertTrue(SongNames.releasesOfOneSong(song, song.copy(artist = "Lantern")))
+        assertFalse(SongNames.releasesOfOneSong(song, song.copy(artist = "Lantern Band")))
+        assertFalse(SongNames.releasesOfOneSong(song, song.copy(title = "Another")))
+    }
+
+    @Test
     fun aKnownBandIsOneArtistEvenWhenItNamesAGuest() {
         assertFalse(SongNames.sameArtist("Simon", "Simon & Garfunkel"))
         assertFalse(SongNames.sameArtist("Ｇａｒｆｕｎｋｅｌ", "Simon ＆ Garfunkel"))

@@ -5219,7 +5219,7 @@ class ExactMatcherTest {
         respond("""[{"spotify_track_ids":[]}]""")
         val asked = mutableListOf<String>()
         val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name -> asked += name; null })
-        for (credit in listOf("AC/DC", "Simon & Garfunkel", "X/Y")) {
+        for (credit in listOf("AC/DC", "Simon & Garfunkel", "X/Y", "&")) {
             runBlocking { matcher.find(MusicService.SPOTIFY, MusicMetadata("Song", credit)) }
         }
         assertEquals(listOf("AC/DC", "Simon & Garfunkel", "X"), asked)
@@ -5303,6 +5303,17 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aTidalIdAloneCannotIdentifyARecording() {
+        val invalid = listOf(
+            JSONObject(cleanCopy).put("isrc", "WRONG"),
+            JSONObject(cleanCopy).put("explicit", true),
+            JSONObject(cleanCopy).put("title", "")
+        ).mapIndexed { index, copy -> copy.put("id", index + 5) }.joinToString(",")
+        tidalCopies(explicitSong, mapOf("US0000000001" to invalid, "US0000000002" to cleanCopy))
+        assertNull(find(MusicService.TIDAL, deezerSong(cleanSong)))
+    }
+
+    @Test
     fun aMissingTidalIdCannotProveAGroupName() {
         fake.handler = { request ->
             val body = when (request.url.encodedPath) {
@@ -5372,6 +5383,12 @@ class ExactMatcherTest {
             """{"name":"Back In Black","band_name":"$name","item_url_root":"https://$host.bandcamp.com","item_url_path":"https://$host.bandcamp.com/track/song"}"""
         respond("""{"auto":{"results":[${page("DC", "dc")},${page("AC/DC", "acdc")}]}}""")
         assertEquals("https://acdc.bandcamp.com/track/song", find(MusicService.BANDCAMP, backInBlack))
+    }
+
+    @Test
+    fun aBandcampSongCanBeNamedForItsArtistWhenTheBandNameIsMissing() {
+        respond("""{"auto":{"results":[{"name":"Ann","item_url_root":"https://ann.bandcamp.com","item_url_path":"https://ann.bandcamp.com/track/song"}]}}""")
+        assertEquals("https://ann.bandcamp.com/track/song", find(MusicService.BANDCAMP, MusicMetadata("Ann", "Ann")))
     }
 
     @Test

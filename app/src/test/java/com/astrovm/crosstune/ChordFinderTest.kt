@@ -150,13 +150,13 @@ Singing to the morning light</div>"""
     fun bandCreditOnChordWikiIsLookedUpWhole() {
         noOtherChordSites()
         val queries = mutableListOf<String>()
-        for (credit in listOf("AC/DC", "Simon & Garfunkel", "X/Y")) {
+        for (credit in listOf("AC/DC", "Simon & Garfunkel", "X/Y", "&")) {
             chords(kawa.copy(artist = credit), japanese, withWiki(ChordWikiPages { url ->
                 if ("search.html" in url) queries += java.net.URLDecoder.decode(url, "UTF-8").substringAfter("q=")
                 ""
             }))
         }
-        assertEquals(listOf("川の道 AC/DC", "川の道 Simon & Garfunkel", "川の道 X"), queries.distinct())
+        assertEquals(listOf("川の道 AC/DC", "川の道 Simon & Garfunkel", "川の道 X", "川の道"), queries.distinct())
     }
 
     @Test

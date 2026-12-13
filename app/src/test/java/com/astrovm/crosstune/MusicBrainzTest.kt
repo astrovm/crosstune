@@ -58,6 +58,9 @@ class MusicBrainzTest {
             fake.requestedUrls.first().toHttpUrl().queryParameter("query").orEmpty().substringAfter("artist:\"").substringBefore('"')
         }
         assertEquals(listOf("AC/DC", "Simon & Garfunkel", "X"), asked)
+        fake.requestedUrls.clear()
+        assertNull(facts(song.copy(artist = "&")))
+        assertTrue(fake.requestedUrls.isEmpty())
     }
 
     @Test

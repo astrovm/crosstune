@@ -58,6 +58,13 @@ class GeniusLyricsTest {
     }
 
     @Test
+    fun aGuestCreditInTheTitleCanBeThePrimaryArtistOnGenius() {
+        val title = "River Road (feat. Guest)"
+        respond(search(hit(title = title, artists = "", primary = "Guest")))
+        assertTrue(lookup(of = song.copy(title = title)) is Lyrics.Found)
+    }
+
+    @Test
     fun aMatchingSearchResultSuppliesItsPageWithoutItsHeaderAndVerseTags() {
         respond(search(hit(type = "article"), hit(title = "Different Road"), hit(artists = "Someone Else"), hit()))
         assertEquals(
