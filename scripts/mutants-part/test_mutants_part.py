@@ -8,6 +8,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import mutants_part
 
@@ -198,7 +199,7 @@ class Lived(unittest.TestCase):
 class Run(unittest.TestCase):
     """A whole part, with Gradle as a script that writes what PIT would."""
 
-    def run_part(self, writes_failing, prints="", extra=()):
+    def run_part(self, writes_failing, prints="", extra=(), failing=True):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         sources = root / "src/com/astrovm/crosstune"
@@ -224,7 +225,8 @@ class Run(unittest.TestCase):
         mutants_part.FAILING.write_text("com.astrovm.crosstune.OldTest.gone\n")
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            status = mutants_part.main(["0", "1", "--gradle", f"sh {root}/gradle.sh", "--lived", str(root / "lived.txt"), "--failing", str(root / "failing.txt"), *extra])
+            asked = ["--failing", str(root / "failing.txt")] if failing else []
+            status = mutants_part.main(["0", "1", "--gradle", f"sh {root}/gradle.sh", "--lived", str(root / "lived.txt"), *asked, *extra])
         return root, status, out.getvalue()
 
     def test_a_test_that_failed_before_any_change_is_left_out_and_named(self):
@@ -236,6 +238,12 @@ class Run(unittest.TestCase):
         self.assertIn("Left out, as it failed before any change: com.astrovm.crosstune.SomeTest.flaky", out)
         self.assertEqual((root / "lived.txt").read_text().split(" [")[0], "A.kt:2  survived: negated conditional")
         self.assertIn("1 of 2 changes caught by a test.", out)
+
+    def test_with_no_file_asked_for_the_tests_left_out_are_named_in_the_log_alone(self):
+        root, status, out = self.run_part(writes_failing=True, failing=False)
+        self.assertEqual(status, 0)
+        self.assertIn("Left out, as it failed before any change: com.astrovm.crosstune.SomeTest.flaky", out)
+        self.assertFalse((root / "failing.txt").exists())
 
     def test_with_no_word_of_the_tests_that_failed_the_part_is_broken(self):
         with self.assertRaises(SystemExit) as raised:
@@ -286,6 +294,39 @@ class Run(unittest.TestCase):
         self.assertEqual((root / "lived.txt").read_text().split(" [")[0], "A.kt:2  survived: negated conditional")
         self.assertIn("1 of 2 changes caught by a test.", out)
         self.assertEqual(unfinished.read_text(), "")
+
+    def test_a_run_that_ended_as_its_time_ran_out_is_not_stopped(self):
+        # PIT has ended, and its last lines are still being read when the time runs out: the part ended in time.
+        class Ended:
+            # Past the largest process ID Linux gives, so no process is ever signalled.
+            pid = 4_194_305
+
+            def __init__(self, *args, **kwargs):
+                self.stdout = self.lines()
+
+            @staticmethod
+            def lines():
+                yield "a line\n"
+                time.sleep(0.5)
+                yield "the last line\n"
+
+            def poll(self):
+                return 0
+
+            def wait(self):
+                return 0
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *raised):
+                return False
+
+        out = io.StringIO()
+        with mock.patch.object(mutants_part.subprocess, "Popen", Ended), contextlib.redirect_stdout(out):
+            self.assertIsNone(mutants_part.run_for(["pit"], 0.05))
+        self.assertIn("the last line", out.getvalue())
+        self.assertNotIn("Stopping PIT", out.getvalue())
 
     def test_a_broken_run_that_ends_in_time_still_fails(self):
         with self.assertRaises(subprocess.CalledProcessError):
