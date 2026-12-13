@@ -72,7 +72,7 @@ class UndoHostTest {
             val undo = resources.getString(R.string.undo_button)
             val button = compose.onNode(hasText(undo) and hasClickAction())
             val bounds = button.getUnclippedBoundsInRoot()
-            assertTrue("$undo needs a touch target at $bounds", bounds.height >= 48.dp && bounds.width >= 48.dp)
+            assertTrue("$undo needs a touch target at $bounds", bounds.bottom - bounds.top >= 48.dp && bounds.right - bounds.left >= 48.dp)
             for (label in listOf(message, undo)) {
                 val node = compose.onNode(hasText(label), useUnmergedTree = true)
                 val layouts = mutableListOf<TextLayoutResult>()
