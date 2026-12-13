@@ -3305,7 +3305,7 @@ internal class MainViewModel(
             timeByEar(song, answer)
         }
         followSavedLines(song)
-        timeSavedLines(song)
+        timeSavedLines(song, heardFor = HeardSongs.keyOf(song, answer.words).takeIf { answer.lines.isNotEmpty() })
         learn()
         chords()
         // Japanese in romaji or Korean in Latin letters is written back in its own script, so it
@@ -3385,7 +3385,7 @@ internal class MainViewModel(
             (it.madeWith == madeWith(song) || !usesChatGpt() && it.withoutChatGpt != null && it.withoutChatGpt == keptReadingsWithoutChatGpt(song, it.learning)) &&
                 it.canPreview != false && it.found?.let { found -> LyricsFinder.cleaned(found, song) == found } != false
         } ?: return false
-        timedHearing = if (kept.timedByEar) HeardSongs.keyOf(song, kept.lyrics) else null
+        timedHearing = if (kept.timedByEar) HeardSongs.keyOf(song, kept.sourceWords) else null
         found = kept.found
         foundLines = kept.foundLines
         syncStore.pending(song, foundLines)
@@ -3463,7 +3463,7 @@ internal class MainViewModel(
         }
         followSavedLines(song)
         // A synchronized copy also replaces provisional times from the singing heard for these words.
-        timeSavedLines(song, heardFor = timedHearing)
+        timeSavedLines(song, heardFor = HeardSongs.keyOf(song, found.words))
         // They may end elsewhere now, so a place heard past the end of what plays may be in them, or no longer.
         keepInTime()
     }
@@ -4121,7 +4121,7 @@ internal class MainViewModel(
             // A duration reported during the calculation supersedes it before it reaches the screen or practice.
             if (playerLength != playerLengthMs) continue
             timedBy = heard
-            timedHearing = HeardSongs.keyOf(song, words)
+            timedHearing = HeardSongs.keyOf(song, sheet.words)
             timedWithPlayerLength = playerLength
             val before = uiState.lyricLines
             uiState = uiState.copy(lyricLines = lines, lyricsTimedByEar = lines.isNotEmpty())
@@ -5974,12 +5974,13 @@ internal class MainViewModel(
         if (sendAfterLeaving) sendOwed()
     }
 
-    /** Give the player its preview once the user returns from lyrics and a listen confirmed the singing. */
+    /** Refresh the player's preview from the lyrics shown when the user returns to it. */
     private fun previewHeardLyrics() {
         val shown = uiState.lyricsFor ?: return
-        if (found?.markedInstrumental != true || lyricsCanPreview != true) return
+        if (lyricsCanPreview != true) return
         val song = uiState.player?.song ?: return
         if (RecordingKey.of(asPlayed(song)) == RecordingKey.of(shown)) {
+            peekJob?.cancel()
             showPeek(song, uiState.lyricLines, uiState.lyrics, uiState.lyricsTimedByEar)
         }
     }
@@ -6233,7 +6234,8 @@ internal class MainViewModel(
             val fromHere = heardFor != null && saved.heardFor == heardFor
             // A legacy card has a time but no occurrence. Upgrade it only once we can compare every repeat.
             val legacy = saved.takeIf { heardFor != null && it.needsOccurrence(texts) }
-            if (saved.timed && !again && !fromHere && legacy == null) return@forEach
+            val replace = again || fromHere || legacy != null
+            if (saved.timed && !replace) return@forEach
             val index = saved.occurrenceIn(texts, before) ?: saved.occurrenceIn(texts, lines) ?: return@forEach
             val now = when {
                 lines.getOrNull(index)?.heard == true -> saved.timedAt(index)

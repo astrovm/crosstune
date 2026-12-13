@@ -441,7 +441,8 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
      */
     fun timed(line: SavedLine, again: Boolean = false, heardFor: String? = null, legacy: SavedLine? = null): List<SavedLine> = update(line) {
         val fromHere = heardFor != null && it.heardFor == heardFor
-        if (again || !it.timed || fromHere || it == legacy) it.withTimingFrom(line) else it
+        val replace = again || fromHere || it == legacy
+        if (!it.timed || replace) it.withTimingFrom(line) else it
     }
 
     /** Keeps each line kept as the first of [changes] as the second, practised as far as it had been. */

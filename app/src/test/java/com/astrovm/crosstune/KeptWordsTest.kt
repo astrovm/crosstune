@@ -97,6 +97,14 @@ class KeptWordsTest {
     }
 
     @Test
+    fun sourceWordsKeepTheOriginalTextBeforeRestoration() {
+        val restored = all.copy(found = all.found?.copy(words = "Hareta hi ni\nWalking down the river road"))
+        assertEquals("Hareta hi ni\nWalking down the river road", restored.sourceWords)
+        val bare = KeptWords("Hello", listOf(LyricLine(0, "Hello")), false, null, emptyList(), null, emptyList(), Learning(), "[]", ChordsState())
+        assertEquals("Hello", bare.sourceWords)
+    }
+
+    @Test
     fun readingsKeptOverKanaAmongKanjiReadBackOverTheKanjiOnly() {
         val flying = all.copy(learning = all.learning.copy(lines = listOf(LineReading(listOf(Ruby("飛び立", "とびた"), Ruby("つ")), "とびたつ", "tobitatsu"))))
         val back = checkNotNull(KeptWords.from(flying.json())) { "Expected flying words to be restored" }

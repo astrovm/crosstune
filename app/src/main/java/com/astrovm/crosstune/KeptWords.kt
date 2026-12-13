@@ -39,6 +39,9 @@ internal data class KeptWords(
     /** Whether [lines] are timed by the singing heard: words found with no timing, with lines timed since. */
     val timedByEar: Boolean get() = foundLines.isEmpty() && lines.isNotEmpty()
 
+    /** The words found before any script restoration, which saved hearings are keyed under. */
+    val sourceWords: String get() = if (found != null) found.words else lyrics
+
     /** The lines shown. */
     val wordLines: List<String> get() = linesShown(lines, lyrics)
 

@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -43,6 +44,7 @@ import java.io.File
 import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Words found with no timing, timed by the singing heard in what the phone plays. */
@@ -526,6 +528,67 @@ class UntimedSingingTest {
         assertEquals(10_000L, lineStarts().first())
         assertEquals(10_000L, cards.load().single().startMs)
         assertNull(cards.load().single().heardFor)
+    }
+
+    @Test
+    fun reopeningUntimedWordsWithoutSavedHearingKeepsTheCardsTime() {
+        singing.answer = { sung() }
+        openLyrics()
+        plays()
+        waitUntil { state().lyricsTimedByEar && model().wordsReadyToKeep() }
+        composeRule.runOnIdle { model().toggleSavedLine(0) }
+        assertEquals(2_000L, cards.load().single().startMs)
+        checkNotNull(controller).destroyAndSettle()
+        playback.playing.value = null
+        listOf("lyrics.json", "kept_words.json", "heard_untimed.json").forEach { File(app.cacheDir, it).delete() }
+        openLyrics()
+        assertEquals(2_000L, cards.load().single().startMs)
+    }
+
+    @Test
+    fun returningToThePlayerStopsAnInFlightPreviewLookupFromOverwritingByEarTiming() {
+        recordedChorusWithPlayerDuration(null)
+        waitUntil { model().wordsReadyToKeep() }
+        val song = checkNotNull(state().lyricsFor)
+        checkNotNull(controller).destroyAndSettle()
+        controller = null
+        playback.playing.value = null
+        File(app.cacheDir, "lyrics.json").delete()
+
+        val arrived = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val previous = fake.handler
+        fake.handler = { request ->
+            if (request.url.host == "lrclib.net") {
+                arrived.countDown()
+                release.await()
+            }
+            previous(request)
+        }
+        val gate = Gate().apply { held = true }
+        MainActivity.systemDispatcher = gate
+        MainActivity.lookAheadLyrics = true
+        try {
+            playback.onThePhone = Heard.Song(song, null, app = "com.spotify")
+            controller = Robolectric.buildActivity(MainActivity::class.java, Intent(app, MainActivity::class.java)).setup()
+            waitUntil { state().playingNow != null }
+            composeRule.runOnIdle { model().openPlayingNow() }
+            assertTrue(arrived.await(TIMEOUT_MS, TimeUnit.MILLISECONDS))
+            val peek = MainViewModel::class.java.getDeclaredField("peekJob").apply { isAccessible = true }.get(model()) as Job
+            gate.letGo()
+            waitUntil { state().player != null }
+            composeRule.runOnIdle { model().playerLyrics() }
+            waitUntil { state().lyricsTimedByEar }
+            composeRule.runOnIdle { model().dismissLyrics() }
+            release.countDown()
+            waitUntil { peek.isCompleted }
+            composeRule.waitForIdle()
+            assertEquals(176_490L, state().player?.lines?.getOrNull(27)?.timeMs)
+            assertTrue(state().player?.linesByEar == true)
+        } finally {
+            gate.letGo()
+            release.countDown()
+        }
     }
 
     @Test

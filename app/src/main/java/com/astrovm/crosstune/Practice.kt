@@ -720,9 +720,9 @@ internal class PracticeCards(
         uiState = uiState.copy(practice = next)
     }
 
-    /** A duration, a cover or a review edit can arrive while the same line is playing. */
+    /** A duration, a package, a cover or a review edit can arrive while the same line is playing. */
     private fun SavedLine.samePlayback(previous: SavedLine): Boolean =
-        app == previous.app && timed == previous.timed && LineWindow.of(this, leadMs) == LineWindow.of(previous, previous.leadMs)
+        timed == previous.timed && LineWindow.of(this, leadMs) == LineWindow.of(previous, previous.leadMs)
 
     /** Turns the card and applies the sound setting of its back. */
     fun turn() {
