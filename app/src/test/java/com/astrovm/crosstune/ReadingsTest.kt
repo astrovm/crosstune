@@ -3559,6 +3559,23 @@ class ReadingsTest {
     }
 
     @Test
+    fun halfWidthKanaAndMarkBoundsStayExact() {
+        assertTrue(Readings.isKana('ｦ'))
+        assertTrue(Readings.isKana('ﾝ'))
+        assertFalse(Readings.isKana('･'))
+        assertFalse(Readings.isKana('ﾞ'))
+        assertNull(Readings.joinedMarks("あ"))
+        assertNull(Readings.joinedMarks("ゝ"))
+        assertNull(Readings.joinedMarks("\uFFA0"))
+        assertEquals("ヲ", Readings.joinedKana("ｦ"))
+        assertEquals("ﾞ", Readings.joinedKana("ﾞ"))
+        // Voiced w-row katakana are valid sung readings; a middle dot next to them is not.
+        val base = Readings.of(listOf("空"), Script.JAPANESE)
+        assertEquals("ヷ", Readings.corrected(base, listOf(ReadingFix(0, "空", "ヷ", Reader.SUNG))).single().reading)
+        assertEquals("そら", Readings.corrected(base, listOf(ReadingFix(0, "空", "そら・", Reader.SUNG))).single().reading)
+    }
+
+    @Test
     fun aMarkWithNoVoicedKanaStaysOnTheLetterThatWasTapped() {
         fun checkLines() {
             for (kana in "あんア") {
@@ -5208,6 +5225,8 @@ class ReadingsTest {
             assertEquals("1，2，3", reading("1，2，3").reading)
             assertEquals("ichi、 234en", reading("１、２３４円").romanized)
             assertEquals(listOf("234円"), words("1、234円").map { it.lookup })
+            // A lone full-width digit elsewhere on a line with a comma is still not a grouped number.
+            assertEquals("いち、1,234えん", reading("１、1,234円").reading)
             // A comma alone is a mark, never the head of a word: 人 after it is a word of its own.
             assertEquals(listOf("人"), words("，人").map { it.lookup })
         }

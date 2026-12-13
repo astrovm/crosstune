@@ -290,6 +290,17 @@ class MeaningAsReadTest {
     }
 
     @Test
+    fun aLikelierLongVowelSpellingBeatsALowerDictionaryKey() {
+        // ほーかー spells ほうかあ, where ほおかー spells only ほおかあ: う sorts before お even though ほおかー sorts before ほーかー.
+        val likelier = "ほーかー" to listOf("likelier")
+        val lowerKey = "ほおかー" to listOf("lower")
+        for (order in listOf(listOf(likelier, lowerKey), listOf(lowerKey, likelier))) {
+            ReadingMeanings.goBy(mapOf("方" to order.toMap()))
+            assertEquals(order.toString(), listOf("likelier"), ReadingMeanings.of(Word("方", reading = "ほーかあ")))
+        }
+    }
+
+    @Test
     fun twoRowsALongMarkCouldMatchGiveTheSameOneInAnyOrder() {
         val rows = listOf("ほーお" to listOf("first"), "ほおー" to listOf("second"), "ほーう" to listOf("third"))
         for (order in listOf(rows, rows.reversed(), listOf(rows[1], rows[2], rows[0]))) {
