@@ -160,7 +160,7 @@ export function bandName(credit: string): string | undefined {
 
 /** A known name can span several parts of a credit, as in "AC / DC & Guest". */
 export function creditsArtist(credit: string, whole: string): boolean {
-  if (wholeArtist(credit) === whole) return true;
+  if (wholeArtist(credit) === whole || artists(credit).has(whole)) return true;
   const parts = artistNames(withoutLeadGuests(credit.normalize("NFKC")));
   for (let start = 0; start < parts.length; start++) {
     let name = "";

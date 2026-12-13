@@ -1765,6 +1765,9 @@ test("a band credit cannot open a song by half the band", async () => {
   };
   assert.deepEqual(await pick("ＡＣ／ＤＣ", ["DC", "AC/DC"]), { kind: "found", url: "https://music.apple.com/album/song/2" });
   assert.deepEqual(await pick("AC/DC", ["DC"]), { kind: "missing" });
+  for (const credit of ["AC/DC [with Guest]", "AC/DC×Guest", "Guest feat. AC/DC"]) {
+    assert.deepEqual(await pick("AC/DC", ["DC", credit]), { kind: "found", url: "https://music.apple.com/album/song/2" }, credit);
+  }
   for (const artist of ["AC/DC [with Guest]", "Fake Duo feat. AC/DC", "ＡＣ／ＤＣ ｆｅａｔ． Guest", "ＡＣ／ＤＣ（feat. Guest）"]) {
     assert.deepEqual(await pick(artist, ["DC", "AC/DC"]), { kind: "found", url: "https://music.apple.com/album/song/2" });
   }
