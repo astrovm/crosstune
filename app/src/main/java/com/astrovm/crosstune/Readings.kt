@@ -128,7 +128,8 @@ internal object Readings {
      * 33 to read full-width numbers as half-width ones and look up phrase-final いい after でも as the adjective.
      * 34 to read grouped and decimal numbers whole, say minutes and other counters with the numbers before them,
      * keep digits except where their sound changes, and keep a word's sound when another reading is corrected.
-     * 35 to look up a kana verb before だり that IPADIC splits as another verb, つかんだり as つかむ, not つく.
+     * 35 to look up a kana verb before だり that IPADIC splits as another verb, つかんだり as つかむ, not つく, and read
+     * colloquial adjectives after a subject that ends in だけ or の, 足だけがいてえ and 走るのがおせえ.
      * Read old and half-width kana, separate voicing marks and long vowels in lyrics and tapped words.
      */
     const val VERSION = 35
@@ -1650,11 +1651,14 @@ internal object Readings {
         return command.surface == first.surface && command.conjugationForm.startsWith("命令") && command.baseForm in commonSplitWords
     }
 
-    /** The noun the が that ends [ahead] marks as the subject, or null when [ahead] doesn't end so. */
+    /**
+     * The piece before the が that ends [ahead], which marks what's before it as the subject, or null when [ahead] doesn't
+     * end so. It's the noun, or what ends the subject: だけ in 足だけが, の in 走るのが.
+     */
     private fun markedSubject(ahead: List<Piece>): Piece? {
-        val noun = ahead.getOrNull(ahead.lastIndex - 1) ?: return null
+        val subject = ahead.getOrNull(ahead.lastIndex - 1) ?: return null
         val ga = ahead.last()
-        return noun.takeIf { ga.kind == "助詞" && ga.surface == "が" && it.kind == "名詞" && it.subkind != "非自立" }
+        return subject.takeIf { ga.kind == "助詞" && ga.surface == "が" }
     }
 
     private fun isPerson(noun: Piece) = noun.subkind == "代名詞" || noun.surface in setOf("君", "僕", "俺", "お前", "あなた")

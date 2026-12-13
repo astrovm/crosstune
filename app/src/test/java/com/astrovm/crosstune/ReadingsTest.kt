@@ -350,6 +350,8 @@ class ReadingsTest {
             Triple("お前をやべえ奴だと思った", "やべえ", "やばい"), Triple("それをやべえって言った", "やべえ", "やばい"),
             // A subject or pronoun before a phrase-final adjective.
             Triple("体がいてえ", "いてえ", "いたい"),
+            // A subject that ends in だけ, or a clause made one by の, is no person.
+            Triple("足だけがいてえ", "いてえ", "いたい"), Triple("走るのがおせえ", "おせえ", "おそい"), Triple("歩くのがおせえな", "おせえ", "おそい"),
             Triple("人に言われてすげえ嬉しい", "すげえ", "すごい"), Triple("目に入るとすげえいてえ", "すげえ", "すごい"), Triple("まじうぜえ", "うぜえ", "うざい"),
             // の after an adjective ends its phrase.
             Triple("やべえのが来た", "やべえ", "やばい"), Triple("すげえの", "すげえ", "すごい"),
@@ -389,7 +391,7 @@ class ReadingsTest {
             for ((line, romanized) in listOf(
                 "おめえさ、何してる" to "omee sa、 nani shiteru",
                 "お前をやべえと思った" to "omae o yabee to omotta", "強え" to "tsuee", "かっけえな" to "kakkee na",
-                "うぜーな" to "uzee na"
+                "うぜーな" to "uzee na", "足だけがいてえ" to "ashi dake ga itee", "走るのがおせえ" to "hashiru no ga osee"
             )) {
                 assertEquals(line, romanized, Readings.of(listOf(line), Script.JAPANESE).single().romanized)
             }
