@@ -880,9 +880,10 @@ internal fun Page(
 ) {
     var shown by remember { mutableIntStateOf(0) }
     val end = remember { PageEnd() }
+    val scroll = PageScroll(scrollState)
     val moveWith = { room: Int, bar: Int, laidOut: Int ->
         // And room for its last row, as the last song in Recent, to show whole.
-        scrollState.takeUnless { topBarPinned(room - (bottomBars?.invoke() ?: laidOut), bar, maxOf(keeps(), end.last)) }
+        scroll.takeUnless { topBarPinned(room - (bottomBars?.invoke() ?: laidOut), bar, maxOf(keeps(), end.last)) }
     }
     PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton, room, moveWith) { top, entered ->
         // How much of the page is in sight at once.
@@ -918,17 +919,34 @@ internal fun LazyPage(
     title: String,
     navigationIcon: @Composable () -> Unit,
     listState: LazyListState,
+    keeps: Int = 0,
     content: LazyListScope.() -> Unit
 ) {
-    // Its rows are found again by their place in the list, so the top bar stays pinned here, and the list has no room for it.
-    PageFrame(title, null, navigationIcon, {}, {}, {}, {}, Modifier, { _, _, _ -> null }) { _, _ ->
+    val scroll = remember(listState) { PageScroll(listState) }
+    val moveWith = { room: Int, bar: Int, bottom: Int ->
+        scroll.takeUnless { topBarPinned(room - bottom, bar, keeps) }
+    }
+    PageFrame(title, null, navigationIcon, {}, {}, {}, {}, Modifier, moveWith) { top, entered ->
         LazyColumn(
-            modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().then(entered),
             state = listState,
             contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 32.dp),
-            content = content
+            // Keep the bar's place even at zero height, so a resize never renumbers the works.
+            content = remember(content) {
+                { item { top() }; content() }
+            }
         )
     }
+}
+
+/** How far the bar has scrolled with the page, and how to bring it back for the remote. */
+private class PageScroll private constructor(val offset: (Int) -> Int, val toTop: suspend () -> Unit) {
+    constructor(state: ScrollState) : this({ state.value }, { state.animateScrollTo(0) })
+
+    constructor(state: LazyListState) : this(
+        { bar -> if (state.firstVisibleItemIndex == 0) state.firstVisibleItemScrollOffset else bar },
+        { state.animateScrollToItem(0) }
+    )
 }
 
 /** Where a page's top bar is: how much of the page's top it takes as it scrolls with the page, none while pinned. */
@@ -937,7 +955,7 @@ private class TopBarInPage {
     var height by mutableIntStateOf(0)
 
     /** The page's scroll it moves with, null while pinned. */
-    var scroll: ScrollState? = null
+    var scroll: PageScroll? = null
 
     /** The page, where the remote goes down from the top bar while it's in the page, over it. */
     val page = FocusRequester()
@@ -958,7 +976,7 @@ private fun PageFrame(
      * The page's scroll the top bar moves with, or null to stay pinned, given the room under the window's top, the bar's
      * height, and what the bars at the bottom take as they're laid out.
      */
-    moveWith: (room: Int, bar: Int, bottom: Int) -> ScrollState?,
+    moveWith: (room: Int, bar: Int, bottom: Int) -> PageScroll?,
     /** The page, which leaves the top bar its [top] room at its start, as the bar scrolls with it, and is [entered] around its scroll. */
     body: @Composable (top: @Composable () -> Unit, entered: Modifier) -> Unit
 ) {
@@ -986,7 +1004,7 @@ private fun PageFrame(
                                 .focusProperties { down = if (top.scroll != null) top.page else FocusRequester.Default }
                                 // Scrolled out of sight with the page, the remote going to it brings it back.
                                 .onFocusChanged { focus ->
-                                    top.scroll?.takeIf { focus.hasFocus }?.let { scroll -> scope.launch { scroll.animateScrollTo(0) } }
+                                    top.scroll?.takeIf { focus.hasFocus }?.let { scroll -> scope.launch { scroll.toTop() } }
                                 },
                             color = MaterialTheme.colorScheme.surface
                         ) {
@@ -1037,7 +1055,7 @@ private fun PageFrame(
             val page = pages.first().measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight - height + top.height))
             layout(constraints.maxWidth, constraints.maxHeight) {
                 page.place(0, height - top.height)
-                bar?.place(0, -(scroll?.value ?: 0))
+                bar?.place(0, -(scroll?.offset(height) ?: 0))
             }
         }
     }

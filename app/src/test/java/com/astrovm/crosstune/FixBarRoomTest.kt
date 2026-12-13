@@ -1252,6 +1252,14 @@ class FixBarRoomTest {
         assertTrue("The remote is on ${bounds(focused)}, off the screen", bounds(focused).top >= 0f)
     }
 
+    @Test
+    fun aPageWithoutATitleStartsAtTheTopOfTheWindow() {
+        showContent(insets = false) {
+            CrosstuneTheme { Page(title = null) { Text("First") } }
+        }
+        assertEquals(0f, bounds(compose.onNodeWithText("First")).top, 0.5f)
+    }
+
     /** A title that takes four rows at 200 dp and font 2.0: 266 dp of the top bar, over two thirds of 380. */
     private val longTitle = "Every thing that can be fixed here"
 
@@ -1266,7 +1274,7 @@ class FixBarRoomTest {
 
     @Test
     @Config(qualifiers = "en-w200dp-h380dp", fontScale = 2f)
-    fun aLongListsTallTopBarStaysPinnedInAVeryShortWindowWithTheListUnderIt() {
+    fun aLongListsTallTopBarScrollsWithTheListInAVeryShortWindow() {
         showContent(insets = false) {
             CrosstuneTheme {
                 LazyPage(title = longTitle, navigationIcon = { BackIcon() }, listState = rememberLazyListState()) {
@@ -1274,8 +1282,52 @@ class FixBarRoomTest {
                 }
             }
         }
-        assertFalse(inThePage(back()))
+        assertTrue(inThePage(back()))
         assertTrue("Row 0 at ${bounds(compose.onNodeWithText("Row 0"))}, under the top bar to ${bounds(back()).bottom}", bounds(compose.onNodeWithText("Row 0")).top >= bounds(back()).bottom)
+        val top = bounds(back()).top
+        scrollPage(20f)
+        assertEquals(top - 20f, bounds(back()).top, 0.5f)
+        scrollPage(400f)
+        back().assertIsNotDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h380dp", fontScale = 1f)
+    fun aLazyPageKeepsTheRoomAboveNavigationAndFollowsItsNewList() {
+        val keeps = mutableStateOf(0)
+        val other = mutableStateOf(false)
+        val title = mutableStateOf("One")
+        val lead = mutableStateOf(false)
+        val first = mutableStateOf("First")
+        showContent {
+            CrosstuneTheme {
+                val one = rememberLazyListState()
+                val two = rememberLazyListState()
+                val text = first.value
+                val icon: @Composable () -> Unit = if (lead.value) { { Text("Up") } } else { { BackIcon() } }
+                LazyPage(title.value, icon, if (other.value) two else one, keeps.value) {
+                    item { Text(text) }
+                    items(30) { Text("Row $it", Modifier.height(48.dp)) }
+                }
+            }
+        }
+        assertFalse(inThePage(back()))
+        // The 24 dp navigation bar is already out of the room the list can use.
+        keeps.value = page().height.toInt() + 1
+        compose.waitForIdle()
+        assertTrue(inThePage(back()))
+        scrollPage(200f)
+        back().assertIsNotDisplayed()
+        other.value = true
+        compose.waitForIdle()
+        back().assertIsDisplayed()
+        compose.onNodeWithText("First").assertIsDisplayed()
+        first.value = "Next"
+        compose.onNodeWithText("Next").assertIsDisplayed()
+        title.value = "Two"
+        compose.onNodeWithText("Two").assertIsDisplayed()
+        lead.value = true
+        compose.onNodeWithText("Up").assertIsDisplayed()
     }
 
     private fun back() = compose.onNode(hasContentDescription(string(R.string.back_button)))

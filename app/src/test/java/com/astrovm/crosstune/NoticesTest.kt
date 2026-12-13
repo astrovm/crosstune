@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -81,6 +82,60 @@ class NoticesTest {
         )
         // A blank line marked only by carriage returns should not insert an extra space.
         assertEquals(listOf("Permission is granted."), licenseParagraphs("Permission\r \ris granted."))
+    }
+
+    @Test
+    fun aLicenceBreaksBeforeTheLastSentenceInsteadOfAfterAnAbbreviationInIt() {
+        val edrdg = Notices.text(Notices.all.first()).lines().single { "Anyone distributing apps, etc." in it }
+        val before = edrdg.substringBefore(" Anyone distributing")
+        val after = edrdg.removePrefix("$before ")
+        assertEquals(listOf(before, after), licenseUnits(edrdg).map { it.text })
+        for (short in listOf("i.e. using", "e.g. German", "Inc. using", "M.I.T. using")) {
+            val sentence = after.replace("etc. using", short)
+            assertEquals(listOf(before, sentence), licenseUnits("$before $sentence").map { it.text })
+        }
+    }
+
+    @Test
+    fun theLastRealSentenceEndStillWinsEvenIfItEndsInAnAbbreviation() {
+        for (end in listOf("etc.", "Inc.", "works.", "works;", "works:", "works!", "works?")) {
+            val first = "One sentence. ".repeat(12) + end
+            val next = "Another sentence " + "about licences ".repeat(12).trimEnd()
+            assertEquals(listOf(first, next), licenseUnits("$first $next").map { it.text })
+        }
+    }
+
+    @Test
+    fun sentenceEndChecksAbbreviationsAtStartOfStringAndCharacterBoundaries() {
+        // Non-period punctuation always ends a sentence, even right after an abbreviation.
+        for (mark in listOf("etc; foo", "etc: foo", "etc! foo", "etc? foo", "e.g; foo")) {
+            assertTrue(mark, isLicenseSentenceEnd(mark, 3))
+        }
+        // Dotted abbreviations never end a sentence, even before an uppercase letter or at the start.
+        for (short in listOf("e.g. Foo", "a.b. Bar", "A.Z. Bar", "z.a. Bar", "i.e. something")) {
+            assertFalse(short, isLicenseSentenceEnd(short, 3))
+        }
+        assertFalse("M.I.T. using", isLicenseSentenceEnd("M.I.T. using", 5))
+        // Fewer than 3 chars or non-letters around the previous dot are not dotted abbreviations.
+        assertTrue(".b. Foo", isLicenseSentenceEnd(".b. Foo", 2))
+        assertTrue("1.b. Foo", isLicenseSentenceEnd("1.b. Foo", 3))
+        assertTrue("a.1. Foo", isLicenseSentenceEnd("a.1. Foo", 3))
+        assertTrue("axb. Foo", isLicenseSentenceEnd("axb. Foo", 3))
+        // "etc." and "Inc." at the start or after a non-letter end a sentence only before optional spaces + A..Z.
+        for (stay in listOf("etc. foo", "Inc. foo", "etc. ", "etc.  ", "etc. @", "etc. [", " etc. foo", ",etc. foo", "@Inc. foo", "[etc. foo", "`etc. foo", "{Inc. foo")) {
+            assertFalse(stay, isLicenseSentenceEnd(stay, stay.indexOf('.')))
+        }
+        for (end in listOf("etc. Foo", "Inc. Bar", "etc.  Foo", "Inc.  Bar", "etc. A", "etc. Z", " etc. Next", "plain. next", "ETC. next", "inc. next")) {
+            assertTrue(end, isLicenseSentenceEnd(end, end.indexOf('.')))
+        }
+        // A longer letter word ending in "etc" or "Inc" is not an abbreviation.
+        for (word in listOf("Aetc. 1", "Zetc. 1", "aInc. 1", "zInc. 1")) {
+            assertTrue(word, isLicenseSentenceEnd(word, 4))
+        }
+        // An abbreviation at the exact width boundary still sees the uppercase word after the space.
+        val most = LICENSE_ROW * LICENSE_ROWS
+        val first = "a".repeat(most - 5) + " etc."
+        assertEquals(listOf(first, "Next sentence."), licenseUnits("$first Next sentence.").map { it.text })
     }
 
     @Test

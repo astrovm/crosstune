@@ -10,6 +10,12 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.annotation.DrawableRes
 import androidx.annotation.VisibleForTesting
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CornerBasedShape
@@ -847,14 +853,19 @@ private fun LicensesPage(cache: LicenseCache?, onBack: () -> Unit) {
         focusedKey = "work:$closing"
         scope.launch { returnToLicenceRow(closing, next, units, listState, requesters) }
     }
+    val type = MaterialTheme.typography
     LazyPage(
         title = stringResource(R.string.settings_licenses),
+        // Leave room for a name and two lines of credits, including the row's padding.
+        keeps = with(LocalDensity.current) { 28.dp.roundToPx() + type.bodyLarge.lineHeight.roundToPx() + 2 * type.bodySmall.lineHeight.roundToPx() },
         navigationIcon = { BackButton(onBack) },
         listState = pageListState
     ) {
         if (shown != null) {
             licenseItems(open, units, shown, look, openWebPage, focusing = { key ->
-                Modifier.focusRequester(requesters.getOrPut(key) { FocusRequester() }).onFocusChanged { if (it.isFocused) focusedKey = key }
+                Modifier.licenseRowFocus(requesters, key, listState, onFocus = { focusedKey = key }) { by ->
+                    scope.launch { listState.scrollBy(by.toFloat()) }
+                }
             }) { name -> open = if (name in open) open - name else open + name }
         }
     }
@@ -880,6 +891,35 @@ private fun LicensesPage(cache: LicenseCache?, onBack: () -> Unit) {
     }
 }
 
+/** Keeps the remote's focus key on a row and steps through tall rows on a short TV. */
+private fun Modifier.licenseRowFocus(
+    requesters: MutableMap<String, FocusRequester>,
+    key: String,
+    listState: LazyListState,
+    onFocus: () -> Unit,
+    onStep: (Int) -> Unit
+): Modifier = focusRequester(requesters.getOrPut(key) { FocusRequester() })
+    .onFocusChanged { if (it.isFocused) onFocus() }
+    .onPreviewKeyEvent { event ->
+        if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        val by = listState.licenseStep(key, event.key)
+        if (by == 0) return@onPreviewKeyEvent false
+        onStep(by)
+        true
+    }
+
+/** On a very short TV even a single note can take several screens. Read it half a screen at a time before leaving the row. */
+internal fun LazyListState.licenseStep(key: String, direction: Key): Int {
+    val view = layoutInfo
+    val item = view.visibleItemsInfo.firstOrNull { it.key == key } ?: return 0
+    val step = view.viewportSize.height / 2
+    return when (direction) {
+        Key.DirectionDown -> (item.offset + item.size - view.viewportEndOffset).coerceIn(0, step)
+        Key.DirectionUp -> (item.offset - view.viewportStartOffset).coerceIn(-step, 0)
+        else -> 0
+    }
+}
+
 /** Reads the notices in the app's language. A page that turns can use the words it already has. */
 @Composable
 private fun licenseWords(cache: LicenseCache?): Map<String, NoticeWords>? {
@@ -900,7 +940,8 @@ private suspend fun returnToLicenceRow(
 ) {
     // The list still has the pieces until the next frame. The row's place is the one after they go.
     withFrameNanos { }
-    listState.scrollToItem(licenseWorkIndex(name, open, units))
+    // LazyPage reserves the first item for the bar, pinned or scrolling.
+    listState.scrollToItem(1 + licenseWorkIndex(name, open, units))
     val key = "work:$name"
     snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
     withFrameNanos { }
@@ -1064,6 +1105,9 @@ internal fun licenseUnits(text: String): List<LicenseUnit> = licenseParagraphs(t
     pieces.mapIndexed { index, piece -> LicenseUnit(piece, starts = index == 0, ends = index == pieces.lastIndex) }
 }
 
+/** Sentence-ending punctuation followed by a space; abbreviations are filtered in [isLicenseSentenceEnd]. */
+private val LICENSE_END = phoneRegex("[.;:!?] ")
+
 /** [line] in pieces of at most [LICENSE_ROWS] lines, cut at a sentence's end where one is near, else between words. */
 private fun cutLicenseLine(line: String): List<String> {
     val most = LICENSE_ROW * LICENSE_ROWS
@@ -1071,13 +1115,47 @@ private fun cutLicenseLine(line: String): List<String> {
     var rest = line
     while (rest.length > most) {
         val window = rest.substring(0, most + 1)
-        val sentence = phoneRegex("[.;:!?] ").matchesIn(window).lastOrNull()?.let { it.range.first + 1 }?.takeIf { it >= most / 3 }
+        val sentence = LICENSE_END.matchesIn(window)
+            .lastOrNull { isLicenseSentenceEnd(rest, it.range.first) }
+            ?.let { it.range.first + 1 }
+            ?.takeIf { it >= most / 3 }
         val cut = sentence ?: window.lastIndexOf(' ').takeIf { it > 0 } ?: most
         pieces += rest.substring(0, cut).trimEnd()
         rest = rest.substring(cut).trimStart()
     }
     return pieces + rest
 }
+
+/**
+ * Whether a `[.;:!?] ` match at [at] in [text] ends a sentence. A dotted abbreviation can introduce
+ * a name ("e.g. German"); "Inc." and "etc." end a sentence only before an uppercase letter.
+ */
+internal fun isLicenseSentenceEnd(text: String, at: Int): Boolean {
+    if (text[at] != '.') return true
+    if (isDottedAbbreviation(text, at)) return false
+    return !isWordAbbreviation(text, at) || startsNewSentence(text, at + 2)
+}
+
+/** Whether [text] has `[A-Za-z].[A-Za-z]` right before the period at [at], as in "e.g." or "M.I.T.". */
+private fun isDottedAbbreviation(text: String, at: Int): Boolean {
+    if (at < 3 || text[at - 2] != '.') return false
+    return text[at - 1].isAsciiLetter() && text[at - 3].isAsciiLetter()
+}
+
+/** Whether [text] has "etc" or "Inc" (not part of a longer letter word) right before the period at [at]. */
+private fun isWordAbbreviation(text: String, at: Int): Boolean {
+    if (at > 3 && text[at - 4].isAsciiLetter()) return false
+    return text.regionMatches(at - 3, "etc", 0, 3) || text.regionMatches(at - 3, "Inc", 0, 3)
+}
+
+/** Whether [text] from [from] has optional spaces followed by an ASCII uppercase letter. */
+private fun startsNewSentence(text: String, from: Int): Boolean {
+    var next = from
+    while (next < text.length && text[next] == ' ') next++
+    return next < text.length && text[next] in 'A'..'Z'
+}
+
+private fun Char.isAsciiLetter(): Boolean = this in 'A'..'Z' || this in 'a'..'z'
 
 /**
  * [text]'s paragraphs, apart where a line is blank, each paragraph's lines joined, as licences break
