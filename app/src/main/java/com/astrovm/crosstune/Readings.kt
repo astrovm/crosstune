@@ -1651,9 +1651,9 @@ internal object Readings {
 
     /** The noun the が that ends [ahead] marks as the subject, or null when [ahead] doesn't end so. */
     private fun markedSubject(ahead: List<Piece>): Piece? {
-        val before = ahead.lastOrNull()
-        val noun = ahead.getOrNull(ahead.lastIndex - 1)
-        return noun?.takeIf { before?.kind == "助詞" && before.surface == "が" && it.kind == "名詞" && it.subkind != "非自立" }
+        val noun = ahead.getOrNull(ahead.lastIndex - 1) ?: return null
+        val ga = ahead.last()
+        return noun.takeIf { ga.kind == "助詞" && ga.surface == "が" && it.kind == "名詞" && it.subkind != "非自立" }
     }
 
     private fun isPerson(noun: Piece) = noun.subkind == "代名詞" || noun.surface in setOf("君", "僕", "俺", "お前", "あなた")
@@ -2287,8 +2287,10 @@ internal object Readings {
                     ?.let { tokenizer.knownWordCost(written, it) }
                 cost?.let { base to it }
             }
-            val lowest = candidates.minOfOrNull { it.second } ?: continue
-            return suffix.size - from to (candidates.filter { it.second == lowest }.singleOrNull()?.first ?: stem)
+            // IPADIC lists no two of these verbs at one cost: of the stems of its kana verbs in む, ぶ or ぬ, nine take
+            // two of them, あむ or あぶ, いたむ or いたぶ, and each at a cost of its own. So the cheaper is the verb.
+            val verb = candidates.minByOrNull { it.second } ?: continue
+            return suffix.size - from to verb.first
         }
         return null
     }
