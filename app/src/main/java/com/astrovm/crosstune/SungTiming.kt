@@ -136,7 +136,7 @@ internal object SungTiming {
     private fun singleWord(placed: Placed) = placed.heardMs.start.ms == placed.heardMs.endInclusive.ms
 
     /** A piece's place in the singing: its word's time, then its position in that word. No guessed time between letters. */
-    internal data class HeardAt(val ms: Long, val within: Int) : Comparable<HeardAt> {
+    internal data class HeardAt(val ms: Long, private val within: Int) : Comparable<HeardAt> {
         override fun compareTo(other: HeardAt): Int {
             val time = ms.compareTo(other.ms)
             return if (time != 0) time else within.compareTo(other.within)
@@ -270,7 +270,7 @@ internal object SungTiming {
      * Best chain weights by two bounds: the start corrected for the letters before
      * it, and the first or last heard piece. A prior line must have orderMs no greater than this
      * one and end no later than its first heard piece. Lines enter together, so none follows itself.
-     * A two-dimensional prefix tree answers each bound without comparing every pair of matches.
+     * The prefix tree stores each one-based index at index - 1. Zero ends a query and has no row to update.
      */
     internal class ChainScores(candidates: List<Placed>, private val weights: DoubleArray, reverse: Boolean) {
         private val times = candidates.map { it.orderMs }.distinct().sorted().toLongArray()
@@ -287,25 +287,25 @@ internal object SungTiming {
             val at = places.binarySearch(if (reverse) candidates[k].heardMs.endInclusive else candidates[k].heardMs.start)
             if (reverse) places.lastIndex - at else at
         }
-        private val rows = Array(times.size + 1) { mutableListOf<Int>() }.let { pending ->
+        private val rows = Array(times.size) { mutableListOf<Int>() }.let { pending ->
             for (k in candidates.indices) {
                 var x = xs[k]
-                while (x < pending.size) {
-                    pending[x] += inserted[k]
+                while (x <= pending.size) {
+                    pending[x - 1] += inserted[k]
                     x += x and -x
                 }
             }
             pending.map { it.distinct().sorted().toIntArray() }
         }
-        private val best = rows.map { IntArray(it.size + 1) { -1 } }
+        private val best = rows.map { IntArray(it.size) { -1 } }
         // These bounds do not change as weights enter. Look up each path once, including its y bound.
         private val updates = Array(candidates.size) { k ->
             buildList {
                 var x = xs[k]
-                while (x < rows.size) {
-                    val at = rows[x].binarySearch(inserted[k])
+                while (x <= rows.size) {
+                    val at = rows[x - 1].binarySearch(inserted[k])
                     check(at >= 0) { "A chain point is missing from its row" }
-                    add(x)
+                    add(x - 1)
                     add(at + 1)
                     x += x and -x
                 }
@@ -315,8 +315,8 @@ internal object SungTiming {
             buildList {
                 var x = xs[k]
                 while (x > 0) {
-                    val at = rows[x].binarySearch(asked[k])
-                    add(x)
+                    val at = rows[x - 1].binarySearch(asked[k])
+                    add(x - 1)
                     add(if (at >= 0) at + 1 else -at - 1)
                     x -= x and -x
                 }
@@ -328,8 +328,8 @@ internal object SungTiming {
             for (at in path.indices step 2) {
                 val row = best[path[at]]
                 var y = path[at + 1]
-                while (y < row.size) {
-                    if (better(k, row[y])) row[y] = k
+                while (y <= row.size) {
+                    if (better(k, row[y - 1])) row[y - 1] = k
                     y += y and -y
                 }
             }
@@ -342,7 +342,7 @@ internal object SungTiming {
                 val row = best[path[at]]
                 var y = path[at + 1]
                 while (y > 0) {
-                    if (better(row[y], found)) found = row[y]
+                    if (better(row[y - 1], found)) found = row[y - 1]
                     y -= y and -y
                 }
             }
@@ -407,8 +407,9 @@ internal object SungTiming {
             val nearGuess = guess.ms + (guess.orderMs.coerceIn(previousOrder, b.orderMs) - guess.orderMs)
             val after = maxOf(nearGuess, a.heardMs.endInclusive.ms)
             // A one-word match stays in its original voice slot, so it cannot borrow a later line's word.
+            // Each word looked at is heard at the guess or after it, so the nearest is the first.
             val word = if (pieces.size == 1) voice.filter { it.ms in after until slotEnd && likeness(it.text, pieces.single().text) >= ALIKE }
-                .minByOrNull { abs(it.ms - nearGuess) }?.ms else null
+                .map { it.ms }.minOrNull() else null
             val placed = Placed(guess.line, word ?: after, guess.support, guess.words, guess.heardMs, pieces.first().written)
             // Leave room for every written letter before the next anchor. No later guess can move that anchor.
             if (placed.orderMs > b.orderMs) null else {
@@ -433,8 +434,8 @@ internal object SungTiming {
     }
 
     /** One of the line's longest words, unique among these lines and their anchors, heard exactly once. */
-    private fun distinctWordStarts(pieces: List<Written>, heard: List<HeardPiece>, span: LongRange, wordLines: Map<String, Int>): List<Long> {
-        val longest = pieces.maxOf { it.text.length }
+    internal fun distinctWordStarts(pieces: List<Written>, heard: List<HeardPiece>, span: LongRange, wordLines: Map<String, Int>): List<Long> {
+        val longest = pieces.map { it.text.length }.max()
         return heard.filter { it.ms in span }.flatMap { word ->
             pieces.filter { it.text == word.text && it.text.length > 1 && it.text.length == longest && wordLines.getValue(it.text) == 1 && matchScore(word.text, it) >= MIN_SUPPORT }
                 .map { word.ms - it.before * LETTER_MS }
@@ -475,7 +476,8 @@ internal object SungTiming {
         var i = endI
         var j = endJ
         val pairs = mutableListOf<Pair<Int, Int>>()
-        while (i > 0 && j > 0 && best[i][j] > 0) {
+        // The first row and column stay 0, so the trace stops before it leaves the table.
+        while (best[i][j] > 0) {
             when {
                 abs(best[i][j] - best[i - 1][j - 1] - score[i - 1][j - 1]) < 1e-9 -> { pairs += (i - 1 to j - 1); i--; j-- }
                 abs(best[i][j] - best[i - 1][j] + SKIP_HEARD) < 1e-9 -> i--
@@ -603,7 +605,7 @@ internal object SungTiming {
         return if (like < ALIKE) -MISMATCH else MATCH * written.weight * (like - ALIKE) / (1 - ALIKE) + MATCH_BASE
     }
 
-    private class Written(val text: String, val line: Int, val before: Int, val letters: Int, val written: Int) {
+    internal class Written(val text: String, val line: Int, val before: Int, val letters: Int, val written: Int) {
         var weight = 1.0
     }
 

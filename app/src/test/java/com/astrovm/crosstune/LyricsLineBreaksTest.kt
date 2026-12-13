@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertTextContains
@@ -349,8 +350,7 @@ class LyricsLineBreaksTest {
         val long = "We sail on, Moonlitwanderers tonight"
         val translated = "Wir segeln durch Unvergesslichkeiten"
         show(listOf(long), learning = Learning(translations = listOf(translated)))
-        compose.onAllNodesWithText(long, useUnmergedTree = true).onFirst().performTouchInput { longClick() }
-        compose.waitForIdle()
+        openToStudy(long, null, compose.onAllNodesWithText(long, useUnmergedTree = true).onFirst())
         val studied = compose.onNode(hasTestTag(STUDY_LINE_TAG), useUnmergedTree = true).fetchSemanticsNode()
         assertWhole(long, studied)
         assertTrue(layoutOf(studied).layoutInput.style.fontSize < 24.sp)
@@ -363,8 +363,7 @@ class LyricsLineBreaksTest {
     fun theLatinLettersOfALineOpenToStudyKeepTheirWordsWhole() {
         val latin = "yozoranohoshiwatarimonotachi wa"
         show(listOf("夜空の星渡り者は"), learning = Learning(script = Script.JAPANESE, lines = listOf(LineReading(emptyList(), "よぞら", latin))))
-        compose.onAllNodesWithTag(LYRIC_LINE_TAG).onFirst().performTouchInput { longClick() }
-        compose.waitForIdle()
+        openToStudy("夜空の星渡り者は", Script.JAPANESE, compose.onAllNodesWithTag(LYRIC_LINE_TAG).onFirst())
         assertWhole(latin)
         assertTrue(sizeOf(latin) < 16.sp)
     }
@@ -617,8 +616,7 @@ class LyricsLineBreaksTest {
         val mixed = "夜 Moonlitwanderers tonight"
         val reading = LineReading(listOf(Ruby("夜", "よる"), Ruby(" Moonlitwanderers tonight")), "よる Moonlitwanderers tonight", "yoru Moonlitwanderers tonight")
         show(listOf(mixed), learning = Learning(script = Script.JAPANESE, readings = true, lines = listOf(reading)))
-        compose.onAllNodesWithText(mixed, useUnmergedTree = true).onFirst().performTouchInput { longClick() }
-        compose.waitForIdle()
+        openToStudy(mixed, Script.JAPANESE, compose.onAllNodesWithText(mixed, useUnmergedTree = true).onFirst())
         fun studied(text: String) = compose.onAllNodes(hasAnyAncestor(hasTestTag(STUDY_LINE_TAG)) and hasText(text, substring = true), useUnmergedTree = true).fetchSemanticsNodes().single()
         val word = layoutOf(studied("Moonlitwanderers"))
         assertNull(problem(word))
@@ -629,13 +627,28 @@ class LyricsLineBreaksTest {
         assertEquals(size.value * READING_SCALE, layoutOf(studied("よる")).layoutInput.style.fontSize.value, 0.01f)
     }
 
+    /**
+     * Opens [line], read in [script], to study by holding [held], once its words are in. The sheet reads them away from the screen and then draws
+     * the line again with a link on each word, in nodes of its own. Looked at before that, a node could be gone by the next look, which lets the
+     * words in: its bounds then read as nowhere (Issue #1676).
+     */
+    private fun openToStudy(line: String, script: Script?, held: SemanticsNodeInteraction) {
+        held.performTouchInput { longClick() }
+        compose.waitForIdle()
+        if (Readings.words(line, script).isEmpty()) return
+        val study = hasTestTag(STUDY_LINE_TAG) or hasAnyAncestor(hasTestTag(STUDY_LINE_TAG))
+        compose.waitUntilRunningMain {
+            compose.onAllNodes(study and hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
+                .any { node -> node.config[SemanticsProperties.Text].any { text -> text.getLinkAnnotations(0, text.length).isNotEmpty() } }
+        }
+    }
+
     /** The line of [parts] opened to study, with readings over it: the words under its readings, each as the sheet draws it, in order. */
     private fun studyPieces(parts: List<Ruby>, actions: ScreenActions = ScreenActions()): List<SemanticsNode> {
         val line = parts.joinToString("") { it.text }
         val reading = LineReading(parts, parts.joinToString("") { it.reading ?: it.text }, line)
         show(listOf(line), learning = Learning(script = Script.JAPANESE, readings = true, lines = listOf(reading)), actions = actions)
-        compose.onAllNodesWithText(line, useUnmergedTree = true).onFirst().performTouchInput { longClick() }
-        compose.waitForIdle()
+        openToStudy(line, Script.JAPANESE, compose.onAllNodesWithText(line, useUnmergedTree = true).onFirst())
         val readings = parts.mapNotNull { it.reading }.toSet()
         return compose.onAllNodes(hasAnyAncestor(hasTestTag(STUDY_LINE_TAG)) and hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
             .filter { node -> node.config[SemanticsProperties.Text].joinToString("") !in readings }
@@ -1011,8 +1024,7 @@ class LyricsLineBreaksTest {
         val line = parts.joinToString("") { it.text }
         val learning = Learning(script = Script.JAPANESE, readings = readings, lines = listOf(LineReading(parts, "よる Moonlitwanderers tonight", line)))
         showInALateFont(UiState(lyricsFor = song, lyrics = line, lyricLines = listOf(LyricLine(1_000, line)), learning = learning), loaded)
-        compose.onAllNodesWithTag(LYRIC_LINE_TAG).onFirst().performTouchInput { longClick() }
-        compose.waitForIdle()
+        openToStudy(line, Script.JAPANESE, compose.onAllNodesWithTag(LYRIC_LINE_TAG).onFirst())
         // With readings, the line is pieces under the line's tag; without, one text with it.
         val study = hasTestTag(STUDY_LINE_TAG) or hasAnyAncestor(hasTestTag(STUDY_LINE_TAG))
         fun size() = layoutOf(compose.onAllNodes(study and hasText("Moonlitwanderers", substring = true), useUnmergedTree = true).fetchSemanticsNodes().single()).layoutInput.style.fontSize

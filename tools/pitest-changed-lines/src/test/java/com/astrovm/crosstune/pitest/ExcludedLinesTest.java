@@ -44,11 +44,44 @@ public class ExcludedLinesTest {
     private static final String[][] LINES = {
         {"ShazamSignature.kt", "76", "if (processed >= DELAY) pickPeaks("},
         {"ShazamSignature.kt", "90", "for (k in 10..1014)"},
+        {"SmallKanaTokenizer.kt", "326", "val first = maxOf(0, at - known.longestSearch + 1)"},
+        {"SmallKanaTokenizer.kt", "310", "val limit = maxOf(0, at - known.longestSearch + 1)"},
+        {"SmallKanaTokenizer.kt", "311", "var first = at - 1"},
+        {"SmallKanaTokenizer.kt", "312", "while (first > limit && Readings.isKana(text[first - 1])) first--"},
+        {"SongNames.kt", "1196", "if (ours.size <= theirs.size) ours to theirs"},
         {"SongNames.kt", "1222", "if (ours.size <= theirs.size) ours to theirs"},
+        {"SongNames.kt", "1272", "notes.last().first >= from"},
+        {"SongNames.kt", "1326", "private val lastWord = IntArray(tokens.size + 1) { -1 }"},
+        {"SongNames.kt", "1327", "private val possessive = IntArray(tokens.size + 1) { -1 }"},
+        {"SongNames.kt", "1332", "counts[i + 1] = counts[i] + if (known(i) || languages[i]) 0 else 1"},
+        {"SongNames.kt", "1340", "for (at in 0..text.length)"},
+        {"SongNames.kt", "1351", "unknown[i + 1] = unknown[i] + if (known(i)) 0 else 1"},
+        {"SongNames.kt", "139", "at < end && readsAs(this[at], letter)"},
+        {"SongNames.kt", "247", "if (letter.code > 127) return true"},
+        {"SongNames.kt", "248", "if (wordStart && letter.lowercaseChar() in \"amorst\") return true"},
+        {"SongNames.kt", "249", "wordStart = letter !in 'a'..'z' && letter !in 'A'..'Z' && letter !in '0'..'9'"},
+        {"SongNames.kt", "251", "return false"},
+        {"SongNames.kt", "322", "if (code < ASCII_END || Character.isWhitespace(code)"},
+        {"SongNames.kt", "1023", "for (at in text.indices.reversed()) stop[at]"},
+        {"SongNames.kt", "1396", "lead + 2 < end && places[lead + 1]"},
+        {"SongNames.kt", "1401", "if (ending <= first || tokens[ending].letters !in NOTE_ENDS) return false"},
+        {"SongNames.kt", "1415", "return version > first && versionLabels[version] && languages[first]"},
+        {"SongNames.kt", "1719", "if (close < 0) return null"},
+        {"SongNames.kt", "1739", "for (at in (firstContent + 1) until lastContent)"},
+        {"SongNames.kt", "1751", "for (at in 1 until read.length)"},
+        {"SungTiming.kt", "65", "if (letter < '\\u0250')"},
+        {"SungTiming.kt", "213", "other.line < placed.line"},
+        {"SungTiming.kt", "257", "for (line in lines - 2 downTo 0)"},
+        {"SungTiming.kt", "262", "if (sorted[k].line >= line) continue"},
+        {"SungTiming.kt", "359", "weights[a] == weights[b] && a < b"},
         {"SungTiming.kt", "368", "chain.getOrNull(k - 1), chain.getOrNull(k + 1)"},
-        {"SungTiming.kt", "453", "for (i in 1..n) for (j in 1..m)"},
-        {"SungTiming.kt", "589", "for (i in 1..heard.length)"},
-        {"SungTiming.kt", "592", "for (j in 1..written.length)"},
+        {"SungTiming.kt", "440", "matchScore(word.text, it) >= MIN_SUPPORT"},
+        {"SungTiming.kt", "454", "for (i in 1..n) for (j in 1..m)"},
+        {"SungTiming.kt", "482", "abs(best[i][j] - best[i - 1][j - 1] - score[i - 1][j - 1]) < 1e-9"},
+        {"SungTiming.kt", "483", "abs(best[i][j] - best[i - 1][j] + SKIP_HEARD) < 1e-9"},
+        {"SungTiming.kt", "591", "for (i in 1..heard.length)"},
+        {"SungTiming.kt", "594", "for (j in 1..written.length)"},
+        {"RadioGarden.kt", "181", "code <= Char.MAX_VALUE.code && Character.isLetter(code)"},
         {"MetadataParsers.kt", "517", "spotifyPageSeparators.maxOf { page.lastIndexOf(it) }.takeIf { it > 0 }"},
         {"MetadataParsers.kt", "744", "artistSeparator(title).takeIf { it > 0 }"},
         {"MetadataParsers.kt", "746", "first.indexOfFirst(::japanese).takeIf { it > 0 }"},
@@ -59,23 +92,29 @@ public class ExcludedLinesTest {
         {"SungWords.kt", "183", "val (file, heard) = recording.use {"},
         {"LyricsFinder.kt", "548", "letter.code > 0x7F && letter.isLetter()"},
         {"LyricsFinder.kt", "563", "written.first().isUpperCase() -> replaceFirstChar(Char::uppercaseChar)"},
-        {"Readings.kt", "911", "while (i < pieces.size && j < theirs.size)"},
-        {"Readings.kt", "914", "if (a.last().end < b.last().end) a += pieces[i++]"},
-        {"Readings.kt", "1032", "(maxOf(0, at - longest + 1)..at)"},
-        {"Readings.kt", "1059", "tokens.first { at < it.position + it.surface.length }"},
-        {"Readings.kt", "1081", "val longest = modern.maxOf { it.length }"},
-        {"Readings.kt", "1125", "start <= change && change < ends[i]"},
-        {"Readings.kt", "1212","val there = spelling.getOrElse(at) { ' ' }"},
-        {"Readings.kt", "1215", "kana == 'ー' && out.isNotEmpty()"},
-        {"Readings.kt", "1237", "while (i < ours.size && j < theirs.size)"},
-        {"Readings.kt", "1242", "if (a.last().end < b.last().end) a += ours[i++]"},
-        {"Readings.kt", "1377", "val cut = reading.end - at - (part.text.length - rest.text.length)"},
-        {"Readings.kt", "1382", "if (rest.text.isNotEmpty()) out += rest"},
-        {"Readings.kt", "2605", "over.length > 1 && over.last() == 'れ' && after == 'る'"},
-        {"Readings.kt", "2729", "stem.surface.length > 1 && stem.surface.last() == 'し'"},
-        {"Readings.kt", "2877", "line.indexOf(kanji, it + 1).takeIf { at -> at >= 0 }"},
-        {"Readings.kt", "3524", "fun isKana(c: Char) = c in 'ぁ'..'ゟ' || c in '゠'..'ヿ'"},
-        {"Readings.kt", "3694","ends.getOrElse(i - 1) { \"\" }"},
+        {"Readings.kt", "697", "if (a.last().end < b.last().end) a += drawn[i++]"},
+        {"Readings.kt", "766", "if (kana.any { it !in 'ぁ'..'ゖ' }) return null"},
+        {"Readings.kt", "810", "if (it in 'ぁ'..'ゖ') it + KATAKANA_TO_HIRAGANA"},
+        {"Readings.kt", "912", "while (i < pieces.size && j < theirs.size)"},
+        {"Readings.kt", "915", "if (a.last().end < b.last().end) a += pieces[i++]"},
+        {"Readings.kt", "1033", "(maxOf(0, at - longest + 1)..at)"},
+        {"Readings.kt", "1060", "tokens.first { at < it.position + it.surface.length }"},
+        {"Readings.kt", "1126", "start <= change && change < ends[i]"},
+        {"Readings.kt", "1213","val there = spelling.getOrElse(at) { ' ' }"},
+        {"Readings.kt", "1216", "kana == 'ー' && out.isNotEmpty()"},
+        {"Readings.kt", "1238", "while (i < ours.size && j < theirs.size)"},
+        {"Readings.kt", "1243", "if (a.last().end < b.last().end) a += ours[i++]"},
+        {"Readings.kt", "1379", "val cut = reading.end - at - (part.text.length - rest.text.length)"},
+        {"Readings.kt", "1384", "if (rest.text.isNotEmpty()) out += rest"},
+        {"Readings.kt", "1981", "at = maxOf(match.end, at + 1)"},
+        {"Readings.kt", "2277", "piece.surface.all { it in 'ぁ'..'ん' }"},
+        {"Readings.kt", "2278", "for (from in suffix.indices) {"},
+        {"Readings.kt", "3561", "val end = maxOf(afterLongMarks(hira, i + 1), i + 1)"},
+        {"Readings.kt", "2290", "val lowest = candidates.minOfOrNull { it.second }"},
+        {"Readings.kt", "2603", "over.length > 1 && over.last() == 'れ' && after == 'る'"},
+        {"Readings.kt", "2727", "stem.surface.length > 1 && stem.surface.last() == 'し'"},
+        {"Readings.kt", "3518", "fun isKana(c: Char) = c in 'ぁ'..'ゟ' || c in '゠'..'ヿ'"},
+        {"Readings.kt", "3688","ends.getOrElse(i - 1) { \"\" }"},
         {"ExactMatcher.kt", "3261", "row.name.none { it.isLetter() && it.code > 0x7f }"},
         {"ExactMatcher.kt", "3475", "letters.any { it.code > 0x7f }"},
         {"ExactMatcher.kt", "2661", "search.names.lengthsMs.minOfOrNull"},
@@ -86,6 +125,7 @@ public class ExcludedLinesTest {
         {"ExactMatcher.kt", "2726", "if (start < 1 || !isPatternSpace(this[start - 1])"},
         {"ExactMatcher.kt", "1864", "if (videoNamesDifferentEdition(row.name, names)) return false"},
         {"ExactMatcher.kt", "3324", "if (open < 1 || !title.endsWith(')')) return title"},
+        {"FixCenter.kt", "599", "} else if (need == Need.Links) {"},
         {"ExactMatcher.kt", "3325", "if (!title[open - 1].isWhitespace()) return title"},
         {"ExactMatcher.kt", "3327", "if (')' in credit) return title"},
     };
@@ -188,8 +228,8 @@ public class ExcludedLinesTest {
     }
 
     /**
-     * Every mutant PIT makes, with the mutators it runs (its defaults), of the classes the Kotlin compiler writes for the
-     * debug build: the app has no Java, so they're all the app's code PIT mutates. A rule that matches one outside its
+     * Every mutant PIT makes, with the mutators it runs when the build names none, of the classes the Kotlin compiler
+     * writes for the debug build: the app has no Java, so they're all the app's code PIT mutates. A rule that matches one outside its
      * places matches other code than it was written for, as a lambda's or a singleton's name went to other code; a place
      * that leaves nothing out is for code that's gone; and what each place leaves out is held to excluded-mutants.tsv,
      * so a mutant a rule newly leaves out, as of code added inside a place, fails here till it's looked at and listed.
@@ -201,7 +241,9 @@ public class ExcludedLinesTest {
         Path app = Path.of(System.getProperty("appSources"));
         Path classes = Path.of(System.getProperty("appClasses"));
         assertEquals("", stale(Path.of(System.getProperty("appCompiled")), Path.of(System.getProperty("appInputsNow")), classes));
-        Mutater mutater = new GregorEngineFactory().createEngine(EngineArguments.arguments().withMutators(List.of("DEFAULTS")))
+        // The app names no mutators, and PIT then negates conditions. Its group named DEFAULTS removes them instead, so it
+        // would hold the rules for negated conditions to nothing.
+        Mutater mutater = new GregorEngineFactory().createEngine(EngineArguments.arguments().withMutators(List.of()))
             .createMutator(new ClassPathByteArraySource(new ClassPath(new DirectoryClassPathRoot(classes.toFile()))));
         Map<String, Integer> lengths = new HashMap<>();
         List<String> astray = new ArrayList<>();

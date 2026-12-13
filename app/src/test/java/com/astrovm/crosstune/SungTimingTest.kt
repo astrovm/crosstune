@@ -3,10 +3,15 @@ package com.astrovm.crosstune
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 
 /** Words found with no timing put in time by what's heard sung, a while at a time. Made-up words throughout. */
 class SungTimingTest {
+    /** A change that loops for good fails a test here in seconds, not at the mutation run's far longer limit. */
+    @get:Rule
+    val timeout: Timeout = Timeout.seconds(10)
 
     private val lines = listOf(
         "Morning comes over the hill",
@@ -801,6 +806,22 @@ class SungTimingTest {
         assertEquals(mapOf(0 to 10_000L, 3 to 25_000L), got)
     }
 
+    /**
+     * A wrong best can make a chain point back to itself, and walking it then fills memory faster than any time limit
+     * runs out. This quick case fails such a change first.
+     */
+    @Test
+    fun aChainScoreFindsNoneBeforeAnyCandidateIsInAndThenTheHeaviestBefore() {
+        fun placed(ms: Long, support: Double) =
+            SungTiming.Placed(0, ms, support, 2, SungTiming.HeardAt(ms, 0)..SungTiming.HeardAt(ms, 0), 0)
+        val candidates = listOf(placed(0, 1.0), placed(10, 3.0), placed(20, 1.0))
+        val scores = SungTiming.ChainScores(candidates, DoubleArray(candidates.size) { candidates[it].support }, reverse = false)
+        assertEquals(-1, scores.best(2))
+        scores.add(0)
+        scores.add(1)
+        assertEquals(1, scores.best(2))
+    }
+
     @Test
     fun indexedChainBoundsAndTiesMatchAPairwiseSearch() {
         val random = kotlin.random.Random(21882)
@@ -1116,5 +1137,48 @@ class SungTimingTest {
         assertEquals(emptyList<LyricLine>(), SungTiming.timed(lines, emptyList(), 120_000))
         // No words to time.
         assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(listOf("", "♪"), listOf(heard(9_000, sungAt(10_000, lines[0]))), 120_000))
+    }
+
+    @Test
+    fun aMissingLinesWordHeardAgainRightBeforeTheNextLinePutsItNowhere() {
+        // Its one word heard twice, the second a millisecond before the next line starts: it can't say where the line is.
+        val text = listOf("Amber lanterns glow", "Glittering lights", "Copper bells chime")
+        val words = listOf("Glittering" to 15_000L + SungTiming.HEARD_LATE_MS, "Glittering" to 24_999L + SungTiming.HEARD_LATE_MS)
+        val twice = SungTiming.linesMs(text, listOf(heard(9_000, sungAt(10_000, text[0]), words, sungAt(25_000, text[2]))), 40_000)
+        assertEquals(mapOf(0 to 10_000L, 2 to 25_000L), twice)
+        // Heard once, it's where that line starts.
+        val once = SungTiming.linesMs(text, listOf(heard(9_000, sungAt(10_000, text[0]), words.take(1), sungAt(25_000, text[2]))), 40_000)
+        assertEquals(mapOf(0 to 10_000L, 1 to 15_000L, 2 to 25_000L), once)
+    }
+
+    @Test
+    fun aMissingLineCanStartRightAsTheLastWordBeforeItIsHeard() {
+        // "Go" is short, so the line before it is all sung by then, and the next line can start there.
+        val text = listOf("Wonderful lanterns go", "On glittering", "Copper bells chime")
+        val sung = sungAt(10_000, text[0])
+        val lastWordMs = sung.last().second - SungTiming.HEARD_LATE_MS
+        val word = listOf("glittering" to lastWordMs + 2 * SungTiming.LETTER_MS + SungTiming.HEARD_LATE_MS)
+        val got = SungTiming.linesMs(text, listOf(heard(9_000, sung, word, sungAt(25_000, text[2]))), 40_000)
+        assertEquals(mapOf(0 to 10_000L, 1 to lastWordMs, 2 to 25_000L), got)
+    }
+
+    @Test
+    fun aMissingLinesWordCountsFromTheFirstMillisecondOfTheGapToTheLast() {
+        val pieces = listOf(SungTiming.Written("glittering", 1, 0, 0, 0))
+        val heard = listOf(10_999L, 11_000L, 24_999L, 25_000L).map { HeardPiece("glittering", it, it, 0, false, null, false) }
+        assertEquals(listOf(11_000L, 24_999L), SungTiming.distinctWordStarts(pieces, heard, 11_000L until 25_000L, mapOf("glittering" to 1)))
+    }
+
+    @Test
+    fun aMissingLineHeardInTheGapsLastMillisecondStillDisagreesWithALaterLineHeardBeforeIt() {
+        // The first missing line's word is heard a millisecond before the next line, after the second missing line's:
+        // the two disagree on the order, so neither is put.
+        val text = listOf("Amber lanterns glow", "Glittering lights", "Shimmering rivers", "Copper bells chime")
+        val words = listOf("Shimmering" to 20_000L + SungTiming.HEARD_LATE_MS, "Glittering" to 24_999L + SungTiming.HEARD_LATE_MS)
+        val got = SungTiming.linesMs(text, listOf(heard(9_000, sungAt(10_000, text[0]), words, sungAt(25_000, text[3]))), 40_000)
+        assertEquals(mapOf(0 to 10_000L, 3 to 25_000L), got)
+        // Heard alone, the second missing line is put where its word is.
+        val alone = SungTiming.linesMs(text, listOf(heard(9_000, sungAt(10_000, text[0]), words.take(1), sungAt(25_000, text[3]))), 40_000)
+        assertEquals(mapOf(0 to 10_000L, 2 to 20_000L, 3 to 25_000L), alone)
     }
 }

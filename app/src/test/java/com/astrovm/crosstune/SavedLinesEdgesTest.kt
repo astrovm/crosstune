@@ -225,6 +225,21 @@ class SavedLinesEdgesTest {
     }
 
     @Test
+    fun linesChangedWithNothingKeptMeanwhileAreWorkedOutOnce() = runBlocking {
+        val store = SavedLinesStore(prefs)
+        val old = SavedLine("朝", title = "Demo", artist = "Band", reading = "あさ")
+        store.toggle(old)
+        var times = 0
+        val changed = store.change(Dispatchers.Unconfined) { lines ->
+            check(++times == 1) { "Worked out again with nothing kept meanwhile" }
+            lines.map { it.copy(readWith = Readings.VERSION) }
+        }
+        val expected = listOf(old.copy(readWith = Readings.VERSION))
+        assertEquals(expected, changed)
+        assertEquals(expected, store.load())
+    }
+
+    @Test
     fun aWordIsReadOnlyWhenItKnowsWhereItsSungAndHasAReading() {
         assertEquals(listOf(Ruby("都会", "とかい")), SavedLine("都会", reading = "とかい", title = "Demo", artist = "Band", line = "都会の夜").readable)
         // Without the line it's from, a reading is the line's whole, not a word's.

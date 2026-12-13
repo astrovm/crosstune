@@ -123,7 +123,7 @@ internal class SungReadings(
      * and without its ! and ?, which UtaTen may write otherwise, ！ for !, and then finds nothing by.
      */
     private fun titlesOf(title: String): List<String> =
-        (SongNames.titleNames(title) + SongNames.bareTitle(title) + title.split(titleMark)).map(String::trim).filter(String::isNotEmpty)
+        (SongNames.titleNames(title) + SongNames.bareTitle(title) + title.split(titleMark)).map(String::trim)
             .flatMap { listOf(it, it.replace(exclaimed, "").trim()) }.filter(String::isNotEmpty).distinct()
 
     private fun linesFixed(fixes: List<ReadingFix>) = fixes.map { it.line }.distinct().size

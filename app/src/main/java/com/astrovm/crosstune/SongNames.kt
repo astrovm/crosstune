@@ -1273,7 +1273,7 @@ internal object SongNames {
         notes.addLast(from until until)
     }
 
-    private data class NoteToken(val start: Int, val end: Int, val letters: String)
+    private data class NoteToken(val start: Int, val letters: String)
 
     /** A recording label with only known words, such as "Live 2024" or "Radio Edit". */
     internal fun isRecordingLabel(text: String): Boolean = RecordingNotes(text).isLabel()
@@ -1295,7 +1295,7 @@ internal object SongNames {
             val token = text.substring(start, at)
             // ASCII letters and digits need no decomposition or mark removal.
             val letters = if (token.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }) token.lowercase(Locale.ROOT) else normalize(token)
-            words += NoteToken(start, at, letters)
+            words += NoteToken(start, letters)
         }
         return words
     }
@@ -1400,9 +1400,9 @@ internal object SongNames {
             val ending = lastWord[end]
             if (ending <= first || tokens[ending].letters !in NOTE_ENDS) return false
             if (tokens[first].letters in NOTE_DESCRIPTORS && unknown[end] == unknown[first]) return true
+            // "Taylor's Version": a version its first word owns. A note in brackets that ends so is bracketRecording's.
             val owner = possessive[ending]
-            val bracketed = from > 0 && text[from - 1] in NAME_TAG_OPENS
-            return owner > first && (owner == first + 1 || bracketed) && unknown[end] == unknown[owner + 1]
+            return owner == first + 1 && unknown[end] == unknown[owner + 1]
         }
 
         private fun credit(first: Int, end: Int, from: Int, until: Int): Boolean =
@@ -1419,7 +1419,7 @@ internal object SongNames {
     /** A mark can join scripts, as カバーLive, without lending its Latin part to the song title. */
     private fun noteWord(word: String): Boolean {
         if (word in noteMarks || MetadataParsers.videoCaptionWord(word)) return true
-        if (word.isEmpty()) return false
+        // A token's letters are never empty: each of its letters or numbers stays when it's normalized.
         if (word[0] !in noteMarkStarts) return languageVersion(word)
         val reached = BooleanArray(word.length + 1)
         reached[0] = true
@@ -1434,7 +1434,7 @@ internal object SongNames {
     private fun languageVersion(word: String): Boolean {
         val label = withoutNoteYear(word)
         val language = label.removeSuffix("version")
-        return language != label && language.isNotEmpty() && language in noteLanguages
+        return language != label && language in noteLanguages
     }
 
     private fun withoutNoteYear(word: String): String {
@@ -1720,11 +1720,12 @@ internal object SongNames {
         return (close + 1).takeIf { normalize(read.substring(guestStart, close)).isNotEmpty() }
     }
 
-    /** Whether a written-out guest marker after the space at [at] in [read] names a real guest. */
+    /**
+     * Whether a written-out guest marker right after the space at [at] in [read] names a real guest. Of more spaces, the
+     * last is the one before the marker: withoutLeadGuests tries each, and trims the ones it keeps.
+     */
     private fun hasWrittenGuest(read: String, at: Int): Boolean {
-        var start = at + 1
-        while (start < read.length && isPatternSpace(read[start])) start++
-        val guestStart = guestMarkerEnd(read, start) ?: return false
+        val guestStart = guestMarkerEnd(read, at + 1) ?: return false
         return normalize(read.substring(guestStart)).isNotEmpty()
     }
 
@@ -1734,7 +1735,7 @@ internal object SongNames {
         val read = keepBands(narrow.read)
         val firstContent = read.indexOfFirst { !isPatternSpace(it) && it !in LEAD_SEPARATORS }
         val lastContent = read.indexOfLast { !isPatternSpace(it) && it !in LEAD_SEPARATORS }
-        if (firstContent < 0) return credit
+        // With no content both are -1, and there's nothing between them.
         for (at in (firstContent + 1) until lastContent) {
             if (read[at] in LEAD_SEPARATORS && narrow.breaksAt(at) && narrow.breaksAt(at + 1)) {
                 return credit.substring(0, narrow.start(at)).trim(::isPatternSpace)

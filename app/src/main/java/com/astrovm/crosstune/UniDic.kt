@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -46,7 +47,9 @@ internal class UniDic(
     /** The room it needs on the phone: the jar and its files unpacked, with some to spare. */
     private val room: Long = 250L * 1024 * 1024,
     private val availableSpace: (File) -> Long = File::getUsableSpace,
-    private val openArchive: (File) -> ZipFile = ::ZipFile
+    private val openArchive: (File) -> ZipFile = ::ZipFile,
+    /** Writes an unpacked file to the disk, so a phone that turns off right after the unpack keeps it whole. */
+    private val sync: (FileOutputStream) -> Unit = syncDownload
 ) {
     private val files get() = File(dir, "files")
 
@@ -101,7 +104,7 @@ internal class UniDic(
         zip.getInputStream(entry).use { input ->
             target.outputStream().use { out ->
                 input.copyTo(out)
-                out.fd.sync()
+                sync(out)
             }
         }
     }

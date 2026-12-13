@@ -446,7 +446,8 @@ internal object Readings {
     private fun katakanaCallPieces(parts: List<String>): List<Piece> = buildList {
         for (part in parts) {
             if (isNotEmpty()) add(Piece("・", "・", "記号", "一般", reader = Reader.RULES))
-            repeat(part.length / 3) { add(Piece("ナンダ", "なんだ", "感動詞", "*", reader = Reader.RULES)) }
+            // Each part is ナンダ said again and again, as katakanaCalls found.
+            part.chunked(3).forEach { add(Piece(it, "なんだ", "感動詞", "*", reader = Reader.RULES)) }
         }
     }
 
@@ -1078,10 +1079,10 @@ internal object Readings {
         val adjectives: Map<String, List<String>> = emptyMap()
     ) {
         val modernWithHiOrFu = modern.filter { word -> (1..word.lastIndex).any { word[it] in "ひふ" } }.toSet()
-        val longest = modern.maxOf { it.length }
-        val longestToday = today.keys.maxOfOrNull { it.length } ?: 0
+        val longest = modern.map(String::length).max()
+        val longestToday = today.keys.map(String::length).maxOrNull() ?: 0
         val search = small + today
-        val longestSearch = (search.keys + adjectives.keys).maxOfOrNull { it.length } ?: 0
+        val longestSearch = (search.keys + adjectives.keys).map(String::length).maxOrNull() ?: 0
         val smallByPrefix = small.keys.filter { it.length >= 2 }.groupBy { (it[0].code shl 16) or it[1].code }
             .mapValues { (_, words) -> words.sortedByDescending { it.length } }
         val adjectivesByPrefix = adjectives.keys.filter { it.length >= 2 }.groupBy { (it[0].code shl 16) or it[1].code }
@@ -1349,7 +1350,8 @@ internal object Readings {
             val first = left.first()
             var surface = ""
             var kana = ""
-            while (at + surface.length < reading.end) left.removeFirst().let { surface += it.surface; kana += it.kana }
+            // The pieces the reading is given for: one at least, as it's for a kanji at least.
+            do left.removeFirst().let { surface += it.surface; kana += it.kana } while (at + surface.length < reading.end)
             val after = surface.drop(reading.end - at)
             if (after.any(::isHan)) {
                 out += Piece(surface.take(reading.end - at), reading.kana, first.kind, first.subkind, reader = Reader.LYRICS)
@@ -1647,18 +1649,14 @@ internal object Readings {
         return command.surface == first.surface && command.conjugationForm.startsWith("命令") && command.baseForm in commonSplitWords
     }
 
-    private fun markedSubject(ahead: List<Piece>): Boolean {
+    /** The noun the が that ends [ahead] marks as the subject, or null when [ahead] doesn't end so. */
+    private fun markedSubject(ahead: List<Piece>): Piece? {
         val before = ahead.lastOrNull()
         val noun = ahead.getOrNull(ahead.lastIndex - 1)
-        return before?.kind == "助詞" && before.surface == "が" &&
-            noun?.kind == "名詞" && noun.subkind != "非自立"
+        return noun?.takeIf { before?.kind == "助詞" && before.surface == "が" && it.kind == "名詞" && it.subkind != "非自立" }
     }
 
-    private fun personSubject(ahead: List<Piece>): Boolean {
-        val person = ahead.getOrNull(ahead.lastIndex - 1) ?: return false
-        return ahead.lastOrNull()?.surface == "が" &&
-            (person.subkind == "代名詞" || person.surface in setOf("君", "僕", "俺", "お前", "あなた"))
-    }
+    private fun isPerson(noun: Piece) = noun.subkind == "代名詞" || noun.surface in setOf("君", "僕", "俺", "お前", "あなた")
 
     private fun endsObjectClause(piece: Piece): Boolean =
         piece.surface.any { it in "。！？!?" } || piece.kind in setOf("動詞", "形容詞") ||
@@ -1688,9 +1686,9 @@ internal object Readings {
         if (adjective.base == saidEe(text)) return true
         val before = ahead.lastOrNull()
         val subject = markedSubject(ahead)
-        if (text.startsWith("くれ") && !subject) return false
+        if (text.startsWith("くれ") && subject == null) return false
         if (modifiesNoun(text, first, after.firstOrNull())) return true
-        val starts = before == null || before.subkind == "代名詞" || (first.kind != "名詞" && subject && !personSubject(ahead))
+        val starts = before == null || before.subkind == "代名詞" || (first.kind != "名詞" && subject != null && !isPerson(subject))
         return starts && (phraseEnds(after) || (first.kind == "動詞" && goesOn(after.first())))
     }
 
@@ -1980,7 +1978,7 @@ internal object Readings {
             if (match == null) add(pieces[at++]) else {
                 add(match.word)
                 addAll(match.particles)
-                at = match.end
+                at = maxOf(match.end, at + 1)
                 val next = pieces.getOrNull(at)?.takeIf { it.subkind == "接尾" }
                 val reading = next?.let { alone(it.surface) }
                 if (next != null && reading != null) {
@@ -2276,9 +2274,9 @@ internal object Readings {
     /** A kana stem split as nouns can still be the voiced form of a known verb. */
     private fun voicedTariStem(pieces: List<Piece>): Pair<Int, String>? {
         if (pieces.lastOrNull()?.surface?.endsWith('ん') != true || pieces.last().kind == "動詞") return null
-        val suffix = pieces.takeLastWhile { piece -> piece.kind != "動詞" && piece.surface.all { it in 'ぁ'..'ん' } }
-        for (count in suffix.size downTo 1) {
-            val stem = suffix.takeLast(count).joinToString("") { it.surface }
+        val suffix = pieces.takeLastWhile { piece -> piece.kind != "動詞" && piece.surface.all { it in 'ぁ'..'ん' } }.ifEmpty { return null }
+        for (from in suffix.indices) {
+            val stem = suffix.drop(from).joinToString("") { it.surface }
             if (stem.length < 2) continue
             val candidates = "むぶぬ".mapNotNull { ending ->
                 val base = stem.dropLast(1) + ending
@@ -2290,7 +2288,7 @@ internal object Readings {
                 cost?.let { base to it }
             }
             val lowest = candidates.minOfOrNull { it.second } ?: continue
-            return count to (candidates.filter { it.second == lowest }.singleOrNull()?.first ?: stem)
+            return suffix.size - from to (candidates.filter { it.second == lowest }.singleOrNull()?.first ?: stem)
         }
         return null
     }
@@ -2872,9 +2870,9 @@ internal object Readings {
         return false
     }
 
-    /** Each place [kanji] stands in [line]. */
+    /** Each place [kanji] stands in [line], found as it's asked for, so a fix placed meanwhile counts for the next. */
     private fun findKanji(line: String, kanji: String) =
-        generateSequence(line.indexOf(kanji).takeIf { it >= 0 }) { line.indexOf(kanji, it + 1).takeIf { at -> at >= 0 } }
+        (0..line.length).asSequence().filter { line.startsWith(kanji, it) }
 
     /** Whether [at] for [length] letters is still free of a fix. */
     private fun free(sung: List<Sung>, at: Int, length: Int) = sung.none { it.start < at + length && at < it.end }
@@ -3401,19 +3399,22 @@ internal object Readings {
     /** The word [text] with its [reading] over its kanji only, as one line's parts. */
     fun rubyOf(text: String, reading: String): List<Ruby> = rubied(listOf(Ruby(text, reading)))
 
-    private var transliterator: Transliterator? = null
-
-    /** Android's own pinyin, made once, the first time it's needed. */
+    /** Android's own transliterators, which it has from Android 10 on. Each is made once, the first time it's needed. */
     @RequiresApi(Build.VERSION_CODES.Q)
-    private fun pinyin(): Transliterator = transliterator ?: Transliterator.getInstance("Han-Latin").also { transliterator = it }
-
-    private var simplifier: Transliterator? = null
+    private object Transliterators {
+        val pinyin: Transliterator by lazy { Transliterator.getInstance("Han-Latin") }
+        val simplifier: Transliterator by lazy { Transliterator.getInstance("Hant-Hans") }
+        /** Letters to Latin, as Cyrillic, Greek, Arabic, Hebrew, Indic and Thai are said. */
+        val latin: Transliterator by lazy { Transliterator.getInstance("Any-Latin; Latin-ASCII") }
+        /** Letters to Latin alone, which writes an Indic word letter by letter, marks and all. */
+        val indic: Transliterator by lazy { Transliterator.getInstance("Any-Latin") }
+    }
 
     /** [text] in simplified characters, "小幸運" as "小幸运", as sites write the same Chinese title either way. Unchanged before Android 10. */
     @SuppressLint("NewApi")
     fun simplified(text: String): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || text.none(::isHan)) return text
-        return synchronized(this) { (simplifier ?: Transliterator.getInstance("Hant-Hans").also { simplifier = it }).transliterate(text) }
+        return synchronized(this) { Transliterators.simplifier.transliterate(text) }
     }
 
     /**
@@ -3424,18 +3425,18 @@ internal object Readings {
     fun pinyinLetters(text: String): String? {
         val han = text.filter(::isHan).ifEmpty { return null }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
-        return synchronized(this) { SongNames.normalize(pinyin().transliterate(han)) }
+        return synchronized(this) { SongNames.normalize(Transliterators.pinyin.transliterate(han)) }
     }
 
     /** One line at a time, as Android's transliterator can't be used from two threads at once. */
     @RequiresApi(Build.VERSION_CODES.Q)
     private fun chinese(line: String): LineReading = synchronized(this) {
         val parts = line.mapIndexed { index, char ->
-            if (isHan(char) && !spelledInBopomofo(line, index)) Ruby(char.toString(), pinyin().transliterate(char.toString())) else Ruby(char.toString())
+            if (isHan(char) && !spelledInBopomofo(line, index)) Ruby(char.toString(), Transliterators.pinyin.transliterate(char.toString())) else Ruby(char.toString())
         }
         // Bopomofo is a reading already, so it's left as it's said.
         val said = line.mapIndexed { index, char -> if (spelledInBopomofo(line, index)) 'ㄧ' else char }.joinToString("")
-        val romanized = pinyin().transliterate(said).trim()
+        val romanized = Transliterators.pinyin.transliterate(said).trim()
         LineReading(joined(parts), romanized, romanized)
     }
 
@@ -3446,18 +3447,11 @@ internal object Readings {
     /** A bopomofo letter, or a tone mark written with them. */
     private fun isBopomofo(c: Char) = c in 'ㄅ'..'ㄯ' || c in 'ㆠ'..'ㆿ' || c in "ˊˇˋ˙"
 
-    /** Android's own letters-to-Latin, made once, the first time it's needed. */
-    private var latinizer: Transliterator? = null
-
     /** [text] in plain Latin letters, as Cyrillic, Greek, Arabic, Hebrew, Indic and Thai are said. Words are only ever in these from Android 10 on, see displayScriptOf. */
     @SuppressLint("NewApi")
     private fun latin(text: String): String = synchronized(this) {
-        val letters = latinizer ?: Transliterator.getInstance("Any-Latin; Latin-ASCII").also { latinizer = it }
-        letters.transliterate(lettersAsSaid(text)).trim()
+        Transliterators.latin.transliterate(lettersAsSaid(text)).trim()
     }
-
-    /** Android's own letters-to-Latin alone, which writes an Indic word letter by letter, marks and all. */
-    private var indicLatinizer: Transliterator? = null
 
     /**
      * [text] with what Android writes in letters with marks that, once those are taken off, no one
@@ -3479,7 +3473,7 @@ internal object Readings {
             var end = at + 1
             while (end < cyrillic.length && Character.UnicodeScript.of(cyrillic.codePointAt(end)).let { it == script || it == Character.UnicodeScript.INHERITED }) end++
             val word = cyrillic.substring(at, end)
-            val letters = (indicLatinizer ?: Transliterator.getInstance("Any-Latin").also { indicLatinizer = it }).transliterate(word)
+            val letters = Transliterators.indic.transliterate(word)
             out.append(indic(letters, hindiLike = script in HINDI_LIKE))
             at = end
         }
@@ -3564,7 +3558,7 @@ internal object Readings {
                 when (val c = hira[i]) {
                     'っ' -> {
                         // A small っ cuts the sound off before these marks and has no consonant to double.
-                        val end = afterLongMarks(hira, i + 1)
+                        val end = maxOf(afterLongMarks(hira, i + 1), i + 1)
                         double = end == i + 1
                         i = end - 1
                     }

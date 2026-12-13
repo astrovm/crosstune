@@ -8,7 +8,8 @@ mkdir "$work/bin"
 cat > "$work/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "issue list") [ -f "$FAKE/open" ] && cat "$FAKE/open"; exit 0 ;;
+  # Closed issues come newest first only when asked: GitHub's search orders by best match.
+  "issue list") state=open; [[ " $* " == *" --state closed "* ]] && { state=closed; [[ "$*" == *"sort:created-desc"* ]] || exit 0; }; [ -f "$FAKE/$state" ] && cat "$FAKE/$state"; exit 0 ;;
   "issue create") while [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$FAKE/post-$(ls "$FAKE" | grep -c post-)"; shift; done; echo "https://github.com/o/r/issues/77"; touch "$FAKE/created" ;;
   "issue comment") n=$3; while [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$FAKE/post-$(ls "$FAKE" | grep -c post-)"; shift; done; echo "$n" >> "$FAKE/commented" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
@@ -40,6 +41,16 @@ printf "Parts 1\n\n### Lived (1)\n\`\`\`\nsrc/a.ts:1 x\n\`\`\`\n" > "$work/repor
 "$here/mutants-post.sh" "$work/report.md" true > /dev/null
 [ "$(cat "$FAKE/commented")" = 12 ] || fail "not one comment on 12"
 [ ! -f "$FAKE/created" ] || fail "opened a second issue"
+
+# A new issue says which closed issue has the newest report of each part it has none for yet, and the whole report
+# follows as comments.
+run_case reopened; echo 1010 > "$FAKE/closed"
+printf "Parts 48\n\n### Lived (1)\n\`\`\`\nsrc/a.ts:1 x\n\`\`\`\n" > "$work/report.md"
+"$here/mutants-post.sh" "$work/report.md" true > /dev/null
+[ -f "$FAKE/created" ] || fail "no issue created"
+[ "$(cat "$FAKE/post-0")" = "Each weekly run reports a quarter of the parts. A part with no report here yet has its newest one in #1010." ] || fail "the new issue does not name the closed one"
+cmp -s "$FAKE/post-1" "$work/report.md" || fail "the report is not its first comment"
+[ "$(cat "$FAKE/commented")" = 77 ] || fail "not one comment on the new issue"
 
 # A clean report with no open issue opens nothing.
 run_case clean
