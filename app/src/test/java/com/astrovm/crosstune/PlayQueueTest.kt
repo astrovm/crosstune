@@ -961,6 +961,29 @@ class PlayQueueTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
+    fun aPauseAfterResumingALaterSongCountsFromWhenItResumedBeforeTheAdWait() {
+        spotifyOnSecond()
+        time.advanceTimeBy(11_900)
+        phone.playsAd = spotify
+        time.advanceTimeBy(300)
+        phone.playsAd = null
+        spotifyPlays("Song 2", 5)
+        val paused = AppPlays(MusicMetadata("Song 2", "Band"), 5, playing = false)
+        time.advanceTimeBy(550)
+        phone.inApp(spotify).value = paused
+        time.advanceTimeBy(50)
+        spotifyPlays("Song 2", 5)
+        // At 13.35 s the song has played for 550 ms since the pause, though only 350 ms in this wait.
+        time.advanceTimeBy(550)
+        phone.inApp(spotify).value = paused
+        time.advanceTimeBy(450)
+        assertEquals(0, phone.cameBack)
+        time.runCurrent()
+        assertEquals(1, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun aLaterSongOfAListInSpotifyIsWaitedForThroughTheAdsBeforeIt() {
         spotifyOnSecond()
         // The free plan plays two ads first, marked as such, with a moment between them that says
