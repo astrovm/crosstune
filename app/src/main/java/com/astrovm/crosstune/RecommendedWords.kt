@@ -60,7 +60,7 @@ internal class RecommendedWords(private val preferences: SharedPreferences) {
     }
 }
 
-/** What Spotify puts between who sings a song it picked and the words that say so. */
+/** What separates the extra words in a recommendation or the credits in a sponsored title. */
 internal const val SPOTIFY_WORDS_AFTER = " • "
 
 /** [artist] without any of Spotify's [words] after it, or as it is when it doesn't end with them. */
