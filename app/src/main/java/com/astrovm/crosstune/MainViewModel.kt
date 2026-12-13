@@ -5055,7 +5055,7 @@ internal class MainViewModel(
         // Gone on to another video of the song, or to another app, it's heard and lined up again, as a new play
         // would be: how far the last one was ahead, where the song was heard in it and where its lines were heard
         // sung, by its clock, say nothing of this one.
-        val wasUnnamed = leadPlay?.second == null
+        val wasUnnamed = leadPlay?.recording == null
         if (playing?.let(::playsAnother) == true) switchedPlay()
         playing?.durationMs?.takeIf { it > 0 }?.let { playerLengthMs = it }
         // A video can first name itself after we finished listening or correcting by hand. A switch above clears the previous lead.
