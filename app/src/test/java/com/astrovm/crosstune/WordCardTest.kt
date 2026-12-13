@@ -2,8 +2,14 @@ package com.astrovm.crosstune
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
@@ -24,6 +30,32 @@ class WordCardTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun theReadingCanBeFlaggedWithoutATargetForTheRemoteToReturnTo() {
+        var flagged = false
+        composeRule.setContent {
+            CrosstuneTheme {
+                WordCard(WordMeaning(Word("星", reading = "ほし")), examples = null, canFindExamples = false, onWrongReading = { flagged = true }) {}
+            }
+        }
+        composeRule.onNode(hasClickAction()).performClick()
+        assertTrue(flagged)
+    }
+
+    @Test
+    fun theReadingFlagTakesTheRemoteWhenGivenATarget() {
+        val flag = RemoteTarget()
+        composeRule.setContent {
+            val keys = LocalInputModeManager.current
+            remember { keys.requestInputMode(InputMode.Keyboard) }
+            CrosstuneTheme {
+                WordCard(WordMeaning(Word("星", reading = "ほし")), examples = null, canFindExamples = false, onWrongReading = {}, flag = flag) {}
+            }
+        }
+        composeRule.runOnIdle { assertTrue(flag.requestFocus()) }
+        composeRule.onNode(hasClickAction()).assertIsFocused()
+    }
 
     @Test
     fun aLongWordsRomajiGoesUnderItRatherThanALetterALine() {

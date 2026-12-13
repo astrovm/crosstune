@@ -372,11 +372,11 @@ private fun LinkOpensRow(state: UiState, actions: ScreenActions) {
 @Composable
 private fun ReportRow() {
     var reporting by rememberSaveable { mutableStateOf(false) }
-    val reportRow = remember { FocusRequester() }
+    val reportRow = remember { RemoteTarget() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .focusRequester(reportRow)
+            .remoteTarget(reportRow)
             .clickable { reporting = true }
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically

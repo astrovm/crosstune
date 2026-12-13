@@ -633,6 +633,8 @@ class TvPlayTest {
         composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
         playing()
         waitUntil { shown("Demo two") }
+        // The cover puts the remote on the first tool once the bar is measured.
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_learn))).assertIsFocused()
         click(string(R.string.lyrics_study))
         click(string(R.string.practice_song))
         waitUntil { !shown("Demo two") }

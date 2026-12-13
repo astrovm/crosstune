@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.platform.ValueElement
 import androidx.compose.ui.platform.isDebugInspectorInfoEnabled
@@ -111,12 +112,50 @@ class ReturningFocusTest {
     }
 
     @Test
+    fun onlyTheTargetNowOnTheButtonTakesTheRemote() {
+        val first = RemoteTarget()
+        val next = RemoteTarget()
+        var target by mutableStateOf<RemoteTarget?>(first)
+        compose.setContent {
+            Column {
+                Box(Modifier.size(48.dp).testTag("other").focusable())
+                target?.let { Box(Modifier.size(48.dp).remoteTarget(it).testTag("button").focusable()) }
+            }
+        }
+        compose.runOnIdle {
+            assertTrue(first.requestFocus())
+            target = next
+        }
+        compose.onNodeWithTag("button").assertIsFocused()
+        compose.onNodeWithTag("other").requestFocus()
+        compose.runOnIdle {
+            assertFalse(first.requestFocus())
+            assertTrue(next.requestFocus())
+        }
+        compose.onNodeWithTag("button").assertIsFocused()
+        compose.runOnIdle { target = null }
+        compose.runOnIdle { assertFalse(next.requestFocus()) }
+    }
+
+    @Test
+    fun aButtonUpdatedBeforeItJoinsTheScreenIsNotYetATarget() {
+        fun <N : Modifier.Node> update(element: ModifierNodeElement<N>) = element.update(element.create())
+        val target = RemoteTarget()
+        update(target.modifier as ModifierNodeElement<*>)
+        assertFalse(target.attached)
+    }
+
+    @Test
     fun theLayoutInspectorNamesItWithItsKey() {
         isDebugInspectorInfoEnabled = true
         try {
             val value = Modifier.returnsFocus("tool") as InspectableValue
             assertEquals("returnsFocus", value.nameFallback)
             assertEquals(listOf(ValueElement("key", "tool")), value.inspectableElements.toList())
+            val target = RemoteTarget()
+            val remote = Modifier.remoteTarget(target) as InspectableValue
+            assertEquals("remoteTarget", remote.nameFallback)
+            assertEquals(listOf(ValueElement("target", target)), remote.inspectableElements.toList())
         } finally {
             isDebugInspectorInfoEnabled = false
         }

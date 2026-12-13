@@ -18,8 +18,6 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -89,11 +87,11 @@ class ScreenOverlaysTest {
     private var dismissed = 0
     private var confirmed = 0
 
-    private fun screen(inside: Boolean, touch: Boolean = false, content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent {
+    private fun screen(inside: Boolean, touch: Boolean = false, putAway: (Boolean) -> Boolean = { false }, content: @androidx.compose.runtime.Composable () -> Unit) = compose.setContent {
         // The remote's, as a TV is: Robolectric starts as a touch screen, where buttons take no focus.
         val keys = LocalInputModeManager.current
         remember { keys.requestInputMode(InputMode.Keyboard) }
-        CrosstuneTheme { WithOverlays(inside, rememberOverlays { false }, touch) { Box { if (contentShown) content() } } }
+        CrosstuneTheme { WithOverlays(inside, rememberOverlays(putAway), touch) { Box { if (contentShown) content() } } }
     }
 
     @After
@@ -503,12 +501,12 @@ class ScreenOverlaysTest {
 
     @Test
     fun putAwayTheRemoteGoesBackToWhatOpenedIt() {
-        val opener = FocusRequester()
+        val opener = RemoteTarget()
         screen(inside = true) {
             // Not the first thing in the screen, where the remote goes when nothing opened the alert.
             Column {
                 Button(onClick = {}) { Text("First") }
-                Button(onClick = {}, modifier = Modifier.focusRequester(opener)) { Text("Opener") }
+                Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
             }
             if (alert) ScreenAlert({ alert = false }, { Button(onClick = { alert = false }) { Text("Ok") } }, opener = opener)
         }
@@ -518,6 +516,70 @@ class ScreenOverlaysTest {
         compose.waitForIdle()
         compose.onAllNodesWithText("Ok").assertCountEquals(0)
         compose.onNodeWithText("Opener").assertIsFocused()
+    }
+
+    @Test
+    fun aDetachedOpenerOnTheSameScreenFallsBackToTheScreen() {
+        val opener = RemoteTarget()
+        screen(inside = true, putAway = { false }) {
+            Column {
+                Button(onClick = {}) { Text("First") }
+                if (alert) {
+                    Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
+                    ScreenAlert({ alert = false }, { Button(onClick = { alert = false }) { Text("Ok") } }, opener = opener)
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Ok").assertIsFocused()
+        compose.onNodeWithText("Ok").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Ok").assertCountEquals(0)
+        compose.onNodeWithText("First").assertIsFocused()
+    }
+
+    @Test
+    fun aDetachedOpenerInsideAnotherOverlayFallsBackToThatOverlay() {
+        var nested by mutableStateOf(true)
+        var showOpener by mutableStateOf(true)
+        val opener = RemoteTarget()
+        screen(inside = true) {
+            Button(onClick = {}) { Text("Behind") }
+            if (alert) {
+                ScreenAlert({ alert = false }, { Button(onClick = {}) { Text("Parent") } }, text = {
+                    if (showOpener) Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
+                })
+            }
+            if (nested) {
+                ScreenAlert({ nested = false }, { Button(onClick = { nested = false }) { Text("Nested") } }, opener = opener)
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Nested").assertIsFocused()
+        showOpener = false
+        compose.waitForIdle()
+        compose.onNodeWithText("Nested").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Nested").assertCountEquals(0)
+        compose.onNodeWithText("Parent").assertIsFocused()
+    }
+
+    @Test
+    fun anOpenerGoneWithItsScreenLeavesTheRemoteToTheScreenUnderneath() {
+        val opener = RemoteTarget()
+        val back = RemoteTarget()
+        screen(inside = true, putAway = { own -> !own && back.requestFocus() }) {
+            Column {
+                Button(onClick = {}) { Text("First") }
+                Button(onClick = {}, modifier = Modifier.remoteTarget(back)) { Text("Back here") }
+                if (alert) {
+                    Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
+                    ScreenAlert({ alert = false }, { Button(onClick = { alert = false }) { Text("Ok") } }, opener = opener)
+                }
+            }
+        }
+        compose.onNodeWithText("Ok").assertIsFocused().performClick()
+        compose.onNodeWithText("Back here").assertIsFocused()
     }
 
     @Test
