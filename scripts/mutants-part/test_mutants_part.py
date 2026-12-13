@@ -219,12 +219,12 @@ class Lived(unittest.TestCase):
 class Run(unittest.TestCase):
     """A whole part, with Gradle as a script that writes what PIT would."""
 
-    def run_part(self, writes_failing, prints="", extra=(), failing=True, part=("0", "1")):
+    def run_part(self, writes_failing, prints="", extra=(), failing=True, part=("0", "1"), size=2):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         sources = root / "src/com/astrovm/crosstune"
         sources.mkdir(parents=True)
-        (sources / "A.kt").write_text("a1\na2\n")
+        (sources / "A.kt").write_text("a\n" * size)
         reports = root / "reports"
         script = (
             f"echo \"$@\" > {root}/args\n{prints}"
@@ -252,6 +252,7 @@ class Run(unittest.TestCase):
     def test_a_test_that_failed_before_any_change_is_left_out_and_named(self):
         root, status, out = self.run_part(writes_failing=True)
         self.assertEqual(status, 0)
+        self.assertIn("Part 0 of 1: 2 lines, first com/astrovm/crosstune/A.kt:1, last com/astrovm/crosstune/A.kt:2.", out.splitlines())
         # PIT on the part's lines, verbose so the log says why a test failed, and with that test left out rather than
         # stopping the part.
         self.assertEqual((root / "args").read_text().split(),
@@ -267,6 +268,13 @@ class Run(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("Left out, as it failed before any change: com.astrovm.crosstune.SomeTest.flaky", out.splitlines())
         self.assertFalse((root / "failing.txt").exists())
+
+    def test_the_log_names_the_ends_of_the_lines_actually_sent_to_pit(self):
+        root, status, out = self.run_part(writes_failing=True, part=("4", "8"), size=22)
+        self.assertEqual(status, 0)
+        lines = [f"com/astrovm/crosstune/A.kt:{n}" for n in (12, 14, 16)]
+        self.assertEqual((root / "lines.txt").read_text().splitlines(), lines)
+        self.assertIn(f"Part 4 of 8: 3 lines, first {lines[0]}, last {lines[-1]}.", out.splitlines())
 
     def test_an_empty_part_runs_nothing_and_says_so(self):
         # Two lines in three parts: the first is empty.
