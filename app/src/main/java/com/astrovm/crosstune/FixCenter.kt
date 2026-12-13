@@ -255,7 +255,8 @@ internal fun FixBar(count: Int, onClick: () -> Unit, modifier: Modifier) {
                 Badge(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError) {
                     Text("$count", style = MaterialTheme.typography.labelMedium)
                 }
-                Text(stringResource(R.string.fix_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                // In a narrow window at a big font, smaller rather than broken inside a word (Issue #1528).
+                SettingLabel(stringResource(R.string.fix_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 AppIcon(R.drawable.ic_chevron_right, contentDescription = null)
             }
         }

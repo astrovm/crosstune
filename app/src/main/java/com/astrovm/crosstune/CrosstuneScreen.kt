@@ -879,12 +879,11 @@ internal fun Page(
 ) {
     var shown by remember { mutableIntStateOf(0) }
     val end = remember { PageEnd() }
-    val scroll = PageScroll(scrollState)
-    val moveWith = { room: Int, bar: Int, laidOut: Int ->
+    val pinned = { room: Int, bar: Int, laidOut: Int ->
         // And room for its last row, as the last song in Recent, to show whole.
-        scroll.takeUnless { topBarPinned(room - (bottomBars?.invoke() ?: laidOut), bar, maxOf(keeps(), end.last)) }
+        topBarPinned(room - (bottomBars?.invoke() ?: laidOut), bar, maxOf(keeps(), end.last))
     }
-    PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton, room, moveWith) { top, entered ->
+    PageFrame(title, titleLeading, navigationIcon, actions, bottomBar, snackbarHost, floatingActionButton, room, PageScroll(scrollState), pinned) { top, entered ->
         // How much of the page is in sight at once.
         Spacer(Modifier.fillMaxHeight().onSizeChanged { shown = it.height })
         Column(
@@ -922,10 +921,8 @@ internal fun LazyPage(
     content: LazyListScope.() -> Unit
 ) {
     val scroll = remember(listState) { PageScroll(listState) }
-    val moveWith = { room: Int, bar: Int, bottom: Int ->
-        scroll.takeUnless { topBarPinned(room - bottom, bar, keeps) }
-    }
-    PageFrame(title, null, navigationIcon, {}, {}, {}, {}, Modifier, moveWith) { top, entered ->
+    val pinned = { room: Int, bar: Int, bottom: Int -> topBarPinned(room - bottom, bar, keeps) }
+    PageFrame(title, null, navigationIcon, {}, {}, {}, {}, Modifier, scroll, pinned) { top, entered ->
         LazyColumn(
             modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().then(entered),
             state = listState,
@@ -956,6 +953,12 @@ private class TopBarInPage {
     /** The page's scroll it moves with, null while pinned. */
     var scroll: PageScroll? = null
 
+    /**
+     * Whether the keyboard leaves it no room over the page, and the window none beside it, as [givesWayTo] says: it then
+     * scrolls with the page.
+     */
+    var withKeyboard by mutableStateOf(false)
+
     /** The page, where the remote goes down from the top bar while it's in the page, over it. */
     val page = FocusRequester()
 }
@@ -971,17 +974,23 @@ private fun PageFrame(
     snackbarHost: @Composable () -> Unit,
     floatingActionButton: @Composable () -> Unit,
     room: Modifier,
+    /** The page's scroll, which the top bar moves with where it isn't pinned. */
+    pageScroll: PageScroll,
     /**
-     * The page's scroll the top bar moves with, or null to stay pinned, given the room under the window's top, the bar's
-     * height, and what the bars at the bottom take as they're laid out.
+     * Whether the top bar stays pinned, given the room under the window's top, the bar's height, and what the bars at the
+     * bottom take as they're laid out.
      */
-    moveWith: (room: Int, bar: Int, bottom: Int) -> PageScroll?,
+    pinned: (room: Int, bar: Int, bottom: Int) -> Boolean,
     /** The page, which leaves the top bar its [top] room at its start, as the bar scrolls with it, and is [entered] around its scroll. */
     body: @Composable (top: @Composable () -> Unit, entered: Modifier) -> Unit
 ) {
     val top = remember { TopBarInPage() }
     val scope = rememberCoroutineScope()
     val barHeight = remember { mutableIntStateOf(0) }
+    val short = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } < ShortWindow
+    val titleText: @Composable (String) -> Unit = { title ->
+        if (short) ShortWindowTitle(title, MaterialTheme.typography.titleLarge) else LabelText(title, style = MaterialTheme.typography.titleLarge)
+    }
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.surface,
@@ -998,7 +1007,7 @@ private fun PageFrame(
                     if (title != null) {
                         Surface(
                             modifier = Modifier
-                                .givesWayTo(WindowInsets.ime, keeps = TopAppBarDefaults.windowInsets, page = ContentMaxWidth, full = barHeight)
+                                .givesWayTo(WindowInsets.ime, keeps = TopAppBarDefaults.windowInsets, page = ContentMaxWidth, full = barHeight, top = top)
                                 // Over the page, the page isn't under it for the remote to find: it's sent there.
                                 .focusProperties { down = if (top.scroll != null) top.page else FocusRequester.Default }
                                 // Scrolled out of sight with the page, the remote going to it brings it back.
@@ -1017,11 +1026,9 @@ private fun PageFrame(
                             ) {
                                 LabelAndValue(label = {
                                     if (titleLeading != null) {
-                                        LeadAndWords(lead = { Box { titleLeading() } }) {
-                                            LabelText(title, style = MaterialTheme.typography.titleLarge)
-                                        }
+                                        LeadAndWords(lead = { Box { titleLeading() } }) { titleText(title) }
                                     } else {
-                                        LabelText(title, style = MaterialTheme.typography.titleLarge)
+                                        titleText(title)
                                     }
                                 }) { Row { actions() } }
                             }
@@ -1048,7 +1055,7 @@ private fun PageFrame(
         ) { (bars, pages), constraints ->
             val bar = bars.firstOrNull()?.measure(constraints.copy(minHeight = 0))
             val height = bar?.height ?: 0
-            val scroll = moveWith(constraints.maxHeight, height, innerPadding.calculateBottomPadding().roundToPx())
+            val scroll = pageScroll.takeIf { top.withKeyboard || !pinned(constraints.maxHeight, height, innerPadding.calculateBottomPadding().roundToPx()) }
             top.scroll = scroll
             top.height = if (scroll != null) height else 0
             val page = pages.first().measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight - height + top.height))
@@ -1087,24 +1094,33 @@ internal fun Modifier.asWideAs(width: () -> Int): Modifier = layout { measurable
  * Where the window is wider than the [page], the bar goes beside it instead, in the room at its start, if
  * the bar fits there at its narrowest: its back arrow and actions stay in reach, for a remote, a keyboard
  * or the screen reader, and its title is still read, with nothing over the page (Issue #1555).
+ *
+ * Where it doesn't, as in a split screen both short and narrow, the bar goes into the [top] of the page and
+ * scrolls with it: the field typed in scrolls into sight under it, and the arrow is a scroll back up away,
+ * or a press of the remote, which brings it back (Issue #1625).
  */
-private fun Modifier.givesWayTo(keyboard: WindowInsets, keeps: WindowInsets, page: Dp, full: MutableIntState): Modifier = layout { measurable, constraints ->
+private fun Modifier.givesWayTo(keyboard: WindowInsets, keeps: WindowInsets, page: Dp, full: MutableIntState, top: TopBarInPage): Modifier = layout { measurable, constraints ->
     val covered = keyboard.getBottom(this)
     // How tall it is across the whole window, as it was last laid out there: once that's known, it's laid out again.
     val tall = full.intValue
     // The page frame already leaves room for the status bar above this layout, so it and the bar are what the page gives up.
     val kept = keeps.getTop(this)
-    if (covered == 0 || constraints.maxHeight - covered - tall >= tall + kept) {
+    val stays = covered == 0 || constraints.maxHeight - covered - tall >= tall + kept
+    val beside = (constraints.maxWidth - page.roundToPx()) / 2
+    val fits = !stays && beside >= measurable.minIntrinsicWidth(constraints.maxHeight)
+    top.withKeyboard = !stays && !fits
+    if (!fits) {
         val bar = measurable.measure(constraints)
-        full.intValue = bar.height
+        if (stays) full.intValue = bar.height
         return@layout layout(bar.width, bar.height) { bar.place(0, 0) }
     }
-    val beside = (constraints.maxWidth - page.roundToPx()) / 2
-    val fits = beside >= measurable.minIntrinsicWidth(constraints.maxHeight)
-    val bar = measurable.measure(Constraints(maxWidth = beside.coerceAtLeast(0)))
+    val bar = measurable.measure(Constraints(maxWidth = beside))
     // Over the start of the page's room, where the page draws nothing.
-    layout(constraints.maxWidth, 0) { if (fits) bar.placeRelative(0, 0) }
+    layout(constraints.maxWidth, 0) { bar.placeRelative(0, 0) }
 }
+
+/** Under this, a window is short, as Android's window size classes have it: a phone on its side, or half a split screen. */
+private val ShortWindow = 480.dp
 
 /** Filling in a linked card's details doesn't replace the card or the control the remote is on. */
 private val UiState.resultCardKey: Any?
@@ -2470,11 +2486,8 @@ private fun HistorySection(history: List<HistoryEntry>, state: UiState, actions:
                 )
                 LaunchedEffect(Unit) { focusRequester.requestFocus() }
             } else {
-                Text(
-                    text = stringResource(R.string.history_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+                // Beside its two buttons in a narrow window at a big font, smaller rather than broken inside the word (Issue #1528).
+                SettingLabel(stringResource(R.string.history_title), style = MaterialTheme.typography.titleMedium.copy(color = MaterialTheme.colorScheme.onSurface))
             }
         }
         IconButton(onClick = { if (searchExpanded) closeSearch() else searchExpanded = true }) {

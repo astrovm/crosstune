@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import java.util.Locale
 
@@ -231,7 +232,10 @@ internal fun LabelText(text: String, style: TextStyle, modifier: Modifier = Modi
     Text(text = text, style = style.copy(hyphens = Hyphens.Auto), modifier = modifier)
 }
 
-/** Fit Settings labels in their row. Other screens keep their own text sizes. */
+/**
+ * A label fitted in its row, as in Settings, and as Things to fix and Recent on the main screen: at a big font, smaller, down
+ * to its usual size, rather than broken inside a word. Other text keeps its own size.
+ */
 @Composable
 @NonRestartableComposable
 internal fun SettingLabel(text: String, style: TextStyle, modifier: Modifier = Modifier) {
@@ -286,10 +290,54 @@ private class LabelWidths(private val word: Int, private val whole: Int, private
 /** Fit the actual lines between words without shrinking the label below its size at the usual font. */
 private data class LabelSize(val style: TextStyle) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
-        largestSize(style, fontScale) { sized ->
-            val lines = performLayout(constraints, text, sized.fontSize)
-            endsAtWords(text.text, (0 until lines.lineCount - 1).map { lines.getLineEnd(it, visibleEnd = true) })
-        }
+        wholeWordsSize(style, fontScale) { performLayout(constraints, text, it) }
+}
+
+/** The largest size, from [style]'s down to its usual one, at which the lines [linesAt] lays out end between words. */
+private fun wholeWordsSize(style: TextStyle, fontScale: Float, linesAt: (TextUnit) -> TextLayoutResult): TextUnit =
+    largestSize(style, fontScale) { sized ->
+        val lines = linesAt(sized.fontSize)
+        endsAtWords(lines.layoutInput.text.text, (0 until lines.lineCount - 1).map { lines.getLineEnd(it, visibleEnd = true) })
+    }
+
+/**
+ * A page's title in a short window, as a split screen or a phone on its side, where at a big font it took two lines and pushed
+ * the arrow, the logo and the actions onto rows of their own, half the window (Issue #1528). It's the largest size, from its own
+ * down to its usual one, that keeps it on one line, or where even that takes more, whose lines end between words. Its line
+ * height goes with it. It asks the bar for no more than its longest word at its usual size, so what leads it stays beside it.
+ */
+@Composable
+internal fun ShortWindowTitle(text: String, style: TextStyle) {
+    // Its line height in its own size, so a smaller title is a shorter bar.
+    val sized = remember(style) { style.copy(lineHeight = (style.lineHeight.value / style.fontSize.value).em) }
+    val measurer = rememberTextMeasurer()
+    val fontScale = LocalDensity.current.fontScale
+    val word = remember(text, sized, measurer, fontScale) {
+        val usual = sized.copy(fontSize = minOf(sized.fontSize.value / fontScale, sized.fontSize.value).sp)
+        text.split(' ').fold(0) { widest, each -> maxOf(widest, measurer.measure(each, usual).size.width) }
+    }
+    Layout(measurePolicy = remember(word) { TitleWidth(word) }, content = {
+        Text(text = text, style = sized.copy(hyphens = Hyphens.Auto), autoSize = TitleSize(sized))
+    })
+}
+
+/** One line, at the largest size that keeps it to one, else [wholeWordsSize]'s. */
+private data class TitleSize(val style: TextStyle) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
+        val oneLine = largestSize(style, fontScale) { performLayout(constraints, text, it.fontSize).lineCount == 1 }
+        if (performLayout(constraints, text, oneLine).lineCount == 1) return oneLine
+        return wholeWordsSize(style, fontScale) { performLayout(constraints, text, it) }
+    }
+}
+
+/** [ShortWindowTitle]'s narrowest: its longest word at its usual size, [word] pixels. */
+private class TitleWidth(private val word: Int) : MeasurePolicy {
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = word
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val title = measurables.single().measure(constraints)
+        return layout(title.width, title.height) { title.placeRelative(0, 0) }
+    }
 }
 
 /**
