@@ -17,6 +17,10 @@ import java.util.stream.Collectors;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.Timeout;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
 import org.pitest.classinfo.ClassName;
 import org.pitest.classpath.CodeSource;
 import org.pitest.coverage.CoverageDatabase;
@@ -63,14 +67,43 @@ public class TimedTestsFirstTest {
         }
     }
 
-    /** A rule of another kind, and a test that says its timeout is none. */
+    /**
+     * A rule of another kind, held in a field and given by a getter, a limit that is no rule, and tests that say their
+     * timeout is none, or say only what they expect.
+     */
     public static class NoLimit {
         @Rule
         public org.junit.rules.TestName name = new org.junit.rules.TestName();
 
+        @Deprecated
+        public Timeout unused = Timeout.seconds(1);
+
+        @Rule
+        public org.junit.rules.TestName getOther() {
+            return name;
+        }
+
         @Test(timeout = 0)
         public void any() {
         }
+
+        @Test(expected = IllegalStateException.class)
+        public void throwing() {
+            throw new IllegalStateException();
+        }
+    }
+
+    /** A class whose test gives its limit as an int, which no compiler writes for JUnit's long. */
+    private static byte[] intLimit() {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "com/example/IntLimit", null, "java/lang/Object", null);
+        MethodVisitor method = writer.visitMethod(Opcodes.ACC_PUBLIC, "any", "()V", null, null);
+        AnnotationVisitor test = method.visitAnnotation("Lorg/junit/Test;", true);
+        test.visit("timeout", 1_000);
+        test.visitEnd();
+        method.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
     }
 
     private static Optional<byte[]> bytes(String className) {
@@ -127,6 +160,15 @@ public class TimedTestsFirstTest {
             List.of("RuleGetter.any", "TimedMethod.limited", "RuleField.any", "NoLimit.any", "TimedMethod.open", "TimedTestsFirstTest.gone"),
             order(tests)
         );
+    }
+
+    @Test
+    public void onlyATimeoutRuleOrAPositiveLongTimeoutIsALimit() {
+        TimedTestsFirst.Limits limits = new TimedTestsFirst.Limits(TimedTestsFirstTest::bytes);
+        assertFalse(limits.timed(test(NoLimit.class, "any", 1)));
+        assertFalse(limits.timed(test(NoLimit.class, "throwing", 1)));
+        TimedTestsFirst.Limits odd = new TimedTestsFirst.Limits(name -> Optional.of(intLimit()));
+        assertFalse(odd.timed(new TestInfo("com.example.IntLimit", "com.example.IntLimit.any(com.example.IntLimit)", 1, Optional.empty(), 1)));
     }
 
     @Test

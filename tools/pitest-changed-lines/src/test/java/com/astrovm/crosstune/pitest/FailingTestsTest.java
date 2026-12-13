@@ -1,9 +1,13 @@
 package com.astrovm.crosstune.pitest;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import java.io.IOException;
 import java.io.StringWriter;
+import java.io.UncheckedIOException;
+import java.io.Writer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +18,7 @@ import org.pitest.coverage.TestStatListener;
 import org.pitest.coverage.TestStatListenerFactory;
 import org.pitest.mutationtest.config.PluginServices;
 import org.pitest.testapi.Description;
+import org.pitest.util.ResultOutputStrategy;
 
 /** The tests that failed before any change, named beside the report, as PIT finds the listener on its tool classpath. */
 public class FailingTestsTest {
@@ -23,14 +28,18 @@ public class FailingTestsTest {
     private final Map<String, StringWriter> written = new HashMap<>();
 
     private TestStatListener listener() {
-        TestStatListenerFactory factory = PluginServices.makeForLoader(getClass().getClassLoader()).findTestStatListeners().stream()
+        return listener(file -> written.computeIfAbsent(file, f -> new StringWriter()));
+    }
+
+    private static TestStatListener listener(ResultOutputStrategy output) {
+        TestStatListenerFactory factory = PluginServices.makeForLoader(FailingTestsTest.class.getClassLoader()).findTestStatListeners().stream()
             .filter(FailingTests.class::isInstance)
             .findFirst()
             .orElseThrow();
         assertTrue(factory.provides().isOnByDefault());
         // PIT lists each feature it runs by what it says it does: this one names the file it writes.
         assertTrue(factory.description().contains(FailingTests.FILE));
-        return factory.createTestListener(file -> written.computeIfAbsent(file, f -> new StringWriter()));
+        return factory.createTestListener(output);
     }
 
     private static CoverageResult result(String name, String testClass, boolean green) {
@@ -55,6 +64,27 @@ public class FailingTestsTest {
         listener.end();
         assertEquals("", written.get(FailingTests.FILE).toString());
         assertEquals(List.of(), listener.messages());
+    }
+
+    @Test
+    public void aFileThatCantBeWrittenStopsTheRun() {
+        // Left unsaid, the tests left out would read as none: the part's script then stops, as it finds no file.
+        TestStatListener listener = listener(file -> new Writer() {
+            @Override
+            public void write(char[] text, int from, int length) throws IOException {
+                throw new IOException("disk full");
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        });
+        listener.accept(result("fails(" + TEST + ")", TEST, false));
+        assertEquals("disk full", assertThrows(UncheckedIOException.class, listener::end).getCause().getMessage());
     }
 
     @Test

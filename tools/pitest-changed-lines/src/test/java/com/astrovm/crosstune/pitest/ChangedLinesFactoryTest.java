@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -541,6 +542,65 @@ public class ChangedLinesFactoryTest {
         return new MutationDetails(new MutationIdentifier(location, index, "CONDITIONALS_BOUNDARY"), file, change, line, 0);
     }
 
+    /** Each rule for one place holds for its own change there, and for none that differs from it in one way. */
+    @Test
+    public void eachRuleForOnePlaceHoldsForItsOwnChangeAlone() {
+        String boundary = "changed conditional boundary";
+        String negated = "negated conditional";
+        String added = "Replaced integer addition with subtraction";
+        String always = "replaced boolean return with true for com/astrovm/crosstune/SongNames::beginsWith";
+        String radio = "com/astrovm/crosstune/RadioGarden";
+        String notes = "com/astrovm/crosstune/SongNames$RecordingNotes";
+        String names = "com/astrovm/crosstune/SongNames";
+        String timing = "com/astrovm/crosstune/SungTiming";
+        String chain = "com/astrovm/crosstune/SungTiming$ChainScores";
+        Object[][] cases = {
+            // owner, file, method, change, line, index, and whether it's left out
+            {radio, "RadioGarden.kt", "isKana", boundary, 181, 5, true},
+            {radio + "Kt", "RadioGarden.kt", "isKana", boundary, 181, 5, false},
+            {radio, "RadioGarden.kt", "isLetter", boundary, 181, 5, false},
+            {radio, "RadioGarden.kt", "isKana", negated, 181, 5, false},
+            {radio, "RadioGarden.kt", "isKana", boundary, 180, 5, false},
+            {notes, "SongNames.kt", "location", boundary, 1317, 1, true},
+            {notes, "SongNames.kt", "location", added, 1317, 1, true},
+            {notes, "SongNames.kt", "location", negated, 1317, 1, false},
+            {notes, "SongNames.kt", "location", boundary, 1318, 1, false},
+            {notes, "SongNames.kt", "descriptor", boundary, 1322, 1, true},
+            {notes, "SongNames.kt", "descriptor", negated, 1322, 1, false},
+            {notes, "SongNames.kt", "descriptor", boundary, 1323, 1, false},
+            {notes, "SongNames.kt", "language", boundary, 1336, 1, true},
+            {notes, "SongNames.kt", "language", negated, 1336, 1, false},
+            {notes, "SongNames.kt", "language", boundary, 1337, 1, false},
+            {notes, "SongNames.kt", "<init>", negated, 1247, 376, true},
+            {notes, "SongNames.kt", "<init>", negated, 1247, 377, false},
+            {notes, "SongNames.kt", "<init>", negated, 1248, 409, true},
+            {notes, "SongNames.kt", "<init>", negated, 1248, 410, false},
+            {notes, "SongNames.kt", "<init>", negated, 1249, 409, false},
+            {notes, "SongNames.kt", "<init>", boundary, 1261, 473, true},
+            {notes, "SongNames.kt", "<init>", boundary, 1261, 474, false},
+            {notes, "SongNames.kt", "<init>", boundary, 1262, 473, false},
+            {notes, "SongNames.kt", "<init>", added, 1261, 473, false},
+            {names, "SongNames.kt", "addNote", boundary, 1193, 1, true},
+            {names, "SongNames.kt", "addNote", negated, 1193, 1, false},
+            {names, "SongNames.kt", "addNote", boundary, 1194, 1, false},
+            {names, "SongNames.kt", "beginsWith", always, 128, 1, true},
+            {names, "SongNames.kt", "beginsWith", always.replace("true", "false"), 128, 1, false},
+            {names, "SongNames.kt", "beginsWith", always, 129, 1, false},
+            {timing + "Kt", "SungTiming.kt", "found", boundary, 454, 1, false},
+            {chain, "SungTiming.kt", "better", boundary, 359, 37, true},
+            {chain, "SungTiming.kt", "worse", boundary, 359, 37, false},
+            {chain, "SungTiming.kt", "better", boundary, 358, 37, false},
+            {chain, "SungTiming.kt", "better", boundary, 359, 36, false},
+            {timing, "SungTiming.kt", "foundAgainInstead", boundary, 213, 84, true},
+            {timing, "SungTiming.kt", "foundAgainInstead", boundary, 213, 83, false},
+            {timing, "SungTiming.kt", "foundAgainInstead", boundary, 212, 84, false},
+        };
+        for (Object[] place : cases) {
+            MutationDetails mutation = indexed((String) place[0], (String) place[1], (String) place[2], (String) place[3], (int) place[4], (int) place[5]);
+            assertEquals(Arrays.toString(place), place[6], AppMutationExclusions.matches(mutation));
+        }
+    }
+
     @Test
     public void aRuleForOneChangeOnALineLeavesTheSameChangeElsewhereOnTheLineIn() {
         String notes = "com/astrovm/crosstune/SongNames$RecordingNotes";
@@ -1034,18 +1094,23 @@ public class ChangedLinesFactoryTest {
             MethodNode ingest = GeneratedCodeTest.tapIngest(1, Opcodes.ICONST_0, Opcodes.INVOKESPECIAL);
             MethodNode other = GeneratedCodeTest.tapIngest(1, Opcodes.ICONST_0, Opcodes.INVOKESPECIAL);
             other.name = "flush";
+            // Another ingest, which isn't the one samples come in by.
+            MethodNode overload = GeneratedCodeTest.tapIngest(1, Opcodes.ICONST_0, Opcodes.INVOKESPECIAL);
+            overload.desc = "(I)V";
             ClassNode code = new ClassNode();
             code.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, owner, null, "java/lang/Object", null);
             code.methods.add(ingest);
             code.methods.add(other);
+            code.methods.add(overload);
             code.visitEnd();
             int jump = ingest.instructions.indexOf(GeneratedCodeTest.jumpOf(ingest)) + 1;
             MutationDetails gap = new MutationDetails(new MutationIdentifier(Location.location(ClassName.fromString(owner), ingest.name, ingest.desc), jump, "CONDITIONALS_BOUNDARY"), file, boundary, LINE, 0);
             MutationDetails flipped = new MutationDetails(new MutationIdentifier(Location.location(ClassName.fromString(owner), ingest.name, ingest.desc), jump, "NEGATE_CONDITIONALS"), file, "negated conditional", LINE, 0);
             MutationDetails elsewhere = new MutationDetails(new MutationIdentifier(Location.location(ClassName.fromString(owner), other.name, other.desc), jump, "CONDITIONALS_BOUNDARY"), file, boundary, LINE, 0);
+            MutationDetails overloaded = new MutationDetails(new MutationIdentifier(Location.location(ClassName.fromString(owner), overload.name, overload.desc), jump, "CONDITIONALS_BOUNDARY"), file, boundary, LINE, 0);
             changed.begin(new ClassTree(code));
-            List<MutationDetails> kept = owner.endsWith("$TapRecording") ? List.of(flipped, elsewhere) : List.of(gap, flipped, elsewhere);
-            assertEquals(kept, List.copyOf(changed.intercept(List.of(gap, flipped, elsewhere), null)));
+            List<MutationDetails> kept = owner.endsWith("$TapRecording") ? List.of(flipped, elsewhere, overloaded) : List.of(gap, flipped, elsewhere, overloaded);
+            assertEquals(kept, List.copyOf(changed.intercept(List.of(gap, flipped, elsewhere, overloaded), null)));
             changed.end();
         }
     }
