@@ -115,6 +115,7 @@ CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	340	rem
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	348	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 Destinations.kt:89-89 DestinationStore::_init_$lambda$1	89	replaced boolean return with false for com/astrovm/crosstune/DestinationStore::_init_$lambda$1	1
 ExactMatcher.kt:1683-1683 ExactMatcher::knownVideoFitsSource	1683	replaced boolean return with true for com/astrovm/crosstune/ExactMatcher::knownVideoFitsSource	1
+ExactMatcher.kt:2052-2052 ExactMatcher::deezerSongRow	2052	changed conditional boundary	1
 ExactMatcher.kt:2120-2123 ExactMatcher::equivalentAlbumReleases	2120	replaced return value with Collections.emptySet for com/astrovm/crosstune/ExactMatcher::equivalentAlbumReleases	1
 ExactMatcher.kt:2120-2123 ExactMatcher::equivalentAlbumReleases	2123	changed conditional boundary	1
 ExactMatcher.kt:2478-2478 ExactMatcher::pickedFrom	2478	changed conditional boundary	1
@@ -415,7 +416,7 @@ NativeWhisper.kt:45-45 NativeWhisper$Jni::open	45	replaced long return with 0 fo
 NativeWhisper.kt:47-47 NativeWhisper$Jni::words	47	replaced return value with null for com/astrovm/crosstune/NativeWhisper$Jni::words	1
 NativeWhisper.kt:48-48 NativeWhisper$Jni::close	48	removed call to com/astrovm/crosstune/NativeWhisper::access$nativeClose	1
 OpenSongActivity.kt:16-16 OpenSongActivity::onCreate	16	removed call to android/app/Activity::onCreate	1
-Playback.kt:649-649 MediaSessionPlayback::scheduleQueueRefresh	649	changed conditional boundary	1
+Playback.kt:658-658 MediaSessionPlayback::scheduleQueueRefresh	658	changed conditional boundary	1
 PlayerScreen.kt:168-168 PlayerScreenKt::PlayerScreen$lambda$16	168	replaced long return with 0 for com/astrovm/crosstune/PlayerScreenKt::PlayerScreen$lambda$16	1
 PracticeList.kt:75-75 ComposableSingletons$PracticeListKt::lambda_1726700978$lambda$0	75	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 PracticeList.kt:77-77 PracticeListKt::PracticeList$lambda$19	77	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1

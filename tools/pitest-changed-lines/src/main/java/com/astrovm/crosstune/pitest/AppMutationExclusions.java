@@ -105,6 +105,7 @@ final class AppMutationExclusions {
         place("Destinations.kt", "DestinationStore", "_init_$lambda$1", 89, "private val isInstalled: (String) -> Boolean = { true }", "b9debf6c6cf1"),
         place("ExactMatcher.kt", "ExactMatcher", "beforeTrailingWord", 2543, "if (start < 1 || !isPatternSpace(this[start - 1]) || !endsWi", "7644b9f900ca"),
         place("ExactMatcher.kt", "ExactMatcher", "deezerNames", 2818, "val artistId = deezerArtistId(first) ?: return emptyList()", "8459e35a3ae5"),
+        place("ExactMatcher.kt", "ExactMatcher", "deezerSongRow", 2052, "val credited = maxOf(eligible.minOfOrNull { SongNames.artist", "0e05299756a3"),
         place("ExactMatcher.kt", "ExactMatcher", "equivalentAlbumReleases", 2120, 2123, "if (live || !names.appleFound) return emptySet()", "if (primary != null && group.size > 1) {", "0def2fb07959"),
         place("ExactMatcher.kt", "ExactMatcher", "anotherScriptSong", 3018, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
         place("ExactMatcher.kt", "ExactMatcher", "knownVideoFitsSource", 1683, "if (videoNamesDifferentEdition(row.name, names)) return fals", "3decf0d8e206"),
@@ -253,7 +254,7 @@ final class AppMutationExclusions {
         place("NativeWhisper.kt", "NativeWhisper$Jni", "open", 45, "override fun open(path: String) = nativeOpen(path)", "d6dc0296d2b8"),
         place("NativeWhisper.kt", "NativeWhisper$Jni", "words", 47, "whisper.nativeWords(handle, samples, language, threads)", "f3aaa0559cdd"),
         place("OpenSongActivity.kt", "OpenSongActivity", "onCreate", 16, "super.onCreate(savedInstanceState)", "eb4f52b99eca"),
-        place("Playback.kt", "MediaSessionPlayback", "scheduleQueueRefresh", 649, "}.filter { it > after }.minOrNull()", "afec12a433a5"),
+        place("Playback.kt", "MediaSessionPlayback", "scheduleQueueRefresh", 658, "}.filter { it > after }.minOrNull()", "afec12a433a5"),
         place("PlayerScreen.kt", "PlayerScreenKt", "PlayerScreen$lambda$16", 168, "val tint by animateColorAsState(", "507741bda656"),
         place("PracticeList.kt", "ComposableSingletons$PracticeListKt", "lambda_1726700978$lambda$0", 75, "AppIcon(R.drawable.ic_school, contentDescription = null, tin", "2f8375c7aac7"),
         place("PracticeList.kt", "PracticeListKt", "PracticeList$lambda$19", 77, "HorizontalDivider(modifier = Modifier.padding(vertical = 4.d", "73c8b1f535c0"),
@@ -540,6 +541,8 @@ final class AppMutationExclusions {
             // only reads rows with one, and appleSongRow's chooseNamedRecording has already picked a lone row.
             case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && line == 2120 ||
                 change.equals(boundary) && line == 2123;
+            // Of two rows that credit as few artists, either credits the fewest.
+            case "deezerSongRow" -> change.equals(boundary) && line == 2052;
             // Java's empty list and Kotlin's are the same empty list to every caller.
             case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && line == 2818;
             // The title is trimmed by SongNames.bareTitle first, so the word starts at 1 only after a space that isn't there.
