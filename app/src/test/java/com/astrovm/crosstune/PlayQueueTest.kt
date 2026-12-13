@@ -899,6 +899,49 @@ class PlayQueueTest {
     }
 
     @Test
+    fun aPendingSpotifySkipCannotAdvanceAReplacementListOrRestartAStoppedOne() {
+        val delayed = CoroutineScope(SupervisorJob() + StandardTestDispatcher(time))
+        try {
+            val queue = queue(scope = delayed)
+            val playback = queue.skipping(phone)
+            phone.playing.value = spotifyPlayer()
+            phone.sessionSongs[0] = tracks.first()
+            fun start() = runBlocking { queue.play(tracks.take(2), MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
+            start()
+            playback.skip(tracks.first(), true, session = 0)
+            start()
+            time.runCurrent()
+            assertTrue(phone.opened.isEmpty())
+            playback.skip(tracks.first(), true, session = 0)
+            queue.stop()
+            time.runCurrent()
+            assertTrue(phone.opened.isEmpty())
+            assertTrue(phone.skips.isEmpty())
+        } finally {
+            delayed.cancel()
+        }
+    }
+
+    @Test
+    fun aLaterSpotifySongUsesTheSameSessionCheckEvenWhenTheNextLinkIsMissing() {
+        val queue = queue()
+        val playback = queue.skipping(phone)
+        runBlocking { queue.play(tracks.take(4), MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
+        phone.playing.value = spotifyPlayer()
+        phone.sessionSongs[0] = tracks.first()
+        spotifyPlays("Song 1", 3)
+        playback.skip(tracks.first(), true, session = 0)
+        assertEquals(listOf(spotify to linkOf(tracks[1])), phone.opened)
+        assertEquals(false, playback.canSkipOn(1))
+        phone.sessionSongs[0] = tracks[1]
+        spotifyPlays("Song 2", 4)
+        missing += tracks[2]
+        playback.skip(tracks[1], true, session = 0)
+        assertEquals(listOf(spotify to linkOf(tracks[1]), spotify to linkOf(tracks[3])), phone.opened)
+        assertTrue(phone.skips.isEmpty())
+    }
+
+    @Test
     fun aNewSongDuringTheSpotifySkipLookupIsLeftAlone() {
         val lookup = CompletableDeferred<String?>()
         val queue = PlayQueue(phone, { _, _ -> null }, { _, _ -> lookup.await() }, file, scope, Dispatchers.Unconfined)

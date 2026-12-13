@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -66,6 +68,9 @@ internal class PlayQueue(
     /** The song that ends the part, as the app names it, while it plays and more of the list comes after it. */
     private val onLast = MutableStateFlow<MusicMetadata?>(null)
 
+    /** A skip during a save must let the listener finish marking the old song before changing parts. */
+    private val hearing = Mutex()
+
     /** Going on to the next part, which skipping and the app moving on may both ask for at once. */
     private var moving: Job? = null
 
@@ -93,23 +98,46 @@ internal class PlayQueue(
     fun skipping(playback: PlaybackSource): PlaybackSource = object : PlaybackSource by playback {
         override fun follow(song: MusicMetadata, app: String?, session: Int?): Flow<Following?> = combine(playback.follow(song, app, session), onLast, shown) { following, last, list ->
             if (following == null) return@combine null
-            val skips = if (last != null && sameEntry(last, song)) following.copy(canSkipNext = true) else following
+            val canAdvance = if (list?.service == MusicService.SPOTIFY) {
+                list.app == following.appPackage && list.moreAfter(song)
+            } else last != null && sameEntry(last, song)
+            val skips = if (canAdvance) following.copy(canSkipNext = true) else following
             // In the app it's played through, not another that happens to play one of its songs.
             list?.takeIf { sameApp(it.app, following.appPackage, installed) && it.tracks.any { track -> sameEntry(track, song) } }?.let { skips.playedFrom(it) } ?: skips
         }
 
-        /** Whether [session] still has [song], in [app] when one is named. */
-        private fun PlaybackSource.holds(song: MusicMetadata, app: String?, session: Int) =
-            matching(song).any { it.session == session && (app == null || it.app == app) }
+        private fun PlaybackSource.holding(song: MusicMetadata, app: String?, session: Int) =
+            matching(song).firstOrNull { it.session == session && (app == null || it.app == app) }
 
         override fun skip(song: MusicMetadata, next: Boolean, app: String?, session: Int?) {
+            val list = playing
+            if (next && session != null && list?.service == MusicService.SPOTIFY) {
+                return skipSpotify(list, song, app, session)
+            }
             val last = onLast.value
             if (!next || last == null || !sameEntry(last, song)) return playback.skip(song, next, app, session)
-            if (session != null && !playback.holds(song, app, session)) return
+            if (session != null && playback.holding(song, app, session) == null) return
             onLast.value = null
             scope.launch { playNext() }
         }
+
+        // The player can return before the queue hears Spotify or finishes saving its song number.
+        // The live session already tells us whether it's on the one song we opened.
+        private fun skipSpotify(list: Playing, song: MusicMetadata, app: String?, session: Int) {
+            if (!list.moreAfter(song)) return playback.skip(song, true, app, session)
+            val current = playback.holding(song, app, session) ?: return
+            if (current.app != list.app) return playback.skip(song, true, app, session)
+            scope.launch {
+                hearing.withLock {
+                    if (playing?.part !== list.part) return@withLock
+                    onLast.value = null
+                    playNext { playback.holding(song, list.app, session) != null }
+                }
+            }
+        }
     }
+
+    private fun Playing.moreAfter(song: MusicMetadata) = to < tracks.size && part.any { sameEntry(it, song) }
 
     /** Stops playing through the playlist; the app plays on as it would. */
     fun stop() {
@@ -163,7 +191,9 @@ internal class PlayQueue(
     private suspend fun start(queue: Playing) {
         at = -1
         save(queue)
-        scope.launchKept({ job = it }) { playback.plays(queue.app).collect { now -> now?.let { heard(it) } } }
+        scope.launchKept({ job = it }) {
+            playback.plays(queue.app).collect { now -> if (now != null) hearing.withLock { heard(now) } }
+        }
     }
 
     private suspend fun heard(now: AppPlays) {
@@ -262,13 +292,13 @@ internal class PlayQueue(
         return scope.async { if (rest.isEmpty()) null else queueOf(queue.service, rest) }.also { next = it }
     }
 
-    private suspend fun playNext(selected: Playing? = null) = coroutineScope {
+    private suspend fun playNext(selected: Playing? = null, stillCurrent: () -> Boolean = { true }) = coroutineScope {
         // An explicit selection supersedes a skip, even when its command is waiting for delivery.
         if (moving?.isActive == true && selected == null) return@coroutineScope
         val queue = selected ?: checkNotNull(playing)
         moving?.cancel()
         launchKept({ moving = it }) {
-            if (queue.bySong) return@launchKept playSong(queue)
+            if (queue.bySong) return@launchKept playSong(queue, stillCurrent)
             val list = (next ?: lookAhead()).await() ?: return@launchKept stop()
             next = null
             at = -1
@@ -281,7 +311,7 @@ internal class PlayQueue(
      * Ask for the next recording by its link, falling back to a name search in TIDAL. Open Spotify on
      * its own link, skipping songs that aren't found there.
      */
-    private suspend fun playSong(queue: Playing) {
+    private suspend fun playSong(queue: Playing, stillCurrent: () -> Boolean) {
         back?.cancel()
         val song = queue.tracks.getOrNull(queue.to) ?: return stop()
         at = -1
@@ -293,7 +323,9 @@ internal class PlayQueue(
             if (!playback.playSong(song, queue.app, link)) stop()
             return
         }
-        if (link == null) return playSong(checkNotNull(playing))
+        // A different session or song may have taken over during the lookup.
+        if (!stillCurrent()) return stop()
+        if (link == null) return playSong(checkNotNull(playing), stillCurrent)
         openSong(queue, song, link)
     }
 
