@@ -69,14 +69,21 @@ internal class UniDic(
     private suspend fun fetched(): Boolean = fetched { createTempDirTracked("files.", it) }
 
     internal suspend fun fetched(makeUnpackDir: (File) -> File): Boolean {
-        if (availableSpace(dir.apply { mkdirs() }) < room) return false
         var jar: File? = null
         var unpacking: File? = null
         return try {
             jar = createTempFileTracked("unidic.", ".jar", dir)
-            if (!client.fetchChecked(url, sha256, jar, SIZE, keepGoing = mayFetch)) return false
+            val ready = client.fetchChecked(
+                url, sha256, jar, SIZE, keepGoing = mayFetch,
+                hasRoom = { saved -> availableSpace(dir) >= room - saved },
+                installed = files::isDirectory
+            )
+            if (!ready) return false
             unpacking = makeUnpackDir(dir)
-            unpack(jar, unpacking) && (unpacking.renameTo(files) || files.isDirectory)
+            if (!unpack(jar, unpacking) || (!unpacking.renameTo(files) && !files.isDirectory)) return false
+            // A second download may have stopped after our jar arrived but before the dictionary was ready.
+            DownloadParts(dir, url, sha256, SIZE).sweep(published = true)
+            true
         } catch (_: IOException) {
             false
         } finally {

@@ -346,7 +346,10 @@ internal class WhisperModel(
     }
 
     private suspend fun fetch(anyway: Boolean): File? =
-        file.takeIf { client.fetchChecked(url, sha256, it, SIZE, keepGoing = if (anyway) { { true } } else mayFetch) }
+        file.takeIf {
+            // Download by hand takes over an automatic attempt. Only Not now discards its progress.
+            client.fetchChecked(url, sha256, it, SIZE, keepGoing = if (anyway) { { true } } else mayFetch, resumeOnCancel = !anyway)
+        }
 
     companion object {
         private const val NAME = "ggml-tiny-q5_1.bin"

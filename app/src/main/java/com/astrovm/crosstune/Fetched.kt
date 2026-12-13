@@ -77,11 +77,11 @@ internal class DownloadParts(private val dir: File, url: String, sha256: String,
         else saved.also { liveTempPaths += it.absoluteFile.normalize() }
     }
 
-    fun release(part: File, published: Boolean, active: Boolean) {
-        if (!active) part.delete()
+    fun release(part: File, keep: Boolean, published: () -> Boolean) {
+        if (!keep) part.delete()
         synchronized(tempLock) {
             liveTempPaths.remove(part.absoluteFile.normalize())
-            sweep(published)
+            sweep(published())
         }
     }
 
@@ -147,6 +147,9 @@ internal suspend fun OkHttpClient.fetchChecked(
     readTimeoutMs: Long = DOWNLOAD_READ_TIMEOUT_MS,
     clockMs: () -> Long = downloadClockMs,
     sync: (FileOutputStream) -> Unit = syncDownload,
+    hasRoom: (Long) -> Boolean = { true },
+    installed: () -> Boolean = file::isFile,
+    resumeOnCancel: Boolean = false,
 ): Boolean {
     if (!keepGoing()) return false
     val parent = file.absoluteFile.parentFile ?: return false
@@ -159,6 +162,8 @@ internal suspend fun OkHttpClient.fetchChecked(
     }
     var published = false
     try {
+        // Count only bytes this attempt owns. Another writer's prefix cannot save us any space.
+        if (!hasRoom(part.length())) return false
         val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
         if (part.length() > 0) request.header("Range", "bytes=${part.length()}-")
         val call = downloadClient(maxBytes, keepGoing, readTimeoutMs).newCall(request.build())
@@ -167,32 +172,36 @@ internal suspend fun OkHttpClient.fetchChecked(
             part = part.withTotal(total)
             val allowed = { !call.isCanceled() && keepGoing() }
             val checked = copyHashed(response.body.byteStream(), part, sha256, maxBytes, total, allowed, clockMs, sync)
-            val installed = checked && allowed() && part.renameTo(file)
-            if (!installed) part.delete()
-            installed
+            val complete = checked && allowed() && part.renameTo(file)
+            if (!complete) part.delete()
+            complete
         }
         return published
     } catch (_: IOException) {
         currentCoroutineContext().ensureActive()
         return false
     } finally {
-        parts.release(part, published, active = currentCoroutineContext().isActive)
+        // Another instance can finish while this call is still waiting for bytes.
+        val keep = resumeOnCancel || currentCoroutineContext().isActive
+        parts.release(part, keep) { published || installed() }
     }
 }
 
 /** A full response replaces any prefix. A rejected range forces a fresh request next time. */
 private fun Response.downloadTotal(part: File, maxBytes: Long): Long? {
-    if (code == 416) part.delete()
-    if (code != 200 && code != 206) return null
-    if (header("Content-Encoding")?.equals("identity", ignoreCase = true) == false) return null
-    if (code == 206) {
-        val total = rangeTotal(part, maxBytes)
-        if (total == null) part.delete()
-        return total
+    val total = when {
+        code == 416 -> null
+        code != 200 && code != 206 -> return null // A temporary failure can still be retried at this offset.
+        header("Content-Encoding")?.equals("identity", ignoreCase = true) == false -> null
+        code == 206 -> rangeTotal(part, maxBytes)
+        body.contentLength() > maxBytes || header("Content-Range") != null -> null
+        else -> {
+            if (part.length() != 0L) part.writeBytes(byteArrayOf())
+            body.contentLength()
+        }
     }
-    if (body.contentLength() > maxBytes || header("Content-Range") != null) return null
-    if (part.length() != 0L) part.writeBytes(byteArrayOf())
-    return body.contentLength()
+    if (total == null) part.delete()
+    return total
 }
 
 private suspend fun <T> Call.executeCancellable(block: (Response) -> T): T = coroutineScope {
