@@ -105,6 +105,18 @@ class TitlesAgainstMainTest {
 
     /** Main's readings of a title, [whole], and of the title cut at each of its lines, as [TitleFuzz.cuts] makes them. */
     @Test
+    fun keepingARecordingAfterAGuestLeavesTheOriginalBracketAlone() {
+        val rule = BETTER.single { it.name == "a recording after a guest stays" }
+        val prefix = "👍🏽\u2007［"
+        val suffix = "\u1680 – \n\nArtistの曲、歌詞、ミュージックビデオ \u000B in the style of Q :  \u3000\u0085Original\u000BAcoustic Cover"
+        val title = "$prefix\u0085feat. X\u00A0〈2〉$suffix"
+        assertEquals(prefix + suffix, SongNames.withoutFeaturing(title))
+        assertTrue(rule.applies(reading(title, here = prefix + suffix, main = prefix)))
+        assertFalse(rule.applies(reading(title, here = prefix, main = prefix)))
+        assertFalse(rule.applies(reading(title, here = prefix.dropLast(1) + suffix, main = prefix)))
+    }
+
+    @Test
     fun aWideGuestIsBetterOnlyWhereMainCutItsPlainForm() {
         val rule = BETTER.single { it.name == "a guest marked in wide letters is cut" }
         // "ｆｅａｔｈｅｒ" is no marker, wide or plain: a cut of it is no cut main made, so it reads worse.
@@ -219,15 +231,19 @@ class TitlesAgainstMainTest {
 
         /** "Song feat. A - Live" keeps exactly what "Song - Live" keeps. */
         private fun keepsRecording(reading: Reading): Boolean {
+            // The plain variant has the same offsets but also narrows brackets before a guest.
+            // Cut only the credit from the original so a surviving bracket must still have its original width.
             val title = TitleFuzz.plainGuests(reading.title) ?: reading.title
-            val cut = title.replace(guestAndRecording) { match ->
+            val cut = StringBuilder(reading.title)
+            for (match in guestAndRecording.findAll(title).toList().asReversed()) {
                 val suffix = match.groupValues[2]
-                if (Takes.takesInTags(SongNames.narrow("Song$suffix")).isEmpty()) match.value else suffix
+                if (Takes.takesInTags(SongNames.narrow("Song$suffix")).isNotEmpty()) {
+                    cut.delete(match.range.first, match.range.last + 1 - suffix.length)
+                }
             }
-            if (cut == title) return false
-            val expected = if (reading.field == "featuring") SongNames.withoutFeaturing(cut) else SongNames.withoutEditionTag(cut)
-            val here = reading.here() ?: return false
-            return expected == (TitleFuzz.plainGuests(here) ?: here)
+            if (cut.length == title.length) return false
+            val expected = if (reading.field == "featuring") SongNames.withoutFeaturing(cut.toString()) else SongNames.withoutEditionTag(cut.toString())
+            return expected == reading.here()
         }
 
         val BETTER = listOf(
