@@ -406,7 +406,9 @@ class MusicBrainzTest {
         for (rows in listOf(
             listOf(edition("Hits for Kids")), listOf(edition(status = "Bootleg")), listOf(edition(id = "bad")),
             listOf(edition(), edition(id = "50o3Wm98DQENFLiiX3zd5B")),
-            listOf(edition().put("relations", JSONArray().put(JSONObject())))
+            listOf(edition().put("relations", JSONArray().put(JSONObject()))),
+            listOf(edition().put("relations", JSONArray().put(JSONObject().put("url", JSONObject().put("resource", "https://www.deezer.com/album/123"))))),
+            listOf(edition().put("relations", JSONArray().put(JSONObject().put("url", JSONObject().put("resource", "https://open.spotify.com/track/$spotifySong")))))
         )) {
             val requests = mutableListOf<String>()
             assertNull(spotifyAlbumLookup(releases = rows, requests = requests).findForList(MusicService.SPOTIFY, ashanti))

@@ -2612,6 +2612,176 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aListLookupSavesAConfirmedSpotifyMatchAndReturnsOtherServicesMatch() = runBlocking {
+        val id = "2QihEF7BIfPCJjkB0c4Rrv"
+        val track = MusicMetadata("Boston", "Stella Lefty", lengthMs = 170_000)
+        val directory = kotlin.io.path.createTempDirectory("spotify-list-save").toFile()
+        fun diskMatcher() = ExactMatcher(
+            fake.inlineClient(), "AR", Dispatchers.Unconfined, LookupCache(directory.resolve("answers"), Dispatchers.Unconfined)
+        )
+        spotifyKnows(listOf(id), mapOf(id to spotifyPage(track.title, "Stella Lefty · Boston · Song · 2026", 170)))
+        try {
+            assertEquals(ExactMatcher.Match.Found("https://open.spotify.com/track/$id"), diskMatcher().lookForList(MusicService.SPOTIFY, track))
+            fake.handler = { request -> FakeSpotify.html(request, "Busy", code = 503) }
+            assertEquals(ExactMatcher.Match.Found("https://open.spotify.com/track/$id"), diskMatcher().lookForList(MusicService.SPOTIFY, track))
+            assertEquals(ExactMatcher.Match.Failed, diskMatcher().lookForList(MusicService.DEEZER, track))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun spotifyCachesRecordingsApartByIsrcAndAlbum() = runBlocking {
+        val first = "1firstAAAAAAAAAAAAAAAA"
+        val second = "2secondAAAAAAAAAAAAAAA"
+        val third = "3thirdAAAAAAAAAAAAAAAA"
+        val base = MusicMetadata("Boston", "Stella Lefty", lengthMs = 170_000, isrc = "USAA11111111", album = "First")
+        val directory = kotlin.io.path.createTempDirectory("spotify-edition-key").toFile()
+        try {
+            val shared = ExactMatcher(
+                fake.inlineClient(), "AR", Dispatchers.Unconfined,
+                LookupCache(directory.resolve("answers"), Dispatchers.Unconfined), missingForMs = 1_800_000
+            )
+            spotifyKnows(listOf(first), mapOf(first to spotifyPage(base.title, "Stella Lefty · First · Song · 2026", 170)))
+            assertEquals("https://open.spotify.com/track/$first", shared.find(MusicService.SPOTIFY, base))
+            spotifyKnows(listOf(second), mapOf(second to spotifyPage(base.title, "Stella Lefty · First · Song · 2026", 170)))
+            assertEquals("https://open.spotify.com/track/$second", shared.find(MusicService.SPOTIFY, base.copy(isrc = "USBB22222222")))
+            spotifyKnows(listOf(third), mapOf(third to spotifyPage(base.title, "Stella Lefty · Second · Song · 2026", 170)))
+            assertEquals("https://open.spotify.com/track/$third", shared.find(MusicService.SPOTIFY, base.copy(album = "Second")))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun spotifyWithoutACacheDoesNotKeepAnEarlierProvisionalVideoAfterAnOutage() = runBlocking {
+        val video = "1kltf0u3dVgbFzxYtBE0cp"
+        val audio = "05CjWFAcAlY6O9po6Qwakk"
+        val track = MusicMetadata("Be Her", "Ella Langley", lengthMs = 217_000)
+        var now = 0L
+        val shared = ExactMatcher(fake.inlineClient(), "AR", Dispatchers.Unconfined, missingForMs = 1_800_000, now = { now })
+        spotifyKnows(listOf(video, audio), mapOf(
+            video to spotifyPage(track.title, "Ella Langley · Be Her · Music video · 2026", 218),
+            audio to spotifyPage(track.title, "Ella Langley · Be Her · Song · 2026", 217)
+        ))
+        val answer = fake.handler
+        fake.handler = { request ->
+            if (request.url.pathSegments.last() == audio) FakeSpotify.html(request, "", code = 503)
+            else answer(request)
+        }
+        val videoUrl = "https://open.spotify.com/track/$video"
+        assertEquals(ExactMatcher.Match.Found(videoUrl, lasting = false), shared.lookFor(MusicService.SPOTIFY, track))
+        now = 30_000
+        fake.handler = { request ->
+            if (request.url.host == "open.spotify.com") FakeSpotify.html(request, "", code = 503)
+            else answer(request)
+        }
+        assertEquals(ExactMatcher.Match.Failed, shared.lookFor(MusicService.SPOTIFY, track))
+        assertEquals(
+            ExactMatcher.Match.Found(videoUrl, lasting = false),
+            matcher().lookup(MusicService.SPOTIFY, track, retry = ExactMatcher.Retry(), provisionalUrl = videoUrl).match
+        )
+    }
+
+    @Test
+    fun spotifySkipsTheArtistPageAfterAPageRateLimitButUsesItAfterAnOutage() = runBlocking {
+        val pageId = "7sWq1qcnvlz7AbT02cayiG"
+        val artistTrackId = "2QihEF7BIfPCJjkB0c4Rrv"
+        val artistId = "6hp2uD84OrQ3u3ukmTjLz2"
+        val track = MusicMetadata("Boston", "Stella Lefty", lengthMs = 170_000)
+        val embed = FakeSpotify.artistPage(track.artist, Triple(track.title, artistTrackId, 170))
+        suspend fun runWithPageCode(code: Int): Pair<ExactMatcher.Match, Boolean> {
+            var fetchedArtistPage = false
+            fake.handler = { request ->
+                when {
+                    request.url.host == "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":["$pageId"]}]""")
+                    request.url.encodedPath == "/track/$pageId" -> FakeSpotify.html(request, "", code = code)
+                    request.url.encodedPath == "/embed/artist/$artistId" -> {
+                        fetchedArtistPage = true
+                        FakeSpotify.html(request, embed)
+                    }
+                    else -> error("Unexpected request ${request.url}")
+                }
+            }
+            val matcher = ExactMatcher(fake.inlineClient(), "AR", Dispatchers.Unconfined, spotifyArtist = { artistId })
+            return matcher.lookFor(MusicService.SPOTIFY, track) to fetchedArtistPage
+        }
+        assertEquals(ExactMatcher.Match.Found("https://open.spotify.com/track/$artistTrackId", lasting = false) to true, runWithPageCode(503))
+        assertEquals(ExactMatcher.Match.Failed to false, runWithPageCode(429))
+    }
+
+    @Test
+    fun spotifyPicksTheTrackWhoseLengthMatchesTheSource() = runBlocking {
+        val longer = "1longerAAAAAAAAAAAAAAA"
+        val matching = "2matchAAAAAAAAAAAAAAAA"
+        val track = MusicMetadata("Be Her", "Ella Langley, Guest", lengthMs = 200_000)
+        spotifyKnows(listOf(longer, matching), mapOf(
+            longer to spotifyPage(track.title, "Ella Langley · Be Her · Song · 2026", 300),
+            matching to spotifyPage(track.title, "Ella Langley · Be Her · Song · 2026", 200)
+        ))
+        assertEquals("https://open.spotify.com/track/$matching", matcher().find(MusicService.SPOTIFY, track))
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun spotifyWaitsForAMatchingPageWhenAnUnrelatedPageArrivesFirst() = runTest {
+        val other = "1otherAAAAAAAAAAAAAAAA"
+        val right = "2rightAAAAAAAAAAAAAAAA"
+        val track = MusicMetadata("Boston", "Stella Lefty", lengthMs = 170_000)
+        spotifyKnows(listOf(other, right), mapOf(
+            other to spotifyPage("Unrelated Song", "Someone Else · Album · Song · 2020", 170),
+            right to spotifyPage(track.title, "Stella Lefty · Boston · Song · 2026", 170)
+        ))
+        val matcher = ExactMatcher(fake.inlineClient(), "AR", slowRequest(14_000, 3), timeoutMs = 15_000, lookupTime = testScheduler.timeSource)
+        assertEquals("https://open.spotify.com/track/$right", matcher.find(MusicService.SPOTIFY, track))
+        assertEquals(14_000L, testScheduler.currentTime)
+    }
+
+    @Test
+    fun spotifyCollaborationKeepsAFoundTrackAcrossPageOutagesAndStopsOnRateLimits() = runBlocking {
+        val duet = MusicMetadata(
+            "Another Drink", "Marshmello", url = "https://www.deezer.com/track/4098248331",
+            lengthMs = 153_000, isrc = "USUG12602962", explicit = true
+        )
+        val second = "Kelsea Ballerini"
+        val secondArtistId = "3RqBeV12Tt7A8xH3zBDDUF"
+        val failedPage = "1failedAAAAAAAAAAAAAAA"
+        val artistTrack = "3OeZBIb1CsV2rrNNVeiglf"
+        val full = "Marshmello, $second"
+        val embed = FakeSpotify.artistPage("Marshmello,\u00a0$second", Triple(duet.title, artistTrack, 153))
+        suspend fun runMainWithPageCode(code: Int): Pair<ExactMatcher.Match, Boolean> {
+            var fetchedSecondArtist = false
+            spotifyCollaboration(duet, collaboration(duet, second, "Main"), full, failedPage, "", embed)
+            val answer = fake.handler
+            fake.handler = { request ->
+                when (request.url.encodedPath) {
+                    "/track/$failedPage" -> FakeSpotify.html(request, "", code = code)
+                    "/embed/artist/$secondArtistId" -> {
+                        fetchedSecondArtist = true
+                        answer(request)
+                    }
+                    else -> answer(request)
+                }
+            }
+            val matcher = ExactMatcher(fake.inlineClient(), "AR", Dispatchers.Unconfined, spotifyArtist = { name ->
+                secondArtistId.takeIf { name == second }
+            })
+            return matcher.lookFor(MusicService.SPOTIFY, duet) to fetchedSecondArtist
+        }
+        assertEquals(ExactMatcher.Match.Failed to false, runMainWithPageCode(429))
+        assertEquals(ExactMatcher.Match.Found("https://open.spotify.com/track/$artistTrack", lasting = false) to true, runMainWithPageCode(503))
+
+        val featuredFull = "Mary J. Blige, Angie Martinez"
+        spotifyCollaboration(christmasSong, collaboration(christmasSong, "Angie Martinez", "Featured"), featuredFull, failedPage, "")
+        val featuredAnswer = fake.handler
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/track/$failedPage") FakeSpotify.html(request, "", code = 503)
+            else featuredAnswer(request)
+        }
+        assertEquals(ExactMatcher.Match.Failed, matcher().lookFor(MusicService.SPOTIFY, christmasSong))
+    }
+
+    @Test
     fun spotifyFindsNothingWhenListenBrainzKnowsNoneOrNoneIsTheArtists() {
         val song = MusicMetadata("Song", "Band")
         spotifyKnows(emptyList(), emptyMap())

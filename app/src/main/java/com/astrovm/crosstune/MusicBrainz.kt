@@ -111,20 +111,34 @@ internal class MusicBrainz(
         val code = song.isrc?.takeIf { it.isNotBlank() } ?: return null
         val title = song.album?.let(SongNames::normalize)?.takeIf { it.isNotBlank() } ?: return null
         if ((song.lengthMs ?: 0) <= 0 || song.artist.isBlank()) return null
+        val recording = recordingIdFor(song, code) ?: return null
+        return spotifyAlbumOnReleases(recording, title)
+    }
+
+    private suspend fun recordingIdFor(song: MusicMetadata, code: String): String? {
         val wanted = SongNames.artists(song.artist)
-        val recording = recordings("recording:${quoted(song.title)} AND artist:${quoted(song.artist)}", ISRC_RECORDINGS)
-            .filter { code in it.optJSONArray("isrcs").strings() && SongNames.sameVersion(song.title, it.optString("title")) &&
-                credited(it).any(wanted::contains) }
-            .mapNotNull { it.nonBlankString("id") }.distinct().singleOrNull() ?: return null
+        return recordings("recording:${quoted(song.title)} AND artist:${quoted(song.artist)}", ISRC_RECORDINGS)
+            .filter {
+                code in it.optJSONArray("isrcs").strings() && SongNames.sameVersion(song.title, it.optString("title")) &&
+                    credited(it).any(wanted::contains)
+            }
+            .mapNotNull { it.nonBlankString("id") }.distinct().singleOrNull()
+    }
+
+    private suspend fun spotifyAlbumOnReleases(recording: String, title: String): String? {
         val url = "$API/release".toHttpUrl().newBuilder()
             .addQueryParameter("recording", recording).addQueryParameter("inc", "url-rels")
             .addQueryParameter("limit", "100").build()
         return get(url).getJSONArray("releases").objects()
             .filter { it.optString("status") == "Official" && SongNames.normalize(it.optString("title")) == title }
             .flatMap { it.optJSONArray("relations").objects() }
-            .mapNotNull { SPOTIFY_ALBUM.matchEntire(it.optJSONObject("url")?.optString("resource").orEmpty())?.groupValues?.get(1) }
+            .mapNotNull(::spotifyAlbumId)
             .distinct().singleOrNull()
     }
+
+    private fun spotifyAlbumId(relation: JSONObject): String? =
+        MusicLinks.linkFor(relation.optJSONObject("url")?.optString("resource").orEmpty())
+            ?.takeIf { it.service == MusicService.SPOTIFY && it.type == ItemType.ALBUM }?.id
 
     private suspend fun findSpotifyArtist(name: String): String? {
         val search = "$API/artist".toHttpUrl().newBuilder().addQueryParameter("query", "artist:${quoted(name)}").addQueryParameter("limit", "5").build()
@@ -352,7 +366,6 @@ internal class MusicBrainz(
 
         private const val API = "https://musicbrainz.org/ws/2"
         private val SPOTIFY_ARTIST = phoneRegex("""https://open\.spotify\.com/artist/([A-Za-z0-9]{22})""")
-        private val SPOTIFY_ALBUM = phoneRegex("""https://open\.spotify\.com/album/([A-Za-z0-9]{22})""")
         private const val YEAR_DIGITS = 4
 
         /** A song's recordings from its first year whose albums are looked at, to stay inside MusicBrainz's one request a second. */

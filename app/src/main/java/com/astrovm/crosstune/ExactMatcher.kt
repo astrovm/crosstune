@@ -522,16 +522,23 @@ internal class ExactMatcher(
         // Another lookup may have saved the artist's video while this one was waiting for the store.
         saved?.confirmedUrl?.let { return@withLock Lookup(Match.Found(it)) }
         val retry = saved?.retry ?: hold?.let { Retry(it.wallTime) } ?: outage?.retry
-        val earlierUrl = (earlier?.match as? Match.Found)?.url
-        val provisional = saved?.provisionalUrl ?: outage?.url ?: earlierUrl.takeIf { looked.waitForNames }
+        val provisional = provisionalUrl(saved, outage, earlier, looked.waitForNames)
         if (provisional == null && (looked.waitForNames || looked.match == Match.Failed)) {
             waitingAnswer(key, saved, retry, canStart = looked.waitForNames)?.let { return@withLock it }
         }
         // A recovered audio track beats a provisional video even if the video page is now down.
-        val match = if (looked.unsure && provisional != null && !looked.matchedAudio) Match.Found(provisional, lasting = false)
-        else looked.matchAfterOutage(retry != null || earlier != null)
+        val match = resolvedMatch(looked, provisional, retry != null || earlier != null)
         rememberAnswer(key, saved, looked, match, retry, provisional)
     }
+
+    private fun provisionalUrl(saved: SavedAnswer?, outage: SavedAnswer?, earlier: Lookup?, keepEarlier: Boolean): String? {
+        val earlierUrl = (earlier?.match as? Match.Found)?.url
+        return saved?.provisionalUrl ?: outage?.url ?: earlierUrl.takeIf { keepEarlier }
+    }
+
+    private fun resolvedMatch(looked: Looked, provisional: String?, hadOutage: Boolean): Match =
+        if (looked.unsure && provisional != null && !looked.matchedAudio) Match.Found(provisional, lasting = false)
+        else looked.matchAfterOutage(hadOutage)
 
     private suspend fun CacheChanges.nameHold(key: String, saved: SavedAnswer?, outage: SavedAnswer?): NameHold? {
         if (outage?.url != null) return null
@@ -1319,6 +1326,21 @@ internal class ExactMatcher(
 
     /** Deezer lists one artist on a playlist, even when two made the recording. Check the track before asking again. */
     private suspend fun spotifyCollaboration(song: MusicMetadata, lastCall: TimeMark): Answer? {
+        val data = deezerTrackData(song) ?: return null
+        val (other, role) = deezerSecondCredit(data, song.artist) ?: return null
+        val full = "${song.artist}, $other"
+        // A solo page cannot open this collaboration, so it must not start the cutoff for other pages.
+        val pages = spotifyPages(song.copy(artist = full), lastCall) { matchesCollaboration(song, other, it) }
+        // Only a second lead has the song on their artist page. Don't search every contributor's catalogue.
+        val url = pages.songs.firstOrNull()?.url ?: if (role == "Main") {
+            pages.failure?.takeIf(::rateLimited)?.let { throw it }
+            artistsSongs(spotifyArtistId(other)).firstOrNull { matchesCollaboration(song, other, it) }?.url
+        } else null
+        if (url == null) pages.failure?.let { throw it }
+        return pages.answer(url)
+    }
+
+    private suspend fun deezerTrackData(song: MusicMetadata): JSONObject? {
         val code = song.isrc ?: return null
         val length = song.linkLengthMs ?: return null
         val link = song.url?.let(MusicLinks::linkFor) ?: return null
@@ -1326,28 +1348,27 @@ internal class ExactMatcher(
         val data = tried { deezer("track/${link.id}") }.getOrThrow() ?: return null
         if (data.optString("id") != link.id) return null
         val track = MetadataParsers.deezer(data, ItemType.TRACK) ?: return null
-        if (track.isrc != code || track.lengthMs != length || track.explicit != song.explicit ||
-            track.title != song.title || track.artist != song.artist) return null
+        if (!sameDeezerTrack(song, track, code, length)) return null
+        return data
+    }
+
+    private fun sameDeezerTrack(song: MusicMetadata, track: MusicMetadata, code: String, length: Long): Boolean {
+        if (track.isrc != code || track.lengthMs != length || track.explicit != song.explicit) return false
+        return track.title == song.title && track.artist == song.artist
+    }
+
+    private fun deezerSecondCredit(data: JSONObject, artist: String): Pair<String, String>? {
         val credits = data.optJSONArray("contributors").objects()
             .filter { it.optString("role") in setOf("Main", "Featured") }
             .mapNotNull { person -> person.nonBlankString("name")?.let { it to person.optString("role") } }
             .distinctBy { it.first }
-        if (credits.size != 2 || credits.first().first != song.artist) return null
-        val (other, role) = credits.last()
-        val full = "${song.artist}, $other"
-        fun matching(track: MusicMetadata) =
-            track.url != null && track.artist.split(',').map { it.trim() } == listOf(song.artist, other) &&
-                SongNames.sameVersion(song.title, track.title) && asLong(song, track) { it.lengthMs }
-        // A solo page cannot open this collaboration, so it must not start the cutoff for other pages.
-        val pages = spotifyPages(song.copy(artist = full), lastCall, ::matching)
-        // Only a second lead has the song on their artist page. Don't search every contributor's catalogue.
-        val url = pages.songs.firstOrNull()?.url ?: if (role == "Main") {
-            pages.failure?.takeIf(::rateLimited)?.let { throw it }
-            artistsSongs(spotifyArtistId(other)).firstOrNull(::matching)?.url
-        } else null
-        if (url == null) pages.failure?.let { throw it }
-        return pages.answer(url)
+        if (credits.size != 2 || credits.first().first != artist) return null
+        return credits.last()
     }
+
+    private fun matchesCollaboration(song: MusicMetadata, other: String, track: MusicMetadata): Boolean =
+        track.url != null && track.artist.split(',').map { it.trim() } == listOf(song.artist, other) &&
+            SongNames.sameVersion(song.title, track.title) && asLong(song, track) { it.lengthMs }
 
     private suspend fun spotifyArtistId(credit: String): String? =
         SongNames.artistNames(credit).firstOrNull()?.let { spotifyArtist(it) }
