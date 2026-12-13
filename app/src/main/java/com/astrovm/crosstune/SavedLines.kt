@@ -376,7 +376,9 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
         if (playing?.video != true) return 0L
         val lead = videoLead(line, playing) ?: return 0L
         val extra = playing.durationMs?.let { duration -> line.lengthMs?.let { duration - it } }
-        return if (lead in LeadTiming.possible(extra)) lead else 0L
+        // When the words gave no length, the card kept the video's own length. It can still have an intro.
+        val lengthGap = if (extra == 0L && lead > 0L) null else extra
+        return if (lead in LeadTiming.possible(lengthGap)) lead else 0L
     }
 
     private fun videoLead(line: SavedLine, playing: Following): Long? {

@@ -5206,7 +5206,14 @@ internal class MainViewModel(
      * recording the words were opened for, with how long the recording Shazam placed the song in to learn it was, [lengthMs].
      */
     private fun keepLead(song: MusicMetadata, app: Following, lead: Long, lengthMs: Long? = leadLengthMs) {
-        if (!keptFor(song, app)) return
+        if (!keptFor(song, app)) {
+            // A link or an unnamed song can open the words before the player identifies its own video.
+            if (app.video && app.recording != null) {
+                val video = MusicMetadata(song.title, song.artist, recordingId = app.recording, lengthMs = app.durationMs)
+                leadStore.save(video, lead, lengthMs)
+            }
+            return
+        }
         leadStore.save(song, lead, lengthMs)
         if (app.video) leadSavedLines(song, app.appPackage, lead)
     }
