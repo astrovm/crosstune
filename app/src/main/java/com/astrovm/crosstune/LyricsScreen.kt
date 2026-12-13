@@ -2413,7 +2413,18 @@ private fun LyricLines(
     val keys = learning.originalLineKeys.takeIf { it.size == texts.size } ?: remember(texts) { lineKeys(texts) }
     val chords = rememberChords(state.chords, texts)
     val look = WordsLook.on(state.phone)
-    FollowSungLine(list, state.following, active)
+    // Plain text and players without a song clock have no verse to follow.
+    val player = state.following
+    if (timed && player?.timingKnown == true) {
+        val third = with(LocalDensity.current) { 160.dp.roundToPx() }
+        val pausedAt = if (player.clock.playing) null else PausedAt(player.reportedPositionMs ?: player.clock.positionMs, player.clock.positionMs)
+        val scroll = remember { LyricScroll() }
+        LaunchedEffect(active, pausedAt) {
+            val now = SystemClock.elapsedRealtime()
+            TimingLog.note("lit $active at $now pos ${player.clock.positionAt(now)}")
+            if (scroll.follows(active, pausedAt)) list.bringToThird(active, third)
+        }
+    }
     val ahead = rememberLinesAhead(texts, chords, learning, look, page = following == null, centered)
     // Each line fitted to the room a line has, away from the screen, so lines scrolled to are fitted by then.
     var room by remember { mutableIntStateOf(Constraints.Infinity) }
@@ -2473,21 +2484,6 @@ private fun lineTap(
     syncing -> ({ onSyncLine(index) })
     following?.canSeek == true && following.timingKnown -> ({ onSeekLyrics(line.timeMs) })
     else -> null
-}
-
-@Composable
-private fun FollowSungLine(list: LazyListState, following: Following?, active: Int) {
-    val third = with(LocalDensity.current) { 160.dp.roundToPx() }
-    val pausedAt = following?.let {
-        if (it.timingKnown && !it.clock.playing) PausedAt(it.reportedPositionMs ?: it.clock.positionMs, it.clock.positionMs) else null
-    }
-    val clock = following?.clock
-    val scroll = remember { LyricScroll() }
-    LaunchedEffect(active to pausedAt) {
-        val now = SystemClock.elapsedRealtime()
-        TimingLog.note("lit $active at $now pos ${clock?.positionAt(now)}")
-        if (scroll.follows(active, pausedAt)) list.bringToThird(active, third)
-    }
 }
 
 // Adjusting a video's lead leaves the player in place. Closing it leaves the song in place.
