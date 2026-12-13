@@ -152,9 +152,9 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "ListenAlongButton$lambda$2", "(Landroidx/compose/runtime/State;)J",
             "replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::ListenAlongButton$lambda$2")));
 
-        assertTrue(AppMutationExclusions.matches(changedCall(screen, file, "LitButton", "negated conditional")));
-        assertTrue(AppMutationExclusions.matches(changedCall(screen, file, "BreathingButton$lambda$2", "negated conditional")));
-        assertTrue(AppMutationExclusions.matches(changedCall(screen, file, "MenuAction$lambda$0$1", "negated conditional")));
+        // A button's own conditions are left in, as its selected state is one of them: only how it's colored is left out.
+        assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "LitButton", "negated conditional")));
+        assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "BreathingButton$lambda$2", "negated conditional")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "LitButton", "removed call to androidx/compose/material3/IconButtonKt::IconButton")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "BreathingButton$lambda$2", "removed call to androidx/compose/material3/IconKt::Icon-ww6aTOc")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "MenuAction$lambda$0$1", "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
@@ -169,7 +169,6 @@ public class ChangedLinesFactoryTest {
         String layer = "LyricsHeader$lambda$9$2$0";
         assertTrue(AppMutationExclusions.matches(changedCall(screen, file, "LyricsHeader$lambda$2",
             "replaced Boolean return with True for com/astrovm/crosstune/LyricsScreenKt::LyricsHeader$lambda$2")));
-        assertTrue(AppMutationExclusions.matches(changedCall(screen, file, "LyricsHeader$lambda$9$3$0", "negated conditional")));
         assertTrue(AppMutationExclusions.matches(changedCall(screen + "$LyricsHeader$1$1", file, "invokeSuspend",
             "removed call to com/astrovm/crosstune/LyricsScreenKt::access$LyricsHeader$lambda$3")));
         assertTrue(AppMutationExclusions.matches(changedCall(screen, file, layer, "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha")));

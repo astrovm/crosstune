@@ -1,67 +1,67 @@
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	113	Replaced bitwise AND with OR	3
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	113	Replaced bitwise OR with AND	1
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	113	negated conditional	5
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	113	removed call to androidx/compose/runtime/Composer::skipToGroupEnd	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	113	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	113	removed call to androidx/compose/runtime/ComposerKt::traceEventStart	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	113	removed conditional - replaced equality check with false	5
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	114	negated conditional	2
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	114	removed call to androidx/compose/runtime/Composer::endReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	114	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	114	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	114	removed conditional - replaced equality check with false	2
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	115	negated conditional	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	115	removed call to androidx/compose/material3/RadioButtonKt::RadioButton	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	115	removed conditional - replaced equality check with false	1
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	116	negated conditional	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	116	removed call to androidx/compose/runtime/Composer::endReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	116	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	116	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	116	removed conditional - replaced equality check with false	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	117	removed call to androidx/compose/material3/CheckboxKt::Checkbox	1
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	118	negated conditional	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	118	removed call to androidx/compose/runtime/Composer::endReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	118	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	118	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	118	removed conditional - replaced equality check with false	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	120	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	121	removed conditional - replaced equality check with false	1
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	121	negated conditional	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	122	removed call to androidx/compose/runtime/Composer::endReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	122	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	122	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	122	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	123	negated conditional	2
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	123	removed call to androidx/compose/runtime/Composer::endReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	123	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	123	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	123	removed conditional - replaced equality check with false	2
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	124	negated conditional	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	124	removed call to androidx/compose/material3/SwitchKt::Switch	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	124	removed conditional - replaced equality check with false	1
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	125	negated conditional	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	125	removed call to androidx/compose/runtime/Composer::endReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	125	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	125	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	125	removed conditional - replaced equality check with false	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	126	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	127	removed conditional - replaced equality check with false	1
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	127	negated conditional	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	128	removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	128	removed call to androidx/compose/runtime/Composer::endReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	128	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	128	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	129	negated conditional	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	129	removed call to androidx/compose/runtime/Composer::endReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	129	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	129	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	129	removed conditional - replaced equality check with false	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	130	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	131	negated conditional	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	131	removed call to androidx/compose/runtime/Composer::endReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	131	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	131	removed call to androidx/compose/runtime/ComposerKt::traceEventEnd	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	131	removed conditional - replaced equality check with false	1
+AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	132	negated conditional	1
 AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	132	removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope	1
-AndroidPictures.kt:113-132 AndroidPicturesKt::ControlFor	132	removed conditional - replaced equality check with false	1
 AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	170	Replaced bitwise AND with OR	1
+AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	170	negated conditional	3
 AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	170	removed call to androidx/compose/runtime/Composer::skipToGroupEnd	1
 AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	170	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
 AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	170	removed call to androidx/compose/runtime/ComposerKt::traceEventStart	1
-AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	170	removed conditional - replaced equality check with false	3
+AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	171	negated conditional	1
 AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	171	removed call to androidx/compose/material3/SurfaceKt::Surface-T9BRK9s	1
 AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	171	removed call to androidx/compose/runtime/ComposerKt::traceEventEnd	1
-AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	171	removed conditional - replaced equality check with false	1
+AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	174	negated conditional	1
 AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	174	removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope	1
-AndroidPictures.kt:170-174 AndroidPicturesKt::AndroidAppIcon	174	removed conditional - replaced equality check with false	1
 AndroidPictures.kt:172-172 ComposableSingletons$AndroidPicturesKt::lambda__1093355589$lambda$0	172	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
 AndroidPictures.kt:224-224 ComposableSingletons$AndroidPicturesKt::lambda_1444673093$lambda$0	224	removed call to com/astrovm/crosstune/AndroidPicturesKt::AndroidAppIcon	1
 AndroidPictures.kt:277-277 ComposableSingletons$AndroidPicturesKt::lambda__1704756082$lambda$0	277	removed call to com/astrovm/crosstune/AndroidPicturesKt::AndroidAppIcon	1
@@ -75,23 +75,23 @@ ChatGptSignInService.kt:39-39 ChatGptSignInService$Companion::stop	39	replaced b
 ChatGptSignInService.kt:39-39 ChatGptSignInService$Companion::stop	39	replaced boolean return with true for com/astrovm/crosstune/ChatGptSignInService$Companion::stop	1
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	53	Replaced bitwise AND with OR	6
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	53	Replaced bitwise OR with AND	3
+Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	53	negated conditional	8
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	53	removed call to androidx/compose/runtime/Composer::skipToGroupEnd	1
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	53	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
-Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	53	removed conditional - replaced equality check with false	8
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	55	Replaced bitwise AND with OR	1
+Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	55	negated conditional	1
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	55	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerEnd	1
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	55	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerStart	1
-Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	55	removed conditional - replaced equality check with false	1
+Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	56	negated conditional	1
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	56	removed call to kotlin/jvm/internal/Intrinsics::checkNotNullExpressionValue	1
-Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	56	removed conditional - replaced equality check with false	1
+Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	58	negated conditional	2
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	58	removed call to androidx/compose/foundation/ImageKt::Image-5h-nEew	1
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	58	removed call to androidx/compose/runtime/Composer::endReplaceGroup	2
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	58	removed call to androidx/compose/runtime/Composer::startReplaceGroup	2
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	58	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	58	removed call to androidx/compose/runtime/ComposerKt::traceEventEnd	1
-Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	58	removed conditional - replaced equality check with false	2
+Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	59	negated conditional	1
 Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	59	removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope	1
-Choices.kt:53-59 ChoicesKt::PackageIcon-rAjV9yQ	59	removed conditional - replaced equality check with false	1
 Choices.kt:72-72 ChoicesKt::appsToStop	72	changed conditional boundary	1
 Chords.kt:412-414 ChordSheets::letterAt	412	changed conditional boundary	1
 Chords.kt:412-414 ChordSheets::letterAt	414	changed conditional boundary	1
@@ -145,6 +145,7 @@ Feedback.kt:85-85 Report::getProblem	85	replaced return value with null for com/
 FixCenter.kt:502-504 FixCenterKt::FixAll$lambda$0$1	502	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 FixCenter.kt:502-504 FixCenterKt::FixAll$lambda$0$1	504	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 FixCenter.kt:598-602 FixCenterKt::NeedIcon-rAjV9yQ	598	removed call to com/astrovm/crosstune/ChoicesKt::PackageIcon-rAjV9yQ	1
+FixCenter.kt:598-602 FixCenterKt::NeedIcon-rAjV9yQ	599	negated conditional	1
 FixCenter.kt:598-602 FixCenterKt::NeedIcon-rAjV9yQ	600	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
 FixCenter.kt:598-602 FixCenterKt::NeedIcon-rAjV9yQ	602	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 FixCenter.kt:679-679 FixCenterKt::FixStepPage$lambda$5$1$0$0$1	679	removed call to com/astrovm/crosstune/FixCenterKt::NeedIcon-rAjV9yQ	1
@@ -153,21 +154,22 @@ FixCenter.kt:732-733 FixCenterKt::StepButtons$lambda$0$1	733	removed call to and
 FixCenter.kt:761-761 FixCenterKt::bold	761	removed call to com/astrovm/crosstune/FixCenterKt::emphasizeWords	1
 FixCenter.kt:769-769 FixCenterKt::emphasizeWords	769	Replaced integer addition with subtraction	1
 FixCenter.kt:769-769 FixCenterKt::emphasizeWords	769	changed conditional boundary	1
+FixCenter.kt:769-769 FixCenterKt::emphasizeWords	769	negated conditional	1
 FixCenter.kt:769-769 FixCenterKt::emphasizeWords	769	removed call to androidx/compose/ui/text/AnnotatedString$Builder::addStyle	1
-FixCenter.kt:769-769 FixCenterKt::emphasizeWords	769	removed conditional - replaced comparison check with false	1
 FixCenter.kt:831-831 FixCenterKt::followSteps$lambda$1	831	removed call to com/astrovm/crosstune/AndroidPicturesKt::PictureGap	1
 FixCenter.kt:841-841 FixCenterKt::followSteps$lambda$2	841	removed call to com/astrovm/crosstune/AndroidPicturesKt::PictureGap	1
 FixCenter.kt:956-962 FixCenterKt::FloatingGuide$lambda$0	956	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 FixCenter.kt:956-962 FixCenterKt::FloatingGuide$lambda$0	962	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
 FloatingLyrics.kt:246-246 FloatingLyricsKt::FloatingOverApps$lambda$3$2	246	removed call to com/astrovm/crosstune/FloatingLyricsKt::EmptyFloatingPanel	1
 FloatingLyrics.kt:265-265 FloatingLyricsKt::EmptyFloatingPanel	265	Replaced bitwise AND with OR	1
+FloatingLyrics.kt:265-265 FloatingLyricsKt::EmptyFloatingPanel	265	negated conditional	5
 FloatingLyrics.kt:265-265 FloatingLyricsKt::EmptyFloatingPanel	265	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
 FloatingLyrics.kt:265-265 FloatingLyricsKt::EmptyFloatingPanel	265	removed call to androidx/compose/runtime/Composer::skipToGroupEnd	1
 FloatingLyrics.kt:265-265 FloatingLyricsKt::EmptyFloatingPanel	265	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
 FloatingLyrics.kt:265-265 FloatingLyricsKt::EmptyFloatingPanel	265	removed call to androidx/compose/runtime/ComposerKt::traceEventEnd	1
 FloatingLyrics.kt:265-265 FloatingLyricsKt::EmptyFloatingPanel	265	removed call to androidx/compose/runtime/ComposerKt::traceEventStart	1
 FloatingLyrics.kt:265-265 FloatingLyricsKt::EmptyFloatingPanel	265	removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope	1
-FloatingLyrics.kt:265-265 FloatingLyricsKt::EmptyFloatingPanel	265	removed conditional - replaced equality check with false	5
+FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	negated conditional	3
 FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	removed call to androidx/compose/runtime/Composer::endReplaceGroup	2
 FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	removed call to androidx/compose/runtime/Composer::startReplaceGroup	2
 FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
@@ -175,7 +177,6 @@ FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	removed call to a
 FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerStart	1
 FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	removed call to androidx/compose/runtime/ComposerKt::traceEventEnd	1
 FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	removed call to androidx/compose/runtime/ComposerKt::traceEventStart	1
-FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	removed conditional - replaced equality check with false	3
 FloatingLyrics.kt:270-270 FloatingLyricsKt::controlOutline	270	replaced return value with null for com/astrovm/crosstune/FloatingLyricsKt::controlOutline	1
 FloatingLyrics.kt:307-307 ComposableSingletons$FloatingLyricsKt::lambda_1975554855$lambda$0	307	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 FloatingLyrics.kt:308-308 ComposableSingletons$FloatingLyricsKt::lambda_21004624$lambda$0	308	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
@@ -203,10 +204,10 @@ LayerSwipe.kt:56-56 LayerSwipe::getUp	56	replaced return value with null for com
 LayerSwipe.kt:61-61 LayerSwipe::getDistance	61	replaced float return with 0.0f for com/astrovm/crosstune/LayerSwipe::getDistance	1
 LayerSwipe.kt:62-62 LayerSwipe::getFlick	62	replaced float return with 0.0f for com/astrovm/crosstune/LayerSwipe::getFlick	1
 ListeningScreen.kt:57-88 ListeningScreenKt::Waves	57	Replaced bitwise AND with OR	1
+ListeningScreen.kt:57-88 ListeningScreenKt::Waves	57	negated conditional	3
 ListeningScreen.kt:57-88 ListeningScreenKt::Waves	57	removed call to androidx/compose/runtime/Composer::skipToGroupEnd	1
 ListeningScreen.kt:57-88 ListeningScreenKt::Waves	57	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
 ListeningScreen.kt:57-88 ListeningScreenKt::Waves	57	removed call to androidx/compose/runtime/ComposerKt::traceEventStart	1
-ListeningScreen.kt:57-88 ListeningScreenKt::Waves	57	removed conditional - replaced equality check with false	3
 ListeningScreen.kt:57-88 ListeningScreenKt::Waves	59	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
 ListeningScreen.kt:57-88 ListeningScreenKt::Waves	59	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
 ListeningScreen.kt:57-88 ListeningScreenKt::Waves	65	Replaced integer division with multiplication	1
@@ -220,8 +221,8 @@ ListeningScreen.kt:57-88 ListeningScreenKt::Waves	74	removed call to androidx/co
 ListeningScreen.kt:57-88 ListeningScreenKt::Waves	82	removed call to androidx/compose/material3/SurfaceKt::Surface-T9BRK9s	1
 ListeningScreen.kt:57-88 ListeningScreenKt::Waves	82	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerEnd	1
 ListeningScreen.kt:57-88 ListeningScreenKt::Waves	82	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerStart	1
+ListeningScreen.kt:57-88 ListeningScreenKt::Waves	88	negated conditional	1
 ListeningScreen.kt:57-88 ListeningScreenKt::Waves	88	removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope	1
-ListeningScreen.kt:57-88 ListeningScreenKt::Waves	88	removed conditional - replaced equality check with false	1
 ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	77	Replaced float addition with subtraction	1
 ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	77	Replaced float division with multiplication	1
 ListeningScreen.kt:77-79 ListeningScreenKt::Waves$lambda$1$0	77	Replaced float multiplication with division	3
@@ -246,7 +247,7 @@ LyricsScreen.kt:1336-1340 LyricsScreenKt::fadedEdges$lambda$1	1339	Replaced floa
 LyricsScreen.kt:1336-1340 LyricsScreenKt::fadedEdges$lambda$1	1339	removed call to androidx/compose/ui/graphics/drawscope/DrawScope::drawRect-AsUm42w$default	1
 LyricsScreen.kt:1336-1340 LyricsScreenKt::fadedEdges$lambda$1	1340	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedEdges$lambda$1	1
 LyricsScreen.kt:1340-1340 LyricsScreenKt::fadedEdges	1340	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedEdges	1
-LyricsScreen.kt:1355-1360 LyricsScreenKt::fadedAtEdges$lambda$0	1355	removed conditional - replaced equality check with false	2
+LyricsScreen.kt:1355-1360 LyricsScreenKt::fadedAtEdges$lambda$0	1355	negated conditional	2
 LyricsScreen.kt:1355-1360 LyricsScreenKt::fadedAtEdges$lambda$0	1355	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::fadedAtEdges$lambda$0	1
 LyricsScreen.kt:1355-1360 LyricsScreenKt::fadedAtEdges$lambda$0	1356	Replaced float addition with subtraction	1
 LyricsScreen.kt:1355-1360 LyricsScreenKt::fadedAtEdges$lambda$0	1356	Replaced float division with multiplication	1
@@ -262,13 +263,13 @@ LyricsScreen.kt:1725-1725 LyricsScreenKt::StudyMenu$lambda$1	1725	removed call t
 LyricsScreen.kt:1788-1788 LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$0	1788	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$0	1
 LyricsScreen.kt:1808-1808 LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$2	1808	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$2	1
 LyricsScreen.kt:2104-2104 LyricsScreenKt::ListenAlongButton$lambda$1	2104	replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::ListenAlongButton$lambda$1	1
-LyricsScreen.kt:2109-2112 LyricsScreenKt::ListenAlongButton$lambda$3$0	2109	removed conditional - replaced equality check with false	1
+LyricsScreen.kt:2109-2112 LyricsScreenKt::ListenAlongButton$lambda$3$0	2109	negated conditional	1
 LyricsScreen.kt:2109-2112 LyricsScreenKt::ListenAlongButton$lambda$3$0	2110	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleX	1
 LyricsScreen.kt:2109-2112 LyricsScreenKt::ListenAlongButton$lambda$3$0	2111	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleY	1
 LyricsScreen.kt:2109-2112 LyricsScreenKt::ListenAlongButton$lambda$3$0	2112	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ListenAlongButton$lambda$3$0	1
 LyricsScreen.kt:2129-2129 LyricsScreenKt::BreathingButton$lambda$0	2129	replaced float return with 0.0f for com/astrovm/crosstune/LyricsScreenKt::BreathingButton$lambda$0	1
+LyricsScreen.kt:2132-2132 LyricsScreenKt::BreathingButton$lambda$2$0$0$0	2132	negated conditional	1
 LyricsScreen.kt:2132-2132 LyricsScreenKt::BreathingButton$lambda$2$0$0$0	2132	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha	1
-LyricsScreen.kt:2132-2132 LyricsScreenKt::BreathingButton$lambda$2$0$0$0	2132	removed conditional - replaced equality check with false	1
 LyricsScreen.kt:2132-2132 LyricsScreenKt::BreathingButton$lambda$2$0$0$0	2132	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::BreathingButton$lambda$2$0$0$0	1
 LyricsScreen.kt:2153-2153 LyricsScreenKt::LitButton$lambda$0	2153	replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::LitButton$lambda$0	1
 LyricsScreen.kt:2154-2154 LyricsScreenKt::LitButton$lambda$1	2154	replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::LitButton$lambda$1	1
@@ -278,10 +279,10 @@ LyricsScreen.kt:2176-2205 LyricsScreenKt::VisualsMenu$lambda$1	2205	removed call
 LyricsScreen.kt:2249-2249 LyricsScreenKt::MenuAction	2249	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:2271-2271 LyricsScreenKt::MenuSwitch	2271	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2287	Replaced bitwise AND with OR	1
+LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2287	negated conditional	3
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2287	removed call to androidx/compose/runtime/Composer::skipToGroupEnd	1
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2287	removed call to androidx/compose/runtime/ComposerKt::sourceInformation	1
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2287	removed call to androidx/compose/runtime/ComposerKt::traceEventStart	1
-LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2287	removed conditional - replaced equality check with false	3
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2289	Replaced Shift Left with Shift Right	1
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2289	Replaced bitwise OR with AND	2
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2291	removed call to androidx/compose/runtime/Composer::startReplaceGroup	1
@@ -290,8 +291,8 @@ LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2291	removed call to andr
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2291	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerStart	1
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2292	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2299	removed call to androidx/compose/runtime/Composer::endReplaceGroup	1
+LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2301	negated conditional	1
 LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2301	removed call to androidx/compose/runtime/ScopeUpdateScope::updateScope	1
-LyricsScreen.kt:2287-2301 LyricsScreenKt::LoadingLines	2301	removed conditional - replaced equality check with false	1
 LyricsScreen.kt:2289-2289 LyricsScreenKt::LoadingLines$lambda$0	2289	replaced float return with 0.0f for com/astrovm/crosstune/LyricsScreenKt::LoadingLines$lambda$0	1
 LyricsScreen.kt:2641-2644 LyricsScreenKt::LyricLineText$lambda$4$0	2641	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleY	1
 LyricsScreen.kt:2641-2644 LyricsScreenKt::LyricLineText$lambda$4$0	2644	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setCompositingStrategy-aDBOjCE	1
@@ -341,8 +342,8 @@ Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean retur
 Milkdrop.kt:178-178 NativeMilkdrop$Companion::nativeBuffers	178	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop$Companion::nativeBuffers	1
 Milkdrop.kt:178-178 NativeMilkdrop$Companion::nativeBuffers	178	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop$Companion::nativeBuffers	1
 Milkdrop.kt:72-72 NativeMilkdrop::open	72	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::open	1
-Milkdrop.kt:80-81 NativeMilkdrop::start	80	removed conditional - replaced equality check with false	1
-Milkdrop.kt:80-81 NativeMilkdrop::start	81	removed conditional - replaced equality check with false	1
+Milkdrop.kt:80-81 NativeMilkdrop::start	80	negated conditional	1
+Milkdrop.kt:80-81 NativeMilkdrop::start	81	negated conditional	1
 Milkdrop.kt:80-81 NativeMilkdrop::start	81	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::start	1
 Milkdrop.kt:80-81 NativeMilkdrop::start	81	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop::start	1
 Milkdrop.kt:87-87 NativeMilkdrop::size	87	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeResize	1
@@ -362,36 +363,36 @@ Motion.kt:100-100 MotionKt::slideAway$lambda$0	100	replaced int return with 0 fo
 Motion.kt:100-100 MotionKt::slideAway$lambda$1	100	replaced int return with 0 for com/astrovm/crosstune/MotionKt::slideAway$lambda$1	1
 Motion.kt:107-107 MotionKt::swap$lambda$0	107	replaced return value with null for com/astrovm/crosstune/MotionKt::swap$lambda$0	1
 Motion.kt:111-111 MotionKt::fade$lambda$0	111	replaced return value with null for com/astrovm/crosstune/MotionKt::fade$lambda$0	1
+Motion.kt:124-131 MotionKt::pressScale	124	negated conditional	1
 Motion.kt:124-131 MotionKt::pressScale	124	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerEnd	1
 Motion.kt:124-131 MotionKt::pressScale	124	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerStart	1
 Motion.kt:124-131 MotionKt::pressScale	124	removed call to androidx/compose/runtime/ComposerKt::traceEventStart	1
-Motion.kt:124-131 MotionKt::pressScale	124	removed conditional - replaced equality check with false	1
 Motion.kt:124-131 MotionKt::pressScale	125	Replaced Shift Right with Shift Left	1
 Motion.kt:124-131 MotionKt::pressScale	125	Replaced bitwise AND with OR	1
-Motion.kt:124-131 MotionKt::pressScale	127	removed conditional - replaced equality check with false	1
+Motion.kt:124-131 MotionKt::pressScale	127	negated conditional	1
+Motion.kt:124-131 MotionKt::pressScale	131	negated conditional	1
 Motion.kt:124-131 MotionKt::pressScale	131	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerEnd	1
 Motion.kt:124-131 MotionKt::pressScale	131	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerStart	1
 Motion.kt:124-131 MotionKt::pressScale	131	removed call to androidx/compose/runtime/ComposerKt::traceEventEnd	1
-Motion.kt:124-131 MotionKt::pressScale	131	removed conditional - replaced equality check with false	1
 Motion.kt:125-125 MotionKt::pressScale$lambda$0	125	replaced boolean return with false for com/astrovm/crosstune/MotionKt::pressScale$lambda$0	1
 Motion.kt:125-125 MotionKt::pressScale$lambda$0	125	replaced boolean return with true for com/astrovm/crosstune/MotionKt::pressScale$lambda$0	1
 Motion.kt:126-126 MotionKt::pressScale$lambda$1	126	replaced float return with 0.0f for com/astrovm/crosstune/MotionKt::pressScale$lambda$1	1
 Motion.kt:132-134 MotionKt::pressScale$lambda$2$0	132	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleX	1
 Motion.kt:132-134 MotionKt::pressScale$lambda$2$0	133	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleY	1
 Motion.kt:132-134 MotionKt::pressScale$lambda$2$0	134	replaced return value with null for com/astrovm/crosstune/MotionKt::pressScale$lambda$2$0	1
+Motion.kt:139-141 MotionKt::flipWhen	139	negated conditional	1
 Motion.kt:139-141 MotionKt::flipWhen	139	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerEnd	1
 Motion.kt:139-141 MotionKt::flipWhen	139	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerStart	1
 Motion.kt:139-141 MotionKt::flipWhen	139	removed call to androidx/compose/runtime/ComposerKt::traceEventStart	1
-Motion.kt:139-141 MotionKt::flipWhen	139	removed conditional - replaced equality check with false	1
-Motion.kt:139-141 MotionKt::flipWhen	140	removed conditional - replaced equality check with false	1
+Motion.kt:139-141 MotionKt::flipWhen	140	negated conditional	1
+Motion.kt:139-141 MotionKt::flipWhen	141	negated conditional	1
 Motion.kt:139-141 MotionKt::flipWhen	141	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerEnd	1
 Motion.kt:139-141 MotionKt::flipWhen	141	removed call to androidx/compose/runtime/ComposerKt::sourceInformationMarkerStart	1
 Motion.kt:139-141 MotionKt::flipWhen	141	removed call to androidx/compose/runtime/ComposerKt::traceEventEnd	1
-Motion.kt:139-141 MotionKt::flipWhen	141	removed conditional - replaced equality check with false	1
 Motion.kt:140-140 MotionKt::flipWhen$lambda$0	140	replaced float return with 0.0f for com/astrovm/crosstune/MotionKt::flipWhen$lambda$0	1
 Motion.kt:141-141 MotionKt::flipWhen$lambda$1$0	141	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setRotationZ	1
 Motion.kt:141-141 MotionKt::flipWhen$lambda$1$0	141	replaced return value with null for com/astrovm/crosstune/MotionKt::flipWhen$lambda$1$0	1
-Motion.kt:66-66 MotionKt::slide	66	removed conditional - replaced equality check with false	1
+Motion.kt:66-66 MotionKt::slide	66	negated conditional	1
 Motion.kt:67-67 MotionKt::slide$lambda$0	67	Replaced integer division with multiplication	1
 Motion.kt:67-67 MotionKt::slide$lambda$0	67	Replaced integer multiplication with division	1
 Motion.kt:67-67 MotionKt::slide$lambda$0	67	replaced int return with 0 for com/astrovm/crosstune/MotionKt::slide$lambda$0	1
@@ -399,11 +400,11 @@ Motion.kt:68-68 MotionKt::slide$lambda$1	68	Replaced integer division with multi
 Motion.kt:68-68 MotionKt::slide$lambda$1	68	Replaced integer multiplication with division	1
 Motion.kt:68-68 MotionKt::slide$lambda$1	68	removed negation	1
 Motion.kt:68-68 MotionKt::slide$lambda$1	68	replaced int return with 0 for com/astrovm/crosstune/MotionKt::slide$lambda$1	1
-Motion.kt:76-80 MotionKt::rise	76	removed conditional - replaced equality check with false	1
+Motion.kt:76-80 MotionKt::rise	76	negated conditional	1
 Motion.kt:76-80 MotionKt::rise	80	removed call to androidx/compose/animation/ContentTransform::setTargetContentZIndex	1
 Motion.kt:77-77 MotionKt::rise$lambda$0	77	replaced int return with 0 for com/astrovm/crosstune/MotionKt::rise$lambda$0	1
 Motion.kt:80-80 MotionKt::rise$lambda$1	80	replaced int return with 0 for com/astrovm/crosstune/MotionKt::rise$lambda$1	1
-Motion.kt:90-90 MotionKt::slideAlong	90	removed conditional - replaced equality check with false	1
+Motion.kt:90-90 MotionKt::slideAlong	90	negated conditional	1
 Motion.kt:91-91 MotionKt::slideAlong$lambda$0	91	Replaced integer division with multiplication	1
 Motion.kt:91-91 MotionKt::slideAlong$lambda$0	91	Replaced integer multiplication with division	1
 Motion.kt:91-91 MotionKt::slideAlong$lambda$0	91	replaced int return with 0 for com/astrovm/crosstune/MotionKt::slideAlong$lambda$0	1
@@ -484,7 +485,13 @@ SmallKanaTokenizer.kt:310-312 SmallKanaTokenizer::crossingWord	310	Replaced inte
 SmallKanaTokenizer.kt:310-312 SmallKanaTokenizer::crossingWord	311	Replaced integer subtraction with addition	1
 SmallKanaTokenizer.kt:310-312 SmallKanaTokenizer::crossingWord	312	Replaced integer subtraction with addition	1
 SmallKanaTokenizer.kt:326-326 SmallKanaTokenizer::adjectiveCrossing	326	Replaced integer addition with subtraction	1
+SongNames.kt:1117-1117 SongNames::wordsMatch	1117	changed conditional boundary	1
 SongNames.kt:1143-1143 SongNames::titleWordsMatch	1143	changed conditional boundary	1
+SongNames.kt:1193-1193 SongNames::addNote	1193	changed conditional boundary	1
+SongNames.kt:1247-1261 SongNames$RecordingNotes::<init>	1247	negated conditional	1
+SongNames.kt:1247-1261 SongNames$RecordingNotes::<init>	1248	negated conditional	1
+SongNames.kt:1247-1261 SongNames$RecordingNotes::<init>	1261	changed conditional boundary	1
+SongNames.kt:1253-1253 SongNames$RecordingNotes::languageUnknown_delegate$lambda$0	1253	Replaced integer addition with subtraction	1
 SongNames.kt:128-128 SongNames::beginsWith	128	replaced boolean return with true for com/astrovm/crosstune/SongNames::beginsWith	1
 SongNames.kt:1317-1317 SongNames$RecordingNotes::location	1317	Replaced integer addition with subtraction	2
 SongNames.kt:1317-1317 SongNames$RecordingNotes::location	1317	changed conditional boundary	1
@@ -494,7 +501,10 @@ SongNames.kt:1620-1620 SongNames::bracketedGuestEnd	1620	changed conditional bou
 SongNames.kt:1640-1640 SongNames::firstListArtist	1640	changed conditional boundary	1
 SongNames.kt:1652-1652 SongNames::firstBeforeJoiner	1652	changed conditional boundary	1
 SongNames.kt:236-238 SongNames::mayNameEdition	236	changed conditional boundary	1
+SongNames.kt:236-238 SongNames::mayNameEdition	237	negated conditional	1
 SongNames.kt:236-238 SongNames::mayNameEdition	238	changed conditional boundary	3
+SongNames.kt:311-311 SongNames::isSign	311	changed conditional boundary	1
+SongNames.kt:952-952 SongNames$TrailingMarks::<init>	952	changed conditional boundary	2
 SongRecognizers.kt:13-13 SongRecognizer::getPackageName	13	replaced return value with "" for com/astrovm/crosstune/SongRecognizer::getPackageName	1
 SongRecognizers.kt:60-60 RecognizeSongActivity::onCreate	60	removed call to android/app/Activity::onCreate	1
 SungTiming.kt:213-213 SungTiming::foundAgainInstead	213	changed conditional boundary	1

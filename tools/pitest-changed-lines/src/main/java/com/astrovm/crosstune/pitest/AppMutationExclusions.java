@@ -306,15 +306,21 @@ final class AppMutationExclusions {
         place("ShizukuShell.kt", "ShizukuShell", "getRoot", 18, "override val root = false", "9ceff5833344"),
         place("SmallKanaTokenizer.kt", "SmallKanaTokenizer", "adjectiveCrossing", 326, "val first = maxOf(0, at - known.longestSearch + 1)", "b91ea617a91a"),
         place("SmallKanaTokenizer.kt", "SmallKanaTokenizer", "crossingWord", 310, 312, "val limit = maxOf(0, at - known.longestSearch + 1)", "while (first > limit && Readings.isKana(text[first - 1])) f", "f5a557027443"),
+        place("SongNames.kt", "SongNames", "addNote", 1193, "while (notes.isNotEmpty() && notes.last().first >= from) not", "770e6784ecba"),
         place("SongNames.kt", "SongNames", "beginsWith", 128, "private fun CutTitle.beginsWith(at: Int, letter: Char) = at ", "b9615d8ecdff"),
         place("SongNames.kt", "SongNames", "bracketedGuestEnd", 1620, "if (close < 0) return null", "49b9244aab4e"),
         place("SongNames.kt", "SongNames", "firstBeforeJoiner", 1652, "for (at in 1 until read.length) {", "2a5613fe3fcb"),
         place("SongNames.kt", "SongNames", "firstListArtist", 1640, "for (at in (firstContent + 1) until lastContent) {", "1b4da2f5d6ec"),
+        place("SongNames.kt", "SongNames", "isSign", 311, "if (code < ASCII_END || Character.isWhitespace(code) || isLe", "f27f02d00f4f"),
         place("SongNames.kt", "SongNames", "mayNameEdition", 236, 238, "if (letter.code > 127) return true", "wordStart = letter !in 'a'..'z' && letter !in 'A'..'Z' && le", "c684e2484311"),
         place("SongNames.kt", "SongNames", "titleWordsMatch", 1143, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
+        place("SongNames.kt", "SongNames", "wordsMatch", 1117, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "<init>", 1247, 1261, "private val lastWord = IntArray(tokens.size + 1) { -1 }", "for (at in 0..text.length) {", "5e08543ea89e"),
         place("SongNames.kt", "SongNames$RecordingNotes", "descriptor", 1322, "if (ending <= first || tokens[ending].letters !in NOTE_ENDS)", "0684a4c42a0a"),
         place("SongNames.kt", "SongNames$RecordingNotes", "language", 1336, "return version > first && versionLabels[version] && language", "c2074310e8b3"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "languageUnknown_delegate$lambda$0", 1253, "for (i in tokens.indices) counts[i + 1] = counts[i] + if (kn", "b67e80608a5f"),
         place("SongNames.kt", "SongNames$RecordingNotes", "location", 1317, "private fun location(lead: Int, end: Int) = lead + 2 < end &", "d09fbd883bae"),
+        place("SongNames.kt", "SongNames$TrailingMarks", "<init>", 952, "for (at in text.indices.reversed()) stop[at] = if (text[at] ", "c8e5d523f5c2"),
         place("SongRecognizers.kt", "RecognizeSongActivity", "onCreate", 60, "super.onCreate(savedInstanceState)", "eb4f52b99eca"),
         place("SongRecognizers.kt", "SongRecognizer", "getPackageName", 13, "internal data class SongRecognizer(val packageName: String, ", "37be369d7295"),
         place("SungTiming.kt", "SpokenWords", "plain", 65, "if (letter < '\\u0250') Normalizer.normalize(letter.toString(", "78f00648ca05"),
@@ -369,7 +375,7 @@ final class AppMutationExclusions {
                 method.equals("FixAll$lambda$0$1") && appIcon(change) ||
                 method.equals("FixAll$lambda$0$1") && change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
                 // A need's icon only pictures what its title already names, in the list and on its page.
-                method.equals("NeedIcon-rAjV9yQ") && (change.equals("negated conditional") || appIcon(change) ||
+                method.equals("NeedIcon-rAjV9yQ") && (change.equals("negated conditional") && mutation.getLineNumber() == 599 || appIcon(change) ||
                     change.equals(CALL + "com/astrovm/crosstune/ChoicesKt::PackageIcon-rAjV9yQ") ||
                     change.equals(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ")) ||
                 method.startsWith("FixStepPage$lambda$") && change.equals(CALL + "com/astrovm/crosstune/FixCenterKt::NeedIcon-rAjV9yQ");
@@ -559,13 +565,31 @@ final class AppMutationExclusions {
                 case "descriptor" -> change.equals(boundary) && line == 1322;
                 // No language is named "version" or "ver", so a note's one word is never both.
                 case "language" -> change.equals(boundary) && line == 1336;
+                // lastWord and possessive keep -1 at 0 only for a place before the first word. Left 0 instead, it's still
+                // at or before any first word, `ending <= first` and `version > first` read the same, and `owner ==
+                // first + 1` holds for neither. And a word lastWord gives as 0 when `ending >= first` is a number, never
+                // a recording's end. Only an empty text skips the loop over its places, and it has no word whose start
+                // reads nonspace at 0.
+                case "<init>" -> change.equals("negated conditional") && (line == 1247 && index == 376 || line == 1248 && index == 409)
+                    || change.equals(boundary) && line == 1261 && index == 473;
+                // Its counts are only compared for being equal: counted down, two places' counts are equal just when no
+                // unknown word is between them, as counted up.
+                case "languageUnknown_delegate$lambda$0" -> change.equals("Replaced integer addition with subtraction") && line == 1253 && index == 55;
                 default -> false;
             };
         }
+        // Where what follows each place stops is read only past an em dash, at 1 or later. The loop's last pass, and a
+        // one-letter text's only one, set it at 0 alone.
+        if (owner.equals("com/astrovm/crosstune/SongNames$TrailingMarks")) return method.equals("<init>") && change.equals(boundary) && line == 952;
         if (!owner.equals("com/astrovm/crosstune/SongNames")) return false;
         return switch (method) {
             // Word sets of one size that hold each other are equal, so which is called the shorter changes nothing.
             case "titleWordsMatch" -> change.equals(boundary) && line == 1143;
+            case "wordsMatch" -> change.equals(boundary) && line == 1117;
+            // U+0080 is a control: no letter, digit or space, and dropped by normalize read either way, so it's no sign.
+            case "isSign" -> change.equals(boundary) && line == 311;
+            // Each bracket that opens starts one note at most, so no note starts where the one before it did.
+            case "addNote" -> change.equals(boundary) && line == 1193;
             // It only saves work: each caller then matches a pattern, or letters, that needs that letter first at that place.
             case "beginsWith" -> change.startsWith("replaced boolean return with true") && line == 128;
             // A quick look that only rules a tag out, as the full pattern decides: looking on more often finds the same.
@@ -762,8 +786,6 @@ final class AppMutationExclusions {
         // The bar's tools: the microphone beating and its lit ground, a tool breathing while what it brings is on its way, and the
         // colors of a lit tool or a menu row's value. Each tool's selected state, description and action stay in scope.
         if (BAR_TOOL_LOOKS.contains(method)) return true;
-        if ((method.equals("LitButton") || method.equals("BreathingButton$lambda$2") || method.equals("MenuAction$lambda$0$1")) &&
-            change.equals("negated conditional")) return true;
         // The lines' rows keep nothing of their own, as the sheet holds what's checked, so their keys change nothing.
         return (method.equals("ChooseLinesSheet$lambda$17$0$1$0$0") || method.equals("ChooseLinesSheet$lambda$17$0$1$0$2")) &&
             change.equals("replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::" + method);
@@ -775,8 +797,7 @@ final class AppMutationExclusions {
         // Which way the next song slides in: the side the last went out to, or in place when it wasn't swiped.
         if (owner.equals(screen) && (method.equals("LyricsHeader$lambda$2") && (change.equals("replaced Boolean return with False for " + screen + "::" + method) ||
                 change.equals("replaced Boolean return with True for " + screen + "::" + method)) ||
-            method.equals("LyricsHeader$lambda$8$0") && change.equals(CALL + screen + "::LyricsHeader$lambda$3") ||
-            method.equals("LyricsHeader$lambda$9$3$0") && change.equals("negated conditional"))) return true;
+            method.equals("LyricsHeader$lambda$8$0") && change.equals(CALL + screen + "::LyricsHeader$lambda$3"))) return true;
         if (owner.equals(screen + "$LyricsHeader$1$1") && method.equals("invokeSuspend") && change.equals(CALL + screen + "::access$LyricsHeader$lambda$3")) return true;
         // How faint the song gets as it's swiped. Where it moves, and what's skipped, stay in scope.
         if (owner.equals(screen) && method.equals("LyricsHeader$lambda$9$2$0") && (change.equals("Replaced float division with multiplication") ||

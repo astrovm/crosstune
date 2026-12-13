@@ -36,6 +36,14 @@ class SongNamesLeadArtistTest {
     }
 
     @Test(timeout = 2_000)
+    fun aCreditIsReadOnPastEachNameItHolds() {
+        // The reading goes on after each name, the whole artist's too: from before a name, or from it again, it would
+        // fail or never end.
+        assertEquals(setOf("simon"), SongNames.artists("Simon", "Other"))
+        assertEquals(setOf("earthwindfire", "guest", "earthwindfireguest"), SongNames.artists("Earth, Wind & Fire & Guest", "Earth, Wind & Fire"))
+    }
+
+    @Test(timeout = 2_000)
     fun anAmpersandWithAnAccentOnItSplitsNoArtists() {
         assertEquals("Artist", SongNames.leadArtist("Artist & Other"))
         assertNull(SongNames.leadArtist("Artist &́ Other"))

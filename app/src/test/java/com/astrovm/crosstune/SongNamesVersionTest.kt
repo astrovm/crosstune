@@ -4,9 +4,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 
 class SongNamesVersionTest {
+    /** A change that loops for good fails a test here in seconds, not at the mutation run's far longer limit. */
+    @get:Rule
+    val timeout: Timeout = Timeout.seconds(10)
 
     @Test
     fun aTitleThatSaysItsACoverNamesItsSong() {
@@ -295,6 +300,19 @@ class SongNamesVersionTest {
         assertFalse(SongNames.wholeTitle("Song - From Paris", "Song"))
         assertTrue(SongNames.wholeTitle("Song - Made Famous By Elvis", "Song"))
         assertFalse(SongNames.wholeTitle("Song - Made Famous By", "Song"))
+        // A language's version, with no word notes don't know between the language and "Version".
+        assertTrue(SongNames.wholeTitle("Song - Spanish Version", "Song"))
+        assertFalse(SongNames.wholeTitle("Song - Spanish Love Version", "Song"))
+    }
+
+    @Test
+    fun aTitleIsComparedByTheWordsLeftOfIt() {
+        // A word with a number in it is still read in Latin letters, so its accent doesn't count.
+        assertTrue(SongNames.wholeTitle("Café2", "Cafe2"))
+        // A file's number and a dash with nothing after them leave no title, not one named "01".
+        assertFalse(SongNames.wholeTitle("01 -", "01"))
+        // A bracket that opens the title and never closes holds a note, so no word of a title is left either.
+        assertFalse(SongNames.wholeTitle("(Live", "Live"))
     }
 
     @Test

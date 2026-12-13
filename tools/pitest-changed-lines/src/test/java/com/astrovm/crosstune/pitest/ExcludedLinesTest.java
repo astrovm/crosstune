@@ -48,11 +48,19 @@ public class ExcludedLinesTest {
         {"SmallKanaTokenizer.kt", "310", "val limit = maxOf(0, at - known.longestSearch + 1)"},
         {"SmallKanaTokenizer.kt", "311", "var first = at - 1"},
         {"SmallKanaTokenizer.kt", "312", "while (first > limit && Readings.isKana(text[first - 1])) first--"},
+        {"SongNames.kt", "1117", "if (ours.size <= theirs.size) ours to theirs"},
         {"SongNames.kt", "1143", "if (ours.size <= theirs.size) ours to theirs"},
+        {"SongNames.kt", "1193", "notes.last().first >= from"},
+        {"SongNames.kt", "1247", "private val lastWord = IntArray(tokens.size + 1) { -1 }"},
+        {"SongNames.kt", "1248", "private val possessive = IntArray(tokens.size + 1) { -1 }"},
+        {"SongNames.kt", "1253", "counts[i + 1] = counts[i] + if (known(i) || languages[i]) 0 else 1"},
+        {"SongNames.kt", "1261", "for (at in 0..text.length)"},
         {"SongNames.kt", "128", "at < end && readsAs(this[at], letter)"},
         {"SongNames.kt", "236", "if (letter.code > 127) return true"},
         {"SongNames.kt", "237", "if (wordStart && letter.lowercaseChar() in \"amorst\") return true"},
         {"SongNames.kt", "238", "wordStart = letter !in 'a'..'z' && letter !in 'A'..'Z' && letter !in '0'..'9'"},
+        {"SongNames.kt", "311", "if (code < ASCII_END || Character.isWhitespace(code)"},
+        {"SongNames.kt", "952", "for (at in text.indices.reversed()) stop[at]"},
         {"SongNames.kt", "1317", "lead + 2 < end && places[lead + 1]"},
         {"SongNames.kt", "1322", "if (ending <= first || tokens[ending].letters !in NOTE_ENDS) return false"},
         {"SongNames.kt", "1336", "return version > first && versionLabels[version] && languages[first]"},
@@ -112,6 +120,7 @@ public class ExcludedLinesTest {
         {"ExactMatcher.kt", "2526", "if (start < 1 || !isPatternSpace(this[start - 1])"},
         {"ExactMatcher.kt", "1681", "if (videoNamesDifferentEdition(row.name, names)) return false"},
         {"ExactMatcher.kt", "3060", "if (open < 1 || !title.endsWith(')')) return title"},
+        {"FixCenter.kt", "599", "} else if (need == Need.Links) {"},
         {"ExactMatcher.kt", "3061", "if (!title[open - 1].isWhitespace()) return title"},
         {"ExactMatcher.kt", "3063", "if (')' in credit) return title"},
     };
@@ -214,8 +223,8 @@ public class ExcludedLinesTest {
     }
 
     /**
-     * Every mutant PIT makes, with the mutators it runs (its defaults), of the classes the Kotlin compiler writes for the
-     * debug build: the app has no Java, so they're all the app's code PIT mutates. A rule that matches one outside its
+     * Every mutant PIT makes, with the mutators it runs when the build names none, of the classes the Kotlin compiler
+     * writes for the debug build: the app has no Java, so they're all the app's code PIT mutates. A rule that matches one outside its
      * places matches other code than it was written for, as a lambda's or a singleton's name went to other code; a place
      * that leaves nothing out is for code that's gone; and what each place leaves out is held to excluded-mutants.tsv,
      * so a mutant a rule newly leaves out, as of code added inside a place, fails here till it's looked at and listed.
@@ -227,7 +236,9 @@ public class ExcludedLinesTest {
         Path app = Path.of(System.getProperty("appSources"));
         Path classes = Path.of(System.getProperty("appClasses"));
         assertEquals("", stale(Path.of(System.getProperty("appCompiled")), Path.of(System.getProperty("appInputsNow")), classes));
-        Mutater mutater = new GregorEngineFactory().createEngine(EngineArguments.arguments().withMutators(List.of("DEFAULTS")))
+        // The app names no mutators, and PIT then negates conditions. Its group named DEFAULTS removes them instead, so it
+        // would hold the rules for negated conditions to nothing.
+        Mutater mutater = new GregorEngineFactory().createEngine(EngineArguments.arguments().withMutators(List.of()))
             .createMutator(new ClassPathByteArraySource(new ClassPath(new DirectoryClassPathRoot(classes.toFile()))));
         Map<String, Integer> lengths = new HashMap<>();
         List<String> astray = new ArrayList<>();

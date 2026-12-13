@@ -1194,7 +1194,7 @@ internal object SongNames {
         notes.addLast(from until until)
     }
 
-    private data class NoteToken(val start: Int, val end: Int, val letters: String)
+    private data class NoteToken(val start: Int, val letters: String)
 
     /** A recording label with only known words, such as "Live 2024" or "Radio Edit". */
     internal fun isRecordingLabel(text: String): Boolean = RecordingNotes(text).isLabel()
@@ -1216,7 +1216,7 @@ internal object SongNames {
             val token = text.substring(start, at)
             // ASCII letters and digits need no decomposition or mark removal.
             val letters = if (token.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' }) token.lowercase(Locale.ROOT) else normalize(token)
-            words += NoteToken(start, at, letters)
+            words += NoteToken(start, letters)
         }
         return words
     }
