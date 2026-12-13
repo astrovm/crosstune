@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectableValue
 import androidx.compose.ui.platform.ValueElement
 import androidx.compose.ui.platform.isDebugInspectorInfoEnabled
@@ -134,6 +135,14 @@ class ReturningFocusTest {
         compose.onNodeWithTag("button").assertIsFocused()
         compose.runOnIdle { target = null }
         compose.runOnIdle { assertFalse(next.requestFocus()) }
+    }
+
+    @Test
+    fun aButtonUpdatedBeforeItJoinsTheScreenIsNotYetATarget() {
+        fun <N : Modifier.Node> update(element: ModifierNodeElement<N>) = element.update(element.create())
+        val target = RemoteTarget()
+        update(target.modifier as ModifierNodeElement<*>)
+        assertFalse(target.attached)
     }
 
     @Test

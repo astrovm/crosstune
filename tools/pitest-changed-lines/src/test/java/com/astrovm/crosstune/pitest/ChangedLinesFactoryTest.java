@@ -236,7 +236,7 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "RubyLine_jA1GFJw$lambda$7$0$2", "replaced return value with null for " + screen + "::RubyLine_jA1GFJw$lambda$7$0$2")));
 
         String singletons = "com/astrovm/crosstune/ComposableSingletons$LyricsScreenKt";
-        String songsLike = "lambda__688929502$lambda$0";
+        String songsLike = "lambda_456252034$lambda$0";
         assertTrue(AppMutationExclusions.matches(changedCall(singletons, file, songsLike, "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc")));
         assertFalse(AppMutationExclusions.matches(changedCall(singletons, file, songsLike, "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
         String translation = "lambda__2020745791$lambda$0";
@@ -446,7 +446,7 @@ public class ChangedLinesFactoryTest {
         String icon = "removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc";
         String label = "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk";
         String progress = "removed call to androidx/compose/material3/ProgressIndicatorKt::CircularProgressIndicator";
-        assertTrue(AppMutationExclusions.matches(changedCall(singleton, file, "lambda__799765584$lambda$0", "()V", icon)));
+        assertTrue(AppMutationExclusions.matches(changedCall(singleton, file, "lambda_1839583395$lambda$0", "()V", icon)));
         assertFalse(AppMutationExclusions.matches(changedCall(singleton, file, "lambda__1982783119$lambda$0", "()V", label)));
         assertTrue(AppMutationExclusions.matches(changedCall(owner, file, "SendDialog$lambda$2$1", "()V", icon)));
         assertFalse(AppMutationExclusions.matches(changedCall(owner, file, "SendDialog$lambda$2$1", "()V", label)));
