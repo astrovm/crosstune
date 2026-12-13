@@ -260,9 +260,9 @@ internal fun SettingSwitch(
     LabelAndValue(
         label = {
             Column {
-                LabelText(label, style = MaterialTheme.typography.bodyLarge)
+                SettingLabel(label, style = MaterialTheme.typography.bodyLarge)
                 description?.let {
-                    LabelText(
+                    SettingLabel(
                         text = it,
                         style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                         modifier = Modifier.padding(top = 2.dp)

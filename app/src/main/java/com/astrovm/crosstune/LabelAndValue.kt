@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.MultiContentMeasurePolicy
@@ -133,7 +134,16 @@ private class MarkedValuePolicy(private val oneLine: Int) : MultiContentMeasureP
 /** A value in the largest size that keeps its words whole. Screen readers get the original text, not its layout hints. */
 @Composable
 internal fun FittedValueText(value: String, style: TextStyle, room: Int) {
-    val measured = remember(value) { if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) joinValueWords(value) else value }
+    FittedWords(value, style.copy(color = MaterialTheme.colorScheme.primary), room, Modifier.testTag(MENU_VALUE_TAG))
+}
+
+// Android 13 introduced phrase breaks, but older versions with that option still split Korean words.
+private fun needsKoreanBreaks(text: String) =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA && text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL }
+
+@Composable
+private fun FittedWords(value: String, style: TextStyle, room: Int, modifier: Modifier) {
+    val measured = remember(value) { if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || needsKoreanBreaks(value)) joinValueWords(value) else value }
     val fitted = rememberValueStyle(measured, style, room)
     val measurer = rememberTextMeasurer()
     val drawn = remember(value, measured, measurer, fitted, room) {
@@ -143,7 +153,7 @@ internal fun FittedValueText(value: String, style: TextStyle, room: Int) {
             valueAtBreaks(value, measured, lines)
         }
     }
-    Text(text = drawn, style = fitted, color = MaterialTheme.colorScheme.primary, modifier = Modifier.testTag(MENU_VALUE_TAG))
+    Text(text = drawn, style = fitted, modifier = modifier)
 }
 
 /**
@@ -178,12 +188,41 @@ private val STACKED_GAP = 2.dp
  */
 @Composable
 internal fun LabelText(text: String, style: TextStyle, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = style.copy(hyphens = Hyphens.Auto, lineBreak = valueLineBreak(text, style)),
-        autoSize = LabelSize(style),
-        modifier = modifier
-    )
+    Text(text = text, style = style.copy(hyphens = Hyphens.Auto), modifier = modifier)
+}
+
+/** Fit Settings labels in their row. Other screens keep their own text sizes. */
+@Composable
+internal fun SettingLabel(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    if (needsKoreanBreaks(text)) {
+        val widthOf = rememberTextWidth()
+        val widths = remember(text, style, widthOf) {
+            LabelWidths(text.split(' ').maxOf { widthOf(it, style) }, widthOf(text, style))
+        }
+        Layout(modifier = modifier, measurePolicy = widths, content = {
+            BoxWithConstraints(propagateMinConstraints = true) {
+                FittedWords(text, style, constraints.maxWidth, Modifier)
+            }
+        })
+    } else {
+        Text(
+            text = text,
+            style = style.copy(hyphens = Hyphens.Auto, lineBreak = valueLineBreak(text, style)),
+            autoSize = LabelSize(style),
+            modifier = modifier
+        )
+    }
+}
+
+/** A row asks how much space to leave before the label knows its width. BoxWithConstraints cannot answer that itself. */
+private class LabelWidths(private val word: Int, private val whole: Int) : MeasurePolicy {
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = word
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int) = whole
+
+    override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val label = measurables.single().measure(constraints)
+        return layout(label.width, label.height) { label.placeRelative(0, 0) }
+    }
 }
 
 /** Fit the actual lines between words without shrinking the label below its size at the usual font. */

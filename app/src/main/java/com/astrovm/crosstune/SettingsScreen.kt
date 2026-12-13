@@ -238,8 +238,8 @@ private fun ExactReminderRow(state: UiState, onClick: () -> Unit) {
         LabelAndValue(
             label = {
                 Column {
-                    LabelText(stringResource(R.string.practice_reminder_exact), style = MaterialTheme.typography.bodyLarge)
-                    LabelText(
+                    SettingLabel(stringResource(R.string.practice_reminder_exact), style = MaterialTheme.typography.bodyLarge)
+                    SettingLabel(
                         stringResource(R.string.practice_reminder_late),
                         style = MaterialTheme.typography.bodySmall.copy(color = MaterialTheme.colorScheme.onSurfaceVariant),
                         modifier = Modifier.padding(top = 2.dp)
@@ -376,7 +376,7 @@ private fun ReportRow() {
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        LabelText(stringResource(R.string.report_problem), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        SettingLabel(stringResource(R.string.report_problem), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         AppIcon(R.drawable.ic_feedback, contentDescription = null, modifier = Modifier.size(20.dp))
     }
     if (reporting) ReportDialog(Report(appVersion()), onDismiss = { reporting = false }, opener = reportRow)
@@ -421,7 +421,7 @@ private fun AboutPage(scroll: ScrollState, onBack: () -> Unit, onOpen: (String?)
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LabelAndValue(label = { LabelText(stringResource(R.string.settings_version), style = MaterialTheme.typography.bodyLarge) }, modifier = Modifier.weight(1f)) {
+                LabelAndValue(label = { SettingLabel(stringResource(R.string.settings_version), style = MaterialTheme.typography.bodyLarge) }, modifier = Modifier.weight(1f)) {
                     Text(text = appVersion(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
@@ -432,7 +432,7 @@ private fun AboutPage(scroll: ScrollState, onBack: () -> Unit, onOpen: (String?)
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                LabelText(stringResource(R.string.privacy_policy), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                SettingLabel(stringResource(R.string.privacy_policy), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 AppIcon(R.drawable.ic_open_in_new, contentDescription = null, modifier = Modifier.size(20.dp))
             }
             PageRow(stringResource(R.string.settings_licenses), opener(LICENSES_PAGE), onOpen = { onOpen(LICENSES_PAGE) })
@@ -636,7 +636,7 @@ private const val VISUALS_PAGE = "visuals"
 private fun VisualsListRow(settings: VisualsSettings, modifier: Modifier, onOpen: () -> Unit) {
     val names = presetNames()
     LabelAndValue(
-        label = { LabelText(stringResource(R.string.settings_visuals_title), style = MaterialTheme.typography.bodyLarge) },
+        label = { SettingLabel(stringResource(R.string.settings_visuals_title), style = MaterialTheme.typography.bodyLarge) },
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         SummaryValue(stringResource(R.string.visuals_list_summary, names.count(settings::shows), names.size), mark = null)
@@ -691,7 +691,7 @@ private fun StepsRow(
     Column(modifier = modifier.fillMaxWidth().padding(start = inset, end = inset, top = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (icon != null) AppIcon(icon, contentDescription = null, modifier = Modifier.padding(end = 12.dp).size(22.dp))
-            LabelAndValue(label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) }, modifier = Modifier.weight(1f)) {
+            LabelAndValue(label = { SettingLabel(label, style = MaterialTheme.typography.bodyLarge) }, modifier = Modifier.weight(1f)) {
                 Text(shown, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
             }
         }
@@ -717,10 +717,10 @@ private fun PageRow(label: String, modifier: Modifier, value: String? = null, on
     ) {
         // Measure the arrow first. An address that cannot fit beside the name goes under it.
         if (value == null) {
-            LabelText(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            SettingLabel(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         } else {
             LabelAndValue(
-                label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
+                label = { SettingLabel(label, style = MaterialTheme.typography.bodyLarge) },
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
@@ -747,7 +747,7 @@ private const val SOURCES_PAGE = "sources"
 internal fun SourcesRow(sources: List<SourceSettings>, modifier: Modifier, onOpen: () -> Unit) {
     val trouble = sources.firstNotNullOfOrNull { it.trouble() }
     LabelAndValue(
-        label = { LabelText(stringResource(R.string.settings_links_title), style = MaterialTheme.typography.bodyLarge) },
+        label = { SettingLabel(stringResource(R.string.settings_links_title), style = MaterialTheme.typography.bodyLarge) },
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
         SummaryValue(
@@ -1296,7 +1296,7 @@ internal fun VisualRow(name: String, settings: VisualsSettings, canTurnOff: Bool
             label = {
                 Column {
                     // Similar preset names can differ only at their ends.
-                    LabelText(name, style = MaterialTheme.typography.bodyLarge)
+                    SettingLabel(name, style = MaterialTheme.typography.bodyLarge)
                     if (name in settings.heavy) HeavyNote()
                 }
             },
@@ -1534,7 +1534,7 @@ private fun MenuRow(
     val room = (FOCUS_RING_ROOM - inset).coerceAtLeast(0.dp)
     Box(Modifier.fillMaxWidth().ringRoom(room) { clickable(role = Role.Button) { expanded = true }.then(modifier) }) {
         LabelAndValue(
-            label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
+            label = { SettingLabel(label, style = MaterialTheme.typography.bodyLarge) },
             modifier = Modifier.padding(horizontal = inset, vertical = 16.dp)
         ) {
             Box {
@@ -1583,7 +1583,7 @@ private fun PaletteRow(selected: Palette, onSelect: (Palette) -> Unit) {
     val context = LocalContext.current
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
         // The picked one by name, as the other rows say theirs, since a swatch alone doesn't say it.
-        LabelAndValue(label = { LabelText(stringResource(R.string.setting_color), style = MaterialTheme.typography.bodyLarge) }) {
+        LabelAndValue(label = { SettingLabel(stringResource(R.string.setting_color), style = MaterialTheme.typography.bodyLarge) }) {
             SummaryValue(stringResource(selected.labelRes), mark = null)
         }
         // All in sight, spread across the row, onto another only on a screen too narrow for them.
@@ -1917,7 +1917,7 @@ private fun SourcePage(
 private fun NotAllowedRow(fixing: Boolean, actions: ScreenActions) {
     Row(modifier = Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         LabelAndValue(
-            label = { LabelText(stringResource(R.string.setup_not_allowed), style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.error)) },
+            label = { SettingLabel(stringResource(R.string.setup_not_allowed), style = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.error)) },
             modifier = Modifier.weight(1f)
         ) {
             OneTapButton(stringResource(R.string.allow_button), actions.onAllowLinks, fixing = fixing)

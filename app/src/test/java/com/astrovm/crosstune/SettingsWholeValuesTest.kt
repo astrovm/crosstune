@@ -1,5 +1,8 @@
 package com.astrovm.crosstune
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -52,16 +55,37 @@ class SettingsWholeValuesTest {
     }
 
     @Test
+    @Config(sdk = [26, 33, 34, 36])
     fun theSpotifySwitchKeepsItsKoreanWordsAndParticlesWhole() {
         RuntimeEnvironment.setQualifiers("ko-w240dp-h800dp-420dpi")
         RuntimeEnvironment.setFontScale(2f)
-        val label = "Spotify 다음 곡을 위해 화면 켜기"
-        val hint = "곡이 끝날 때마다 화면을 켜서 Spotify가 다음 곡을 재생하게 해요."
+        val label = testApp.getString(R.string.setting_wakes_for_next_song)
+        val hint = testApp.getString(R.string.setting_wakes_for_next_song_description)
+        assertTrue("Spotify가" in hint)
         compose.setContent {
             CrosstuneTheme { SettingSwitch(label, hint, true, {}) }
         }
         checkBreaks(label)
         checkBreaks(hint)
+    }
+
+    @Test
+    @Config(sdk = [26, 32, 33, 34])
+    fun aMixedLanguageListKeepsEachNameWholeAtTheUsualSize() {
+        RuntimeEnvironment.setQualifiers("ja-w200dp-h800dp-864dpi")
+        RuntimeEnvironment.setFontScale(1f)
+        compose.setContent {
+            CrosstuneTheme {
+                Box(Modifier.padding(12.dp)) {
+                    UntranslatedRow(setOf("nl", "ja", "ko")) {}
+                }
+            }
+        }
+        val value = "Nederlands, 日本語, 한국어"
+        checkBreaks(value)
+        val drawn = layoutOf(value)
+        for (name in value.split(", ")) assertTrue(linesOf(drawn).toString(), linesOf(drawn).any { name in it })
+        for (i in value.indices) if (value[i].isLetter()) assertTrue("no ink at $i", drawn.getBoundingBox(i).width > 0)
     }
 
     private fun checkBreaks(text: String) {

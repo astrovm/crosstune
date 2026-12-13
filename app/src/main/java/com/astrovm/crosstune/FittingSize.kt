@@ -75,19 +75,13 @@ internal fun valueSize(value: String, style: TextStyle, room: Int, fontScale: Fl
 /** Whether some of a [text] is in a script Android breaks a line inside of, as the room runs out: Han, Hangul, Hiragana and Katakana. */
 internal fun isBrokenBetweenLetters(text: String): Boolean = text.codePoints().anyMatch { Character.UnicodeScript.of(it) in BROKEN_BETWEEN_LETTERS }
 
-private val JOINED_SCRIPTS = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA)
-private val BROKEN_BETWEEN_LETTERS = JOINED_SCRIPTS + Character.UnicodeScript.HANGUL
+private val BROKEN_BETWEEN_LETTERS = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.HANGUL)
 
 internal const val WORD_JOINER = '\u2060'
 
-/** On Android without phrase breaks, give its line breaker the word boundaries it is missing. Hangul keeps its existing layout. */
-internal fun joinValueWords(value: String): String =
-    // A Korean name keeps its own layout without changing how an adjacent Japanese name wraps.
-    value.split(", ").joinToString(", ", transform = ::joinSingleValue)
-
-private fun joinSingleValue(value: String): String {
-    if (value.codePoints().noneMatch { Character.UnicodeScript.of(it) in JOINED_SCRIPTS }) return value
-    if (value.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL }) return value
+/** Give Android the word boundaries it is missing, including a Korean particle after a number or a name. */
+internal fun joinValueWords(value: String): String {
+    if (!isBrokenBetweenLetters(value)) return value
     val words = valueWordBreaks(value)
     // A word joiner must not come between a letter and a mark that forms its glyph.
     val characters = valueCharacterBreaks(value)
@@ -103,7 +97,7 @@ private fun joinSingleValue(value: String): String {
 }
 
 private fun joinsAcross(value: String, before: Int, after: Int) =
-    Character.UnicodeScript.of(value.codePointAt(before)) in JOINED_SCRIPTS || Character.UnicodeScript.of(value.codePointAt(after)) in JOINED_SCRIPTS
+    Character.UnicodeScript.of(value.codePointAt(before)) in BROKEN_BETWEEN_LETTERS || Character.UnicodeScript.of(value.codePointAt(after)) in BROKEN_BETWEEN_LETTERS
 
 private fun valueWordBreaks(text: String) = BreakIterator.getWordInstance(Locale.ROOT).apply { setText(text) }
 
