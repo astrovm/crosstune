@@ -5522,11 +5522,14 @@ internal class MainViewModel(
         setSync(song, LyricsSync.with(if (syncPoints.isEmpty() && hand != null) listOf(SyncPoint(hand.lineMs, hand.lineMs)) else syncPoints, point))
     }
 
-    /** Plays or pauses the song in the music app the words follow. */
+    /**
+     * Plays or pauses the song in the music app the words follow: that app's session, as the player and the bar ask it, rather than
+     * any app with the song, which may be another, or a session of the same app that isn't the one playing (Issue #1522).
+     */
     fun playPause() {
         val song = uiState.lyricsFor ?: return
         val app = uiState.following?.takeIf { it.app != null } ?: return
-        playback?.playPause(song, !app.clock.playing)
+        playback?.playPause(song, !app.clock.playing, app.appPackage, app.session)
     }
 
     /** All the words [deltaMs] later in the song (earlier, when it's negative), for a song heard a little off. */
