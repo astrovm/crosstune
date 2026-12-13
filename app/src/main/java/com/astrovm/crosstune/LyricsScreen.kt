@@ -2400,7 +2400,8 @@ private fun LyricLines(
 ) {
     val lines = state.lyricLines
     val timed = lines.isNotEmpty()
-    val following = if (timed) state.following?.ahead(state.linesEarlyMs) else null
+    val player = state.following?.takeIf { timed }
+    val following = player?.ahead(state.linesEarlyMs)
     val active = rememberSungLine(lines, following, state.lyricsTimedByEar)
     // Set to, the line coming next brightens a moment before it's lit, so the eye is there first. Set
     // off, a moment of 0, that's the line lit, so none brightens ahead. A line timed word by word
@@ -2414,10 +2415,9 @@ private fun LyricLines(
     val chords = rememberChords(state.chords, texts)
     val look = WordsLook.on(state.phone)
     // Plain text and players without a song clock have no verse to follow.
-    val player = state.following
-    if (timed && player?.timingKnown == true) {
+    if (player?.timingKnown == true) {
         val third = with(LocalDensity.current) { 160.dp.roundToPx() }
-        val pausedAt = if (player.clock.playing) null else PausedAt(player.reportedPositionMs ?: player.clock.positionMs, player.clock.positionMs)
+        val pausedAt = player.pausedAt()
         val scroll = remember { LyricScroll() }
         LaunchedEffect(active, pausedAt) {
             val now = SystemClock.elapsedRealtime()
@@ -2433,7 +2433,7 @@ private fun LyricLines(
     val onSeekLyrics = actions.onSeekLyrics
     LazyColumn(
         state = list,
-        contentPadding = PaddingValues(start = LINE_MARGIN, end = LINE_MARGIN, top = if (timed) 24.dp else 16.dp, bottom = if (timed) 160.dp else BAR_ROOM),
+        contentPadding = linePadding(timed),
         verticalArrangement = Arrangement.spacedBy(look.gap),
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.focusRequester(words).fillMaxSize()
@@ -2449,7 +2449,7 @@ private fun LyricLines(
                     text,
                     words = wordsAtLine,
                     timeMs = line?.timeMs ?: 0L,
-                    nextMs = line?.let { ChordSheets.knownEnd(it, lines.getOrNull(index + 1)?.takeIf { next -> next.heard }?.timeMs) },
+                    nextMs = lines.knownEnd(index),
                     chords = chords.getOrNull(index),
                     following = following,
                     place = following?.let { index.compareTo(active) },
@@ -2471,6 +2471,12 @@ private fun LyricLines(
     }
 }
 
+private fun linePadding(timed: Boolean) =
+    PaddingValues(start = LINE_MARGIN, end = LINE_MARGIN, top = if (timed) 24.dp else 16.dp, bottom = if (timed) 160.dp else BAR_ROOM)
+
+private fun List<LyricLine>.knownEnd(index: Int) =
+    getOrNull(index)?.let { ChordSheets.knownEnd(it, getOrNull(index + 1)?.takeIf { next -> next.heard }?.timeMs) }
+
 /** Tapping a timed line puts the words in time with it while syncing, or moves the music app there. */
 private fun lineTap(
     line: LyricLine?,
@@ -2488,6 +2494,8 @@ private fun lineTap(
 
 // Adjusting a video's lead leaves the player in place. Closing it leaves the song in place.
 private data class PausedAt(val player: Long, val song: Long)
+
+private fun Following.pausedAt() = if (clock.playing) null else PausedAt(reportedPositionMs ?: clock.positionMs, clock.positionMs)
 
 /** While paused, follow a seek even if a timing correction put a different verse at the old row. */
 private class LyricScroll {
