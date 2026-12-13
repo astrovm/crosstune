@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import android.content.SharedPreferences
 import android.os.SystemClock
 import androidx.core.content.edit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -311,6 +312,9 @@ internal object HeardWords {
             HeardWord(line.substringAfter('\t').trim(), at).takeIf { it.text.isNotEmpty() }
         }.toList()
 }
+
+/** Only an explicit dismissal discards a partial download when its job stops. */
+internal class ModelDownloadDismissed : CancellationException("Speech model download dismissed")
 
 /**
  * whisper.cpp's tiny model, which hears words on the phone, fetched the first time it's needed and

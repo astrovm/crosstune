@@ -1,6 +1,8 @@
 package com.astrovm.crosstune
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -326,13 +328,86 @@ class DownloadResumeTest {
     }
 
     @Test
-    fun dismissingAManualDownloadRemovesItsPrefix() = runBlocking {
+    fun closingTheAppDuringAManualDownloadKeepsItsBytes() = runBlocking {
         val part = interrupt()
         val manual = launch {
             val transfer = this
             fake.handler = { request ->
                 ranges += request.header("Range")
                 transfer.cancel()
+                throw IOException("App closed")
+            }
+            model().fetchAnyway()
+        }
+        manual.join()
+        assertTrue(manual.isCancelled)
+        assertEquals(40_000L, part.length())
+        serve(40_000)
+        assertArrayEquals(bytes, checkNotNull(model().fetchAnyway()).readBytes())
+        assertEquals(listOf(null, "bytes=40000-", "bytes=40000-"), ranges)
+    }
+
+    @Test
+    fun closingTheAppDuringADictionaryDownloadKeepsItsBytes() = runBlocking {
+        fun dictionary() = UniDic(fake.client(), dir, { true }, Dispatchers.Unconfined, url, hash, room = 0)
+        serve(0, 40_000, broken = true)
+        assertNull(dictionary().tokenizer(fetch = true))
+        val part = checkNotNull(dir.listFiles()).single()
+        val retry = launch {
+            val transfer = this
+            fake.handler = { request ->
+                ranges += request.header("Range")
+                transfer.cancel()
+                throw IOException("App closed")
+            }
+            dictionary().tokenizer(fetch = true)
+        }
+        retry.join()
+        assertTrue(retry.isCancelled)
+        assertEquals(40_000L, part.length())
+        serve(40_000, 50_000, broken = true)
+        assertNull(dictionary().tokenizer(fetch = true))
+        assertEquals(50_000L, part.length())
+        assertEquals(listOf(null, "bytes=40000-", "bytes=40000-"), ranges)
+    }
+
+    @Test
+    fun dismissingWhileTheAutomaticDownloadStillOwnsThePrefixDiscardsIt() = runBlocking {
+        val part = interrupt()
+        val model = model()
+        val owner = this
+        lateinit var manual: Job
+        val automatic = launch {
+            val transfer = this
+            fake.handler = { request ->
+                ranges += request.header("Range")
+                // Start the manual request while this one still holds the model's mutex.
+                manual = owner.launch(start = CoroutineStart.UNDISPATCHED) { model.fetchAnyway() }
+                assertTrue(manual.isActive)
+                transfer.cancel()
+                manual.cancel(ModelDownloadDismissed())
+                throw IOException("Replaced, then dismissed")
+            }
+            model.file()
+        }
+        automatic.join()
+        manual.join()
+        assertTrue(automatic.isCancelled)
+        assertTrue(manual.isCancelled)
+        assertFalse(part.exists())
+        serve(0)
+        assertArrayEquals(bytes, checkNotNull(model.fetchAnyway()).readBytes())
+        assertEquals(listOf(null, "bytes=40000-", null), ranges)
+    }
+
+    @Test
+    fun dismissingAManualDownloadRemovesItsPrefix() = runBlocking {
+        val part = interrupt()
+        val manual = launch {
+            val transfer = this
+            fake.handler = { request ->
+                ranges += request.header("Range")
+                transfer.cancel(ModelDownloadDismissed())
                 throw IOException("Not now")
             }
             model().fetchAnyway()

@@ -1127,7 +1127,7 @@ class SingingTest {
             try {
                 gate.await()
             } catch (e: CancellationException) {
-                cancelled = true
+                cancelled = e is ModelDownloadDismissed
                 throw e
             }
         }
