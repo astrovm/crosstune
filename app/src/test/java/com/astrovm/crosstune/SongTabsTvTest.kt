@@ -122,6 +122,11 @@ class SongTabsTvTest {
         val signIn = composeRule.onNode(hasText(string(R.string.chatgpt_continue)) and hasAnyAncestor(isDialog()))
         press(Key.DirectionDown)
         signIn.assertIsFocused()
+        // Up goes up to the row as ever.
+        press(Key.DirectionUp)
+        composeRule.onNode(isTab and SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).assertExists()
+        press(Key.DirectionDown)
+        signIn.assertIsFocused()
         // The first shown, nothing is before it: Left goes up to it, Right to the one after, peeking in at the right.
         press(Key.DirectionLeft)
         tab(SongTab.MEANING).assertIsFocused()

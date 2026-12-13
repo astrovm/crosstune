@@ -2561,12 +2561,11 @@ private suspend fun LazyListState.bringToThird(index: Int, third: Int) {
 /** No line, as the remote is on none of the words. */
 private const val NO_LINE = -1
 
-/** Whether line [index] is out of the list's sight; never [NO_LINE]. */
-private fun LazyListState.outOfSight(index: Int): Boolean {
-    if (index == NO_LINE) return false
-    val seen = layoutInfo
-    return seen.visibleItemsInfo.none { it.index == index && it.offset + it.size > seen.viewportStartOffset && it.offset < seen.viewportEndOffset }
-}
+/**
+ * Whether line [index] is out of the list's sight; never [NO_LINE]. A line the remote is on is kept laid out out of sight, for it, but
+ * isn't among the lines in sight.
+ */
+private fun LazyListState.outOfSight(index: Int): Boolean = index != NO_LINE && layoutInfo.visibleItemsInfo.none { it.index == index }
 
 /** Attaches [target] when [here] is true, as to the line being sung or the line last open to study. */
 private fun Modifier.focusIf(here: Boolean, target: RemoteTarget): Modifier = if (here) remoteTarget(target) else this
