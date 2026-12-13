@@ -70,6 +70,18 @@ class TutoringAnswersTest {
     }
 
     @Test(timeout = 30_000)
+    fun aSongExplainedBeforeWhatWasWrittenOfItIsShownStaysExplained() {
+        asked { explainSong() }
+        assertEquals(LineExplanation(MainViewModel.SONG, "Hello", done = true), screen.value.learning.songExplanation)
+    }
+
+    @Test(timeout = 30_000)
+    fun aQuestionAboutTheSongAnsweredBeforeWhatWasWrittenOfItIsShownStaysAnswered() {
+        asked { askAboutSong("Why?") }
+        assertEquals(listOf(LineQuestion("Why?", "Hello", done = true)), screen.value.learning.songQuestions)
+    }
+
+    @Test(timeout = 30_000)
     fun anArtistDescribedBeforeWhatWasWrittenOfItIsShownStaysDescribed() {
         asked { aboutArtist() }
         assertEquals(LineExplanation(MainViewModel.SONG, "Hello", done = true), screen.value.learning.artist)
