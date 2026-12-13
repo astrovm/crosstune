@@ -20,6 +20,24 @@ LYRICS_VIDEO = {"id": "Kl5G4bAwpOg", "name": "Lemon - 米津玄師｜歌詞あ�
 
 
 class RightIdsTest(unittest.TestCase):
+    def test_an_article_on_a_known_band_needs_no_confirming_row(self):
+        self.assertEqual("The AC/DC", replay.whole_credit("The AC/DC", []))
+        self.assertEqual(set(), replay.credited("!!!"))
+        self.assertEqual(set(), replay.credited("!!!", "Jade/Tree"))
+
+    def test_only_the_whole_band_owns_its_video_when_a_guest_is_named_on_one_side(self):
+        # An unknown band only becomes one name when the result confirms it.
+        band = "Jade/Tree"
+        with_guest = "Jade/Tree feat. Guest"
+        video = {"id": "video", "name": "Song", "details": ["Tree", "1K views", "3:00"]}
+        for source, credit in ((with_guest, band), (band, with_guest)):
+            with self.subTest(source=source):
+                song = {"title": "Song", "artist": source, "native": []}
+                row = {"id": "row", "name": "Song", "details": [credit, "Album", "3:00"]}
+                self.assertEqual(["row"], replay.right_ids(song, [row], [video]))
+                own = dict(video, details=[band, "1K views", "3:00"])
+                self.assertEqual(["row", "video"], replay.right_ids(song, [row], [own]))
+
     def test_wide_and_narrow_credits_match_whole_and_as_a_list(self):
         song = {"title": "Song", "artist": "ＡＣ／ＤＣ", "native": []}
         row = {"id": "row", "name": "Song", "details": ["AC/DC", "Studio", "4:00"]}
