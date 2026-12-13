@@ -160,7 +160,7 @@ final class AppMutationExclusions {
         place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__157414285$lambda$0", 1321, 1322, "AppIcon(R.drawable.ic_download, contentDescription = null, m", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "dc39e185ba16"),
         place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__2089500128$lambda$0", 538, "LyricsMessage(Modifier.semantics { contentDescription = load", "ac16c7d9ea57"),
         place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__2130154271$lambda$0", 1275, 1276, "AppIcon(R.drawable.ic_check, contentDescription = null, modi", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "919b973ddae5"),
-        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__736348084$lambda$0", 3818, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "729a5b909474"),
+        place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__736348084$lambda$0", 3818, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "7a6d019473da"),
         place("LyricsScreen.kt", "LyricsScreenKt", "BreathingButton$lambda$0", 2140, "val breath by transition.animateFloat(1f, 0.35f, infiniteRep", "c3ef9e2795db"),
         place("LyricsScreen.kt", "LyricsScreenKt", "BreathingButton$lambda$2$0$0$0", 2143, "Icon(painterResource(icon), contentDescription = stringResou", "d3be53198c32"),
         place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$17$0$1$0$0", 1799, "items(lines, key = { \"line|${it.text}\" }) { line ->", "225758778e56"),
