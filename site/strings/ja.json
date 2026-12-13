@@ -104,11 +104,15 @@
     ],
     [
       "p",
-      "Android アプリは Spotify で曲を探すとき、曲名とアーティスト名を ListenBrainz に送ります。Deezer のプレイリストに一部のアーティスト名がない場合は、元の曲の ID を Deezer に送って全員の名前を取得し、曲名と両方の名前を ListenBrainz に送ることがあります。Spotify のアーティストページを探すために、アーティスト名、続いてそのアーティストの MusicBrainz ID を MusicBrainz に送ることがあります。もう一人のメインアーティストについても同様です。アルバムを探すために曲名とアーティスト名を MusicBrainz に送ることもあります。録音コード（ISRC）は端末上で照合し、一致した録音の MusicBrainz ID を MusicBrainz に送り返して各リリースへのリンクを取得します。アプリは Spotify の曲、アーティスト、アルバムの公開ページを読み込みます。"
+      "Android アプリは Spotify で曲を探すとき、曲名とアーティスト名を ListenBrainz に送ります。Deezer の曲の場合は、元の曲の ID を Deezer に送って全員の名前を取得し、曲名と両方の名前を ListenBrainz に送ることがあります。Spotify のアーティストページを探すために、アーティスト名、続いてそのアーティストの MusicBrainz ID を MusicBrainz に送ることがあります。もう一人のメインアーティストについても同様です。アルバムを探すために曲名とアーティスト名を MusicBrainz に送ることもあります。録音コード（ISRC）は端末上で照合し、一致した録音の MusicBrainz ID を MusicBrainz に送り返して各リリースへのリンクを取得します。アプリは Spotify の曲、アーティスト、アルバムの公開ページを読み込みます。"
     ],
     [
       "p",
       "Apple の地域別ストアで検索に失敗したり、一致する曲が見つからなかったりした場合、Crosstune は曲名とアーティスト名を Apple の米国ストアに送ることがあります。"
+    ],
+    [
+      "p",
+      "YouTube や YouTube Music で同じ曲を探すとき、Android アプリは、ほかの地域で Apple が曲名やアーティスト名をどう表記しているかを確認することがあります。Apple に送るのは、Apple Music の曲の ID とストアの国コード（JP、KR、TW、HK、CN、US）です。それでもアーティスト名を確認できない場合は、曲の ID の代わりに Apple Music のアーティスト ID を、その名前と同じ文字体系を使うストアの国コード（JP、KR、TW、HK、CN）とともに送ることがあります。"
     ],
     [
       "h2",

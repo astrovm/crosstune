@@ -77,6 +77,31 @@ class MatcherEditionsTest {
     private val deezerSong = """[{"title":"Song","artist":{"id":1,"name":"Artist"},"album":{"title":"Album"},"duration":240}]"""
 
     @Test
+    fun aDeezerNamesakeCannotExtendTheLinkPastTwiceItsLength() {
+        val long = listOf(row("Song", "Artist • Album • 4:00", "long0000000"))
+        fun open(length: Long?) = opens(song.copy(lengthMs = length), long, emptyList(), "", deezerSong)
+        assertEquals(null, open(90_000))
+        assertEquals(null, open(119_999))
+        assertEquals("long0000000", open(120_000))
+        assertEquals("long0000000", open(null))
+        // Only Deezer knows which album has the translated title.
+        val alias = listOf(row("Song - 偽の歌", "Artist • Album • 4:00", "alias000000"))
+        assertEquals("alias000000", opens(song.copy(lengthMs = 120_000), alias, emptyList(), "", deezerSong))
+        assertEquals(null, opens(song.copy(lengthMs = 119_999), alias, emptyList(), "", deezerSong))
+        val part = listOf(row("偽の歌 Pt.2 - Song", "Artist • Album • 4:00", "part2000000"))
+        assertEquals(null, opens(song, part, emptyList(), "", deezerSong))
+        // An incompatible namesake, missing artist or zero duration first does not hide a compatible edit.
+        val editAlias = listOf(row("Song - 偽の歌", "Artist • Album • 2:30", "edit0000000"))
+        val mixed = """[
+            {"title":"Song","duration":150},
+            {"title":"Song","artist":{"id":1,"name":"Artist"},"album":{"title":"Album"},"duration":0},
+            {"title":"Song","artist":{"id":1,"name":"Artist"},"album":{"title":"Album"},"duration":240},
+            {"title":"Song","artist":{"id":1,"name":"Artist"},"album":{"title":"Album"},"duration":150}
+        ]"""
+        assertEquals("edit0000000", opens(song.copy(lengthMs = 90_000), editAlias, emptyList(), "", mixed))
+    }
+
+    @Test
     fun anExplicitAndACleanEditionOpenTheFirstAsMainDidWhereAppleCantTellThemApart() {
         val video = listOf(row("Artist - Song (Official Video)", "Artist • 10M views • 4:05", "video000000"))
         assertEquals("explicit000", opens(song, explicitFirst, emptyList(), bothAtApple, deezerSong))
@@ -705,21 +730,28 @@ class MatcherEditionsTest {
     }
 
     /**
-     * No answer from MusicBrainz leaves the native name unproved: never the concert take, and nothing lasting. The row on
-     * the one album Apple has the song on opens meanwhile, wherever it's listed; with Apple down too, it's retried.
+     * Without MusicBrainz, Apple's artist page can still name the artist. The row on the one album Apple has the song on
+     * opens meanwhile, wherever it's listed. Without the artist page or with Apple down, it's retried.
      */
     @Test
     fun aNativeArtistWithNoAliasAnswerIsNotTheConcertTake() {
         val listed = listOf(row("突然の贈りもの - Totsuzen No Okurimono", "Taeko Onuki • Symphonic Concert 2016 • 5:02", "concert0000"),
             row("突然の贈りもの - Totsuzen No Okurimono", "Taeko Onuki • Mignonne • 5:05", "studio00000"))
-        val apple = """{"trackId":7,"trackName":"Totsuzen No Okurimono","artistName":"Taeko Onuki","trackTimeMillis":304293,"collectionName":"Mignonne"}"""
+        val apple = """{"trackId":7,"artistId":74564428,"trackName":"Totsuzen No Okurimono","artistName":"Taeko Onuki","trackTimeMillis":304293,"collectionName":"Mignonne"}"""
         val deezer = """[{"title":"Totsuzen No Okurimono","artist":{"id":1,"name":"Taeko Onuki"},"album":{"title":"Mignonne"},"duration":304}]"""
-        for (appleUp in listOf(true, false)) for (songs in listOf(listed, listed.reversed())) {
+        val page = "https://music.apple.com/jp/artist/%E5%A4%A7%E8%B2%AB%E5%A6%99%E5%AD%90/74564428?uo=4"
+        for ((appleUp, profile) in listOf(true to true, true to false, false to false)) for (songs in listOf(listed, listed.reversed())) {
             serve(songs, emptyList(), apple.takeIf { appleUp }, deezer, artist = "Taeko Onuki")
+            val answer = fake.handler
+            fake.handler = { request ->
+                if (profile && request.url.queryParameter("id") == "74564428" && request.url.queryParameter("country") == "JP") {
+                    FakeSpotify.html(request, """{"results":[{"artistId":74564428,"artistName":"Taeko Onuki","artistLinkUrl":"$page"}]}""")
+                } else answer(request)
+            }
             val match = runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.YOUTUBE_MUSIC,
                 MusicMetadata("Totsuzen No Okurimono", "大貫妙子", lengthMs = 304_293)) }
             val studio = ExactMatcher.Match.Found(WATCH + "studio00000", lasting = false)
-            assertEquals("Apple up: $appleUp", if (appleUp) studio else ExactMatcher.Match.Failed, match)
+            assertEquals("Apple up: $appleUp, artist page: $profile", if (profile) studio else ExactMatcher.Match.Failed, match)
         }
     }
 

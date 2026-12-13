@@ -104,11 +104,15 @@
     ],
     [
       "p",
-      "Pour trouver un morceau sur Spotify, l'appli Android envoie le titre et l'artiste à ListenBrainz. Si un artiste manque dans une playlist Deezer, l'appli peut demander tous les noms à Deezer avec l'identifiant d'origine du morceau. Elle peut ensuite envoyer le titre et les deux noms à ListenBrainz. Pour trouver la page Spotify d'un artiste, elle peut envoyer à MusicBrainz son nom, puis son identifiant MusicBrainz. Cela vaut aussi pour un second artiste principal. Pour trouver l'album, elle peut envoyer le titre du morceau et l'artiste à MusicBrainz. Elle compare les codes d'enregistrement (ISRC) sur votre téléphone et renvoie à MusicBrainz l'identifiant MusicBrainz de l'enregistrement correspondant pour obtenir les liens vers les différentes éditions. L'appli consulte les pages publiques des morceaux, artistes et albums sur Spotify."
+      "Pour trouver un morceau sur Spotify, l'appli Android envoie le titre et l'artiste à ListenBrainz. Pour un morceau de Deezer, l'appli peut demander tous les noms à Deezer avec l'identifiant d'origine du morceau. Elle peut ensuite envoyer le titre et les deux noms à ListenBrainz. Pour trouver la page Spotify d'un artiste, elle peut envoyer à MusicBrainz son nom, puis son identifiant MusicBrainz. Cela vaut aussi pour un second artiste principal. Pour trouver l'album, elle peut envoyer le titre du morceau et l'artiste à MusicBrainz. Elle compare les codes d'enregistrement (ISRC) sur votre téléphone et renvoie à MusicBrainz l'identifiant MusicBrainz de l'enregistrement correspondant pour obtenir les liens vers les différentes éditions. L'appli consulte les pages publiques des morceaux, artistes et albums sur Spotify."
     ],
     [
       "p",
       "Si la recherche dans la boutique régionale d’Apple échoue ou ne trouve aucun résultat, Crosstune peut envoyer le titre et l’artiste à la boutique américaine d’Apple."
+    ],
+    [
+      "p",
+      "Pour retrouver le même morceau sur YouTube ou YouTube Music, l’application Android peut vérifier comment Apple nomme le morceau et l’artiste dans d’autres régions. Elle envoie à Apple l’identifiant du morceau sur Apple Music et le code pays de la boutique (JP, KR, TW, HK, CN ou US). Si le nom de l’artiste reste incertain, elle peut envoyer à la place son identifiant d’artiste sur Apple Music et le code d’une boutique qui utilise la même écriture que son nom (JP, KR, TW, HK ou CN)."
     ],
     [
       "h2",

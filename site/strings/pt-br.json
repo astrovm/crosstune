@@ -104,11 +104,15 @@
     ],
     [
       "p",
-      "Para achar uma música no Spotify, o app Android envia título e artista ao ListenBrainz. Se faltar um artista em uma playlist do Deezer, o app pode pedir ao Deezer todos os nomes com o ID original da faixa. Depois pode enviar o título e os dois nomes ao ListenBrainz. Para achar a página de um artista no Spotify, pode enviar ao MusicBrainz o nome e depois o ID do artista no MusicBrainz. Isso vale também para um segundo artista principal. Para achar o álbum, pode enviar o título da música e o artista ao MusicBrainz. O app compara os códigos das gravações (ISRCs) no seu celular e envia de volta ao MusicBrainz o ID da gravação correspondente no serviço para obter os links das edições. O app lê páginas públicas de músicas, artistas e álbuns no Spotify."
+      "Para achar uma música no Spotify, o app Android envia título e artista ao ListenBrainz. No caso de uma faixa do Deezer, o app pode pedir ao Deezer todos os nomes com o ID original da faixa. Depois pode enviar o título e os dois nomes ao ListenBrainz. Para achar a página de um artista no Spotify, pode enviar ao MusicBrainz o nome e depois o ID do artista no MusicBrainz. Isso vale também para um segundo artista principal. Para achar o álbum, pode enviar o título da música e o artista ao MusicBrainz. O app compara os códigos das gravações (ISRCs) no seu celular e envia de volta ao MusicBrainz o ID da gravação correspondente no serviço para obter os links das edições. O app lê páginas públicas de músicas, artistas e álbuns no Spotify."
     ],
     [
       "p",
       "Se a busca na loja regional da Apple falhar ou não encontrar a música, o Crosstune pode enviar o título e o artista à loja da Apple nos EUA."
+    ],
+    [
+      "p",
+      "Para encontrar a mesma música no YouTube ou no YouTube Music, o app para Android pode conferir como a Apple escreve o título e o nome do artista em outras regiões. O app envia à Apple o ID da música no Apple Music e o código do país da loja (JP, KR, TW, HK, CN ou US). Se ainda houver dúvida sobre o nome do artista, o app pode enviar no lugar do ID da música o ID do artista no Apple Music, com o código de uma loja que use o mesmo sistema de escrita do nome (JP, KR, TW, HK ou CN)."
     ],
     [
       "h2",

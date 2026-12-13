@@ -104,11 +104,15 @@
     ],
     [
       "p",
-      "Para buscar una canción en Spotify, la app de Android manda el título y el artista a ListenBrainz. Si en una lista de Deezer falta un artista, puede mandarle a Deezer el ID original de la canción para pedir la lista completa de artistas. Después puede mandar el título y ambos nombres a ListenBrainz. Para encontrar la página de un artista en Spotify, puede mandar a MusicBrainz su nombre y luego su ID de MusicBrainz. También puede hacerlo con otro artista principal. Para buscar el álbum, puede mandar el título de la canción y el artista a MusicBrainz. Compara los códigos de grabación (ISRC) en tu teléfono y le devuelve a MusicBrainz el ID de la grabación que coincide para obtener los links a las distintas ediciones. La app lee páginas públicas de canciones, artistas y álbumes de Spotify."
+      "Para buscar una canción en Spotify, la app de Android manda el título y el artista a ListenBrainz. Si la canción viene de Deezer, la app puede mandarle a Deezer el ID original de la canción para pedir la lista completa de artistas. Después puede mandar el título y ambos nombres a ListenBrainz. Para encontrar la página de un artista en Spotify, puede mandar a MusicBrainz su nombre y luego su ID de MusicBrainz. También puede hacerlo con otro artista principal. Para buscar el álbum, puede mandar el título de la canción y el artista a MusicBrainz. Compara los códigos de grabación (ISRC) en tu teléfono y le devuelve a MusicBrainz el ID de la grabación que coincide para obtener los links a las distintas ediciones. La app lee páginas públicas de canciones, artistas y álbumes de Spotify."
     ],
     [
       "p",
       "Si la búsqueda en la tienda regional de Apple falla o no encuentra la canción, Crosstune puede enviar el título y el artista a la tienda de Apple de EE. UU."
+    ],
+    [
+      "p",
+      "Para identificar la misma canción en YouTube o YouTube Music, la app de Android puede consultar cómo figuran la canción y el artista en otras regiones. Le envía a Apple el ID de la canción en Apple Music y el código de país de la tienda (JP, KR, TW, HK, CN o US). Si todavía hay dudas sobre el nombre del artista, puede enviar en su lugar el ID del artista en Apple Music y el código de una tienda que use la misma escritura que el nombre (JP, KR, TW, HK o CN)."
     ],
     [
       "h2",

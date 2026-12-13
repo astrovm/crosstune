@@ -104,11 +104,15 @@
     ],
     [
       "p",
-      "Om een nummer op Spotify te vinden, stuurt de Android-app de titel en artiest naar ListenBrainz. Ontbreekt er een artiest in een Deezer-afspeellijst, dan kan de app met de oorspronkelijke track-ID alle namen bij Deezer opvragen. Daarna kan de app de titel en beide namen naar ListenBrainz sturen. Voor de Spotify-pagina van een artiest kan de app eerst de naam en dan de MusicBrainz-ID van die artiest naar MusicBrainz sturen. Dat geldt ook voor een tweede hoofdartiest. Om het album te vinden, kan de app de titel van het nummer en de artiest naar MusicBrainz sturen. De app vergelijkt de opnamecodes (ISRC's) op je telefoon en stuurt de MusicBrainz-ID van de juiste opname terug naar MusicBrainz voor links naar de uitgaven. De app leest openbare Spotify-pagina's van nummers, artiesten en albums."
+      "Om een nummer op Spotify te vinden, stuurt de Android-app de titel en artiest naar ListenBrainz. Voor een nummer van Deezer kan de app met de oorspronkelijke track-ID alle namen bij Deezer opvragen. Daarna kan de app de titel en beide namen naar ListenBrainz sturen. Voor de Spotify-pagina van een artiest kan de app eerst de naam en dan de MusicBrainz-ID van die artiest naar MusicBrainz sturen. Dat geldt ook voor een tweede hoofdartiest. Om het album te vinden, kan de app de titel van het nummer en de artiest naar MusicBrainz sturen. De app vergelijkt de opnamecodes (ISRC's) op je telefoon en stuurt de MusicBrainz-ID van de juiste opname terug naar MusicBrainz voor links naar de uitgaven. De app leest openbare Spotify-pagina's van nummers, artiesten en albums."
     ],
     [
       "p",
       "Als de zoekopdracht in de regionale Apple Store mislukt of geen overeenkomst oplevert, kan Crosstune de titel en artiest naar de Amerikaanse Apple Store sturen."
+    ],
+    [
+      "p",
+      "Om hetzelfde nummer op YouTube of YouTube Music te vinden, kan de Android-app nagaan hoe Apple de titel en de naam van de artiest in andere regio’s schrijft. De app stuurt Apple de Apple Music-ID van het nummer en de landcode van de winkel (JP, KR, TW, HK, CN of US). Is de naam van de artiest nog onduidelijk, dan kan de app in plaats daarvan de Apple Music-ID van de artiest sturen met de code van een winkel die hetzelfde schrift gebruikt als de naam (JP, KR, TW, HK of CN)."
     ],
     [
       "h2",

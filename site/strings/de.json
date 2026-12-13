@@ -104,11 +104,15 @@
     ],
     [
       "p",
-      "Um einen Song auf Spotify zu finden, sendet die Android-App Titel und Künstler an ListenBrainz. Fehlt in einer Deezer-Playlist ein Künstler, kann die App mit der ursprünglichen Track-ID alle Namen bei Deezer abfragen. Dann kann sie Titel und beide Namen an ListenBrainz senden. Für die Spotify-Seite eines Künstlers kann sie erst seinen Namen und dann seine MusicBrainz-ID an MusicBrainz senden. Das gilt auch für einen zweiten Hauptkünstler. Um das Album zu finden, kann sie Songtitel und Künstler an MusicBrainz senden. Sie vergleicht die Aufnahmecodes (ISRCs) auf deinem Gerät und schickt die MusicBrainz-ID der passenden Aufnahme an MusicBrainz zurück, um Links zu den Veröffentlichungen zu erhalten. Die App liest öffentliche Spotify-Seiten für Songs, Künstler und Alben."
+      "Um einen Song auf Spotify zu finden, sendet die Android-App Titel und Künstler an ListenBrainz. Bei einem Song von Deezer kann die App mit der ursprünglichen Track-ID alle Namen bei Deezer abfragen. Dann kann sie Titel und beide Namen an ListenBrainz senden. Für die Spotify-Seite eines Künstlers kann sie erst seinen Namen und dann seine MusicBrainz-ID an MusicBrainz senden. Das gilt auch für einen zweiten Hauptkünstler. Um das Album zu finden, kann sie Songtitel und Künstler an MusicBrainz senden. Sie vergleicht die Aufnahmecodes (ISRCs) auf deinem Gerät und schickt die MusicBrainz-ID der passenden Aufnahme an MusicBrainz zurück, um Links zu den Veröffentlichungen zu erhalten. Die App liest öffentliche Spotify-Seiten für Songs, Künstler und Alben."
     ],
     [
       "p",
       "Wenn die Suche im regionalen Apple-Store fehlschlägt oder keinen Treffer findet, kann Crosstune Titel und Interpret an Apples US-Store senden."
+    ],
+    [
+      "p",
+      "Um denselben Song auf YouTube oder YouTube Music zu finden, kann die Android-App prüfen, wie Apple den Song und den Künstler in anderen Regionen nennt. Sie sendet Apple die Apple-Music-ID des Songs und den Ländercode des Stores (JP, KR, TW, HK, CN oder US). Ist der Künstlername noch unklar, kann sie stattdessen die Apple-Music-ID des Künstlers mit dem Code eines Stores senden, der die Schrift des Namens verwendet (JP, KR, TW, HK oder CN)."
     ],
     [
       "h2",

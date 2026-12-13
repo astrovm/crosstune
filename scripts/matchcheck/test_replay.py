@@ -648,11 +648,28 @@ class PrepareTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "does not match index 1"):
                 replay.prepare(out)
 
+    def test_regional_tracks_keep_their_ids_and_an_old_capture_cannot_prove_a_match(self):
+        with tempfile.TemporaryDirectory() as out:
+            [legacy] = LEMON["native"]
+            native = [dict(legacy, trackId=8), dict(legacy, trackId=7, title="レモン"), dict(legacy, store="KR")]
+            song = dict(LEMON, id=7, artistId=42, album="Lemon", lengthMs=255_000, editionsMs=[255_000, 260_000],
+                        query="Lemon Kenshi Yonezu", native=native)
+            with open(os.path.join(out, "songs.json"), "w", encoding="utf-8") as kept:
+                json.dump([song], kept)
+            with contextlib.redirect_stderr(io.StringIO()):
+                replay.prepare(out)
+            with open(os.path.join(out, "replay.json"), encoding="utf-8") as kept:
+                [prepared] = json.load(kept)
+            track = {"trackId": 8, "trackName": "Lemon", "artistName": "米津玄師", "collectionName": "Lemon - Single",
+                     "trackTimeMillis": 255_000}
+            self.assertEqual({"JP": [track, dict(track, trackId=7, trackName="レモン")]}, prepared["native"])
+            self.assertEqual([7, None], [row.get("trackId") for row in prepared["us"]])
+
     def test_deezer_keeps_artist_names_from_raw_and_compact_captures(self):
         with tempfile.TemporaryDirectory() as out:
             raw = {"title": "Peace Sign", "title_short": "Peace Sign", "artist": {"id": 5289039, "name": "Kenshi Yonezu"}, "duration": 237}
             compact = {"title": "Lemon", "artist": "Kenshi Yonezu", "duration": 256}
-            song = dict(LEMON, id=1, album="Lemon - Single", lengthMs=255_000, editionsMs=[], query="Lemon Kenshi Yonezu", deezer=[raw, compact])
+            song = dict(LEMON, id=1, artistId=42, album="Lemon - Single", lengthMs=255_000, editionsMs=[], query="Lemon Kenshi Yonezu", deezer=[raw, compact])
             with open(os.path.join(out, "songs.json"), "w", encoding="utf-8") as kept:
                 json.dump([song], kept)
             with contextlib.redirect_stderr(io.StringIO()):
@@ -660,6 +677,8 @@ class PrepareTest(unittest.TestCase):
             with open(os.path.join(out, "replay.json"), encoding="utf-8") as kept:
                 [prepared] = json.load(kept)
             self.assertEqual([raw, dict(compact, artist={"name": "Kenshi Yonezu"})], prepared["deezer"])
+            self.assertEqual([{"trackId": 1, "trackName": "Lemon", "artistId": 42, "artistName": "Kenshi Yonezu",
+                               "collectionName": "Lemon - Single", "trackTimeMillis": 255_000}], prepared["us"])
 
     @patch("replay.cached_deezer")
     @patch("replay.ytm_path")
@@ -747,9 +766,8 @@ class RunTest(unittest.TestCase):
                 replay.capture_proofs(out)
             with open(os.path.join(out, "candidate-proofs.json"), encoding="utf-8") as kept:
                 self.assertEqual({"JP|ジェラス 八神純子": [{"trackId": 17}]}, json.load(kept))
-            self.assertIn("country=JP", fetch.call_args.args[1])
-            self.assertIn("%20", fetch.call_args.args[1])
-            self.assertNotIn("+", fetch.call_args.args[1])
+            term = "%E3%82%B8%E3%82%A7%E3%83%A9%E3%82%B9%20%E5%85%AB%E7%A5%9E%E7%B4%94%E5%AD%90"
+            fetch.assert_called_once_with(out, f"https://itunes.apple.com/search?term={term}&entity=song&limit=10&country=JP", pause=0.3)
             with contextlib.redirect_stderr(io.StringIO()):
                 replay.capture_proofs(out)
             self.assertEqual(1, fetch.call_count)
@@ -758,6 +776,19 @@ class RunTest(unittest.TestCase):
             with contextlib.redirect_stderr(io.StringIO()):
                 replay.capture_proofs(out)
             self.assertEqual(2, fetch.call_count)
+
+    @patch("replay.collect.fetch")
+    def test_a_regional_artist_lookup_is_captured_by_id(self, fetch):
+        artist = {"artistId": 23, "artistName": "Artist"}
+        fetch.return_value = {"results": [artist]}
+        with tempfile.TemporaryDirectory() as out:
+            for name, missing in [("proofs", ["artist:KR|23"]), ("aliases", [])]:
+                with open(os.path.join(out, f"missing-{name}.json"), "w", encoding="utf-8") as kept:
+                    json.dump(missing, kept)
+            with contextlib.redirect_stderr(io.StringIO()):
+                replay.capture_proofs(out)
+            fetch.assert_called_once_with(out, "https://itunes.apple.com/lookup?id=23&country=KR", pause=0.3)
+            self.assertEqual({"artist:KR|23": [artist]}, replay.read_json(os.path.join(out, "candidate-proofs.json")))
 
     @patch("replay.collect.fetch", return_value=None)
     def test_a_failed_candidate_search_is_not_saved_as_empty(self, fetch):

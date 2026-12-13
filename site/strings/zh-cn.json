@@ -104,11 +104,15 @@
     ],
     [
       "p",
-      "在 Spotify 上找歌时，Android 应用会把歌名和艺人名发送到 ListenBrainz。如果 Deezer 歌单漏列了艺人，应用可以用原歌曲的 ID 向 Deezer 查询完整的艺人名单，再把歌名和两位艺人的名字发送到 ListenBrainz。为了找到艺人的 Spotify 页面，应用可能会先把艺人名、再把该艺人的 MusicBrainz ID 发送到 MusicBrainz。另一位主要艺人也适用。为了找到专辑，应用还可能把歌名和艺人名发送到 MusicBrainz。应用在你的手机上比对录音代码（ISRC），再把匹配录音的 MusicBrainz ID 发回 MusicBrainz，获取各发行版本的链接。应用会读取 Spotify 上歌曲、艺人和专辑的公开页面。"
+      "在 Spotify 上找歌时，Android 应用会把歌名和艺人名发送到 ListenBrainz。对于来自 Deezer 的歌曲，应用可以用原歌曲的 ID 向 Deezer 查询完整的艺人名单，再把歌名和两位艺人的名字发送到 ListenBrainz。为了找到艺人的 Spotify 页面，应用可能会先把艺人名、再把该艺人的 MusicBrainz ID 发送到 MusicBrainz。另一位主要艺人也适用。为了找到专辑，应用还可能把歌名和艺人名发送到 MusicBrainz。应用在你的手机上比对录音代码（ISRC），再把匹配录音的 MusicBrainz ID 发回 MusicBrainz，获取各发行版本的链接。应用会读取 Spotify 上歌曲、艺人和专辑的公开页面。"
     ],
     [
       "p",
       "如果在 Apple 的地区商店搜索失败或找不到匹配的歌曲，Crosstune 可能会将歌名和艺人姓名发送给 Apple 的美国商店。"
+    ],
+    [
+      "p",
+      "为了在 YouTube 或 YouTube Music 上找到同一首歌，Android 应用可能会核对 Apple 在其他地区使用的歌名和艺人名。应用会向 Apple 发送歌曲在 Apple Music 上的 ID 和商店的国家或地区代码（JP、KR、TW、HK、CN 或 US）。如果仍无法确认艺人名，应用可能会改为发送艺人在 Apple Music 上的 ID，并附上使用与艺人名相同文字的商店的代码（JP、KR、TW、HK 或 CN）。"
     ],
     [
       "h2",

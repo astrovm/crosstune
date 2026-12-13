@@ -104,11 +104,15 @@
     ],
     [
       "p",
-      "Per trovare un brano su Spotify, l'app Android invia titolo e artista a ListenBrainz. Se in una playlist di Deezer manca un artista, può chiedere a Deezer tutti i nomi con l'ID originale del brano. Può quindi inviare il titolo e i due nomi a ListenBrainz. Per trovare la pagina Spotify di un artista, può inviare a MusicBrainz il nome e poi l'ID MusicBrainz dell'artista. Vale anche per un secondo artista principale. Per trovare l'album, può inviare a MusicBrainz il titolo del brano e l'artista. Confronta i codici delle registrazioni (ISRC) sul telefono e rimanda a MusicBrainz l'ID MusicBrainz della registrazione corrispondente per ottenere i link alle varie edizioni. L'app legge le pagine pubbliche di Spotify per brani, artisti e album."
+      "Per trovare un brano su Spotify, l'app Android invia titolo e artista a ListenBrainz. Per un brano di Deezer, l'app può chiedere a Deezer tutti i nomi con l'ID originale del brano. Può quindi inviare il titolo e i due nomi a ListenBrainz. Per trovare la pagina Spotify di un artista, può inviare a MusicBrainz il nome e poi l'ID MusicBrainz dell'artista. Vale anche per un secondo artista principale. Per trovare l'album, può inviare a MusicBrainz il titolo del brano e l'artista. Confronta i codici delle registrazioni (ISRC) sul telefono e rimanda a MusicBrainz l'ID MusicBrainz della registrazione corrispondente per ottenere i link alle varie edizioni. L'app legge le pagine pubbliche di Spotify per brani, artisti e album."
     ],
     [
       "p",
       "Se la ricerca nello store regionale di Apple non riesce o non trova il brano, Crosstune può inviare il titolo e l’artista allo store statunitense di Apple."
+    ],
+    [
+      "p",
+      "Per trovare lo stesso brano su YouTube o YouTube Music, l’app Android può controllare come Apple indica il titolo e il nome dell’artista in altre regioni. Invia ad Apple l’ID del brano su Apple Music e il codice del paese dello store (JP, KR, TW, HK, CN o US). Se il nome dell’artista è ancora incerto, può inviare invece l’ID dell’artista su Apple Music e il codice di uno store che usa lo stesso sistema di scrittura del nome (JP, KR, TW, HK o CN)."
     ],
     [
       "h2",

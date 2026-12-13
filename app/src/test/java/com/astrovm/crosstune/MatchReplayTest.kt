@@ -50,6 +50,32 @@ class MatchReplayTest {
     }
 
     @Test
+    fun regionalLookupsReturnOnlyTheRequestedTrackEvenWhenItComesSecond() {
+        val us = JSONObject().put("trackId", 7).put("artistId", 23)
+        val other = JSONObject().put("trackId", 8).put("artistId", 23)
+        val native = JSONObject().put("KR", JSONArray().put(other))
+        val song = JSONObject().put("us", JSONArray().put(us)).put("native", native)
+        val request = Request.Builder().url("https://itunes.apple.com/lookup?id=7&country=KR").build()
+        fun results(names: Boolean) = JSONObject(answer(request, song, emptyMap(), names, false).body.string()).getJSONArray("results")
+        assertEquals(0, results(true).length())
+        native.getJSONArray("KR").put(JSONObject().put("trackId", 7).put("artistName", "가짜밴드"))
+        assertEquals("가짜밴드", results(true).getJSONObject(0).getString("artistName"))
+        assertEquals(0, results(false).length())
+    }
+
+    @Test
+    fun artistLookupsAreIndependentOfWhetherTheStoreHasTheSong() {
+        val us = JSONObject().put("trackId", 7).put("artistId", 23)
+        val song = JSONObject().put("us", JSONArray().put(us))
+        val request = Request.Builder().url("https://itunes.apple.com/lookup?id=23&country=KR").build()
+        assertThrows(IOException::class.java) { answer(request, song, emptyMap(), false, false) }
+        assertEquals(setOf("artist:KR|23"), missingProofs)
+        proofs.put("artist:KR|23", JSONArray().put(JSONObject().put("artistName", "아일릿")))
+        val result = answer(request, song, emptyMap(), false, false).body.string()
+        assertEquals("아일릿", JSONObject(result).getJSONArray("results").getJSONObject(0).getString("artistName"))
+    }
+
+    @Test
     fun probeRecordsAppQueriesByIndexAndWaitsForTheirAnswers() {
         dir = folder.root
         val plain = JSONObject().put("title", "Song").put("artist", "Artist").put("query", "Song Artist")
@@ -173,6 +199,9 @@ class MatchReplayTest {
         return runBlocking { matcher.find(MusicService.YOUTUBE_MUSIC, metadata) }
     }
 
+    private fun proof(key: String): JSONArray =
+        proofs.optJSONArray(key) ?: throw IOException("not captured: $key").also { missingProofs += key }
+
     private fun answer(request: Request, song: JSONObject, answers: Map<String, String?>, names: Boolean, appleDown: Boolean): okhttp3.Response {
         val url = request.url
         if (url.host == "itunes.apple.com" && appleDown) throw IOException("Apple is down")
@@ -183,8 +212,7 @@ class MatchReplayTest {
                 val results = if (term == song.optString("query", term)) {
                     if (store == "US") song.getJSONArray("us") else JSONArray()
                 } else {
-                    val key = "$store|$term"
-                    proofs.optJSONArray(key) ?: throw IOException("not captured: $key").also { missingProofs += key }
+                    proof("$store|$term")
                 }
                 FakeSpotify.html(request, JSONObject().put("results", results).toString())
             }
@@ -192,8 +220,12 @@ class MatchReplayTest {
             // Each by the song's id: one the store doesn't have is none.
             url.host == "itunes.apple.com" -> url.queryParameter("country").orEmpty().let { store ->
                 val id = url.queryParameter("id")?.toLongOrNull()
-                if (store == "US") song.getJSONArray("us").objects().firstOrNull { it.optLong("trackId") == id }
-                else song.getJSONObject("native").optJSONObject(store)?.takeIf { names && it.optLong("trackId") == id }
+                val us = song.getJSONArray("us").objects()
+                // A store without the track can still name its artist by ID.
+                if (id != null && us.any { it.positiveLong("artistId") == id }) proof("artist:$store|$id").optJSONObject(0)
+                else if (store == "US") us.firstOrNull { it.optLong("trackId") == id }
+                else if (names) song.getJSONObject("native").optJSONArray(store)?.objects()?.firstOrNull { it.optLong("trackId") == id }
+                else null
             }?.let { FakeSpotify.html(request, JSONObject().put("results", JSONArray().put(it)).toString()) }
                 ?: FakeSpotify.html(request, """{"results":[]}""")
             url.host == "api.deezer.com" -> FakeSpotify.html(request, JSONObject().put("data", song.getJSONArray(if (url.encodedPath == "/search/artist") "deezerArtists" else "deezer")).toString())

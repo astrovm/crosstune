@@ -87,12 +87,13 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Apple has on a karaoke album (Issue #1552).
  * Version 31 takes a Deezer song's own recording and edition on TIDAL, and keeps the first rank of a repeated album barcode.
  * Version 32 keeps known bands together and checks partial artist names only against the lead.
+ * Version 34 checks Apple's romanized credit and rules out an added part or a much longer namesake on YouTube.
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
 // at those stay: it keeps each kind's at the higher of this and its own.
 internal const val MATCH_VERSION = 32
-internal const val YOUTUBE_SEARCH_MATCH_VERSION = 32
+internal const val YOUTUBE_SEARCH_MATCH_VERSION = 34
 /** The latest version that applies to every kind of answer. */
 internal const val BASE_MATCH_VERSION = 32
 
@@ -1782,13 +1783,20 @@ internal class ExactMatcher(
         exact: List<Pair<String, Row>>, rows: List<Row>, videos: List<Row>, names: Names, metadata: MusicMetadata, disco: DiscoRequest
     ): Pair<String, Row>? {
         val sourceLength = metadata.linkLengthMs ?: return null
-        if (exact.any { fitsReleaseLength(it.second, sourceLength) }) return null
+        // A radio edit may find only the album track. Over twice as long, the name alone cannot identify it.
+        val alternatives = exact.filter { (_, row) ->
+            val length = row.lengthMs ?: return null
+            if (fitsReleaseLength(row, sourceLength)) return null
+            compatibleEdit(length, sourceLength)
+        }
         val catalog = names.linkedEdition ?: names.primaryEdition?.takeIf { sameRecordingLength(sourceLength, it.lengthMs) }
         val live = saysLive(metadata.title) || catalog?.live == true
         val artists = exact.map { it.second.details.first() }.toSet()
         if (rows.any { row -> row.details.first() in artists && otherTakeFits(row, live, sourceLength, metadata.title) }) return null
-        return exact.firstOrNull { disco.allows(it.second) && !disco.markedAsVideo(it.second, videos) && rowIsLive(it.second) == live }
+        return alternatives.firstOrNull { disco.allows(it.second) && !disco.markedAsVideo(it.second, videos) && rowIsLive(it.second) == live }
     }
+
+    private fun compatibleEdit(length: Long, source: Long) = length - source <= maxOf(source, SAME_LENGTH_MS)
 
     /** The song's other take, live where the link's isn't or the other way round, as long as the link. */
     private fun otherTakeFits(row: Row, live: Boolean, sourceLength: Long, title: String) =
@@ -1816,7 +1824,7 @@ internal class ExactMatcher(
 
     private fun pickerNamesDifferentSongTake(row: Row, names: Names): Boolean {
         val album = row.details.getOrNull(1).orEmpty()
-        if (videoNamesDifferentEdition(row.name, names) || unexpectedPart(listOf(row.name), names)) return true
+        if (videoNamesDifferentEdition(row.name, names) || unexpectedPart(row.titles, names)) return true
         if (karaokeAlbum(album) && names.titles.none { karaokeAlbum(it) }) return true
         val takes = pickedVideoTakes(row.name, names) + setOfNotNull(Takes.Take.LIVE.takeIf { liveAlbum(album, row.name, row.details.first()) })
         return takes.any { take ->
@@ -1879,7 +1887,7 @@ internal class ExactMatcher(
      * both, can't say or doesn't answer in time, and then YouTube Music's first row opens, as on main.
      */
     private suspend fun sourceExplicitness(metadata: MusicMetadata): Boolean? {
-        val found = withTimeoutOrNull(explicitWaitMs) { appleSong(metadata, Asked(), mutableMapOf(), wholeCredit = null) } ?: return null
+        val found = withTimeoutOrNull(explicitWaitMs) { appleSong(metadata, AppleSearch(), wholeCredit = null) } ?: return null
         return explicitness(metadata, found.editions)
     }
 
@@ -2153,8 +2161,8 @@ internal class ExactMatcher(
         val artist = candidate.details.first()
         val wanted = MusicMetadata(candidate.name, artist, lengthMs = candidate.lengthMs)
         val store = SongNames.homeStore(candidate.name + artist) ?: return null to false
-        val asked = Asked()
-        val answer = appleSong(wanted, store, asked, mutableMapOf())
+        val search = AppleSearch()
+        val answer = appleSong(wanted, store, search)
         val matching = answer?.editions.orEmpty().filter { edition ->
             matches(wanted, edition.optString("trackName"), edition.optString("artistName")) &&
                 sameRecordingLength(candidate.lengthMs, edition.optLong("trackTimeMillis"))
@@ -2166,7 +2174,7 @@ internal class ExactMatcher(
         }
         if (conflictingTake) candidate.id?.let(names.rejectedCandidates::add)
         val proved = candidate.takeIf { source && !conflictingTake }
-        return proved to asked.failed
+        return proved to search.asked.failed
     }
 
     private fun songRow(metadata: MusicMetadata, rows: List<Row>, videos: List<Row>, names: Names, recording: RequestedRecording, appleSong: Row?, disco: DiscoRequest): Row? {
@@ -2195,7 +2203,7 @@ internal class ExactMatcher(
     private fun hasNamedTake(rows: List<Row>, names: Names, recording: RequestedRecording): Boolean =
         // A row the song's name names, but that says it's a take, is the song's, not its studio recording: no row only known by its
         // artist and length takes its place, as the song may be written otherwise, and this one is the song by name.
-        rows.any { (isTheSong(it, names) || isDeezerSong(it, names)) && keepsRequestedRecording(recording, it) }
+        rows.any { (isTheSong(it, names) || isDeezerSong(it, names)) && keepsRequestedRecording(recording, it) && !unexpectedPart(it.titles, names) }
 
     private fun candidateName(row: Row) = row.candidateName
 
@@ -2303,7 +2311,7 @@ internal class ExactMatcher(
             first == null || !SongNames.same(SongNames.bareTitle(first.name), SongNames.bareTitle(row.name))
     }
 
-    private fun namesTitleInRow(row: Row, names: Names): Boolean = SongNames.titleNames(row.name).any { part ->
+    private fun namesTitleInRow(row: Row, names: Names): Boolean = row.titles.any { part ->
         names.titles.any { SongNames.same(it, part) || SongNames.same(it, SongNames.bareTitle(part)) }
     }
 
@@ -2511,7 +2519,7 @@ internal class ExactMatcher(
         numberedPartBeforeNotes(album)?.takeIf { SongNames.same(it.title, SongNames.bareTitle(name)) }
 
     private fun keepsRequestedRecording(wanted: RequestedRecording, row: Row, video: Boolean = false): Boolean =
-        if (video) SongNames.titleNames(row.name).any { keepsRequestedRecording(wanted, it, "", row.details.first(), fullName = row.name) }
+        if (video) row.titles.any { keepsRequestedRecording(wanted, it, "", row.details.first(), fullName = row.name) }
         else keepsRequestedRecording(wanted, row.name, row.details.getOrNull(1).orEmpty(), row.details.first())
 
     private fun anotherScriptRecording(rows: List<Row>, recording: RequestedRecording, names: Names): Row? {
@@ -2635,7 +2643,7 @@ internal class ExactMatcher(
 
     private fun pickerMayKnowVideo(row: Row, search: ToPick): Boolean {
         if (videoNamesDifferentRecording(row, search.names) ||
-            unexpectedPart(SongNames.titleNames(row.name), search.names)) return false
+            unexpectedPart(row.titles, search.names)) return false
         if (pickedVideoTakes(row.name, search.names).any { take -> search.names.titles.none { namesTake(it, take) } }) return false
         if (search.conflictingLengths.isNotEmpty()) {
             return knownVideoFitsSource(row, search.names, search.metadata.linkLengthMs, search.conflictingLengths)
@@ -2703,7 +2711,7 @@ internal class ExactMatcher(
             names.romanizedJapanese?.let { SongNames.same(it, Readings.of(listOf(title), Script.JAPANESE).single().typed) } == true
 
     private fun namesThePickedPart(part: NumberedPart, row: Row, video: Boolean): Boolean {
-        val names = if (video) SongNames.titleNames(row.name) else listOf(row.name)
+        val names = if (video) row.titles else listOf(row.name)
         return names.any { samePart(part, numberedPartBeforeNotes(it)) } ||
             !video && samePart(part, partOnAlbum(row.name, row.details.getOrNull(1).orEmpty()))
     }
@@ -2721,6 +2729,7 @@ internal class ExactMatcher(
 
     /** A YouTube Music search result: its video, its name, its second line split up, and its length when it says. */
     private class Row(val id: String?, val name: String, val details: List<String>, val lengthMs: Long?, val explicit: Boolean) {
+        val titles by lazy { SongNames.titleNames(name) }
         val candidateName by lazy { SongNames.normalize(name) to SongNames.normalize(details.first()) }
     }
 
@@ -2814,9 +2823,8 @@ internal class ExactMatcher(
         val titles = mutableSetOf(metadata.title)
         val artists = mutableSetOf(metadata.artist)
         var japaneseTitle: String? = null
-        val searching = Asked()
-        val searched = java.util.concurrent.ConcurrentHashMap<String, List<JSONObject>>()
-        val found = appleSong(metadata, searching, searched, wholeCredit)
+        val search = AppleSearch()
+        val found = appleSong(metadata, search, wholeCredit)
         val song = found?.song
         var linkedArtist = false
         // Every edition it has, as the album's take of a song is often a minute longer than the single's, and a
@@ -2829,9 +2837,8 @@ internal class ExactMatcher(
             // Music does. One found in Latin letters, as Argentina's Owaranai Uta, has that name already. A store whose
             // search already turned the song up isn't asked again.
             // Found by the US store, its search has that name, so it isn't looked up either.
-            val written = song.optString("trackName") + song.optString("artistName")
-            val stores = NAMING_STORES + listOfNotNull("US".takeIf { SongNames.storesWriting(written).isNotEmpty() })
-            val elsewhere = namesIn(stores, id, searched)
+            val stores = namingStores(song)
+            val elsewhere = found.translations ?: namesIn(stores, id, search.results)
             linkedArtist = namedByLinksArtist(elsewhere.mapNotNull { it.first }, metadata.artist)
             japaneseTitle = elsewhere[NAMING_STORES.indexOf("JP")].first?.optString("trackName")?.takeIf(String::isNotBlank)
             (listOf(song) + elsewhere.mapNotNull { it.first }).forEach {
@@ -2852,7 +2859,8 @@ internal class ExactMatcher(
             Triple(linkAlbum, metadata.title, metadata.artist)
         val takesOnAlbum = albums.flatMap { (collection, title, artist) -> takesOf(collection, title, artist) }.toSet() +
             setOfNotNull(Takes.Take.LIVE.takeIf { liveRelease(linkAlbum, metadata.title, metadata.artist) })
-        val searchFailed = found == null && searching.failed
+        // A later search can find the native credit without supplying the missing spelling YouTube uses.
+        val searchFailed = search.asked.failed && (found == null || !artists.map(SongNames::normalize).containsAll(search.unconfirmed))
         val complete = !searchFailed && unanswered.none { it == "US" || it in homes }
         val ids = appleRecordingIds(metadata, found)
         return Names(
@@ -2905,10 +2913,13 @@ internal class ExactMatcher(
             stores.map { store ->
                 async {
                     val looking = Asked()
-                    (searched[store]?.firstOrNull { it.optLong("trackId") == id } ?: looking.answer { appleLookup(id, store) }) to looking.failed
+                    looking.answer { trackIn(id, store, searched) } to looking.failed
                 }
             }.awaitAll()
         }
+
+    private suspend fun trackIn(id: Long, store: String, searched: Map<String, List<JSONObject>>): JSONObject? =
+        searched[store]?.firstOrNull { it.optLong("trackId") == id } ?: appleLookup(id, store)?.takeIf { it.optLong("trackId") == id }
 
     private fun editionAlbum(metadata: MusicMetadata, found: AppleSong?): String? = found?.editions.orEmpty()
         .filter { metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false }
@@ -2917,9 +2928,10 @@ internal class ExactMatcher(
     /** How long Deezer says [metadata]'s song is, when its search has it. */
     private fun deezerLength(metadata: MusicMetadata, results: List<JSONObject>): Long? {
         fun artist(row: JSONObject) = row.optJSONObject("artist")?.optString("name").orEmpty()
+        val source = metadata.linkLengthMs
+        fun length(row: JSONObject) = row.positiveLong("duration")?.times(1000)?.takeIf { source == null || compatibleEdit(it, source) }
         val songs = results.filter { matches(metadata, MetadataParsers.deezerTitle(it), artist(it)) }
-        return byWholeCredit(metadata, songs, { it.positiveLong("duration") != null }, ::artist)
-            .firstOrNull()?.positiveLong("duration")?.times(1000)
+        return byWholeCredit(metadata, songs, { length(it) != null }, ::artist).firstNotNullOfOrNull(::length)
     }
 
     private fun addDeezerLength(metadata: MusicMetadata, results: List<JSONObject>, lengths: MutableList<Long>) {
@@ -2995,6 +3007,12 @@ internal class ExactMatcher(
         return DeezerName(title, artist, length, album)
     }
 
+    private class AppleSearch {
+        val asked = Asked()
+        val results = java.util.concurrent.ConcurrentHashMap<String, List<JSONObject>>()
+        val unconfirmed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    }
+
     /**
      * The song on Apple Music, by its name, or one of the same name and artist with a tag, as "(with
      * Delon)". A store may only have it in another script, as Argentina's has 夜に駆ける, so the US
@@ -3002,17 +3020,22 @@ internal class ExactMatcher(
      * at once, for a song named in Chinese, Japanese or Korean, the stores that name it as its own
      * country does, as only Taiwan's credits 光年之外 to 鄧紫棋, where the rest say G.E.M.
      */
-    private suspend fun appleSong(metadata: MusicMetadata, asked: Asked, searched: MutableMap<String, List<JSONObject>>, wholeCredit: String?): AppleSong? {
+    private suspend fun appleSong(metadata: MusicMetadata, search: AppleSearch, wholeCredit: String?): AppleSong? {
         val stores = listOf(country.takeIf { it.length == 2 }, "US").distinct()
-        stores.firstNotNullOfOrNull { appleSong(metadata, it, asked, searched, wholeCredit) }?.let { return it }
+        stores.firstNotNullOfOrNull { appleSong(metadata, it, search, wholeCredit) }?.let { return it }
         if ((metadata.title + metadata.artist).none { Character.UnicodeScript.of(it.code) in EAST_ASIAN }) return null
         return coroutineScope {
-            (NAMING_STORES - stores.toSet()).map { store -> async { appleSong(metadata, store, asked, searched, wholeCredit) } }.awaitAll()
+            (NAMING_STORES - stores.toSet()).map { store -> async { appleSong(metadata, store, search, wholeCredit) } }.awaitAll()
         }.firstNotNullOfOrNull { it }
     }
 
     /** The [song] Apple has, and all its [editions] in the same store: its album's take, its single's, its remasters. */
-    private class AppleSong(val song: JSONObject, val editions: List<JSONObject>)
+    private class AppleSong(val song: JSONObject, val editions: List<JSONObject>, val translations: List<Pair<JSONObject?, Boolean>>? = null)
+
+    private fun namingStores(song: JSONObject): List<String> {
+        val written = song.optString("trackName") + song.optString("artistName")
+        return NAMING_STORES + listOfNotNull("US".takeIf { SongNames.storesWriting(written).isNotEmpty() })
+    }
 
     private fun linkedAppleEdition(metadata: MusicMetadata, editions: List<JSONObject>): LinkedEdition? {
         val length = metadata.linkLengthMs ?: return null
@@ -3029,12 +3052,12 @@ internal class ExactMatcher(
     }
 
     /**
-     * The song in [store]'s search, whose results are kept in [searched], so its names there aren't looked up again. Of
+     * The song in [store]'s search, whose results are kept in [search], so its names there aren't looked up again. Of
      * those by its name, one by all of its credit, when a row or Apple has one, see [wholeCredit].
      */
     private suspend fun appleSong(
-        metadata: MusicMetadata, store: String?, asked: Asked, searched: MutableMap<String, List<JSONObject>>, wholeCredit: String? = null
-    ): AppleSong? = asked.answer {
+        metadata: MusicMetadata, store: String?, search: AppleSearch, wholeCredit: String? = null
+    ): AppleSong? = search.asked.answer {
         val url = "https://itunes.apple.com/search".toHttpUrl().newBuilder()
             .addQueryParameter("term", searchQuery(metadata))
             .addQueryParameter("entity", "song")
@@ -3042,7 +3065,7 @@ internal class ExactMatcher(
             .apply { store?.let { addQueryParameter("country", it) } }
             .build()
         val results = appleJson(url.toString()).optJSONArray("results")?.objects().orEmpty()
-        searched[store ?: "US"] = results
+        search.results[store ?: "US"] = results
         val matched = results.filter { matches(metadata, it.optString("trackName"), it.optString("artistName")) }
         val whole = wholeCredit ?: wholeCredit(metadata, matched.filter { asLong(metadata, it) { song -> song.optLong("trackTimeMillis") } }.map { it.optString("artistName") })
         val named = byWholeCredit(matched, whole) { it.optString("artistName") }
@@ -3054,10 +3077,30 @@ internal class ExactMatcher(
                 looselyMatches(metadata, it.optString("trackName"), it.optString("artistName")) &&
                     !SongNames.saysAnotherVersion(it.optString("trackName"), metadata.title, metadata.artist)
             }
-            ?: left.firstOrNull { inLatinLetters(metadata, it) }
-            ?: left.firstOrNull { song -> metadata.linkLengthMs?.let { kotlin.math.abs(song.optLong("trackTimeMillis") - it) <= SAME_RECORDING_LENGTH_MS } != false }
-                ?.takeIf { namedAtHome(metadata, it, searched) }
-        song?.let { AppleSong(it, listOf(it) + named.filter { other -> other !== it }) }
+        if (song != null) return@answer AppleSong(song, listOf(song) + named.filter { it !== song })
+        romanizedSong(metadata, left, search) ?: left.firstOrNull {
+            metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false
+        }?.takeUnless { inLatinLetters(metadata, it) } // Already checked every store for this recording.
+            ?.takeIf { namedAtHome(metadata, it, search.results) }?.let { AppleSong(it, listOf(it)) }
+    }
+
+    /** Title and duration narrow the search. Only the same track or artist in another store can confirm the credit. */
+    private suspend fun romanizedSong(metadata: MusicMetadata, left: List<JSONObject>, search: AppleSearch): AppleSong? {
+        for (candidate in left) {
+            if (!inLatinLetters(metadata, candidate)) continue
+            val id = candidate.positiveLong("trackId") ?: continue
+            val names = namesIn(namingStores(candidate), id, search.results)
+            val profile = Asked()
+            if (namedByLinksArtist(names.mapNotNull { it.first }, metadata.artist) || artistAtHome(metadata.artist, candidate, profile)) {
+                return AppleSong(candidate, listOf(candidate), names)
+            }
+            // A store that didn't answer may have the only credit in the link's script. Try again later.
+            if (profile.failed || names.any { it.second }) {
+                search.asked.failed = true
+                search.unconfirmed.add(SongNames.normalize(candidate.optString("artistName")))
+            }
+        }
+        return null
     }
 
     /**
@@ -3067,7 +3110,7 @@ internal class ExactMatcher(
     private suspend fun namedAtHome(metadata: MusicMetadata, song: JSONObject, searched: Map<String, List<JSONObject>>): Boolean {
         val store = SongNames.homeStore(metadata.title + metadata.artist) ?: return false
         val id = song.optLong("trackId")
-        val home = (searched[store]?.firstOrNull { it.optLong("trackId") == id } ?: appleLookup(id, store)) ?: return false
+        val home = trackIn(id, store, searched) ?: return false
         // As the rows go by, so "コルボランタン" is no lead of "偽バンド feat. コルボラン" (Issue #1388).
         return SongNames.same(home.optString("trackName"), metadata.title) && SongNames.sameArtist(home.optString("artistName"), metadata.artist)
     }
@@ -3078,8 +3121,26 @@ internal class ExactMatcher(
      */
     private fun inLatinLetters(metadata: MusicMetadata, song: JSONObject): Boolean {
         val lengthMs = metadata.linkLengthMs ?: return false
-        return !metadata.artist.hasLatin() && SongNames.sameVersion(metadata.title, song.optString("trackName"), "") &&
+        return SongNames.artists(metadata.artist).isNotEmpty() && !metadata.artist.hasLatin() && SongNames.sameVersion(metadata.title, song.optString("trackName"), "") &&
             kotlin.math.abs(song.optLong("trackTimeMillis") - lengthMs) <= SAME_RECORDING_LENGTH_MS
+    }
+
+    /** A store can lack the song but still name the same artist. Its page can say 高橋洋子 where its credit says Yoko Takahashi. */
+    private suspend fun artistAtHome(artist: String, song: JSONObject, asked: Asked): Boolean {
+        val id = song.positiveLong("artistId") ?: return false
+        val stores = SongNames.storesWriting(artist)
+        val profiles = coroutineScope { stores.map { store -> async { asked.answer { appleLookup(id, store) } } }.awaitAll() }
+        return profiles.filterNotNull().any { namesArtist(it, id, artist) }
+    }
+
+    private fun namesArtist(profile: JSONObject, id: Long, artist: String): Boolean {
+        if (profile.optLong("artistId") != id) return false
+        val leads = leadArtists(artist)
+        if (SongNames.normalize(profile.optString("artistName")) in leads) return true
+        val url = profile.optString("artistLinkUrl").toHttpUrlOrNull() ?: return false
+        val path = url.pathSegments
+        return url.host == "music.apple.com" && path.size == 4 && path[1] == "artist" && path.last() == id.toString() &&
+            SongNames.normalize(path[2]) in leads
     }
 
     private suspend fun appleLookup(id: Long, store: String): JSONObject? {
@@ -3105,7 +3166,6 @@ internal class ExactMatcher(
     private class Asked {
         @Volatile
         var failed = false
-            private set
 
         /** [lookUp]'s answer, or null when it failed, so one of many asked at once doesn't sink the rest; which is kept in [failed]. */
         suspend fun <T> answer(lookUp: suspend () -> T?): T? = try {
@@ -3129,7 +3189,7 @@ internal class ExactMatcher(
     private fun isTheSong(row: Row, names: Names): Boolean {
         if (row.id == null) return false
         val album = row.details.getOrNull(1).orEmpty()
-        val named = SongNames.titleNames(row.name).any { name -> names.titles.any { SongNames.sameVersion(it, name, album) } }
+        val named = row.titles.any { name -> names.titles.any { SongNames.sameVersion(it, name, album) } }
         val by = knownArtist(row.details.first(), names)
         return named && by && sameLength(row, names)
     }
@@ -3137,7 +3197,7 @@ internal class ExactMatcher(
     /** Deezer's searched name proves only a song row of the same title, artist and recording length. */
     private fun isDeezerSong(row: Row, names: Names): Boolean = row.id != null && names.deezerNames.any {
         (SongNames.same(it.title, row.name) || it.album.isNotBlank() && SongNames.same(it.album, row.details.getOrNull(1).orEmpty()) &&
-            SongNames.titleNames(row.name).any { name -> SongNames.same(it.title, name) }) &&
+            row.titles.any { name -> SongNames.same(it.title, name) }) &&
             SongNames.artists(row.details.first(), names.wholeCredit).any(SongNames.artists(it.artist, names.wholeCredit)::contains) &&
             sameRecordingLength(row.lengthMs, it.lengthMs)
     }
@@ -3183,6 +3243,8 @@ internal class ExactMatcher(
      * a live row may be one of them.
      */
     private fun isAnotherTake(row: Row, names: Names): Boolean {
+        // One half can name the song while the other says it is part two.
+        if (unexpectedPart(row.titles, names)) return true
         val album = row.details.getOrNull(1).orEmpty()
         val artist = row.details.first()
         val albumLive = liveAlbum(album, row.name, artist)
@@ -3484,7 +3546,8 @@ internal class ExactMatcher(
      * Loca". A guest both credits feature still leads neither, if the leads are in one script.
      */
     private fun looselyMatches(metadata: MusicMetadata, name: String, artist: String): Boolean =
-        SongNames.wordsMatch(name, metadata.title) && SongNames.leadInside(artist, metadata.artist) &&
+        SongNames.artists(metadata.artist).isNotEmpty() &&
+            SongNames.wordsMatch(name, metadata.title) && SongNames.leadInside(artist, metadata.artist) &&
             (SongNames.leadInside(SongNames.withoutGuests(artist), metadata.artist) ||
                 SongNames.leadInside(artist, SongNames.withoutGuests(metadata.artist)) ||
                 !leadsInOneScript(leadArtists(artist), leadArtists(metadata.artist)))

@@ -94,7 +94,7 @@ class HistoryStoreTest {
             }
         }
         // The artist rules apply to every destination, past every kind's own floor.
-        assertEquals(listOf(32, 32, 32, 32), listOf(MATCH_VERSION, YOUTUBE_SEARCH_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
+        assertEquals(listOf(32, 34, 32, 32), listOf(MATCH_VERSION, YOUTUBE_SEARCH_MATCH_VERSION, BASE_MATCH_VERSION, albumsVersion))
         store.replace(entries)
         // Kept now, each stays.
         assertEquals(entries, HistoryStore(preferences).load())
@@ -112,7 +112,7 @@ class HistoryStoreTest {
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
-        // Only albums, playlists and Spotify tracks were kept before their current versions.
+        // Only albums, playlists and tracks on Spotify and the YouTube services were kept before their current versions.
         assertEquals(
             versions.mapIndexed { index, current -> current.mapValues { (_, version) -> kept[index].takeIf { it != version } } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }

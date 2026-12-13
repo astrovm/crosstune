@@ -104,11 +104,15 @@
     ],
     [
       "p",
-      "Android uygulaması Spotify'da bir şarkıyı bulmak için şarkının ve sanatçının adını ListenBrainz'e gönderir. Deezer çalma listesinde bir sanatçı eksikse şarkının özgün kimliğiyle Deezer'dan tüm sanatçıların adlarını isteyebilir. Ardından şarkı adını ve iki sanatçının adını ListenBrainz'e gönderebilir. Sanatçının Spotify sayfasını bulmak için MusicBrainz'e önce sanatçının adını, sonra MusicBrainz kimliğini gönderebilir. Bu, ikinci bir ana sanatçı için de geçerlidir. Albümü bulmak için şarkı ve sanatçı adlarını MusicBrainz'e gönderebilir. Kayıt kodlarını (ISRC) telefonunuzda karşılaştırır ve farklı sürümlerin bağlantılarını almak için eşleşen kaydın MusicBrainz kimliğini MusicBrainz'e geri gönderir. Uygulama Spotify'ın herkese açık şarkı, sanatçı ve albüm sayfalarını okur."
+      "Android uygulaması Spotify'da bir şarkıyı bulmak için şarkının ve sanatçının adını ListenBrainz'e gönderir. Deezer’daki bir şarkı için şarkının özgün kimliğiyle Deezer'dan tüm sanatçıların adlarını isteyebilir. Ardından şarkı adını ve iki sanatçının adını ListenBrainz'e gönderebilir. Sanatçının Spotify sayfasını bulmak için MusicBrainz'e önce sanatçının adını, sonra MusicBrainz kimliğini gönderebilir. Bu, ikinci bir ana sanatçı için de geçerlidir. Albümü bulmak için şarkı ve sanatçı adlarını MusicBrainz'e gönderebilir. Kayıt kodlarını (ISRC) telefonunuzda karşılaştırır ve farklı sürümlerin bağlantılarını almak için eşleşen kaydın MusicBrainz kimliğini MusicBrainz'e geri gönderir. Uygulama Spotify'ın herkese açık şarkı, sanatçı ve albüm sayfalarını okur."
     ],
     [
       "p",
       "Apple’ın bölgesel mağazasında arama başarısız olursa veya eşleşme bulunmazsa Crosstune, şarkının adını ve sanatçısını Apple’ın ABD mağazasına gönderebilir."
+    ],
+    [
+      "p",
+      "Android uygulaması, YouTube veya YouTube Music’te aynı şarkıyı bulmak için Apple’ın diğer bölgelerde şarkı ve sanatçı adlarını nasıl yazdığını kontrol edebilir. Apple’a şarkının Apple Music kimliğini ve mağazanın ülke kodunu (JP, KR, TW, HK, CN veya US) gönderir. Sanatçı adı hâlâ doğrulanamazsa bunun yerine sanatçının Apple Music kimliğini ve sanatçı adının yazıldığı yazı sistemini kullanan bir mağazanın kodunu (JP, KR, TW, HK veya CN) gönderebilir."
     ],
     [
       "h2",

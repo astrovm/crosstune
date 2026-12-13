@@ -104,11 +104,15 @@
     ],
     [
       "p",
-      "To find a song on Spotify, the Android app sends the title and artist to ListenBrainz. If a Deezer playlist leaves out an artist, the app can send the original track ID to Deezer for the full list of artists. It can then send the title and both names to ListenBrainz. To find an artist's Spotify page, it can send MusicBrainz the artist's name, then their MusicBrainz ID. It can do this for a second lead artist too. To find the album, it can send MusicBrainz the song title and artist. It compares recording codes (ISRCs) on your phone and sends the matching MusicBrainz recording ID back to MusicBrainz for release links. The app reads public Spotify pages for songs, artists and albums."
+      "To find a song on Spotify, the Android app sends the title and artist to ListenBrainz. For a Deezer track, the app can send the original track ID to Deezer for the full list of artists. It can then send the title and both names to ListenBrainz. To find an artist's Spotify page, it can send MusicBrainz the artist's name, then their MusicBrainz ID. It can do this for a second lead artist too. To find the album, it can send MusicBrainz the song title and artist. It compares recording codes (ISRCs) on your phone and sends the matching MusicBrainz recording ID back to MusicBrainz for release links. The app reads public Spotify pages for songs, artists and albums."
     ],
     [
       "p",
       "When Apple's regional search finds no match or fails, Crosstune can send the title and artist to Apple's US store."
+    ],
+    [
+      "p",
+      "To match a song on YouTube or YouTube Music, the Android app can check how Apple lists the title and artist in other regions. It sends Apple the song's Apple Music ID and the store's country code (JP, KR, TW, HK, CN or US). If it still can't confirm the artist's name, it can send the artist's Apple Music ID with the code of a store that uses the same writing system as the name (JP, KR, TW, HK or CN)."
     ],
     [
       "h2",

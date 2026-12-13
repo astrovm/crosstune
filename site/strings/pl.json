@@ -104,11 +104,15 @@
     ],
     [
       "p",
-      "Aby znaleźć utwór w Spotify, aplikacja na Androida wysyła tytuł i nazwę wykonawcy do ListenBrainz. Jeśli na playliście Deezer brakuje wykonawcy, aplikacja może poprosić Deezer o pełną listę wykonawców, podając oryginalny identyfikator utworu. Może wtedy wysłać do ListenBrainz tytuł i nazwy obu wykonawców. Aby znaleźć stronę wykonawcy w Spotify, może wysłać do MusicBrainz jego nazwę, a potem jego identyfikator w MusicBrainz. Dotyczy to też drugiego głównego wykonawcy. Aby znaleźć album, może wysłać do MusicBrainz tytuł utworu i nazwę wykonawcy. Porównuje kody nagrań (ISRC) na telefonie i odsyła do MusicBrainz identyfikator pasującego nagrania z tej bazy, by uzyskać linki do wydań. Aplikacja odczytuje publiczne strony utworów, wykonawców i albumów w Spotify."
+      "Aby znaleźć utwór w Spotify, aplikacja na Androida wysyła tytuł i nazwę wykonawcy do ListenBrainz. W przypadku utworu z Deezer aplikacja może poprosić Deezer o pełną listę wykonawców, podając oryginalny identyfikator utworu. Może wtedy wysłać do ListenBrainz tytuł i nazwy obu wykonawców. Aby znaleźć stronę wykonawcy w Spotify, może wysłać do MusicBrainz jego nazwę, a potem jego identyfikator w MusicBrainz. Dotyczy to też drugiego głównego wykonawcy. Aby znaleźć album, może wysłać do MusicBrainz tytuł utworu i nazwę wykonawcy. Porównuje kody nagrań (ISRC) na telefonie i odsyła do MusicBrainz identyfikator pasującego nagrania z tej bazy, by uzyskać linki do wydań. Aplikacja odczytuje publiczne strony utworów, wykonawców i albumów w Spotify."
     ],
     [
       "p",
       "Jeśli wyszukiwanie w regionalnym sklepie Apple się nie powiedzie lub nie da wyniku, Crosstune może wysłać tytuł utworu i nazwę wykonawcy do amerykańskiego sklepu Apple."
+    ],
+    [
+      "p",
+      "Aby znaleźć ten sam utwór w YouTube lub YouTube Music, aplikacja na Androida może sprawdzić, jak Apple zapisuje tytuł i nazwę wykonawcy w innych regionach. Wysyła do Apple identyfikator utworu w Apple Music i kod kraju sklepu (JP, KR, TW, HK, CN lub US). Jeśli nadal nie uda się potwierdzić nazwy wykonawcy, aplikacja może zamiast tego wysłać identyfikator wykonawcy w Apple Music i kod sklepu, który używa tego samego pisma, w którym zapisano nazwę (JP, KR, TW, HK lub CN)."
     ],
     [
       "h2",

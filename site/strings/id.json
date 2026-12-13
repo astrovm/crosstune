@@ -104,11 +104,15 @@
     ],
     [
       "p",
-      "Untuk mencari lagu di Spotify, aplikasi Android mengirim judul dan nama artis ke ListenBrainz. Jika ada nama artis yang tidak tercantum di playlist Deezer, aplikasi bisa meminta daftar lengkap artis ke Deezer dengan ID lagu asli. Lalu aplikasi bisa mengirim judul dan kedua nama itu ke ListenBrainz. Untuk mencari halaman artis di Spotify, aplikasi bisa mengirim nama artis lalu ID MusicBrainz artis itu ke MusicBrainz. Ini juga berlaku untuk artis utama kedua. Untuk mencari album, aplikasi bisa mengirim judul lagu dan nama artis ke MusicBrainz. Aplikasi membandingkan kode rekaman (ISRC) di ponselmu dan mengirim kembali ID MusicBrainz rekaman yang cocok ke MusicBrainz untuk mendapat tautan rilis. Aplikasi membaca halaman publik lagu, artis, dan album di Spotify."
+      "Untuk mencari lagu di Spotify, aplikasi Android mengirim judul dan nama artis ke ListenBrainz. Untuk lagu dari Deezer, aplikasi bisa meminta daftar lengkap artis ke Deezer dengan ID lagu asli. Lalu aplikasi bisa mengirim judul dan kedua nama itu ke ListenBrainz. Untuk mencari halaman artis di Spotify, aplikasi bisa mengirim nama artis lalu ID MusicBrainz artis itu ke MusicBrainz. Ini juga berlaku untuk artis utama kedua. Untuk mencari album, aplikasi bisa mengirim judul lagu dan nama artis ke MusicBrainz. Aplikasi membandingkan kode rekaman (ISRC) di ponselmu dan mengirim kembali ID MusicBrainz rekaman yang cocok ke MusicBrainz untuk mendapat tautan rilis. Aplikasi membaca halaman publik lagu, artis, dan album di Spotify."
     ],
     [
       "p",
       "Jika pencarian di toko regional Apple gagal atau tidak menemukan lagu yang cocok, Crosstune dapat mengirim judul dan nama artis ke toko Apple di AS."
+    ],
+    [
+      "p",
+      "Untuk menemukan lagu yang sama di YouTube atau YouTube Music, aplikasi Android dapat memeriksa penulisan judul dan nama artis di wilayah lain. Aplikasi mengirimkan ID lagu di Apple Music dan kode negara toko (JP, KR, TW, HK, CN, atau US) ke Apple. Jika nama artis masih belum pasti, aplikasi dapat mengirimkan ID artis di Apple Music sebagai gantinya, beserta kode toko yang menggunakan aksara yang sama dengan nama artis (JP, KR, TW, HK, atau CN)."
     ],
     [
       "h2",
