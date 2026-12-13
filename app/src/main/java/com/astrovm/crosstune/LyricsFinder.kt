@@ -880,7 +880,7 @@ internal class LyricsFinder(
         val sheet = earlier?.first
         // Versions 17 to 19 can also hold a partial match or split band credit from another site.
         // Short credits could never match part of a name. Keep YouTube Music and the upgrades below.
-        val recheck = SongNames.couldMatchPart(metadata.artist) || SongNames.bandName(metadata.artist) != null
+        val recheck = SongNames.couldMatchPart(SongNames.withGuests(metadata.artist, metadata.title)) || SongNames.bandName(metadata.artist) != null
         if (sheet != null && sheet.source != YOUTUBE_MUSIC && recheck) return SavedLook(null, null)
         if (version != INITIALS_CACHE_VERSION && version != LEAD_ARTIST_CACHE_VERSION) return SavedLook(null, earlier)
         val prior = keptAt(metadata, CACHE_VERSION)

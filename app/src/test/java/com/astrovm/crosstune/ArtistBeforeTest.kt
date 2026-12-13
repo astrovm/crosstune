@@ -132,6 +132,10 @@ class ArtistBeforeTest {
         assertFalse(SongNames.saysInstrumental("A×AC/DC - Instrumental", "AC/DC"))
         assertTrue(SongNames.saysInstrumental("  with AC/DC - Instrumental", "AC/DC"))
         assertTrue(SongNames.saysInstrumental("Band (with Guest) - Instrumental", "Band"))
+        assertTrue(SongNames.saysInstrumental("Band (with Guest) - Instrumental - AC/DC", "Band"))
+        assertEquals(listOf(false, false, true), dashes("Band (with Guest) - Instrumental - AC/DC - Song", "Band"))
+        assertFalse(SongNames.saysInstrumental("ＡＣ／ＤＣ (with Guest) - Instrumental", "AC/DC"))
+        assertTrue(SongNames.saysInstrumental("AC/DC (with Guest) - Instrumental", "Other"))
     }
 
     private fun String.escaped() = map { if (it.code in ' '.code..'~'.code) "$it" else "\\u%04X".format(it.code) }.joinToString("")

@@ -4715,6 +4715,7 @@ class LyricsFinderTest {
         checkGuestOnlyInAnswer(18, source = LyricsFinder.LETRAS)
         checkGuestOnlyInAnswer(18, source = "${LyricsFinder.LRCLIB}+${LyricsFinder.YOUTUBE_MUSIC}")
         checkGuestOnlyInAnswer(18, artist = "Corvo feat. Lantern", wrongCredit = "Lantern Band", rightCredit = "Corvo")
+        checkGuestOnlyInAnswer(18, title = "Song (feat. Corvo)", artist = "Sia", wrongCredit = "Corvo Lantern", rightCredit = "Sia")
     }
 
     private fun checkGuestOnlyInAnswer(
@@ -4722,9 +4723,10 @@ class LyricsFinderTest {
         artist: String = "The Walkers",
         wrongCredit: String = "Fake Duo (with Walkers Band)",
         source: String = LyricsFinder.LRCLIB,
-        rightCredit: String = artist
+        rightCredit: String = artist,
+        title: String = "Song"
     ) {
-        val song = MusicMetadata("Song", artist, lengthMs = 180_000)
+        val song = MusicMetadata(title, artist, lengthMs = 180_000)
         val cache = LookupCache(File.createTempFile("lyrics-credit", ".json").apply { deleteOnExit() }, Dispatchers.Unconfined)
         val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, cache = cache)
         runBlocking {
