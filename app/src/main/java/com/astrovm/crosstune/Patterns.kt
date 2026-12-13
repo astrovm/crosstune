@@ -55,14 +55,15 @@ internal fun Regex.matchesIn(input: CharSequence): Sequence<MatchResult> = seque
  * [matchesIn]. As there, a match with no letters at the end, after one that ends there, is left as it is.
  */
 internal fun Regex.replaceEach(input: CharSequence, transform: (MatchResult) -> CharSequence): String {
-    val kept = StringBuilder()
+    var kept: StringBuilder? = null
     var from = 0
     for (match in matchesIn(input)) {
-        kept.append(input, from, match.range.first).append(transform(match))
+        val out = kept ?: StringBuilder().also { kept = it }
+        out.append(input, from, match.range.first).append(transform(match))
         from = match.range.last + 1
         if (from >= input.length) break
     }
-    return kept.append(input, from, input.length).toString()
+    return if (kept == null) input.toString() else kept.append(input, from, input.length).toString()
 }
 
 /** A match that [matchesIn] found: where it and each group start and end in [input], -1 for a group with none. */

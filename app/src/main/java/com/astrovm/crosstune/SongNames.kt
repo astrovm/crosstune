@@ -504,7 +504,7 @@ internal object SongNames {
     }
 
     // Hide the separator only while finding cuts. Their places still point into the credit as written.
-    private fun keepBands(read: String) = knownBand.replace(read) { it.value.replace('/', '-').replace('&', '-') }
+    private fun keepBands(read: String) = knownBand.replaceEach(read) { it.value.replace('/', '-').replace('&', '-') }
 
     /** A lookup by name needs the band itself, never a piece of its name. */
     fun lookupArtists(credit: String): List<String> {

@@ -8,7 +8,7 @@ const artistSeparator = /[,&+\/]|\bx\b|\b(?:featuring|feat|ft)(?=[.\s()\[\]]|$)\
 const knownBand = /(?<![\p{L}\p{N}])(?:AC\s*\/\s*DC|Simon\s*&\s*Garfunkel)(?![\p{L}\p{N}])/giu;
 
 function keepBands(credit: string): string {
-  return credit.replace(knownBand, (band) => band.replace(/[&/]/, "-"));
+  return credit.replace(knownBand, (band) => band.replace(/[&/]/g, "-"));
 }
 
 const marks = /\p{M}+/gu;
