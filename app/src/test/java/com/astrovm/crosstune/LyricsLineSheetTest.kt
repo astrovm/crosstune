@@ -1,12 +1,29 @@
 package com.astrovm.crosstune
 
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Application
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import kotlin.math.abs
 import org.robolectric.Shadows.shadowOf
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
@@ -298,6 +315,115 @@ class LyricsLineSheetTest {
         compose.onAllNodesWithText("Use this timing").assertCountEquals(0)
         compose.onNodeWithText("Saved").performClick()
         assertEquals("toggle 0", calls.last())
+    }
+
+    @Test
+    fun theSaveChipShowsItsBookmarkIconAndSelectedState() {
+        fun pixelDiff(a: Bitmap, b: Bitmap): Long {
+            val width = minOf(a.width, b.width)
+            val height = minOf(a.height, b.height)
+            var total = 0L
+            for (x in 0 until width) {
+                for (y in 0 until height) {
+                    val first = a.getPixel(x, y)
+                    val second = b.getPixel(x, y)
+                    total += abs((first shr 16 and 0xFF) - (second shr 16 and 0xFF)) +
+                        abs((first shr 8 and 0xFF) - (second shr 8 and 0xFF)) +
+                        abs((first and 0xFF) - (second and 0xFF))
+                }
+            }
+            return total
+        }
+        state = base()
+        compose.setContent {
+            CrosstuneTheme {
+                Box {
+                    LyricsScreen(state, actions)
+                    Surface(color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.testTag("refs")) {
+                        Column {
+                            FilterChip(
+                                selected = false, onClick = {}, modifier = Modifier.testTag("ref-save-right"),
+                                label = { Text("Save line") },
+                                leadingIcon = { AppIcon(R.drawable.ic_bookmark, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                            )
+                            FilterChip(
+                                selected = false, onClick = {}, modifier = Modifier.testTag("ref-save-wrong"),
+                                label = { Text("Save line") },
+                                leadingIcon = { AppIcon(R.drawable.ic_bookmark_added, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                            )
+                            FilterChip(
+                                selected = true, onClick = {}, modifier = Modifier.testTag("ref-saved-right"),
+                                label = { Text("Saved") },
+                                leadingIcon = { AppIcon(R.drawable.ic_bookmark_added, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                            )
+                            FilterChip(
+                                selected = true, onClick = {}, modifier = Modifier.testTag("ref-saved-wrong"),
+                                label = { Text("Saved") },
+                                leadingIcon = { AppIcon(R.drawable.ic_bookmark, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Night sky").performTouchInput { longClick() }
+        compose.waitForIdle()
+        val sheetSave = compose.onNode(hasText("Save line") and !hasAnyAncestor(hasTestTag("refs")))
+        sheetSave.assertIsNotSelected()
+        val unsavedBitmap = sheetSave.captureToImage().asAndroidBitmap()
+        val saveRight = compose.onNodeWithTag("ref-save-right").captureToImage().asAndroidBitmap()
+        val saveWrong = compose.onNodeWithTag("ref-save-wrong").captureToImage().asAndroidBitmap()
+        assertTrue(pixelDiff(unsavedBitmap, saveRight) < pixelDiff(unsavedBitmap, saveWrong))
+
+        state = state.copy(savedLines = listOf(SavedLine("Night sky", title = song.title, artist = song.artist)))
+        compose.waitForIdle()
+        val sheetSaved = compose.onNode(hasText("Saved") and !hasAnyAncestor(hasTestTag("refs")))
+        sheetSaved.assertIsSelected()
+        val savedBitmap = sheetSaved.captureToImage().asAndroidBitmap()
+        val savedRight = compose.onNodeWithTag("ref-saved-right").captureToImage().asAndroidBitmap()
+        val savedWrong = compose.onNodeWithTag("ref-saved-wrong").captureToImage().asAndroidBitmap()
+        assertTrue(pixelDiff(savedBitmap, savedRight) < pixelDiff(savedBitmap, savedWrong))
+    }
+
+    @Test
+    fun useThisTimingUpdatesWhenActionsSavedCardOrCueChangesAlone() {
+        val seen = mutableListOf<String>()
+        var currentActions by mutableStateOf(
+            ScreenActions(onUseLineTime = { saved, index, cue -> seen += "first ${saved.translation} $index ${cue.timeMs}" })
+        )
+        val savedOne = SavedLine("Stars", translation = "one", title = song.title, artist = song.artist)
+        val cuesOne = listOf(LyricLine(10_000, "Night sky"), LyricLine(15_000, "Stars"))
+        state = base(timed = true, lyrics = "Night sky\nStars", saved = listOf(savedOne)).copy(lyricLines = cuesOne)
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, currentActions) } }
+        compose.waitForIdle()
+
+        // Change only actions while the sheet is open.
+        compose.onNodeWithText("Stars").performTouchInput { longClick() }
+        compose.waitForIdle()
+        currentActions = ScreenActions(onUseLineTime = { saved, index, cue -> seen += "second ${saved.translation} $index ${cue.timeMs}" })
+        compose.waitForIdle()
+        compose.onNodeWithText("Use this timing").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("second one 1 15000"), seen)
+
+        // Change only the saved card while the sheet is open.
+        compose.onNodeWithText("Stars").performTouchInput { longClick() }
+        compose.waitForIdle()
+        state = state.copy(savedLines = listOf(savedOne.copy(translation = "two")))
+        compose.waitForIdle()
+        compose.onNodeWithText("Use this timing").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("second one 1 15000", "second two 1 15000"), seen)
+
+        // Change only the cue while the sheet is open.
+        compose.onNodeWithText("Stars").performTouchInput { longClick() }
+        compose.waitForIdle()
+        state = state.copy(lyricLines = listOf(LyricLine(10_000, "Night sky"), LyricLine(25_000, "Stars")))
+        compose.waitForIdle()
+        compose.onNodeWithText("Use this timing").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("second one 1 15000", "second two 1 15000", "second two 1 25000"), seen)
     }
 
     @Test

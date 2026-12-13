@@ -65,6 +65,8 @@ internal data class SavedLine(
     val readWith: Int? = null,
     /** Which copy of the same words was kept, even when none of them had times yet. */
     val repeat: SavedRepeat? = null,
+    /** Whether [lengthMs] came from a playing video rather than the lyrics' own take. */
+    val videoLength: Boolean = false,
 ) {
     /** It as the card of kind [id], with that card's schedule in the place of the first kind's. */
     fun forType(id: String): SavedLine {
@@ -375,10 +377,10 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
     fun leadFor(line: SavedLine, playing: Following?): Long {
         if (playing?.video != true) return 0L
         val lead = videoLead(line, playing) ?: return 0L
-        val extra = playing.durationMs?.let { duration -> line.lengthMs?.let { duration - it } }
-        // When the words gave no length, the card kept the video's own length. It can still have an intro.
-        val lengthGap = if (extra == 0L && lead > 0L) null else extra
-        return if (lead in LeadTiming.possible(lengthGap)) lead else 0L
+        val extra = if (line.videoLength) null else playing.durationMs?.let { duration -> line.lengthMs?.let { duration - it } }
+        // Cards kept before videoLength stored the video's own length when the words gave none.
+        val range = if (extra == 0L) LeadTiming.possible(0L).first..LeadTiming.possible(null).last else LeadTiming.possible(extra)
+        return if (lead in range) lead else 0L
     }
 
     private fun videoLead(line: SavedLine, playing: Following): Long? {
@@ -386,7 +388,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
         if (recording == null) return line.leadMs.takeIf { line.app == null || line.app == playing.appPackage }
         // Some players give the video length with its name. Others give only the name.
         val song = MusicMetadata(line.title, line.artist, recordingId = recording)
-        return leads.load(song.copy(lengthMs = playing.durationMs)) ?: leads.load(song)
+        return leads.loadMostRecent(song.copy(lengthMs = playing.durationMs), song)
     }
 
     fun load(): List<SavedLine> = load(preferences.getString(KEY, null))
@@ -401,7 +403,8 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
                 json.interval(), json.optInt("ease", START_EASE), json.optInt("step"), json.optLong("due"), json.time("start"), json.time("end"), json.time("next"), json.span("length"), json.optLong("lead"), json.text("app"), json.text("artwork"),
                 json.text("line"), json.ruby(), json.optBoolean("byHand"), json.text("typed"), json.reviews(),
                 readWith = (json.opt(READ_WITH) as? Int)?.takeIf { it > 0 },
-                repeat = json.repeat()
+                repeat = json.repeat(),
+                videoLength = json.optBoolean("videoLength")
             )
         })
     }
@@ -459,6 +462,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
     fun timed(line: SavedLine, again: Boolean = false): List<SavedLine> = update(line) {
         if (again || !it.timed) it.copy(
             startMs = line.startMs, endMs = line.endMs, nextMs = line.nextMs, lengthMs = line.lengthMs ?: it.lengthMs,
+            videoLength = if (line.lengthMs != null) line.videoLength else it.videoLength,
             leadMs = line.leadMs, app = line.app ?: it.app, artworkUrl = it.artworkUrl ?: line.artworkUrl, repeat = line.repeat
         ) else it
     }
@@ -503,11 +507,14 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
                     .put("explanation", line.explanation).put("interval", line.interval).put("ease", line.ease).put("step", line.step).put("due", line.due)
                     .put("start", line.startMs).put("end", line.endMs).put("next", line.nextMs).put("length", line.lengthMs).put("lead", line.leadMs).put("app", line.app)
                     .put("artwork", line.artworkUrl).put("line", line.line).put("typed", line.typed)
-                    .put("ruby", line.ruby?.let { parts -> JSONArray(parts.map { part -> JSONArray().put(part.text).put(part.reading ?: JSONObject.NULL).also { array -> part.by?.let { array.put(it.key) } } }) })
-                    .apply { if (line.readByHand) put("byHand", true) }
-                    .apply { if (line.reviews.isNotEmpty()) put("reviews", reviewsJson(line.reviews)) }
-                    .apply { line.readWith?.let { put(READ_WITH, it) } }
-                    .apply { line.repeat?.let { put("repeat", JSONArray(listOf(it.index, it.count, it.sheet, it.before, it.after))) } }
+                    .put("ruby", line.ruby?.let(::rubyJson))
+                    .apply {
+                        if (line.readByHand) put("byHand", true)
+                        if (line.reviews.isNotEmpty()) put("reviews", reviewsJson(line.reviews))
+                        line.readWith?.let { put(READ_WITH, it) }
+                        line.repeat?.let { put("repeat", JSONArray(listOf(it.index, it.count, it.sheet, it.before, it.after))) }
+                        if (line.videoLength) put("videoLength", true)
+                    }
             )
         }
         preferences.edit { putString(KEY, array.toString()) }
@@ -540,6 +547,10 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
             json.optJSONObject(id)?.let { id to Review(it.optInt("interval"), it.optInt("ease", START_EASE), it.optInt("step"), it.optLong("due")) }
         }.toMap()
     }
+
+    private fun rubyJson(parts: List<Ruby>) = JSONArray(
+        parts.map { part -> JSONArray().put(part.text).put(part.reading ?: JSONObject.NULL).also { array -> part.by?.let { array.put(it.key) } } }
+    )
 
     private fun reviewsJson(reviews: Map<String, Review>) = JSONObject().apply {
         reviews.forEach { (id, review) -> put(id, JSONObject().put("interval", review.interval).put("ease", review.ease).put("step", review.step).put("due", review.due)) }

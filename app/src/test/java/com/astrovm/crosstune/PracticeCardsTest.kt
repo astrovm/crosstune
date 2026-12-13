@@ -2188,6 +2188,29 @@ class PracticeCardsTest {
     }
 
     @Test
+    fun aCardWithVideoLengthKeepsAndUpdatesItsFlagAcrossRetiming() {
+        val song = MusicMetadata("Demo", "Band", recordingId = "video:other")
+        val video = Following(PlaybackClock(0, 0), "Video", canSeek = true, video = true, recording = song.recordingId, durationMs = 220_000)
+        val initial = line().copy(lengthMs = 230_000, videoLength = true)
+        store.toggle(initial)
+        // Retiming without a new length keeps both the stored length and videoLength flag.
+        store.timed(initial.copy(lengthMs = null, videoLength = false), again = true)
+        val kept = store.load().single()
+        assertEquals(230_000L, kept.lengthMs)
+        assertTrue(kept.videoLength)
+        for ((lead, expected) in listOf(60_000L to 60_000L, 60_001L to 0L, -2_000L to -2_000L, -2_001L to 0L)) {
+            LeadStore(preferences).save(song, lead)
+            assertEquals(expected, store.leadFor(kept, video))
+        }
+        // Retiming with a known lyric length clears videoLength.
+        store.timed(initial.copy(lengthMs = 230_000, videoLength = false), again = true)
+        val known = store.load().single()
+        assertFalse(known.videoLength)
+        LeadStore(preferences).save(song, 20_000L)
+        assertEquals(0L, store.leadFor(known, video))
+    }
+
+    @Test
     fun practiceRejectsAnImpossibleVideoLead() {
         val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
         LeadStore(preferences).save(song, -27_000)

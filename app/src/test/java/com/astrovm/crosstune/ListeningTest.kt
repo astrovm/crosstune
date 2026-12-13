@@ -5000,6 +5000,67 @@ class ListeningTest {
     }
 
     @Test
+    fun anAudioAppsLengthOnACardWithoutLyricsLengthStillBoundsVideoLeads() {
+        videoWithWords(FakeHearing(), permission = false, video = false, durationMs = 230_000, lyricsSeconds = null)
+        waitForText("Demo two")
+        composeRule.runOnIdle { controllerModel().toggleSavedLine(1) }
+        val card = SavedLinesStore(prefs()).load().single()
+        assertEquals(230_000L, card.lengthMs)
+        assertFalse(card.videoLength)
+    }
+
+    @Test
+    fun zeroLyricsDurationFallsBackToTheVideosOwnLength() {
+        videoWithWords(FakeHearing(), permission = false, durationMs = 230_000, lyricsSeconds = 0)
+        waitForText("Demo two")
+        composeRule.runOnIdle { controllerModel().toggleSavedLine(1) }
+        val card = SavedLinesStore(prefs()).load().single()
+        assertEquals(230_000L, card.lengthMs)
+        assertTrue(card.videoLength)
+    }
+
+    @Test
+    fun aLateVideoNameAfterASwitchKeepsEarlierAppsResetLeadAndRestoresItsOwnLength() {
+        val hearing = FakeHearing()
+        val phone = videoLinedUp(hearing, opened = "$YOUTUBE:demo", matchId = "reference")
+        val firstSong = checkNotNull(controllerModel().uiState.lyricsFor)
+        val leads = LeadStore(prefs())
+        val firstOriginal = checkNotNull(leads.load(firstSong))
+        composeRule.runOnIdle { controllerModel().nudgeSync(2_000) }
+        composeRule.waitForIdle()
+        // Switch to another app playing an unnamed video, line it up with a known Shazam length, correct it, then let it name itself.
+        val secondPlaying = Following(PlaybackClock(20_000, SystemClock.elapsedRealtime()), "NewPipe", canSeek = true, appPackage = NEWPIPE, video = true, durationMs = 90_000)
+        composeRule.runOnIdle { phone.playing.value = secondPlaying }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 4 }
+        hearIntro(phone, hearing, 0..2, leadMs = 25_000, lengthMs = 52_000, listened = 3, matchId = "reference")
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        composeRule.runOnIdle { controllerModel().nudgeSync(2_000) }
+        composeRule.waitForIdle()
+        val secondVideo = MusicMetadata("Demo", "Band", recordingId = "$NEWPIPE:late", lengthMs = 90_000)
+        composeRule.runOnIdle { phone.playing.value = checkNotNull(phone.playing.value).copy(recording = secondVideo.recordingId) }
+        composeRule.waitForIdle()
+        val secondCorrected = checkNotNull(leads.load(secondVideo))
+        assertEquals(52_000L, leads.placedInMs(secondVideo))
+        // Reset restores both the first video's original lead and the second video's original lead with its placedInMs.
+        composeRule.runOnIdle { controllerModel().resetSync() }
+        composeRule.waitForIdle()
+        assertEquals(firstOriginal, leads.load(firstSong))
+        assertEquals(secondCorrected - 2_000, leads.load(secondVideo))
+        assertEquals(52_000L, leads.placedInMs(secondVideo))
+    }
+
+    @Test
+    fun aNonVideoAppPlayingAnotherRecordingDoesNotSaveALateVideoLead() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, video = false, opened = "audio:opened", recording = "audio:other")
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        hearIntro(phone, hearing, 0..2)
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        val other = MusicMetadata("Demo", "Band", recordingId = "audio:other", lengthMs = 62_000)
+        assertNull(LeadStore(prefs()).load(other))
+    }
+
+    @Test
     fun theSameVideoPausedMovedAndNamedOnlyLaterKeepsItsLead() = practiceAfterLateName("$YOUTUBE:demo")
 
     @Test
