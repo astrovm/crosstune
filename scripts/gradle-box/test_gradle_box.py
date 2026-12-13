@@ -18,7 +18,7 @@ from pathlib import Path
 BOX = Path(__file__).with_name("gradle-box.sh")
 RESET_SIGNALS_AND_RUN = (
     "import os, signal, sys\n"
-    "for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):\n"
+    "for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, signal.SIGPIPE):\n"
     "    signal.signal(sig, signal.SIG_DFL)\n"
     "os.execv(sys.argv[1], sys.argv[1:])"
 )
@@ -140,12 +140,12 @@ class GradleBoxTest(unittest.TestCase):
             self.checkouts[name] = root
         return self.checkouts[name]
 
-    def start(self, run, *args, slots="1", checkout=None, owned_jobs=None, **env):
+    def start(self, run, *args, slots="1", checkout=None, owned_jobs=None, stderr=subprocess.STDOUT, **env):
         root = self.checkout(checkout or run)
         process = launch(
             [root / "scripts" / "gradle-box" / BOX.name, *args],
             stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
+            stderr=stderr,
             text=True,
             start_new_session=owned_jobs is not None,
             env={name: value for name, value in {
@@ -1723,6 +1723,26 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertEqual(first.returncode, 125, output)
         name, = self.box_names()
         self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
+
+    def test_a_closed_log_pipe_cannot_stop_cleanup_or_mask_the_client_status(self):
+        # Lose the log reader before all three warnings. A broken pipe sends SIGPIPE,
+        # unlike a terminal that just returns an error when written to.
+        rm = shlex.quote(shutil.which("rm"))
+        self.tool("rm", 'case "$*" in *.request.go) test ! -f "$FAKE_DIR/asked" || exit 1;; esac\nexec ' + rm + ' "$@"\n')
+        self.stall(lately=0, total_s=100)
+        self.hold("failed")
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "rb"), os.fdopen(writer, "wb") as log:
+            client = self.start("failed", "help", stderr=log, FAKE_EXIT="125", FAKE_RM_FAIL="1")
+            self.wait_for("started.failed", client)
+        self.stall(lately=0, total_s=112)
+        self.release("failed")
+        output, _ = client.communicate(timeout=10)
+        self.assertEqual(client.returncode, 125, output)
+        name, = self.box_names()
+        self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
+        owner, = (self.dir / "state" / "owners").glob(f"*/*.{client.pid}")
+        self.assertEqual(owner.read_text().strip(), name)
 
     def test_failed_client_and_removal_leave_the_name_even_if_listing_fails(self):
         first = self.start("first", "help", FAKE_EXIT="125", FAKE_RM_FAIL="1")

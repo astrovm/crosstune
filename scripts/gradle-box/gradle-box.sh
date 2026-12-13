@@ -244,9 +244,15 @@ box_owner_gone() {
     owner_gone "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
 }
 
+# A closed terminal can reject the write. A log reader that has exited can even
+# kill the writer with SIGPIPE. Neither should stop cleanup or change the exit code.
+cleanup_warning() {
+    (echo "gradle-box: $1" >&2) || true
+}
+
 remove_orphaned_box() {
     if ! podman rm --force --time 0 --ignore "$1" >/dev/null; then
-        echo "gradle-box: cannot remove the orphaned box $1" >&2
+        cleanup_warning "cannot remove the orphaned box $1"
         return 1
     fi
 }
@@ -655,8 +661,7 @@ while :; do
     fi
 done
 # A later user of this slot retries removal before submitting its request.
-# The terminal may have hung up, so even reporting the failure can fail.
-rm -f "$request" "$request.go" || echo "gradle-box: could not remove the request files in $home" >&2 || true
+rm -f "$request" "$request.go" || cleanup_warning "could not remove the request files in $home"
 if ((status == 0)) && [[ -z $stopped ]]; then
     keep_downloads
 else
@@ -666,7 +671,7 @@ else
 fi
 lost=$((($(stalled total) - stalled_before) / 1000000))
 if ((lost >= 5)); then
-    echo "gradle-box: the machine was out of memory for $lost s of this build. A test that timed out may have waited on that, not on the app (Issue #852)." >&2 || true
+    cleanup_warning "the machine was out of memory for $lost s of this build. A test that timed out may have waited on that, not on the app (Issue #852)."
 fi
 touch "$home"
 return "$status"
