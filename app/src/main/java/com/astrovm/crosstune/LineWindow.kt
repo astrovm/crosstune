@@ -36,6 +36,7 @@ internal data class LineWindow(val start: Long, val end: Long) {
      * Unchanged when the length isn't known.
      */
     fun within(lengthMs: Long?): LineWindow? {
+        if (end <= start) return null
         val last = lengthMs?.takeIf { it > 0 }?.minus(END_GUARD_MS) ?: return this
         return if (start >= last) null else copy(end = minOf(end, last))
     }
@@ -58,7 +59,7 @@ internal data class LineWindow(val start: Long, val end: Long) {
             val start = (line.startMs ?: 0L) + lead
             // The next line sits that same lead later in the video.
             val next = line.nextMs?.plus(lead)
-            return LineWindow(start, playedUntil(start, (line.endMs ?: 0L) + lead, next))
+            return LineWindow(start.coerceAtLeast(0L), playedUntil(start, (line.endMs ?: 0L) + lead, next))
         }
 
         /**

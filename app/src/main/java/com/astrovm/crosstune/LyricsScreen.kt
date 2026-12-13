@@ -3490,7 +3490,7 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
                     val cue = state.lyricLines.getOrNull(index)
                     if (cue != null && cue.heard) {
                         LineAction(R.string.lyrics_use_line_time, R.drawable.ic_timer) {
-                            actions.onUseLineTime(saved, cue)
+                            actions.onUseLineTime(saved, index, cue)
                             onDismiss()
                         }
                     }

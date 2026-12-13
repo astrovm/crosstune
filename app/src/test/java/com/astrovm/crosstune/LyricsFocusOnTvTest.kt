@@ -112,7 +112,7 @@ class LyricsFocusOnTvTest {
             onCloseAutoReportOffer = { screen.value = screen.value.copy(reportOfferFor = emptySet()) },
             onDismissWord = { wordsPutAway++ },
             onRepeatLine = { pressedInTheCard += "repeat line $it" },
-            onUseLineTime = { saved, cue -> pressedInTheCard += "time ${saved.text} ${cue.timeMs}" },
+            onUseLineTime = { saved, index, cue -> pressedInTheCard += "time ${saved.text} $index ${cue.timeMs}" },
             onLookUpWord = { word, index -> pressedInTheCard += "look up ${word.text} in line $index" }
         )
         val started = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -958,7 +958,7 @@ class LyricsFocusOnTvTest {
         press(Key.DirectionRight)
         assertOnlyFocused(rule.onNode(hasText(string(R.string.lyrics_use_line_time)) and hasClickAction()))
         press(Key.DirectionCenter)
-        assertEquals(listOf("time Stars 30000"), pressedInTheCard)
+        assertEquals(listOf("time Stars 2 30000"), pressedInTheCard)
         assertFalse(cardOpen())
         assertOnlyFocused(second)
     }

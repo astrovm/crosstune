@@ -96,7 +96,7 @@ class LyricsLineSheetTest {
         onRepeatLine = { calls += "repeat $it" },
         onStopRepeating = { calls += "stop" },
         onToggleSavedLine = { calls += "toggle $it" },
-        onUseLineTime = { saved, cue -> calls += "time ${saved.text} ${cue.timeMs}" },
+        onUseLineTime = { saved, index, cue -> calls += "time ${saved.text} $index ${cue.timeMs}" },
         onAskAboutLine = { index, question -> calls += "ask $index $question" },
         onDismissWord = { calls += "dismissed" }
     )
@@ -282,7 +282,7 @@ class LyricsLineSheetTest {
         compose.waitForIdle()
         compose.onNodeWithText("Saved").assertExists()
         compose.onNodeWithText("Use this timing").performClick()
-        assertEquals("time Stars 30000", calls.first())
+        assertEquals("time Stars 3 30000", calls.first())
         compose.onNode(study).assertDoesNotExist()
     }
 

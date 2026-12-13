@@ -2111,6 +2111,52 @@ class PracticeCardsTest {
         waitFor("the song is sent to the line") { playback.seeks.isNotEmpty() }
         assertEquals(listOf(18_000L), playback.seeks.toList())
         waitFor("the song plays to the end of the line") { traits.of(ytMusic).works && practice?.sound == LineSound.PLAYED }
+        val play = ShadowLog.getLogsForTag(PracticeClockLog.TAG).map { JSONObject(it.msg) }.first { it.optString("phase") == "play" }
+        assertEquals(18_000L, play.getLong("window_start_ms"))
+        assertEquals(23_000L + MainViewModel.LINE_TAIL_MS, play.getLong("window_end_ms"))
+    }
+
+    @Test
+    fun anAdsShortDurationCannotRuleOutTheSongAndTheSongsOwnLimitStillApplies() {
+        youTubeHasTheSong()
+        keep(line())
+        appPlays(ytMusic, positionMs = 0)
+        val song = checkNotNull(playback.playing.value)
+        ShadowLog.setLoggable(PracticeClockLog.TAG, Log.DEBUG)
+        val cards = cards()
+        fun afterAd(duration: Long) {
+            playback.playing.value = song.copy(ad = true, durationMs = 5_000)
+            val seen = ShadowLog.getLogsForTag(PracticeClockLog.TAG).size
+            cards.start(null, before = null)
+            waitFor("the card waits through the short ad") {
+                ShadowLog.getLogsForTag(PracticeClockLog.TAG).drop(seen).any { JSONObject(it.msg).getString("event") == "card_clock" } || practice?.video != null
+            }
+            assertNull(practice?.video)
+            playback.playing.value = song.copy(durationMs = duration)
+        }
+        afterAd(60_000)
+        waitFor("the full recording reached the line") { practice?.sound == LineSound.PLAYED }
+        assertEquals(listOf(10_000L), playback.seeks.toList())
+        cards.stop()
+        afterAd(8_000)
+        waitForThePlayer()
+        assertEquals(listOf(10_000L), playback.seeks.toList())
+        val result = ShadowLog.getLogsForTag(PracticeClockLog.TAG).map { JSONObject(it.msg) }.last { it.getString("event") == "reach_result" }
+        assertEquals("outside_recording", result.getString("reason"))
+    }
+
+    @Test
+    fun practiceChecksBothLimitsOfTheLeadForNamedAndUnnamedVideos() {
+        val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
+        val video = Following(PlaybackClock(0, 0), "Video", canSeek = true, video = true, recording = song.recordingId, durationMs = 62_000)
+        val line = line().copy(lengthMs = 52_000)
+        for ((lead, expected) in listOf(-8_001L to 0L, -8_000L to -8_000L, 18_000L to 18_000L, 18_001L to 0L)) {
+            LeadStore(preferences).save(song, lead)
+            assertEquals(expected, store.leadFor(line, video))
+            assertEquals(expected, store.leadFor(line.copy(leadMs = lead), video.copy(recording = null)))
+        }
+        assertEquals(18_001L, store.leadFor(line, video.copy(durationMs = null)))
+        assertEquals(18_001L, store.leadFor(line.copy(lengthMs = null), video))
     }
 
     @Test
@@ -2392,6 +2438,19 @@ class PracticeCardsTest {
         shows { it.copy(savedLines = listOf(line("Past it in the video", start = 22_000, lead = 4_000).copy(endMs = 26_000, nextMs = 26_500))) }
         cards.start(null, before = null)
         waitFor("the line past the stop in the video falls back") { player.shown.size > shown }
+        cards.stop()
+        // The ad doesn't say which recording will follow. Check the previous stop once the video returns.
+        ShadowLog.setLoggable(PracticeClockLog.TAG, Log.DEBUG)
+        val before = player.shown.size
+        val video = checkNotNull(flow.value)
+        flow.value = video.copy(ad = true)
+        cards.start(null, before = null)
+        waitFor("the short video waits for the ad") {
+            ShadowLog.getLogsForTag(PracticeClockLog.TAG).any { JSONObject(it.msg).getString("event") == "card_clock" } || player.shown.size > before
+        }
+        assertEquals(before, player.shown.size)
+        flow.value = video
+        waitFor("the line still past the stop falls back") { player.shown.size > before }
         assertEquals(listOf(43_270L), playback.seeks.toList())
     }
 

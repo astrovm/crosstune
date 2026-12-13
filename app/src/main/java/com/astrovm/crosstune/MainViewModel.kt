@@ -4943,7 +4943,10 @@ internal class MainViewModel(
         // Gone on to another video of the song, or to another app, it's heard and lined up again, as a new play
         // would be: how far the last one was ahead, where the song was heard in it and where its lines were heard
         // sung, by its clock, say nothing of this one.
+        val wasUnnamed = leadPlay?.second == null
         if (playing?.let(::playsAnother) == true) switchedPlay()
+        // A video can first name itself after we finished listening. A switch above clears the previous lead.
+        if (wasUnnamed && playing?.recording != null) appLeadMs?.let { keepLead(song, playing, it) }
         playing?.clock?.let(::noteClock)
         // Listening by itself only lines up what the app plays: once it plays this no more, there's
         // nothing for it, and the microphone would hear the room, as between two songs.
@@ -5970,10 +5973,9 @@ internal class MainViewModel(
     }
 
     /** A card kept before repeats were recorded. The chosen line must still be on this song's sheet. */
-    fun useLineTime(saved: SavedLine, cue: LyricLine) {
+    fun useLineTime(saved: SavedLine, index: Int, cue: LyricLine) {
         if (uiState.savedLine(cue.text) != saved || !cue.heard) return
-        val index = uiState.lyricLines.indexOf(cue)
-        if (index < 0) return
+        if (uiState.lyricLines.getOrNull(index) != cue) return
         uiState = uiState.copy(savedLines = savedLinesStore.timed(saved.timedAt(index)))
     }
 
@@ -6020,10 +6022,13 @@ internal class MainViewModel(
         val lines = uiState.lyricLines
         val kept = atOccurrence(wordLines(), index)
         val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return kept.copy(artworkUrl = uiState.lyricsFor?.artworkUrl)
+        // A correction can put the opening before zero. Save only the part the player can reach.
+        val from = start.coerceAtLeast(0L)
         // Timed again, it stays with the app it was kept from, when none follows the words now.
         val app = appFollowing
         return kept.copy(
-            startMs = start, endMs = endOf(lines, index), nextMs = nextStart(lines, index), lengthMs = recordingLength(),
+            startMs = from, endMs = endOf(lines, index).coerceAtLeast(from + 1),
+            nextMs = nextStart(lines, index)?.takeIf { it > from }, lengthMs = recordingLength(),
             leadMs = appLeadMs?.takeIf { app?.video == true } ?: leadMs.takeIf { app == null } ?: 0L,
             app = app?.appPackage ?: this.app, artworkUrl = uiState.lyricsFor?.artworkUrl ?: artworkUrl
         )

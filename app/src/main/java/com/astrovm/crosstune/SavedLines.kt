@@ -374,11 +374,17 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
     /** A named video has its own intro. Only an unnamed video can use the lead kept with the card. */
     fun leadFor(line: SavedLine, playing: Following?): Long {
         if (playing?.video != true) return 0L
+        val lead = videoLead(line, playing) ?: return 0L
+        val extra = playing.durationMs?.let { duration -> line.lengthMs?.let { duration - it } }
+        return if (lead in LeadTiming.possible(extra)) lead else 0L
+    }
+
+    private fun videoLead(line: SavedLine, playing: Following): Long? {
         val recording = playing.recording
-        if (recording == null) return if (line.app == null || line.app == playing.appPackage) line.leadMs else 0L
+        if (recording == null) return line.leadMs.takeIf { line.app == null || line.app == playing.appPackage }
         // Some players give the video length with its name. Others give only the name.
         val song = MusicMetadata(line.title, line.artist, recordingId = recording)
-        return leads.load(song.copy(lengthMs = playing.durationMs)) ?: leads.load(song) ?: 0L
+        return leads.load(song.copy(lengthMs = playing.durationMs)) ?: leads.load(song)
     }
 
     fun load(): List<SavedLine> = load(preferences.getString(KEY, null))

@@ -4765,17 +4765,20 @@ class MainViewModelTest {
         fun card() = store.load().single { it.isSame(old) }
         val saved = card()
         assertFalse(saved.timed)
-        model.useLineTime(model.uiState.savedLines.single { it.isSame(opening) }, cues.first())
+        model.useLineTime(model.uiState.savedLines.single { it.isSame(opening) }, 0, cues.first())
         assertEquals(10_000L, store.load().single { it.isSame(opening) }.startMs)
-        model.useLineTime(other, cues[4])
-        model.useLineTime(saved, cues[4].copy(timeMs = 30_001))
+        model.useLineTime(other, 4, cues[4])
+        // The same cue may still exist elsewhere after the sheet changes.
+        model.useLineTime(saved, 1, cues[4])
+        model.useLineTime(saved, cues.size, cues[4])
+        model.useLineTime(saved, 4, cues[4].copy(timeMs = 30_001))
         assertEquals(saved, card())
-        model.useLineTime(saved, cues[4])
+        model.useLineTime(saved, 4, cues[4])
         assertEquals(30_000L, card().startMs)
         assertEquals(35_000L, card().endMs)
-        model.useLineTime(saved, cues[1])
+        model.useLineTime(saved, 1, cues[1])
         model.dismissLyrics()
-        model.useLineTime(saved, cues[1])
+        model.useLineTime(saved, 1, cues[1])
         assertFalse(store.load().single { it.isSame(other) }.timed)
         val reopened = open()
         val choice = reopened.uiState.savedLines.single { it.isSame(old) }
@@ -8259,8 +8262,9 @@ class MainViewModelTest {
         val model = lyricsModel(FakePlayback(), answer = repeated)
         val cues = model.uiState.lyricLines
         assertEquals(cues[0], cues[1])
-        model.useLineTime(card, cues[1])
+        model.useLineTime(card, 1, cues[1])
         assertEquals(SavedRepeat.of(cues.map { it.text }, 1, 1, 2), store.load().single().repeat)
+        assertEquals(20_000L, store.load().single().endMs)
     }
 
     @Test
@@ -8273,7 +8277,7 @@ class MainViewModelTest {
         model.nudgeSync(-500)
         val cue = model.uiState.lyricLines.first()
         assertEquals(-500L, cue.timeMs)
-        model.useLineTime(card, cue)
+        model.useLineTime(card, 0, cue)
         val saved = store.load().single()
         assertEquals(0L, saved.startMs)
         assertEquals(9_500L, saved.endMs)
@@ -8282,6 +8286,14 @@ class MainViewModelTest {
         assertEquals(8, saved.interval)
         assertEquals(SavedRepeat.of(model.uiState.wordLines, 0, 0, 2), saved.repeat)
         assertEquals(model.uiState.savedLines.single(), saved)
+        // A next cue moved to zero cannot mark the end of a playable line.
+        model.nudgeSync(-9_500)
+        val clipped = store.load().single()
+        assertEquals(0L, clipped.startMs)
+        assertEquals(1L, clipped.endMs)
+        assertNull(clipped.nextMs)
+        assertEquals(saved.repeat, clipped.repeat)
+        assertEquals(model.uiState.savedLines.single(), clipped)
     }
 
     @Test
@@ -8291,7 +8303,7 @@ class MainViewModelTest {
         val model = lyricsModel(FakePlayback(), answer = "[]", cache = partlyTimedCache(partlyTimed + (120_000L to card.text)))
         val cue = model.uiState.lyricLines.first()
         assertEquals(LyricLine.UNMATCHED_CUE, cue.timeMs)
-        model.useLineTime(card, cue)
+        model.useLineTime(card, 0, cue)
         assertEquals(card, SavedLinesStore(prefs()).load().single())
     }
 
