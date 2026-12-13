@@ -72,6 +72,39 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun theDefaultAppleStoreNamesTheUsTrackWhenThePhoneHasNoCountry() = runBlocking {
+        val link = MusicMetadata("Fake Song", "Band", lengthMs = 90_000)
+        val native = youTubeMusicRow("偽の歌", "Band • Album • 1:30", videoId = "plain000000")
+        namesAndTabs(songs = listOf(native), apple = mapOf("" to appleSong(link.title, link.artist, 90_000)))
+        assertEquals("https://music.youtube.com/watch?v=plain000000", matcher("").find(MusicService.YOUTUBE_MUSIC, link))
+        val searches = fake.requestedUrls.map { it.toHttpUrl() }.filter { it.host == "itunes.apple.com" && it.encodedPath == "/search" }
+        assertNull(searches.first().queryParameter("country"))
+    }
+
+    @Test
+    fun anUnnumberedTranslationCannotHideTheRequestedPart() = runBlocking {
+        val link = MusicMetadata("Fake Song Pt.2", "Band", lengthMs = 90_000)
+        val plain = youTubeMusicRow("偽の歌", "Band • Album • 1:30", videoId = "plain000000")
+        val part = youTubeMusicRow("偽の歌 Ⅱ", "Band • Album • 1:30", videoId = "part2000000")
+        val names = mapOf("JP" to appleSong("偽の歌", "Band", 90_000), "TW" to appleSong("偽の歌 Pt.2", "Band", 90_000))
+        namesAndTabs(songs = listOf(plain, part), apple = mapOf("US" to appleSong(link.title, link.artist, 90_000)), elsewhere = names)
+        assertEquals("https://music.youtube.com/watch?v=part2000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, link))
+    }
+
+    @Test
+    fun aLiveRowNamedOnlyByDeezerRulesOutGuessingByLength() = runBlocking {
+        val link = MusicMetadata("Song", "アーティスト", lengthMs = 240_000)
+        val live = youTubeMusicRow("Song", "Artist • Live at Budokan • 4:00", videoId = "live0000000")
+        val other = youTubeMusicRow("別の歌", "アーティスト • Album • 4:00", videoId = "other000000")
+        val track = """[{"title":"Song","artist":{"id":1,"name":"Artist"},"duration":240}]"""
+        val artists = """[{"id":1,"name":"Artist"}]"""
+        namesAndTabs(songs = listOf(other), deezer = track, deezerArtists = artists)
+        assertEquals("https://music.youtube.com/watch?v=other000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, link))
+        namesAndTabs(songs = listOf(live, other), deezer = track, deezerArtists = artists)
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, link))
+    }
+
+    @Test
     fun aTitleAndLengthAloneCannotNameAnArtistInAnotherScript() = runBlocking {
         val songs = listOf(youTubeMusicRow("Fake Song", "Other Band • Record • 1:30", videoId = "other000000"))
         val us = appleSong("Fake Song", "Other Band", 91_000)
