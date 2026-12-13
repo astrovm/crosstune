@@ -1343,7 +1343,7 @@ internal class ExactMatcher(
         // A solo page cannot open this collaboration, so it must not start the cutoff for other pages.
         val pages = spotifyPages(song.copy(artist = full), lastCall) { matchesCollaboration(song, other, it) }
         // Only a second lead has the song on their artist page. Don't search every contributor's catalogue.
-        val url = pages.songs.firstOrNull()?.url ?: if (role == "Main") {
+        val url = pages.songs.firstNotNullOfOrNull { it.url } ?: if (role == "Main") {
             pages.failure?.takeIf(::rateLimited)?.let { throw it }
             artistsSongs(spotifyArtistId(other)).firstOrNull { matchesCollaboration(song, other, it) }?.url
         } else null
@@ -1753,7 +1753,7 @@ internal class ExactMatcher(
         val fitting = rows.filter { asLongAsLink(it, sourceLength) }.ifEmpty { rows }
         // A live title identifies a take, not which of two equally plausible live releases has it.
         if (live && fitting.map(Row::id).distinct().size > 1 &&
-            fitting.map { albumKey(it.details.getOrNull(1).orEmpty()) }.distinct().size > 1
+            fitting.map { albumKey(it.album) }.distinct().size > 1
         ) return null
         return fitting.firstOrNull()
     }
@@ -1767,7 +1767,7 @@ internal class ExactMatcher(
         fun onAlbum(albums: List<String>, anyLength: Boolean) = albumNames.firstNotNullOfOrNull { named ->
             albums.firstNotNullOfOrNull { album -> plain.firstOrNull { row ->
                 (anyLength || asLongAsLink(row, metadata.linkLengthMs)) &&
-                    sameAlbum(named(row.details.getOrNull(1).orEmpty()), named(album))
+                    sameAlbum(named(row.album), named(album))
             } }
         }
         return onAlbum(linkAlbums + listOfNotNull(names.corroboratingAlbum, names.editionAlbum), false) ?: onAlbum(linkAlbums, true)
@@ -1807,7 +1807,7 @@ internal class ExactMatcher(
 
     /** The song's name with a live note and nothing else: no remix, no re-recording, as "Song - Live" is. */
     private fun onlyLiveTakeOf(row: Row, title: String): Boolean {
-        val album = row.details.getOrNull(1).orEmpty()
+        val album = row.album
         val bare = SongNames.bareTitle(row.name)
         val notes = SongNames.normalize(row.name + album)
         // A live remaster on an unmarked album does not rule out the named fallback. Its length also belongs to another edition.
@@ -1826,7 +1826,7 @@ internal class ExactMatcher(
     }
 
     private fun pickerNamesDifferentSongTake(row: Row, names: Names): Boolean {
-        val album = row.details.getOrNull(1).orEmpty()
+        val album = row.album
         if (videoNamesDifferentEdition(row.name, names) || unexpectedPart(row.titles, names)) return true
         if (karaokeAlbum(album) && Takes.Take.KARAOKE !in names.takesOnAlbum && names.titles.none { karaokeAlbum(it) }) return true
         if (Takes.albumVersions(album).any { it !in names.takesOnAlbum && names.titles.none { title -> excusesTake(title, it) } }) return true
@@ -1889,7 +1889,7 @@ internal class ExactMatcher(
         // Leave different albums for the catalog to tell apart, unless a live link has one live row to pick.
         if (metadata.album.isNullOrBlank() && !saysLive(metadata.title) && rows.map { it.details.getOrNull(1) }.distinct().size > 1) return null
         val first = chosen(null) ?: return null
-        val album = first.details.getOrNull(1).orEmpty()
+        val album = first.album
         if (Takes.albumVersions(album).any { !excusesTake(metadata.title, it) && it !in takesOf(metadata.album.orEmpty(), metadata.title, metadata.artist) }) return null
         // Apple is asked only when the badge alone tells the explicit and the clean edition apart.
         val row = if (chosen(true) === chosen(false)) first else chosen(sourceExplicitness(metadata))
@@ -1953,7 +1953,7 @@ internal class ExactMatcher(
         val length = metadata.linkLengthMs
         val fitsLength = length?.let { sameRecordingLength(row.lengthMs, it) } ?: sameLength(row, names)
         if (!fitsLength) return false
-        val album = row.details.getOrNull(1).orEmpty()
+        val album = row.album
         if (SongNames.saysAnotherVersion(album, metadata.title, metadata.artist)) return false
         // One side of a dash could be a recording label, as in "First Love - 2022 Mix".
         return SongNames.normalize(metadata.title) == SongNames.normalize(row.name) &&
@@ -2084,7 +2084,7 @@ internal class ExactMatcher(
         val sourceLength = metadata.linkLengthMs
         val sameName = matching.filter { candidateName(it) == candidateName(first) && disco.allows(it) &&
             fitsNamedSong(it, metadata, names, sourceLength) }
-        val abroad = rows.filter { isTheSongInAnotherScript(it, names) && keepsRerecording(recording, it.name, it.details.getOrNull(1).orEmpty()) }
+        val abroad = rows.filter { isTheSongInAnotherScript(it, names) && keepsRerecording(recording, it.name, it.album) }
         val base = sameName.firstOrNull() ?: first
         val edition = linkedEditionInAnotherScript(base, abroad, names.linkedEdition)?.takeIf { disco.allows(it) }
         val named = chooseNamedRecording(sameName, metadata.album ?: names.corroboratingAlbum, metadata.title, disco, names.sourceExplicit)
@@ -2122,7 +2122,7 @@ internal class ExactMatcher(
         if (sameDisplayedRows(rows)) return edition
         val namedAlbum = album?.takeIf(String::isNotBlank)?.let { name ->
             albumNames.firstNotNullOfOrNull { named ->
-                rows.singleOrNull { sameAlbum(named(it.details.getOrNull(1).orEmpty()), named(name)) }
+                rows.singleOrNull { sameAlbum(named(it.album), named(name)) }
             }
         }
         if (namedAlbum != null) return namedAlbum
@@ -2131,7 +2131,7 @@ internal class ExactMatcher(
         // A different release may carry the same studio recording. A version or time disagreement is evidence against that.
         return edition.takeIf {
             SongNames.same(requestedTitle, first.name) && rows.all { row ->
-                sameRecordingLength(row.lengthMs, length) && !rowIsLive(row) && !saysTake(row.name) && !saysTake(row.details.getOrNull(1).orEmpty())
+                sameRecordingLength(row.lengthMs, length) && !rowIsLive(row) && !saysTake(row.name) && !saysTake(row.album)
             }
         }
     }
@@ -2161,7 +2161,7 @@ internal class ExactMatcher(
         if (!fitsSource(row, metadata.linkLengthMs) || !namedInAnotherScript(row.name) || isAnotherTake(row, names)) return false
         return keepsRequestedRecording(recording, row) &&
             !SongNames.saysAnotherVersion(row.name, metadata.title, metadata.artist) &&
-            !SongNames.saysAnotherVersion(row.details.getOrNull(1).orEmpty(), metadata.title, metadata.artist)
+            !SongNames.saysAnotherVersion(row.album, metadata.title, metadata.artist)
     }
 
     private suspend fun safeAppleCandidateProof(candidate: Row, names: Names): Pair<Row?, Boolean> = try {
@@ -2227,9 +2227,9 @@ internal class ExactMatcher(
         val ambiguous = indistinguishableCandidates(rows, metadata.linkLengthMs)
         val eligible = rows.filter { isDeezerSong(it, names) && keepsRequestedRecording(recording, it) && !isAnotherTake(it, names) &&
             !SongNames.saysAnotherVersion(it.name, metadata.title, metadata.artist) &&
-            !SongNames.saysAnotherVersion(it.details.getOrNull(1).orEmpty(), metadata.title, metadata.artist) }
+            !SongNames.saysAnotherVersion(it.album, metadata.title, metadata.artist) }
         val byAlbum = eligible.filter { row -> names.deezerNames.any { name ->
-            name.album.isNotBlank() && SongNames.same(name.album, row.details.getOrNull(1).orEmpty())
+            name.album.isNotBlank() && SongNames.same(name.album, row.album)
         } }.groupBy(::candidateName).mapNotNull { (name, group) -> group.singleOrNull()?.let { name to it.id } }.toMap()
         // A row that credits someone more than the link does, "Artist, Rapper", is their version when another row doesn't.
         val credited = maxOf(eligible.minOfOrNull { SongNames.artists(it.details.first()).size } ?: 0, SongNames.artists(metadata.artist).size)
@@ -2272,7 +2272,7 @@ internal class ExactMatcher(
 
     private fun plausibleInAnotherScript(row: Row, names: Names, recording: RequestedRecording): Boolean =
         row.id != null && row.id !in names.rejectedCandidates && isTheSongInAnotherScript(row, names) &&
-            keepsRerecording(recording, row.name, row.details.getOrNull(1).orEmpty())
+            keepsRerecording(recording, row.name, row.album)
 
     private fun fitsUntranslatedSong(row: Row, names: Names, sourceLength: Long?): Boolean {
         if (unprovedParenthesizedName(row, names)) return false
@@ -2292,7 +2292,7 @@ internal class ExactMatcher(
         val (base, alias) = parenthesizedAlias(row.name) ?: return false
         if (!namedInAnotherScript(base) || !SongNames.same(names.requestedTitle, alias)) return false
         return names.titles.any { SongNames.same(it, base) } ||
-            names.appleFound && SongNames.same(row.details.getOrNull(1).orEmpty(), names.requestedTitle)
+            names.appleFound && SongNames.same(row.album, names.requestedTitle)
     }
 
     private fun uniqueLiveRows(eligible: List<Row>): Set<Row> =
@@ -2309,7 +2309,7 @@ internal class ExactMatcher(
             }
             val first = group.first()
             val length = first.lengthMs ?: return@mapNotNull null
-            if (group.none { "best" in SongNames.words(it.details.getOrNull(1).orEmpty()) }) return@mapNotNull null
+            if (group.none { "best" in SongNames.words(it.album) }) return@mapNotNull null
             first.takeIf { group.size > 1 && group.all { !rowIsLive(it) && it.lengthMs == length } }
         }.toSet()
     }
@@ -2420,9 +2420,9 @@ internal class ExactMatcher(
         if (firstLength == null || kotlin.math.abs(firstLength - link) <= SAME_LENGTH_MS || !plainLinkedTitle(metadata)) return null
         val recording = requestedRecording(metadata.title)
         return playable(items).singleOrNull {
-            keepsRerecording(recording, it.name, it.details.getOrNull(1).orEmpty()) && sameRecordingLength(it.lengthMs, link) &&
+            keepsRerecording(recording, it.name, it.album) && sameRecordingLength(it.lengthMs, link) &&
                 sameArtist(metadata, it.details.first()) && SongNames.same(metadata.title, SongNames.bareTitle(it.name)) &&
-                takeSaysLive(it.name) == true && liveAlbum(it.details.getOrNull(1).orEmpty(), it.name, it.details.first())
+                takeSaysLive(it.name) == true && liveAlbum(it.album, it.name, it.details.first())
         }
     }
 
@@ -2455,7 +2455,7 @@ internal class ExactMatcher(
         private val length = metadata.linkLengthMs
 
         fun marked(row: Row, video: Boolean = false): Boolean =
-            Takes.namesDisco(row.name) || !video && Takes.namesDisco(row.details.getOrNull(1).orEmpty())
+            Takes.namesDisco(row.name) || !video && Takes.namesDisco(row.album)
 
         fun allows(row: Row, video: Boolean = false): Boolean {
             if (named) return true
@@ -2541,7 +2541,7 @@ internal class ExactMatcher(
 
     private fun keepsRequestedRecording(wanted: RequestedRecording, row: Row, video: Boolean = false): Boolean =
         if (video) row.titles.any { keepsRequestedRecording(wanted, it, "", row.details.first(), fullName = row.name) }
-        else keepsRequestedRecording(wanted, row.name, row.details.getOrNull(1).orEmpty(), row.details.first())
+        else keepsRequestedRecording(wanted, row.name, row.album, row.details.first())
 
     private fun anotherScriptRecording(rows: List<Row>, recording: RequestedRecording, names: Names): Row? {
         // A numbered song needs a known name with that part. A candidate can add a recording note after its number.
@@ -2569,7 +2569,7 @@ internal class ExactMatcher(
                 val own = halves.indexOfFirst { SongNames.normalize(it) == title }
                 halves.getOrNull(1 - own)?.let(SongNames::normalize)
             }.toSet()
-        return rows.singleOrNull { SongNames.normalize(it.name) in aliases && sameAlbum(it.details.getOrNull(1).orEmpty(), album) }
+        return rows.singleOrNull { SongNames.normalize(it.name) in aliases && sameAlbum(it.album, album) }
     }
 
     /** Keep an explicit title ahead of any inference from the length. */
@@ -2586,7 +2586,7 @@ internal class ExactMatcher(
         val other = rows.singleOrNull { it !== first && SongNames.same(SongNames.bareTitle(it.name), base) } ?: return null
         if (!sameRecordingLength(other.lengthMs, edition.lengthMs)) return null
         val titleSaysLive = takeSaysLive(other.name) ?: return null
-        if ((titleSaysLive || liveAlbum(other.details.getOrNull(1).orEmpty(), other.name, other.details.first())) != edition.live) return null
+        if ((titleSaysLive || liveAlbum(other.album, other.name, other.details.first())) != edition.live) return null
         val firstMarked = rowIsLive(first) || SongNames.saysAnotherVersion(SongNames.withoutFeaturing(first.name), base, "")
         return other.takeIf { firstMarked != edition.live }
     }
@@ -2637,7 +2637,7 @@ internal class ExactMatcher(
     private val neutralTakeLabels = setOf("mono", "stereo", "original", "album version")
     private val remasterLabels = setOf("remaster", "remastered", "remasterizado", "remasterizada")
 
-    private fun rowIsLive(row: Row): Boolean = saysLive(row.name) || liveAlbum(row.details.getOrNull(1).orEmpty(), row.name, row.details.first())
+    private fun rowIsLive(row: Row): Boolean = saysLive(row.name) || liveAlbum(row.album, row.name, row.details.first())
 
     /**
      * The one among [rows] that [pick] says the song is, each shown as "title | details". Their titles
@@ -2734,7 +2734,7 @@ internal class ExactMatcher(
     private fun namesThePickedPart(part: NumberedPart, row: Row, video: Boolean): Boolean {
         val names = if (video) row.titles else listOf(row.name)
         return names.any { samePart(part, numberedPartBeforeNotes(it)) } ||
-            !video && samePart(part, partOnAlbum(row.name, row.details.getOrNull(1).orEmpty()))
+            !video && samePart(part, partOnAlbum(row.name, row.album))
     }
 
     /**
@@ -2750,6 +2750,7 @@ internal class ExactMatcher(
 
     /** A YouTube Music search result: its video, its name, its second line split up, and its length when it says. */
     private class Row(val id: String?, val name: String, val details: List<String>, val lengthMs: Long?, val explicit: Boolean) {
+        val album get() = details.getOrNull(1).orEmpty()
         val titles by lazy { SongNames.titleNames(name) }
         val candidateName by lazy { SongNames.normalize(name) to SongNames.normalize(details.first()) }
     }
@@ -2873,7 +2874,7 @@ internal class ExactMatcher(
             (matches(metadata, it.optString("trackName"), it.optString("artistName")) ||
                 linkedArtist && SongNames.sameVersion(metadata.title, it.optString("trackName"), "")) &&
                 fitsAppleLength(metadata, it)
-        }?.optString("collectionName")?.takeIf(String::isNotBlank)
+        }?.let { it.optString("collectionName").takeIf(String::isNotBlank) }
         // A later search can find the native credit without supplying the missing spelling YouTube uses.
         val searchFailed = search.asked.failed && (found == null || !artists.map(SongNames::normalize).containsAll(search.unconfirmed))
         val complete = !searchFailed && unanswered.none { it == "US" || it in homes }
@@ -3217,7 +3218,7 @@ internal class ExactMatcher(
     /** A song result, "Name | Artist • Album • 4:46", under any of the song's names, by any of its artist's. */
     private fun isTheSong(row: Row, names: Names): Boolean {
         if (row.id == null) return false
-        val album = row.details.getOrNull(1).orEmpty()
+        val album = row.album
         val named = row.titles.any { name -> names.titles.any { SongNames.sameVersion(it, name, album) } }
         val by = knownArtist(row.details.first(), names)
         return named && by && sameLength(row, names)
@@ -3225,7 +3226,7 @@ internal class ExactMatcher(
 
     /** Deezer's searched name proves only a song row of the same title, artist and recording length. */
     private fun isDeezerSong(row: Row, names: Names): Boolean = row.id != null && names.deezerNames.any {
-        (SongNames.same(it.title, row.name) || it.album.isNotBlank() && SongNames.same(it.album, row.details.getOrNull(1).orEmpty()) &&
+        (SongNames.same(it.title, row.name) || it.album.isNotBlank() && SongNames.same(it.album, row.album) &&
             row.titles.any { name -> SongNames.same(it.title, name) }) &&
             SongNames.artists(row.details.first(), names.wholeCredit).any(SongNames.artists(it.artist, names.wholeCredit)::contains) &&
             sameRecordingLength(row.lengthMs, it.lengthMs)
@@ -3274,7 +3275,7 @@ internal class ExactMatcher(
     private fun isAnotherTake(row: Row, names: Names): Boolean {
         // One half can name the song while the other says it is part two.
         if (unexpectedPart(row.titles, names)) return true
-        val album = row.details.getOrNull(1).orEmpty()
+        val album = row.album
         val artist = row.details.first()
         val takes = rowTakes(row.name, album, artist, names.artists + artist)
         liveArrangement(names.requestedTitle)?.let { return it != takes }
@@ -3482,17 +3483,6 @@ internal class ExactMatcher(
         SongNames.lookupArtists(artist).any { titleIn(SongNames.withoutArticle(it), name) }
 
     private fun sameAlbum(one: String, other: String) = albumKey(one) == albumKey(other)
-
-    /** Keep the signs in a name like "÷ (Deluxe)". The edition alone would put it on "+ (Deluxe)" too. */
-    private fun albumKey(name: String, disco: Boolean = false): String {
-        val letters = if (disco) Takes.withoutDiscoNote(name) else SongNames.normalize(name)
-        val title = SongNames.bareTitle(SongNames.narrow(name))
-        if (SongNames.normalize(title).isNotEmpty()) return letters
-        // Stores can print a minus as a dash, and a heart as either text or emoji.
-        val signs = title.filterNot(Char::isWhitespace).replace('−', '-').replace('–', '-')
-            .replace("\uFE0E", "").replace("\uFE0F", "")
-        return "$signs:$letters"
-    }
 
     private fun JSONObject.text(): String = optJSONObject("text").runsText()
 
@@ -3835,3 +3825,14 @@ private val partlyKnown = setOf(
 
 /** [name] with what's in brackets put as a space, of any kind a title uses: "Song (An Endless Song (1987))" is "Song  ". */
 internal fun outsideBrackets(name: String) = replacingBracketTags(name, "([（【「『［", ")]）】」』］", " ")
+
+/** Keep the signs in a name like "÷ (Deluxe)". The edition alone would put it on "+ (Deluxe)" too. */
+internal fun albumKey(name: String, disco: Boolean = false): String {
+    val letters = if (disco) Takes.withoutDiscoNote(name) else SongNames.normalize(name)
+    val title = SongNames.bareTitle(SongNames.narrow(name))
+    if (SongNames.normalize(title).isNotEmpty()) return letters
+    // Stores can print a minus as a dash, and a heart as either text or emoji.
+    val signs = title.filterNot(Char::isWhitespace).replace('−', '-').replace('–', '-')
+        .replace("\uFE0E", "").replace("\uFE0F", "")
+    return "$signs:$letters"
+}

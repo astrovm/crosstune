@@ -109,10 +109,10 @@ internal class MusicBrainz(
      */
     suspend fun spotifyAlbum(song: MusicMetadata): String? {
         val code = song.isrc?.takeIf { it.isNotBlank() } ?: return null
-        val title = song.album?.let(SongNames::normalize)?.takeIf { it.isNotBlank() } ?: return null
+        val title = song.album?.takeIf(String::isNotBlank) ?: return null
         if ((song.lengthMs ?: 0) <= 0 || song.artist.isBlank()) return null
         val recording = recordingIdFor(song, code) ?: return null
-        return spotifyAlbumOnReleases(recording, title)
+        return spotifyAlbumOnReleases(recording, albumKey(title))
     }
 
     private suspend fun recordingIdFor(song: MusicMetadata, code: String): String? {
@@ -130,7 +130,7 @@ internal class MusicBrainz(
             .addQueryParameter("recording", recording).addQueryParameter("inc", "url-rels")
             .addQueryParameter("limit", "100").build()
         return get(url).getJSONArray("releases").objects()
-            .filter { it.optString("status") == "Official" && SongNames.normalize(it.optString("title")) == title }
+            .filter { it.optString("status") == "Official" && albumKey(it.optString("title")) == title }
             .flatMap { it.optJSONArray("relations").objects() }
             .mapNotNull(::spotifyAlbumId)
             .distinct().singleOrNull()

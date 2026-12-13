@@ -906,11 +906,14 @@ internal object MetadataParsers {
     fun spotifyEmbedTracks(html: String): List<MusicMetadata> = spotifyTrackList(html).orEmpty()
 
     /** A missing list is different from an empty list when deciding whether to retry the lookup. */
-    fun spotifyTrackList(html: String): List<MusicMetadata>? = spotifyEmbedList(html)?.objects()?.mapNotNull { track ->
-        MusicMetadata(
-            track.optString("title").ifBlank { return@mapNotNull null }, track.optString("subtitle"),
-            url = spotifyTrackUrl(track.optString("uri")), lengthMs = track.positiveLong("duration"), explicit = track.opt("isExplicit") as? Boolean
-        )
+    fun spotifyTrackList(html: String): List<MusicMetadata>? {
+        val tracks = spotifyEmbedList(html) ?: return null
+        return tracks.objects().mapNotNull { track ->
+            MusicMetadata(
+                track.optString("title").ifBlank { return@mapNotNull null }, track.optString("subtitle"),
+                url = spotifyTrackUrl(track.optString("uri")), lengthMs = track.positiveLong("duration"), explicit = track.opt("isExplicit") as? Boolean
+            )
+        }
     }
 
     /**
