@@ -2653,7 +2653,7 @@ private fun LyricLineText(
     onStudy: () -> Unit,
     help: LineHelp? = null,
     waiting: Boolean = false,
-    seekLabel: Int = R.string.lyrics_jump,
+    seekLabel: Int,
     textScale: Float,
     centered: Boolean,
     look: WordsLook,

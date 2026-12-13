@@ -3583,7 +3583,12 @@ class LyricsFinderTest {
         for (code in listOf(408, 429, 503)) checkInitialsRetry(code, retry = true)
     }
 
-    private fun checkInitialsRetry(code: Int, retry: Boolean) = reviewInitialsCache { cache ->
+    @Test
+    fun anOfflineInitialsSearchCanStillTimeTheWordsOnTheNextOpen() {
+        checkInitialsRetry(code = null, retry = true)
+    }
+
+    private fun checkInitialsRetry(code: Int?, retry: Boolean) = reviewInitialsCache { cache ->
         val playing = reviewSong.copy(lengthMs = 140_000)
         val page = youTubeMusicPage(reviewWords.lines()[0] to 2_000, reviewWords.lines()[1] to 7_000)
         everywhere("[${answer("Winter X Tide", playing.artist, reviewWords)}]", page, watching("2:20"))
@@ -3592,8 +3597,10 @@ class LyricsFinderTest {
         val searches = java.util.concurrent.atomic.AtomicInteger()
         fake.handler = { request ->
             val initials = request.url.encodedPath == "/youtubei/v1/search" && "W X T" in FakeSpotify.bodyOf(request)
-            if (initials && (searches.incrementAndGet() == 1 || !retry)) FakeSpotify.html(request, "", code = code)
-            else respond(request)
+            if (initials && (searches.incrementAndGet() == 1 || !retry)) {
+                if (code == null) throw IOException("offline")
+                FakeSpotify.html(request, "", code = code)
+            } else respond(request)
         }
         suspend fun reopen() = LyricsFinder(fake.client(), "test", busyPauseMs = 0, cache = cache).lyricsOf(playing) as Lyrics.Found
         val first = reopen()
