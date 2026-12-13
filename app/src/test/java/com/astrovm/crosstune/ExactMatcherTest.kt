@@ -12,6 +12,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
@@ -2232,6 +2233,76 @@ class ExactMatcherTest {
         assertNull(matcher.findForList(MusicService.SPOTIFY, song.copy(title = "Other")))
         assertEquals(1_000L, testScheduler.currentTime - start)
         assertEquals(3, artists)
+    }
+
+    /** Let the first request take [ms] on the same clock as the list without delaying the next one. */
+    private fun TestScope.slowFirstRequest(ms: Long) = object : CoroutineDispatcher() {
+        private var first = true
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            val wait = first
+            first = false
+            launch {
+                if (wait) delay(ms)
+                block.run()
+            }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aSpotifyListUsesTheTimeWaitingForListenBrainzToFindTheArtist() = runTest {
+        val song = MusicMetadata("Boston", "Stella Lefty")
+        val id = "2QihEF7BIfPCJjkB0c4Rrv"
+        val names = mutableListOf<String>()
+        fake.handler = { request ->
+            if (request.url.host == "open.spotify.com") {
+                FakeSpotify.html(request, FakeSpotify.artistPage(song.artist, Triple(song.title, id, 170)))
+            } else FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+        }
+        val matcher = ExactMatcher(
+            fake.inlineClient(), "AR", slowFirstRequest(2_600), timeoutMs = 15_000, spotifyArtist = { name ->
+                names += name
+                delay(13_000)
+                "6hp2uD84OrQ3u3ukmTjLz2"
+            }
+        )
+        assertEquals("https://open.spotify.com/track/$id", matcher.findForList(MusicService.SPOTIFY, song))
+        assertEquals(listOf(song.artist), names)
+        assertEquals(14_500L, testScheduler.currentTime)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun onlyASlowListStartsTheArtistEarlyAndADirectSongStillWins() = runTest {
+        val song = MusicMetadata("Boston", "Stella Lefty")
+        val id = "2QihEF7BIfPCJjkB0c4Rrv"
+        spotifyKnows(listOf(id), mapOf(id to spotifyPage(song.title, "Stella Lefty · Boston · Song · 2026", 170)))
+        suspend fun check(ms: Long, queued: Boolean, fail: Boolean, started: Boolean) {
+            val names = mutableListOf<String>()
+            var stopped = false
+            val matcher = ExactMatcher(
+                fake.inlineClient(), "AR", slowFirstRequest(ms), timeoutMs = 15_000, spotifyArtist = { name ->
+                    names += name
+                    try {
+                        if (fail) throw java.io.IOException("Busy artist lookup")
+                        awaitCancellation()
+                    } finally {
+                        stopped = true
+                    }
+                }
+            )
+            val before = testScheduler.currentTime
+            val result = if (queued) matcher.findForList(MusicService.SPOTIFY, song) else matcher.find(MusicService.SPOTIFY, song)
+            assertEquals("https://open.spotify.com/track/$id", result)
+            assertEquals(ms, testScheduler.currentTime - before)
+            assertEquals(if (started) listOf(song.artist) else emptyList<String>(), names)
+            assertEquals(started, stopped)
+        }
+        check(1_499, queued = true, fail = false, started = false)
+        check(1_501, queued = true, fail = false, started = true)
+        check(2_600, queued = true, fail = true, started = true)
+        check(2_600, queued = false, fail = false, started = false)
     }
 
     @Test
