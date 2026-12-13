@@ -11753,6 +11753,29 @@ class MainViewModelTest {
     }
 
     @Test
+    fun playingASpotifyListDoesNotAskForTheFirstSongAgainWhenOpeningSearch() {
+        val playback = FakePlayback().apply { access = true }
+        val model = playlistModel(playback, MusicService.SPOTIFY)
+        val effects = mutableListOf<Effect>()
+        model.viewModelScope.launch { model.effects.collect { effects += it } }
+        for ((status, attempts) in listOf(503 to 2, 429 to 1)) {
+            val asked = java.util.concurrent.atomic.AtomicInteger()
+            fake.handler = { request ->
+                if (request.url.host == "labs.api.listenbrainz.org") asked.incrementAndGet()
+                FakeSpotify.html(request, "Try later", code = status)
+            }
+            effects.clear()
+            model.playAll()
+            until("opened search after $status") { effects.any { it is Effect.Open } }
+            val opened = effects.filterIsInstance<Effect.Open>().single()
+            assertEquals(MusicService.SPOTIFY.packageName, opened.packageName)
+            assertTrue(opened.url.startsWith("https://open.spotify.com/search/"))
+            assertEquals("ListenBrainz requests after $status", attempts, asked.get())
+            assertFalse(model.uiState.isMatching)
+        }
+    }
+
+    @Test
     fun aPlaylistForAnAppThatTakesNoListPlaysItsFirstSongByNameOrOpensItThereWhenItCant() {
         val playback = FakePlayback().apply { access = true }
         val model = playlistModel(playback, MusicService.TIDAL)

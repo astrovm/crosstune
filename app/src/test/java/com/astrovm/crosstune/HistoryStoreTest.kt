@@ -69,7 +69,7 @@ class HistoryStoreTest {
         // TIDAL songs and albums and the songs YouTube Music finds have their own versions.
         val kinds = listOf(ItemType.ALBUM, ItemType.PLAYLIST, ItemType.TRACK, ItemType.ARTIST)
         val services = listOf(
-            MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE, MusicService.APPLE_MUSIC, MusicService.QOBUZ
+            MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE, MusicService.APPLE_MUSIC, MusicService.QOBUZ, MusicService.SPOTIFY
         )
         val targets = services.map { Destination.Service(it) } + listOf(
             Destination.Service(MusicService.YOUTUBE_MUSIC, "app.morphe.android.apps.youtube.music"),
@@ -86,6 +86,7 @@ class HistoryStoreTest {
                     ItemType.TRACK -> when (target.matchService) {
                         MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE -> YOUTUBE_SEARCH_MATCH_VERSION
                         MusicService.TIDAL -> MATCH_VERSION
+                        MusicService.SPOTIFY -> 33
                         else -> BASE_MATCH_VERSION
                     }
                     ItemType.ARTIST -> if (target.matchService == MusicService.TIDAL) tidalArtistsVersion else BASE_MATCH_VERSION
@@ -111,11 +112,23 @@ class HistoryStoreTest {
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
-        // Every album and playlist is old. Songs and artists already use the current version.
+        // Only albums, playlists and Spotify tracks were kept before their current versions.
         assertEquals(
             versions.mapIndexed { index, current -> current.mapValues { (_, version) -> kept[index].takeIf { it != version } } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }
         )
+    }
+
+    @Test
+    fun recentRetriesOldSpotifySearchesOnlyWhenMatchingWasOn() {
+        val search = PreparedLink("https://open.spotify.com/search/demo", exact = false, matchingEnabled = true)
+        val key = MusicService.SPOTIFY.name
+        for (n in 1..2) store.add(entry(n).copy(destinationLinks = mapOf(key to search.copy(matchingEnabled = n == 1))))
+        val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        for (i in 0..1) saved.getJSONObject(i).getJSONObject("destinations").getJSONObject(key).put("matcher", 29)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
+        val again = HistoryStore(preferences).load().map { it.destinationLinks.getValue(key) }
+        assertEquals(listOf(search.copy(matchingEnabled = false), search.copy(olderMatcher = 29)), again)
     }
 
     @Test

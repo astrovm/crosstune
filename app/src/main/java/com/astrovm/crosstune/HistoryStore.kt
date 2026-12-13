@@ -236,7 +236,7 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
         // An old miss may be found now that a link can supply the recording code itself.
         val service = destinationService(key)
         val matchingEnabled = value.optBoolean("matchingEnabled")
-        val songMiss = (isYouTubeSearchSong(service, type) || isTidalSong(service, type)) && matchingEnabled
+        val songMiss = (isYouTubeSearchSong(service, type) || isTidalSong(service, type) || isSpotifySong(service, type)) && matchingEnabled
         val checkVersion = exact || foundAsAlbum(type) || isTidalArtist(service, type) || songMiss
         val older = value.optInt("matcher", 1).takeIf { checkVersion && it != destinationMatchVersion(type, service) }
         // Even offline, never reuse a Deezer song's old TIDAL link. It may open the opposite edition.

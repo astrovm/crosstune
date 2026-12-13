@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
                 // Signed in, ChatGPT picks a song named otherwise among the results when nothing matches by name.
                 val matcher = ExactMatcher(
                     client, ioDispatcher = networkDispatcher, cache = cache("lookups.json"), apis = apis, pick = tutor::pickSong,
-                    missingForMs = MISSING_FOR_MS, spotifyArtist = musicBrainz::spotifyArtist, artistAliases = musicBrainz.matcherArtistAliases,
+                    missingForMs = MISSING_FOR_MS, spotifyArtist = musicBrainz::spotifyArtist, spotifyAlbum = musicBrainz::spotifyAlbum, artistAliases = musicBrainz.matcherArtistAliases,
                     linkedArtistIsrcs = musicBrainz::linkedArtistIsrcs
                 )
                 MainViewModel(
@@ -491,13 +491,13 @@ class MainActivity : ComponentActivity() {
             // on MusicBrainz first, took over the 5 seconds, and the song was left out of the list.
             val matcher = ExactMatcher(
                 client, ioDispatcher = networkDispatcher, cache = LookupCache(File(app.cacheDir, "queue_lookups.json"), lookupDispatcher),
-                missingForMs = MISSING_FOR_MS, timeoutMs = QUEUE_LOOKUP_MS, spotifyArtist = musicBrainz::spotifyArtist,
+                missingForMs = MISSING_FOR_MS, timeoutMs = QUEUE_LOOKUP_MS, spotifyArtist = musicBrainz::spotifyArtist, spotifyAlbum = musicBrainz::spotifyAlbum,
                 artistAliases = musicBrainz.matcherArtistAliases
             )
             PlayQueue(
                 playbackFactory(app),
                 { service, tracks -> matcher.youtubeQueue(service, tracks) {} },
-                matcher::find,
+                matcher::findForList,
                 File(app.noBackupFilesDir, "play_queue.json"),
                 CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                 lookupDispatcher,

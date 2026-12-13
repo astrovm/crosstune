@@ -17,12 +17,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -344,6 +346,125 @@ class MusicBrainzTest {
         }
     }
 
+    private val ashanti = MusicMetadata(
+        "We Wish You A Merry Christmas", "Ashanti", url = "https://www.deezer.com/track/1121639",
+        lengthMs = 95_000, album = "Ashanti's Christmas", isrc = "USDJ20301176", explicit = false
+    )
+    private val spotifyAlbum = "2cCgsczHC4dG2TSSPSxzL5"
+    private val spotifySong = "40Csl9mJYjxBlu4pl2CHTG"
+    private val christmasRecording = "d91c4c18-6c3d-4a43-80bc-f32599db4a9f"
+
+    private fun albumSearch(code: String = "USDJ20301176", id: String = christmasRecording) =
+        JSONObject().put("id", id).put("isrcs", JSONArray().put(code)).put("title", ashanti.title)
+            .put("artist-credit", JSONArray().put(JSONObject().put("name", ashanti.artist)))
+            .put("length", 95_827)
+
+    private fun edition(album: String = "Ashanti’s Christmas", id: String = spotifyAlbum, status: String = "Official") =
+        JSONObject().put("title", album).put("status", status).put(
+            "relations", JSONArray().put(JSONObject().put("url", JSONObject().put("resource", "https://open.spotify.com/album/$id")))
+        )
+
+    private fun albumTrack(credit: String = ashanti.artist, title: String = ashanti.title, seconds: Int = 96, explicit: Boolean = false) =
+        FakeSpotify.artistPage(credit, Triple(title, spotifySong, seconds))
+            .replace("\"duration\"", "\"isExplicit\":$explicit,\"duration\"")
+
+    private fun spotifyAlbumLookup(
+        recordings: List<JSONObject> = listOf(albumSearch()), releases: List<JSONObject> = listOf(edition()),
+        songs: String = albumTrack(), requests: MutableList<String> = mutableListOf()
+    ): ExactMatcher {
+        fake.handler = { request ->
+            val url = request.url
+            requests.add(url.encodedPath)
+            val reply = when (url.host) {
+                "labs.api.listenbrainz.org" -> """[{"spotify_track_ids":[]}]"""
+                "api.deezer.com" -> """{"error":{"code":800}}"""
+                "musicbrainz.org" -> when (url.pathSegments.last()) {
+                    "recording" -> {
+                        assertTrue(url.queryParameter("query").orEmpty().contains(ashanti.title))
+                        assertTrue(url.queryParameter("query").orEmpty().contains(ashanti.artist))
+                        assertFalse(url.toString().contains("USDJ20301176"))
+                        JSONObject().put("recordings", JSONArray(recordings)).toString()
+                    }
+                    "release" -> {
+                        assertEquals(christmasRecording, url.queryParameter("recording"))
+                        assertEquals("url-rels", url.queryParameter("inc"))
+                        JSONObject().put("releases", JSONArray(releases)).toString()
+                    }
+                    else -> error("Unexpected request $url")
+                }
+                "open.spotify.com" -> {
+                    assertEquals("/embed/album/$spotifyAlbum", url.encodedPath)
+                    songs
+                }
+                else -> error("Unexpected request $url")
+            }
+            FakeSpotify.html(request, reply)
+        }
+        return ExactMatcher(fake.client(), "AR", missingForMs = 1_800_000L, spotifyAlbum = brainz()::spotifyAlbum)
+    }
+
+    @Test
+    fun spotifyCanFindAnOlderSongOnItsOwnAlbumWithoutSendingTheRecordingCode() = ask {
+        val requests = mutableListOf<String>()
+        val matcher = spotifyAlbumLookup(
+            recordings = listOf(albumSearch("other"), albumSearch(), albumSearch()),
+            releases = listOf(edition("Hits for Kids"), edition(), edition()), requests = requests
+        )
+        assertEquals("https://open.spotify.com/track/$spotifySong", matcher.findForList(MusicService.SPOTIFY, ashanti))
+        assertEquals(1, requests.count { it.endsWith("/recording") })
+        assertEquals(1, requests.count { it.endsWith("/release") })
+        assertEquals(1, requests.count { it.startsWith("/embed/album/") })
+    }
+
+    @Test
+    fun missingSpotifyMetadataDoesNotHoldBackARecordingOnceItIsNamed() = ask {
+        for (early in listOf(ashanti.copy(isrc = null), ashanti.copy(album = null), ashanti.copy(explicit = true))) {
+            val matcher = spotifyAlbumLookup()
+            assertNull(matcher.findForList(MusicService.SPOTIFY, early))
+            assertEquals("https://open.spotify.com/track/$spotifySong", matcher.findForList(MusicService.SPOTIFY, ashanti))
+        }
+    }
+
+    @Test
+    fun anAlbumIsNotGuessedFromAnUnrelatedRecordingOrAnAmbiguousRelease() = ask {
+        val other = "3f553abe-a205-4560-9cb5-3631b495bd72"
+        for (rows in listOf(
+            listOf(albumSearch("wrong")), listOf(albumSearch().put("id", "")), listOf(albumSearch(), albumSearch(id = other)),
+            listOf(albumSearch().put("title", "Other")), listOf(albumSearch().put("artist-credit", JSONArray()))
+        )) {
+            val requests = mutableListOf<String>()
+            assertNull(spotifyAlbumLookup(recordings = rows, requests = requests).findForList(MusicService.SPOTIFY, ashanti))
+            assertFalse(requests.any { it.endsWith("/release") })
+        }
+        for (rows in listOf(
+            listOf(edition("Hits for Kids")), listOf(edition(status = "Bootleg")), listOf(edition(id = "bad")),
+            listOf(edition(), edition(id = "50o3Wm98DQENFLiiX3zd5B")),
+            listOf(edition().put("relations", JSONArray().put(JSONObject()))),
+            listOf(edition().put("relations", JSONArray().put(JSONObject().put("url", JSONObject().put("resource", "https://www.deezer.com/album/123"))))),
+            listOf(edition().put("relations", JSONArray().put(JSONObject().put("url", JSONObject().put("resource", "https://open.spotify.com/track/$spotifySong")))))
+        )) {
+            val requests = mutableListOf<String>()
+            assertNull(spotifyAlbumLookup(releases = rows, requests = requests).findForList(MusicService.SPOTIFY, ashanti))
+            assertFalse(requests.any { it.startsWith("/embed/album/") })
+        }
+        for (item in listOf(ashanti.copy(isrc = null), ashanti.copy(album = null), ashanti.copy(lengthMs = null))) {
+            val requests = mutableListOf<String>()
+            assertNull(spotifyAlbumLookup(requests = requests).findForList(MusicService.SPOTIFY, item))
+            assertFalse(requests.any { it.endsWith("/recording") })
+        }
+    }
+
+    @Test
+    fun theSpotifyAlbumMustNameTheSameArtistAndSongAtTheRightLengthAndEdition() = ask {
+        for (songs in listOf(
+            albumTrack(credit = "Ashanti's Band"), albumTrack(title = "We Wish You A Merry Christmas (Live)"),
+            albumTrack(seconds = 130), albumTrack(explicit = true), albumTrack().replace(spotifySong, "bad"),
+            FakeSpotify.artistPage(ashanti.artist, Triple(ashanti.title, spotifySong, 95), Triple(ashanti.title, "4UjYZS6Jbt3lee27qmiNOu", 96))
+                .replace("\"duration\"", "\"isExplicit\":false,\"duration\"")
+        )) assertNull(spotifyAlbumLookup(songs = songs).findForList(MusicService.SPOTIFY, ashanti))
+        assertEquals(ExactMatcher.Match.Failed, spotifyAlbumLookup(songs = "Busy").lookFor(MusicService.SPOTIFY, ashanti))
+    }
+
     private fun spotifyArtist(name: String, file: File = File(folder.root, "musicbrainz.json")) = ask { brainz(file).spotifyArtist(name) }
 
     @Test
@@ -368,12 +489,53 @@ class MusicBrainzTest {
         assertEquals(asked + 3, fake.requestedUrls.size)
         // No answer isn't kept: it's asked again.
         fake.handler = { request -> FakeSpotify.html(request, "", code = 503) }
-        assertNull(spotifyArtist("Later"))
+        assertThrows(IOException::class.java) { spotifyArtist("Later") }
         // Nor is an answer that isn't MusicBrainz's, as a captive Wi-Fi page.
         fake.handler = { request -> FakeSpotify.html(request, "<html>Sign in</html>") }
-        assertNull(spotifyArtist("Later"))
+        assertThrows(JSONException::class.java) { spotifyArtist("Later") }
         knowing(listOf("later" to "Later"), mapOf("later" to listOf("https://open.spotify.com/artist/1LaterAAAAAAAAAAAAAAAA")))
         assertEquals("1LaterAAAAAAAAAAAAAAAA", spotifyArtist("Later"))
+    }
+
+    @Test
+    fun aSpotifyListDoesNotAskMusicBrainzAgainAfterARateLimit() = ask {
+        var calls = 0
+        fake.handler = { request ->
+            if (request.url.host == "labs.api.listenbrainz.org") FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+            else {
+                calls++
+                FakeSpotify.html(request, "", code = 429)
+            }
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = brainz()::spotifyArtist)
+        assertNull(matcher.findForList(MusicService.SPOTIFY, song))
+        assertEquals(1, calls)
+    }
+
+    @Test
+    fun aBusySpotifyArtistLookupDoesNotHideTheSongOnRetry() = ask {
+        knowing(listOf("her" to "Stella Lefty"), mapOf("her" to listOf("https://open.spotify.com/artist/6hp2uD84OrQ3u3ukmTjLz2")))
+        val answer = fake.handler
+        var busy = true
+        var calls = 0
+        fake.handler = { request ->
+            when (request.url.host) {
+                "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+                "open.spotify.com" -> FakeSpotify.html(request, FakeSpotify.artistPage("Stella Lefty", Triple("Boston", "2QihEF7BIfPCJjkB0c4Rrv", 170)))
+                else -> {
+                    calls++
+                    if (busy) FakeSpotify.html(request, "", code = 503) else answer(request)
+                }
+            }
+        }
+        val brainz = brainz()
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = brainz::spotifyArtist, missingForMs = 1_800_000L)
+        val boston = MusicMetadata("Boston", "Stella Lefty", lengthMs = 170_000)
+        assertEquals(ExactMatcher.Match.Failed, matcher.lookFor(MusicService.SPOTIFY, boston))
+        assertEquals(4, calls)
+        busy = false
+        assertEquals("https://open.spotify.com/track/2QihEF7BIfPCJjkB0c4Rrv", matcher.find(MusicService.SPOTIFY, boston))
+        assertEquals(6, calls)
     }
 
     @Test

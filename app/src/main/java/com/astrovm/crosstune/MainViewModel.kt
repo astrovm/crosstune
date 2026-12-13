@@ -2143,13 +2143,14 @@ internal class MainViewModel(
         if (service.playsAskedSongs) playQueue?.stop()
         viewModelScope.launchKept({ trackJob = it }) {
             uiState = uiState.copy(isMatching = true)
-            val link = try {
-                matcher.find(service, first)
+            val match = try {
+                matcher.lookForList(service, first)
             } finally {
                 if (isActive) uiState = uiState.copy(isMatching = false)
             }
+            val link = (match as? ExactMatcher.Match.Found)?.url
             if (!service.playsAskedSongs) {
-                link ?: return@launchKept openTrack(first)
+                link ?: return@launchKept openTrack(first, match)
                 openPlayer(first, app, link)
                 // Before the app's opened, so what it played until then isn't taken for the list's start.
                 playQueue?.play(tracks, service, app, 1, listOf(first), name)
@@ -2187,7 +2188,10 @@ internal class MainViewModel(
     }
 
     /** Opens one of a playlist's songs where the result goes, matched like a song of its own. */
-    fun openTrack(track: MusicMetadata) {
+    fun openTrack(track: MusicMetadata) = openTrack(track, null)
+
+    /** When Play all already asked for the first song, opening its search must not start another lookup. */
+    private fun openTrack(track: MusicMetadata, previous: ExactMatcher.Match?) {
         val destination = uiState.resultDestination
         cancelTrackWork()
         viewModelScope.launchKept({ trackJob = it }) {
@@ -2202,6 +2206,7 @@ internal class MainViewModel(
                 return@launchKept
             }
             val match = destination.matchService?.takeIf { uiState.exactMatch }?.let { service ->
+                if (previous != null) return@let previous
                 uiState = uiState.copy(isMatching = true)
                 try {
                     matcher.lookFor(service, track)
