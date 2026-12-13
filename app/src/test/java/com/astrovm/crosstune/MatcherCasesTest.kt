@@ -567,6 +567,27 @@ class MatcherCasesTest {
     }
 
     @Test
+    fun anAlbumThatRepeatsAnUnverifiedAliasDoesNotConfirmTheRecording() {
+        val title = "I Want To Know"
+        val only = row("다른 노래 ($title)", title, length = "3:30")
+        val song = Case("alias on an album", null, title = title, lengthMs = null, linkMs = 211_888, songs = listOf(only))
+        assertEquals(null, find(song))
+        assertEquals("song0", find(song.copy(lengthMs = 211_888)))
+    }
+
+    @Test
+    fun twoDifferentReleasesWithTheSameRemixTitleAskAnotherStoreUnlessTheAlbumPicksOne() {
+        val title = "Fake Song (Remix)"
+        val song = Case("same remix name", "song0", title = title, album = "Third",
+            songs = listOf(row(title, "First"), row(title, "Second")))
+        // No store tells these copies apart, so the first remains the fallback.
+        val checked = found(song) { urls -> assertTrue(urls.any { it.contains("api.deezer.com") }) }
+        assertEquals("song0", checked.id)
+        val named = found(song.copy(album = "Second")) { urls -> assertTrue(urls.none { it.contains("api.deezer.com") }) }
+        assertEquals("song1", named.id)
+    }
+
+    @Test
     fun theTimedBilingualReleaseWinsWhenOnlyItFitsTheLinkedLength() {
         val title = "Madonna Tachi no Lullaby"
         val bilingual = "聖母たちのララバイ - $title"
