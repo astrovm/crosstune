@@ -43,6 +43,24 @@ class Parts(unittest.TestCase):
             self.assertEqual(list(itertools.chain.from_iterable(parts)), lines, n)
             self.assertLessEqual(max(map(len, parts)) - min(map(len, parts)), 1, n)
 
+    def test_each_week_spreads_neighbouring_lines_across_its_sixteen_jobs(self):
+        # The code in a quarter stays put even when the quarter ends in the middle of a file.
+        # A few lines of one Compose screen took up most of the time in three adjacent jobs.
+        for size in (0, 1, 63, 64, 65, 1077, 68001):
+            lines = list(range(size))
+            for week in range(4):
+                quarter = lines[size * week // 4 : size * (week + 1) // 4]
+                jobs = [mutants_part.part(lines, k, 64) for k in range(16 * week, 16 * (week + 1))]
+                self.assertEqual(sorted(itertools.chain.from_iterable(jobs)), quarter)
+                for index, job in enumerate(jobs):
+                    self.assertEqual(job, quarter[index::16], (week, index, size))
+
+    def test_each_part_uses_its_quarters_actual_size(self):
+        lines = list(range(19))
+        self.assertEqual(mutants_part.part(lines, 4, 8), [9, 11, 13])
+        self.assertEqual(mutants_part.part(lines, 5, 8), [10, 12])
+        self.assertEqual(mutants_part.part(lines, 7, 8), [15, 17])
+
     def test_a_part_out_of_range_is_refused(self):
         for k in (-1, 4):
             with self.assertRaises(ValueError):
