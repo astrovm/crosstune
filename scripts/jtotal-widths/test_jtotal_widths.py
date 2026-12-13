@@ -222,8 +222,8 @@ class PlaywrightPinTest(unittest.TestCase):
     def test_the_container_and_the_windows_run_install_the_chromium_of_one_playwright(self):
         pins = {}
         for path in (w.HERE / "Containerfile", w.REPO / ".github/workflows/jtotal-widths-windows.yml"):
-            # Comments say what a step does: only the commands count.
-            text = "\n".join(line for line in path.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#"))
+            # Comments say what a step does: only the commands count. A shell comment starts at a # after a space.
+            text = "\n".join(re.sub(r"(^|\s)#.*", "", line) for line in path.read_text(encoding="utf-8").splitlines())
             found = re.findall(r"playwright==([0-9.]+)", text)
             self.assertEqual(len(found), 1, f"{path.name} pins Playwright once")
             pins[path.name] = found[0]
