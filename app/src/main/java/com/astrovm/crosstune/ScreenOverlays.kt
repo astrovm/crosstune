@@ -151,7 +151,7 @@ internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
         // A screen can close with its sheet. Its opener has gone too, so let the screen underneath take the remote.
         val own = overlay.opener !== screen && overlay.opener.attached
         if (shown.isEmpty() && putAway(own)) return
-        overlay.opener.requestFocus()
+        if (!overlay.opener.requestFocus()) (shown.lastOrNull()?.focus ?: screen).requestFocus()
     }
 }
 

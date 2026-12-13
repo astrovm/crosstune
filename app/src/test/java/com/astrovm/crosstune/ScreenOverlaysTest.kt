@@ -329,7 +329,10 @@ class ScreenOverlaysTest {
     fun putAwayTheRemoteGoesBackToWhatOpenedIt() {
         val opener = RemoteTarget()
         screen(inside = true) {
-            Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
+            Column {
+                Button(onClick = {}) { Text("First") }
+                Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
+            }
             if (alert) ScreenAlert({ alert = false }, { Button(onClick = { alert = false }) { Text("Ok") } }, opener = opener)
         }
         compose.waitForIdle()
@@ -338,6 +341,52 @@ class ScreenOverlaysTest {
         compose.waitForIdle()
         compose.onAllNodesWithText("Ok").assertCountEquals(0)
         compose.onNodeWithText("Opener").assertIsFocused()
+    }
+
+    @Test
+    fun aDetachedOpenerOnTheSameScreenFallsBackToTheScreen() {
+        val opener = RemoteTarget()
+        screen(inside = true, putAway = { false }) {
+            Column {
+                Button(onClick = {}) { Text("First") }
+                if (alert) {
+                    Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
+                    ScreenAlert({ alert = false }, { Button(onClick = { alert = false }) { Text("Ok") } }, opener = opener)
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Ok").assertIsFocused()
+        compose.onNodeWithText("Ok").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Ok").assertCountEquals(0)
+        compose.onNodeWithText("First").assertIsFocused()
+    }
+
+    @Test
+    fun aDetachedOpenerInsideAnotherOverlayFallsBackToThatOverlay() {
+        var nested by mutableStateOf(true)
+        var showOpener by mutableStateOf(true)
+        val opener = RemoteTarget()
+        screen(inside = true) {
+            Button(onClick = {}) { Text("Behind") }
+            if (alert) {
+                ScreenAlert({ alert = false }, { Button(onClick = {}) { Text("Parent") } }, text = {
+                    if (showOpener) Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }
+                })
+            }
+            if (nested) {
+                ScreenAlert({ nested = false }, { Button(onClick = { nested = false }) { Text("Nested") } }, opener = opener)
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("Nested").assertIsFocused()
+        showOpener = false
+        compose.waitForIdle()
+        compose.onNodeWithText("Nested").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Nested").assertCountEquals(0)
+        compose.onNodeWithText("Parent").assertIsFocused()
     }
 
     @Test

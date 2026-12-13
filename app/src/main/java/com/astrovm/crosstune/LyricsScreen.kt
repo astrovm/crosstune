@@ -2469,7 +2469,7 @@ private fun LyricLines(state: UiState, onStudy: (Int) -> Unit, studied: Int?, st
     }
 }
 
-/** Attaches [requester] when [here] is true, as to the line being sung or the line last open to study. */
+/** Attaches [target] when [here] is true, as to the line being sung or the line last open to study. */
 private fun Modifier.focusIf(here: Boolean, target: RemoteTarget): Modifier = if (here) remoteTarget(target) else this
 
 /** The lines of the words shown, or empty when there are none, as while loading; timed words don't fall back to plain ones. */
