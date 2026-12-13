@@ -3,7 +3,10 @@ package com.astrovm.crosstune
 import android.app.Application
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -81,9 +84,11 @@ class SongTabsTvTest {
         return node.size.width - node.boundsInRoot.width
     }
 
-    /** The sheet about the song, opened with the remote, over the words of a song in [shown]. */
-    private fun openSheet(shown: UiState = state) {
-        scenario = ActivityScenario.launch(ComponentActivity::class.java).onActivity { it.setContent { CrosstuneTheme { CrosstuneScreen(shown, ScreenActions()) } } }
+    /** The sheet about the song, opened with the remote, over the words of a song in [shown], laid out [direction]. */
+    private fun openSheet(shown: UiState = state, direction: LayoutDirection = LayoutDirection.Ltr) {
+        scenario = ActivityScenario.launch(ComponentActivity::class.java).onActivity {
+            it.setContent { CompositionLocalProvider(LocalLayoutDirection provides direction) { CrosstuneTheme { CrosstuneScreen(shown, ScreenActions()) } } }
+        }
         composeRule.waitForIdle()
         val info = composeRule.onNode(hasContentDescription(string(R.string.lyrics_about_song)))
         info.requestFocus()
@@ -108,6 +113,58 @@ class SongTabsTvTest {
         press(Key.DirectionRight)
         tab(SongTab.ARTIST).assertIsFocused()
     }
+
+    @Test
+    fun whereTheRowScrollsLeftAndRightFromWhatsUnderTheTabsGoUpToTheTabsBesideTheOneShown() {
+        // Issue #1521: the row that scrolls is one group to the remote, as wide as the sheet, with no side of its own.
+        openSheet(state.copy(chatGpt = ChatGptState()))
+        tab(SongTab.MEANING).assertIsFocused().assertIsSelected()
+        val signIn = composeRule.onNode(hasText(string(R.string.chatgpt_continue)) and hasAnyAncestor(isDialog()))
+        press(Key.DirectionDown)
+        signIn.assertIsFocused()
+        // The first shown, nothing is before it: Left goes up to it, Right to the one after, peeking in at the right.
+        press(Key.DirectionLeft)
+        tab(SongTab.MEANING).assertIsFocused()
+        press(Key.DirectionDown)
+        press(Key.DirectionRight)
+        tab(SongTab.WORDS).assertIsFocused()
+        // The middle one shown, the one at each side of it.
+        press(Key.DirectionCenter)
+        tab(SongTab.WORDS).assertIsSelected()
+        press(Key.DirectionDown)
+        signIn.assertIsFocused()
+        press(Key.DirectionLeft)
+        tab(SongTab.MEANING).assertIsFocused()
+        press(Key.DirectionDown)
+        signIn.assertIsFocused()
+        press(Key.DirectionRight)
+        tab(SongTab.ARTIST).assertIsFocused()
+        // Still the words' tab shown, as going up to a tab only goes to it.
+        tab(SongTab.WORDS).assertIsSelected()
+    }
+
+    @Test
+    fun inALanguageReadRightToLeftTheTabsBesideTheOneShownAreTheOtherWayRound() {
+        openSheet(state.copy(chatGpt = ChatGptState()), LayoutDirection.Rtl)
+        tab(SongTab.MEANING).assertIsSelected()
+        val signIn = composeRule.onNode(hasText(string(R.string.chatgpt_continue)) and hasAnyAncestor(isDialog()))
+        signIn.requestFocus()
+        composeRule.waitForIdle()
+        // The first tab is at the right, and the one after it peeks in at the left.
+        val meaning = tab(SongTab.MEANING).fetchSemanticsNode().boundsInRoot
+        val words = tab(SongTab.WORDS).fetchSemanticsNode().boundsInRoot
+        assertTrue("The words' tab at $words is not left of what it means at $meaning", words.left < meaning.left)
+        press(Key.DirectionRight)
+        assertEquals(string(SongTab.MEANING.label), focusedText())
+        signIn.requestFocus()
+        composeRule.waitForIdle()
+        press(Key.DirectionLeft)
+        assertEquals(string(SongTab.WORDS.label), focusedText())
+    }
+
+    /** The words of what the remote is on. */
+    private fun focusedText() = composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes()
+        .joinToString { it.config.getOrElse(SemanticsProperties.Text) { emptyList() }.joinToString() }
 
     @Test
     fun theRemoteGoesAlongTheTabsAndBringsEachIntoSight() {

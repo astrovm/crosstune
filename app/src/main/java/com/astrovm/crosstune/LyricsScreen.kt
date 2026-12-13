@@ -145,6 +145,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import android.app.Activity
@@ -497,7 +498,9 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
             // The song opens to what it's about, or, without ChatGPT, to the way to sign in for it.
             LyricsHeader(
                 songWithCover, actions, state.canSkipNext, state.canSkipPrevious, toolsShown,
-                onAbout = { openTab(SongTab.MEANING) }, onPlayer = actions.onLyricsToPlayer, about = Modifier.remoteOn(remote, LyricsTool.INFO)
+                onAbout = { openTab(SongTab.MEANING) }, onPlayer = actions.onLyricsToPlayer, about = Modifier.remoteOn(remote, LyricsTool.INFO),
+                // Back from the player it opens on a TV, the remote comes back to it, where the words arriving then leave it.
+                songFocus = Modifier.returnsFocus(LYRICS_SONG_TAG).onFocusChanged { if (it.isFocused) remote.untouched = false }
             )
             TranslationStatus(state.learning, state.offline, actions)
             ChordsStatus(state.chords, state.offline, actions)
@@ -554,7 +557,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
                             )
                         }
                     } else if (shown == LyricsShown.LINES) {
-                        LyricLines(state, actions, lyricList, syncing, onStudy = openLine, sungLine = sungLine, words = wordsList, studied = lastStudied, studiedLine = studiedLine)
+                        LyricLines(state, actions, lyricList, syncing, onStudy = openLine, sungLine = sungLine, words = wordsList, studied = lastStudied, studiedLine = studiedLine, onLeftBehind = toTheWords)
                     } else {
                         PlainLyrics(state.lyrics, state.learning.wordsScale, state.wordsCentered)
                     }
@@ -736,7 +739,9 @@ private fun LyricsHeader(
     /** A tap on the song, which goes down to its player, as a swipe down does. */
     onPlayer: () -> Unit,
     /** The info button's place, which a TV's remote is sent back to by name. */
-    about: Modifier
+    about: Modifier,
+    /** The song's place, which a TV's remote comes back to. */
+    songFocus: Modifier
 ) {
     // How far the song is swiped; the next one comes in from the side it went out to.
     val swiped = remember { Animatable(0f) }
@@ -774,6 +779,7 @@ private fun LyricsHeader(
             label = "lyrics song",
             modifier = Modifier.weight(1f)
                 .testTag(LYRICS_SONG_TAG)
+                .then(songFocus)
                 .semantics {
                     val skips = listOfNotNull(
                         CustomAccessibilityAction(previousSong) { skip(false); true }.takeIf { canSkipPrevious },
@@ -2404,7 +2410,9 @@ private fun LyricLines(
     words: RemoteTarget,
     /** The line last open to study, which the remote goes back to as its card goes, by [studiedLine]. */
     studied: Int?,
-    studiedLine: RemoteTarget
+    studiedLine: RemoteTarget,
+    /** Hands the remote on to the line being sung, as the words move on out of sight of the line it was on. */
+    onLeftBehind: () -> Unit
 ) {
     val lines = state.lyricLines
     val timed = lines.isNotEmpty()
@@ -2424,13 +2432,21 @@ private fun LyricLines(
     val look = WordsLook.on(state.phone)
     val scroll = remember(list) { LyricScroll() }
     val pausedAt = state.following?.pausedAt()
+    // The line the remote is on, by its place in the words, or NO_LINE while it's off them.
+    val remoteAt = remember { intArrayOf(NO_LINE) }
+    val leftBehind by rememberUpdatedState(onLeftBehind)
     // Plain text and players without a song clock have no verse to follow.
     if (player?.timingKnown == true) {
         val third = with(LocalDensity.current) { 160.dp.roundToPx() }
         LaunchedEffect(list, active, pausedAt) {
             val now = SystemClock.elapsedRealtime()
             TimingLog.note("lit $active at $now pos ${player.clock.positionAt(now)}")
-            if (scroll.follows(active, pausedAt)) list.bringToThird(active, third)
+            if (!scroll.follows(active, pausedAt)) return@LaunchedEffect
+            list.bringToThird(active, third)
+            // The line the remote was on gone out of sight as the words moved on, the remote goes on with them, as a screen with
+            // nothing in sight focused leaves a TV's own focus and its screen reader nothing to act on (Issue #1524). One still in
+            // sight stays the remote's.
+            if (list.outOfSight(remoteAt[0])) leftBehind()
         }
     } else {
         // Keep where the player is paused so arriving timing does not jump back to its verse.
@@ -2470,6 +2486,7 @@ private fun LyricLines(
                 look = look,
                 // Before the first line, the first.
                 modifier = Modifier.focusIf(timed && index == maxOf(active, 0), sungLine).focusIf(index == studied, studiedLine)
+                    .onFocusChanged { if (it.hasFocus) remoteAt[0] = index }
             )
         }
     }
@@ -2478,7 +2495,7 @@ private fun LyricLines(
         contentPadding = linePadding(timed),
         verticalArrangement = Arrangement.spacedBy(look.gap),
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.remoteTarget(words).fillMaxSize()
+        modifier = Modifier.remoteTarget(words).onFocusChanged { if (!it.hasFocus) remoteAt[0] = NO_LINE }.fillMaxSize()
     ) {
         itemsIndexed(texts, key = { index, _ -> keys[index] }, itemContent = verse)
     }
@@ -2539,6 +2556,16 @@ private class LyricScroll {
 private suspend fun LazyListState.bringToThird(index: Int, third: Int) {
     if (layoutInfo.visibleItemsInfo.any { it.index == index }) animateScrollToItem(index, scrollOffset = -third)
     else scrollToItem(index, scrollOffset = -third)
+}
+
+/** No line, as the remote is on none of the words. */
+private const val NO_LINE = -1
+
+/** Whether line [index] is out of the list's sight; never [NO_LINE]. */
+private fun LazyListState.outOfSight(index: Int): Boolean {
+    if (index == NO_LINE) return false
+    val seen = layoutInfo
+    return seen.visibleItemsInfo.none { it.index == index && it.offset + it.size > seen.viewportStartOffset && it.offset < seen.viewportEndOffset }
 }
 
 /** Attaches [target] when [here] is true, as to the line being sung or the line last open to study. */
@@ -3775,17 +3802,23 @@ private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTa
                 // Wrong words, or out of time, said where they can be put right.
                 IconButton(onClick = onReport, modifier = Modifier.remoteTarget(reportButton)) { AppIcon(R.drawable.ic_feedback, contentDescription = stringResource(R.string.report_problem)) }
             }
-            SongTabs(tab, onTab, margin)
-            if (state.chatGpt.email == null) {
-                ContinueWithChatGpt(state.chatGpt, actions, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp))
-                return@Column
-            }
-            if (tab == SongTab.MEANING) SongMeaning(state, actions)
-            if (tab == SongTab.WORDS) WordsToKnow(state, actions)
-            if (tab == SongTab.ARTIST) AboutArtist(state, actions)
-            OutlinedButton(onClick = { state.lyricsFor?.let(actions.onSongsLike) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                AppIcon(R.drawable.ic_queue_music, contentDescription = null, modifier = Modifier.size(18.dp))
-                Text(stringResource(R.string.lyrics_songs_like), modifier = Modifier.padding(start = 8.dp))
+            val above = remember { TabsAbove() }
+            SongTabs(tab, onTab, margin, above)
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().upToTabsBeside(above, tab, LocalLayoutDirection.current == LayoutDirection.Rtl)
+            ) {
+                if (state.chatGpt.email == null) {
+                    ContinueWithChatGpt(state.chatGpt, actions, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 16.dp))
+                    return@Column
+                }
+                if (tab == SongTab.MEANING) SongMeaning(state, actions)
+                if (tab == SongTab.WORDS) WordsToKnow(state, actions)
+                if (tab == SongTab.ARTIST) AboutArtist(state, actions)
+                OutlinedButton(onClick = { state.lyricsFor?.let(actions.onSongsLike) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    AppIcon(R.drawable.ic_queue_music, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Text(stringResource(R.string.lyrics_songs_like), modifier = Modifier.padding(start = 8.dp))
+                }
             }
         }
     }
@@ -3798,7 +3831,7 @@ private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTa
  * doesn't: it's one group to the remote, as wide as the sheet.
  */
 @Composable
-private fun SongTabs(tab: SongTab, onTab: (SongTab) -> Unit, margin: Dp) {
+private fun SongTabs(tab: SongTab, onTab: (SongTab) -> Unit, margin: Dp, above: TabsAbove) {
     val labels = SongTab.entries.map { stringResource(it.label) }
     // As Material draws a tab's word.
     val style = MaterialTheme.typography.titleSmall
@@ -3808,12 +3841,14 @@ private fun SongTabs(tab: SongTab, onTab: (SongTab) -> Unit, margin: Dp) {
         val density = LocalDensity.current
         val around = with(density) { TAB_WORD_PADDING.roundToPx() } * 2
         val third = (constraints.maxWidth - with(density) { margin.roundToPx() } * 2) / labels.size
-        if (words.all { it + around <= third }) {
+        val fixed = words.all { it + around <= third }
+        SideEffect { above.scrolls = !fixed }
+        if (fixed) {
             PrimaryTabRow(selectedTabIndex = tab.ordinal, containerColor = Color.Transparent, modifier = Modifier.padding(horizontal = margin)) {
                 labels.forEachIndexed { index, label -> Tab(selected = index == tab.ordinal, onClick = { onTab(SongTab.entries[index]) }, text = { Text(label) }) }
             }
         } else {
-            ScrollingTabs(tab, onTab, labels, words, around, margin, row = constraints.maxWidth)
+            ScrollingTabs(tab, onTab, labels, words, around, margin, row = constraints.maxWidth, above)
         }
     }
 }
@@ -3824,7 +3859,7 @@ private fun SongTabs(tab: SongTab, onTab: (SongTab) -> Unit, margin: Dp) {
  * shows the row goes on. A word wider than that is made smaller to fit. The tab shown is in the middle of the row.
  */
 @Composable
-private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<String>, words: List<Int>, around: Int, margin: Dp, row: Int) {
+private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<String>, words: List<Int>, around: Int, margin: Dp, row: Int, above: TabsAbove) {
     val density = LocalDensity.current
     val scroll = rememberScrollState()
     val widest = (row - with(density) { TAB_PEEK.roundToPx() } * 2).coerceAtLeast(0)
@@ -3848,11 +3883,34 @@ private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<S
                 selected = index == tab.ordinal,
                 onClick = { onTab(SongTab.entries[index]) },
                 text = { Text(label, maxLines = 1, autoSize = TextAutoSize.StepBased(minFontSize = SMALLEST_FITTED, maxFontSize = LocalTextStyle.current.fontSize)) },
-                modifier = Modifier.width(with(density) { widths[index].toDp() })
+                modifier = Modifier.width(with(density) { widths[index].toDp() }).focusRequester(above.tabs[index])
             )
         }
     }
 }
+
+/** The song sheet's tabs, for the remote to go up to from what's under them, and whether they're in a row that scrolls. */
+private class TabsAbove {
+    val tabs = SongTab.entries.map { FocusRequester() }
+    var scrolls = false
+}
+
+/**
+ * Left and Right from what's under a row of tabs that scrolls go up to the tab at that side of the one [shown], as they go to the tab at
+ * that side of fixed tabs (Issue #1521). The row that scrolls is one group to the remote, as wide as the sheet, so it's at no side of
+ * anything under it. Nothing under the tabs sits beside anything else the remote can go to, so the keys have nothing else to do there.
+ */
+private fun Modifier.upToTabsBeside(above: TabsAbove, shown: SongTab, rtl: Boolean): Modifier = onKeyEvent { event ->
+    val side = SIDE_STEPS[event.key]
+    if (!above.scrolls || event.type != KeyEventType.KeyDown || side == null) return@onKeyEvent false
+    // The tabs go the way the language reads, so Left is the one before in a language read left to right.
+    val step = if (rtl) -side else side
+    above.tabs[(shown.ordinal + step).coerceIn(0, SongTab.entries.lastIndex)].requestFocus()
+    true
+}
+
+/** Which way along the tabs each side's key goes, as a language read left to right lays them out. */
+private val SIDE_STEPS = mapOf(Key.DirectionLeft to -1, Key.DirectionRight to 1)
 
 /** The room Material leaves at each side of a tab's word. */
 private val TAB_WORD_PADDING = 16.dp

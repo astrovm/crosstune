@@ -496,6 +496,84 @@ class TvPlayTest {
         assertFalse(cover.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)))
     }
 
+    // The words' screen, told by their song at the top, as the player shows their lines too.
+    private fun onWords() = composeRule.onAllNodes(hasTestTag(LYRICS_SONG_TAG)).fetchSemanticsNodes().isNotEmpty()
+
+    /** Select on the song at the top of the words, which goes down to its player. */
+    private fun selectTheWordsSong() {
+        val song = composeRule.onNodeWithTag(LYRICS_SONG_TAG)
+        song.requestFocus()
+        song.performKeyInput { pressKey(Key.DirectionCenter) }
+        waitUntil { onPlayer() }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun onATvTheWordsSongOpensItsPlayerOnPlayAndBackGoesBackUpToTheWordsOnTheSong() {
+        launch()
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        // Opened from the card, with no player under them: the song at their top opens one (Issue #1523).
+        val words = composeRule.onNode(hasText(string(R.string.lyrics_button)) and hasClickAction())
+        words.requestFocus()
+        words.performKeyInput { pressKey(Key.DirectionCenter) }
+        waitUntil { onWords() && shown("Demo two") }
+        selectTheWordsSong()
+        // The remote is on the player's main button, rather than nowhere.
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_play)) and hasClickAction()).assertIsFocused()
+        // Back goes back to the words it came from, on the song that opened it.
+        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
+        afterBack { onWords() && !onPlayer() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(LYRICS_SONG_TAG).assertIsFocused()
+        // From there Back goes down through the layers as ever, to the player under the words and on to the card, rather than round again.
+        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
+        afterBack { onPlayer() && !onWords() }
+        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
+        afterBack { !onPlayer() && !onWords() }
+        composeRule.waitForIdle()
+        assertTrue(shown(string(R.string.lyrics_button)))
+    }
+
+    @Test
+    fun onATvTheSongOverTheWordsOfWhatPlaysGoesDownToItsPlayerOnPauseAndBackComesBackUp() {
+        launch()
+        val floating = playCovered()
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        playing()
+        waitUntil { onWords() && shown("Demo one") }
+        // Played, the player is under the words already: the song goes down to it, as Back would, on its main button.
+        selectTheWordsSong()
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_pause)) and hasClickAction()).assertIsFocused()
+        // Went down to by the song, Back from it goes back up to the words, on the song.
+        pressBack(floating.get())
+        afterBack { onWords() && !onPlayer() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(LYRICS_SONG_TAG).assertIsFocused()
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+        // Then down as ever: the player, the card, and out to YouTube.
+        pressBack(floating.get())
+        afterBack { onPlayer() }
+        composeRule.waitForIdle()
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_pause)) and hasClickAction()).assertIsFocused()
+        pressBack(floating.get())
+        afterBack { !onPlayer() }
+        pressBack(floating.get())
+        afterBack { shadowOf(floating.get()).isStoppedBySelf }
+    }
+
+    @Test
+    fun onAPhoneATapOnTheWordsSongGoesDownToItsPlayerAndBackOnToTheCard() {
+        phone = Phone.PIXEL
+        launch(action = string(R.string.lyrics_button))
+        click(string(R.string.lyrics_button))
+        waitUntil { onWords() && shown("Demo two") }
+        composeRule.onNodeWithTag(LYRICS_SONG_TAG).performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { onPlayer() }
+        // A phone's Back from the player goes down to the card, as it always has: the words are a swipe up away.
+        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
+        afterBack { !onPlayer() && !onWords() }
+    }
+
     @Test
     fun onATvTheWordsGoToThePlayerOnceTheAppGoesOnToWhatNamesNoSongAndTheRemoteLandsOnPause() {
         launch()

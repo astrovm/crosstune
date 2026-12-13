@@ -488,8 +488,12 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     // A link from another app on its way out shows just that, the fixes waiting till after.
     val fixes = state.fixes?.takeIf { !state.handingOff }
     val screen = screenOf(state, fixes, showSettings, showPracticeList)
+    // On a TV, the player the words' song opened goes back up to the words with Back, as it was opened from them, rather than on
+    // down to the card the remote never came from (Issue #1523). Gone back to the words, or down to the card, it's a player like any.
+    var playerFromWords by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(screen) { if (screen == Screen.LYRICS || screen == Screen.MAIN) playerFromWords = false }
     val layers = remember { LayerSwipe() }
-    updateLayerSwipe(layers, screen, state, fixes, showSettings, showPracticeList, actions)
+    updateLayerSwipe(layers, screen, state, fixes, showSettings, showPracticeList, actions, playerFromWords)
     // A song opened here goes with Back, back to Recent, and on a TV the remote to its row. One from another app
     // leaves Back to Android, which goes back to that app. First, so whatever is over the card goes before it.
     var closedSong by remember { mutableStateOf<String?>(null) }
@@ -508,6 +512,22 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     val kept = rememberSaveableStateHolder()
     val moving = rememberLayerTransition(screen, layers, state, actions, kept)
     val (focuses, overlays) = rememberRemoteScreenFocus(screen, layers, moving, isTv = state.phone == Phone.TV)
+    // The words' song on a TV opens their player on its main button, whatever the remote was on the last time a player showed.
+    val wordsToPlayer = remember(actions) {
+        actions.copy(onLyricsToPlayer = {
+            playerFromWords = true
+            focuses.of(Screen.PLAYER).goBackTo(MAIN_FOCUS)
+            actions.onLyricsToPlayer()
+        })
+    }
+    // Back up to the words, the remote lands on the song that opened the player. Said now, as the words were gone, song and all, by
+    // the time the screen turned to the player, so nothing of theirs was noted as the remote's then.
+    val upToWords = remember(actions) {
+        {
+            focuses.of(Screen.LYRICS).goBackTo(LYRICS_SONG_TAG)
+            actions.onPlayerLyrics()
+        }
+    }
     CompositionLocalProvider(LocalCovers provides actions.covers, LocalMainFocus provides focuses.of(Screen.MAIN)) {
     // Covering another app, the screen is in a service's window, where a dialog's own window would crash Crosstune.
     WithOverlays(inside = state.phone == Phone.TV || !inAnActivity(), overlays, touch = state.phone != Phone.TV) {
@@ -521,6 +541,8 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
                 shown = shown,
                 state = state,
                 actions = actions,
+                wordsActions = if (state.phone == Phone.TV) wordsToPlayer else actions,
+                playerBack = if (playerFromWords) upToWords else actions.onClosePlayer,
                 openSource = openSource,
                 onOpenSource = { openSource = it },
                 licenseCache = licenseCache,
@@ -582,12 +604,13 @@ private fun updateLayerSwipe(
     fixes: Fixes?,
     showSettings: Boolean,
     showPracticeList: Boolean,
-    actions: ScreenActions
+    actions: ScreenActions,
+    playerFromWords: Boolean
 ) {
     layers.up = layerUp(screen, state, actions)
     val down = layerDown(screen, state, actions)
     layers.down = down
-    layers.backTo = layerBackTo(screen, state, fixes, showSettings, showPracticeList, down)
+    layers.backTo = layerBackTo(screen, state, fixes, showSettings, showPracticeList, down, playerFromWords)
 }
 
 private fun layerUp(screen: Screen, state: UiState, actions: ScreenActions): Layer? = when {
@@ -611,7 +634,8 @@ private fun layerBackTo(
     fixes: Fixes?,
     showSettings: Boolean,
     showPracticeList: Boolean,
-    down: Layer?
+    down: Layer?,
+    playerFromWords: Boolean
 ): Screen? = when (screen) {
     Screen.LISTENING -> screenOf(state, fixes, showSettings, showPracticeList, listening = false)
     // Back to the list, when the step was opened from it.
@@ -620,7 +644,8 @@ private fun layerBackTo(
     Screen.SETTINGS -> screenOf(state, fixes, showSettings, showPracticeList, settings = false)
     Screen.PRACTICE -> screenOf(state, fixes, showSettings, showPracticeList, practice = false)
     Screen.PRACTICE_LIST -> screenOf(state, fixes, showSettings, showPracticeList, practiceList = false)
-    Screen.LYRICS, Screen.PLAYER -> down?.to
+    Screen.PLAYER -> if (playerFromWords) Screen.LYRICS else down?.to
+    Screen.LYRICS -> down?.to
     else -> null
 }
 
@@ -702,7 +727,9 @@ private fun rememberRemoteScreenFocus(
         val from = settled
         val now = moving.currentState
         settled = now
-        if (!remote || now != backOf[from]) return@LaunchedEffect
+        // The words sink into their song's player whether it was under them or their song opened it as they went (Issue #1523).
+        val back = now == backOf[from] || from == Screen.LYRICS && now == Screen.PLAYER
+        if (!remote || !back) return@LaunchedEffect
         // Not by whether something has it, as Android hands it to the link field once what had it is gone.
         // A station's player, as it closes, makes the bar what it goes back to.
         if (overlays.any) waiting = now else focuses.of(now).restore()
@@ -727,6 +754,10 @@ private fun ScreenContent(
     shown: Screen,
     state: UiState,
     actions: ScreenActions,
+    /** What the words do, whose song on a TV opens a player that goes back up to them. */
+    wordsActions: ScreenActions,
+    /** What Back does from the player. */
+    playerBack: () -> Unit,
     openSource: String?,
     onOpenSource: (String?) -> Unit,
     licenseCache: LicenseCache?,
@@ -752,9 +783,9 @@ private fun ScreenContent(
     } else if (shown == Screen.LISTENING) {
         ListeningScreen(actions)
     } else if (shown == Screen.LYRICS) {
-        LyricsScreen(state, actions)
+        LyricsScreen(state, wordsActions)
     } else if (shown == Screen.PLAYER) {
-        PlayerScreen(state, actions)
+        PlayerScreen(state, actions, onBack = playerBack)
     } else if (shown == Screen.PRACTICE) {
         PracticeScreen(state, actions)
     } else if (shown == Screen.PRACTICE_LIST) {

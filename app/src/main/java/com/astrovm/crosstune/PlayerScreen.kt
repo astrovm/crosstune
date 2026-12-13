@@ -133,7 +133,7 @@ internal const val OPEN_STATION_WORD_TAG = "open-station-word"
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
-internal fun PlayerScreen(state: UiState, actions: ScreenActions) {
+internal fun PlayerScreen(state: UiState, actions: ScreenActions, onBack: () -> Unit = actions.onClosePlayer) {
     val player = state.player ?: return
     val song = player.song
     // A song the app went on to often comes without a cover, which is then the result's, when it's that song.
@@ -142,7 +142,7 @@ internal fun PlayerScreen(state: UiState, actions: ScreenActions) {
     val following = player.following
     // Named as Play named it: a build patched from the service by its own name.
     val app = following?.app ?: musicAppLabel(player.app)
-    SwipedBack(onBack = actions.onClosePlayer)
+    SwipedBack(onBack = onBack)
     val listed = rememberListedFollowing(following, player.stationOnly)
     var upNext by rememberSaveable { mutableStateOf(false) }
     // Gone with the list, it stays gone, rather than open again over the next one.
