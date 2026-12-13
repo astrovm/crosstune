@@ -81,7 +81,11 @@ private val BROKEN_BETWEEN_LETTERS = JOINED_SCRIPTS + Character.UnicodeScript.HA
 internal const val WORD_JOINER = '\u2060'
 
 /** On Android without phrase breaks, give its line breaker the word boundaries it is missing. Hangul keeps its existing layout. */
-internal fun joinValueWords(value: String): String {
+internal fun joinValueWords(value: String): String =
+    // A Korean name keeps its own layout without changing how an adjacent Japanese name wraps.
+    value.split(", ").joinToString(", ", transform = ::joinSingleValue)
+
+private fun joinSingleValue(value: String): String {
     if (value.codePoints().noneMatch { Character.UnicodeScript.of(it) in JOINED_SCRIPTS }) return value
     if (value.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL }) return value
     val words = valueWordBreaks(value)

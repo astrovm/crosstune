@@ -715,19 +715,24 @@ private fun PageRow(label: String, modifier: Modifier, value: String? = null, on
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // The name takes the room it needs; with a value, that takes the rest, at the row's end.
-        LabelText(label, style = MaterialTheme.typography.bodyLarge, modifier = if (value == null) Modifier.weight(1f) else Modifier)
-        if (value != null) {
-            // An account's address can be long: it gives way, never the row's name.
-            Text(
-                value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
-                textAlign = TextAlign.End,
-                modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)
-            )
+        // Measure the arrow first. An address that cannot fit beside the name goes under it.
+        if (value == null) {
+            LabelText(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        } else {
+            LabelAndValue(
+                label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    value,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.padding(end = 4.dp)
+                )
+            }
         }
         AppIcon(R.drawable.ic_chevron_right, contentDescription = null, modifier = Modifier.size(20.dp))
     }
