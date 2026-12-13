@@ -575,6 +575,30 @@ class TvPlayTest {
     }
 
     @Test
+    fun onATvSelectOnTheAppTheWordsFollowPausesThatAppAndItsBadgeSaysPlay() {
+        launch()
+        playCovered()
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        playing()
+        waitUntil { onWords() && shown("Demo one") }
+        val before = playback.plays.size
+        // The app does what it's asked, so its badge follows.
+        playback.obeys = true
+        playback.clock = SystemClock::elapsedRealtime
+        // Issue #1522: the app the words follow, which says so, and plays or pauses it.
+        val following = composeRule.onNode(hasContentDescription(string(R.string.lyrics_following_app, "YouTube")) and hasClickAction())
+        following.requestFocus()
+        following.performKeyInput { pressKey(Key.DirectionCenter) }
+        composeRule.waitForIdle()
+        assertEquals(listOf(false), playback.plays.drop(before))
+        // Told to the app it names, not whichever app has the song.
+        assertEquals(listOf<String?>(MusicService.YOUTUBE_TV), playback.playedApps.drop(before))
+        // Its badge says what Select does next.
+        waitUntil { composeRule.onAllNodes(hasContentDescription(string(R.string.lyrics_play)) and hasAnyAncestor(hasContentDescription(string(R.string.lyrics_following_app, "YouTube"))), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+        following.assertIsFocused()
+    }
+
+    @Test
     fun onATvTheWordsGoToThePlayerOnceTheAppGoesOnToWhatNamesNoSongAndTheRemoteLandsOnPause() {
         launch()
         playCovered()
