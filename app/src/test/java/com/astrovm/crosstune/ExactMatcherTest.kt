@@ -298,6 +298,9 @@ class ExactMatcherTest {
             namesAndTabs(songs = listOf(youTubeMusicRow("曲 (Live from Budokan)", "Artist • $album • 1:30", videoId = "take0000000")), apple = apple)
             assertEquals(album, expected, matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
         }
+        namesAndTabs(songs = listOf(youTubeMusicRow("Song (Live)", "Artist • Karaoke Picks • 1:30", videoId = "take0000000")),
+            apple = mapOf("US" to appleSong("Song", "Artist", 90_000, album = "Live at Budokan")))
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, MusicMetadata("Song", "Artist", lengthMs = 90_000)))
     }
 
     @Test

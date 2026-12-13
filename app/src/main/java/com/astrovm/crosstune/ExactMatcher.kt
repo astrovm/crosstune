@@ -1705,8 +1705,8 @@ internal class ExactMatcher(
         val group = fitting.groupBy { candidateName(it.second) }.values.firstOrNull() ?: return null
         val rows = group.map { it.second }
         fun chosen(explicit: Boolean?) = chooseNamedRecording(rows, metadata.album, metadata.title, disco, explicit)
-        // Leave different albums for the catalog to tell apart. A song called "Live" can be on a single called "Live".
-        if (metadata.album.isNullOrBlank() && rows.map { it.details.getOrNull(1) }.distinct().size > 1) return null
+        // Leave different albums for the catalog to tell apart, unless a live link has one live row to pick.
+        if (metadata.album.isNullOrBlank() && !saysLive(metadata.title) && rows.map { it.details.getOrNull(1) }.distinct().size > 1) return null
         val first = chosen(null) ?: return null
         val album = first.details.getOrNull(1).orEmpty()
         if (Takes.albumVersions(album).any { !excusesTake(metadata.title, it) && it !in takesOf(metadata.album.orEmpty(), metadata.title, metadata.artist) }) return null

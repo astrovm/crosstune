@@ -93,6 +93,10 @@ class MatcherEditionsTest {
                 assertEquals("$title vs $other", null, opens(link, listOf(different), emptyList(), catalog))
             }
         }
+        // A plain live request still opens an unplugged concert row on a live unplugged album.
+        val unplugged = row("Song (Unplugged)", "Artist • MTV Unplugged (Live) • 4:00", "unplugged00")
+        assertEquals("unplugged00", opens(MusicMetadata("Song (Live)", "Artist", lengthMs = 240_000),
+            listOf(unplugged), emptyList(), apple("Song (Live)", "Artist", 240_000, 11, "MTV Unplugged (Live)")))
     }
 
     @Test

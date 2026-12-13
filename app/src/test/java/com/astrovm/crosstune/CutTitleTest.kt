@@ -158,7 +158,11 @@ class CutTitleTest {
         assertThrows(IllegalStateException::class.java) { CutTitle("ab").cut(1, 1) }
     }
 
-    private fun steps(title: String) = CutTitle(title).also { SongNames.withoutEditionTag(it) }.steps
+    private fun steps(title: String): Long {
+        val cut = CutTitle(title)
+        assertEquals(title, SongNames.withoutEditionTag(title), SongNames.withoutEditionTag(cut))
+        return cut.steps
+    }
 
     /** Main's loop, keeping a recording after a guest. Its patterns read the whole title again on each pass. */
     private object MainLoop {
