@@ -446,7 +446,7 @@ internal class PracticeCards(
                     source.playPause(song, play, app)
                     asks++
                 } else if (asks > 0) {
-                    if (ready != null && ready.clock.atMs >= sentAt && window.stoppedShort(ready.clock, was)) {
+                    if (ready != null && window.stoppedShort(ready.clock, sentAt, was)) {
                         step("${app ?: "the app"} stopped at ${ready.clock.positionMs} ms, short of the line")
                         stoppedShort(app, song, ready.clock.positionMs)
                         reason = "stopped_short"
