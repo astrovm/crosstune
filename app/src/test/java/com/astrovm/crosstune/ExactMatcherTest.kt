@@ -2133,6 +2133,73 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aSpotifyListRetriesOneLookupFailureButNotARateLimitOrAnEmptyResult() = runBlocking {
+        val song = MusicMetadata("Boston", "Stella Lefty")
+        val id = "2QihEF7BIfPCJjkB0c4Rrv"
+        val page = spotifyPage(song.title, "Stella Lefty · Boston · Song · 2026", 170)
+        spotifyKnows(listOf(id), mapOf(id to page))
+        val succeeds = fake.handler
+        suspend fun check(code: Int, body: String, attempts: Int, recovers: Boolean = false) {
+            val requests = AtomicInteger()
+            fake.handler = { request ->
+                if (request.url.host == "labs.api.listenbrainz.org" && (requests.incrementAndGet() == 1 || !recovers)) {
+                    FakeSpotify.html(request, body, code = code)
+                } else succeeds(request)
+            }
+            val matcher = ExactMatcher(fake.client(), "AR", missingForMs = 1_800_000L)
+            val link = matcher.find(MusicService.SPOTIFY, song)
+            assertEquals("$code $body", attempts, requests.get())
+            assertEquals(if (recovers) "https://open.spotify.com/track/$id" else null, link)
+        }
+        check(503, "busy", 2, recovers = true)
+        check(503, "busy", 2)
+        check(429, "wait", 1)
+        check(200, """[{"spotify_track_ids":[]}]""", 1)
+        check(200, """[{}]""", 2, recovers = true)
+        check(200, """[]""", 2, recovers = true)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun aSpotifyListRetriesTheArtistWithinTheSameTimeLimit() = runTest {
+        val song = MusicMetadata("Boston", "Stella Lefty")
+        val id = "2QihEF7BIfPCJjkB0c4Rrv"
+        val artist = "6hp2uD84OrQ3u3ukmTjLz2"
+        fake.handler = { request ->
+            if (request.url.host == "open.spotify.com") {
+                FakeSpotify.html(request, FakeSpotify.artistPage(song.artist, Triple(song.title, id, 170)))
+            } else FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+        }
+        var artists = 0
+        var wait = 300L
+        val matcher = ExactMatcher(
+            fake.inlineClient(), "AR", StandardTestDispatcher(testScheduler), timeoutMs = 1_000, spotifyArtist = {
+                delay(wait)
+                if (++artists % 2 == 1) throw java.io.IOException("MusicBrainz is busy")
+                artist
+            }
+        )
+        assertEquals("https://open.spotify.com/track/$id", matcher.find(MusicService.SPOTIFY, song))
+        assertEquals(2, artists)
+        wait = 550L
+        val start = testScheduler.currentTime
+        assertNull(matcher.find(MusicService.SPOTIFY, song.copy(title = "Other")))
+        assertEquals(1_000L, testScheduler.currentTime - start)
+        assertEquals(3, artists)
+    }
+
+    @Test
+    fun aListDoesNotRetryOtherServicesAfterAnOutage() = runBlocking {
+        val calls = AtomicInteger()
+        fake.handler = { request ->
+            calls.incrementAndGet()
+            FakeSpotify.html(request, "Busy", code = 503)
+        }
+        assertNull(matcher().find(MusicService.DEEZER, MusicMetadata("Boston", "Stella Lefty")))
+        assertEquals(1, calls.get())
+    }
+
+    @Test
     fun spotifyFindsNothingWhenListenBrainzKnowsNoneOrNoneIsTheArtists() {
         val song = MusicMetadata("Song", "Band")
         spotifyKnows(emptyList(), emptyMap())
