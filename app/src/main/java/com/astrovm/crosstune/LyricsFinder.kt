@@ -873,10 +873,15 @@ internal class LyricsFinder(
         val version = cacheVersion(metadata)
         val current = keptAt(metadata, version)
         if (current != null) return SavedLook(current, null)
-        // A sheet from before this credit check supersedes earlier upgrades. Recheck it even if an older
-        // sheet is well timed. Reading it last also keeps its timing first in the offline fallback.
-        if (version == LEAD_ARTIST_CACHE_VERSION && keptAt(metadata, BEFORE_GUEST_CHECK) != null) return SavedLook(null, null)
+        // The service can be the only side that named a guest. The cached sheet has no artist to
+        // check, so look up the credit again. Keep that recording first in the offline fallback.
+        if (beforeGuestCheck.any { keptAt(metadata, it) != null }) return SavedLook(null, null)
         val earlier = keptEarlier(metadata)
+        // Version 18 can also hold a partial match for a single artist. Short credits could
+        // never match part of a name. Keep the separate initials and lead upgrades below.
+        if (version == CACHE_VERSION && earlier?.first?.source == LRCLIB && SongNames.couldMatchPart(metadata.artist)) {
+            return SavedLook(null, null)
+        }
         if (version != INITIALS_CACHE_VERSION && version != LEAD_ARTIST_CACHE_VERSION) return SavedLook(null, earlier)
         val prior = keptAt(metadata, CACHE_VERSION)
         // Keep existing sheets that might have corrections. Plain words are still useful if a new search has none.
@@ -2536,16 +2541,14 @@ internal class LyricsFinder(
          * 17 for a song's words kept for an instrumental recording of it; 18 to check alternate NetEase artist credits again; 20 for the
          * letters NetEase's word-by-word words lose, such as í (report 190).
          */
-        const val CACHE_VERSION = 20
-        // Look again for albums of instrumentals whose saved words predate the title tag check; 21 as 20 is for other songs.
-        private const val INSTRUMENTAL_ALBUM_CACHE_VERSION = 21
-        // Check titles likely to have an initialed release again, even when their words were already kept untimed.
-        private const val INITIALS_CACHE_VERSION = 22
-        // A lead artist search could keep another take, even with the right duration. Recheck those sheets online.
-        private const val BEFORE_LEAD_TAKE_CHECK = 23
-        // A guest's name could match part of another artist's. Keep those sheets for offline use only.
-        private const val BEFORE_GUEST_CHECK = 24
-        private const val LEAD_ARTIST_CACHE_VERSION = 25
+        const val CACHE_VERSION = 26
+        private const val INSTRUMENTAL_ALBUM_CACHE_VERSION = 27
+        private const val INITIALS_CACHE_VERSION = 28
+        private const val LEAD_ARTIST_CACHE_VERSION = 29
+
+        // The first credit checks applied to requests naming multiple artists only.
+        private val beforeGuestCheck = 25 downTo 20
+
         fun cacheVersion(song: MusicMetadata) = when {
             SongNames.leadArtist(song.artist) != null -> LEAD_ARTIST_CACHE_VERSION
             song.instrumentalAlbum != null -> INSTRUMENTAL_ALBUM_CACHE_VERSION
@@ -2561,10 +2564,7 @@ internal class LyricsFinder(
         private const val BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS = 19
 
         /** Every version words are kept under that's still shown, offline, the newest first. */
-        private val keptVersions = listOf(
-            LEAD_ARTIST_CACHE_VERSION, BEFORE_GUEST_CHECK, BEFORE_LEAD_TAKE_CHECK, INITIALS_CACHE_VERSION, INSTRUMENTAL_ALBUM_CACHE_VERSION, CACHE_VERSION,
-            BEFORE_NETEASE_LETTERS_ON_INSTRUMENTAL_ALBUMS, BEFORE_NETEASE_LETTERS, BEFORE_NETEASE_ARTIST_CHECK, 16, 15
-        )
+        private val keptVersions = LEAD_ARTIST_CACHE_VERSION downTo 15
 
         /** The versions [song]'s words may be kept under from before, the newest first: NetEase's are checked again, others still do. */
         private fun keptBefore(song: MusicMetadata) = listOf(beforeNetEaseLetters(song), BEFORE_NETEASE_ARTIST_CHECK)

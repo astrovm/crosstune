@@ -4013,6 +4013,9 @@ class ListeningTest {
         hearing.next.trySend(Heard.Song(live, null, 60_000, SystemClock.elapsedRealtime()))
         waitUntil(TIMEOUT_MS) { hearing.listens >= 8 }
         assertTrue(keptWordsOf(LANTERNS, asked))
+        // A versus credit can name the band second, without an ampersand.
+        hearing.heard("$LANTERNS (Night Remix)", 81.0, listens = 9, artist = "DJ Moth vs. Band")
+        assertTrue(keptWordsOf(LANTERNS, asked))
         assertTrue(lit("$LANTERNS two"))
         assertTrue("The Study menu closed", shown(string(R.string.practice_song)))
         assertEquals(LANTERNS, HistoryStore(prefs()).load().first().metadata.title)

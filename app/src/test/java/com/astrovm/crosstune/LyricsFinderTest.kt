@@ -4702,11 +4702,15 @@ class LyricsFinderTest {
 
     @Test
     fun aGuestNamedOnlyInTheOldAnswerCannotKeepTheWrongWords() {
+        for (version in listOf(18, 20, 25)) checkGuestOnlyInAnswer(version)
+    }
+
+    private fun checkGuestOnlyInAnswer(version: Int) {
         val song = MusicMetadata("Song", "The Walkers", lengthMs = 180_000)
         val cache = LookupCache(File.createTempFile("lyrics-credit", ".json").apply { deleteOnExit() }, Dispatchers.Unconfined)
         val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, cache = cache)
         runBlocking {
-            val old = "20\u0000${RecordingKey.of(song)}"
+            val old = "$version\u0000${RecordingKey.of(song)}"
             val sheet = """{"words":"Wrong","source":"lrclib","length":180000,"lines":[[10000,"Wrong"]]}"""
             kotlinx.coroutines.withContext(Pinning("song")) { cache.put(old, sheet) }
             fake.handler = { throw IOException("offline") }

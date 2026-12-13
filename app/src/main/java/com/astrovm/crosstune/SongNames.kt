@@ -1120,6 +1120,9 @@ internal object SongNames {
     fun sameArtist(one: String, other: String): Boolean =
         one == other || artists(other).isEmpty() || leadInside(one, other)
 
+    /** Whether the old artist check could accept only part of a name in this credit. */
+    fun couldMatchPart(credit: String): Boolean = artists(credit).any { it.length >= MIN_PARTIAL_ARTIST }
+
     /** Playback and readings can be missing the artist on either side. */
     fun compatibleArtists(one: String, other: String) = sameArtist(one, other) || artists(one).isEmpty()
 
