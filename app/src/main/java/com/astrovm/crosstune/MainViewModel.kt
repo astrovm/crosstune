@@ -3032,7 +3032,8 @@ internal class MainViewModel(
      * The app the words follow, by its package, and the recording it last named: when it goes on to another of the
      * song, another video of it or another app, how far the last one was ahead says nothing of this one (Issue #1392).
      */
-    private var leadPlay: Pair<String?, String?>? = null
+    private data class LeadPlay(val app: String?, val recording: String?, val session: Int)
+    private var leadPlay: LeadPlay? = null
 
     /**
      * Shazam's gap for the recording it [match]ed, as it was before the words were put in time by hand
@@ -3658,10 +3659,10 @@ internal class MainViewModel(
         appFollowing?.let { learnPace(it, shown, hearing, playerSpeed) }
         val gap = if (sameSong(song, shown)) gapOf(hearing) else 0L
         val heard = hearing.copy(offsetMs = hearing.offsetMs?.plus(gap))
+        val kept = keepsHeardRecording(heard, shown)
+        if (!kept && followHeardSong(heard, hearing, song, shown, gap)) return
         learnLead(shown, hearing, heard)
-        if (keepsHeardRecording(heard, shown)) return
-        if (followHeardSong(heard, hearing, song, shown, gap)) return
-        guessHeardLead(song, shown, heard)
+        if (!kept) guessHeardLead(song, shown, heard)
         keepInTime()
     }
 
@@ -3754,6 +3755,8 @@ internal class MainViewModel(
 
     private fun learnLead(shown: MusicMetadata, hearing: Heard.Song, heard: Heard.Song) {
         appFollowing?.takeIf { needsLead(it, shownPoints) }?.let { app ->
+            // A chorus heard as its repeat must pass the same check as the hearing it would replace.
+            if (app.streamClock && unconfirmed != null) return
             heard.clock?.let { clock -> heardLead(app, clock) }?.let { lead ->
                 appLeadMs = lead
                 leadFromMs = app.clock.positionAt(now())
@@ -3772,9 +3775,12 @@ internal class MainViewModel(
      * A stream can have been playing for hours when a song starts. Use its clock only to follow
      * movement from where the song was heard. That offset belongs to this play alone.
      */
-    private fun heardLead(app: Following, clock: PlaybackClock): Long? =
-        if (app.streamClock) app.clock.positionAt(clock.atMs) - clock.positionMs
-        else leadTiming.heard(app.clock, clock, extraIn(app))
+    private fun heardLead(app: Following, clock: PlaybackClock): Long? {
+        if (!app.streamClock) return leadTiming.heard(app.clock, clock, extraIn(app))
+        // A pause while Shazam answered stopped the song then, not when the hearing began.
+        val at = if (app.clock.playing) clock.atMs else app.clock.atMs
+        return app.clock.positionAt(at) - clock.positionAt(at)
+    }
 
     /**
      * Heard by another name of the song right where the song shown is, well into it, it's the same
@@ -3789,7 +3795,6 @@ internal class MainViewModel(
         putHeard(steadied(heardClock, at))
         // The clock may follow this release now, so the song may be over once this release is.
         heardLengths = heardLengths + listOfNotNull(heard.metadata.lengthMs)
-        keepInTime()
         return true
     }
 
@@ -4880,7 +4885,10 @@ internal class MainViewModel(
 
     /** [app]'s place less how far it was heard to be ahead of the words, as [inSong] has it. */
     private fun leadTaken(app: Following): Following {
-        if (!app.video && appLeadMs == null) return if (app.streamClock) app.copy(timingKnown = false) else app
+        if (appLeadMs == null) {
+            if (app.streamClock) return app.copy(timingKnown = false)
+            if (!app.video) return app
+        }
         val known = shownPoints.isNotEmpty() || sungWhereTimed
         val lead = leadNow ?: return if (calibrationAttempted || known) app.copy(timingKnown = known)
             else uiState.lyricsFor?.let(::heardFollowing) ?: app.copy(timingKnown = false)
@@ -5189,9 +5197,15 @@ internal class MainViewModel(
      */
     private fun playsAnother(app: Following): Boolean {
         val before = leadPlay
-        val recording = app.recording ?: before?.second?.takeIf { before.first == app.appPackage }
-        leadPlay = app.appPackage to recording
-        return before != null && (before.first != app.appPackage || before.second != null && before.second != recording)
+        // Even the same station playing the same song starts a new clock in a new session.
+        leadPlay = LeadPlay(app.appPackage, app.recording, app.session)
+        if (before == null) return false
+        if (before.app != app.appPackage || app.streamClock && before.session != app.session) return true
+        if (app.recording == null) {
+            leadPlay = before
+            return false
+        }
+        return before.recording != null && before.recording != app.recording
     }
 
     /**
@@ -5383,8 +5397,14 @@ internal class MainViewModel(
     fun syncLine(index: Int) {
         val song = uiState.lyricsFor ?: return
         val line = foundLines.getOrNull(index)?.takeIf { it.heard } ?: return
-        if (waitingForStream) return
         val position = uiState.following?.clock?.positionAt(now()) ?: return
+        if (waitingForStream) {
+            // The first tap places the song in this stream. Keep any corrections to the words themselves.
+            leadFromMs = position
+            appLeadMs = position - uiState.lyricLines[index].timeMs
+            if (autoCalibrating) stopListeningAlong()
+            return keepInTime()
+        }
         handTimed(song)
         val point = SyncPoint(line.timeMs, position.coerceAtLeast(0L))
         val hand = handGap

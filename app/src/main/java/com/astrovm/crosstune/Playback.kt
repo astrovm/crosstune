@@ -1857,7 +1857,7 @@ internal class MediaSessionPlayback(
         val clock = queueClock(controller, state, reported, matches, said.atMs)
         val duration = metadata?.let { controller.lengthOf(it, asked) }
         return Following(
-            clock, app, state.actions and PlaybackState.ACTION_SEEK_TO != 0L, controller.packageName, controller.isVideo(),
+            clock, app, state.actions and PlaybackState.ACTION_SEEK_TO != 0L, controller.packageName, controller.packageName != VRADIO && controller.isVideo(),
             canSkipNext = state.actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
             canSkipPrevious = state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
             durationMs = metadata?.let { controller.saidLength(it, asked) },
@@ -1945,7 +1945,7 @@ internal class MediaSessionPlayback(
         // Far from as long as the song, it's another version of it, e.g. the album's take of a single; a video may open with more.
         // As far off as a song found for a link may be, or the one Crosstune had the app play wouldn't be followed there:
         // a remaster on Deezer is 3:28, and the same song on YouTube Music 3:32.
-        return !isVideo() && length != null && song.lengthMs?.let { abs(it - length) > ExactMatcher.SAME_LENGTH_MS } == true
+        return packageName != VRADIO && !isVideo() && length != null && song.lengthMs?.let { abs(it - length) > ExactMatcher.SAME_LENGTH_MS } == true
     }
 
     private fun MediaController.plays(song: MusicMetadata): Boolean {
@@ -2012,7 +2012,9 @@ internal class KeptReads<K, V>(kept: Int, private val read: (K) -> V) {
  * match a song by chance. Neither a whole-minute duration nor a missing seek button tells us this
  * about another app.
  */
-internal val Following.streamClock: Boolean get() = appPackage == "com.ilv.vradio"
+private const val VRADIO = "com.ilv.vradio"
+
+internal val Following.streamClock: Boolean get() = appPackage == VRADIO
 
 private fun Following.songClock(): PlaybackClock? =
     clock.takeIf { it.playing && !video && !streamClock }
