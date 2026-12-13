@@ -52,6 +52,26 @@ class SavedLinesRereadTest {
     }
 
     @Test
+    fun aSavedReadingAfterJoinedKanaAndAPriceStaysOnTheSecondWord() {
+        fun check() {
+            val line = kept(
+                "夜のﾊﾟﾝは１，２３４．５円の夜",
+                Ruby("夜", "よる"), Ruby("のﾊﾟﾝは１，２３４．５"), Ruby("円", "えん"), Ruby("の"), Ruby("夜", "よ", Reader.USER)
+            )
+            val again = line.rereadAs(now(line), Script.JAPANESE)
+            val parts = again.ruby.orEmpty()
+            assertEquals(line.text, parts.joinToString("") { it.text })
+            assertEquals(listOf(Ruby("夜", "よる"), Ruby("円", "えん"), Ruby("夜", "よ", Reader.USER)), again.read())
+            val words = Readings.asShown(Readings.words(line.text, Script.JAPANESE), parts)
+            assertEquals(listOf("yoru", "yo"), words.filter { it.text == "夜" }.map { it.romanized })
+            assertEquals("1234.5円", words.single { it.text == "１，２３４．５円" }.lookup)
+            assertTrue(again.romanized.orEmpty().contains("pan wa 1,234．5en"))
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
     fun kanjiPutRightOneByOneThatTheDictionaryNowReadsAsOneWordKeepTheirReadings() {
         val line = kept("三本の花", Ruby("三", "さん", Reader.SUNG), Ruby("本", "もと", Reader.SUNG), Ruby("の"), Ruby("花", "はな"))
         // The dictionary reads 三本 as one word, さんぼん, now: it can't take one of the two, so both stay as they were put right.

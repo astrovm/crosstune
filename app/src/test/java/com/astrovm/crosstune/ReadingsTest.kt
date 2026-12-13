@@ -3063,6 +3063,7 @@ class ReadingsTest {
         val lines = mapOf(
             "あっ あっ" to "a a", "あっあっ" to "a a", "きゃっ きゃっ" to "kya kya", "きゃっきゃっ" to "kyakkya",
             "がっ ちゃ" to "ga cha", "ヤッ た" to "ya ta", "ヤッた" to "yatta",
+            "あっ1,234円" to "a 1,234en",
         )
         for ((line, typed) in lines) {
             assertEquals(line, typed, Readings.of(listOf(line), Script.JAPANESE).single().typed)
@@ -3588,6 +3589,9 @@ class ReadingsTest {
 
     @Test
     fun aLongMarkOnlyDrawsOutTheVowelRightBeforeIt() {
+        assertEquals("ｰｰ〜", Readings.readingKana("ｰｰ〜"))
+        // The first character after the half-width voicing marks belongs to Hangul.
+        assertEquals("\uffa0", Readings.hiragana("\uffa0"))
         assertEquals("hon", Readings.romaji("ほんー"))
         assertEquals("ho ", Readings.romaji("ほ・ー"))
         assertEquals("kee", Readings.romaji("ヶー"))
@@ -4550,12 +4554,12 @@ class ReadingsTest {
         // 付 marks a date even without a month. 1日間 counts a day, and 1日に alone can mean either.
         val kanaOnly = mapOf(
             "1日付" to "ついたちづけ", "1日間" to "1にちかん", "1日に" to "1にちに",
-            "十七日" to "じゅうしちにち", "十九日" to "じゅうくにち",
+            "十七日" to "じゅうしちにち", "十九日" to "じゅうくにち", "二十九日" to "にじゅうくにち",
             "27日" to "にじゅうしちにち", "29日" to "にじゅうくにち",
             "一日中" to "いちにちじゅう", "１日中" to "いちにちじゅう", "1日中に" to "いちにちじゅうに",
             "3時" to "3じ", "12時" to "12じ", "12日" to "12にち", "11日" to "11にち", "30日" to "30にち", "100日" to "100にち",
             "04時" to "04じ", "10004年" to "10004ねん", "5人" to "5にん", "1.4時" to "1.4じ", "1.5日" to "1.5にち",
-            "1日1回" to "1にち1かい", "毎日1日" to "まいにち1にち"
+            "1日1回" to "1にち1かい", "毎日1日" to "まいにち1にち", "今日は1日中" to "きょうはいちにちじゅう"
         )
         // Every line that reads otherwise, so one run shows them all.
         val wrong = mutableListOf<String>()
@@ -4924,6 +4928,22 @@ class ReadingsTest {
     }
 
     @Test
+    fun aCorrectionInsideASavedPartOnlyTakesTheSoundOfAnActualNumber() {
+        val hour = Ruby("時", "じ", Reader.SUNG)
+        fun fix(text: String, kana: String?) = Readings.corrected(
+            listOf(LineReading(listOf(Ruby(text, kana)), kana ?: text, "")),
+            listOf(ReadingFix(0, "時", "じ", Reader.SUNG))
+        ).single().parts
+        // The kana after the counter already belong to the line, so only よ belongs to the digit.
+        assertEquals(listOf(Ruby("4", "よ"), hour, Ruby("だ")), fix("4時だ", "よじだ"))
+        assertEquals(listOf(Ruby("4"), hour), fix("4時", null))
+        // A time range, a pause or a word in front of 時 cannot take the rest of the old reading.
+        for (prefix in listOf("3〜4", "4 ", "その")) {
+            assertEquals(prefix, listOf(Ruby(prefix), hour), fix("${prefix}時", "よじ"))
+        }
+    }
+
+    @Test
     fun aWordJmdictListsIsNotTakenFromTheEndOfALongerNumber() {
         for (withUniDic in listOf(false, true)) {
             val read = { line: String -> (if (withUniDic) TestUniDic.reading { reading(line) } else reading(line)).reading }
@@ -5135,6 +5155,7 @@ class ReadingsTest {
             }
             // A list, and the ideographic comma, a pause: one, then 234.
             assertEquals("いち、に、さん", reading("１、２、３").reading)
+            assertEquals("234円", words("あ,234円").last().lookup)
             assertEquals("1，2，3", reading("1，2，3").reading)
             assertEquals("ichi、 234en", reading("１、２３４円").romanized)
             assertEquals(listOf("234円"), words("1、234円").map { it.lookup })
