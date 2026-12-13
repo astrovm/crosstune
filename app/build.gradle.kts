@@ -271,6 +271,7 @@ tasks.register("ci") {
     description = "Unit tests with the 100% line and 88% branch coverage gates, the notices check, lint, detekt, and the debug and minified release APKs."
     dependsOn(
         "testDebugUnitTest",
+        "checkTestForks",
         "growthTests",
         "notices",
         ":pitest-changed-lines:test",
@@ -604,6 +605,32 @@ val robolectricJvmArgs = listOf(
     "--sun-misc-unsafe-memory-access=allow",
 )
 
+object TestForks {
+    fun count(name: String, memory: Long, processors: Int): Int = when {
+        name == "growthTests" || processors < 4 -> 1
+        memory >= (18L shl 30) -> 3
+        memory >= (12L shl 30) -> 2
+        else -> 1
+    }
+}
+
+tasks.register("checkTestForks") {
+    group = "verification"
+    description = "Check how many Android test processes fit alongside Gradle on small machines and CI."
+    doLast {
+        val gib = 1L shl 30
+        fun forks(bytes: Long, cpus: Int = 4) = TestForks.count("testDebugUnitTest", bytes, cpus)
+        check(forks(13_674L shl 20) == 1) // The cloud session in Issue #1460.
+        check(forks(15 * gib - 1) == 1)
+        check(forks(15 * gib) == 2)
+        check(forks(16 * gib) == 2)
+        check(forks(18 * gib - 1) == 2)
+        check(forks(18 * gib) == 3)
+        check(forks(18 * gib, cpus = 3) == 1)
+        check(TestForks.count("growthTests", 18 * gib, 4) == 1)
+    }
+}
+
 tasks.withType<Test>().configureEach {
     System.getProperty("user.timezone")?.let { systemProperty("user.timezone", it) }
     if (name != "shots") filter.excludeTestsMatching("com.astrovm.crosstune.shots.*")
@@ -615,18 +642,9 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric-deps.properties", layout.buildDirectory.file("robolectric-deps.properties").get().asFile.path)
     // Robolectric loads a full Android runtime per SDK level the tests use.
     maxHeapSize = "3g"
-    // Test processes side by side, each with that heap, where there's room for them. Three forks alongside
-    // Gradle's 4 GiB daemon and the in-process Kotlin compiler pushed 16 GiB ubuntu-26.04 CI runners and 16 GiB
-    // gradle-box runs into OOM pressure (runner shutdown signals mid-suite), so keep three forks for machines with
-    // at least 18 GiB and run two on 16 GiB runners.
     val memory = (ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
     val processors = Runtime.getRuntime().availableProcessors()
-    maxParallelForks = when {
-        name == "growthTests" || processors < 4 -> 1
-        memory >= (18L shl 30) -> 3
-        memory >= (12L shl 30) -> 2
-        else -> 1
-    }
+    maxParallelForks = TestForks.count(name, memory, processors)
     // GrowthTest checks the counting itself, so it runs only where the work is counted.
     if (name != "growthTests") filter.excludeTestsMatching("com.astrovm.crosstune.GrowthTest")
     // A counted test asked for with --tests here passes without its growth judged: say where it is judged. Which ran is
