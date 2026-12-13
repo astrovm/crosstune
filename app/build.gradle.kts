@@ -616,6 +616,19 @@ object TestForks {
     }
 }
 
+// The same checkout can run in a smaller box next time. Gradle checks the value again before
+// reusing the configuration cache, even when the task and command line stayed the same.
+abstract class TestForkLimit : ValueSource<Int, TestForkLimit.Parameters> {
+    interface Parameters : ValueSourceParameters {
+        val taskName: Property<String>
+    }
+
+    override fun obtain(): Int {
+        val memory = (ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
+        return TestForks.count(parameters.taskName.get(), memory, Runtime.getRuntime().availableProcessors())
+    }
+}
+
 tasks.register("checkTestForks") {
     group = "verification"
     description = "Check how many Android test processes fit alongside Gradle on small machines and CI."
@@ -644,9 +657,8 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric-deps.properties", layout.buildDirectory.file("robolectric-deps.properties").get().asFile.path)
     // Robolectric loads a full Android runtime per SDK level the tests use.
     maxHeapSize = "3g"
-    val memory = (ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
-    val processors = Runtime.getRuntime().availableProcessors()
-    maxParallelForks = TestForks.count(name, memory, processors)
+    val testTask = name
+    maxParallelForks = providers.of(TestForkLimit::class) { parameters.taskName.set(testTask) }.get()
     // GrowthTest checks the counting itself, so it runs only where the work is counted.
     if (name != "growthTests") filter.excludeTestsMatching("com.astrovm.crosstune.GrowthTest")
     // A counted test asked for with --tests here passes without its growth judged: say where it is judged. Which ran is

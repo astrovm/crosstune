@@ -232,7 +232,7 @@ jobs:
       # The build cache is enabled here rather than in gradle.properties: CodeQL's autobuild restores
       # Gradle's caches too, and a compile served from the cache leaves it no code to analyze.
       - name: Test
-        run: ./gradlew :app:testDebugUnitTest :pitest-changed-lines:test :app:koverLogDebug :app:koverXmlReportDebug :app:koverVerifyDebug --build-cache --configuration-cache
+        run: ./gradlew :app:checkTestForks :app:testDebugUnitTest :pitest-changed-lines:test :app:koverLogDebug :app:koverXmlReportDebug :app:koverVerifyDebug --build-cache --configuration-cache
 
       # Lint, release builds and PIT resolve artifacts the unit tests do not. Run the real tasks so
       # every job starts from their dependencies too; a dry run would not download them.
