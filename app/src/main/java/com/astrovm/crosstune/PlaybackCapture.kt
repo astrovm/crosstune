@@ -292,7 +292,7 @@ class CaptureService : Service() {
     }
 
     companion object {
-        private const val CHANNEL = "hearing"
+        internal const val CHANNEL = "hearing"
         private const val NOTIFICATION_ID = 4
         private const val EXTRA_DATA = "data"
 

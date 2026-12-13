@@ -1,6 +1,8 @@
 package com.astrovm.crosstune
 
 import android.app.Activity
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
@@ -38,6 +40,35 @@ class AppLanguageTest {
     // These checks need an activity context, not a visible window. Close the activity on failure too.
     private fun <A : Activity> inActivity(type: Class<A>, check: (A) -> Unit) {
         Robolectric.buildActivity(type).create().use { check(it.get()) }
+    }
+
+    @Test
+    @Config(sdk = [26], qualifiers = "en")
+    fun changingLanguageRenamesOnlyTheChannelsAlreadyInUse() = inActivity(LanguageScreen::class.java) { activity ->
+        val notices = app.getSystemService(NotificationManager::class.java)
+        val names = mapOf(
+            "practice_reminders" to R.string.practice_reminders, "return" to R.string.return_channel,
+            "chatgpt_sign_in" to R.string.chatgpt_channel, "hearing" to R.string.hearing_channel, "floating_lyrics" to R.string.floating_channel
+        )
+        fun checkNames(words: Context) {
+            for ((id, name) in names) {
+                val channel = checkNotNull(notices.getNotificationChannel(id))
+                assertEquals(id, words.getString(name), channel.name.toString())
+                assertEquals(NotificationManager.IMPORTANCE_LOW, channel.importance)
+                assertFalse(channel.canShowBadge())
+            }
+            assertEquals("Other", notices.getNotificationChannel("other")?.name)
+        }
+        notices.createNotificationChannel(NotificationChannel("other", "Other", NotificationManager.IMPORTANCE_DEFAULT))
+        AppLanguage.set(activity, "de")
+        assertEquals(setOf("other"), notices.notificationChannels.map { it.id }.toSet())
+        for ((id, name) in names) {
+            notices.createNotificationChannel(NotificationChannel(id, app.getString(name), NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+        }
+        AppLanguage.set(activity, "de")
+        checkNames(AppLanguage.wordsFor(app, "de"))
+        AppLanguage.set(activity, null)
+        checkNames(app)
     }
 
     @Test

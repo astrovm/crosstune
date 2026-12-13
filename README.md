@@ -51,7 +51,7 @@ The first app you pick on a song is where songs play from then on. Change it in 
 - **Your colors.** Light or dark, your wallpaper's colors, and pure black for OLED screens.
 - **Shortcuts.** One-tap paste, home screen widgets, Quick Settings tiles and a long-press shortcut on the app icon.
 - **No tracking.** Drops tracking bits like `?si=` from links.
-- **16 languages.** Follows your phone, or pick one in Settings.
+- **16 languages.** Follows your phone, or pick one in Settings. On Android 8 to 12, the widget picker, the Quick Settings editor, the name under **Notification access** and the **Open copied link** shortcut use the phone’s language. The tile updates when you open Quick Settings. Notification channels follow your choice, but a notice already on screen can keep its old language until it’s posted again.
 - **On your computer.** The [browser extension](extension), for Chrome, Edge, Brave and Firefox, opens music links in the service you pick, and shows the lyrics of what's playing on a music site in its side panel, translated or in Latin letters if you like.
 
 ## Supported links
