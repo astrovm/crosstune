@@ -2414,16 +2414,19 @@ private fun LyricLines(
     val keys = learning.originalLineKeys.takeIf { it.size == texts.size } ?: remember(texts) { lineKeys(texts) }
     val chords = rememberChords(state.chords, texts)
     val look = WordsLook.on(state.phone)
+    val scroll = remember { LyricScroll() }
+    val pausedAt = state.following?.pausedAt()
     // Plain text and players without a song clock have no verse to follow.
     if (player?.timingKnown == true) {
         val third = with(LocalDensity.current) { 160.dp.roundToPx() }
-        val pausedAt = player.pausedAt()
-        val scroll = remember { LyricScroll() }
         LaunchedEffect(active, pausedAt) {
             val now = SystemClock.elapsedRealtime()
             TimingLog.note("lit $active at $now pos ${player.clock.positionAt(now)}")
             if (scroll.follows(active, pausedAt)) list.bringToThird(active, third)
         }
+    } else {
+        // Keep where the player is paused so arriving timing does not jump back to its verse.
+        SideEffect { scroll.hold(pausedAt) }
     }
     val ahead = rememberLinesAhead(texts, chords, learning, look, page = following == null, centered)
     // Each line fitted to the room a line has, away from the screen, so lines scrolled to are fitted by then.
@@ -2501,6 +2504,10 @@ private fun Following.pausedAt() = if (clock.playing) null else PausedAt(reporte
 private class LyricScroll {
     private var last = -1
     private var paused: PausedAt? = null
+
+    fun hold(pausedAt: PausedAt?) {
+        paused = pausedAt
+    }
 
     fun follows(active: Int, pausedAt: PausedAt?): Boolean {
         val before = paused

@@ -329,6 +329,17 @@ class TvTest {
         }
 
     @Test
+    fun aPausedTranslationMovedBeforeTimingArrivesKeepsTheReaderInPlaceUntilAnotherSeek() =
+        withRetimedLyrics(untimed = true) { retime, seek ->
+            composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Verse 35"))
+            seek(10_000)
+            retime()
+            composeRule.onNodeWithText("Verse 35").assertIsDisplayed()
+            seek(49_000)
+            composeRule.onNodeWithText("Verse 49").assertIsDisplayed().assertIsSelected()
+        }
+
+    @Test
     fun aTranslatedVerseKeepsTheRemoteAfterTimingArrives() = withRetimedLyrics(untimed = true) { retime, _ ->
         val line = composeRule.onNodeWithText("Verse 3")
         line.performScrollTo().requestFocus()
