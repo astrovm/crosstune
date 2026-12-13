@@ -5,8 +5,15 @@ package com.astrovm.crosstune
  * "Film: Song Full Song | Singer, Singer" or "Song Song With Telugu Lyrics | Film | Actor, Actor | Channel" (Issue #1325).
  */
 internal object LabelTitles {
-    /** What a label's video title puts between its song, singers, film and more. */
-    private const val BAR = " | "
+    /** What a label's video title puts between its song, singers, film and more (with or without a space before the bar). */
+    private const val BAR = "| "
+
+    /** A label's multi-part credit list has at least three parts: the song, then two or more credits. */
+    private const val MULTI_PART_LABEL = 3
+
+    /** A spaced dash between a song and its film in a multi-part label title, "Song - Film | Actors | Singers". */
+    private val spacedDashes = TitleDelimiters.DASHES.map { " $it " }
+    private const val SPACED_DASH_WIDTH = 3
 
     /** Any one word, as the language in "Song With Telugu Lyrics". */
     private const val ANY = "*"
@@ -20,8 +27,14 @@ internal object LabelTitles {
         "audio song", "lyrical video", "8k video", "4k video", "hd video", "lyrical", "video"
     ).map { it.split(' ') }
 
+    /** Quality words that may follow an upload phrase: "Full Video Song 4k 60fps". */
+    private val qualityWords = setOf("4k", "8k", "hd", "60fps")
+
     /** The title's parts between its bars, the first one whole when it has none. */
     fun parts(title: String): List<String> = title.split(BAR).map(String::trim).filter(String::isNotEmpty)
+
+    /** Whether [title] has a multi-part label credit list (at least three bar-separated parts). */
+    fun isMultiPart(title: String): Boolean = parts(title).size >= MULTI_PART_LABEL
 
     private val videoNote = phoneRegex("""\((?:video lyric|lyrics? video|lyrical video|music video|official video)\)""", RegexOption.IGNORE_CASE)
 
@@ -64,16 +77,43 @@ internal object LabelTitles {
 
     /**
      * The song [part], a label title's first part, names, without what says what the upload is: "Film: Song Full Song",
-     * "Full Video: Song" and "Song Song With Telugu Lyrics" are each "Song". Null when there's nothing of the kind to
-     * leave out, or nothing else: "Full Video Song" alone names none.
+     * "Full Video: Song", "Song Full Video Song 4k 60fps" and "Song Song With Telugu Lyrics" are each "Song". Null when
+     * there's nothing of the kind to leave out, or nothing else: "Full Video Song" alone names none.
      */
-    fun song(part: String): String? {
+    fun song(part: String): String? = cutSong(part)?.first
+
+    /**
+     * The song a bar-separated label upload [parts] names first, or null when the title has no clear label shape.
+     * With only two parts ("Title | Artist"), an ordinary title like "Home Video | Band" or "Re: Stacks | Band"
+     * needs a multi-word upload phrase ("Full Song", "8K Video") to be cut; three or more parts are a label credit
+     * list, so a colon, one upload word, or "Song - Film" before the first bar also names the song.
+     */
+    fun song(parts: List<String>): String? {
+        if (parts.size < 2) return null
+        val first = parts.first()
+        val multiPart = parts.size >= MULTI_PART_LABEL
+        val cut = cutSong(first)
+        if (cut != null) return cut.first.takeIf { multiPart || cut.second }
+        return if (multiPart) beforeFilmDash(first) else null
+    }
+
+    /** The song cut from [part] and whether a multi-word upload phrase was dropped. */
+    private fun cutSong(part: String): Pair<String, Boolean>? {
         // A film, or "Full Video", before a colon: the song is after the last one.
         val afterColon = part.substringAfterLast(": ").trim()
         val words = afterColon.split(' ').filter(String::isNotEmpty)
-        val said = uploadWords.firstOrNull { saysUpload(words, it) }
-        val song = words.dropLast(said?.size ?: 0).joinToString(" ")
-        return song.takeIf { it.isNotEmpty() && (said != null || afterColon != part.trim()) }
+        val beforeQuality = words.dropLastWhile { it.lowercase() in qualityWords }
+        val said = uploadWords.firstOrNull { saysUpload(beforeQuality, it) }
+        val song = (if (said != null) beforeQuality.dropLast(said.size) else words).joinToString(" ")
+        return if (song.isNotEmpty() && (said != null || afterColon != part.trim())) song to (said != null && said.size >= 2) else null
+    }
+
+    /** The song before a spaced dash in [part] ("Song - Film"), or null when there is none outside version brackets. */
+    private fun beforeFilmDash(part: String): String? {
+        val at = spacedDashes.map { part.indexOf(it) }.filter { it != -1 }.minOrNull() ?: return null
+        val before = part.substring(0, at).trimEnd()
+        val after = part.substring(at + SPACED_DASH_WIDTH)
+        return before.takeUnless { TitleDelimiters.insideVersionBrackets(before, after) }
     }
 
     /** Whether [words] end on [upload], each word of it ignoring case, [ANY] being any word. */
