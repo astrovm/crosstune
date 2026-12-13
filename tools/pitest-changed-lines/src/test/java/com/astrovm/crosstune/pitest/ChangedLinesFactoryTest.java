@@ -672,8 +672,8 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", boundary, 3561, 187)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3562, 187)));
         // Only the loop's end on this line, where one more pass tries an empty stem that is skipped.
-        assertTrue(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2278, 241)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2278, 237)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2278, 261)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2278, 241)));
         assertTrue(AppMutationExclusions.matches(reading(readings, "longMarkLookup", boundary, 810, 200)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "longMarkLookup", boundary, 810, 196)));
         // Another class in the file, and another method, keep theirs.

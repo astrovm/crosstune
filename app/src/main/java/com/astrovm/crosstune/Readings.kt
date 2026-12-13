@@ -2274,7 +2274,7 @@ internal object Readings {
     /** A kana stem split as nouns can still be the voiced form of a known verb. */
     private fun voicedTariStem(pieces: List<Piece>): Pair<Int, String>? {
         if (pieces.lastOrNull()?.surface?.endsWith('ん') != true || pieces.last().kind == "動詞") return null
-        val suffix = pieces.takeLastWhile { piece -> piece.kind != "動詞" && piece.surface.all { it in 'ぁ'..'ん' } }
+        val suffix = pieces.takeLastWhile { piece -> piece.kind != "動詞" && piece.surface.all { it in 'ぁ'..'ん' } }.ifEmpty { return null }
         for (from in suffix.indices) {
             val stem = suffix.drop(from).joinToString("") { it.surface }
             if (stem.length < 2) continue
