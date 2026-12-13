@@ -93,18 +93,12 @@ internal class MusicBrainz(
 
     /**
      * The Spotify id of the artist called [name], from the links MusicBrainz keeps of them; null when it
-     * has none, knows no artist of that name, or couldn't be asked. Kept in [cache] like the facts.
+     * has none or knows no such artist. Let a failed request reach the matcher so it won't cache a miss.
      */
     suspend fun spotifyArtist(name: String): String? {
         val key = "spotify-artist|$name"
         cache.get(key)?.let { return it.ifEmpty { null } }
-        val id = try {
-            findSpotifyArtist(name)
-        } catch (_: IOException) {
-            return null
-        } catch (_: JSONException) {
-            return null
-        }
+        val id = findSpotifyArtist(name)
         cache.keep(key, id.orEmpty())
         return id
     }
@@ -113,9 +107,9 @@ internal class MusicBrainz(
         val search = "$API/artist".toHttpUrl().newBuilder().addQueryParameter("query", "artist:${quoted(name)}").addQueryParameter("limit", "5").build()
         // The first called just that, not one with more to their name, as a tribute act has. Should it be another artist
         // who goes by it, the song isn't among their songs, so none is found.
-        val artist = get(search).optJSONArray("artists").objects().firstOrNull { SongNames.normalize(it.optString("name")) == SongNames.normalize(name) } ?: return null
+        val artist = get(search).getJSONArray("artists").objects().firstOrNull { SongNames.normalize(it.optString("name")) == SongNames.normalize(name) } ?: return null
         val links = get("$API/artist/${artist.getString("id")}".toHttpUrl().newBuilder().addQueryParameter("inc", "url-rels").build())
-        return links.optJSONArray("relations").objects()
+        return links.getJSONArray("relations").objects()
             .firstNotNullOfOrNull { SPOTIFY_ARTIST.matchEntire(it.optJSONObject("url")?.optString("resource").orEmpty())?.groupValues?.get(1) }
     }
 

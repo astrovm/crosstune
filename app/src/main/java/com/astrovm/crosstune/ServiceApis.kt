@@ -163,21 +163,27 @@ internal class ServiceApis(
         return ids.strings().filter { it.isNotBlank() }
     }
 
-    /** A Spotify song's name, artist and length, from its own page, which anyone can read; null when it's gone. */
-    suspend fun spotifySong(id: String): MusicMetadata? {
-        val url = "https://open.spotify.com/track/$id"
-        return client.newCall(Request.Builder().url(url).get().build()).answer(ioDispatcher) { response ->
-            if (response.isSuccessful) MetadataParsers.spotify(response.body.stringAtMost(), ItemType.TRACK)?.copy(url = url) else null
+    /** A missing page is final. A rate limit or an unreadable response must not hide a song for half an hour. */
+    private suspend fun <T : Any> spotifyPage(url: String, read: (String) -> T?): T? {
+        val request = Request.Builder().url(url).get().build()
+        return client.newCall(request).answer(ioDispatcher) { response ->
+            when (response.code) {
+                404, 410 -> null
+                200 -> read(response.body.stringAtMost()) ?: throw IOException("Unreadable Spotify page")
+                else -> throw ServiceException(response.code)
+            }
         }
     }
 
-    /** An artist's most played songs on Spotify, from the embed page anyone can read for them. */
-    suspend fun spotifyArtistSongs(id: String): List<MusicMetadata> {
-        val request = Request.Builder().url("https://open.spotify.com/embed/artist/$id").get().build()
-        return client.newCall(request).answer(ioDispatcher) { response ->
-            if (response.isSuccessful) MetadataParsers.spotifyEmbedTracks(response.body.stringAtMost()) else emptyList()
-        }
+    /** A Spotify song's name, artist, length and kind, from its public page. */
+    suspend fun spotifySong(id: String): MetadataParsers.SpotifyTrack? {
+        val url = "https://open.spotify.com/track/$id"
+        return spotifyPage(url) { MetadataParsers.spotifyTrack(it, id, url) }
     }
+
+    /** An artist's most played songs on Spotify, from the embed page anyone can read for them. */
+    suspend fun spotifyArtistSongs(id: String): List<MusicMetadata> =
+        spotifyPage("https://open.spotify.com/embed/artist/$id", MetadataParsers::spotifyTrackList).orEmpty()
 
     // Audiomack
 

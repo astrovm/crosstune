@@ -239,8 +239,26 @@ internal object MetadataParsers {
      * "Artist · album · Year · N songs", with a title like "Name - Album by Artist | Spotify".
      * Artist and playlist descriptions are free text, so only their title is used.
      */
-    fun spotify(html: String, type: ItemType): MusicMetadata? {
+    fun spotify(html: String, type: ItemType): MusicMetadata? = spotify(html, type, openGraphTags(html))
+
+    internal class SpotifyTrack(val song: MusicMetadata, val video: Boolean)
+
+    /** ListenBrainz can list the music video before the song. Both use Spotify track links. */
+    fun spotifyTrack(html: String, id: String, url: String): SpotifyTrack? {
         val tags = openGraphTags(html)
+        val song = spotify(html, ItemType.TRACK, tags) ?: return null
+        // The kind precedes the year. A record or artist called Music Video says nothing about the kind.
+        val description = tags["og:description"].orEmpty().split(" · ")
+        val kind = description.getOrNull(description.lastIndex - 1)
+        val video = when (kind) {
+            "Music video" -> true
+            "Song" -> false
+            else -> spotifyEntities(html)?.optJSONObject("spotify:track:$id")?.optString("mediaType") == "VIDEO"
+        }
+        return SpotifyTrack(song.copy(url = url), video)
+    }
+
+    private fun spotify(html: String, type: ItemType, tags: Map<String, String>): MusicMetadata? {
         val rawTitle = tags["og:title"]?.removeSuffix(" | Spotify")?.trim()?.takeIf { it.isNotBlank() } ?: return null
         val artist = when (type) {
             ItemType.TRACK, ItemType.ALBUM -> tags["og:description"]?.split(" · ")?.first()?.trim().orEmpty()
@@ -880,7 +898,10 @@ internal object MetadataParsers {
         }
 
     /** Spotify's embed page lists an album's, playlist's or artist's first songs, each with its title, artists and length. */
-    fun spotifyEmbedTracks(html: String): List<MusicMetadata> = spotifyEmbedList(html).objects().mapNotNull { track ->
+    fun spotifyEmbedTracks(html: String): List<MusicMetadata> = spotifyTrackList(html).orEmpty()
+
+    /** A missing list is different from an empty list when deciding whether to retry the lookup. */
+    fun spotifyTrackList(html: String): List<MusicMetadata>? = spotifyEmbedList(html)?.objects()?.mapNotNull { track ->
         MusicMetadata(
             track.optString("title").ifBlank { return@mapNotNull null }, track.optString("subtitle"),
             url = spotifyTrackUrl(track.optString("uri")), lengthMs = track.positiveLong("duration")

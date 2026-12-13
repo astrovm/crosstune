@@ -94,6 +94,9 @@ internal const val YOUTUBE_SEARCH_MATCH_VERSION = 30
 /** The latest version that applies to every kind of answer: 29, when wide-bracket and em-dash version tags were read. */
 internal const val BASE_MATCH_VERSION = 29
 
+/** A Spotify track from before the audio preference can point to the music video (Issue #1364). */
+private const val SPOTIFY_AUDIO_MATCH_VERSION = 33
+
 /** A song on [service] is found by the YouTube Music search, as ExactMatcher looks for both: YouTube Music's and YouTube's. */
 internal fun isYouTubeSearchSong(service: MusicService?, type: ItemType): Boolean =
     (service == MusicService.YOUTUBE_MUSIC || service == MusicService.YOUTUBE) && type == ItemType.TRACK
@@ -117,6 +120,7 @@ internal const val FIRST_TIDAL_ARTIST_MATCH_VERSION = 22
 /** The latest rule that applies to what was found for an item of [type] on [service]. */
 internal fun matchVersion(service: MusicService?, type: ItemType): Int {
     val scoped = when {
+        service == MusicService.SPOTIFY && type == ItemType.TRACK -> SPOTIFY_AUDIO_MATCH_VERSION
         isYouTubeSearchSong(service, type) -> YOUTUBE_SEARCH_MATCH_VERSION
         isTidalSong(service, type) || isTidalAlbum(service, type) -> MATCH_VERSION
         isTidalArtist(service, type) -> FIRST_TIDAL_ARTIST_MATCH_VERSION
@@ -376,7 +380,7 @@ internal class ExactMatcher(
         MusicService.DEEZER -> Answer(findOnDeezer(metadata))
         MusicService.BANDCAMP -> Answer(findOnBandcamp(metadata))
         MusicService.TIDAL -> Answer(findOnTidal(metadata))
-        MusicService.SPOTIFY -> Answer(findOnSpotify(metadata))
+        MusicService.SPOTIFY -> findOnSpotify(metadata)
         MusicService.SOUNDCLOUD -> Answer(findOnSoundCloud(metadata))
         MusicService.AUDIOMACK -> Answer(findOnAudiomack(metadata))
         MusicService.PRESTO_MUSIC -> Answer(findOnPresto(metadata))
@@ -1214,14 +1218,19 @@ internal class ExactMatcher(
      * each song's own page says its name, artist and length, so the one that's this song is picked
      * from the first few. Only songs: ListenBrainz knows no albums or artists, see [canMatchExactly].
      */
-    private suspend fun findOnSpotify(metadata: MusicMetadata): String? {
+    private suspend fun findOnSpotify(metadata: MusicMetadata): Answer {
         val ids = apis.spotifyIds(metadata.title, metadata.artist).take(SPOTIFY_PAGES)
-        val songs = coroutineScope { ids.map { id -> async { apis.spotifySong(id) } }.awaitAll() }.filterNotNull()
+        val pages = coroutineScope { ids.map { id -> async { tried { apis.spotifySong(id) } } }.awaitAll() }
+        // Keep duration and whole-credit checks ahead of the preference for audio, and service order within each group.
+        val songs = pages.mapNotNull { it.getOrNull() }.sortedBy { it.video }.map { it.song }
         fun named(found: List<MusicMetadata>) =
             byWholeCredit(metadata, found.filter { matches(metadata, it.title, it.artist) }, opens = { asLong(metadata, it) { song -> song.lengthMs } && it.url != null }) { it.artist }
         // ListenBrainz learns of a song a while after it's out; a new one is among its artist's most played.
         val found = named(songs).ifEmpty { named(artistsSongs(metadata)) }
-        return asLongAs(metadata, found) { it.lengthMs }?.url
+        val url = asLongAs(metadata, found) { it.lengthMs }?.url
+        val failed = pages.firstNotNullOfOrNull { it.exceptionOrNull() }
+        if (url == null && failed != null) throw failed
+        return Answer(url, lasting = failed == null)
     }
 
     /** The most played songs on Spotify of the first artist [metadata] credits. */
