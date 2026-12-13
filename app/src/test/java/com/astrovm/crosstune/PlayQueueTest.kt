@@ -1163,6 +1163,36 @@ class PlayQueueTest {
     }
 
     @Test
+    fun nextOnAnUnnamedSessionForwardsWhileASpotifyListIsActive() {
+        val queue = queue()
+        runBlocking { queue.play(tracks.take(2), MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
+        phone.playing.value = spotifyPlayer().copy(clock = PlaybackClock(0, 0, playing = false))
+        val radio = MusicMetadata("", "", unnamed = true)
+        queue.skipping(phone).skip(radio, true, app = "com.radio.app", session = 9)
+        assertEquals(listOf(true), phone.skips)
+        assertTrue(phone.opened.isEmpty())
+    }
+
+    @Test
+    fun aSpotifySongReportedBeforeOpenSongReturnsStillAdvancesToTheFollowingSong() {
+        val source = object : PlaybackSource by phone {
+            override fun openSong(app: String, link: String): Boolean {
+                val ok = phone.openSong(app, link)
+                if (link == linkOf(tracks[1])) spotifyPlays("Song 2", 4)
+                return ok
+            }
+        }
+        val queue = PlayQueue(source, { _, _ -> null }, { _, song -> linkOf(song) }, file, scope, Dispatchers.Unconfined)
+        runBlocking { queue.play(tracks.take(3), MusicService.SPOTIFY, spotify, 1, tracks.take(1)) }
+        phone.playing.value = spotifyPlayer()
+        phone.sessionSongs[0] = tracks[0]
+        spotifyPlays("Song 1", 3)
+        queue.skipping(source).skip(tracks[0], true, session = 0)
+        spotifyPlays("Album", 5)
+        assertEquals(listOf(spotify to linkOf(tracks[1]), spotify to linkOf(tracks[2])), phone.opened)
+    }
+
+    @Test
     fun aTidalSongReportedBeforePlaySongReturnsStillAdvancesToTheFollowingSong() {
         val source = object : PlaybackSource by phone {
             override suspend fun playSong(song: MusicMetadata, app: String?, link: String?, mustStart: Boolean, orLastPlayed: Boolean): Boolean {

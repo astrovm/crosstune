@@ -116,7 +116,7 @@ internal class PlayQueue(
 
         override fun skip(song: MusicMetadata, next: Boolean, app: String?, session: Int?) {
             val list = playing
-            if (next && list?.service == MusicService.SPOTIFY) {
+            if (next && !song.unnamed && list?.service == MusicService.SPOTIFY) {
                 return skipSpotify(list, song, app, session)
             }
             val last = onLast.value
@@ -380,6 +380,7 @@ internal class PlayQueue(
         val woken = !inUse && wakes() && playback.lockless()
         if (woken) playback.wakeScreen()
         if (!inUse && !woken) playback.plays(queue.app).first()?.let { playback.playPause(it.song, play = false) }
+        looking = null
         if (!playback.openSong(queue.app, link)) return stop()
         // Nobody's looking, so Crosstune doesn't come back over it.
         if (!inUse) return
