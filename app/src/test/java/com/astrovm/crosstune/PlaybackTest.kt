@@ -5259,6 +5259,35 @@ class PlaybackTest {
     }
 
     @Test
+    fun aRadioNamesTheSongWithoutAnAlbumWhenNothingIsHeard() = runBlocking {
+        allow()
+        sounding()
+        shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist",
+            at = NOW, position = 364_000, duration = 540_000))
+        val fallback = PlayingFirst(playback, SongHearing { Heard.Nothing }).listen()
+        assertEquals("Fake Song", (fallback as? Heard.Song)?.metadata?.title)
+        assertEquals("Fake Artist", playback.nowPlaying()?.metadata?.artist)
+        assertNull(playback.songForRecognition()?.clock)
+        ShadowMediaSessionManager.reset()
+        shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Song - Live", "Fake Artist"))
+        assertEquals("Fake Song - Live", playback.nowPlaying()?.metadata?.title)
+    }
+
+    @Test
+    fun aRadioKeepsTheLengthOfTheRecordingHeardInTheStream() {
+        allow()
+        sounding()
+        shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio",
+            at = NOW, position = 364_000, duration = 540_000))
+        val heard = MusicMetadata("Fake Song", "Fake Artist", lengthMs = 240_000)
+        val playing = checkNotNull(playback.recording(heard))
+        val song = RecordingKey.asPlayed(heard, playing)
+        assertEquals(240_000L, song.lengthMs)
+        assertEquals(240_000L, followed(song).last()?.durationMs)
+        assertEquals(240_000L, followed(heard).last()?.durationMs)
+    }
+
+    @Test
     fun aRadioWithNoAlbumStillHasAStreamClock() {
         allow()
         sounding()
@@ -5266,6 +5295,7 @@ class PlaybackTest {
             at = NOW, position = 364_000, duration = 540_000))
         val heard = MusicMetadata("Fake Song", "Fake Artist", lengthMs = 240_000)
         val stream = checkNotNull(followed(heard).last())
+        assertEquals(heard.title, playback.nowPlaying()?.metadata?.title)
         assertTrue(stream.streamClock)
         assertFalse(stream.video)
     }
