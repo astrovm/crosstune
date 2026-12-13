@@ -136,7 +136,7 @@ internal object SungTiming {
     private fun singleWord(placed: Placed) = placed.heardMs.start.ms == placed.heardMs.endInclusive.ms
 
     /** A piece's place in the singing: its word's time, then its position in that word. No guessed time between letters. */
-    internal data class HeardAt(val ms: Long, val within: Int) : Comparable<HeardAt> {
+    internal data class HeardAt(val ms: Long, private val within: Int) : Comparable<HeardAt> {
         override fun compareTo(other: HeardAt): Int {
             val time = ms.compareTo(other.ms)
             return if (time != 0) time else within.compareTo(other.within)
@@ -407,8 +407,9 @@ internal object SungTiming {
             val nearGuess = guess.ms + (guess.orderMs.coerceIn(previousOrder, b.orderMs) - guess.orderMs)
             val after = maxOf(nearGuess, a.heardMs.endInclusive.ms)
             // A one-word match stays in its original voice slot, so it cannot borrow a later line's word.
+            // Each word looked at is heard at the guess or after it, so the nearest is the first.
             val word = if (pieces.size == 1) voice.filter { it.ms in after until slotEnd && likeness(it.text, pieces.single().text) >= ALIKE }
-                .minByOrNull { abs(it.ms - nearGuess) }?.ms else null
+                .map { it.ms }.minOrNull() else null
             val placed = Placed(guess.line, word ?: after, guess.support, guess.words, guess.heardMs, pieces.first().written)
             // Leave room for every written letter before the next anchor. No later guess can move that anchor.
             if (placed.orderMs > b.orderMs) null else {
@@ -433,8 +434,8 @@ internal object SungTiming {
     }
 
     /** One of the line's longest words, unique among these lines and their anchors, heard exactly once. */
-    private fun distinctWordStarts(pieces: List<Written>, heard: List<HeardPiece>, span: LongRange, wordLines: Map<String, Int>): List<Long> {
-        val longest = pieces.maxOf { it.text.length }
+    internal fun distinctWordStarts(pieces: List<Written>, heard: List<HeardPiece>, span: LongRange, wordLines: Map<String, Int>): List<Long> {
+        val longest = pieces.map { it.text.length }.max()
         return heard.filter { it.ms in span }.flatMap { word ->
             pieces.filter { it.text == word.text && it.text.length > 1 && it.text.length == longest && wordLines.getValue(it.text) == 1 && matchScore(word.text, it) >= MIN_SUPPORT }
                 .map { word.ms - it.before * LETTER_MS }
@@ -475,7 +476,8 @@ internal object SungTiming {
         var i = endI
         var j = endJ
         val pairs = mutableListOf<Pair<Int, Int>>()
-        while (i > 0 && j > 0 && best[i][j] > 0) {
+        // The first row and column stay 0, so the trace stops before it leaves the table.
+        while (best[i][j] > 0) {
             when {
                 abs(best[i][j] - best[i - 1][j - 1] - score[i - 1][j - 1]) < 1e-9 -> { pairs += (i - 1 to j - 1); i--; j-- }
                 abs(best[i][j] - best[i - 1][j] + SKIP_HEARD) < 1e-9 -> i--
@@ -603,7 +605,7 @@ internal object SungTiming {
         return if (like < ALIKE) -MISMATCH else MATCH * written.weight * (like - ALIKE) / (1 - ALIKE) + MATCH_BASE
     }
 
-    private class Written(val text: String, val line: Int, val before: Int, val letters: Int, val written: Int) {
+    internal class Written(val text: String, val line: Int, val before: Int, val letters: Int, val written: Int) {
         var weight = 1.0
     }
 

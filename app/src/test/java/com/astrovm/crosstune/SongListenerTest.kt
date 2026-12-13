@@ -672,7 +672,11 @@ class SongListenerTest {
         var size = OutputMixTap.SAMPLES
         var closed = false
 
+        /** Reads so far. A listen reads about once each wait. Far past that, it's stuck reading without waiting. */
+        private var reads = 0
+
         override fun read(into: ByteArray): Int {
+            check(++reads <= 20_000) { "the listen did not finish" }
             val end = (clock() * rateHz / 1000).toInt()
             for (index in 0 until size) into[index] = sound.getOrElse(end - size + index) { 128.toByte() }
             return size

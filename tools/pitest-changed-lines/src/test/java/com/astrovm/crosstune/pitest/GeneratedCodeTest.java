@@ -407,32 +407,25 @@ public class GeneratedCodeTest {
 
     @Test
     public void equalityOnlyAddsAnEmptyGapWhenTheSameCountsAreSubtracted() {
-        assertTrue(GeneratedCode.emptyOutputMixGap(gapComparison(4, Opcodes.ICONST_0)));
-        assertFalse(GeneratedCode.emptyOutputMixGap(gapComparison(5, Opcodes.ICONST_0)));
-        assertFalse(GeneratedCode.emptyOutputMixGap(gapComparison(4, Opcodes.ICONST_1)));
+        assertTrue(GeneratedCode.emptyOutputMixGap(gapComparison(1, Opcodes.ICONST_0)));
+        assertFalse(GeneratedCode.emptyOutputMixGap(gapComparison(2, Opcodes.ICONST_0)));
+        assertFalse(GeneratedCode.emptyOutputMixGap(gapComparison(1, Opcodes.ICONST_1)));
     }
 
     private static AbstractInsnNode gapComparison(int recorded, int start) {
         MethodNode method = new MethodNode();
         Label noGap = new Label();
-        method.visitVarInsn(Opcodes.ILOAD, 25);
-        method.visitVarInsn(Opcodes.ILOAD, 4);
+        method.visitVarInsn(Opcodes.ILOAD, 10);
+        method.visitVarInsn(Opcodes.ILOAD, 1);
         method.visitJumpInsn(Opcodes.IF_ICMPLE, noGap);
         var cutoff = method.instructions.getLast();
-        method.visitVarInsn(Opcodes.ALOAD, 16);
-        method.visitVarInsn(Opcodes.ALOAD, 14);
-        method.visitVarInsn(Opcodes.ALOAD, 17);
-        method.visitVarInsn(Opcodes.ILOAD, 18);
-        method.visitVarInsn(Opcodes.ALOAD, 19);
-        method.visitVarInsn(Opcodes.DLOAD, 20);
-        method.visitVarInsn(Opcodes.ALOAD, 22);
-        method.visitVarInsn(Opcodes.ILOAD, 25);
+        method.visitVarInsn(Opcodes.ALOAD, 0);
+        method.visitVarInsn(Opcodes.ILOAD, 10);
         method.visitVarInsn(Opcodes.ILOAD, recorded);
         method.visitInsn(Opcodes.ISUB);
         method.visitIntInsn(Opcodes.NEWARRAY, Opcodes.T_INT);
         method.visitInsn(start);
-        method.visitMethodInsn(Opcodes.INVOKESTATIC, "com/astrovm/crosstune/PlayedSound", "access$open$take",
-            "(Ljava/util/ArrayList;Lkotlin/jvm/internal/Ref$IntRef;Lkotlin/jvm/internal/Ref$IntRef;ILkotlin/jvm/internal/Ref$DoubleRef;DLkotlin/collections/ArrayDeque;[II)V", false);
+        method.visitMethodInsn(Opcodes.INVOKESPECIAL, "com/astrovm/crosstune/PlayedSound$TapRecording", "take", "([II)V", false);
         method.visitLabel(noGap);
         method.visitInsn(Opcodes.RETURN);
         return cutoff;

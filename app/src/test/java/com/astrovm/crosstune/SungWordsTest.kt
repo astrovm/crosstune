@@ -100,6 +100,8 @@ class SungWordsTest {
         // Picked up as the last timed line is sung, it's that line: none timed starts after, and the first has no time.
         assertEquals(2, SungAlignment.firstSungFrom(lines, 500, 7_000))
         assertEquals(-1, SungAlignment.firstSungFrom(listOf(lines[0], lines[3]), 500, 0))
+        // With every line timed, the very first can be the one sung.
+        assertEquals(0, SungAlignment.firstSungFrom(lines.subList(1, 3), 500, 0))
     }
 
     @Test

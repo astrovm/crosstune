@@ -277,4 +277,47 @@ class SongNamesVersionTest {
         // A leading em dash names no song before it, so the tag after a later dash still reads as the cover's.
         assertEquals(SongNames.Covered("—Cover", null), SongNames.coverOf("—Cover - Acoustic Cover"))
     }
+
+    @Test
+    fun aNoteAfterADashNamesItsRecordingByWhatItSays() {
+        // A word that says how it was recorded, and the recording's own word, both known: the studio's take, not the title's words.
+        assertTrue(SongNames.wholeTitle("Song - Studio Version", "Song"))
+        assertTrue(SongNames.wholeTitle("Song - Club Mix", "Song"))
+        // A word notes don't know between them is part of the title.
+        assertFalse(SongNames.wholeTitle("Song - Studio Love Version", "Song"))
+        // A version its first word owns. The owner is in the note, not before the dash, and only known words follow it.
+        assertTrue(SongNames.wholeTitle("Love Story - Taylor's Version", "Love Story"))
+        assertTrue(SongNames.wholeTitle("Song - Bob's Vocal Edit", "Song"))
+        assertFalse(SongNames.wholeTitle("Bob's - Vocal Edit", "Bob's"))
+        assertFalse(SongNames.wholeTitle("Song - Taylor's Love Version", "Song"))
+        // A credit names who or what it's from: a film in quotes, or someone after its words.
+        assertTrue(SongNames.wholeTitle("Song - From \"Frozen\"", "Song"))
+        assertFalse(SongNames.wholeTitle("Song - From Paris", "Song"))
+        assertTrue(SongNames.wholeTitle("Song - Made Famous By Elvis", "Song"))
+        assertFalse(SongNames.wholeTitle("Song - Made Famous By", "Song"))
+    }
+
+    @Test
+    fun aLabelOfOnlyRecordingWordsIsOneHoweverItsWordsAreJoined() {
+        // "Re" says the recording only before "Recorded".
+        assertTrue(SongNames.isRecordingLabel("Re Recorded"))
+        assertTrue(SongNames.isRecordingLabel("Re-Recorded"))
+        assertFalse(SongNames.isRecordingLabel("Re Mastered"))
+        // A language's version with no space before "Version".
+        assertTrue(SongNames.isRecordingLabel("JapaneseVersion"))
+        assertFalse(SongNames.isRecordingLabel("JapaneseEdition"))
+    }
+
+    @Test
+    fun anEditionTagIsFoundHoweverItsWordsAreSetApart() {
+        // A wide bracket right after the title, with no letter of the Latin alphabet in the tag.
+        assertEquals("小幸运", SongNames.withoutEditionTag("小幸运（电影《我的少女时代》主题曲）"))
+        // A single's mix, and mono after a mark that's no letter.
+        assertEquals("Song", SongNames.withoutEditionTag("Song (Single Mix)"))
+        assertEquals("Song", SongNames.withoutEditionTag("Song [2009|MONO]"))
+        assertEquals("Song", SongNames.withoutEditionTag("Song (Bonus:Mono)"))
+        // A tag's word right after its square bracket, or after a brace inside it.
+        assertEquals("Song", SongNames.withoutEditionTag("Song [Mono]"))
+        assertEquals("Song", SongNames.withoutEditionTag("Song (Bonus{Mono})"))
+    }
 }

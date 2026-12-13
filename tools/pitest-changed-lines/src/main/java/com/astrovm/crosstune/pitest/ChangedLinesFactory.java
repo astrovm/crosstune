@@ -163,6 +163,9 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
             return description.contains("kotlin/jvm/internal/Intrinsics")
                 || description.contains("kotlin/jvm/internal/InlineMarker")
                 || description.contains("kotlin/ResultKt")
+                // Kotlin's guard for an index or count past Int.MAX_VALUE. A list never holds that many items, so it never runs.
+                || description.contains("kotlin/collections/CollectionsKt::throwIndexOverflow")
+                || description.contains("kotlin/collections/CollectionsKt::throwCountOverflow")
                 || description.contains("androidx/compose/runtime/Composer")
                 || description.contains("androidx/compose/runtime/ComposerKt")
                 || AppMutationExclusions.ignore(mutation)
@@ -229,8 +232,8 @@ public final class ChangedLinesFactory implements MutationInterceptorFactory {
                 case "com/astrovm/crosstune/ShazamSignature" -> method.name.equals("pickPeaks") &&
                     method.desc.equals("([[D[[DIILjava/util/Map;)V") &&
                     GeneratedCode.shazamFirstPeakTie(method.instructions.get(mutation.getInstructionIndex()));
-                // At equality no silence is missing. Passing an empty array from this branch cannot add samples.
-                case "com/astrovm/crosstune/PlayedSound$open$1" -> method.name.equals("read") && method.desc.equals("([SII)I") &&
+                // At equality no silence is missing. TapRecording.take of an empty array adds no sample and makes none ready.
+                case "com/astrovm/crosstune/PlayedSound$TapRecording" -> method.name.equals("ingest") && method.desc.equals("(IJ)V") &&
                     GeneratedCode.emptyOutputMixGap(method.instructions.get(mutation.getInstructionIndex()));
                 default -> false;
             };

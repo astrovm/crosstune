@@ -164,6 +164,8 @@ class ReadingsTest {
             Triple("だりいぜ", "darii ze", listOf("だりい", "ぜ")),
             Triple("静かにだりい", "shizuka ni darii", listOf("静か", "に", "だりい")),
             Triple("まじでだりい", "majide darii", listOf("まじで", "だりい")),
+            // After the copula's で too, and the particle after it goes on alone.
+            Triple("まじでだりいに決まってる", "majide darii ni kimatteru", listOf("まじで", "だりい", "に", "決まってる")),
             Triple("クソだりいな", "kuso darii na", listOf("クソ", "だりい", "な")),
             Triple("飲んだりいろいろ", "nondari iroiro", listOf("飲んだり", "いろいろ")),
             Triple("読んだりいたずら", "yondari itazura", listOf("読んだり", "いたずら")),
@@ -398,6 +400,8 @@ class ReadingsTest {
             "かわええ" to "かわええ=かわいい", "かわええな" to "かわええ=かわいい|な=な", "かわええ子" to "かわええ=かわいい|子=子",
             "かわえー" to "かわえー=かわいい", "かっこええ" to "かっこええ=かっこいい",
             "こええ" to "こええ=こわい", "はええ" to "はええ=はやい", "つええ" to "つええ=つよい", "よええ" to "よええ=よわい",
+            // A verb's え is no real split, so after an adverb too it's the adjective.
+            "とてもこええ" to "とても=とても|こええ=こわい",
             "かええ" to "か=か|え=え|え=え"
         )
         fun check() {
@@ -2723,6 +2727,12 @@ class ReadingsTest {
         val words = Readings.OldKana(mapOf("あい" to "愛"), setOf("あ"), mapOf("あいうえ" to "上", "あい" to "藍"))
         assertEquals(4, words.longestSearch)
         assertEquals("愛", words.search["あい"])
+        // Each list's longest word, wherever it is in the list.
+        val old = Readings.OldKana(mapOf("おもひで" to "思い出", "いふ" to "言う", "あはれ" to "哀れ"), setOf("さいふ", "ひ", "あいさつ"))
+        assertEquals(4, old.longestToday)
+        assertEquals(4, old.longest)
+        assertEquals(0, empty.longestToday)
+        assertEquals(1, empty.longest)
     }
 
     @Test
@@ -4168,6 +4178,11 @@ class ReadingsTest {
             }
             // The dictionary's long vowel is still heard in a modern word that contains ほ.
             assertEquals("goohoo", Readings.words("あんごうほう", Script.JAPANESE).last().romanized)
+            // The ほ of 帆 in 得手に帆を揚げる is said ほ, though UniDic takes にほ for 鳰, said にお. And before ほう, the
+            // old verb いふ is said いう: a modern word with ほ guards only a ほ said お.
+            fun said(text: String) = Readings.of(listOf(text), Script.JAPANESE).single().romanized.replace(" ", "")
+            assertEquals("etenihooageru", said("えてにほをあげる"))
+            assertEquals("iuhoogaii", said("いふほうがいい"))
         }
         checkSpelling()
         TestUniDic.reading(::checkSpelling)
@@ -4180,6 +4195,8 @@ class ReadingsTest {
                 assertEquals(text, text, Readings.of(listOf(text), Script.JAPANESE).single().reading)
                 assertNull(text, Readings.words(text, Script.JAPANESE).firstNotNullOfOrNull(Word::modern))
             }
+            // Only a word that starts past the last changed kana counts: ほいく starts at the ほ, so とほい is still とおい.
+            assertEquals("とおい", Readings.words("とほいくおう", Script.JAPANESE).first().modern)
         }
         checkSpelling()
         TestUniDic.reading(::checkSpelling)
@@ -4877,6 +4894,8 @@ class ReadingsTest {
             // A suffix said with a voice after a noun it's part of stays: ガラス玉, and 一番星.
             assertEquals("がらすだま", reading("ガラス玉").reading)
             assertEquals("いちばんぼしを", reading("一番星を").reading)
+            // Also after a plain noun in hiragana, which only a pronoun or a word like いつか keeps it from.
+            assertEquals("しゃぼんだま", reading("しゃぼん玉").reading)
             // After a number it counts.
             assertEquals("さんにんで", reading("三人で").reading)
         }

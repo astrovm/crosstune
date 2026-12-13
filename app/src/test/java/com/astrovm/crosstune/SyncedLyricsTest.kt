@@ -159,6 +159,10 @@ class SyncedLyricsTest {
         // Korean and Chinese count by syllable too.
         assertEquals(true, SyncedLyrics.rushed(listOf(LyricLine(0, "사랑해요 정말로"), LyricLine(300, "我爱你中国人"), LyricLine(600, "끝"))))
         assertEquals(false, SyncedLyrics.rushed(emptyList()))
+        // Exactly twelve sounds a second can still be sung; a millisecond less is too fast.
+        val atTheLimit = listOf(LyricLine(0, "one two three"), LyricLine(250, "four five six"), LyricLine(500, "seven eight nine"))
+        assertEquals(false, SyncedLyrics.rushed(atTheLimit))
+        assertEquals(true, SyncedLyrics.rushed(listOf(LyricLine(0, "one two three"), LyricLine(249, "four five six"), LyricLine(498, "seven"))))
     }
 
     @Test

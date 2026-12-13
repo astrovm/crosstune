@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.Test;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Label;
@@ -499,14 +500,14 @@ public class ChangedLinesFactoryTest {
         String found = "(Ljava/util/List;Ljava/util/List;)Ljava/util/List;";
         String alike = "(Ljava/lang/String;Ljava/lang/String;)D";
         assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 368)));
-        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 453)));
-        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 589)));
-        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 592)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 454)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 591)));
+        assertTrue(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 594)));
         // Their other boundaries, and other changes on those lines, are still listed.
         assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "backed", chain, boundary), 371)));
         assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "found", found, boundary), 463)));
         assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "likeness", alike, boundary), 587)));
-        assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "found", found, "negated conditional"), 453)));
+        assertFalse(AppMutationExclusions.matches(at(changedCall(timing, "SungTiming.kt", "found", found, "negated conditional"), 454)));
         String parsers = "com/astrovm/crosstune/MetadataParsers";
         String text = "(Ljava/lang/String;)Ljava/lang/String;";
         assertTrue(AppMutationExclusions.matches(at(changedCall(parsers, "MetadataParsers.kt", "beforeDescription", text, boundary), 496)));
@@ -546,8 +547,9 @@ public class ChangedLinesFactoryTest {
         String readings = "com/astrovm/crosstune/Readings";
         String boundary = "changed conditional boundary";
         String[][] same = {
-            {"okurigana", "911"}, {"okurigana", "914"}, {"mixed", "1237"}, {"mixed", "1242"}, {"knownToday", "1059"},
-            {"withGiven", "1382"}, {"findKanji$lambda$1", "2877"}
+            {"okurigana", "912"}, {"okurigana", "915"}, {"ipadicPieces", "697"}, {"mixed", "1238"}, {"mixed", "1243"},
+            {"knownToday", "1060"}, {"withGiven", "1384"}, {"drawnAuxiliaryHead", "766"}, {"voicedTariStem", "2277"},
+            {"voicedTariStem", "2290"}
         };
         for (String[] at : same) {
             assertTrue(at[0], AppMutationExclusions.matches(reading(readings, at[0], boundary, Integer.parseInt(at[1]), 1)));
@@ -555,36 +557,34 @@ public class ChangedLinesFactoryTest {
             assertFalse(at[0], AppMutationExclusions.matches(reading(readings, at[0], "negated conditional", Integer.parseInt(at[1]), 1)));
         }
         String added = "Replaced integer addition with subtraction";
-        assertTrue(AppMutationExclusions.matches(reading(readings, "writtenToday", added, 1032, 1)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "writtenToday", added, 1033, 1)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "writtenToday", boundary, 1032, 1)));
-        assertTrue(AppMutationExclusions.matches(reading(readings + "$OldKana", "<init>", boundary, 1081, 1)));
-        assertFalse(AppMutationExclusions.matches(reading(readings + "$OldKana", "<init>", boundary, 1082, 1)));
-        assertFalse(AppMutationExclusions.matches(reading(readings + "$OldKana", "<init>", "negated conditional", 1081, 1)));
-        assertFalse(AppMutationExclusions.matches(reading(readings + "$OldKana", "getLongest", boundary, 1081, 1)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "writtenToday", added, 1033, 1)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "writtenToday", added, 1034, 1)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "writtenToday", boundary, 1033, 1)));
         // On these lines only the one comparison is left out: the other boundary there changes what is read.
-        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1212, 57)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1212, 61)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1215, 110)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1215, 57)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1216, 110)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3694, 23)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3694, 19)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3695, 23)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1213, 57)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1213, 61)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1216, 110)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1216, 57)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "spelled", boundary, 1217, 110)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3688, 23)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3688, 19)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3689, 23)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "longMarkLookup", boundary, 810, 200)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "longMarkLookup", boundary, 810, 196)));
         // Another class in the file, and another method, keep theirs.
-        assertFalse(AppMutationExclusions.matches(reading("com/astrovm/crosstune/LineReading", "okurigana", boundary, 911, 1)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3524, 8)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3524, 26)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3525, 8)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", "negated conditional", 3524, 8)));
+        assertFalse(AppMutationExclusions.matches(reading("com/astrovm/crosstune/LineReading", "okurigana", boundary, 912, 1)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3518, 8)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3518, 26)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", boundary, 3519, 8)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "isKana", "negated conditional", 3518, 8)));
         String subtracted = "Replaced integer subtraction with addition";
-        assertTrue(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1377, 136)));
-        assertTrue(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1377, 144)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1379, 136)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1379, 144)));
         // The middle subtraction, what is cut already, is caught: ReadingsTest's readings in brackets throw with it.
-        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1377, 143)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1378, 136)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", added, 1377, 136)));
-        String[][] edges = {{"modernPiece", "1125"}, {"classical", "2605"}, {"stemOfVerb", "2729"}};
+        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1379, 143)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", subtracted, 1380, 136)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "withGiven", added, 1379, 136)));
+        String[][] edges = {{"modernPiece", "1126"}, {"classical", "2603"}, {"stemOfVerb", "2727"}};
         for (String[] at : edges) {
             int line = Integer.parseInt(at[1]);
             assertTrue(at[0], AppMutationExclusions.matches(reading(readings, at[0], boundary, line, 551)));
@@ -955,6 +955,19 @@ public class ChangedLinesFactoryTest {
         List<MutationDetails> kept = List.copyOf(changed.intercept(List.of(returning("length"), returning("getLength")), null));
         changed.end();
         assertEquals(List.of("getLength"), kept.stream().map(MutationDetails::getMethod).collect(Collectors.toList()));
+    }
+
+    @Test
+    public void kotlinsGuardsForMoreItemsThanAnIntCountsAreNotMutatedButOtherCollectionCallsAre() throws IOException {
+        MutationInterceptor changed = interceptor(List.of("com/astrovm/crosstune/Words.kt:" + LINE));
+        changed.begin(new ClassTree(words()));
+        Location location = Location.location(ClassName.fromString(WORDS), "getLength", "()I");
+        List<MutationDetails> removed = Stream.of("throwIndexOverflow", "throwCountOverflow", "sort")
+            .map(name -> new MutationDetails(new MutationIdentifier(location, 1, "VOID_METHOD_CALLS"), "Words.kt",
+                "removed call to kotlin/collections/CollectionsKt::" + name, LINE, 0))
+            .collect(Collectors.toList());
+        assertEquals(List.of(removed.get(2)), List.copyOf(changed.intercept(removed, null)));
+        changed.end();
     }
 
     @Test

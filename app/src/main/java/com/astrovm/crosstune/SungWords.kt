@@ -49,10 +49,10 @@ internal suspend fun scoreReadings(
     received: (String, Float) -> Unit,
     decode: (ByteArray, Boolean) -> FloatArray?,
 ): Boolean {
-    for ((index, line) in lines.withIndex()) {
+    for (index in lines.indices) {
         currentCoroutineContext().ensureActive()
-        val score = decode(line.encodeToByteArray(), silence && index == 0)?.singleOrNull() ?: return false
-        received(line, score)
+        val score = decode(lines[index].encodeToByteArray(), silence && index == 0)?.singleOrNull() ?: return false
+        received(lines[index], score)
     }
     return true
 }

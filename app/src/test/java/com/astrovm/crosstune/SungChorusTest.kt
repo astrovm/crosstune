@@ -2,10 +2,16 @@ package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.Timeout
 
 /** Recorded words heard over one play, including repeated choruses. */
 class SungChorusTest {
+    /** A change that loops for good fails a test here in seconds, not at the mutation run's far longer limit. */
+    @get:Rule
+    val timeout: Timeout = Timeout.seconds(20)
+
     private fun replay(name: String, knownLength: Boolean = true, startAgain: Boolean = false, startLate: Boolean = false, skipAt: Int = -1, adjust: (MutableList<HeardStretch>, Long) -> Unit = { _, _ -> }): Map<Int, Long> {
         val lines = mutableListOf<String>()
         val stretches = mutableListOf<HeardStretch>()
