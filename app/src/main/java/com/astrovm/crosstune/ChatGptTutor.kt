@@ -291,10 +291,15 @@ internal class ChatGptTutor(
             )
         }) { array ->
             val written = array.strings()
-            // A restored element with its own line break would move every later line in plain lyrics.
-            if (written.size != lines.size || written.any { '\n' in it || '\r' in it }) null
-            // A line with no words, like a gap, stays one.
-            else written.mapIndexed { index, line -> if (lines[index].isBlank()) lines[index] else line.trim() }
+            if (written.size != lines.size) return@cachedArray null
+            written.mapIndexed { index, line ->
+                // Keep gaps as they were. An extra break in a sung line would move all later rows.
+                when {
+                    lines[index].isBlank() -> lines[index]
+                    '\n' in line || '\r' in line -> return@cachedArray null
+                    else -> line.trim()
+                }
+            }
         }
     }
 
@@ -467,10 +472,16 @@ internal class ChatGptTutor(
         shouldKeep: (JSONArray) -> Boolean = { true },
         parse: (JSONArray) -> T?
     ): T? {
-        val kept = cache.get(key) ?: (ask().array() ?: return null).toString()
-        val array = JSONArray(kept)
+        // Older versions kept restorations with extra line breaks. Ask again if a saved answer no longer fits.
+        cache.get(key)?.let { kept ->
+            parse(JSONArray(kept))?.let {
+                cache.save()
+                return it
+            }
+        }
+        val array = ask().array() ?: return null
         val result = parse(array) ?: return null
-        if (shouldKeep(array)) cache.keep(key, kept)
+        if (shouldKeep(array)) cache.keep(key, array.toString())
         return result
     }
 

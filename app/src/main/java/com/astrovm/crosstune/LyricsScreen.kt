@@ -2408,14 +2408,18 @@ private fun LyricLines(
     // them would change two lines at once, with its first word dimming again as the line is lit.
     val coming = rememberSungLine(lines, following?.ahead(state.nextLineAheadMs), state.lyricsTimedByEar)
     val texts = remember(lines, state.lyrics) { state.wordLines }
-    val keys = state.learning.originalLineKeys.takeIf { it.size == texts.size } ?: remember(texts) { lineKeys(texts) }
+    val learning = state.learning
+    val centered = state.wordsCentered
+    val keys = learning.originalLineKeys.takeIf { it.size == texts.size } ?: remember(texts) { lineKeys(texts) }
     val chords = rememberChords(state.chords, texts)
     val look = WordsLook.on(state.phone)
     FollowSungLine(list, state.following, active)
-    val ahead = rememberLinesAhead(texts, chords, state.learning, look, page = following == null, state.wordsCentered)
+    val ahead = rememberLinesAhead(texts, chords, learning, look, page = following == null, centered)
     // Each line fitted to the room a line has, away from the screen, so lines scrolled to are fitted by then.
     var room by remember { mutableIntStateOf(Constraints.Infinity) }
     FitAhead(ahead, room)
+    val onSyncLine = actions.onSyncLine
+    val onSeekLyrics = actions.onSeekLyrics
     LazyColumn(
         state = list,
         contentPadding = PaddingValues(start = LINE_MARGIN, end = LINE_MARGIN, top = if (timed) 24.dp else 16.dp, bottom = if (timed) 160.dp else BAR_ROOM),
@@ -2441,12 +2445,12 @@ private fun LyricLines(
                     coming = index == coming && index > active && wordsAtLine.isEmpty(),
                     // Before the first line, e.g. in an intro, none is lit, so none is dimmed either.
                     waiting = active < 0,
-                    onSeek = lineTap(line, index, syncing, following, actions),
+                    onSeek = lineTap(line, index, syncing, following, onSyncLine, onSeekLyrics),
                     seekLabel = if (syncing) R.string.lyrics_sync_line else R.string.lyrics_jump,
                     onStudy = { onStudy(index) },
-                    help = state.learning.helpFor(index),
-                    textScale = state.learning.wordsScale,
-                    centered = state.wordsCentered,
+                    help = learning.helpFor(index),
+                    textScale = learning.wordsScale,
+                    centered = centered,
                     look = look,
                     // Before the first line, the first.
                     modifier = Modifier.focusIf(timed && index == maxOf(active, 0), sungLine).focusIf(index == studied, studiedLine)
@@ -2457,18 +2461,26 @@ private fun LyricLines(
 }
 
 /** Tapping a timed line puts the words in time with it while syncing, or moves the music app there. */
-private fun lineTap(line: LyricLine?, index: Int, syncing: Boolean, following: Following?, actions: ScreenActions): (() -> Unit)? = when {
+private fun lineTap(
+    line: LyricLine?,
+    index: Int,
+    syncing: Boolean,
+    following: Following?,
+    onSyncLine: (Int) -> Unit,
+    onSeekLyrics: (Long) -> Unit
+): (() -> Unit)? = when {
     line == null || !line.heard -> null
-    syncing -> ({ actions.onSyncLine(index) })
-    following?.canSeek == true && following.timingKnown -> ({ actions.onSeekLyrics(line.timeMs) })
+    syncing -> ({ onSyncLine(index) })
+    following?.canSeek == true && following.timingKnown -> ({ onSeekLyrics(line.timeMs) })
     else -> null
 }
 
 @Composable
 private fun FollowSungLine(list: LazyListState, following: Following?, active: Int) {
     val third = with(LocalDensity.current) { 160.dp.roundToPx() }
-    // Closing a paused video leaves the song clock in place. Only the player can report a seek.
-    val pausedAt = following?.let { if (it.app != null && it.timingKnown && !it.clock.playing) it.reportedPositionMs ?: it.clock.positionMs else null }
+    val pausedAt = following?.let {
+        if (it.timingKnown && !it.clock.playing) PausedAt(it.reportedPositionMs ?: it.clock.positionMs, it.clock.positionMs) else null
+    }
     val clock = following?.clock
     val scroll = remember { LyricScroll() }
     LaunchedEffect(active to pausedAt) {
@@ -2478,14 +2490,19 @@ private fun FollowSungLine(list: LazyListState, following: Following?, active: I
     }
 }
 
+// Adjusting a video's lead leaves the player in place. Closing it leaves the song in place.
+private data class PausedAt(val player: Long, val song: Long)
+
 /** While paused, follow a seek even if a timing correction put a different verse at the old row. */
 private class LyricScroll {
     private var last = -1
-    private var paused: Long? = null
+    private var paused: PausedAt? = null
 
-    fun follows(active: Int, pausedAt: Long?): Boolean {
+    fun follows(active: Int, pausedAt: PausedAt?): Boolean {
         val before = paused
-        val moved = if (before != null && pausedAt != null) before != pausedAt else last != active
+        val moved = if (before != null && pausedAt != null) {
+            before.player != pausedAt.player && before.song != pausedAt.song
+        } else last != active
         last = active
         paused = pausedAt
         return moved && active >= 0
