@@ -124,9 +124,13 @@ function isDigits(word: string): boolean {
 }
 
 function dropLeadingDigits(list: string[]): string[] {
-  let i = 0;
-  while (i < list.length && isDigits(list[i] ?? "")) i++;
-  return list.slice(i);
+  const first = list.findIndex((word) => !isDigits(word));
+  return first < 0 ? [] : list.slice(first);
+}
+
+function withoutQualifiers(list: string[], qualifiers: ReadonlySet<string>): string[] {
+  const last = list.findLastIndex((word) => !qualifiers.has(word) && !isDigits(word));
+  return list.slice(0, last + 1);
 }
 
 function writtenWords(title: string): string[] {
@@ -136,7 +140,7 @@ function writtenWords(title: string): string[] {
 function afterSpacedDashes(name: string): string[] {
   const cuts: number[] = [];
   for (let at = 1; at < name.length - 1; at++) {
-    if (TAG_DASHES.includes(name[at] ?? "") && /\s/.test(name[at - 1] ?? "") && /\s/.test(name[at + 1] ?? "")) {
+    if (TAG_DASHES.includes(name.charAt(at)) && /\s/.test(name.charAt(at - 1)) && /\s/.test(name.charAt(at + 1))) {
       cuts.push(at);
     }
   }
@@ -148,7 +152,7 @@ function tagsOf(name: string): string[] {
   let depth = 0;
   let start = 0;
   for (let at = 0; at < name.length; at++) {
-    const ch = name[at] ?? "";
+    const ch = name.charAt(at);
     if (TAG_BRACKET_OPENS.includes(ch)) {
       if (depth++ === 0) start = at + 1;
     } else if (TAG_BRACKET_CLOSES.includes(ch) && depth > 0) {
@@ -159,20 +163,11 @@ function tagsOf(name: string): string[] {
 }
 
 function scriptRuns(word: string): string[] {
-  const runs: string[] = [];
-  let start = 0;
-  while (start < word.length) {
-    const latin = /[a-z0-9]/.test(word[start] ?? "");
-    let end = start + 1;
-    while (end < word.length && /[a-z0-9]/.test(word[end] ?? "") === latin) end++;
-    runs.push(word.slice(start, end));
-    start = end;
-  }
-  return runs;
+  return Array.from(word.matchAll(/[a-z0-9]+|[^a-z0-9]+/g), ([run]) => run);
 }
 
 function endsInTake(list: string[]): boolean {
-  const last = list[list.length - 1] ?? "";
+  const last = str(list.at(-1));
   const pair = list.slice(-2).join("");
   return TAKE_ENDINGS.has(last) || TAKE_PAIRS.has(pair) || TAKE_MARKS.some((mark) => last.endsWith(mark));
 }
@@ -183,9 +178,7 @@ function unpluggedTag(tag: string): boolean {
   const mark = UNPLUGGED_MARKS.find((candidate) => first.startsWith(candidate));
   if (mark === undefined) return false;
   if (mark === "unplugged" && first !== "unplugged") return false;
-  let end = list.length;
-  while (end > 0 && (VERSION_ENDINGS.has(list[end - 1] ?? "") || isDigits(list[end - 1] ?? ""))) end--;
-  return !endsInTake(list.slice(0, end));
+  return !endsInTake(withoutQualifiers(list, VERSION_ENDINGS));
 }
 
 function saysAnotherVersionThanLive(tag: string): boolean {
@@ -212,9 +205,7 @@ function tagNamesUnpluggedShow(tag: string): boolean {
 }
 
 function trailingTake(list: string[]): string | undefined {
-  let end = list.length;
-  while (end > 0 && (TAKE_QUALIFIERS.has(list[end - 1] ?? "") || isDigits(list[end - 1] ?? ""))) end--;
-  return OTHER_LAST_WORDS.get(list[end - 1] ?? "");
+  return OTHER_LAST_WORDS.get(str(withoutQualifiers(list, TAKE_QUALIFIERS).at(-1)));
 }
 
 function lastTakeOf(list: string[], alreadyTake: boolean): string | undefined {
@@ -455,17 +446,17 @@ function asList(credit: string): string {
   return credit.replace(laterNameJoin, (join: string, index: number) => index <= first || join === "V." ? join : ",");
 }
 
-function withoutGuests(credit: string): string {
-  const trimmed = credit.normalize("NFKC").trim();
-  if (leadGuestStart.test(trimmed)) return "";
+// A leading parenthesized artist can be the name of the act itself. Keep it for
+// service lookups. When comparing partial names, a guest alone cannot prove a lead.
+function withoutLeadGuests(credit: string, keepFirst = true): string {
   let result = "";
   let at = 0;
-  while (at < trimmed.length) {
-    const open = leadGuestOpen.indexOf(trimmed[at] ?? "");
-    if (open >= 0) {
-      const close = trimmed.indexOf(leadGuestClose[open] ?? "", at + 1);
+  while (at < credit.length) {
+    const open = leadGuestOpen.indexOf(credit.charAt(at));
+    if (open >= 0 && (!keepFirst || result !== "")) {
+      const close = credit.indexOf(leadGuestClose.charAt(open), at + 1);
       if (close >= 0) {
-        const inside = trimmed.slice(at + 1, close).trim();
+        const inside = credit.slice(at + 1, close).trim();
         const marker = leadGuestStart.exec(inside);
         if (marker !== null && normalize(inside.slice(marker[0].length)) !== "") {
           at = close + 1;
@@ -473,45 +464,20 @@ function withoutGuests(credit: string): string {
         }
       }
     }
-    result += trimmed[at];
-    at++;
-  }
-  const rest = result.trim();
-  if (leadGuestStart.test(rest)) return "";
-  const written = leadWrittenGuest.exec(rest);
-  if (written !== null && written.index > 0 && normalize(written[1] ?? "") !== "") {
-    return rest.slice(0, written.index).trim();
-  }
-  return rest;
-}
-
-function withoutLeadGuests(credit: string): string {
-  let result = "";
-  let at = 0;
-  while (at < credit.length) {
-    if (result !== "") {
-      const open = leadGuestOpen.indexOf(credit[at] ?? "");
-      if (open >= 0) {
-        const close = credit.indexOf(leadGuestClose[open] ?? "", at + 1);
-        if (close >= 0) {
-          const inside = credit.slice(at + 1, close).trim().normalize("NFKC");
-          const marker = leadGuestStart.exec(inside);
-          if (marker !== null && normalize(inside.slice(marker[0].length)) !== "") {
-            at = close + 1;
-            continue;
-          }
-        }
-      }
-    }
     result += credit[at];
     at++;
   }
-  const trimmed = result.trim();
-  const written = leadWrittenGuest.exec(trimmed);
-  if (written !== null && written.index > 0 && normalize(written[1] ?? "") !== "") {
-    return trimmed.slice(0, written.index).trim();
-  }
-  return trimmed;
+  const rest = result.trim();
+  const written = leadWrittenGuest.exec(rest);
+  if (written !== null && normalize(str(written[1])) !== "") return rest.slice(0, written.index).trim();
+  return rest;
+}
+
+function withoutGuests(credit: string): string {
+  const trimmed = credit.normalize("NFKC").trim();
+  if (leadGuestStart.test(trimmed)) return "";
+  const rest = withoutLeadGuests(trimmed, false);
+  return leadGuestStart.test(rest) ? "" : rest;
 }
 
 /** The credit before its guests as one name, including signs such as the slash in AC/DC. */

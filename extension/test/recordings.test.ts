@@ -301,3 +301,12 @@ test("a destination that only compares titles can still open the song", async ()
   const source = { title: track.trackName, artist: track.artistName, type: "track" as const };
   assert.deepEqual(await lookFor("applemusic", source, new Apis(net.fetch, "US")), { kind: "found", url: apple });
 });
+
+test("the whole concert word and its recording qualifiers matter in a title and on an album", () => {
+  assert.equal(anotherAlbumTake("Hits (Unpluggedness)", "Song"), false);
+  assert.equal(anotherAlbumTake("Hits (2026 Unplugged edit 2024)", "Song (Live)"), false);
+  assert.equal(anotherAlbumTake("Hits (Unplugged Karaoke Version)", "Song (Live)"), true);
+  assert.equal(anotherAlbumTake("Hits (Unplugged Karaoke Version)", "Song (Karaoke)"), false);
+  assert.equal(anotherAlbumTake("Hits (ピアノ)", "Song ピアノ"), false);
+  assert.equal(anotherAlbumTake("Hits (ピアノ)", "Song"), true);
+});

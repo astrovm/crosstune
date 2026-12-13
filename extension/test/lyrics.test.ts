@@ -700,3 +700,12 @@ test("artist matching parity covers guest-only credits, leading commas, guestles
   assert.equal(leadArtist("AC/DC【with Guest】"), "AC/DC");
   assert.equal(artistInside("Corvo", "Band (and Corvo)"), false);
 });
+
+test("the credit without a guest can match a whole name in either list", () => {
+  const band = "Blur (feat. One) Sun";
+  const list = "Blur Sun, Guest";
+  assert.equal(artistInside(list, band), true);
+  assert.equal(artistInside(band, list), true);
+  assert.equal(artistInside("(feat. Jane) feat. Sam", "Other"), false);
+  assert.equal(artistInside("Lead feat. Guest", "Other"), false);
+});
