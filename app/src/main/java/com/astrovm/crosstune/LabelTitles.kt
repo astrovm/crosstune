@@ -110,10 +110,14 @@ internal object LabelTitles {
 
     /** The song before a spaced dash in [part] ("Song - Film"), or null when there is none outside version brackets. */
     private fun beforeFilmDash(part: String): String? {
-        val at = spacedDashes.map { part.indexOf(it) }.filter { it != -1 }.minOrNull() ?: return null
-        val before = part.substring(0, at).trimEnd()
-        val after = part.substring(at + SPACED_DASH_WIDTH)
-        return before.takeUnless { TitleDelimiters.insideVersionBrackets(before, after) }
+        var from = 0
+        while (true) {
+            val at = spacedDashes.map { part.indexOf(it, from) }.filter { it != -1 }.minOrNull() ?: return null
+            val before = part.substring(0, at).trim()
+            val after = part.substring(at + SPACED_DASH_WIDTH)
+            if (!TitleDelimiters.insideVersionBrackets(before, after)) return before.takeIf(String::isNotEmpty)
+            from = at + SPACED_DASH_WIDTH
+        }
     }
 
     /** Whether [words] end on [upload], each word of it ignoring case, [ANY] being any word. */

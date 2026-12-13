@@ -224,9 +224,20 @@ class LabelTitlesTest {
         assertEquals("Fake Song", LabelTitles.song(listOf("Fake Song - First – Second", "Fake Actor", "Fake Singer")))
         assertEquals("Go", LabelTitles.song(listOf("Go - Fake Film", "Fake Actor", "Fake Singer")))
         assertEquals("Fake Song (Live (2023)", LabelTitles.song(listOf("Fake Song (Live (2023) - Fake Film", "Fake Actor", "Fake Singer")))
+        assertEquals("Fake Song (Live - 2023)", LabelTitles.song(listOf("Fake Song (Live - 2023) - Fake Film", "Fake Actor", "Fake Singer")))
+        assertNull(LabelTitles.song(listOf(" - Fake Film", "Fake Actor", "Fake Singer")))
         assertNull(LabelTitles.song(listOf("Fake Song (Live - 2023)", "Fake Film", "Fake Singer")))
         assertNull(LabelTitles.song(listOf("Fake Song (Live - )", "Fake Film", "Fake Singer")))
         assertNull(LabelTitles.song(listOf("Fake Song", "Fake Film", "Fake Singer")))
+    }
+
+    @Test
+    fun anArtistsOwnMultiPartUploadStillSplitsAtItsDash() {
+        for (channel in listOf("Fake Band", "Fake BandVEVO")) {
+            val video = checkNotNull(MetadataParsers.youtubeVideo("Fake Band - Fake Song | Live Session | Fake Venue", channel))
+            assertEquals("Fake Song | Live Session | Fake Venue", video.title)
+            assertEquals("Fake Band", video.artist)
+        }
     }
 
     @Test
