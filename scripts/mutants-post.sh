@@ -53,7 +53,7 @@ if [ -z "$issue" ]; then
   [ "$has_findings" = true ] || exit 0
   # A run reports only its quarter of the parts. Until the new issue has a report for every part, a part's newest one
   # is in the issue closed before it, so the new issue says where.
-  earlier=$(gh issue list --state closed --search 'in:title "Missed mutants"' --json number --jq '.[0].number // empty')
+  earlier=$(gh issue list --state closed --search 'in:title "Missed mutants" sort:created-desc' --json number --jq '.[0].number // empty')
   if [ -n "$earlier" ]; then
     printf 'Each weekly run reports a quarter of the parts. A part with no report here yet has its newest one in #%s.\n' "$earlier" > "$pieces/opening"
     url=$(gh issue create --title 'Missed mutants' --body-file "$pieces/opening")

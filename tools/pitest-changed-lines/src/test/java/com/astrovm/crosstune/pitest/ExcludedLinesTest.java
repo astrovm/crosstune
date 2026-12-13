@@ -108,7 +108,7 @@ public class ExcludedLinesTest {
         {"Readings.kt", "1384", "if (rest.text.isNotEmpty()) out += rest"},
         {"Readings.kt", "1981", "at = maxOf(match.end, at + 1)"},
         {"Readings.kt", "2277", "piece.surface.all { it in 'ぁ'..'ん' }"},
-        {"Readings.kt", "2278", "for (count in suffix.size downTo 1) {"},
+        {"Readings.kt", "2278", "for (from in suffix.indices) {"},
         {"Readings.kt", "3561", "val end = maxOf(afterLongMarks(hira, i + 1), i + 1)"},
         {"Readings.kt", "2290", "val lowest = candidates.minOfOrNull { it.second }"},
         {"Readings.kt", "2603", "over.length > 1 && over.last() == 'れ' && after == 'る'"},

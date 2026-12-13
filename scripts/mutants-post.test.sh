@@ -8,7 +8,8 @@ mkdir "$work/bin"
 cat > "$work/bin/gh" <<'FAKE'
 #!/usr/bin/env bash
 case "$1 $2" in
-  "issue list") state=open; [[ " $* " == *" --state closed "* ]] && state=closed; [ -f "$FAKE/$state" ] && cat "$FAKE/$state"; exit 0 ;;
+  # Closed issues come newest first only when asked: GitHub's search orders by best match.
+  "issue list") state=open; [[ " $* " == *" --state closed "* ]] && { state=closed; [[ "$*" == *"sort:created-desc"* ]] || exit 0; }; [ -f "$FAKE/$state" ] && cat "$FAKE/$state"; exit 0 ;;
   "issue create") while [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$FAKE/post-$(ls "$FAKE" | grep -c post-)"; shift; done; echo "https://github.com/o/r/issues/77"; touch "$FAKE/created" ;;
   "issue comment") n=$3; while [ $# -gt 0 ]; do [ "$1" = --body-file ] && cp "$2" "$FAKE/post-$(ls "$FAKE" | grep -c post-)"; shift; done; echo "$n" >> "$FAKE/commented" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;

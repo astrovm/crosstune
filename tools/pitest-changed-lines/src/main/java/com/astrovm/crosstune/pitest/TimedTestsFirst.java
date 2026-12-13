@@ -29,9 +29,11 @@ import org.pitest.mutationtest.build.TestPrioritiserFactory;
  * Runs a test that fails on its own time limit before the other tests that reach a mutant, which keep PIT's order, the
  * fastest first. A change that loops for good then fails that test in seconds, and PIT counts it caught; run first by any
  * other test, it waits out PIT's far longer limit, and PIT counts it timed out, which the weekly run reports as lived.
- * A test's limit stops a loop when its class has a {@code Timeout} rule, or its JUnit 4 {@code @Test} gives a timeout and
- * Robolectric doesn't run it. Robolectric's runner only interrupts a test past that timeout, which ends a wait but not a
- * loop, so those tests run next, and the tests with no limit last.
+ * A test's limit fails a test that loops when its class has a {@code Timeout} rule, or its JUnit 4 {@code @Test} gives a
+ * timeout and Robolectric doesn't run it. Robolectric's runner only interrupts a test past that timeout, which ends a wait
+ * but not a loop, so those tests run next, and the tests with no limit last. A failed test's loop still runs on, in the
+ * background of the same minion, as Java can't stop a thread: so a loop a change can make is best written to end or fail
+ * on its own.
  */
 public final class TimedTestsFirst implements TestPrioritiserFactory {
 
@@ -64,7 +66,7 @@ public final class TimedTestsFirst implements TestPrioritiserFactory {
             this.classes = classes;
         }
 
-        /** 0 when the test's limit stops a loop, 1 when it only ends a wait, and 2 when it has none. */
+        /** 0 when the test's limit fails a test that loops, 1 when it only ends a wait, and 2 when it has none. */
         synchronized int group(TestInfo test) {
             String owner = TestInfo.toDefiningClassName().apply(test).asJavaName();
             Timed timed = read.computeIfAbsent(owner, name -> classes.apply(name).map(Timed::of).orElse(Timed.NONE));

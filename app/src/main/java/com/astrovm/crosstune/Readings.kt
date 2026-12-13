@@ -2275,8 +2275,8 @@ internal object Readings {
     private fun voicedTariStem(pieces: List<Piece>): Pair<Int, String>? {
         if (pieces.lastOrNull()?.surface?.endsWith('ん') != true || pieces.last().kind == "動詞") return null
         val suffix = pieces.takeLastWhile { piece -> piece.kind != "動詞" && piece.surface.all { it in 'ぁ'..'ん' } }
-        for (count in suffix.size downTo 1) {
-            val stem = suffix.takeLast(count).joinToString("") { it.surface }
+        for (from in suffix.indices) {
+            val stem = suffix.drop(from).joinToString("") { it.surface }
             if (stem.length < 2) continue
             val candidates = "むぶぬ".mapNotNull { ending ->
                 val base = stem.dropLast(1) + ending
@@ -2288,7 +2288,7 @@ internal object Readings {
                 cost?.let { base to it }
             }
             val lowest = candidates.minOfOrNull { it.second } ?: continue
-            return count to (candidates.filter { it.second == lowest }.singleOrNull()?.first ?: stem)
+            return suffix.size - from to (candidates.filter { it.second == lowest }.singleOrNull()?.first ?: stem)
         }
         return null
     }

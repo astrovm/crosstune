@@ -497,7 +497,7 @@ SongNames.kt:1247-1261 SongNames$RecordingNotes::<init>	1261	changed conditional
 SongNames.kt:1253-1253 SongNames$RecordingNotes::languageUnknown_delegate$lambda$0	1253	Replaced integer addition with subtraction	1
 SongNames.kt:1272-1272 SongNames$RecordingNotes::<init>	1272	Replaced integer addition with subtraction	1
 SongNames.kt:128-128 SongNames::beginsWith	128	replaced boolean return with true for com/astrovm/crosstune/SongNames::beginsWith	1
-SongNames.kt:1317-1317 SongNames$RecordingNotes::location	1317	Replaced integer addition with subtraction	2
+SongNames.kt:1317-1317 SongNames$RecordingNotes::location	1317	Replaced integer addition with subtraction	1
 SongNames.kt:1317-1317 SongNames$RecordingNotes::location	1317	changed conditional boundary	1
 SongNames.kt:1322-1322 SongNames$RecordingNotes::descriptor	1322	changed conditional boundary	1
 SongNames.kt:1336-1336 SongNames$RecordingNotes::language	1336	changed conditional boundary	1

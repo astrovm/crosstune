@@ -563,9 +563,11 @@ public class ChangedLinesFactoryTest {
             {radio, "RadioGarden.kt", "isLetter", boundary, 181, 5, false},
             {radio, "RadioGarden.kt", "isKana", negated, 181, 5, false},
             {radio, "RadioGarden.kt", "isKana", boundary, 180, 5, false},
-            {notes, "SongNames.kt", "location", boundary, 1317, 1, true},
-            {notes, "SongNames.kt", "location", added, 1317, 1, true},
-            {notes, "SongNames.kt", "location", negated, 1317, 1, false},
+            {notes, "SongNames.kt", "location", boundary, 1317, 7, true},
+            {notes, "SongNames.kt", "location", added, 1317, 5, true},
+            {notes, "SongNames.kt", "location", added, 1317, 12, false},
+            {notes, "SongNames.kt", "location", boundary, 1317, 14, false},
+            {notes, "SongNames.kt", "location", negated, 1317, 7, false},
             {notes, "SongNames.kt", "location", boundary, 1318, 1, false},
             {notes, "SongNames.kt", "descriptor", boundary, 1322, 1, true},
             {notes, "SongNames.kt", "descriptor", negated, 1322, 1, false},
@@ -669,9 +671,9 @@ public class ChangedLinesFactoryTest {
         assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3561, 183)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", boundary, 3561, 187)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3562, 187)));
-        // Only the loop's end on this line, where a count of 0 tries an empty stem that is skipped.
-        assertTrue(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2278, 237)));
-        assertFalse(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2278, 236)));
+        // Only the loop's end on this line, where one more pass tries an empty stem that is skipped.
+        assertTrue(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2278, 241)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2278, 237)));
         assertTrue(AppMutationExclusions.matches(reading(readings, "longMarkLookup", boundary, 810, 200)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "longMarkLookup", boundary, 810, 196)));
         // Another class in the file, and another method, keep theirs.

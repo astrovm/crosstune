@@ -280,7 +280,7 @@ final class AppMutationExclusions {
         place("Readings.kt", "Readings", "shiftedRead", 1981, "at = maxOf(match.end, at + 1)", "99ab39c4ef0d"),
         place("Readings.kt", "Readings", "spelled", 1213, 1216, "val there = spelling.getOrElse(at) { ' ' }", "kana == 'ー' && out.isNotEmpty() -> LONG[romaji(out.last().to", "3773b29c6ab1"),
         place("Readings.kt", "Readings", "stemOfVerb", 2727, "private fun stemOfVerb(stem: Piece, next: Piece) = stem.kind", "f139c521de2e"),
-        place("Readings.kt", "Readings", "voicedTariStem", 2277, 2290, "val suffix = pieces.takeLastWhile { piece -> piece.kind != \"", "val lowest = candidates.minOfOrNull { it.second } ?: continu", "42e77496716c"),
+        place("Readings.kt", "Readings", "voicedTariStem", 2277, 2290, "val suffix = pieces.takeLastWhile { piece -> piece.kind != \"", "val lowest = candidates.minOfOrNull { it.second } ?: continu", "da6dfd766ba7"),
         place("Readings.kt", "Readings", "withGiven", 1379, 1384, "val cut = reading.end - at - (part.text.length - rest.text.l", "if (rest.text.isNotEmpty()) out += rest", "16c939286639"),
         place("Readings.kt", "Readings", "writtenToday", 1033, "return (maxOf(0, at - longest + 1)..at).any { from ->", "368651e6beba"),
         place("ReminderBell.kt", "ReminderBellKt", "ReminderBell$lambda$6", 77, 78, "AppIcon(icon, contentDescription = null, modifier = Modifier", "Spacer(Modifier.width(8.dp))", "384f9f44cd59"),
@@ -529,8 +529,8 @@ final class AppMutationExclusions {
             case "longMarkLookup" -> change.equals(boundary) && line == 810 && index == 200;
             // A piece with ぁ or ゔ only adds stems that hold them, and no IPADIC verb whose reading ends in ム, ブ or ヌ holds
             // ァ or ヴ: of all 104 such spellings in its readings, none is one known verb. And of costs as low, either is.
-            // The loop also run for a count of 0 tries a stem of no pieces, which is shorter than 2 and skipped.
-            case "voicedTariStem" -> change.equals(boundary) && (line == 2277 || line == 2290 || line == 2278 && index == 237);
+            // The loop also run from suffix.size takes a stem of no pieces, which is shorter than 2 and skipped.
+            case "voicedTariStem" -> change.equals(boundary) && (line == 2277 || line == 2290 || line == 2278 && index == 241);
             // A walk's step is one at least, so a change that stops it ends in a wrong reading rather than a loop. A shifted
             // word ends past where it starts, a whole one at its last piece + 1 and one with particles at its last piece +
             // the pieces they take, at least 1, so one less than the start is never the larger.
@@ -569,7 +569,8 @@ final class AppMutationExclusions {
             return switch (method) {
                 // A lead, and the marks and years before it, are known words, and so is a place. With one word after the
                 // lead or none, as many words are unknown at the note's end as at its start, which is asked before this.
-                case "location" -> line == 1317 && (change.equals(boundary) || change.equals("Replaced integer addition with subtraction"));
+                // Only `lead + 2 < end`: which word is read as a place, at lead + 1, does tell.
+                case "location" -> line == 1317 && (change.equals(boundary) && index == 7 || change.equals("Replaced integer addition with subtraction") && index == 5);
                 // A note's last word that's also its first is one of NOTE_ENDS, which holds no word of NOTE_DESCRIPTORS,
                 // and a possessive's owner comes before it.
                 case "descriptor" -> change.equals(boundary) && line == 1322;
