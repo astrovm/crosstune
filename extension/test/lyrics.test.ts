@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findLyrics, parseLrc, type Lyrics, type Song } from "../src/lyrics.ts";
-import { artistInside, artistNames, bandName, leadArtist, wholeArtist } from "../src/names.ts";
+import { artistInside, artistNames, artists, bandName, creditsArtist, leadArtist, wholeArtist } from "../src/names.ts";
 import { fixture, internet, type Answer, type Internet } from "./support.ts";
 
 const LRCLIB = "https://lrclib.net/api/search";
@@ -745,4 +745,14 @@ test("the article and guest can appear on either side of a band comparison", () 
   assert.equal(leadArtist("Alpha ( feat. Guest)"), "Alpha");
   assert.equal(leadArtist("Alpha (US)(feat. Guest)"), "Alpha (US)");
   assert.equal(leadArtist("Alpha (feat. Guest"), undefined);
+});
+
+test("the artist list keeps literal names unless the credit includes a protected band", () => {
+  assert.deepEqual([...artists("Corvo with Lantern")], ["corvowithlantern"]);
+  assert.deepEqual([...artists("AC/DC with Lantern")], ["acdc", "lantern", "acdcwithlantern"]);
+  assert.equal(creditsArtist("Corvo feat. AC/DC", "acdc"), true);
+  assert.equal(creditsArtist("Corvo feat. AC/DC", "dc"), false);
+  assert.equal(artistInside("The Al & Bo feat. Q", "AlBo feat. V"), true);
+  assert.equal(artistInside("AlBo feat. V", "The Al & Bo feat. Q"), true);
+  assert.equal(artistInside("The Al & Bo feat. Q", "Al & Bo feat. V"), true);
 });

@@ -2165,3 +2165,25 @@ test("a guest's TIDAL release alone cannot stand in for the known band", async (
       { kind: "missing" }, type);
   }
 });
+
+test("TIDAL spends the three lookups on a known band's credits before the solo releases", async () => {
+  const apis = fixtureApis();
+  const row = (id: number, name: string) => ({ id, isrc: String(id), title: "Record", artist: { name }, artists: [{ name }] });
+  const member = row(1, "DC");
+  const band = row(4, "AC/DC feat. Guest");
+  const asked: string[] = [];
+  const lookup = async (code: string) => {
+    asked.push(code);
+    return [code === "4" ? band : member];
+  };
+  apis.tidalTracksByIsrc = lookup;
+  apis.tidalAlbumsByUpc = lookup;
+  apis.deezer = async (path) => ({ upc: path.split("/")[1] });
+  for (const type of ["track", "album"] as const) {
+    asked.length = 0;
+    apis.deezerSearch = async () => [member, row(2, "AC"), row(3, "DC"), row(4, "AC/DC×Guest")];
+    assert.deepEqual(await lookFor("tidal", { type, title: "Record", artist: "AC/DC" }, apis),
+      { kind: "found", url: `https://tidal.com/browse/${type}/4` });
+    assert.deepEqual(asked, ["4"]);
+  }
+});
