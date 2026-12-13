@@ -1,0 +1,19 @@
+// Keeps test worker JVMs within a small Apple Silicon box without changing app/build.gradle.kts
+// or global fork counts on other machines (Issue #936).
+gradle.projectsEvaluated {
+    allprojects { proj ->
+        proj.tasks.withType(Test).configureEach { t ->
+            if (t.name != "growthTests") {
+                t.maxHeapSize = "1408m"
+                t.maxParallelForks = 1
+                t.forkEvery = 10L
+                t.jvmArgs(
+                    "-XX:+UseSerialGC",
+                    "-XX:MaxHeapFreeRatio=20",
+                    "-XX:MinHeapFreeRatio=10",
+                    "-XX:ReservedCodeCacheSize=64m",
+                )
+            }
+        }
+    }
+}

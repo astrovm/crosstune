@@ -62,6 +62,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -958,19 +959,105 @@ def hiragana(text):
 
 
 VOWEL_ROWS = {v: set(row) for v, row in {
-    "あ": "あかがさざただなはばぱまやゃらわぁ", "い": "いきぎしじちぢにひびぴみりぃ", "う": "うくぐすずつづぬふぶぷむゆゅるぅ",
-    "え": "えけげせぜてでねへべぺめれぇ", "お": "おこごそぞとどのほぼぽもよょろをぉ"}.items()}
+    "あ": "あかがさざただなはばぱまやゃらわゎゕぁヷ", "い": "いきぎしじちぢにひびぴみりぃゐヸ", "う": "うくぐすずつづぬふぶぷむゆゅるぅゔ",
+    "え": "えけげせぜてでねへべぺめれゖぇゑヹ", "お": "おこごそぞとどのほぼぽもよょろをぉヺ"}.items()}
+
+
+# What lyrics write for a long mark besides ー, as ReadingMeanings reads them: after a kana that is a letter, or after a long
+# mark, and not between two words, where a 〜 is a range or decoration.
+LONG_MARK_LOOKALIKES = "〜～~‐−－―ｰ"
+
+
+def is_kana_letter(c):
+    """A kana that is a letter, as the app's Readings.isKana(c) and c.isLetter(): not ・ ゠ ゛ ゜."""
+    return ("ぁ" <= c <= "ゟ" or "゠" <= c <= "ヿ") and c.isalpha()
+
+
+# ReadingMeanings.drawnOut accepts both spellings of a long o or e, with the more common spelling first.
+SPELLED_AS = {"お": "うお", "え": "いえ"}
+
+
+# Only expand half-width kana. Applying NFKC to the entire line would also rewrite unrelated letters and symbols.
+WIDTH = {chr(code): unicodedata.normalize("NFKC", chr(code)) for code in range(ord("ｦ"), ord("ﾝ") + 1) if chr(code) != "ｰ"}
+MARKS = dict.fromkeys("\u3099゛ﾞ", "\u3099") | dict.fromkeys("\u309a゜ﾟ", "\u309a")
+VOICED_W = dict(zip("わゐゑを", "ヷヸヹヺ"))
+
+
+def joined_kana(text):
+    """Read only marks that form a kana. A separate mark otherwise still interrupts a long vowel."""
+    out = []
+    for c in text:
+        if c in MARKS and out and is_kana_letter(out[-1]):
+            pair = unicodedata.normalize("NFC", out[-1] + MARKS[c])
+            if MARKS[c] == "\u3099" and out[-1] in VOICED_W:
+                pair = VOICED_W[out[-1]]
+            if len(pair) == 1:
+                out[-1] = pair
+                continue
+        out.append(WIDTH.get(c, c))
+    return "".join(out)
+
+
+def long_marked(kana):
+    """[kana] as hiragana, づ and ぢ as ず and じ, and each other long mark as ー where it follows a kana or a long mark."""
+    out = []
+    for c in hiragana(joined_kana(kana)).replace("づ", "ず").replace("ぢ", "じ"):
+        out.append("ー" if c in LONG_MARK_LOOKALIKES and out and is_kana_letter(out[-1]) else c)
+    return "".join(out)
+
+
+def spelled(text, at, last, every_way):
+    """Spell one letter as ReadingMeanings does. The last letter includes spaces and marks that norm drops.
+    After ん, a space or ・ the mark stays ー. After っ it adds nothing. With every_way, try both long o or e spellings."""
+    c = text[at]
+    if c != "ー":
+        return [c]
+    if last == "っ":
+        return [""]
+    vowel = next((v for v, row in VOWEL_ROWS.items() if last in row), None)
+    if vowel is None:
+        return ["ー"]
+    return list(SPELLED_AS.get(vowel, vowel)) if every_way else [vowel]
 
 
 def norm(kana):
-    """Kana as compared: hiragana, a long-vowel mark as the vowel it draws out, づ and ぢ as ず and じ, no spaces or marks."""
-    out = []
-    for c in hiragana(kana).replace("づ", "ず").replace("ぢ", "じ"):
-        if c == "ー" and out:
-            out.append(next((v for v, row in VOWEL_ROWS.items() if out[-1] in row), out[-1]))
-        elif c.isalnum() or c in "ゝゞ":
-            out.append(c)
+    """One spelling for reports. For comparison, same_kana accepts both spellings of long o and e."""
+    text, last, out = long_marked(kana), "", []
+    for at in range(len(text)):
+        (said,) = spelled(text, at, last, False)
+        last = said or last
+        if said.isalnum():
+            out.append(said)
     return "".join(out)
+
+
+def following(text, at, last):
+    """The next letters at this position and where to continue. A skipped space still breaks a long vowel."""
+    while at < len(text):
+        letters = spelled(text, at, last, True)
+        at += 1
+        if letters[0].isalnum():
+            return at, letters
+        last = letters[0] or last
+    return at, []
+
+
+def same_kana(a, b):
+    """Walk both readings together. Only the previous shared letter can change the next long mark.
+    Each spelling consumes the same number of letters, even where お or え gives two choices."""
+    left, right = long_marked(a), long_marked(b)
+    i = j = 0
+    previous = {""}
+    while previous:
+        shared = set()
+        for last in previous:
+            ni, first = following(left, i, last)
+            nj, second = following(right, j, last)
+            if not first or not second:
+                return first == second
+            shared.update(c for c in first if c in second)
+        i, j, previous = ni, nj, shared
+    return False
 
 
 def is_han(c):
@@ -1048,7 +1135,7 @@ def compare_line(line, parts, units):
         if any(is_han(line[i]) and i not in covered for i in range(a, b)):
             continue
         wanted = [their_reading(line, (a, b), (start, end), others, o) for o in options]
-        right = any(norm(w) == norm(kana) for w in wanted)
+        right = any(same_kana(w, kana) for w in wanted)
         out.append((line[a:b], kana, max(wanted, key=len), right, (a, b)))
     return out
 
@@ -1096,11 +1183,11 @@ def cause(word, shown, right, jmdict, line):
         return "numbers and counters"
     listed = jmdict.get(word) if jmdict is not None else None
     if listed is not None:
-        if norm(right) in {norm(k) for k in listed} and norm(shown) in {norm(k) for k in listed}:
+        if any(same_kana(right, k) for k in listed) and any(same_kana(shown, k) for k in listed):
             return "another reading of the same word"
-        if norm(right) in {norm(k) for k in listed}:
+        if any(same_kana(right, k) for k in listed):
             return "wrong reading, dictionary knows the right one"
-    if jmdict is not None and not any(norm(right) in {norm(k) for k in jmdict.get(w, ())} for w in {word, kanji}):
+    if jmdict is not None and not any(same_kana(right, k) for w in {word, kanji} for k in jmdict.get(w, ())):
         return "sung as another word (ruby only)"
     return "other"
 

@@ -265,6 +265,11 @@ class TitlesAgainstMainTest {
                 (asciiForm(reading.title) != reading.title || TitleDelimiters.EM_DASH in reading.title || " – " in reading.title) &&
                     (halves(reading.main(), reading.here()) || halves(reading.here(), reading.main()))
             },
+            // Issue #1353: a multi-part label upload ("Song - Film | Actors | Singers") keeps its full title by the
+            // channel instead of taking the song before the dash for the artist.
+            Better("a multi-part label upload stays whole at its dash", SONGS) { reading ->
+                song(reading.here())?.let(LabelTitles::isMultiPart) == true && halves(reading.here(), reading.main())
+            },
             // "Song[（Acoustic）…Cover】" pairs no bracket with its own kind, so its tag ends at the first that closes, "）",
             // and holds no cover, as main read "Song[(Acoustic)…Cover】": main saw no bracket in "（）". Where this reads no
             // cover in a title's [mainBracketsForm], main read none in it either, measured for every one of them.

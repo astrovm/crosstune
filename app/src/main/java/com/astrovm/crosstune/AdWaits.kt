@@ -41,7 +41,7 @@ internal suspend fun <T : Any> seenAfterAnyAds(ads: Flow<Boolean>, play: HeldPla
 
 /**
  * What the holds of one wait for a song share, from the wait before any ads to the wait after: when the song a hold began
- * with started to play, by [now], so the end of the first wait doesn't start [playBeforePauseMs] over; and whether it
+ * with started to play, by [now], so the second wait counts the time already played; and whether it
  * was [pausedEarly]. Set by [firstHeld].
  */
 internal class HeldPlay<T>(private val now: () -> Long) {
@@ -51,15 +51,16 @@ internal class HeldPlay<T>(private val now: () -> Long) {
 
     private var started: Pair<T, Long>? = null
 
-    /** How long [value] has played: since the hold a wait's end cut off began, if that was [same] song; else none. */
-    fun playedMs(value: T, same: (T, T) -> Boolean): Long {
-        val at = started?.takeIf { same(it.first, value) }?.second ?: now().also { started = value to it }
-        return now() - at
-    }
-
-    /** The song isn't playing any more: a hold after this starts its count again. */
-    fun broke() {
-        started = null
+    /** Record each resume, even if a late pause was allowed to keep the current hold alive. */
+    fun playedMs(value: T, playing: Boolean, same: (T, T) -> Boolean): Long {
+        if (!playing) {
+            started = null
+            return 0L
+        }
+        pausedEarly = false
+        val time = now()
+        val at = started?.takeIf { same(it.first, value) }?.second ?: time.also { started = value to it }
+        return time - at
     }
 }
 
@@ -83,7 +84,7 @@ internal const val START_SONG_MS = MainViewModel.LOAD_SONG_MS + SONG_HELD_MS
  * fails [keeps], differs from the first according to [same], or pauses before [playBeforePauseMs] breaks the hold;
  * that last one is told in [play] until a value plays again. [starts] tells whether a value is playing. Calls
  * [onStarted] and keeps the value that began each hold. A hold of the song an earlier wait's hold was cut off on counts
- * [playBeforePauseMs] from when that one began, see [HeldPlay].
+ * both [ms] and [playBeforePauseMs] from when that one began, see [HeldPlay].
  */
 internal suspend fun <T> Flow<T>.firstHeld(
     ms: Long, keeps: (T) -> Boolean, starts: (T) -> Boolean, same: (T, T) -> Boolean = { _, _ -> true },
@@ -93,14 +94,14 @@ internal suspend fun <T> Flow<T>.firstHeld(
     collect { value ->
         val keepsNow = keeps(value)
         val playing = keepsNow && starts(value)
-        if (playing) play.pausedEarly = false else play.broke()
+        val played = play.playedMs(value, playing, same).coerceIn(0L, ms)
         if (keepsNow && holding?.pausedTooSoon(value, playing, same) == true) play.pausedEarly = true
         if (!keepsNow || holding?.breaksOn(value, playing, same) == true) {
             holding?.job?.cancel()
             holding = null
         }
         if (holding == null && playing) {
-            val beforePause = (playBeforePauseMs - play.playedMs(value, same)).coerceAtLeast(0)
+            val beforePause = (playBeforePauseMs - played).coerceAtLeast(0)
             val next = SongHold(value, canPause = beforePause == 0L)
             onStarted(value)
             launchKept({ job ->
@@ -110,7 +111,7 @@ internal suspend fun <T> Flow<T>.firstHeld(
                 // No wait at all where a pause may end the hold from the start: delay(0) returns at once.
                 delay(beforePause)
                 next.mayPause()
-                delay(ms - beforePause)
+                delay(ms - played - beforePause)
                 send(value)
             }
         }

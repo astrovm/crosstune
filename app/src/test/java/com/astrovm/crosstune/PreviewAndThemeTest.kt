@@ -4,6 +4,19 @@ import android.content.res.Configuration
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import com.astrovm.crosstune.ui.theme.Day
+import com.astrovm.crosstune.ui.theme.DayContainer
+import com.astrovm.crosstune.ui.theme.DayHigh
+import com.astrovm.crosstune.ui.theme.DayHighest
+import com.astrovm.crosstune.ui.theme.DayLow
+import com.astrovm.crosstune.ui.theme.NightContainer
+import com.astrovm.crosstune.ui.theme.NightHigh
+import com.astrovm.crosstune.ui.theme.NightHighest
+import com.astrovm.crosstune.ui.theme.NightLow
+import com.astrovm.crosstune.ui.theme.NightLowest
+import com.astrovm.crosstune.ui.theme.OnDay
+import com.astrovm.crosstune.ui.theme.OnDayVariant
+import com.astrovm.crosstune.ui.theme.OnNight
+import com.astrovm.crosstune.ui.theme.OnNightVariant
 import com.astrovm.crosstune.ui.theme.Palette
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material3.dynamicLightColorScheme
@@ -17,6 +30,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.material3.Text
 import androidx.compose.ui.test.onNodeWithText
 import com.astrovm.crosstune.ui.theme.AppTypography
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -237,7 +251,9 @@ class PreviewAndThemeTest {
         assertEquals(listOf(Color.Black, Day), surfaces.take(2))
     }
 
+    /** From Android 12, the first with wallpaper colors, on. */
     @Test
+    @Config(sdk = [31, 36])
     fun theWallpapersColorsAreAndroidsOwn() {
         val colors = mutableListOf<Color>()
         lateinit var expected: List<Color>
@@ -249,6 +265,7 @@ class PreviewAndThemeTest {
         }
         composeRule.waitForIdle()
         assertEquals(expected, colors.take(2))
+        assertTrue("Android's own colors, not the logo's: $colors", VioletLight !in colors && Violet !in colors)
     }
 
     @Test
@@ -280,5 +297,92 @@ class PreviewAndThemeTest {
 
         assertEquals(2, parentCompositions)
         assertEquals(1, themeContentCompositions)
+    }
+
+    @Test
+    fun aPaletteChangedAloneRecolorsTheTheme() {
+        var palette by mutableStateOf(Palette.VIOLET)
+        val primaries = mutableListOf<Color>()
+        composeRule.setContent {
+            CrosstuneTheme(darkTheme = true, palette = palette) { primaries += MaterialTheme.colorScheme.primary }
+        }
+        composeRule.waitForIdle()
+
+        palette = Palette.OCEAN
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(Palette.VIOLET.dark.primary, Palette.OCEAN.dark.primary), primaries)
+    }
+
+    @Test
+    fun pureBlackChangedAloneTurnsTheDarkGroundsBlackAndBack() {
+        var black by mutableStateOf(false)
+        val surfaces = mutableListOf<Color>()
+        composeRule.setContent {
+            CrosstuneTheme(darkTheme = true, pureBlack = black) { surfaces += MaterialTheme.colorScheme.surface }
+        }
+        composeRule.waitForIdle()
+
+        black = true
+        composeRule.waitForIdle()
+        black = false
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(Night, Color.Black, Night), surfaces)
+    }
+
+    /** Made at one place in the code: to Compose, the same composable lambda each time, with other words in it. */
+    private fun shows(text: String): @Composable () -> Unit = { Text(text) }
+
+    @Test
+    fun whatTheThemeIsGivenToShowAloneIsShown() {
+        var content by mutableStateOf(shows("First"))
+        composeRule.setContent { CrosstuneTheme(darkTheme = false, content = content) }
+        composeRule.onNodeWithText("First").assertExists()
+
+        content = shows("Second")
+
+        composeRule.onNodeWithText("Second").assertExists()
+        composeRule.onNodeWithText("First").assertDoesNotExist()
+    }
+
+    @Test
+    fun aThemeLeftToFollowTheSystemFollowsItsNightModeWhenNothingAboveItIsDrawnAgain() {
+        var night by mutableStateOf(false)
+        val primaries = mutableListOf<Color>()
+        // Made once, so a change of night mode reaches the theme, which reads it, and not the code that calls it.
+        val themed: @Composable () -> Unit = { CrosstuneTheme { primaries += MaterialTheme.colorScheme.primary } }
+        composeRule.setContent {
+            val configuration = Configuration(LocalConfiguration.current).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                    if (night) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+            }
+            CompositionLocalProvider(LocalConfiguration provides configuration, content = themed)
+        }
+        composeRule.waitForIdle()
+
+        night = true
+        composeRule.waitForIdle()
+        night = false
+        composeRule.waitForIdle()
+
+        assertEquals(listOf(Violet, VioletLight, Violet), primaries)
+    }
+
+    @Test
+    fun theNightAndDayTonesStepAwayFromTheirGroundAndKeepTheirTextReadable() {
+        // From the lowest container to the highest, around the ground itself: a step lighter each at night, darker by day.
+        val night = listOf(NightLowest, Night, NightLow, NightContainer, NightHigh, NightHighest)
+        val day = listOf(Color.White, Day, DayLow, DayContainer, DayHigh, DayHighest)
+        night.forEach { tone ->
+            assertReadable(OnNight, tone)
+            assertReadable(OnNightVariant, tone)
+        }
+        day.forEach { tone ->
+            assertReadable(OnDay, tone)
+            assertReadable(OnDayVariant, tone)
+        }
+        assertTrue("Night tones $night", night.zipWithNext().all { (lower, higher) -> lower.luminance() < higher.luminance() })
+        assertTrue("Day tones $day", day.zipWithNext().all { (lower, higher) -> lower.luminance() > higher.luminance() })
     }
 }

@@ -5698,7 +5698,7 @@ internal class MainViewModel(
     /** The speech model isn't wanted for now. */
     fun closeSingingModel() {
         modelClosed = true
-        singingModelJob?.cancel()
+        singingModelJob?.cancel(ModelDownloadDismissed())
         singingModelJob = null
         modelFetch = null
         uiState = uiState.copy(singingModel = null)

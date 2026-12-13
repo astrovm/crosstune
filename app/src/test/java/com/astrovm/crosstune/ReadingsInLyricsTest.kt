@@ -117,6 +117,16 @@ class ReadingsInLyricsTest {
     }
 
     @Test
+    fun theWordCardLooksUpTheWholePriceWithItsDecimalAndCounter() {
+        // Joining ﾊ and ﾟ for the dictionary must not move the link off the last letter of the price.
+        lyricsText = "ﾊﾟﾝの値段は１，２３４．５円\nいくらかな"
+        openSong()
+        openWord("ﾊﾟﾝの値段は１，２３４．５円", "１，２３４．５円", rubyPiece = "円")
+        waitUntil { composeRule.onAllNodes(hasText("1,234．5en")).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil { composeRule.onAllNodes(hasText("[1234.5円]")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
     fun theCopulaIsATappableWordInLyrics() {
         lyricsText = "無駄だから\n時代ですから"
         openSong()

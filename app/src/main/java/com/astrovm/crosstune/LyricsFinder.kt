@@ -1268,11 +1268,11 @@ internal class LyricsFinder(
      */
     private suspend fun labelSong(metadata: MusicMetadata, timeoutMs: Long): Lyrics.Found? {
         val parts = LabelTitles.parts(metadata.title)
-        val song = parts.takeIf { it.size > 1 }?.let { LabelTitles.song(it.first()) } ?: return null
+        val song = LabelTitles.song(parts) ?: return null
         val named = { name: String -> SongNames.artists(name).isNotEmpty() }
         val player = listOf(metadata.artist).filter(named)
         val others = parts.drop(1).filter { part -> named(part) && player.none { SongNames.normalize(part) == SongNames.normalize(it) } }
-        val artists = player + others.take(MAX_TITLE_PARTS)
+        val artists = player + others.take(MAX_LABEL_CREDITS)
         return artists.firstNotNullOfOrNull { artist -> fromYouTubeMusic(metadata.copy(title = song, artist = artist, url = null, recordingId = null), timeoutMs) }
     }
 
@@ -2358,6 +2358,7 @@ internal class LyricsFinder(
 
         /** How many of a title's other parts are asked about with its first, as its artist; the song's singers come early. */
         private const val MAX_TITLE_PARTS = 3
+        private const val MAX_LABEL_CREDITS = 4
 
         const val ITUNES_SEARCH_URL = "https://itunes.apple.com/search"
         const val ITUNES_LOOKUP_URL = "https://itunes.apple.com/lookup"

@@ -3063,6 +3063,7 @@ class ReadingsTest {
         val lines = mapOf(
             "あっ あっ" to "a a", "あっあっ" to "a a", "きゃっ きゃっ" to "kya kya", "きゃっきゃっ" to "kyakkya",
             "がっ ちゃ" to "ga cha", "ヤッ た" to "ya ta", "ヤッた" to "yatta",
+            "あっ1,234円" to "a 1,234en",
         )
         for ((line, typed) in lines) {
             assertEquals(line, typed, Readings.of(listOf(line), Script.JAPANESE).single().typed)
@@ -3504,6 +3505,280 @@ class ReadingsTest {
         // The lyric's words are the ones it has, as the dictionary splits what is around them.
         assertEquals("matte itanda yo", line("待つてゐたんだよ").romanized)
         assertEquals(listOf("kyoo", "ame"), line("けふ 雨").romanized.split(" ").map { it.replace("kyou", "kyoo") }.take(2))
+    }
+
+    @Test
+    fun spacingMarksReadWithTheirKanaButNeverRewriteTheLine() {
+        fun checkLines() {
+            for ((text, expected) in listOf("君か゛好き" to "kimi ga suki", "は゜ん" to "pan", "ﾊﾟﾝ" to "pan", "ｶﾞｰﾙ" to "gaaru")) {
+                val line = Readings.of(listOf(text), Script.JAPANESE).single()
+                assertEquals(text, line.parts.joinToString("") { it.text })
+                assertEquals(text, expected, line.romanized)
+                assertEquals(text, expected, line.typed)
+                val words = Readings.words(text, Script.JAPANESE)
+                assertEquals(text, words.joinToString("") { it.text })
+                assertEquals(text, expected, words.joinToString(" ") { it.romanized.orEmpty() })
+            }
+        }
+        checkLines()
+        TestUniDic.reading(::checkLines)
+        assertEquals(Script.JAPANESE, Readings.scriptOf(listOf("ｶﾞｰﾙ")))
+        assertEquals("がーる", "ｶﾞｰﾙ".inHiragana(true))
+        assertEquals("ｶﾞｰﾙ", "ｶﾞｰﾙ".inHiragana(false))
+    }
+
+    @Test
+    fun halfWidthKanaKeepTheNextWordsReadingAndBoundary() {
+        val cases = listOf(
+            Triple("食べるーけど", "食べるｰけど", "taberuu kedo"),
+            Triple("食べるーーけど", "食べるｰｰけど", "taberuuu kedo"),
+            Triple("サーバー側", "ｻｰﾊﾞｰ側", "saabaagawa"),
+            Triple("ソファ側", "ｿﾌｧ側", "sofagawa"),
+            Triple("ダンサー手を上げる", "ﾀﾞﾝｻｰ手を上げる", "dansaa te o ageru"),
+            Triple("ファン手を振る", "ﾌｧﾝ手を振る", "fan te o furu"),
+            Triple("コーヒー印", "ｺｰﾋｰ印", "koohii jirushi"),
+            Triple("ハート印", "ﾊｰﾄ印", "haato jirushi"),
+            Triple("サーバー君", "ｻｰﾊﾞｰ君", "saabaakun")
+        )
+        fun check() {
+            for ((wide, narrow, romaji) in cases) {
+                val expected = reading(wide)
+                val line = reading(narrow)
+                assertEquals(wide, romaji, expected.romanized)
+                assertEquals(narrow, expected.reading, line.reading)
+                assertEquals(narrow, expected.romanized, line.romanized)
+                assertEquals(narrow, expected.typed, line.typed)
+                assertEquals(narrow, narrow, line.parts.joinToString("") { it.text })
+                val words = Readings.words(narrow, Script.JAPANESE)
+                assertEquals(narrow, narrow, words.joinToString("") { it.text })
+                assertEquals(narrow, Readings.words(wide, Script.JAPANESE).map { it.romanized }, words.map { it.romanized })
+            }
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun halfWidthKanaAndMarkBoundsStayExact() {
+        assertTrue(Readings.isKana('ｦ'))
+        assertTrue(Readings.isKana('ﾝ'))
+        assertFalse(Readings.isKana('･'))
+        assertFalse(Readings.isKana('ﾞ'))
+        assertNull(Readings.joinedMarks("あ"))
+        assertNull(Readings.joinedMarks("ゝ"))
+        assertNull(Readings.joinedMarks("\uFFA0"))
+        assertEquals("ヲ", Readings.joinedKana("ｦ"))
+        assertEquals("ﾞ", Readings.joinedKana("ﾞ"))
+        // Voiced w-row katakana are valid sung readings; a middle dot next to them is not.
+        val base = Readings.of(listOf("空"), Script.JAPANESE)
+        assertEquals("ヷ", Readings.corrected(base, listOf(ReadingFix(0, "空", "ヷ", Reader.SUNG))).single().reading)
+        assertEquals("そら", Readings.corrected(base, listOf(ReadingFix(0, "空", "そら・", Reader.SUNG))).single().reading)
+    }
+
+    @Test
+    fun aMarkWithNoVoicedKanaStaysOnTheLetterThatWasTapped() {
+        fun checkLines() {
+            for (kana in "あんア") {
+                val pair = "$kana\u3099"
+                val text = pair.repeat(3)
+                val line = Readings.of(listOf(text), Script.JAPANESE).single()
+                assertEquals(text, line.parts.joinToString("") { it.text })
+                val words = Readings.words(text, Script.JAPANESE)
+                assertEquals(text, words.joinToString("") { it.text })
+                assertTrue(words.toString(), words.all { it.text == pair.repeat(it.text.length / 2) })
+                val latin = if (kana == 'ん') "nnn" else "aaa"
+                assertEquals(latin, line.romanized)
+                assertEquals(latin, line.typed)
+                assertEquals(latin, words.joinToString("") { it.romanized.orEmpty() })
+            }
+            for (text in listOf("ﾞ", "ﾞ君", "ﾟ君", "゛君", "A゜君", "あ゛", "あ゜", "゛", "か゛゛", "😀゛君", "\u3099君", "君か゛好き（すき）")) {
+                val line = Readings.of(listOf(text), Script.JAPANESE).single()
+                assertEquals(text, line.parts.joinToString("") { it.text })
+                assertTrue(Readings.words(text, Script.JAPANESE).none { it.text.first() in "ﾞﾟ゛゜\u3099\u309a" })
+            }
+        }
+        checkLines()
+        TestUniDic.reading(::checkLines)
+        for ((text, latin) in listOf("あ゛" to "a゛", "A゜" to "A゜", "゛" to "゛")) assertEquals(latin, Readings.romaji(text))
+    }
+
+    @Test
+    fun bracketReadingsAndCorrectionsKeepTheirOriginalLettersAndTaps() {
+        fun check() {
+            for (sound in listOf("ほ〜", "ﾎｰ", "ほー")) {
+                val text = "君か゛好き 方（$sound）"
+                val line = Readings.of(listOf(text), Script.JAPANESE).single()
+                assertEquals(text, line.parts.joinToString("") { it.text })
+                assertEquals(text, "kimi ga suki hoo", line.romanized)
+                assertEquals(text, "hoo", Readings.words(text, Script.JAPANESE).last().romanized)
+                val parts = listOf(Ruby("方", sound, Reader.SUNG))
+                val word = Readings.asShown(Readings.words("方", Script.JAPANESE), parts).single()
+                assertEquals("hoo", word.romanized)
+                assertEquals("hoo", word.typed)
+                assertEquals("hoo", Readings.readAs(parts).romanized)
+            }
+            for ((reading, latin) in listOf("ほ゛〜" to "boo", "ほ\u3099〜" to "boo", "ﾎﾞ〜" to "boo", "ヰ゛〜" to "vii", "ヱ゛〜" to "vee")) {
+                val parts = listOf(Ruby("方", reading, Reader.SUNG))
+                val word = Readings.asShown(Readings.words("方", Script.JAPANESE), parts).single()
+                val line = Readings.readAs(parts)
+                assertEquals(reading, latin, line.romanized)
+                assertEquals(reading, latin, line.typed)
+                assertEquals(reading, latin, word.romanized)
+                assertEquals(reading, latin, word.typed)
+            }
+            val text = "字（ほ\u3099う）と字（ﾊﾟﾝ）"
+            val line = Readings.of(listOf(text), Script.JAPANESE).single()
+            assertEquals(text, line.parts.joinToString("") { it.text })
+            assertEquals(listOf("ぼう", "ぱん"), line.parts.mapNotNull { it.reading })
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun aLongMarkOnlyDrawsOutTheVowelRightBeforeIt() {
+        assertEquals("ｰｰ〜", Readings.readingKana("ｰｰ〜"))
+        // The first character after the half-width voicing marks belongs to Hangul.
+        assertEquals("\uffa0", Readings.hiragana("\uffa0"))
+        assertEquals("hon", Readings.romaji("ほんー"))
+        assertEquals("ho ", Readings.romaji("ほ・ー"))
+        assertEquals("kee", Readings.romaji("ヶー"))
+        fun check() {
+            for (text in listOf("か゛ー", "か\u3099ー", "ｶﾞｰ")) {
+                val line = Readings.of(listOf(text), Script.JAPANESE).single()
+                assertEquals(text, "gaa", line.romanized)
+                val word = Readings.words(text, Script.JAPANESE).single()
+                assertEquals(text, word.text)
+                assertEquals("gaa", word.romanized)
+                assertEquals("gaa", word.typed)
+            }
+            val line = Readings.of(listOf("字"), Script.JAPANESE)
+            val fixed = Readings.corrected(line, listOf(ReadingFix(0, "字", "ゐ゛〜", Reader.SUNG))).single()
+            assertEquals("ヸー", fixed.reading)
+            assertEquals("vii", fixed.romanized)
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun onlyKanaAreNormalizedAndOnlyWhereTheyAreRead() {
+        val lines = listOf("ｶﾞｰﾙ", "ﾊﾟﾝ", "か゛", "ほﾟ", "ハ\u309a", "ゐ゛", "ヾ", "ａ㍻", "😀゛", "ｰ", "～ｰ", "aｰ", "・ｰ", "んｰ", "カｰｰ")
+        assertEquals(listOf("がーる", "ぱん", "が", "ぽ", "ぱ", "ヸ", "ヾ", "ａ㍻", "😀゛", "ｰ", "～ｰ", "aｰ", "・ｰ", "んー", "かーー"),
+            lines.map { it.inHiragana(true) })
+        // A lyric can have several spellings in one line. Every part belongs to the original text.
+        val random = kotlin.random.Random(1572)
+        val pieces = listOf("君", "ん", "あ", "ー", "ﾎ", "ﾝ", "ﾞ", "ﾟ", "は", "゛", "゜", "\u3099", "\u309a", "😀", "A", " ", "・")
+        val samples = List(50) { List(8) { pieces.random(random) }.joinToString("") }
+        fun checkLines() {
+            for (text in samples) {
+                val line = Readings.of(listOf(text), Script.JAPANESE).single()
+                assertEquals(text, line.parts.joinToString("") { it.text })
+                var at = 0
+                for (word in Readings.words(text, Script.JAPANESE)) {
+                    val start = text.indexOf(word.text, at)
+                    assertTrue("$text $word", start >= at)
+                    at = start + word.text.length
+                }
+            }
+        }
+        checkLines()
+        TestUniDic.reading(::checkLines)
+    }
+
+    @Test
+    fun theOldKanaWiAndWeAreLatinLettersInBothRomaji() {
+        // Said い and え today, they're i and e, as said and as typed.
+        val kana = listOf("ゐ" to "i", "ヰ" to "i", "ゑ" to "e", "ヱ" to "e", "まゐる" to "mairu", "んゐ" to "n'i", "んゑ" to "n'e") +
+            // A small kana or a long mark after them reads as it does after い and え.
+            listOf("ヰィ" to "ii", "ヱェ" to "ee", "ヰー" to "ii", "ゑー" to "ee", "ゐぃ" to "ii") +
+            // Voiced, they're vi and ve, as ヴィ and ヴェ: written as one kana, or with the mark after it. ヷ and ヺ are va and vo.
+            listOf("ヸ" to "vi", "ヹ" to "ve", "ゐ\u3099" to "vi", "ゑ\u3099" to "ve", "ヰ\u3099" to "vi", "ヷ" to "va", "ヺ" to "vo", "わ\u3099" to "va", "を\u3099" to "vo")
+        val forms = listOf(false, true).flatMap { typed -> kana.map { (written, _) -> "romaji ${if (typed) "typed" else "said"} $written ${Readings.romaji(written, typed)}" } }
+        val formsExpected = listOf("said", "typed").flatMap { form -> kana.map { (written, latin) -> "romaji $form $written $latin" } }
+        // As other kana are.
+        assertEquals(listOf("ii", "ee", "ii", "ee", "ii", "vi", "ve"), listOf("イィ", "エェ", "イー", "えー", "いぃ", "ヴィ", "ヴェ").map { Readings.romaji(it) })
+        // A katakana word a dictionary knows, ニッカウヰスキー, one none does, and words in hiragana; and words whose
+        // kanji were put right, which read the kana around them as written.
+        val lines = listOf("ニッカウヰスキー" to "nikkauisukii", "ヰスキー" to "isukii", "ヱビス" to "ebisu", "ゑひもせす" to "ehimosesu")
+        val putRight = listOf(
+            Triple("住まゐ", listOf(Ruby("住", "す", Reader.CHATGPT), Ruby("まゐ")), "sumai"),
+            Triple("植ゑる", listOf(Ruby("植", "う", Reader.CHATGPT), Ruby("ゑる")), "ueru")
+        )
+        fun romaji(dictionary: String): List<String> = lines.flatMap { (text, _) ->
+            val line = Readings.of(listOf(text), Script.JAPANESE).single()
+            val words = Readings.words(text, Script.JAPANESE)
+            listOf(
+                "$dictionary $text line said ${line.romanized}", "$dictionary $text line typed ${line.typed}",
+                "$dictionary $text words said ${words.joinToString("") { it.romanized.orEmpty() }}",
+                "$dictionary $text words typed ${words.joinToString("") { it.typed.orEmpty() }}"
+            )
+        } + putRight.flatMap { (text, parts, _) ->
+            val words = Readings.asShown(Readings.words(text, Script.JAPANESE), parts)
+            listOf(
+                "$dictionary $text put right said ${words.joinToString("") { it.romanized.orEmpty() }}",
+                "$dictionary $text put right typed ${words.joinToString("") { it.typed.orEmpty() }}"
+            )
+        }
+        val expected = listOf("ipadic", "unidic").flatMap { dictionary ->
+            lines.flatMap { (text, latin) -> listOf("line said", "line typed", "words said", "words typed").map { "$dictionary $text $it $latin" } } +
+                putRight.flatMap { (text, _, latin) -> listOf("said", "typed").map { "$dictionary $text put right $it $latin" } }
+        }
+        assertEquals((formsExpected + expected).joinToString("\n"), (forms + romaji("ipadic") + TestUniDic.reading { romaji("unidic") }).joinToString("\n"))
+    }
+
+    @Test
+    fun aVoicedMarkWrittenOnItsOwnReadsWithItsKana() {
+        // ゛ and ゜ can be written as marks of their own after a kana, as some lyrics have them. か + ゛ is が, ga.
+        val kana = listOf("か\u3099" to "ga", "は\u309a" to "pa", "ウ\u3099" to "vu", "ヰ\u3099" to "vi", "ゐ\u3099" to "vi", "あ\u3099" to "a", "ん\u3099" to "n")
+        val forms = listOf(false, true).flatMap { typed -> kana.map { (written, _) -> "romaji ${if (typed) "typed" else "said"} $written ${Readings.romaji(written, typed)}" } }
+        val formsExpected = listOf("said", "typed").flatMap { form -> kana.map { (written, latin) -> "romaji $form $written $latin" } }
+        // A line read with them reads as it does written with the kana they make, and its parts are as the line writes
+        // it. ゐ゛ has no kana of its own, and is vi. A mark that makes no kana, as on あ, is no letter, and starts no word.
+        val composed = listOf("君か\u3099好き", "は\u309aん", "ウ\u3099ァイオリン", "そうか\u3099", "ワ\u3099ーカー")
+        val lines = composed.map { it to java.text.Normalizer.normalize(it, java.text.Normalizer.Form.NFC) } +
+            listOf("ゐ\u3099たい" to "ヸたい")
+        fun read(dictionary: String): List<String> = lines.flatMap { (text, _) ->
+            val line = Readings.of(listOf(text), Script.JAPANESE).single()
+            listOf("$dictionary $text ${line.romanized} / ${line.typed} ${line.parts.joinToString("") { it.text } == text}")
+        }
+        fun expected(dictionary: String): List<String> = lines.map { (text, same) ->
+            val line = Readings.of(listOf(same), Script.JAPANESE).single()
+            "$dictionary $text ${line.romanized} / ${line.typed} true"
+        }
+        assertEquals(
+            (formsExpected + expected("ipadic") + TestUniDic.reading { expected("unidic") }).joinToString("\n"),
+            (forms + read("ipadic") + TestUniDic.reading { read("unidic") }).joinToString("\n")
+        )
+        assertEquals("vitai / vitai", Readings.of(listOf("ヸたい"), Script.JAPANESE).single().let { "${it.romanized} / ${it.typed}" })
+        fun scream() = Readings.of(listOf("あ\u3099あ\u3099あ\u3099"), Script.JAPANESE).single().let { "${it.romanized} / ${it.typed}" }
+        assertEquals("aaa / aaa", scream())
+        assertEquals("aaa / aaa", TestUniDic.reading(::scream))
+        // The word over the kana is written as the line has it, and reads as written.
+        fun words() = listOf("君か\u3099好き", "は\u309aん", "ほ\u309a").flatMap { line -> Readings.words(line, Script.JAPANESE).map { "${it.text}=${it.reading}=${it.romanized}" } }
+        val words = listOf("君=きみ=kimi", "か\u3099=null=ga", "好き=すき=suki", "は\u309aん=null=pan", "ほ\u309a=null=po")
+        assertEquals(words, words())
+        assertEquals(words, TestUniDic.reading(::words))
+    }
+
+    @Test
+    fun aSmallKeOrKaOnItsOwnIsKa() {
+        // ヶ and ヵ write the counter 箇 short: 一ヶ月 is ikkagetsu. On their own, with no word to read them, they're ka.
+        assertEquals(listOf("ka", "ka", "ka", "ka"), listOf("ヶ", "ヵ", "ゖ", "ゕ").map { Readings.romaji(it) })
+        fun read() = listOf("ヶ", "ヵ").map { Readings.of(listOf(it), Script.JAPANESE).single().let { line -> line.romanized + "/" + line.typed } }
+        assertEquals(listOf("ka/ka", "ka/ka"), read())
+        assertEquals(listOf("ka/ka", "ka/ka"), TestUniDic.reading(::read))
+    }
+
+    @Test
+    fun anOldWeDrawnOutByIIsSaidAsEIs() {
+        // A reading put right over 植 leaves ゑい as written, and it's said as えい is: uee, typed uei.
+        fun read() = listOf("植ゑい" to "ゑい", "植えい" to "えい").map { (text, kana) ->
+            Readings.asShown(Readings.words(text, Script.JAPANESE), listOf(Ruby("植", "う", Reader.CHATGPT), Ruby(kana)))
+                .joinToString("") { it.romanized.orEmpty() } + "/" + Readings.asShown(Readings.words(text, Script.JAPANESE), listOf(Ruby("植", "う", Reader.CHATGPT), Ruby(kana))).joinToString("") { it.typed.orEmpty() }
+        }
+        assertEquals(listOf("uee/uei", "uee/uei"), read())
+        assertEquals(listOf("uee/uei", "uee/uei"), TestUniDic.reading(::read))
     }
 
     @Test
@@ -4025,6 +4300,38 @@ class ReadingsTest {
     }
 
     @Test
+    fun aDigitReadAsItsKanjiKeepsItsSoundWhenAReadingIsPutRight() {
+        for (withUniDic in listOf(false, true)) {
+            fun check() {
+                // The 4 of 4時 keeps its sound, よじ, with a fix elsewhere in the line or none.
+                val read = Readings.of(listOf("夜でも 4時14分すぎ"), Script.JAPANESE)
+                assertEquals("$withUniDic", "yoru demo yoji 14punsugi", read.single().romanized)
+                val night = Readings.corrected(read, listOf(ReadingFix(0, "夜", "よ", Reader.SUNG))).single()
+                assertEquals("$withUniDic", "よでも よじ14ぷんすぎ", night.reading)
+                assertEquals("$withUniDic", "yo demo yoji 14punsugi", night.romanized)
+                assertEquals("$withUniDic", "yo demo yoji 14punsugi", night.typed)
+                val minutes = Readings.corrected(read, listOf(ReadingFix(0, "分", "ふん", Reader.SUNG))).single()
+                assertEquals("$withUniDic", "よるでも よじ14ふんすぎ", minutes.reading)
+                assertEquals("$withUniDic", "yoru demo yoji 14funsugi", minutes.romanized)
+                assertEquals("$withUniDic", "yoru demo yoji 14funsugi", minutes.typed)
+                // Old kana in a word with no kanji keep the sound the line gave them too: まゐる is said まいる, not maゐru.
+                val old = Readings.corrected(Readings.of(listOf("夜にまゐる"), Script.JAPANESE), listOf(ReadingFix(0, "夜", "よ", Reader.SUNG))).single()
+                assertEquals("$withUniDic", "よにまいる", old.reading)
+                assertEquals("$withUniDic", "yo ni mairu", old.romanized)
+                assertEquals("$withUniDic", "yo ni mairu", old.typed)
+                // So does any digit with a counter, 1つ ひとつ, and katakana in the kana line, as hiragana.
+                fun night(line: String) = Readings.corrected(Readings.of(listOf(line), Script.JAPANESE), listOf(ReadingFix(0, "夜", "よ", Reader.SUNG))).single()
+                assertEquals("$withUniDic", "yo wa hitotsu", night("夜は1つ").romanized)
+                assertEquals("$withUniDic", "よのめろでぃー", night("夜のメロディー").reading)
+            }
+            if (withUniDic) TestUniDic.reading(::check) else check()
+        }
+        // A kanji left with no ruby still stays as written: only a reading the parts give is read.
+        val bare = listOf(LineReading(listOf(Ruby("雨"), Ruby("と"), Ruby("今", "こん")), "雨とこん", "雨 to kon"))
+        assertEquals("雨といま", Readings.corrected(bare, listOf(ReadingFix(0, "今", "いま", Reader.SUNG))).single().reading)
+    }
+
+    @Test
     fun aKeptFixIsMadeAtTheOnePlaceItWasKeptFor() {
         val twice = Readings.of(listOf("本と本"), Script.JAPANESE).single()
         // Not copied to the other 本, though ours read both alike.
@@ -4099,6 +4406,20 @@ class ReadingsTest {
         assertEquals(listOf(1), left(Ruby("三本"), kanji = "本", reading = "ぼん"))
     }
 
+
+    @Test
+    fun aReadingOverTwoWordsDoesNotDoubleAConsonantPastTheSilentWord() {
+        // A cry over both names leaves the second name silent. The っ cuts the cry short.
+        val parts = listOf(Ruby("東京大阪", "あっ", Reader.USER), Ruby("空", "そら"))
+        fun check() {
+            val line = Readings.readAs(parts)
+            assertEquals("あっそら", line.reading)
+            assertEquals("a sora", line.romanized)
+            assertEquals("a sora", line.typed)
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
 
     @Test
     fun aSungReadingIsMadeWhereItsKanjiAreHoweverTheDictionarySplitThem() {
@@ -4263,6 +4584,70 @@ class ReadingsTest {
     }
 
     @Test
+    fun aNumberBeforeACounterIsSaidAsJapaneseSaysItThere() {
+        // Issue #1569: a digit before some counters is said otherwise than alone, 4時 よじ, not よんじ. Each line's kana, then
+        // its romaji as said and as typed, which are the same but for ようか.
+        val said = mapOf(
+            "4時14分" to "よじ14ぷん yoji 14pun", "1日中" to "いちにちじゅう ichinichijuu",
+            "十七時" to "じゅうしちじ juushichiji", "二十四時" to "にじゅうよじ nijuuyoji",
+            "二十七日" to "にじゅうしちにち nijuushichinichi",
+            "17日" to "じゅうしちにち juushichinichi", "19日" to "じゅうくにち juukunichi",
+            "1,004年" to "せんよねん sen'yonen", "１，００４年" to "せんよねん sen'yonen",
+            // Hours, and the hour as the last word of a longer number.
+            "4時" to "よじ yoji", "7時" to "しちじ shichiji", "9時" to "くじ kuji", "14時" to "じゅうよじ juuyoji",
+            "17時" to "じゅうしちじ juushichiji", "19時" to "じゅうくじ juukuji", "24時" to "にじゅうよじ nijuuyoji",
+            "４時" to "よじ yoji", "１４時" to "じゅうよじ juuyoji", "四時" to "よじ yoji", "十四時" to "じゅうよじ juuyoji",
+            "4時に" to "よじに yoji ni",
+            // Months, which the dictionaries already say so.
+            "4月" to "しがつ shigatsu", "7月" to "しちがつ shichigatsu", "9月" to "くがつ kugatsu",
+            // People and years.
+            "4人" to "よにん yonin", "14人" to "じゅうよにん juuyonin", "4年" to "よねん yonen",
+            "2024年" to "にせんにじゅうよねん nisennijuuyonen", "3804年" to "さんぜんはっぴゃくよねん sanzenhappyakuyonen",
+            "1604年" to "せんろっぴゃくよねん senroppyakuyonen", "9374年" to "きゅうせんさんびゃくななじゅうよねん kyuusensanbyakunanajuuyonen",
+            // Days: the same words for the day of the month and for so many days.
+            "2日" to "ふつか futsuka", "3日" to "みっか mikka", "4日" to "よっか yokka", "5日" to "いつか itsuka",
+            "6日" to "むいか muika", "7日" to "なのか nanoka", "8日" to "ようか yooka youka", "9日" to "ここのか kokonoka",
+            "10日" to "とおか tooka", "14日" to "じゅうよっか juuyokka", "20日" to "はつか hatsuka", "24日" to "にじゅうよっか nijuuyokka",
+            "2日間" to "ふつかかん futsukakan", "二十四日" to "にじゅうよっか nijuuyokka",
+            // The first of a month is ついたち after the month.
+            "5月1日" to "5がつついたち 5gatsu tsuitachi", "4月1日に" to "しがつついたちに shigatsu tsuitachi ni",
+            "毎月1日" to "まいつきついたち maitsuki tsuitachi"
+        )
+        // 付 marks a date even without a month. 1日間 counts a day, and 1日に alone can mean either.
+        val kanaOnly = mapOf(
+            "1日付" to "ついたちづけ", "1日間" to "1にちかん", "1日に" to "1にちに",
+            "十七日" to "じゅうしちにち", "十九日" to "じゅうくにち", "二十九日" to "にじゅうくにち",
+            "27日" to "にじゅうしちにち", "29日" to "にじゅうくにち",
+            "一日中" to "いちにちじゅう", "１日中" to "いちにちじゅう", "1日中に" to "いちにちじゅうに",
+            // The 1 in 十1 ends a number. It cannot start the word for all day.
+            "十1日中" to "じゅう1にちちゅう", "二十１日中" to "にじゅう1にちちゅう",
+            // These are words that start with 日, even when its sound is にち.
+            "4日記" to "4にっき", "10日曜" to "10にちよう",
+            "3時" to "3じ", "12時" to "12じ", "12日" to "12にち", "11日" to "11にち", "30日" to "30にち", "100日" to "100にち",
+            "04時" to "04じ", "10004年" to "10004ねん", "5人" to "5にん", "1.4時" to "1.4じ", "1.5日" to "1.5にち",
+            "1日1回" to "1にち1かい", "毎日1日" to "まいにち1にち", "今日は1日中" to "きょうはいちにちじゅう"
+        )
+        // Every line that reads otherwise, so one run shows them all.
+        val wrong = mutableListOf<String>()
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
+            for ((line, expected) in said) {
+                val romaji = expected.substringAfter(' ')
+                // ようか is said yooka and typed youka; the rest are typed as said.
+                val (spoken, typed) = if (romaji.endsWith(" youka")) romaji.substringBefore(" youka") to "youka" else romaji to romaji
+                val got = read(line)
+                val reads = "${got.reading} ${got.romanized} ${got.typed}"
+                if (reads != "${expected.substringBefore(' ')} $spoken $typed") wrong += "$line ${if (withUniDic) "UniDic" else "IPADIC"}: $reads"
+            }
+            for ((line, kana) in kanaOnly) {
+                val got = read(line).reading
+                if (got != kana) wrong += "$line ${if (withUniDic) "UniDic" else "IPADIC"}: $got"
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    @Test
     fun aHalfAndEnoughBeforeATimeAreMinutes() {
         for (withUniDic in listOf(false, true)) {
             val read = { line: String -> (if (withUniDic) TestUniDic.reading { reading(line) } else reading(line)).reading }
@@ -4280,6 +4665,151 @@ class ReadingsTest {
             // 分 after a number after 寸 or 割 is a tenth, ぶ.
             assertEquals("$withUniDic", "よんすんよんぶ", read("四寸四分"))
             assertEquals("$withUniDic", "ごわりごぶ", read("五割五分"))
+        }
+    }
+
+    @Test
+    fun minutesAfterANumberInDigitsSoundAsItsLastWordMakesThem() {
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
+            // Issue #1478: 30分 was 30ふん, but it's said さんじゅっぷん, as 十分前 is じゅっぷんまえ.
+            val line = read("10人と30分")
+            assertEquals("$withUniDic", "10にんと30ぷん", line.reading)
+            assertEquals("$withUniDic", "10nin to 30pun", line.romanized)
+            assertEquals("$withUniDic", listOf(Ruby("30"), Ruby("分", "ぷん")), read("30分").parts)
+            // A digit alone stays as written too, Issue #1548: 1分 1ぷん, 5分 5ふん.
+            val said = mapOf(
+                "1分" to "1ぷん", "3分" to "3ぷん", "5分" to "5ふん", "10分" to "10ぷん", "30分" to "30ぷん",
+                "１分" to "1ぷん", "３分" to "3ぷん", "５分" to "5ふん", "１０分" to "10ぷん", "３０分" to "30ぷん",
+                // By the number's last word: いち, さん, よん, ろく, はち and じゅう run into it, に, ご, なな and きゅう don't.
+                "11分" to "11ぷん", "12分" to "12ふん", "13分" to "13ぷん", "14分" to "14ぷん", "15分" to "15ふん",
+                "16分" to "16ぷん", "17分" to "17ふん", "18分" to "18ぷん", "19分" to "19ふん", "24分" to "24ぷん",
+                "90分" to "90ぷん", "９０分" to "90ぷん",
+                // ひゃく, せん, まん and おく run into it too; ちょう, past what a song counts, and ぜろ don't.
+                "100分" to "100ぷん", "300分" to "300ぷん", "1000分" to "1000ぷん", "20000分" to "20000ぷん",
+                "100000000000分" to "100000000000ぷん", "1000000000000分" to "1000000000000ふん", "0分" to "0ふん", "00分" to "00ふん",
+                // After a decimal point each digit is said alone: 1.10 is いってんいちぜろ.
+                "1.10分" to "1.10ふん", "1.13分" to "1.13ぷん", "1.5分" to "1.5ふん", "1.1分" to "1.1ぷん",
+                // A full-width point too, and full-width digits on either side: the number stays whole, Issue #1547.
+                "1．10分" to "1．10ふん", "１．５０分" to "1．50ふん", "１.５０分" to "1.50ふん", "１．１分" to "1．1ぷん", "１．５分" to "1．5ふん",
+                // Minutes before 後 and 間 too, but a fraction is ぶん, and 分かる is another word.
+                "10分後" to "10ぷんご", "30分間" to "30ぷんかん", "30分の1" to "30ぶんの1", "30分かる" to "30わかる",
+                // Before の and a word, the dictionaries read ぶん, but it's minutes: 10分の休み is ten minutes' rest.
+                "10分の休み" to "10ぷんのやすみ", "30分の電車" to "30ぷんのでんしゃ", "12分の休み" to "12ふんのやすみ",
+                "１０分の休み" to "10ぷんのやすみ", "3分の休み" to "3ぷんのやすみ", "1分の休み" to "1ぷんのやすみ",
+                // Before の and a number it's a fraction, ぶん; so it is where the line ends after の, and after a kanji number.
+                "3分の2" to "3ぶんの2", "10分の1秒" to "10ぶんの1びょう", "30分の三" to "30ぶんのさん",
+                "分の" to "ぶんの", "百分の一" to "ひゃくぶんのいち", "10分の" to "10ぶんの", "十分の休み" to "じゅうぶんのやすみ",
+            )
+            said.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
+            // 分 after a number after 割 is still a tenth, ぶ; and 数分, some minutes, has no number in digits.
+            assertTrue("$withUniDic", read("5割30分").reading.endsWith("30ぶ"))
+            assertEquals("$withUniDic", read("数分後").reading, read("数分後").reading.replace("ぷん", "ふん"))
+            assertEquals("$withUniDic", "5fun", read("5分").romanized)
+            assertEquals("$withUniDic", "10pun no yasumi", read("10分の休み").romanized)
+            assertEquals("$withUniDic", "15fun", read("15分").romanized)
+            assertEquals("$withUniDic", "3ji 24pun", read("3時24分").romanized)
+        }
+        fun word() = Readings.words("３０分", Script.JAPANESE).single()
+        assertEquals("30ぷん", word().reading)
+        assertEquals("30pun", TestUniDic.reading(::word).romanized)
+    }
+
+    @Test
+    fun minutesBeforeNoAndAWordAreToldFromAFraction() {
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
+            // Before a number that counts something, in digits or kanji, it's a fraction: 4分の3拍子 is three-four time.
+            val fractions = mapOf(
+                "4分の3拍子" to "4ぶんの3びょうし", "4分の4拍子" to "4ぶんのしびょうし", "5分の4拍子" to "5ぶんのしびょうし",
+                "3分の2人" to "3ぶんのふたり", "3分の二人" to "3ぶんのふたり", "2分の1人前" to "2ぶんの1にんまえ",
+                "3分の1回" to "3ぶんの1かい", "4分の1世紀" to "4ぶんの1せいき",
+                // Past a space too, and where a mark ends the phrase after の it can't be told, as where the line ends.
+                "3分の 1" to "3ぶんの 1", "3分の　1" to "3ぶんの　1", "3分の、1" to "3ぶんの、1", "3分の、" to "3ぶんの、",
+                "10分の!" to "10ぶんの!", "10分の〜" to "10ぶんの〜",
+                // A number in kana, or one asked for.
+                "3分のいち" to "3ぶんのいち", "3分のひとつ" to "3ぶんのひとつ", "3分の何" to "3ぶんのなに",
+                // A tenth after 割 or 寸 is still ぶ.
+                "5割3分の休み" to "5わり3ぶのやすみ", "1寸5分の差" to "1すん5ぶのさ",
+                "1.5分の1" to "1.5ぶんの1",
+            )
+            fractions.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
+            assertTrue("$withUniDic", read("3分の1日").reading.startsWith("3ぶんの"))
+            // Before a word, past a space, or in katakana, it's minutes; a word the fraction read as its suffix is read alone.
+            val minutes = mapOf(
+                "駅まで10分の道" to "えきまで10ぷんのみち", "10分の数" to "10ぷんのかず", "10分の 休み" to "10ぷんの やすみ",
+                "10分のバス" to "10ぷんのばす",
+                "1.5分の休み" to "1.5ふんのやすみ", "1.1分の休み" to "1.1ぷんのやすみ", "１．１分の休み" to "1．1ぷんのやすみ",
+            )
+            minutes.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
+            assertEquals("$withUniDic", listOf(Ruby("駅", "えき"), Ruby("まで10"), Ruby("分", "ぷん"), Ruby("の"), Ruby("道", "みち")), read("駅まで10分の道").parts)
+        }
+    }
+
+    @Test
+    fun aSpanOfMinutesReadsAidaAndOtherUsesOfTheKanjiStayAsTheyWere() {
+        for (withUniDic in listOf(false, true)) {
+            val cases = mapOf(
+                "10分の間" to "10ぷんのあいだ", "30分の間" to "30ぷんのあいだ", "時間" to "じかん",
+                "間に合う" to "まにあう", "人間" to "にんげん", "この間" to "このかん"
+            )
+            for ((line, kana) in cases) {
+                val read = if (withUniDic) TestUniDic.reading { reading(line) } else reading(line)
+                assertEquals("$withUniDic $line", kana, read.reading)
+            }
+        }
+    }
+
+    @Test
+    fun aNumberInDigitsStaysAsWrittenAndItsCounterFollowsItsLastSound() {
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
+            // Issue #1548: 5分 was ごふん and 15分 15ふん. A digit alone stays a digit, as longer numbers do, half or full width.
+            val said = mapOf(
+                "5分" to "5ふん", "５分" to "5ふん", "1歩" to "1ぽ", "8回" to "8かい", "6月の雨" to "6がつのあめ", "3時に" to "3じに",
+                "１歩" to "1ぽ", "15分" to "15ふん", "1回" to "1かい",
+                // Where the counter makes the number another word it's said so: ひとつ, ふたり, しがつ.
+                "1つ" to "ひとつ", "2人" to "ふたり", "4月" to "しがつ",
+                // A digit with no counter after it reads as it did.
+                "２" to "に",
+            )
+            said.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
+            assertEquals("$withUniDic", "5fun", read("５分").romanized)
+            assertEquals("$withUniDic", "1po zutsu", read("1歩ずつ").romanized)
+            // The ruby is over the counter only, as over 30分.
+            assertEquals("$withUniDic", listOf(Ruby("6"), Ruby("月", "がつ")), read("6月").parts)
+            assertEquals("$withUniDic", listOf(Ruby("１"), Ruby("歩", "ぽ")), read("１歩").parts)
+        }
+    }
+
+    @Test
+    fun aNumberWithAPointStaysWholeWithItsCounter() {
+        for (withUniDic in listOf(false, true)) {
+            fun check() {
+                // Issue #1559: 1234.5円 read as 1234. and 5円, and only 5円 was a word.
+                val line = reading("値段は1234.5円")
+                assertEquals("$withUniDic", "ねだんは1234.5えん", line.reading)
+                assertEquals("$withUniDic", listOf(Ruby("値段", "ねだん"), Ruby("は1234.5"), Ruby("円", "えん")), line.parts)
+                val word = Readings.words("値段は1234.5円", Script.JAPANESE).last()
+                assertEquals("$withUniDic", "1234.5円", word.text)
+                assertEquals("$withUniDic", "1234.5円", word.lookup)
+                val wide = Readings.words("１２３４．５円", Script.JAPANESE).single()
+                assertEquals("$withUniDic", "１２３４．５円", wide.text)
+                assertEquals("$withUniDic", "1234.5円", wide.lookup)
+                assertEquals("$withUniDic", "1234．5えん", reading("１２３４．５円").reading)
+                // A lone digit after the point counts nothing on its own: 1.2人 isn't 1. and ふたり, nor ２．２人 に． and ふたり.
+                assertEquals("$withUniDic", "1.2にん", reading("1.2人").reading)
+                assertEquals("$withUniDic", "2．2にん", reading("２．２人").reading)
+                assertEquals("$withUniDic", "1.4じかん", reading("1.4時間").reading)
+                assertEquals("$withUniDic", "2.2人", Readings.words("２．２人", Script.JAPANESE).single().lookup)
+                // A point not between two digits ends a sentence or starts a number: those read as they did.
+                assertEquals("$withUniDic", "それは1234.", reading("それは1234.").reading)
+                assertEquals("$withUniDic", "5円", Readings.words(".5円", Script.JAPANESE).single().text)
+                assertEquals("$withUniDic", "5円", Readings.words("1234. 5円", Script.JAPANESE).single().text)
+                assertEquals("$withUniDic", "おわり.10ぷん", reading("終わり.10分").reading)
+                assertEquals("$withUniDic", "おわり.よじ", reading("終わり.4時").reading)
+            }
+            if (withUniDic) TestUniDic.reading(::check) else check()
         }
     }
 
@@ -4445,6 +4975,58 @@ class ReadingsTest {
     }
 
     @Test
+    fun aNumberSaidBeforeItsCounterKeepsItsSoundWhereTheSongsWordsReadTheCounter() {
+        // The song's words read 時 じ, inside our one word 4時 よじ: the 4 keeps the rest of it, よ, as it isn't said as written.
+        for (withUniDic in listOf(false, true)) {
+            fun fixed(line: String, kanji: String, kana: String): LineReading {
+                fun read() = Readings.corrected(Readings.of(listOf(line), Script.JAPANESE), listOf(ReadingFix(0, kanji, kana, Reader.SUNG))).single()
+                return if (withUniDic) TestUniDic.reading(::read) else read()
+            }
+            val hour = fixed("だが 4時44分", "時", "じ")
+            assertEquals("$withUniDic", listOf("だが よじ44ぷん", "daga yoji 44pun", "daga yoji 44pun"), listOf(hour.reading, hour.romanized, hour.typed))
+            assertEquals("$withUniDic", listOf(Ruby("4", "よ"), Ruby("時", "じ", Reader.SUNG)), hour.parts.filter { it.text in setOf("4", "時") })
+            assertEquals("$withUniDic", "juuyoji", fixed("14時", "時", "じ").romanized)
+            assertEquals("$withUniDic", "sen'yonen", fixed("１，００４年", "年", "ねん").romanized)
+            assertEquals("$withUniDic", "futsuka", fixed("2日", "日", "か").romanized)
+            // Where the song's words read the counter otherwise than ours, the digits can't be told apart from it: they stay as written.
+            assertEquals("$withUniDic", "4toki", fixed("4時", "時", "とき").romanized)
+        }
+    }
+
+    @Test
+    fun aCorrectionInsideASavedPartOnlyTakesTheSoundOfAnActualNumber() {
+        val hour = Ruby("時", "じ", Reader.SUNG)
+        fun fix(text: String, kana: String?) = Readings.corrected(
+            listOf(LineReading(listOf(Ruby(text, kana)), kana ?: text, "")),
+            listOf(ReadingFix(0, "時", "じ", Reader.SUNG))
+        ).single().parts
+        // The kana after the counter already belong to the line, so only よ belongs to the digit.
+        assertEquals(listOf(Ruby("4", "よ"), hour, Ruby("だ")), fix("4時だ", "よじだ"))
+        assertEquals(listOf(Ruby("4"), hour), fix("4時", null))
+        // A time range, a pause or a word in front of 時 cannot take the rest of the old reading.
+        for (prefix in listOf("3〜4", "4 ", "その")) {
+            assertEquals(prefix, listOf(Ruby(prefix), hour), fix("${prefix}時", "よじ"))
+        }
+    }
+
+    @Test
+    fun aWordJmdictListsIsNotTakenFromTheEndOfALongerNumber() {
+        for (withUniDic in listOf(false, true)) {
+            val read = { line: String -> (if (withUniDic) TestUniDic.reading { reading(line) } else reading(line)).reading }
+            for (line in listOf("十七時", "二十四時", "二十七日")) {
+                val words = { Readings.words(line, Script.JAPANESE) }
+                assertEquals("$withUniDic $line", line, (if (withUniDic) TestUniDic.reading(words) else words()).single().lookup)
+            }
+            // JMdict's 三日 is みっか, but in 十三日 it's the end of thirteen: じゅうさんにち, not じゅうみっか.
+            assertEquals("$withUniDic", "じゅうさんにち", read("十三日"))
+            assertEquals("$withUniDic", "じゅうににちに", read("十二日に"))
+            // A word it lists from the number's start stays: 二十日 はつか, 十四日 じゅうよっか.
+            assertEquals("$withUniDic", "はつか", read("二十日"))
+            assertEquals("$withUniDic", "じゅうよっか", read("十四日"))
+        }
+    }
+
+    @Test
     fun aJapaneseLineWrittenChinasWayIsWrittenAndReadAsJapanWritesIt() {
         // 瞬间 is how China writes 瞬間, which the dictionary reads; the line ends in China's comma.
         val line = Readings.asJapanWrites("真実の瞬间はいつも，")
@@ -4485,9 +5067,9 @@ class ReadingsTest {
             assertEquals("$withUniDic", "kumo ga mada futari no kage o nokosu kara", line.romanized)
             assertEquals("$withUniDic", "ひとつになる", read("1つになる").reading)
             assertEquals("$withUniDic", "ふたりで", read("２人で").reading)
-            // Part of a bigger number, it's that number.
+            // Part of a bigger number, it's that number, as written where the counter doesn't change how it's said.
             assertTrue("$withUniDic", read("12人で").reading.startsWith("12"))
-            assertTrue("$withUniDic", read("2024年").reading.startsWith("2024"))
+            assertTrue("$withUniDic", read("2025年").reading.startsWith("2025"))
         }
     }
 
@@ -4520,6 +5102,136 @@ class ReadingsTest {
             assertEquals("$withUniDic", "ふたり", read("２人").reading)
             assertEquals("$withUniDic", "に", read("２").reading)
         }
+    }
+
+    @Test
+    fun joinedKanaKeepGroupedAmountsAndTheirWordTapsAtTheRightPlaces() {
+        fun check() {
+            for (text in listOf("ﾊﾟﾝは１，２３４．５円", "は゜んは１，２３４．５円", "１，２３４．５円のﾊﾟﾝ")) {
+                val words = Readings.words(text, Script.JAPANESE)
+                assertEquals(text, words.joinToString("") { it.text })
+                assertEquals("1234.5円", words.single { it.text == "１，２３４．５円" }.lookup)
+                assertEquals(text, reading(text).parts.joinToString("") { it.text })
+                assertTrue(text, reading(text).romanized.contains("pan"))
+            }
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun aNumberGroupedByThreesIsOneNumber() {
+        fun check() {
+            fun words(line: String) = Readings.words(line, Script.JAPANESE)
+            // Issue #1444: １，２３４円 was いち， and a word 234円.
+            val plain = reading("1234円")
+            for (written in listOf("1,234円", "１，２３４円", "1，234円", "１,２３４円")) {
+                val line = reading(written)
+                assertEquals(written, "1,234えん", line.reading)
+                assertEquals(written, "1,234en", line.romanized)
+                assertEquals(written, plain.reading, line.reading.replace(",", ""))
+                assertEquals(written, plain.romanized, line.romanized.replace(",", ""))
+                assertEquals(written, listOf(Ruby(written.dropLast(1)), Ruby("円", "えん")), line.parts)
+                val word = words(written).single()
+                assertEquals(written, written, word.text)
+                assertEquals(written, "1,234えん", word.reading)
+                assertEquals(written, "1,234en", word.romanized)
+                assertEquals(written, words("1234円").single().lookup, word.lookup)
+            }
+            // At the start of a line and at its end, with a counter and without one, and with more groups.
+            assertEquals(reading("1234人と").reading, reading("1,234人と").reading)
+            assertEquals("せんにひゃくさんじゅうよにんと", reading("1,234人と").reading)
+            assertEquals("1004年", words("１，００４年").single().lookup)
+            assertEquals("1,230ぷん", reading("1,230分").reading)
+            assertEquals("1,230pun", reading("１，２３０分").romanized)
+            assertEquals("1,230ぷんかん", reading("1,230分間").reading)
+            assertEquals("1,230ぷんのあいだ", reading("1,230分の間").reading)
+            assertEquals("1,234.5ふんのやすみ", reading("1,234.5分の休み").reading)
+            assertEquals("1,234．1ぷん", reading("１，２３４．１分").reading)
+            assertEquals("1,234.5えん", reading("1,234.5円").reading)
+            assertEquals("1234.5円", words("１，２３４．５円").single().lookup)
+            assertEquals("1234人", words("1,234人と").first().lookup)
+            assertEquals("ねだんは1,234えんです", reading("値段は1,234円です").reading)
+            assertEquals("nedan wa 1,234en desu", reading("値段は1,234円です").romanized)
+            assertEquals("1234円", words("値段は1,234円です").single { it.text == "1,234円" }.lookup)
+            assertEquals("gookee 1,234", reading("合計１，２３４").romanized)
+            assertEquals("ごうけい1,234", reading("合計１，２３４").reading)
+            assertEquals("1,234", reading("１，２３４").reading)
+            assertEquals("1,234,567en", reading("1,234,567円").romanized)
+            assertEquals("1234567円", words("１，２３４，５６７円").single().lookup)
+            assertEquals("999,999en", reading("999,999円").romanized)
+            // The first and last digit, half and full width, and a comma before the number, a mark.
+            for ((written, lookup) in listOf("1,000円" to "1000円", "１，０００円" to "1000円", "９，９９９円" to "9999円", ",1,234円" to "1234円")) {
+                assertEquals(written, lookup, words(written).single().lookup)
+            }
+            assertEquals(", 1,234en", reading(",1,234円").romanized)
+            assertEquals("9,999えん", reading("９，９９９円").reading)
+            // A comma after the last group is a mark, at the end of a line too.
+            assertEquals("1,234, en", reading("1,234,円").romanized)
+            assertEquals(listOf("円"), words("1,234,円").map { it.lookup })
+            assertEquals("1,234，", reading("１，２３４，").reading)
+            // A decimal after the groups reads as it does without them.
+            assertEquals(reading("1234.5円").romanized, reading("1,234.5円").romanized.replace(",", ""))
+            assertEquals(words("1234.5円").map { it.lookup }, words("1,234.5円").map { it.lookup })
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun groupingDoesNotChangeTheSoundOrLookupOfACount() {
+        fun check() {
+            for (suffix in listOf("0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "4.1", "4.50")) {
+                for (counter in listOf("分", "年", "人")) {
+                    val plain = "123$suffix$counter"
+                    val grouped = "1,23$suffix$counter"
+                    val expected = reading(plain)
+                    val actual = reading(grouped)
+                    assertEquals(grouped, expected.reading, actual.reading.replace(",", ""))
+                    assertEquals(grouped, expected.romanized, actual.romanized.replace(",", ""))
+                    assertEquals(grouped, expected.typed, actual.typed.replace(",", ""))
+                    assertEquals(grouped, plain, Readings.words(grouped, Script.JAPANESE).single().lookup)
+                }
+            }
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun commasThatDontGroupByThreesStayAsTheyAre() {
+        fun check() {
+            fun words(line: String) = Readings.words(line, Script.JAPANESE)
+            // Not groups of three: each number is its own, as before, and 2円 alone is 2えん.
+            for ((line, romanized, lookups) in listOf(
+                Triple("1,2円", "1, 2en", listOf("2円")),
+                Triple("12,34円", "12, 34en", listOf("34円")),
+                Triple("1,23円", "1, 23en", listOf("23円")),
+                // A number grouped by threes never starts with 0.
+                Triple("0,001円", "0, 001en", listOf("001円")),
+                Triple("０，０００円", "zero， 000en", listOf("000円")),
+                Triple("1,2345円", "1, 2345en", listOf("2345円")),
+                Triple("1234,567円", "1234, 567en", listOf("567円")),
+                Triple("1,234,56円", "1, 234, 56en", listOf("56円")),
+                Triple("1, 234円", "1, 234en", listOf("234円")),
+                Triple(",234円", ", 234en", listOf("234円"))
+            )) {
+                assertEquals(line, romanized, reading(line).romanized)
+                assertEquals(line, lookups, words(line).map { it.lookup })
+            }
+            // A list, and the ideographic comma, a pause: one, then 234.
+            assertEquals("いち、に、さん", reading("１、２、３").reading)
+            assertEquals("234円", words("あ,234円").last().lookup)
+            assertEquals("1，2，3", reading("1，2，3").reading)
+            assertEquals("ichi、 234en", reading("１、２３４円").romanized)
+            assertEquals(listOf("234円"), words("1、234円").map { it.lookup })
+            // A lone full-width digit elsewhere on a line with a comma is still not a grouped number.
+            assertEquals("いち、1,234えん", reading("１、1,234円").reading)
+            // A comma alone is a mark, never the head of a word: 人 after it is a word of its own.
+            assertEquals(listOf("人"), words("，人").map { it.lookup })
+        }
+        check()
+        TestUniDic.reading(::check)
     }
 
     @Test
@@ -4583,7 +5295,7 @@ class ReadingsTest {
             val read = { line: String -> if (withUniDic) TestUniDic.reading { reading(line) } else reading(line) }
             assertEquals("$withUniDic", "いっぽずつ", read("一歩ずつ").reading)
             assertTrue("$withUniDic", read("一歩ずつ").romanized.startsWith("ippo"))
-            assertEquals("$withUniDic", "いっぽずつ", read("1歩ずつ").reading)
+            assertEquals("$withUniDic", "1ぽずつ", read("1歩ずつ").reading)
             assertEquals("$withUniDic", "いっかいだけ", read("一回だけ").reading)
             assertEquals("$withUniDic", "いっぱいの", read("一杯の").reading)
             // Before other sounds it's as it was.
@@ -4801,5 +5513,52 @@ class ReadingsTest {
         assertEquals(listOf(Ruby("中", "ー", Reader.SUNG)), sung("ー").parts)
         // The mark after the last hiragana is not a reading, so that fix is left unused.
         assertEquals(listOf(Ruby("中", "ちゅう")), sung("゠").parts)
+    }
+
+    @Test
+    fun aCounterFixWithTheWholeNumberReadingLeavesTheDigitsUnannotated() {
+        val four = Readings.corrected(
+            Readings.of(listOf("4時"), Script.JAPANESE),
+            listOf(ReadingFix(0, "時", "よじ", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("4", null), Ruby("時", "よじ", Reader.SUNG)), four.parts)
+        val fourteen = Readings.corrected(
+            Readings.of(listOf("14時"), Script.JAPANESE),
+            listOf(ReadingFix(0, "時", "じゅうよじ", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("14", null), Ruby("時", "じゅうよじ", Reader.SUNG)), fourteen.parts)
+        val twoDays = Readings.corrected(
+            Readings.of(listOf("2日"), Script.JAPANESE),
+            listOf(ReadingFix(0, "日", "ふつか", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("2", null), Ruby("日", "ふつか", Reader.SUNG)), twoDays.parts)
+        // A shorter fix that does not end the original reading also leaves the digits unannotated.
+        val mismatch = Readings.corrected(
+            Readings.of(listOf("4時"), Script.JAPANESE),
+            listOf(ReadingFix(0, "時", "と", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("4", null), Ruby("時", "と", Reader.SUNG)), mismatch.parts)
+    }
+
+    @Test
+    fun readAsKeepsHalfWidthAndSeparateVoicingMarksNormalizedInReadingsAndRomaji() {
+        for (line in listOf("夜の飛ﾋﾞ立つ", "夜の飛ひ゛立つ", "夜の飛ひ\u3099立つ")) {
+            val fixed = Readings.corrected(
+                Readings.of(listOf(line), Script.JAPANESE),
+                listOf(ReadingFix(0, "夜", "よ", Reader.SUNG)),
+            ).single()
+            assertEquals(line, "よのとびたつ", fixed.reading)
+            assertEquals(line, "yo no tobitatsu", fixed.romanized)
+        }
+        val reread = Readings.readAs(Readings.of(listOf("飛ﾋﾞ立つ"), Script.JAPANESE).single().parts)
+        assertEquals("とびたつ", reread.reading)
+        assertEquals("tobitatsu", reread.romanized)
+        // Changing a kanji reading next to half-width kana keeps both reading and spoken romaji normalized.
+        val changed = Readings.corrected(
+            Readings.of(listOf("飛ﾋﾞ立つ"), Script.JAPANESE),
+            listOf(ReadingFix(0, "飛", "か", Reader.SUNG)),
+        ).single()
+        assertEquals("かびたつ", changed.reading)
+        assertEquals("kabitatsu", changed.romanized)
     }
 }

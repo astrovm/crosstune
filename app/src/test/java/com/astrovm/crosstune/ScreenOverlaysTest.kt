@@ -229,7 +229,7 @@ class ScreenOverlaysTest {
     private fun clickLabelled(label: String) = compose.onNode(hasContentDescription(label)).fetchSemanticsNode().config[SemanticsActions.OnClick].action?.invoke()
 
     @Test
-    fun aSheetInsideTheScreenPutsAwayWithTheLatestDismissItWasGivenBothByTheLabelAndByATapBesideIt() {
+    fun aSheetInsideTheScreenPutsAwayWithTheLatestDismissItWasGivenByTheLabelByATapBesideItAndByBack() {
         var dismiss by mutableStateOf<() -> Unit>({ dismissed++ })
         screen(inside = true) { ScreenSheet(dismiss) { Text("Sheet words") } }
         // Only what it puts away with changes, not the words of its label.
@@ -238,6 +238,14 @@ class ScreenOverlaysTest {
         assertEquals(true, clickLabelled("Close sheet"))
         assertEquals(1, confirmed)
         compose.onRoot().performTouchInput { click(Offset(2f, 2f)) }
+        assertEquals(2, confirmed)
+        // Given another again, Back puts it away with that one.
+        var backed = 0
+        dismiss = { backed++ }
+        compose.waitForIdle()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(1, backed)
         assertEquals(2, confirmed)
         assertEquals(0, dismissed)
     }
@@ -329,6 +337,7 @@ class ScreenOverlaysTest {
     fun putAwayTheRemoteGoesBackToWhatOpenedIt() {
         val opener = RemoteTarget()
         screen(inside = true) {
+            // Not the first thing in the screen, where the remote goes when nothing opened the alert.
             Column {
                 Button(onClick = {}) { Text("First") }
                 Button(onClick = {}, modifier = Modifier.remoteTarget(opener)) { Text("Opener") }

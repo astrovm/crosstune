@@ -16,6 +16,18 @@ internal object Furigana {
 
     /** [surface] with its [kana] over the kanji only, split around the kana written among them. */
     fun over(surface: String, kana: String): List<Ruby> {
+        val read = Readings.joinedKana(kana)
+        val written = Readings.joinedMarks(surface, attach = true) ?: return laid(surface, read)
+        val parts = laid(written.text, read)
+        var at = 0
+        return parts.map { part ->
+            val start = at
+            at += part.text.length
+            part.copy(text = written.slice(start, at))
+        }
+    }
+
+    private fun laid(surface: String, kana: String): List<Ruby> {
         val runs = surface.fold(mutableListOf<String>()) { runs, c ->
             if (runs.isNotEmpty() && !Readings.isKana(c) && !Readings.isKana(runs.last().first())) runs[runs.lastIndex] += c else runs += c.toString()
             runs
@@ -193,7 +205,7 @@ internal object Furigana {
      * where that way's first part ends, and parts are made only for the way picked, so it takes as much memory too.
      */
     private class Aligner(private val runs: List<String>, private val kana: String) {
-        private val sounds = kana.map(::sound)
+        private val sounds = Readings.longMarks(kana).map(::sound)
         private val size = kana.length
 
         /** What draws out the vowel before each place in the reading, as in [stretched]; nothing at the start. */
@@ -344,7 +356,7 @@ internal object Furigana {
     private fun stretched(c: Char, drawOut: String): Char = if (c == 'ー' || c in drawOut) 'ー' else c
 
     /** The vowels that draw out the one [before] ends in, あ, い, う, え or お; nothing after a kana with no vowel. */
-    private fun drawsOutAfter(before: Char): String = ROWS.entries.firstOrNull { before in it.value }?.let { STRETCHES.getValue(it.key) }.orEmpty()
+    private fun drawsOutAfter(before: Char): String = Readings.vowelOf(before)?.let(STRETCHES::getValue).orEmpty()
 
     /** The small kana, and the ones said alike, as the one kana they're said as. */
     private val FOLDED = mapOf(
@@ -358,15 +370,6 @@ internal object Furigana {
      * round, は for a written わ, still says it as written.
      */
     private val SAID_AS = setOf("ゖか", "ゖが", "ゖこ", "ゕか", "ゕが", "ゕこ", "ゐい", "ゑえ", "はわ", "へえ", "ふう", "ひい", "ほお")
-
-    /** The kana of each vowel's column, by that vowel. */
-    private val ROWS = mapOf(
-        'あ' to "あかがさざただなはばぱまやらわ",
-        'い' to "いきぎしじちにひびぴみり",
-        'う' to "うくぐすずつぬふぶぷむゆる",
-        'え' to "えけげせぜてでねへべぺめれ",
-        'お' to "おこごそぞとどのほぼぽもよろ"
-    )
 
     /** What draws out a vowel after a kana of each column, as おう and えい say おー and えー. */
     private val STRETCHES = mapOf('あ' to "あ", 'い' to "い", 'う' to "う", 'え' to "えい", 'お' to "おう")

@@ -2,6 +2,8 @@ package com.astrovm.crosstune
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -96,6 +98,67 @@ class UniDicTest {
         assertFalse(staleUnpack.exists())
         assertEquals(listOf("files"), checkNotNull(dir.list()).toList())
         if (Files.isDirectory(descriptors)) assertNoOpenFiles(dir)
+    }
+
+    @Test
+    fun aFailedDownloadWhileTheDictionaryIsUnpackedLeavesNoExtraFile() = runBlocking {
+        val archive = dictionaryArchive(NAMES)
+        val digest = sha256(archive)
+        val first = uniDic(serving(archive), sha256 = digest)
+        assertTrue(first.fetched { folder ->
+            // The first jar is complete. Another request gets part of the same jar before the files appear.
+            val parts = DownloadParts(folder, "https://maven.test/unidic.jar", digest, UniDic.SIZE)
+            val second = parts.claim()
+            second.writeBytes(archive.copyOf(100))
+            runBlocking { parts.release(second, resumeOnCancel = true) { false } }
+            assertTrue(second.exists())
+            createTempDirTracked("files.", folder)
+        })
+        assertEquals(listOf("files"), dir.list()?.toList())
+    }
+
+    @Test
+    fun aFailedDownloadAfterAnotherInstanceInstallsLeavesNoExtraFile() = runBlocking {
+        val archive = dictionaryArchive(NAMES)
+        val digest = sha256(archive)
+        val parts = DownloadParts(dir, "https://maven.test/unidic.jar", digest, UniDic.SIZE)
+        val saved = parts.claim()
+        saved.writeBytes(archive.copyOf(100))
+        parts.release(saved, resumeOnCancel = true) { false }
+        val fake = FakeSpotify().apply {
+            handler = { request ->
+                // Another instance finishes installing the dictionary while this attempt is waiting for the server.
+                assertTrue(File(dir, "files").mkdirs())
+                FakeSpotify.image(request, byteArrayOf(), 503)
+            }
+        }
+        assertFalse(uniDic(fake, sha256 = digest).fetched { createTempDirTracked("files.", it) })
+        assertEquals(listOf("files"), dir.list()?.toList())
+    }
+
+    @Test
+    fun closingTheAppDuringExtractionKeepsTheArchiveUntilTheDictionaryIsInstalled() = runBlocking {
+        val archive = dictionaryArchive(NAMES)
+        val digest = sha256(archive)
+        val fake = serving(archive)
+        val attempt = launch {
+            val first = UniDic(
+                fake.client(), dir, { true }, Dispatchers.Unconfined, "https://maven.test/unidic.jar",
+                sha256 = digest, room = 0, openArchive = { file ->
+                    cancel()
+                    ZipFile(file)
+                }
+            )
+            first.fetched { createTempDirTracked("files.", it) }
+        }
+        attempt.join()
+        assertTrue(attempt.isCancelled)
+        assertFalse(File(dir, "files").exists())
+        UniDic.sweepStale(dir, "https://maven.test/unidic.jar", digest)
+        assertEquals(archive.size.toLong(), checkNotNull(dir.listFiles()).single().length())
+        assertTrue(uniDic(fake, sha256 = digest).fetched { createTempDirTracked("files.", it) })
+        assertEquals(1, fake.requestedUrls.size)
+        assertEquals(listOf("files"), dir.list()?.toList())
     }
 
     @Test

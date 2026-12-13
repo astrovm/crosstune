@@ -400,6 +400,10 @@ class MetadataParsersTest {
         assertEquals("Friends Will Be Friends Will Be Friends... - Queen Remastered 2011" to "Gold", song("07 - Friends Will Be Friends Will Be Friends... - Queen Remastered 2011", "Gold"))
         assertEquals("余波 (Vinyl Exclusive Bonus Track)" to "2814", song("2814 - 余波 (Vinyl Exclusive Bonus Track)", "Vapor Memory"))
         assertEquals("What's Up" to "4 Non Blondes", song("4 Non Blondes - What's Up (Official Music Video)", "4 Non Blondes"))
+        // A multi-part label upload names the song before the dash, not the artist; a single bar still splits as Artist - Song.
+        val labelUpload = "Fake Song - Fake Film | First Actor, Second Actor| Fake Composer, Fake Singer"
+        assertEquals(labelUpload to "Fake Channel", song(labelUpload, "Fake Channel"))
+        assertEquals("Fake Song | Live Session" to "Fake Band", song("Fake Band - Fake Song | Live Session", "Fake Channel"))
     }
 
     @Test
