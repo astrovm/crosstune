@@ -224,7 +224,8 @@ class MatchReplayTest {
                 // A store without the track can still name its artist by ID.
                 if (us.any { it.positiveLong("artistId") == id }) proof("artist:$store|$id").optJSONObject(0)
                 else if (store == "US") us.firstOrNull { it.optLong("trackId") == id }
-                else song.getJSONObject("native").optJSONObject(store)?.takeIf { names && it.optLong("trackId") == id }
+                else if (names) song.getJSONObject("native").optJSONArray(store)?.objects()?.firstOrNull { it.optLong("trackId") == id }
+                else null
             }?.let { FakeSpotify.html(request, JSONObject().put("results", JSONArray().put(it)).toString()) }
                 ?: FakeSpotify.html(request, """{"results":[]}""")
             url.host == "api.deezer.com" -> FakeSpotify.html(request, JSONObject().put("data", song.getJSONArray(if (url.encodedPath == "/search/artist") "deezerArtists" else "deezer")).toString())

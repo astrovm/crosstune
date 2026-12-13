@@ -13,7 +13,7 @@
 
 Each song is looked for on YouTube Music as a link from another service would ask for it: by its
 US store name and artist. Apple's US search answers with its editions, Apple's lookups in the JP,
-KR and TW stores with the names they give the same recording, Deezer with what it found, and YouTube
+KR and TW stores with the names they give the same track ID, Deezer with what it found, and YouTube
 Music with the songs and videos it gave. Four ways:
 1. "names": the JP, KR and TW names served; "latin": not, as when a store has no other name.
 2. "alone": no ChatGPT; "asked": ChatGPT picks a right result when it's shown one, and none otherwise.
@@ -590,13 +590,18 @@ def prepare(out, require_answers=False, also_latin=False, *, apple_down=False, s
         videos = analyze.rows(answers["videos"]) if paths["videos"] else []
         names = {r["id"]: f"{r['name']} | {' • '.join(r['details'])}" for r in results + videos if r["id"]}
         native = {}
+        # One store can list several tracks by the same artist of exactly the same length.
+        # Old captures without regional IDs cannot answer a lookup by track ID.
         for n in song["native"]:
-            native.setdefault(n["store"], {"trackId": song["id"], "trackName": n["title"], "artistName": n["artist"], "collectionName": n["album"], "trackTimeMillis": song["lengthMs"]})
+            if n.get("trackId"):
+                native.setdefault(n["store"], []).append({"trackId": n["trackId"], "trackName": n["title"], "artistName": n["artist"],
+                                                         "collectionName": n["album"], "trackTimeMillis": song["lengthMs"]})
         replay.append({
             "title": song["title"], "artist": song.get("askedArtist", song["artist"]), "lengthMs": song["lengthMs"], "query": query,
             "capturedQuery": captured,
             "appleDown": apple_down, "sourceLengthMs": song["lengthMs"] if source_length else None,
-            "us": [{"trackId": song["id"], "trackName": song["title"], "artistId": song.get("artistId"), "artistName": song["artist"], "collectionName": song["album"], "trackTimeMillis": ms}
+            "us": [{"trackId": song["id"] if ms == song["lengthMs"] else None, "trackName": song["title"], "artistId": song.get("artistId"),
+                    "artistName": song["artist"], "collectionName": song["album"], "trackTimeMillis": ms}
                    for ms in (song["editionsMs"] or [song["lengthMs"]])],
             "native": native,
             "deezer": [deezer_row(row) for row in tracks], "deezerArtists": song.get("deezerArtists", []),
