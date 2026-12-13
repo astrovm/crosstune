@@ -1,10 +1,10 @@
 name: Mutants weekly
 
 # Mutation testing on all of the app's code (scripts/mutants-part/), where the Mutants workflow
-# only does a pull request's changed lines. Every Kotlin line, in order, is split into 64 parts.
-# All of them take a day of runner time, so each week runs a quarter, and four weeks cover
-# everything. What lived goes in the open "Missed mutants" issue, for follow-up PRs. It never
-# blocks anything.
+# only does a pull request's changed lines. Each week takes one quarter of the source lines in order.
+# Its 16 jobs take one line each in turn, to share out the work on slow screens.
+# Four weeks cover every Kotlin and Java line once. What lived goes in the open
+# "Missed mutants" issue, for follow-up PRs. It never blocks anything.
 #
 # A pull request that changes this workflow, its scripts or the PIT filter runs the script's tests,
 # one real part and the full matcher run below, so a broken setup shows before Saturday.

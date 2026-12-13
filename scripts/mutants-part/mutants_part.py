@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""One part of mutation testing on all of the app's code, for the weekly run: every Kotlin line,
-in order, split into N equal parts. PIT changes the part's lines a little, one change at a time,
+"""One of the weekly mutation checks on all the app's Kotlin and Java code.
+PIT changes the part's lines a little, one change at a time,
 through the same plugin scripts/mutants.py uses on a branch's diff.
 
   python3 scripts/mutants-part/mutants_part.py 3 64
@@ -53,7 +53,13 @@ def part(lines, k, n):
     """The kth of n parts, 0-based, as equal as whole lines allow."""
     if not 0 <= k < n:
         raise ValueError(f"part {k} isn't one of 0 to {n - 1}")
-    return lines[len(lines) * k // n : len(lines) * (k + 1) // n]
+    # Keep the same quarter each week. Nearby lines often go through the same slow tests, so
+    # deal them to the week's jobs in turn. Three adjacent parts in Settings used all 270 minutes.
+    per_week = n // 4 if n % 4 == 0 else 1
+    week, slot = divmod(k, per_week)
+    start = len(lines) * week * per_week // n
+    end = len(lines) * (week + 1) * per_week // n
+    return lines[start + slot : end : per_week]
 
 
 def shapes(file=SHAPES):
@@ -213,7 +219,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     lines = part(all_lines(SOURCES), args.k, args.n)
-    print(f"Part {args.k} of {args.n}: {len(lines)} lines, {lines[0]} to {lines[-1]}." if lines else f"Part {args.k} of {args.n} is empty.")
+    print(f"Part {args.k} of {args.n}: {len(lines)} lines, first {lines[0]}, last {lines[-1]}." if lines else f"Part {args.k} of {args.n} is empty.")
     rows, total, left_out, unfinished = [], 0, [], ""
     if lines:
         LINES.parent.mkdir(parents=True, exist_ok=True)
