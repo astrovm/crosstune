@@ -279,6 +279,31 @@ class DownloadResumeTest {
     }
 
     @Test
+    fun aCleanEmptyRangeDoesNotTrapTheDownloadAtTheSameOffset() = runBlocking {
+        val part = interrupt()
+        serve(40_000, 40_000, length = -1)
+        assertNull(model().file())
+        assertFalse(part.exists())
+        serve(0)
+        assertArrayEquals(bytes, checkNotNull(model().file()).readBytes())
+        assertEquals(listOf(null, "bytes=40000-", null), ranges)
+    }
+
+    @Test
+    fun anExtraIdentityHeaderCannotMakeGzipSafeToAppend() = runBlocking {
+        interrupt()
+        serve(40_000, 45_000, broken = true, encoding = "gzip")
+        val compressed = fake.handler
+        fake.handler = { request -> compressed(request).newBuilder().addHeader("Content-Encoding", "identity").build() }
+        assertNull(model().file())
+        assertEquals(40_000L, sent)
+        assertTrue(dir.list().orEmpty().isEmpty())
+        serve(0, encoding = "IDENTITY")
+        assertArrayEquals(bytes, checkNotNull(model().file()).readBytes())
+        assertEquals(listOf(null, "bytes=40000-", null), ranges)
+    }
+
+    @Test
     fun askingForTheModelTakesOverTheBytesOfAnAutomaticDownload() = runBlocking {
         val part = interrupt()
         val model = model()
