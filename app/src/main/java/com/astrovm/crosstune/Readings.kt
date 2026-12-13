@@ -2933,7 +2933,7 @@ internal object Readings {
     private fun digitsRead(pieces: List<Ruby>, reading: String?): List<Ruby> {
         val digits = pieces.first().takeIf { it.reading == null && numberOf(it.text) != null } ?: return pieces
         val rest = pieces.drop(1).joinToString("") { hiragana(it.reading ?: it.text) }
-        if (reading == null || !reading.endsWith(rest)) return pieces
+        if (reading == null || reading.length <= rest.length || !reading.endsWith(rest)) return pieces
         return listOf(Ruby(digits.text, reading.dropLast(rest.length))) + pieces.drop(1)
     }
 
@@ -3014,8 +3014,8 @@ internal object Readings {
             val letters = piece.surface.indices.map { inLine(start + it, given) }
             // A word with no kanji, like 1つ, has no ruby to tell us how it sounds. Keep the line's reading, ひとつ.
             if (piece.surface.none(::isHan) && letters.all { reads[it] == null }) return@map piece
-            val kana = letters.indices.joinToString("") { reads[letters[it]] ?: piece.surface[it].toString() }
-            val said = letters.indices.joinToString("") { reads[letters[it]]?.let(::longVowels) ?: piece.surface[it].toString() }
+            val kana = hiragana(letters.indices.joinToString("") { reads[letters[it]] ?: piece.surface[it].toString() })
+            val said = hiragana(letters.indices.joinToString("") { reads[letters[it]].let { r -> if (r != null) longVowels(r) else piece.surface[it].toString() } })
             if (kana == piece.kana) piece else piece.reading(kana, said)
         }
         return LineReading(

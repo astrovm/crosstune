@@ -5514,4 +5514,51 @@ class ReadingsTest {
         // The mark after the last hiragana is not a reading, so that fix is left unused.
         assertEquals(listOf(Ruby("中", "ちゅう")), sung("゠").parts)
     }
+
+    @Test
+    fun aCounterFixWithTheWholeNumberReadingLeavesTheDigitsUnannotated() {
+        val four = Readings.corrected(
+            Readings.of(listOf("4時"), Script.JAPANESE),
+            listOf(ReadingFix(0, "時", "よじ", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("4", null), Ruby("時", "よじ", Reader.SUNG)), four.parts)
+        val fourteen = Readings.corrected(
+            Readings.of(listOf("14時"), Script.JAPANESE),
+            listOf(ReadingFix(0, "時", "じゅうよじ", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("14", null), Ruby("時", "じゅうよじ", Reader.SUNG)), fourteen.parts)
+        val twoDays = Readings.corrected(
+            Readings.of(listOf("2日"), Script.JAPANESE),
+            listOf(ReadingFix(0, "日", "ふつか", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("2", null), Ruby("日", "ふつか", Reader.SUNG)), twoDays.parts)
+        // A shorter fix that does not end the original reading also leaves the digits unannotated.
+        val mismatch = Readings.corrected(
+            Readings.of(listOf("4時"), Script.JAPANESE),
+            listOf(ReadingFix(0, "時", "と", Reader.SUNG)),
+        ).single()
+        assertEquals(listOf(Ruby("4", null), Ruby("時", "と", Reader.SUNG)), mismatch.parts)
+    }
+
+    @Test
+    fun readAsKeepsHalfWidthAndSeparateVoicingMarksNormalizedInReadingsAndRomaji() {
+        for (line in listOf("夜の飛ﾋﾞ立つ", "夜の飛ひ゛立つ", "夜の飛ひ\u3099立つ")) {
+            val fixed = Readings.corrected(
+                Readings.of(listOf(line), Script.JAPANESE),
+                listOf(ReadingFix(0, "夜", "よ", Reader.SUNG)),
+            ).single()
+            assertEquals(line, "よのとびたつ", fixed.reading)
+            assertEquals(line, "yo no tobitatsu", fixed.romanized)
+        }
+        val reread = Readings.readAs(Readings.of(listOf("飛ﾋﾞ立つ"), Script.JAPANESE).single().parts)
+        assertEquals("とびたつ", reread.reading)
+        assertEquals("tobitatsu", reread.romanized)
+        // Changing a kanji reading next to half-width kana keeps both reading and spoken romaji normalized.
+        val changed = Readings.corrected(
+            Readings.of(listOf("飛ﾋﾞ立つ"), Script.JAPANESE),
+            listOf(ReadingFix(0, "飛", "か", Reader.SUNG)),
+        ).single()
+        assertEquals("かびたつ", changed.reading)
+        assertEquals("kabitatsu", changed.romanized)
+    }
 }
