@@ -459,7 +459,7 @@ function withoutLeadGuests(credit: string, keepFirst = true): string {
   }
   const rest = result.trim();
   const written = leadWrittenGuest.exec(rest);
-  if (written !== null && normalize(str(written[1])) !== "") return rest.slice(0, written.index).trim();
+  if (written !== null && normalize(str(written[1])) !== "") return rest.slice(0, written.index);
   return rest;
 }
 
@@ -520,7 +520,7 @@ function firstBeforeJoiner(credit: string): string {
   const first = credit.search(/\S/);
   for (const match of credit.matchAll(leadWordJoin)) {
     if (match.index > first && match[0] !== "V.") {
-      return credit.slice(0, match.index).replace(/[\s(\[【〔]+$/, "").trim();
+      return credit.slice(0, match.index).replace(/[\s(\[【〔]+$/, "");
     }
   }
   return credit;
@@ -601,7 +601,7 @@ export function artistInside(name: string, credit: string): boolean {
   const wholeName = normalize(guestlessName.replace(leadingArticle, ""));
   const wholeCredit = normalize(guestlessCredit.replace(leadingArticle, ""));
   if (wholeName !== "" && (ours.has(wholeName) || wholeName === wholeCredit)) return true;
-  if (wholeCredit !== "" && theirs.has(wholeCredit)) return true;
+  if (theirs.has(wholeCredit)) return true;
   const a = firstCredit(guestlessName);
   const b = firstCredit(guestlessCredit);
   if (bandName(a) || bandName(b)) return false;

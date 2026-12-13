@@ -750,6 +750,8 @@ test("the article and guest can appear on either side of a band comparison", () 
 test("the artist list keeps literal names unless the credit includes a protected band", () => {
   assert.deepEqual([...artists("Corvo with Lantern")], ["corvowithlantern"]);
   assert.deepEqual([...artists("AC/DC with Lantern")], ["acdc", "lantern", "acdcwithlantern"]);
+  // Feat belongs to this band's name. Only the bracketed artist is the guest.
+  assert.equal(creditsArtist("Little Feat (feat. Ann)", "littlefeat"), true);
   assert.equal(creditsArtist("Corvo feat. AC/DC", "acdc"), true);
   assert.equal(creditsArtist("Corvo feat. AC/DC", "dc"), false);
   assert.equal(artistInside("The Al & Bo feat. Q", "AlBo feat. V"), true);
@@ -761,6 +763,7 @@ test("two guest-only credits do not identify the same lead", () => {
   assert.equal(artistInside("feat. Alpha", "feat. Beta"), false);
   assert.equal(artistInside("(ft. Ann) feat. Alpha", "(ft. Bo) feat. Beta"), false);
   assert.equal(artistInside("featuring (ft. Ann)", "Featuring Band"), false);
+  assert.equal(artistInside(" featuring (ft. Ann)", "Featuring"), false);
   assert.equal(artistInside("Al & Bo feat. Q", "(feat. Ann) Al Bo"), true);
   assert.equal(artistInside("The Al & Bo feat. Q", "AlBo"), true);
   assert.equal(artistInside("AlBo", "The Al & Bo feat. Q"), true);
