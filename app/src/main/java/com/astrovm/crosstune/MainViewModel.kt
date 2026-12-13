@@ -3088,6 +3088,9 @@ internal class MainViewModel(
 
     /** The [heardStretches] the lines shown were timed by: the timing of the last while heard is stopped when Crosstune goes out of sight. */
     private var timedBy: List<HeardStretch> = emptyList()
+    private var timingJob: Job? = null
+    /** The hearing that supplied the lines on screen, including a sheet restored before we follow its player. */
+    private var timedHearing: String? = null
     private var timedWithPlayerLength: Long? = null
     private var singingTries = 0
 
@@ -3223,6 +3226,7 @@ internal class MainViewModel(
         lyricsCanPreview = null
         heardStretches = emptyList()
         timedBy = emptyList()
+        timedHearing = null
         timedWithPlayerLength = null
         unsung = null
         voiceJob?.cancel()
@@ -3298,7 +3302,7 @@ internal class MainViewModel(
         // Words with no timing, heard sung before, are timed as they were heard.
         if (answer.lines.isEmpty()) {
             heardStretches = heardUntimed?.let { HeardSongs(it).load(song, answer.words) }.orEmpty()
-            timeByEar(song)
+            timeByEar(song, answer)
         }
         followSavedLines(song)
         timeSavedLines(song)
@@ -3381,6 +3385,7 @@ internal class MainViewModel(
             (it.madeWith == madeWith(song) || !usesChatGpt() && it.withoutChatGpt != null && it.withoutChatGpt == keptReadingsWithoutChatGpt(song, it.learning)) &&
                 it.canPreview != false && it.found?.let { found -> LyricsFinder.cleaned(found, song) == found } != false
         } ?: return false
+        timedHearing = if (kept.timedByEar) HeardSongs.keyOf(song, kept.lyrics) else null
         found = kept.found
         foundLines = kept.foundLines
         syncStore.pending(song, foundLines)
@@ -3974,10 +3979,10 @@ internal class MainViewModel(
      */
     private fun hearSinging() {
         hearVoice()
-        val hearing = singing ?: return
         val song = uiState.lyricsFor ?: return
         val lines = foundLines
-        if (lines.isEmpty()) return hearUntimed(hearing, song)
+        if (lines.isEmpty()) return hearUntimed(song)
+        val hearing = singing ?: return
         if (!canHearSinging()) return
         // With the app's clock sure, the words are heard once for the song; unsure, once each time it's picked up.
         val putInTime = shouldPutInTime(song, lines)
@@ -4017,30 +4022,32 @@ internal class MainViewModel(
      * heard is kept, so the words are timed from the start next time, and heard on till the song's been
      * heard through [UNTIMED_HEARINGS] times. Only while Crosstune is in sight with the words.
      */
-    private fun hearUntimed(hearing: SingingHearing, song: MusicMetadata) {
-        val words = found?.words ?: return
+    private fun hearUntimed(song: MusicMetadata) {
+        val sheet = found ?: return
+        val words = sheet.words
+        if (nextPaused || appFollowing == null) return
+        // The player can tell us its length while the microphone is busy, or when we can't use it at all.
+        val timing = timeSavedSinging(song, sheet)
+        val hearing = singing ?: return
         if (!mayHearUntimed()) return
         val store = heardUntimed?.let(::HeardSongs)
         viewModelScope.launchKept({ singingJob = it }) {
             byEarLetsGo()
-            // Shown from what was kept, what was heard before isn't loaded yet.
-            if (heardStretches.isEmpty()) heardStretches = store?.load(song, words).orEmpty()
-            // What was heard last time, kept as its timing was stopped, is timed now: heard enough, it's never heard again.
-            // A fresh lookup times the saved singing before we start following the player. Its length
-            // can rule out a repeated chorus even when the lyric source gave the same length.
-            if (heardStretches.isNotEmpty() && (heardStretches != timedBy || timedWithPlayerLength != playerLengthMs)) timeByEar(song)
+            timing.join()
             // A few whiles in a row with nothing sung heard, it's let be till the app's clock starts or jumps.
-            while (!heardEnough(song) && singingTries < SINGING_TRIES) {
+            while (!heardEnough(song, sheet) && singingTries < SINGING_TRIES) {
                 val heard = hearStretch(hearing, song, words) ?: return@launchKept
+                // A calculation still running for the earlier stretches can no longer tell us where the lines go.
+                stopTimingSinging()
                 heardStretches = heardStretches + heard
-                store?.save(song, words, heardStretches)
-                val before = uiState.lyricLines
-                timeByEar(song)
+                launchKept({ timingJob = it }) {
+                    store?.save(song, words, heardStretches)
+                    timeByEar(song, sheet, again = true)
+                }.join()
                 // Where the lines in this while were put, by their number, so the phone check and a report can tell; never the words.
                 val timed = uiState.lyricLines.withIndex().filter { it.value.heard }
                 val here = timed.filter { it.value.timeMs in heard.fromMs..heard.toMs }.joinToString(" ") { "${it.index}>${it.value.timeMs}" }
                 TimingLog.note("by ear ${heard.fromMs} heard ${heard.words.size} words, ${timed.size} lines timed, here $here")
-                timeSavedLines(song, again = true, before = before)
             }
         }
     }
@@ -4048,7 +4055,7 @@ internal class MainViewModel(
     /** Whether the words found with no timing may be heard now: nothing else hears, and a music app on the phone plays them. */
     private fun mayHearUntimed(): Boolean {
         // A few whiles in a row with nothing sung heard, the hearing itself lets be.
-        if (singingJob?.isActive == true || shazamLeads || nextPaused) return false
+        if (singingJob?.isActive == true || shazamLeads) return false
         return mayCalibrate() && appFollowing?.let { it.app != null && it.clock.playing } == true
     }
 
@@ -4073,36 +4080,53 @@ internal class MainViewModel(
      * time more lines. A song too long for that to be kept, or with no length said anywhere, once as
      * much is heard as is kept: what's heard past it would be gone next time, and heard again.
      */
-    private fun heardEnough(song: MusicMetadata): Boolean {
+    private fun heardEnough(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found): Boolean {
         val kept = HeardSongs.MAX_STRETCHES * SingingListener.SECONDS * 1000L
-        val wanted = untimedLengthMs(song)?.let { it * UNTIMED_HEARINGS } ?: kept
+        val wanted = untimedLengthMs(song, sheet)?.let { it * UNTIMED_HEARINGS } ?: kept
         return heardStretches.sumOf { it.toMs - it.fromMs } >= minOf(wanted, kept)
     }
 
     private val playerLengthMs get() = appFollowing?.durationMs?.takeIf { it > 0 }
 
     /** How long [song] is, where the app plays it, as the singing heard is timed by its clock: as the app says, or else the song or its words. */
-    private fun untimedLengthMs(song: MusicMetadata) = playerLengthMs ?: song.lengthMs ?: found?.lengthMs
+    private fun untimedLengthMs(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found) = playerLengthMs ?: song.lengthMs ?: sheet.lengthMs
+
+    private fun stopTimingSinging() {
+        timingJob?.cancel()
+        timingJob = null
+    }
 
     /** [song]'s words, found with no timing, timed by the singing heard in [heardStretches], once any line's been heard. */
-    private suspend fun timeByEar(song: MusicMetadata) {
+    private fun timeSavedSinging(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found): Job {
+        timingJob?.takeIf { it.isActive }?.let { return it }
+        return viewModelScope.launchKept({ timingJob = it }) {
+            // Shown from what was kept, what was heard before isn't loaded yet.
+            if (heardStretches.isEmpty()) heardStretches = heardUntimed?.let { HeardSongs(it).load(song, sheet.words) }.orEmpty()
+            timeByEar(song, sheet)
+        }
+    }
+
+    private suspend fun timeByEar(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found, again: Boolean = false) {
         val heard = heardStretches
+        if (heard.isEmpty()) return
         val words = uiState.lyrics
-        val knownLength = untimedLengthMs(song)
-        val length = knownLength ?: heard.map { it.toMs }.maxOrNull() ?: return
-        // A lyric source or a different recording can give the wrong length; only the player says this one ended.
-        val playerLength = playerLengthMs
-        // A long song heard through twice takes a while to line up, so it's done away from the screen.
-        val lines = withContext(systemDispatcher) { SungTiming.timed(words.lines(), heard, length, playerLength != null) }
-        // Timed words found meanwhile, or these written otherwise, as in their own script: this is out of date.
-        // Left, or heard again, the job doing this is stopped, so it never gets here.
-        if (foundLines.isNotEmpty() || uiState.lyrics != words) return
-        timedBy = heard
-        timedWithPlayerLength = playerLength
-        // Nothing heard is sure of any line now, so the lines lit before go dark too.
-        if (lines.isEmpty() && !uiState.lyricsTimedByEar) return
-        uiState = uiState.copy(lyricLines = lines, lyricsTimedByEar = lines.isNotEmpty())
-        followAgain()
+        while (heard !== timedBy || timedWithPlayerLength != playerLengthMs) {
+            // A lyric source or another recording can give the wrong length. Only the player says this one ended.
+            val playerLength = playerLengthMs
+            val length = untimedLengthMs(song, sheet) ?: heard.fold(0L) { end, stretch -> maxOf(end, stretch.toMs) }
+            val lines = withContext(systemDispatcher) { SungTiming.timed(words.lines(), heard, length, playerLength != null) }
+            // Timed words found meanwhile, or these written otherwise, as in their own script: this is out of date.
+            if (uiState.lyrics.takeIf { foundLines.isEmpty() } != words) return
+            // A duration reported during the calculation supersedes it before it reaches the screen or practice.
+            if (playerLength != playerLengthMs) continue
+            timedBy = heard
+            timedHearing = HeardSongs.keyOf(song, words)
+            timedWithPlayerLength = playerLength
+            val before = uiState.lyricLines
+            uiState = uiState.copy(lyricLines = lines, lyricsTimedByEar = lines.isNotEmpty())
+            followAgain()
+            timeSavedLines(song, again, before, heardFor = timedHearing)
+        }
     }
 
     /**
@@ -5114,6 +5138,7 @@ internal class MainViewModel(
         nextJob = null
         // Out of sight, the singing isn't heard either, until it's back.
         singingJob?.cancel()
+        stopTimingSinging()
         voiceJob?.cancel()
     }
 
@@ -5183,6 +5208,7 @@ internal class MainViewModel(
         // A while of singing heard in what played would be placed in what plays now.
         singingJob?.cancel()
         singingJob = null
+        stopTimingSinging()
         singingTries = 0
         clockSure = false
         lastAppClock = null
@@ -6023,6 +6049,7 @@ internal class MainViewModel(
         val app = appFollowing
         return kept.copy(
             startMs = start, endMs = endOf(lines, index), nextMs = nextStart(lines, index), lengthMs = recordingLength(),
+            heardFor = timedHearing.takeIf { uiState.lyricsTimedByEar },
             leadMs = appLeadMs?.takeIf { app?.video == true } ?: leadMs.takeIf { app == null } ?: 0L,
             app = app?.appPackage ?: this.app, artworkUrl = uiState.lyricsFor?.artworkUrl ?: artworkUrl
         )
@@ -6145,7 +6172,7 @@ internal class MainViewModel(
             text = moved.text, reading = moved.reading, romanized = moved.romanized, ruby = moved.ruby,
             readByHand = false, typed = moved.typed, readWith = moved.readWith, repeat = moved.repeat,
             translation = if (saved.translation == was.translation) moved.translation else saved.translation,
-            startMs = timing.startMs, endMs = timing.endMs, nextMs = timing.nextMs,
+            startMs = timing.startMs, endMs = timing.endMs, nextMs = timing.nextMs, heardFor = timing.heardFor,
             lengthMs = if (saved.lengthMs == was.lengthMs) moved.lengthMs else saved.lengthMs,
             leadMs = if (saved.leadMs == was.leadMs) moved.leadMs else saved.leadMs,
             app = if (saved.app == was.app) moved.app else saved.app,
@@ -6184,14 +6211,21 @@ internal class MainViewModel(
      * Lines of [song] kept before they could be timed are timed now, by the timed words found for it;
      * [again], all its lines are, as when the words were put in time by hand.
      */
-    private fun timeSavedLines(song: MusicMetadata, again: Boolean = false, before: List<LyricLine> = uiState.lyricLines) {
-        val lines = uiState.lyricLines.takeIf { it.isNotEmpty() } ?: return
-        val texts = lines.map(LyricLine::text)
-        val untimed = uiState.savedLines.filter { it.isOf(song) && (again || !it.timed) }
-        untimed.forEach { saved ->
+    private fun timeSavedLines(song: MusicMetadata, again: Boolean = false, before: List<LyricLine> = uiState.lyricLines, heardFor: String? = null) {
+        val lines = uiState.lyricLines
+        val texts = wordLines()
+        uiState.savedLines.filter { it.isOf(song) }.forEach { saved ->
+            // Only withdraw a time supplied by this recording's singing, even if another time happened to agree.
+            val fromHere = heardFor != null && saved.heardFor == heardFor
+            val replace = again || fromHere
+            if (saved.timed && !replace) return@forEach
             val index = saved.occurrenceIn(texts, before) ?: saved.occurrenceIn(texts, lines) ?: return@forEach
-            if (!lines[index].heard) return@forEach
-            uiState = uiState.copy(savedLines = savedLinesStore.timed(saved.timedAt(index), again))
+            val now = when {
+                lines.getOrNull(index)?.heard == true -> saved.timedAt(index)
+                fromHere -> saved.copy(startMs = null, endMs = null, nextMs = null, heardFor = null)
+                else -> return@forEach
+            }
+            uiState = uiState.copy(savedLines = savedLinesStore.timed(now, again, heardFor))
         }
     }
 
