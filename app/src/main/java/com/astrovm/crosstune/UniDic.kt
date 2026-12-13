@@ -14,13 +14,14 @@ import com.atilika.kuromoji.unidic.Tokenizer
 import com.atilika.kuromoji.util.ResourceResolver
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
@@ -60,7 +61,7 @@ internal class UniDic(
     }
 
     private suspend fun loadOrFetch(fetch: Boolean): Tokenizer? {
-        sweepStale(dir)
+        sweepStale(dir, url, sha256)
         val ready = files.isDirectory || (fetch && mayFetch() && fetched())
         return if (ready) MappedUniDic(files).build().also { loaded = it } else null
     }
@@ -68,26 +69,27 @@ internal class UniDic(
     /** Fetches the jar Maven Central has UniDic in, and unpacks its files, when there's room for them. */
     private suspend fun fetched(): Boolean = fetched { createTempDirTracked("files.", it) }
 
-    internal suspend fun fetched(makeUnpackDir: (File) -> File): Boolean {
-        if (availableSpace(dir.apply { mkdirs() }) < room) return false
-        var jar: File? = null
+    internal suspend fun fetched(makeUnpackDir: (File) -> File): Boolean = client.fetchChecked(
+        url, sha256, File(dir, LEGACY_JAR), SIZE, keepGoing = mayFetch,
+        hasRoom = { saved -> availableSpace(dir) >= room - saved },
+        installed = files::isDirectory, resumeOnCancel = true,
+        publish = { jar -> extract(jar, makeUnpackDir) }
+    )
+
+    private suspend fun extract(jar: File, makeUnpackDir: (File) -> File): Boolean {
         var unpacking: File? = null
         return try {
-            jar = createTempFileTracked("unidic.", ".jar", dir)
-            if (!client.fetchChecked(url, sha256, jar, SIZE, keepGoing = mayFetch)) return false
             unpacking = makeUnpackDir(dir)
             unpack(jar, unpacking) && (unpacking.renameTo(files) || files.isDirectory)
-        } catch (_: IOException) {
-            false
         } finally {
-            jar?.let(::deleteTrackedTemp)
             unpacking?.let(::deleteTrackedTemp)
         }
     }
 
-    private fun unpack(jar: File, unpacking: File): Boolean = openArchive(jar).use { zip ->
+    private suspend fun unpack(jar: File, unpacking: File): Boolean = openArchive(jar).use { zip ->
         // Only the dictionary's own files, by the names known here, so nothing in the jar picks where one lands.
         NAMES.all { name ->
+            currentCoroutineContext().ensureActive()
             // A jar without all of them is no use.
             val entry = zip.getEntry(FILES_IN_JAR + name) ?: return@all false
             copyEntry(zip, entry, File(unpacking, name))
@@ -116,7 +118,10 @@ internal class UniDic(
         )
 
         /** Deletes leftover UniDic temp jars, part files, and unpack directories in [dir]. */
-        fun sweepStale(dir: File) = sweepStaleTemps(dir, ::isTempName)
+        fun sweepStale(dir: File, url: String = URL, sha256: String = SHA256) {
+            sweepStaleTemps(dir, ::isTempName)
+            DownloadParts(dir, url, sha256, SIZE).sweep(published = File(dir, "files").isDirectory)
+        }
 
         private fun isTempName(name: String): Boolean =
             isFetchPartName(name, LEGACY_JAR) || isJarTempName(name) || name.startsWith("files.")
