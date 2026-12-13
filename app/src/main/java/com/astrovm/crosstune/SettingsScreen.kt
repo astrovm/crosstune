@@ -6,6 +6,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.annotation.DrawableRes
 import androidx.annotation.VisibleForTesting
@@ -787,7 +788,8 @@ private fun SourcesPage(state: UiState, actions: ScreenActions, sources: List<So
     Page(
         title = stringResource(if (state.phone == Phone.TV) R.string.settings_custom_title else R.string.settings_links_title),
         navigationIcon = { BackButton(onBack) },
-        scrollState = scroll
+        scrollState = scroll,
+        room = Modifier.padding(bottom = tvKeyboardRoom(state.phone))
     ) {
         // A TV has nowhere to allow links in, so no source's links can open here.
         if (state.phone != Phone.TV) {
@@ -798,6 +800,16 @@ private fun SourcesPage(state: UiState, actions: ScreenActions, sources: List<So
         }
         CustomDestinations(state.destinations, state.installed, actions, tv = state.phone == Phone.TV)
     }
+}
+
+// Gboard on Android TV reports a visible keyboard with no inset. Its keys cover the last 480 of
+// 1080 pixels. Leave that share of the page for it. Page already keeps any inset a keyboard gives.
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun tvKeyboardRoom(phone: Phone): Dp {
+    val density = LocalDensity.current
+    if (phone != Phone.TV || !WindowInsets.isImeVisible || WindowInsets.ime.getBottom(density) > 0) return 0.dp
+    return with(density) { (LocalWindowInfo.current.containerSize.height * 4 / 9).toDp() }
 }
 
 /** The page of the works by others that Crosstune ships or downloads, with their licences. */
