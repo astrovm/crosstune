@@ -5212,6 +5212,49 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [AppAsked::class])
+    fun aRadioFollowsAndPausesTheSongHeardEvenThoughTheStreamIsLonger() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio",
+            at = NOW, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        val heard = MusicMetadata("Fake Song", "Fake Artist", lengthMs = 240_000)
+        val seen = followed(heard)
+        assertEquals(364_000L, seen.last()?.clock?.positionMs)
+        playback.playPause(heard, false)
+        assertEquals(listOf("pause"), asked())
+        for (wrong in listOf(heard.copy(artist = "Other Artist"), heard.copy(title = "Other Song"),
+            heard.copy(recordingId = "com.ilv.vradio:duration:120000"))) {
+            assertNull(playback.appFor(wrong))
+            playback.playPause(wrong, false)
+            assertEquals(emptyList<String>(), asked())
+        }
+        radio.radioSays("Other Song", 600_000, 424_000, NOW + 60_000)
+        assertNull(seen.last())
+        playback.playPause(heard, false)
+        assertEquals(emptyList<String>(), asked())
+        // A different player with the same label still has to play the right recording.
+        shadowOf(sessions).addController(player("org.example.player", "VRadio", "Fake Song", "Fake Artist",
+            album = "VRadio", at = NOW, position = 364_000, duration = 540_000))
+        assertNull(playback.appFor(heard))
+        playback.playPause(heard, false)
+        assertEquals(emptyList<String>(), asked())
+    }
+
+    @Test
+    fun aRadioWithNoAlbumStillHasAStreamClock() {
+        allow()
+        sounding()
+        shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Artist - Fake Song", "Fake Artist",
+            at = NOW, position = 364_000, duration = 540_000))
+        val heard = MusicMetadata("Fake Song", "Fake Artist", lengthMs = 240_000)
+        val stream = checkNotNull(followed(heard).last())
+        assertTrue(stream.streamClock)
+        assertFalse(stream.video)
+    }
+
+    @Test
     fun aRadioNamesBothSongsButOnlyTheHearingSaysWhereTheyAre() = runBlocking {
         allow()
         sounding()

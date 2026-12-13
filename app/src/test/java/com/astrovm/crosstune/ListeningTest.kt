@@ -4728,6 +4728,23 @@ class ListeningTest {
     }
 
     @Test
+    fun aRadioStreamCanBePutInTimeByHandWhileWaitingForRecognition() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, video = false, durationMs = 540_000, appPackage = "com.ilv.vradio")
+        playerAt(phone, 364_000)
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        assertFalse(checkNotNull(controllerModel().uiState.following).timingKnown)
+        click(string(R.string.lyrics_sync))
+        waitForText(string(R.string.lyrics_sync_hint))
+        composeRule.onNodeWithText("Demo two").performClick()
+        waitUntil(TIMEOUT_MS) { lit("Demo two") }
+        assertFalse(controllerModel().uiState.listeningAlong)
+        assertNull(LeadStore(prefs()).load(checkNotNull(controllerModel().uiState.lyricsFor)))
+        playerAt(phone, 399_000)
+        waitUntil(TIMEOUT_MS) { lit("Demo three") }
+    }
+
+    @Test
     fun videoIntrosAreConfirmedAutomaticallyAndRememberedForTheRecording() {
         val hearing = FakeHearing()
         val phone = videoWithWords(hearing)
