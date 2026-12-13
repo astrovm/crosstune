@@ -447,7 +447,7 @@ internal class ExactMatcher(
         val version = matchVersion(target, versionType)
         val album = metadata.album?.takeIf { target == MusicService.YOUTUBE_MUSIC || target == MusicService.YOUTUBE }
             // A disco request already says so above, so each way of writing the album's disco note shares one answer.
-            ?.let { "album=${if (edition.isEmpty()) SongNames.normalize(it) else Takes.withoutDiscoNote(it)}" }
+            ?.let { "album=${albumKey(it, edition.isNotEmpty())}" }
         return (listOf("$kind@$version$edition", target?.name.orEmpty(), metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
             listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey), album) + editionKey(target, metadata)).joinToString("|")
     }
@@ -1753,7 +1753,7 @@ internal class ExactMatcher(
         val fitting = rows.filter { asLongAsLink(it, sourceLength) }.ifEmpty { rows }
         // A live title identifies a take, not which of two equally plausible live releases has it.
         if (live && fitting.map(Row::id).distinct().size > 1 &&
-            fitting.map { SongNames.normalize(it.details.getOrNull(1).orEmpty()) }.distinct().size > 1
+            fitting.map { albumKey(it.details.getOrNull(1).orEmpty()) }.distinct().size > 1
         ) return null
         return fitting.firstOrNull()
     }
@@ -1834,7 +1834,7 @@ internal class ExactMatcher(
         return takes.any { take ->
             // "Quiet Rooms (Unplugged)" names a live take too: Takes reads "Unplugged" as another take, and as how a live one was played.
             val catalogNamesThisTake = Takes.Take.LIVE in names.takesOnAlbum &&
-                names.corroboratingAlbum == SongNames.normalize(album)
+                names.corroboratingAlbum?.let { sameAlbum(it, album) } == true
             names.titles.none { namesTake(it, take) } && (take != Takes.Take.LIVE || names.linkedEdition?.live != true && !catalogNamesThisTake)
         }
     }
@@ -2567,7 +2567,7 @@ internal class ExactMatcher(
                 val own = halves.indexOfFirst { SongNames.normalize(it) == title }
                 halves.getOrNull(1 - own)?.let(SongNames::normalize)
             }.toSet()
-        return rows.singleOrNull { SongNames.normalize(it.name) in aliases && SongNames.normalize(it.details.getOrNull(1).orEmpty()) == album }
+        return rows.singleOrNull { SongNames.normalize(it.name) in aliases && sameAlbum(it.details.getOrNull(1).orEmpty(), album) }
     }
 
     /** Keep an explicit title ahead of any inference from the length. */
@@ -2871,7 +2871,7 @@ internal class ExactMatcher(
             (matches(metadata, it.optString("trackName"), it.optString("artistName")) ||
                 linkedArtist && SongNames.sameVersion(metadata.title, it.optString("trackName"), "")) &&
                 fitsAppleLength(metadata, it)
-        }?.optString("collectionName")?.let(SongNames::normalize)?.takeIf(String::isNotEmpty)
+        }?.optString("collectionName")?.takeIf(String::isNotBlank)
         // A later search can find the native credit without supplying the missing spelling YouTube uses.
         val searchFailed = search.asked.failed && (found == null || !artists.map(SongNames::normalize).containsAll(search.unconfirmed))
         val complete = !searchFailed && unanswered.none { it == "US" || it in homes }
@@ -2950,7 +2950,7 @@ internal class ExactMatcher(
 
     private fun editionAlbum(metadata: MusicMetadata, found: AppleSong?): String? = found?.editions.orEmpty()
         .filter { fitsAppleLength(metadata, it) }
-        .map { SongNames.normalize(it.optString("collectionName")) }.distinct().singleOrNull()?.takeIf(String::isNotEmpty)
+        .map { it.optString("collectionName") }.distinctBy { albumKey(it) }.singleOrNull()?.takeIf(String::isNotBlank)
 
     /** How long Deezer says [metadata]'s song is, when its search has it. */
     private fun deezerLength(metadata: MusicMetadata, results: List<JSONObject>): Long? {
@@ -3479,16 +3479,18 @@ internal class ExactMatcher(
     private fun artistIn(artist: String, name: String): Boolean =
         SongNames.lookupArtists(artist).any { titleIn(SongNames.withoutArticle(it), name) }
 
-    /**
-     * [one] and [other] name one album: by their letters and digits, or, where a name has none, as "÷", by its signs. So
-     * "÷" isn't "+", though neither has a letter. [SongNames.same] reads a song's name of marks the same way.
-     */
-    private fun sameAlbum(one: String, other: String): Boolean {
-        val letters = SongNames.normalize(one)
-        return letters == SongNames.normalize(other) && (letters.isNotEmpty() || signsOf(one) == signsOf(other))
-    }
+    private fun sameAlbum(one: String, other: String) = albumKey(one) == albumKey(other)
 
-    private fun signsOf(name: String) = SongNames.narrow(name).filterNot(Char::isWhitespace)
+    /** Keep the signs in a name like "÷ (Deluxe)". The edition alone would put it on "+ (Deluxe)" too. */
+    private fun albumKey(name: String, disco: Boolean = false): String {
+        val letters = if (disco) Takes.withoutDiscoNote(name) else SongNames.normalize(name)
+        val title = SongNames.bareTitle(SongNames.narrow(name))
+        if (SongNames.normalize(title).isNotEmpty()) return letters
+        // Stores can print a minus as a dash, and a heart as either text or emoji.
+        val signs = title.filterNot(Char::isWhitespace).replace('−', '-').replace('–', '-')
+            .replace("\uFE0E", "").replace("\uFE0F", "")
+        return "$signs:$letters"
+    }
 
     private fun JSONObject.text(): String = optJSONObject("text").runsText()
 

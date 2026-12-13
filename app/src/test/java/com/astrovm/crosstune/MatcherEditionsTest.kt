@@ -636,6 +636,69 @@ class MatcherEditionsTest {
         }
     }
 
+    @Test
+    fun theEditionWordIsNotTheNameOfAnAlbumOfSigns() {
+        val link = song.copy(album = "÷ (Deluxe)")
+        val hits = row("Song", "Artist • Hits • 4:00", "hits0000000")
+        val plus = row("Song", "Artist • + (Deluxe) • 4:05", "plus0000000")
+        val divide = row("Song", "Artist • ÷ (Deluxe) • 4:05", "divide00000")
+        assertEquals("hits0000000", opens(link, listOf(hits, plus), emptyList(), ""))
+        assertEquals("divide00000", opens(link, listOf(plus, divide), emptyList(), ""))
+    }
+
+    @Test
+    fun aStoresEditionWordAloneCannotProveAnAlbumOfSigns() {
+        val link = song.copy(album = null)
+        val hits = row("Song", "Artist • Hits • 3:58", "hits0000000")
+        val plus = row("Song", "Artist • + (Deluxe) • 4:02", "plus0000000")
+        val edition = apple("Song", "Artist", 240_000, 11, "÷ (Deluxe)")
+        assertEquals("hits0000000", opens(link, listOf(hits, plus), emptyList(), edition))
+    }
+
+    @Test
+    fun aStoreCanIdentifyTheAlbumByOneSign() {
+        val link = song.copy(album = null)
+        val hits = row("Song", "Artist • Hits • 4:00", "hits0000000")
+        val divide = row("Song", "Artist • ÷ • 4:00", "divide00000")
+        val edition = apple("Song", "Artist", 240_000, 11, "÷")
+        assertEquals("divide00000", opens(link, listOf(hits, divide), emptyList(), edition))
+        val remaster = apple("Song", "Artist", 240_000, 11, "÷ (2024 Remaster)")
+        assertEquals("divide00000", opens(link, listOf(hits, divide), emptyList(), remaster))
+    }
+
+    @Test
+    fun typographyDoesNotChangeAnAlbumsSign() {
+        val hits = row("Song", "Artist • Hits • 4:00", "hits0000000")
+        for ((album, printed) in listOf("-" to "−", "–" to "-", "❤️" to "❤", "❤" to "❤︎", "＋" to "+")) {
+            val signed = row("Song", "Artist • $printed • 4:05", "signed00000")
+            assertEquals(printed, "signed00000", opens(song.copy(album = album), listOf(hits, signed), emptyList(), ""))
+        }
+    }
+
+    @Test
+    fun aLiveNameAlonePicksNeitherOfTwoAlbumsNamedWithSigns() {
+        val link = song.copy(title = "Song (Live)", album = null)
+        val divide = row(link.title, "Artist • ÷ • 4:00", "divide00000")
+        val plus = row(link.title, "Artist • + • 4:00", "plus0000000")
+        assertEquals(null, opens(link, listOf(plus, divide), emptyList(), ""))
+        assertEquals("divide00000", opens(link.copy(album = "÷"), listOf(plus, divide), emptyList(), ""))
+    }
+
+    @Test
+    fun albumsNamedWithSignsKeepTheirOwnAnswerOnTheNextLookup() = runBlocking {
+        val plus = row("Song", "Artist • + (Deluxe) • 4:00", "plus0000000")
+        val divide = row("Song", "Artist • ÷ (Deluxe) • 4:00", "divide00000")
+        serve(listOf(plus, divide), emptyList(), "")
+        val cache = LookupCache(File(folder.newFolder(), "albums.json"), Dispatchers.Unconfined)
+        val matcher = ExactMatcher(fake.client(), "US", cache = cache)
+        suspend fun open(album: String) = matcher.find(MusicService.YOUTUBE_MUSIC, song.copy(album = album))
+        assertEquals(WATCH + "plus0000000", open("+ (Deluxe)"))
+        assertEquals(WATCH + "divide00000", open("÷ (Deluxe)"))
+        val requests = fake.requestedUrls.size
+        assertEquals(WATCH + "plus0000000", open("＋ (Deluxe)"))
+        assertEquals(requests, fake.requestedUrls.size)
+    }
+
     /**
      * An album named with signs alone, as "÷" is, is that album only: the link's "÷" picks the row on "÷", and none on
      * "+", though neither name has a letter. Main opened the row on "+", 5 seconds off, over one as long as the link.
