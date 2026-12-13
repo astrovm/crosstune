@@ -313,12 +313,16 @@ function hasTidalId(item: Obj): boolean {
 }
 
 /** Deezer can list the band's recording under one part of its name. Only TIDAL can confirm that code. */
+function deezerArtist(row: Obj): string {
+  return str(obj(row["artist"])?.["name"]);
+}
+
 function deezerCandidate(metadata: Metadata, row: Obj): boolean {
   const title = str(row["title"]);
-  const artist = str(obj(row["artist"])?.["name"]);
+  const artist = deezerArtist(row);
   if (matches(metadata, title, artist)) return true;
   const band = bandName(metadata.artist);
-  return band !== undefined && sameVersion(metadata.title, title) && band.split(/[&/]/).some((part) => wholeArtist(part.trim()) === wholeArtist(artist));
+  return band !== undefined && sameVersion(metadata.title, title) && band.split(/[&/]/).some((part) => wholeArtist(part) === wholeArtist(artist));
 }
 
 /** A song's own code comes first. Only a missing recording needs Deezer's search for other releases. */
@@ -352,14 +356,13 @@ async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number
     }
   }
 
-  const by = (item: Obj) => str(obj(item["artist"])?.["name"]);
   const named = (await apis.deezerSearch("track", searchQuery(metadata))).filter((item) =>
     deezerCandidate(metadata, item) && sameEdition(item["explicit_lyrics"]) && code(item["isrc"]) !== "",
   );
   // A playable result credited to all of AC/DC rules out DC, even under another code. Without that
   // evidence, X/Y may be two artists and either name can open the song.
-  const together = ownCode !== undefined || bandName(metadata.artist) !== undefined || named.some((item) => asLong(item) && wholeArtist(by(item)) === whole);
-  const first = (item: Obj) => !together || creditsArtist(by(item), whole);
+  const together = ownCode !== undefined || bandName(metadata.artist) !== undefined || named.some((item) => asLong(item) && wholeArtist(deezerArtist(item)) === whole);
+  const first = (item: Obj) => !together || creditsArtist(deezerArtist(item), whole);
   const asked = new Set([ownCode]);
   const ask = async (rows: Obj[]) => {
     const codes = asLongFirst(metadata, rows, duration).map((item) => code(item["isrc"])).filter((isrc) => !asked.has(isrc));
@@ -418,11 +421,10 @@ async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string 
  * know how many songs the link's album has, so Deezer's order across shapes stays.
  */
 async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreachable | undefined): Promise<Obj | undefined> {
-  const by = (row: Obj) => str(obj(row["artist"])?.["name"]);
   const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((row) => deezerCandidate(metadata, row));
   const whole = wholeArtist(metadata.artist);
-  const together = metadata.upc !== undefined || bandName(metadata.artist) !== undefined || named.some((row) => wholeArtist(by(row)) === whole);
-  const first = (row: Obj) => !together || creditsArtist(by(row), whole);
+  const together = metadata.upc !== undefined || bandName(metadata.artist) !== undefined || named.some((row) => wholeArtist(deezerArtist(row)) === whole);
+  const first = (row: Obj) => !together || creditsArtist(deezerArtist(row), whole);
   const asked = new Map<string, Promise<Obj | undefined>>();
   const under = async (album: Obj) => {
     const upc = code((await apis.deezer(`album/${num(album["id"])}`))?.["upc"]);

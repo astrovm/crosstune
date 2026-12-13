@@ -395,3 +395,9 @@ test("a live title can still name an instrument outside its tags", () => {
   assert.equal(anotherAlbumTake("Hits (Piano)", "Piano Song (Live)", undefined, "Song (Live)"), false);
   assert.equal(anotherAlbumTake("Hits (Acoustic)", "Piano Song (Live)", undefined, "Song (Live)"), true);
 });
+
+test("an album can name a remix in a different case but must keep its name", () => {
+  assert.equal(sameRecording("Song (Remix)", "Song", "Hits (remix)"), true);
+  assert.equal(sameRecording("Song (Straße Remix)", "Song", "HITS (STRAẞE REMIX)"), true);
+  assert.equal(sameRecording("Song (Straße Remix)", "Song", "HITS (STRASSE REMIX)"), false);
+});

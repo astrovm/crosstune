@@ -52,7 +52,7 @@ const LIVE_WORDS = new Set(["live", "vivo", "directo"]);
 const LIVE_PAIRS = new Set(["envivo", "aovivo", "endirecto"]);
 const LIVE_MARKS = ["ライブ", "ライヴ", "现场", "現場", "演唱会", "演唱會", "라이브"].map(normalize);
 const LIVE_NOTE_WORDS = new Set([
-  "at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session", "sessions", "concert", "tour",
+  "at", "from", "in", "on", "version", "ver", "performance", "recording", "session", "sessions", "concert", "tour",
 ]);
 const LIVE_ALBUM_LABELS = new Set([
   "live", "live ver", "live version", "en vivo", "ao vivo", "ライブ", "ライヴ", "ライブバージョン", "ライヴバージョン", "现场版", "現場版", "라이브", "라이브버전",
@@ -91,14 +91,9 @@ const OTHER_PAIRS = kinds([
   ["instrumental", "offvocal offvoice"],
   ["short", "tvsize tvedit tvver opsize edsize"],
 ]);
-const OTHER_LAST_WORDS = kinds([
-  ["remix", "remix"],
-  ["cover", "cover"],
-  ["karaoke", "karaoke"],
-  ["instrumental", "instrumental"],
-]);
+const OTHER_LAST_WORDS = new Set(["remix", "cover", "karaoke", "instrumental"]);
 const TAKE_QUALIFIERS = new Set(["version", "ver", "edit", "edition"]);
-const TAKE_ENDINGS = new Set([...OTHER_LAST_WORDS.keys(), "remixes", "covers", "instrumentals", "inst"]);
+const TAKE_ENDINGS = new Set([...OTHER_LAST_WORDS, "remixes", "covers", "instrumentals", "inst"]);
 const SHOW_PLACES = new Set(["in", "at", "from", "live"]);
 const LIVE_PRESENTATION_WORDS = "live vivo directo ver unplugged mtv session sessions concert tour ライブ 라이브";
 
@@ -120,7 +115,7 @@ const OTHER_MARKS: ReadonlyArray<readonly [string, string]> = [...kinds([
 const concertAlbum = /^(?:mtv unplugged\b|unplugged(?:$| in .)|live (?:at|in|from) )/u;
 
 function isDigits(word: string): boolean {
-  return word !== "" && /^\d+$/.test(word);
+  return /^\d+$/.test(word);
 }
 
 function dropLeadingDigits(list: string[]): string[] {
@@ -205,19 +200,14 @@ function tagNamesUnpluggedShow(tag: string): boolean {
 }
 
 function trailingTake(list: string[]): string | undefined {
-  return OTHER_LAST_WORDS.get(str(withoutQualifiers(list, TAKE_QUALIFIERS).at(-1)));
+  const last = str(withoutQualifiers(list, TAKE_QUALIFIERS).at(-1));
+  return OTHER_LAST_WORDS.has(last) ? last : undefined;
 }
 
 function lastTakeOf(list: string[], alreadyTake: boolean): string | undefined {
   const by = list.indexOf("by");
   const beforeBy = by >= 0 ? list.slice(0, by) : list;
-  if (alreadyTake) {
-    for (let i = beforeBy.length - 1; i >= 0; i--) {
-      const take = OTHER_LAST_WORDS.get(beforeBy[i] ?? "");
-      if (take !== undefined) return take;
-    }
-    return undefined;
-  }
+  if (alreadyTake) return beforeBy.findLast((word) => OTHER_LAST_WORDS.has(word));
   return trailingTake(list) ?? trailingTake(beforeBy);
 }
 
@@ -225,7 +215,7 @@ function otherTakesOf(tag: string): Set<string> {
   const list = dropLeadingDigits(wordList(tag));
   const first = list[0];
   const pair = list.slice(0, 2).join("");
-  const other = first !== undefined && LIVE_WORDS.has(first) ? list.slice(1)
+  const other = LIVE_WORDS.has(str(first)) ? list.slice(1)
     : LIVE_PAIRS.has(pair) ? list.slice(2)
     : list;
   const letters = normalize(tag).replace(/^\d+/, "");
@@ -246,7 +236,7 @@ function otherTakesOf(tag: string): Set<string> {
 function isLiveTag(tag: string): boolean {
   const list = dropLeadingDigits(wordList(tag));
   const first = list[0];
-  if (first !== undefined && LIVE_WORDS.has(first)) {
+  if (LIVE_WORDS.has(str(first))) {
     if (first !== "live" || list.length === 1) return true;
     const following = list[1] ?? "";
     if (LIVE_NOTE_WORDS.has(following) || isDigits(following) || otherTakesOf(tag).size > 0) return true;
@@ -614,14 +604,15 @@ export function artistInside(name: string, credit: string): boolean {
   if (wholeCredit !== "" && theirs.has(wholeCredit)) return true;
   const a = firstCredit(guestlessName);
   const b = firstCredit(guestlessCredit);
-  if (a === "" || b === "" || bandName(a) || bandName(b)) return false;
+  if (bandName(a) || bandName(b)) return false;
   const first = normalize(a.replace(leadingArticle, ""));
   const other = normalize(b.replace(leadingArticle, ""));
   if (first === "" || other === "") return false;
-  const shortA = first === wholeName ? [first] : [first, wholeName];
-  const shortB = other === wholeCredit ? [other] : [other, wholeCredit];
-  return shortA.some((s) => s.length >= MIN_PARTIAL_ARTIST && other.includes(s)) ||
-    shortB.some((s) => s.length >= MIN_PARTIAL_ARTIST && first.includes(s));
+  return partialArtist(first, wholeName, other) || partialArtist(other, wholeCredit, first);
+}
+
+function partialArtist(lead: string, whole: string, other: string): boolean {
+  return [lead, whole].some((s) => s.length >= MIN_PARTIAL_ARTIST && other.includes(s));
 }
 
 const guestCredit = /[(\[]\s*(?:feat|ft|featuring)\b\.?\s*([^()\[\]]*)[)\]]/gi;
