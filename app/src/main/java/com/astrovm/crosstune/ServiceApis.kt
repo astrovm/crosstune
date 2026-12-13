@@ -159,7 +159,7 @@ internal class ServiceApis(
             if (!response.isSuccessful) throw ServiceException(response.code)
             JSONTokener(response.body.stringAtMost()).nextValue()
         } as? JSONArray ?: throw JSONException("Not a list")
-        val ids = answer.optJSONObject(0)?.optJSONArray("spotify_track_ids") ?: return emptyList()
+        val ids = answer.getJSONObject(0).getJSONArray("spotify_track_ids")
         return ids.strings().filter { it.isNotBlank() }
     }
 

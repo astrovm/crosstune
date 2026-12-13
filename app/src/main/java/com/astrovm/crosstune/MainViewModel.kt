@@ -2144,7 +2144,7 @@ internal class MainViewModel(
         viewModelScope.launchKept({ trackJob = it }) {
             uiState = uiState.copy(isMatching = true)
             val link = try {
-                matcher.find(service, first)
+                matcher.findForList(service, first)
             } finally {
                 if (isActive) uiState = uiState.copy(isMatching = false)
             }

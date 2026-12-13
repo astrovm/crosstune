@@ -2147,7 +2147,7 @@ class ExactMatcherTest {
                 } else succeeds(request)
             }
             val matcher = ExactMatcher(fake.client(), "AR", missingForMs = 1_800_000L)
-            val link = matcher.find(MusicService.SPOTIFY, song)
+            val link = matcher.findForList(MusicService.SPOTIFY, song)
             assertEquals("$code $body", attempts, requests.get())
             assertEquals(if (recovers) "https://open.spotify.com/track/$id" else null, link)
         }
@@ -2179,11 +2179,11 @@ class ExactMatcherTest {
                 artist
             }
         )
-        assertEquals("https://open.spotify.com/track/$id", matcher.find(MusicService.SPOTIFY, song))
+        assertEquals("https://open.spotify.com/track/$id", matcher.findForList(MusicService.SPOTIFY, song))
         assertEquals(2, artists)
         wait = 550L
         val start = testScheduler.currentTime
-        assertNull(matcher.find(MusicService.SPOTIFY, song.copy(title = "Other")))
+        assertNull(matcher.findForList(MusicService.SPOTIFY, song.copy(title = "Other")))
         assertEquals(1_000L, testScheduler.currentTime - start)
         assertEquals(3, artists)
     }
@@ -2195,7 +2195,7 @@ class ExactMatcherTest {
             calls.incrementAndGet()
             FakeSpotify.html(request, "Busy", code = 503)
         }
-        assertNull(matcher().find(MusicService.DEEZER, MusicMetadata("Boston", "Stella Lefty")))
+        assertNull(matcher().findForList(MusicService.DEEZER, MusicMetadata("Boston", "Stella Lefty")))
         assertEquals(1, calls.get())
     }
 

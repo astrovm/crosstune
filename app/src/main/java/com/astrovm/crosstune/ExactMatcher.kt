@@ -259,6 +259,14 @@ internal class ExactMatcher(
 
     suspend fun find(target: MusicService, metadata: MusicMetadata): String? = (lookFor(target, metadata) as? Match.Found)?.url
 
+    /** A short outage needn't cost the queue a song. Both attempts share the same playback deadline. */
+    suspend fun findForList(target: MusicService, metadata: MusicMetadata): String? {
+        if (target != MusicService.SPOTIFY) return find(target, metadata)
+        val match = withTimeoutOrNull(timeoutMs) { match(target, metadata, retrying = true).match }
+        cache?.save()
+        return (match as? Match.Found)?.url
+    }
+
     /** What [target] has for [metadata], telling a song that isn't there from one that couldn't be looked for. */
     suspend fun lookFor(target: MusicService, metadata: MusicMetadata): Match = lookup(target, metadata).match
 
@@ -279,7 +287,9 @@ internal class ExactMatcher(
     private fun isDeezerArtist(link: MusicLink) = link.service == MusicService.DEEZER && link.type == ItemType.ARTIST
 
     /** [link] is what was opened, when it was a link, which the answer is remembered by. */
-    private suspend fun match(target: MusicService, metadata: MusicMetadata, previous: SavedAnswer? = null, link: MusicLink? = null): Lookup {
+    private suspend fun match(
+        target: MusicService, metadata: MusicMetadata, previous: SavedAnswer? = null, link: MusicLink? = null, retrying: Boolean = false
+    ): Lookup {
         // A playlist whose songs aren't known may be an album put up as one, e.g. a SoundCloud set,
         // so it's found as that album, by the same artist, or not at all. Presto only looks up album links.
         val maybeAlbum = target != MusicService.PRESTO_MUSIC && metadata.type == ItemType.PLAYLIST && metadata.tracks.isEmpty()
@@ -289,7 +299,7 @@ internal class ExactMatcher(
         if (waitsForEdition(target, item)) return Lookup(Match.Failed)
         // A playlist may be looked for as an album, but it keeps its own match version.
         val key = cacheKey("find", target, item, link, versionType = metadata.type)
-        return remembered(key, previous) { lookUp(target, item) }
+        return remembered(key, previous) { lookUp(target, item, retrying = retrying) }
     }
 
     /**
@@ -352,9 +362,14 @@ internal class ExactMatcher(
     /** One search of [lookUp], given [tryMs]: null when it failed or timed out, which is no answer. */
     private suspend fun lookUpOnce(target: MusicService, metadata: MusicMetadata, loosely: Boolean, tryMs: Long): Looked? {
         val start = lookupTime.markNow()
-        val answer = withTimeoutOrNull(tryMs) {
-            answeredOr(null) { findOn(target, metadata, loosely) }
-        } ?: return null
+        val answer = try {
+            withTimeoutOrNull(tryMs) { findOn(target, metadata, loosely) } ?: return null
+        } catch (failure: IOException) {
+            // A queue must leave a rate-limited service alone, even when there's time to try again.
+            return if (failure is ServiceApis.ServiceException && failure.code == HTTP_TOO_MANY_REQUESTS) Looked(Match.Failed) else null
+        } catch (_: JSONException) {
+            return null
+        }
         // A stalled localized search spends only what's left of the search time and doesn't lose the picker.
         val url = answer.url ?: answer.localizedUrl?.let { localize ->
             withTimeoutOrNull(tryMs - start.elapsedNow().inWholeMilliseconds) { localize() }
@@ -3327,6 +3342,7 @@ internal class ExactMatcher(
         const val TIMEOUT_MS = 5_000L
 
         /** How many of the Spotify songs ListenBrainz knows by a name are read to find the one. */
+        const val HTTP_TOO_MANY_REQUESTS = 429
         const val SPOTIFY_PAGES = 6
 
         /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
