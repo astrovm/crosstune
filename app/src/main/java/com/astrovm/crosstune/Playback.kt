@@ -1767,7 +1767,7 @@ internal class MediaSessionPlayback(
 
     /** A song's own length from recognition or a link, rather than VRadio's growing stream duration. */
     private fun MediaController.streamSongLength(song: MusicMetadata): Long? =
-        song.lengthMs?.takeIf { packageName == VRADIO && song.playedBy != VRADIO }
+        if (packageName == VRADIO) song.songDurationMs else null
 
     /** What [controller] plays, as a song, unless it names none; [asked] is how long the song asked for is, when known. */
     private fun playing(controller: MediaController, asked: Long? = null, forRecognition: Boolean = false, songLength: Long? = null): Heard.Song? {
@@ -2022,6 +2022,11 @@ internal class KeptReads<K, V>(kept: Int, private val read: (K) -> V) {
 private const val VRADIO = "com.ilv.vradio"
 
 internal val Following.streamClock: Boolean get() = appPackage == VRADIO
+
+/** The stream length can identify a session, but only a link or a hearing can say how long its song is. */
+internal val MusicMetadata.songDurationMs: Long? get() = if (playedBy == VRADIO) null else lengthMs
+
+internal fun Following.recordingDuration(song: MusicMetadata?): Long? = if (streamClock) song?.songDurationMs else durationMs
 
 private fun Following.songClock(): PlaybackClock? =
     clock.takeIf { it.playing && !video && !streamClock }

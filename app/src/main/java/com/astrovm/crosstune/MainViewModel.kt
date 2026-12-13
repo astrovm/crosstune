@@ -3906,7 +3906,7 @@ internal class MainViewModel(
     private fun learnPace(app: Following, shown: MusicMetadata, heard: Heard.Song, playerSpeed: Float) {
         // Words found with no timing are timed by ear, by the clock of what plays: there's no release they're timed for to pace.
         if (heard.clock == null || !sameSong(heard.metadata, shown) || foundLines.isEmpty()) return
-        if (found?.lengthMs != null && app.durationMs != null && found?.timedFor(app.durationMs) == true) return
+        if (found?.asLongAs(app.recordingDuration(shown)) == true) return
         val speed = heard.speed / playerSpeed
         val heardPace = if (abs(speed - 1) >= MIN_SKEW) 1.0 / speed else 1.0
         if (heardPace == wordsPace) return
@@ -4140,7 +4140,7 @@ internal class MainViewModel(
     private var playerLengthMs: Long? = null
 
     /** How long [song] is, where the app plays it, as the singing heard is timed by its clock: as the app says, or else the song or its words. */
-    private fun untimedLengthMs(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found) = playerLengthMs ?: song.lengthMs ?: sheet.lengthMs
+    private fun untimedLengthMs(song: MusicMetadata, sheet: LyricsFinder.Lyrics.Found) = playerLengthMs ?: song.songDurationMs ?: sheet.lengthMs
 
     private fun stopTimingSinging() {
         timingJob?.cancel()
@@ -4828,7 +4828,7 @@ internal class MainViewModel(
 
     /** Only lines heard, or put in time by hand, can bring a longer take's ending into this recording. */
     private fun adjustedLines(points: List<SyncPoint>) =
-        LyricsSync.adjust(foundLines, points, pace, if (keptByHand) null else appFollowing?.durationMs ?: uiState.lyricsFor?.lengthMs, found?.lengthMs)
+        LyricsSync.adjust(foundLines, points, pace, if (keptByHand) null else appFollowing?.recordingDuration(uiState.lyricsFor) ?: uiState.lyricsFor?.songDurationMs, found?.lengthMs)
 
     /**
      * Forgets where lines were heard this time, as the app's clock is sure now, or it stopped. Not that singing was
@@ -4916,7 +4916,7 @@ internal class MainViewModel(
      * it trusts, as a video lined up by a guess from one hearing is, they are, and putting them in time by hand is offered then.
      */
     private fun timedForAnother(song: MusicMetadata) =
-        foundLines.isNotEmpty() && syncPoints.isEmpty() && handGap == null && appLeadMs == null && found?.timedFor(song.lengthMs ?: appFollowing?.durationMs) == false &&
+        foundLines.isNotEmpty() && syncPoints.isEmpty() && handGap == null && appLeadMs == null && found?.timedFor(song.songDurationMs ?: appFollowing?.recordingDuration(song)) == false &&
             !((lining || autoCalibrating) && alongJob?.isActive == true) && liningCutShort != song.identity
 
     /** Whether how far [app]'s video is ahead may still be guessed: not lined up yet, by hearings or the singing, and well into its song. */
@@ -5057,7 +5057,7 @@ internal class MainViewModel(
         // sung, by its clock, say nothing of this one.
         val wasUnnamed = leadPlay?.recording == null
         if (playing?.let(::playsAnother) == true) switchedPlay()
-        playing?.durationMs?.takeIf { it > 0 }?.let { playerLengthMs = it }
+        playing?.recordingDuration(song)?.takeIf { it > 0 }?.let { playerLengthMs = it }
         // A video can first name itself after we finished listening or correcting by hand. A switch above clears the previous lead.
         if (wasUnnamed && playing?.recording != null) {
             handGap = handGap?.let { hand -> hand.copy(leads = hand.leads.map { if (it.here) it.copy(app = playing) else it }) }
@@ -6236,7 +6236,7 @@ internal class MainViewModel(
      */
     private fun recordingLength(app: Following?): Pair<Long?, Boolean> {
         wordsLength()?.let { return it to false }
-        val duration = app?.durationMs?.takeIf { it > 0 } ?: return null to false
+        val duration = app?.recordingDuration(uiState.lyricsFor)?.takeIf { it > 0 } ?: return null to false
         return duration to app.video
     }
 

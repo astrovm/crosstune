@@ -5288,6 +5288,7 @@ class PlaybackTest {
         assertEquals(240_000L, song.lengthMs)
         assertEquals(240_000L, followed(song).last()?.durationMs)
         assertEquals(240_000L, followed(heard).last()?.durationMs)
+        assertEquals(240_000L, followed(song).last()?.recordingDuration(song))
     }
 
     @Test
@@ -5372,6 +5373,7 @@ class PlaybackTest {
         val first = checkNotNull(playback.nowPlaying()).metadata
         assertEquals(540_000L, first.lengthMs)
         assertEquals("com.ilv.vradio:duration:540000", first.recordingId)
+        assertNull(first.songDurationMs)
         val offered = offered()
         val seen = followed(first)
         // Each minute it says a minute more, and where it played on to.
@@ -5396,6 +5398,9 @@ class PlaybackTest {
         assertNotNull("the song stopped being followed", seen.last())
         // Its clock still goes by how long it says it has played (Issue #998).
         assertEquals(660_000L, seen.last()?.durationMs)
+        val follow = checkNotNull(seen.last())
+        assertNull(follow.recordingDuration(first))
+        assertNull(follow.recordingDuration(null))
         // Retained growing radio lengths are not stored as extra SteadyLengths (Issue #1644).
         val steady = SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, android.content.Context.MODE_PRIVATE))
         assertEquals(listOf(540_000L), steady.known("Fake Song (1969)", "Fake Artist"))
