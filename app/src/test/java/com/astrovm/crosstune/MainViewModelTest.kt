@@ -7757,7 +7757,353 @@ class MainViewModelTest {
     }
 
     @Test
-    fun theWordsOfARadiosSongStayAsItSaysTheSongLongerEachMinuteThenGoOnToTheNextSong() {
+    fun theWordsOfARadiosSongStayAsItSaysTheSongLongerEachMinuteThenGoOnToTheNextSong() =
+        radioWords(364_000, 540_000)
+
+    @Test
+    fun aRadioStreamNamedWithoutAPositionStillHasNoSongClock() {
+        val playback = FakePlayback()
+        val ears = ScriptedEars(Heard.Song(song, null))
+        val radio = following(app = station.app, seek = false)
+        val model = lyricsModel(playback, app = radio, listener = ears, answer = "[]", words = false)
+        model.listenAlong()
+        idle()
+        assertEquals(1, ears.asked)
+        assertTrue(model.uiState.following?.timingKnown == false)
+        model.stopListeningAlong()
+        // Another player may give a position even when no lyrics were found.
+        playback.playing.value = following()
+        idle()
+        assertTrue(model.uiState.following?.timingKnown == true)
+        assertEquals(playback.playing.value?.clock, model.uiState.following?.clock)
+    }
+
+    @Test
+    fun aRadioStreamUsesTheHearingThatNamedTheSongWhileTheNextListenIsPending() {
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") timed else "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val playback = FakePlayback().apply {
+            access = true
+            onThePhone = Heard.Song(song, null, app = station.app)
+            playing.value = following(app = station.app, seek = false).copy(
+                clock = PlaybackClock(47_000, SystemClock.elapsedRealtime()), durationMs = 60_000
+            )
+        }
+        val heard = heardNow()
+        val answers = ArrayDeque(listOf(heard))
+        val listener = PlayingFirst(playback, SongHearing { answers.removeFirstOrNull() ?: awaitCancellation() })
+        val model = model(playback = playback, lyricsFinder = finder, listener = listener)
+        model.listen(lyrics = true)
+        until("following the named song") { model.uiState.following?.appPackage == station.app }
+        assertTrue(model.uiState.following?.timingKnown == true)
+        assertEquals(12_000L, model.uiState.following?.clock?.positionAt(checkNotNull(heard.startedAtMs)))
+    }
+
+    @Test
+    fun aRadioStreamDoesNotTeachAGapToAnotherPlayerOfTheSameSong() {
+        val playback = FakePlayback()
+        val now = SystemClock.elapsedRealtime()
+        val radio = following(app = station.app, seek = false).copy(clock = PlaybackClock(14_000, now), durationMs = 60_000)
+        val model = lyricsModel(playback, app = radio, listener = SongHearing { heardNow(at = 12_000 + SystemClock.elapsedRealtime() - now) })
+        model.listenAlong()
+        pass(3 * MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        model.stopListeningAlong()
+        assertNull(ShazamGapStore(prefs()).load(60_000, "m1"))
+        assertEquals(12_000L, model.uiState.following?.clock?.positionAt(now))
+    }
+
+    private fun radioStream() = following(app = station.app, seek = false, skipNext = true).copy(
+        clock = PlaybackClock(364_000, SystemClock.elapsedRealtime()), durationMs = 540_000, session = 41
+    )
+
+    @Test
+    fun aRadioStreamStartsOverInANewSessionEvenWhenTheSongAndDurationMatch() {
+        val playback = FakePlayback()
+        val radio = radioStream().copy(clock = PlaybackClock(87_000, SystemClock.elapsedRealtime()), recording = "same")
+        val ears = ScriptedEars(heardNow())
+        val model = lyricsModel(playback, app = radio, listener = ears)
+        model.listenAlong()
+        idle()
+        model.stopListeningAlong()
+        assertEquals(12_000L, model.uiState.following?.clock?.positionAt(radio.clock.atMs))
+        playback.playing.value = null
+        idle()
+        assertFalse(checkNotNull(model.uiState.following).clock.playing)
+        val start = SystemClock.elapsedRealtime()
+        playback.playing.value = radio.copy(clock = PlaybackClock(0, start), session = 42)
+        idle()
+        val waiting = checkNotNull(model.uiState.following)
+        assertFalse(waiting.timingKnown)
+        assertTrue(waiting.canSkipNext)
+        ears.queue.add(heardNow(at = 3_000).copy(startedAtMs = start))
+        model.listenAlong()
+        idle()
+        assertEquals(3_000L, model.uiState.following?.clock?.positionAt(start))
+        assertTrue(checkNotNull(model.uiState.following).timingKnown)
+    }
+
+    @Test
+    fun aRadioStreamNeedsAPlaceEvenWithSavedTimingAndAVideoTitle() {
+        val lines = listOf(LyricLine(0, "One"), LyricLine(10_000, "Two"), LyricLine(20_000, "Three"))
+        val store = LyricsSyncStore(prefs())
+        val saved = listOf(SyncPoint(10_000, 11_000))
+        store.save(song, lines, saved, byHand = true)
+        val model = lyricsModel(FakePlayback(), app = radioStream().copy(video = true))
+        assertTrue(model.uiState.lyricsSynced)
+        assertFalse(checkNotNull(model.uiState.following).timingKnown)
+        val tap = SystemClock.elapsedRealtime()
+        model.syncLine(1)
+        assertEquals(11_000L, model.uiState.following?.clock?.positionAt(tap))
+        assertEquals(saved, store.load(song, lines))
+    }
+
+    @Test
+    fun aRadioStreamRestartsInTheSameSessionWithTheSameRecording() {
+        val playback = FakePlayback()
+        val radio = radioStream().copy(recording = "same")
+        val ears = ScriptedEars(heardNow())
+        val model = lyricsModel(playback, app = radio, listener = ears)
+        model.listenAlong()
+        idle()
+        model.stopListeningAlong()
+        assertEquals(12_000L, model.uiState.following?.clock?.positionAt(radio.clock.atMs))
+        pass(1_000)
+        val restart = SystemClock.elapsedRealtime()
+        playback.playing.value = radio.copy(clock = PlaybackClock(0, restart))
+        idle()
+        val waiting = checkNotNull(model.uiState.following)
+        assertEquals(0L, waiting.clock.positionAt(restart))
+        assertFalse(waiting.timingKnown)
+        assertTrue(waiting.canSkipNext)
+        ears.queue.add(heardNow(at = 3_000))
+        model.listenAlong()
+        idle()
+        assertEquals(3_000L, model.uiState.following?.clock?.positionAt(restart))
+        assertTrue(checkNotNull(model.uiState.following).timingKnown)
+        // A jump to just past the start window, or within the stale-clock tolerance, is not a restart.
+        pass(5_000)
+        val lateStart = SystemClock.elapsedRealtime()
+        playback.playing.value = radio.copy(clock = PlaybackClock(MainViewModel.SURE_START_MS + 1, lateStart))
+        idle()
+        assertTrue(checkNotNull(model.uiState.following).timingKnown)
+        val steadyStart = SystemClock.elapsedRealtime()
+        playback.playing.value = radio.copy(clock = PlaybackClock(500, steadyStart))
+        idle()
+        pass(STALE_CLOCK_MS)
+        val withinTolerance = SystemClock.elapsedRealtime()
+        playback.playing.value = radio.copy(clock = PlaybackClock(500, withinTolerance))
+        idle()
+        assertTrue(checkNotNull(model.uiState.following).timingKnown)
+        // Exactly at SURE_START_MS with a drop beyond STALE_CLOCK_MS is a restart, even with no player open underneath.
+        model.closePlayer()
+        pass(STALE_CLOCK_MS + MainViewModel.SURE_START_MS - 499)
+        val exactRestart = SystemClock.elapsedRealtime()
+        playback.playing.value = radio.copy(clock = PlaybackClock(MainViewModel.SURE_START_MS, exactRestart))
+        idle()
+        assertFalse(checkNotNull(model.uiState.following).timingKnown)
+    }
+
+    @Test
+    fun aRadioStreamLeadCarriesAcrossPlayerAndWordsUntilRestartOrAnotherSong() {
+        val playback = FakePlayback()
+        val radio = radioStream().copy(canSeek = true, recording = "same")
+        val ears = ScriptedEars(heardNow())
+        val model = lyricsModel(playback, app = radio, listener = ears)
+        model.listenAlong()
+        idle()
+        model.stopListeningAlong()
+        assertEquals(12_000L, model.uiState.following?.clock?.positionAt(radio.clock.atMs))
+        // Moving down to the player and back up to the words keeps the stream offset without listening again.
+        model.lyricsToPlayer()
+        idle()
+        assertEquals(12_000L, model.uiState.player?.following?.clock?.positionAt(radio.clock.atMs))
+        model.playerLyrics()
+        idle()
+        assertTrue(checkNotNull(model.uiState.following).timingKnown)
+        assertEquals(12_000L, model.uiState.following?.clock?.positionAt(radio.clock.atMs))
+        // Moving to the player again, a stream restart there clears the offset.
+        model.lyricsToPlayer()
+        idle()
+        pass(1_000)
+        val restart = SystemClock.elapsedRealtime()
+        playback.playing.value = radio.copy(clock = PlaybackClock(0, restart))
+        idle()
+        assertEquals(0L, model.uiState.player?.following?.clock?.positionAt(restart))
+        model.playerSeek(10_000)
+        assertEquals(listOf(10_000L), playback.seeks)
+        model.playerLyrics()
+        idle()
+        assertFalse(checkNotNull(model.uiState.following).timingKnown)
+        // A different song on the same session and recording does not inherit the old offset.
+        ears.queue.add(heardNow(at = 5_000))
+        model.listenAlong()
+        idle()
+        model.stopListeningAlong()
+        model.lyricsToPlayer()
+        idle()
+        playback.playing.value = null
+        val other = MusicMetadata("Other Song", "Fake Artist", lengthMs = 200_000)
+        playback.onThePhone = Heard.Song(other, null, app = station.app)
+        idle()
+        playback.playing.value = radio.copy(clock = PlaybackClock(100_000, restart))
+        idle()
+        assertEquals(100_000L, model.uiState.player?.following?.clock?.positionAt(restart))
+    }
+
+    @Test
+    fun aRadioStreamPausedWhenListenStartsUsesTheCurrentClockWhenTheAnswerArrives() {
+        val playback = FakePlayback()
+        val pausedAt = SystemClock.elapsedRealtime()
+        val paused = radioStream().copy(clock = PlaybackClock(372_000, pausedAt, playing = false))
+        val answer = CompletableDeferred<Heard>()
+        val model = lyricsModel(playback, app = paused, listener = SongHearing { answer.await() })
+        model.listenAlong()
+        idle()
+        pass(3_000)
+        // Still paused: the hearing is anchored at the pause time.
+        answer.complete(Heard.Song(song, null, offsetMs = 17_000, startedAtMs = pausedAt - 3_000))
+        idle()
+        val stopped = checkNotNull(model.uiState.following)
+        assertFalse(stopped.clock.playing)
+        assertEquals(20_000L, stopped.clock.positionAt(SystemClock.elapsedRealtime()))
+        model.stopListeningAlong()
+        // Starting while paused and resuming before the answer arrives anchors to the resumed clock.
+        val playback2 = FakePlayback()
+        val answer2 = CompletableDeferred<Heard>()
+        val paused2 = radioStream().copy(clock = PlaybackClock(372_000, SystemClock.elapsedRealtime(), playing = false))
+        val model2 = lyricsModel(playback2, app = paused2, listener = SongHearing { answer2.await() })
+        model2.listenAlong()
+        idle()
+        pass(3_000)
+        val resumed = SystemClock.elapsedRealtime()
+        playback2.playing.value = paused2.copy(clock = PlaybackClock(372_000, resumed, playing = true))
+        idle()
+        answer2.complete(Heard.Song(song, null, offsetMs = 20_000, startedAtMs = resumed))
+        idle()
+        assertEquals(21_000L, model2.uiState.following?.clock?.positionAt(resumed + 1_000))
+    }
+
+    @Test
+    fun aRadioStreamResumesBeforeTheAnswerArrives() = answerAfterPause(resumeFirst = true)
+
+    @Test
+    fun aRadioStreamStopsWhereItPausedWhileTheAnswerWasOnItsWay() = answerAfterPause(resumeFirst = false)
+
+    private fun answerAfterPause(resumeFirst: Boolean) {
+        val playback = FakePlayback()
+        val answer = CompletableDeferred<Heard>()
+        val radio = radioStream()
+        val model = lyricsModel(playback, app = radio, listener = SongHearing { answer.await() })
+        model.listenAlong()
+        idle()
+        val heard = heardNow()
+        pass(8_000)
+        val pause = SystemClock.elapsedRealtime()
+        val paused = PlaybackClock(radio.clock.positionAt(pause), pause, playing = false)
+        playback.playing.value = radio.copy(clock = paused)
+        pass(3_000)
+        val resumed = SystemClock.elapsedRealtime()
+        fun resume() {
+            playback.playing.value = radio.copy(clock = paused.copy(atMs = resumed, playing = true))
+            idle()
+        }
+        if (resumeFirst) resume()
+        answer.complete(heard)
+        idle()
+        val placed = checkNotNull(model.uiState.following)
+        assertEquals(resumeFirst, placed.clock.playing)
+        assertEquals(20_000L, placed.clock.positionAt(resumed))
+        if (!resumeFirst) resume()
+        assertEquals(21_000L, model.uiState.following?.clock?.positionAt(resumed + 1_000))
+    }
+
+    @Test
+    fun aRadioStreamWaitsForASecondHearingBeforeJumpingToAnotherChorus() {
+        val radio = radioStream()
+        val answers = ArrayDeque(listOf(52_000L, 140_000L, 148_000L))
+        val model = lyricsModel(FakePlayback(), app = radio, listener = SongHearing { heardNow(at = answers.removeFirst()) })
+        model.listenAlong()
+        idle()
+        fun position() = model.uiState.following?.clock?.positionAt(SystemClock.elapsedRealtime())
+        assertEquals(52_000L, position())
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals(60_000L, position())
+        pass(MainViewModel.LISTEN_ALONG_PAUSE_MS)
+        assertEquals(148_000L, position())
+        model.stopListeningAlong()
+    }
+
+    @Test
+    fun aRadioStreamCanBePlacedByTappingALineBeforeAnythingIsHeard() {
+        val playback = FakePlayback()
+        val radio = radioStream()
+        val named = song.copy(recordingId = "com.ilv.vradio:duration:540000")
+        val model = lyricsModel(playback, app = radio.copy(recording = named.recordingId), song = named)
+        val tap = SystemClock.elapsedRealtime()
+        model.syncLine(1)
+        val placed = checkNotNull(model.uiState.following)
+        assertTrue(placed.timingKnown)
+        assertEquals(10_000L, placed.clock.positionAt(tap))
+        assertEquals(12_000L, placed.clock.positionAt(tap + 2_000))
+        assertTrue(placed.canSkipNext)
+        assertNull(LeadStore(prefs()).load(named))
+        assertTrue(LyricsSyncStore(prefs()).load(named, model.uiState.lyricLines).isEmpty())
+        playback.playing.value = radio.copy(clock = PlaybackClock(radio.clock.positionAt(tap) + 6_000, tap + 6_000, playing = false))
+        idle()
+        assertEquals(16_000L, model.uiState.following?.clock?.positionMs)
+        model.syncLine(2)
+        assertTrue(model.uiState.lyricsSynced)
+        assertEquals(16_000L, model.uiState.lyricLines[2].timeMs)
+    }
+
+    @Test
+    fun aRadioStreamCannotReuseALeadFromTheSameSongOnAnotherDay() {
+        val recording = "com.ilv.vradio:duration:180000"
+        val named = song.copy(recordingId = recording, lengthMs = 180_000)
+        LeadStore(prefs()).save(named, 40_000)
+        val playback = FakePlayback()
+        val radio = following(app = station.app, seek = false, skipNext = true).copy(
+            clock = PlaybackClock(87_000, SystemClock.elapsedRealtime()), durationMs = 180_000, recording = recording
+        )
+        val ears = ScriptedEars(heardNow().copy(startedAtMs = radio.clock.atMs))
+        val model = lyricsModel(playback, app = radio, listener = ears, song = named)
+        val waiting = checkNotNull(model.uiState.following)
+        assertFalse(waiting.timingKnown)
+        assertTrue(waiting.canSkipNext)
+        playback.playing.value = null
+        idle()
+        assertNull(model.uiState.following)
+        playback.playing.value = radio
+        idle()
+        model.listenAlong()
+        idle()
+        assertEquals(12_000L, model.uiState.following?.clock?.positionAt(radio.clock.atMs))
+        assertTrue(model.uiState.following?.timingKnown == true)
+        model.stopListeningAlong()
+        playback.playing.value = radio.copy(clock = radio.clock.copy(playing = false))
+        pass(5_000)
+        assertEquals(12_000L, model.uiState.following?.clock?.positionAt(SystemClock.elapsedRealtime()))
+        val resumed = SystemClock.elapsedRealtime()
+        playback.playing.value = radio.copy(clock = radio.clock.copy(atMs = resumed))
+        pass(1_000)
+        assertEquals(13_000L, model.uiState.following?.clock?.positionAt(resumed + 1_000))
+        // A music player with the same display name and no seek button really is 32 seconds into the song.
+        playback.playing.value = radio.copy(appPackage = "org.example.player", app = "VRadio",
+            clock = PlaybackClock(32_000, SystemClock.elapsedRealtime()), durationMs = 60_000, recording = null)
+        idle()
+        assertEquals(playback.playing.value?.clock, model.uiState.following?.clock)
+        assertTrue(model.uiState.following?.timingKnown == true)
+    }
+
+    @Test
+    fun aRadioStreamAsLongAsTheWordsStaysWithTheSingingForBothSongs() =
+        radioWords(64_000, 240_000)
+
+    @Test
+    fun aRadioStreamKeepsTheRecognizedLengthInTheWordsAndPlayer() =
+        radioWords(364_000, 540_000, recognize = true)
+
+    private fun radioWords(start: Long, length: Long, recognize: Boolean = false) {
         // As VRadio played a station on a TV (Issue #1581), through Android's sessions as Crosstune reads them: no ID, and as the
         // song's length, how long its stream has played and up to 3 minutes more, longer each minute it plays on.
         val restoreAccess = grantNotificationAccess(app)
@@ -7766,19 +8112,20 @@ class MainViewModelTest {
         val receiver = MediaSession(app, "com.ilv.vradio")
         val radio = MediaController(app, receiver.sessionToken)
         shadowOf(radio).setPackageName("com.ilv.vradio")
-        fun says(title: String, lengthMs: Long, position: Long) {
+        var started = SystemClock.elapsedRealtime()
+        fun says(title: String, lengthMs: Long, position: Long, at: Long = started) {
             // The length and where it is together, as a TV showed: where it is is there by the time the length is told of.
             val metadata = MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
                 .putString(MediaMetadata.METADATA_KEY_ARTIST, "Fake Artist").putString(MediaMetadata.METADATA_KEY_ALBUM, "VRadio")
                 .putLong(MediaMetadata.METADATA_KEY_DURATION, lengthMs).build()
-            val state = PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, position, 1f, SystemClock.elapsedRealtime()).setActions(2_355).build()
+            val state = PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, position, 1f, at).setActions(2_355).build()
             shadowOf(radio).setPlaybackState(state)
             shadowOf(radio).callbacks.toList().forEach { it.onPlaybackStateChanged(state) }
             shadowOf(radio).setMetadata(metadata)
             shadowOf(radio).callbacks.toList().forEach { it.onMetadataChanged(metadata) }
             idle()
         }
-        says("Fake Song", 540_000, 364_000)
+        says("Fake Song", length, start)
         sessions.addController(radio)
         val media = MediaSessionPlayback(app)
         val phone = FakePlayback().apply { access = true }
@@ -7791,30 +8138,72 @@ class MainViewModelTest {
         fake.handler = { request ->
             val other = "Other" in request.url.toString()
             if (request.url.host != "lrclib.net") FakeSpotify.html(request, "")
-            else FakeSpotify.html(request, """[{"trackName":"${if (other) "Other Song" else "Fake Song"}","artistName":"Fake Artist","duration":150,"syncedLyrics":"[00:00.00] ${if (other) "Later" else "One"}\n[00:10.00] Two"}]""")
+            else if (recognize) FakeSpotify.html(request, """[
+                {"trackName":"Fake Song","artistName":"Fake Artist","duration":540,"syncedLyrics":"[00:00.00] Long take"},
+                {"trackName":"Fake Song","artistName":"Fake Artist","duration":240,"syncedLyrics":"[00:00.00] Short take"}
+            ]""")
+            else FakeSpotify.html(request, """[{"trackName":"${if (other) "Other Song" else "Fake Song"}","artistName":"Fake Artist","duration":240,"syncedLyrics":"[00:00.00] ${if (other) "Later" else "One"}\n[00:10.00] Two\n[00:20.00] Three"}]""")
         }
         val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
-        val model = model(playback = playback, lyricsFinder = finder)
+        val ears = SongHearing {
+            val named = checkNotNull(media.nowPlaying()).metadata
+            Heard.Song(MusicMetadata(named.title, named.artist, lengthMs = 240_000), null, 0, started, matchId = "m1")
+        }
+        val model = model(playback = playback, lyricsFinder = finder, listener = ears, mayCalibrate = { true })
+        fun place(elapsed: Long): Long? = model.uiState.following?.takeIf { it.timingKnown }?.clock?.positionAt(started + elapsed)
+        fun line(): Int? = place(12_000)?.let { SyncedLyrics.indexAt(model.uiState.lyricLines, it, byEar = false) }
         val watching = model.viewModelScope.launch { model.watchPlayingNow() }
         try {
             until("the radio's song is offered") { model.uiState.playingNow != null }
+            if (recognize) {
+                model.listen(lyrics = true)
+                until("found the recognized song's words") { model.uiState.lyrics.isNotEmpty() && model.uiState.following != null }
+                assertEquals("Short take", model.uiState.lyrics)
+                assertEquals(240_000L, model.uiState.lyricsFor?.lengthMs)
+                assertEquals(240_000L, model.uiState.following?.durationMs)
+                assertEquals(12_000L, place(12_000))
+                model.seekLyrics(30_000)
+                assertEquals(listOf(394_000L), phone.seeks)
+                model.lyricsToPlayer()
+                until("the player follows the recognized song") { model.uiState.player?.following != null }
+                assertEquals(240_000L, model.uiState.player?.song?.lengthMs)
+                assertEquals(240_000L, model.uiState.player?.following?.durationMs)
+                assertEquals(12_000L, model.uiState.player?.following?.clock?.positionAt(started + 12_000))
+                model.playerSeek(45_000)
+                assertEquals(listOf(394_000L, 409_000L), phone.seeks)
+                return
+            }
             model.peekPlayingNow()
             idle()
             model.playerLyrics()
             until("found the words") { model.uiState.lyrics.isNotEmpty() }
             val shown = checkNotNull(model.uiState.lyricsFor)
             val recent = model.uiState.history.size
+            // Issue #1600: even when the stream and the words both say 4:00, only the hearing places the song.
+            passTo(started + 12_000)
+            val places = mutableListOf(place(12_000))
+            val lines = mutableListOf(line())
             // Each minute the same song plays on, the radio says it's a minute longer: the words stay, never looked for again.
             for (minute in 1..3) {
-                says("Fake Song", 540_000L + minute * 60_000L, 364_000L + minute * 60_000L)
-                pass(1_000)
+                val elapsed = minute * 60_000L
+                passTo(started + elapsed)
+                says("Fake Song", length + elapsed, start + elapsed, started + elapsed)
+                places.add(place(elapsed))
                 assertEquals("the words loaded again after $minute minutes", shown, model.uiState.lyricsFor)
                 assertFalse(model.uiState.isLoadingLyrics)
                 assertEquals(recent, model.uiState.history.size)
             }
             // The next song's words load.
-            says("Other Song", 780_000, 604_000)
+            passTo(started + 240_000)
+            started = SystemClock.elapsedRealtime()
+            says("Other Song", length + 240_000, start + 240_000)
             until("the next song's words") { model.uiState.lyricsFor?.title == "Other Song" && model.uiState.lyrics.contains("Later") }
+            passTo(started + 12_000)
+            places.add(place(12_000))
+            lines.add(line())
+            assertEquals(listOf(12_000L, 60_000L, 120_000L, 180_000L, 12_000L), places)
+            assertEquals(listOf(1, 1), lines)
+            assertNull(LeadStore(prefs()).load(shown))
         } finally {
             watching.cancel()
             sessions.clearControllers()

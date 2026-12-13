@@ -467,7 +467,7 @@ internal class MediaSessionPlayback(
                 title to artistOf(metadata, artist)
             }
             MusicService.PRESTO_MUSIC -> Presto.song(title, Presto.musicians(artist)).let { it.title to it.artist }
-            else -> title to artist
+            else -> (if (packageName == VRADIO) vRadioTitle(title, artist) else title) to artist
         }
     }
 
@@ -794,7 +794,7 @@ internal class MediaSessionPlayback(
         var lastSeen: Pair<List<String?>?, Following>? = null
         // What it plays next only for the one followed, as reading an app's queue takes a while.
         fun steadily(controller: MediaController): Following? {
-            val seen = following(controller, song.lengthMs)?.let {
+            val seen = following(controller, song.lengthMs, songLength = controller.streamSongLength(song))?.let {
                 it.copy(clock = clocks.of(controller, it), upNext = upNext(controller), session = sessionNumbers.of(controller.sessionToken)).also { seen ->
                     clockLog.note("followed_clock", now) { at ->
                         put("observer", clockObserver)
@@ -1553,7 +1553,7 @@ internal class MediaSessionPlayback(
             .sortedWith(nearestFirst)
             // plays() already checked the session's title and artist. YouTube's video-title
             // parser can mistake a bilingual title's first half for an artist.
-            .firstNotNullOfOrNull { playing(it, song.lengthMs)?.metadata?.copy(title = song.title, artist = song.artist) }
+            .firstNotNullOfOrNull { playing(it, song.lengthMs, songLength = it.streamSongLength(song))?.let { heard -> heard.metadata.copy(title = song.title, artist = song.artist) } }
     }
 
     override fun nowPlayingUpdates(): Flow<Heard.Song?> = changes(::nowPlaying)
@@ -1763,8 +1763,12 @@ internal class MediaSessionPlayback(
         }
     }.distinctUntilChanged()
 
+    /** A song's own length from recognition or a link, rather than VRadio's growing stream duration. */
+    private fun MediaController.streamSongLength(song: MusicMetadata): Long? =
+        song.lengthMs?.takeIf { packageName == VRADIO && song.playedBy != VRADIO }
+
     /** What [controller] plays, as a song, unless it names none; [asked] is how long the song asked for is, when known. */
-    private fun playing(controller: MediaController, asked: Long? = null, forRecognition: Boolean = false): Heard.Song? {
+    private fun playing(controller: MediaController, asked: Long? = null, forRecognition: Boolean = false, songLength: Long? = null): Heard.Song? {
         if (controller.packageName == RadioGarden.PACKAGE) return null
         val told = SessionReads.said(controller)
         val metadata = told.metadata ?: return null
@@ -1779,11 +1783,12 @@ internal class MediaSessionPlayback(
         // Where a video is isn't where its song is, as it may open with more, so it isn't given.
         // Nor where a song waiting for an ad to end is, as it isn't playing yet.
         val follows = following(controller, asked)
-        val clock = follows?.takeIf { !it.video }?.clock?.takeIf { it.playing }
+        val clock = follows?.songClock()
         val id = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
         val uri = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_URI)
         val duration = controller.lengthOf(metadata, asked)
         return Heard.Song(named.copy(
+            lengthMs = songLength ?: named.lengthMs,
             artworkUrl = artwork,
             url = uri?.takeIf(String::isNotBlank) ?: id?.takeIf { MusicLinks.parse(it) is LinkInput.Link },
             recordingId = RecordingKey.playing(controller.packageName, id, duration),
@@ -1840,7 +1845,7 @@ internal class MediaSessionPlayback(
         }
     }
 
-    private fun following(controller: MediaController, asked: Long?, playbackState: PlaybackState? = controller.playbackStateNow): Following? {
+    private fun following(controller: MediaController, asked: Long?, playbackState: PlaybackState? = controller.playbackStateNow, songLength: Long? = null): Following? {
         // Stopped, or failing, e.g. a video that won't play in the background, it plays nothing to follow.
         val state = playbackState?.takeIf { it.state !in NOT_PLAYING } ?: return null
         val matches = controller.clockMatches(state)
@@ -1860,7 +1865,7 @@ internal class MediaSessionPlayback(
             clock, app, state.actions and PlaybackState.ACTION_SEEK_TO != 0L, controller.packageName, controller.isVideo(),
             canSkipNext = state.actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L,
             canSkipPrevious = state.actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L,
-            durationMs = metadata?.let { controller.saidLength(it, asked) },
+            durationMs = songLength ?: metadata?.let { controller.saidLength(it, asked) },
             recording = RecordingKey.playing(controller.packageName, metadata?.getString(MediaMetadata.METADATA_KEY_MEDIA_ID), duration),
             shuffle = modes.shuffles(controller),
             repeat = modes.repeats(controller),
@@ -1900,7 +1905,7 @@ internal class MediaSessionPlayback(
 
     /** Music apps also play singles and local files with no album tag; YouTube Music leaves it out only for videos. */
     private fun MediaController.isVideo(): Boolean =
-        metadataNow?.getString(MediaMetadata.METADATA_KEY_ALBUM).isNullOrBlank() &&
+        packageName != VRADIO && metadataNow?.getString(MediaMetadata.METADATA_KEY_ALBUM).isNullOrBlank() &&
             MusicService.ofPackage(packageName).let {
                 it == MusicService.YOUTUBE || it == MusicService.YOUTUBE_MUSIC ||
                     (it == null && !MetadataParsers.noArtist(metadataNow?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()))
@@ -1945,7 +1950,7 @@ internal class MediaSessionPlayback(
         // Far from as long as the song, it's another version of it, e.g. the album's take of a single; a video may open with more.
         // As far off as a song found for a link may be, or the one Crosstune had the app play wouldn't be followed there:
         // a remaster on Deezer is 3:28, and the same song on YouTube Music 3:32.
-        return !isVideo() && length != null && song.lengthMs?.let { abs(it - length) > ExactMatcher.SAME_LENGTH_MS } == true
+        return packageName != VRADIO && !isVideo() && length != null && song.lengthMs?.let { abs(it - length) > ExactMatcher.SAME_LENGTH_MS } == true
     }
 
     private fun MediaController.plays(song: MusicMetadata): Boolean {
@@ -2005,6 +2010,25 @@ internal class KeptReads<K, V>(kept: Int, private val read: (K) -> V) {
         synchronized(values) { values[key] = Read(value) }
         return value
     }
+}
+
+/**
+ * VRadio reports a single clock across songs (Issue #1600). Its duration grows by the minute and can
+ * match a song by chance. Neither a whole-minute duration nor a missing seek button tells us this
+ * about another app.
+ */
+private const val VRADIO = "com.ilv.vradio"
+
+internal val Following.streamClock: Boolean get() = appPackage == VRADIO
+
+private fun Following.songClock(): PlaybackClock? =
+    clock.takeIf { it.playing && !video && !streamClock }
+
+/** A station stream can repeat the artist at the start of the title ("Artist - Song"). */
+private fun vRadioTitle(title: String, artist: String): String {
+    val left = title.substringBefore(" - ", "")
+    val right = title.substringAfter(" - ", "").trim()
+    return if (right.isNotEmpty() && SongNames.same(left, artist)) right else title
 }
 
 /** How many titles and artists apps said are kept as read: more than a phone has apps playing at once. */

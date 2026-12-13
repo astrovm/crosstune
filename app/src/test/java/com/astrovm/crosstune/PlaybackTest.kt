@@ -5212,6 +5212,158 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [AppAsked::class])
+    fun aRadioFollowsAndPausesTheSongHeardEvenThoughTheStreamIsLonger() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio",
+            at = NOW, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        val heard = MusicMetadata("Fake Song", "Fake Artist", lengthMs = 240_000)
+        val seen = followed(heard)
+        assertEquals(364_000L, seen.last()?.clock?.positionMs)
+        playback.playPause(heard, false)
+        assertEquals(listOf("pause"), asked())
+        for (wrong in listOf(heard.copy(artist = "Other Artist"), heard.copy(title = "Other Song"),
+            heard.copy(recordingId = "com.ilv.vradio:duration:120000"))) {
+            assertNull(playback.appFor(wrong))
+            playback.playPause(wrong, false)
+            assertEquals(emptyList<String>(), asked())
+        }
+        radio.radioSays("Other Song", 600_000, 424_000, NOW + 60_000)
+        assertNull(seen.last())
+        playback.playPause(heard, false)
+        assertEquals(emptyList<String>(), asked())
+        // A different player with the same label still has to play the right recording.
+        shadowOf(sessions).addController(player("org.example.player", "VRadio", "Fake Song", "Fake Artist",
+            album = "VRadio", at = NOW, position = 364_000, duration = 540_000))
+        assertNull(playback.appFor(heard))
+        playback.playPause(heard, false)
+        assertEquals(emptyList<String>(), asked())
+    }
+
+    @Test
+    fun theDurationOfAnOrdinaryPlayerStillDistinguishesRecordingsAtTheLimit() {
+        allow()
+        sounding()
+        val app = "org.example.player"
+        val track = MusicMetadata("Fake Song", "Fake Artist")
+        shadowOf(sessions).addController(player(app, "VRadio", track.title, track.artist, album = "VRadio", duration = 240_000))
+        fun plays(length: Long?) = playback.appFor(track.copy(lengthMs = length))?.packageName
+        assertEquals(app, plays(null))
+        assertEquals(app, plays(240_000))
+        for (sign in listOf(-1, 1)) {
+            assertEquals(app, plays(240_000 + sign * ExactMatcher.SAME_LENGTH_MS))
+            assertNull(plays(240_000 + sign * (ExactMatcher.SAME_LENGTH_MS + 1)))
+        }
+    }
+
+    @Test
+    fun aRadioNamesTheSongWithoutAnAlbumWhenNothingIsHeard() = runBlocking {
+        allow()
+        sounding()
+        shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist",
+            at = NOW, position = 364_000, duration = 540_000))
+        val fallback = PlayingFirst(playback, SongHearing { Heard.Nothing }).listen()
+        assertEquals("Fake Song", (fallback as? Heard.Song)?.metadata?.title)
+        assertEquals("Fake Artist", playback.nowPlaying()?.metadata?.artist)
+        assertNull(playback.songForRecognition()?.clock)
+        ShadowMediaSessionManager.reset()
+        shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Song - Live", "Fake Artist"))
+        assertEquals("Fake Song - Live", playback.nowPlaying()?.metadata?.title)
+        ShadowMediaSessionManager.reset()
+        shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Artist - ", "Fake Artist"))
+        assertEquals("Fake Artist", playback.nowPlaying()?.metadata?.title)
+    }
+
+    @Test
+    fun aRadioKeepsTheLengthOfTheRecordingHeardInTheStream() {
+        allow()
+        sounding()
+        shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio",
+            at = NOW, position = 364_000, duration = 540_000))
+        val heard = MusicMetadata("Fake Song", "Fake Artist", lengthMs = 240_000)
+        val playing = checkNotNull(playback.recording(heard))
+        val song = RecordingKey.asPlayed(heard, playing)
+        assertEquals(240_000L, song.lengthMs)
+        assertEquals(240_000L, followed(song).last()?.durationMs)
+        assertEquals(240_000L, followed(heard).last()?.durationMs)
+    }
+
+    @Test
+    fun aSessionThatNamesNoArtistGivesNoRecordingOfTheSong() {
+        allow()
+        sounding()
+        val app = "org.example.player"
+        shadowOf(sessions).addController(player(app, "Player", "Fake Song", null))
+        val track = MusicMetadata("Fake Song", "Fake Artist")
+        // Asked for by name, the session has the song, but with no one named as its artist it names no recording of it.
+        assertEquals(app, playback.appFor(track)?.packageName)
+        assertNull(playback.recording(track))
+    }
+
+    @Test
+    fun aSessionWithNothingNamedIsFollowedWithNoLengthAndAsNoVideo() {
+        allow()
+        sounding()
+        val app = "org.example.player"
+        val untitled = player(app, "Player", "", null)
+        shadowOf(untitled).setMetadata(null)
+        shadowOf(sessions).addController(untitled)
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(MusicMetadata("", "", unnamed = true), app).collect { seen += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        val followed = checkNotNull(seen.last())
+        assertEquals(app, followed.appPackage)
+        assertNull(followed.durationMs)
+        assertFalse(followed.video)
+    }
+
+    @Test
+    fun aRadioWithNoAlbumStillHasAStreamClock() {
+        allow()
+        sounding()
+        shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Artist - Fake Song", "Fake Artist",
+            at = NOW, position = 364_000, duration = 540_000))
+        val heard = MusicMetadata("Fake Song", "Fake Artist", lengthMs = 240_000)
+        val stream = checkNotNull(followed(heard).last())
+        assertEquals(heard.title, playback.nowPlaying()?.metadata?.title)
+        assertTrue(stream.streamClock)
+        assertFalse(stream.video)
+    }
+
+    @Test
+    fun aRadioNamesBothSongsButOnlyTheHearingSaysWhereTheyAre() = runBlocking {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio",
+            at = NOW - 240_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        fun named(title: String): Heard.Song {
+            val song = checkNotNull(playback.nowPlaying())
+            assertEquals(title, song.metadata.title)
+            assertEquals(song, playback.songForRecognition())
+            return song
+        }
+        val first = named("Fake Song")
+        radio.radioSays("Other Song", 780_000, position = 604_000, at = NOW)
+        val next = named("Other Song")
+        assertEquals(listOf(null, null), listOf(first.offsetMs, next.offsetMs))
+        assertNull(first.startedAtMs)
+        assertNull(next.startedAtMs)
+        val heard = Heard.Song(MusicMetadata("Other Song", "Fake Artist"), null, offsetMs = 12_000, startedAtMs = NOW)
+        assertEquals(heard, PlayingFirst(playback, SongHearing { heard }).listen())
+        assertEquals(next, PlayingFirst(playback, SongHearing { Heard.Nothing }).listen())
+        // Neither the label nor an unseekable four-minute song makes another app a stream.
+        ShadowMediaSessionManager.reset()
+        shadowOf(sessions).addController(player("org.example.player", "VRadio", "Other Song", "Fake Artist", album = "VRadio",
+            at = NOW, position = 64_000, duration = 240_000, actions = 2_355))
+        val ordinary = named("Other Song")
+        assertEquals(64_000L, ordinary.offsetMs)
+        assertEquals(ordinary, PlayingFirst(playback, SongHearing { error("the player already placed the song") }).listen())
+    }
+
+    @Test
     fun aSongARadioSaysLongerEachMinuteItPlaysOnStaysOneRecordingTillTheNextSong() {
         allow()
         sounding()

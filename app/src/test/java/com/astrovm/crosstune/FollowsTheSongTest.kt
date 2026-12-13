@@ -463,6 +463,21 @@ class FollowsTheSongTest {
     private val peekLines = listOf(LyricLine(1_000, "One"), LyricLine(20_000, "Two"), LyricLine(40_000, "Three"))
 
     @Test
+    fun thePlayersPeekDoesNotTakeTheStreamsPlaceForTheSongs() {
+        following = pausedAt(64_000).copy(appPackage = "com.ilv.vradio", app = "VRadio", canSeek = false)
+        player(peekLines)
+        assertFalse(exists("Three"))
+        assertTrue(exists("One"))
+        // The same label and controls on another player say nothing about its clock.
+        following = pausedAt(64_000).copy(appPackage = "org.example.player", app = "VRadio", canSeek = false)
+        passes(FADE_MS)
+        assertTrue(exists("Three"))
+        following = null
+        passes(FADE_MS)
+        assertTrue(exists("One"))
+    }
+
+    @Test
     fun thePlayersPeekMovesToTheNextLineAsItsSung() {
         following = pausedAt(0)
         player(peekLines)
