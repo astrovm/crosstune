@@ -2564,20 +2564,20 @@ class ExactMatcherTest {
         })
         assertEquals(ExactMatcher.Match.Failed, matcher.lookForList(MusicService.SPOTIFY, song))
         assertEquals(listOf(1_600L), starts)
-        assertEquals(1, fake.callsStarted)
+        assertEquals(1, fake.requestedUrls.size)
     }
 
     @Test
     fun spotifyRetriesAListOutageAfterAnEarlyArtistAnswerUnlessEitherServiceLimitedIt() = runTest {
         for ((list, artist, attempts) in listOf(Triple(503, 503, 2), Triple(503, 200, 2), Triple(429, 503, 1))) {
-            val before = fake.callsStarted
+            val before = fake.requestedUrls.size
             fake.handler = { request -> FakeSpotify.html(request, "", code = list) }
             val matcher = ExactMatcher(fake.inlineClient(), "AR", slowRequest(2_000), spotifyArtist = {
                 if (artist != 200) throw ServiceApis.ServiceException(artist)
                 null
             })
             assertEquals(ExactMatcher.Match.Failed, matcher.lookForList(MusicService.SPOTIFY, song))
-            assertEquals("$list after $artist", attempts, fake.callsStarted - before)
+            assertEquals("$list after $artist", attempts, fake.requestedUrls.size - before)
         }
         val id = "2QihEF7BIfPCJjkB0c4Rrv"
         spotifyKnows(listOf(id), mapOf(id to spotifyPage("Boston", "Stella Lefty · Boston · Song · 2026", 170)))
