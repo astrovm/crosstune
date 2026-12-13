@@ -333,8 +333,8 @@ MainActivity.kt:702-702 MainActivity::onCreate	702	removed call to androidx/acti
 MainViewModel.kt:1243-1243 MainViewModel$watchPlayingNow$2::invokeSuspend	1243	replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend	1
 MainViewModel.kt:373-373 MainViewModel::getUiState$delegate	373	replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate	1
 MetadataParsers.kt:496-496 MetadataParsers::beforeDescription	496	changed conditional boundary	2
-MetadataParsers.kt:721-723 MetadataParsers::beforeItInJapanese	721	changed conditional boundary	1
-MetadataParsers.kt:721-723 MetadataParsers::beforeItInJapanese	723	changed conditional boundary	1
+MetadataParsers.kt:723-725 MetadataParsers::beforeItInJapanese	723	changed conditional boundary	1
+MetadataParsers.kt:723-725 MetadataParsers::beforeItInJapanese	725	changed conditional boundary	1
 Milkdrop.kt:147-147 NativeMilkdrop::close	147	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDestroy	1
 Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
 Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
