@@ -2,6 +2,7 @@
 import contextlib
 import gzip
 import hashlib
+import json
 import os
 import select
 import shlex
@@ -36,8 +37,17 @@ def launch(command, **options):
 
 
 FAKE_PODMAN = """#!/bin/sh
+# Which Podman a call goes through, as Podman's own variables choose it. With FAKE_TRACK_BOXES each one keeps
+# boxes of its own, as two Podman connections do: through another, a box is not there to remove.
+via="${CONTAINER_CONNECTION:-}|${CONTAINER_HOST:-}|${CONTAINER_SSHKEY:-}"
+if [ "$1" = "system" ]; then
+    echo "$* $via" >> "$FAKE_DIR/system"
+    cat "$FAKE_DIR/connections.json" 2>/dev/null || echo "[]"
+    exit 0
+fi
 if [ "$1" = "info" ]; then
     echo "$*" >> "$FAKE_DIR/info"
+    echo "$via" >> "$FAKE_DIR/info-via"
     if [ -z "$FAKE_MACHINE" ]; then
         echo "Cannot connect to Podman" >&2
         exit 125
@@ -53,8 +63,10 @@ if [ "$1" = "image" ]; then
 fi
 if [ "$1" = "rm" ]; then
     echo "$*" >> "$FAKE_DIR/removed"
+    echo "$via $6" >> "$FAKE_DIR/removed-through"
     if [ -n "$FAKE_RM_FAIL" ]; then exit 125; fi
-    if [ -n "$FAKE_TRACK_BOXES" ]; then rm -f "$FAKE_DIR/boxes/$6"; fi
+    if [ -n "$FAKE_RM_FAIL_VIA" ] && [ "$FAKE_RM_FAIL_VIA" = "$via" ]; then exit 125; fi
+    if [ -n "$FAKE_TRACK_BOXES" ] && [ "$(cat "$FAKE_DIR/via/$6" 2>/dev/null)" = "$via" ]; then rm -f "$FAKE_DIR/boxes/$6"; fi
     exit 0
 fi
 if [ "$1" = "ps" ]; then
@@ -68,6 +80,7 @@ if [ "$1" = "ps" ]; then
     esac
     for box in "$FAKE_DIR"/boxes/*; do
         [ -f "$box" ] && [ "label=$(cat "$box")" = "$4" ] || continue
+        if [ -e "$FAKE_DIR/via/${box##*/}" ] && [ "$(cat "$FAKE_DIR/via/${box##*/}")" != "$via" ]; then continue; fi
         case "${box##*/}" in "${6#name=^}"*) echo "${box##*/}";; esac
     done
     exit 0
@@ -82,12 +95,15 @@ if [ -n "$FAKE_TRACK_BOXES" ]; then
         case "$previous" in --name) name=$arg;; --label) label=$arg;; esac
         previous=$arg
     done
-    mkdir -p "$FAKE_DIR/boxes"
+    mkdir -p "$FAKE_DIR/boxes" "$FAKE_DIR/via"
     box="$FAKE_DIR/boxes/$name"
     touch "$FAKE_DIR/launching.$FAKE_RUN"
     while [ -e "$FAKE_DIR/hold.launch.$FAKE_RUN" ]; do sleep 0.05; done
+    ls "$FAKE_DIR/boxes" > "$FAKE_DIR/boxes-at-start.$FAKE_RUN"
+    echo "$via" > "$FAKE_DIR/via/$name"
     printf '%s\\n' "$label" > "$box"
 fi
+echo "$via" > "$FAKE_DIR/run-via.$FAKE_RUN"
 if [ -n "$FAKE_DOWNLOADS" ]; then
     for arg in "$@"; do
         case "$arg" in GRADLE_USER_HOME=*)
@@ -1703,7 +1719,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertIn("--label", self.asked()[0])
         name, = self.box_names()
         owner, = (self.dir / "state" / "owners").glob(f"*/*.{first.pid}")
-        self.assertEqual(owner.read_text().strip(), name)
+        self.assertEqual(owner.read_text().splitlines()[0], name)
         (self.dir / "bin" / "ps").unlink()
         second = self.start("b", "help", slots="2", FAKE_TRACK_BOXES="1")
         output, _ = second.communicate(timeout=10)
@@ -1940,7 +1956,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         name, = self.box_names()
         self.assertEqual(self.removed(), [f"rm --force --time 0 --ignore {name}"])
         owner, = (self.dir / "state" / "owners").glob(f"*/*.{client.pid}")
-        self.assertEqual(owner.read_text().strip(), name)
+        self.assertEqual(owner.read_text().splitlines()[0], name)
 
     def test_failed_client_and_removal_leave_the_name_even_if_listing_fails(self):
         first = self.start("first", "help", FAKE_EXIT="125", FAKE_RM_FAIL="1")
@@ -1950,7 +1966,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         stored = list((self.dir / "state" / "owners").glob(f"*/*.{first.pid}"))
         self.assertEqual(len(stored), 1)
         owner, = stored
-        self.assertEqual(owner.read_text().strip(), name)
+        self.assertEqual(owner.read_text().splitlines()[0], name)
         other = self.start("other", "help", FAKE_LIST="fail")
         output, _ = other.communicate(timeout=10)
         self.assertEqual(other.returncode, 0, output)
@@ -2171,6 +2187,226 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertEqual(self.removed(), [], "a start time from the wrong procfs cannot prove the owner is dead")
         self.assertTrue(owner.exists())
         self.assertEqual(len(self.box_names()), 1)
+
+    A_URI = "ssh://core@127.0.0.1:50001/run/user/501/podman/podman.sock"
+    B_URI = "ssh://root@127.0.0.1:50001/run/podman/podman.sock"
+
+    def connections(self, default="a", **uris):
+        """Podman's connections, as `podman system connection list --format json` tells them."""
+        uris = uris or {"a": self.A_URI, "b": self.B_URI}
+        (self.dir / "connections.json").write_text(json.dumps([
+            {"Name": name, "URI": uri, "Identity": "/keys/machine", "IsMachine": True, "Default": name == default,
+             "ReadWrite": True} for name, uri in uris.items()]))
+
+    def on_a_mac(self):
+        """Podman in a machine of its own, as on a Mac: the variables for start()."""
+        self.mac_memory(64)
+        return {"GRADLE_BOX_MEMINFO": str(self.dir / "none"), "FAKE_MACHINE": f"{8 * 2**30} 4"}
+
+    def removed_through(self):
+        """Each removal as the connection, host and key it went through, then the box's name."""
+        path = self.dir / "removed-through"
+        return path.read_text().splitlines() if path.exists() else []
+
+    def killed_through(self, connection, env, run="killed"):
+        """Issue #1658: a build through `connection` whose launcher a SIGKILL ended, while its box goes on building."""
+        self.hold(run)
+        killed = self.start(run, "help", FAKE_TRACK_BOXES="1", CONTAINER_CONNECTION=connection, **env)
+        self.wait_for(f"started.{run}", killed)
+        name, = self.box_names()
+        owner, = Path(env.get("GRADLE_BOX_DIR", self.dir / "state")).glob(f"owners/*/*.{killed.pid}")
+        killed.kill()
+        killed.wait(timeout=20)
+        self.assertTrue((self.dir / "boxes" / name).exists(), "the box goes on building without its launcher")
+        return name, owner
+
+    def test_a_waiter_on_another_connection_removes_a_dead_builds_box_through_the_one_that_ran_it(self):
+        env = self.on_a_mac()
+        self.connections()
+        # A box of something else in the same Podman, which only its own name could remove.
+        (self.dir / "boxes").mkdir()
+        (self.dir / "via").mkdir()
+        (self.dir / "boxes" / "unrelated").write_text("label=someone else\n")
+        (self.dir / "via" / "unrelated").write_text("a||\n")
+        name, owner = self.killed_through("a", env)
+        record = owner.read_text().splitlines()
+        second = self.start("second", "help", FAKE_TRACK_BOXES="1", CONTAINER_CONNECTION="b", **env)
+        output, _ = second.communicate(timeout=20)
+        self.assertEqual(second.returncode, 0, output)
+        # Through b, podman finds no such box, and --ignore calls that done: only a can say it's gone.
+        self.assertEqual((self.dir / "boxes-at-start.second").read_text().split(), ["unrelated"])
+        self.assertEqual(self.removed_through(), [f"a|| {name}"])
+        self.assertEqual((self.dir / "run-via.second").read_text().strip(), "b||")
+        self.assertFalse(owner.exists())
+        self.assertEqual(record, [name, "connection=a", "host=", "sshkey=", f"uri={self.A_URI}"])
+
+    def test_a_waiter_frees_nothing_while_the_connection_that_ran_the_box_cannot_remove_it(self):
+        env = self.on_a_mac()
+        self.connections()
+        name, owner = self.killed_through("a", env)
+        second = self.start("second", "help", FAKE_TRACK_BOXES="1", CONTAINER_CONNECTION="b", FAKE_RM_FAIL_VIA="a||",
+                            **env)
+        output, _ = second.communicate(timeout=20)
+        self.assertEqual(second.returncode, 1, output)
+        self.assertIn(f"gradle-box: cannot remove the orphaned box {name}\n", output)
+        self.assertIn(f"gradle-box: the box ran through Podman at a. Start that machine, or delete {owner} once that "
+                      "box is gone (Issue #1658).", output)
+        self.assertFalse((self.dir / "started.second").exists())
+        self.assertTrue(owner.exists())
+        self.assertTrue((self.dir / "boxes" / name).exists())
+        # Once a answers, the next build removes the box through it and runs.
+        third = self.start("third", "help", FAKE_TRACK_BOXES="1", CONTAINER_CONNECTION="b", **env)
+        output, _ = third.communicate(timeout=20)
+        self.assertEqual(third.returncode, 0, output)
+        self.assertEqual(self.removed_through(), [f"a|| {name}"] * 2)
+        self.assertEqual((self.dir / "boxes-at-start.third").read_text().split(), [])
+
+    def test_a_connection_that_now_leads_elsewhere_cannot_vouch_for_a_dead_builds_box(self):
+        env = self.on_a_mac()
+        for change, uris in (("moved", {"a": self.B_URI, "b": self.B_URI}), ("gone", {"b": self.B_URI})):
+            with self.subTest(change=change):
+                self.connections()
+                for leftover in ("removed-through", "asked"):
+                    (self.dir / leftover).unlink(missing_ok=True)
+                name, owner = self.killed_through("a", {**env, "GRADLE_BOX_DIR": str(self.dir / "state" / change)},
+                                                  run=f"killed-{change}")
+                self.connections(default="b", **uris)
+                second = self.start(f"second-{change}", "help", FAKE_TRACK_BOXES="1", CONTAINER_CONNECTION="b",
+                                    GRADLE_BOX_DIR=str(self.dir / "state" / change), **env)
+                output, _ = second.communicate(timeout=20)
+                self.assertEqual(second.returncode, 1, output)
+                self.assertIn(f"gradle-box: the box {name} ran through the Podman connection a, which is not at "
+                              f"{self.A_URI} any more. Delete {owner} once that box is gone (Issue #1658).", output)
+                self.assertEqual(self.removed_through(), [])
+                self.assertFalse((self.dir / f"started.second-{change}").exists())
+                self.assertTrue(owner.exists())
+                self.assertTrue((self.dir / "boxes" / name).exists())
+                # The box ends, and its orphaned client lets go of the killed launcher's output.
+                self.release(f"killed-{change}")
+
+    def test_a_build_keeps_the_default_connection_it_started_with(self):
+        env = self.on_a_mac()
+        self.connections(default="a")
+        self.hold("first")
+        first = self.start("first", "help", FAKE_EXIT="125", **env)
+        self.wait_for("started.first", first)
+        name, = self.box_names()
+        owner, = (self.dir / "state" / "owners").glob(f"*/*.{first.pid}")
+        self.assertEqual(owner.read_text().splitlines()[1:], ["connection=a", "host=", "sshkey=", f"uri={self.A_URI}"])
+        # The default changes while it builds. Its box, and so its cleanup, stay with a.
+        self.connections(default="b")
+        self.release("first")
+        output, _ = first.communicate(timeout=20)
+        self.assertEqual(first.returncode, 125, output)
+        self.assertEqual(self.removed_through(), [f"a|| {name}"])
+        self.assertEqual((self.dir / "info-via").read_text().splitlines(), ["a||"])
+        self.assertEqual((self.dir / "run-via.first").read_text().strip(), "a||")
+
+    def test_switching_connections_between_builds_removes_nothing(self):
+        env = self.on_a_mac()
+        self.connections(default="b")
+        for run, connection, via in (("a1", "a", "a||"), ("b1", None, "b||"), ("a2", "a", "a||"),
+                                     ("far", None, "|ssh://far/run/podman.sock|")):
+            far = {"CONTAINER_HOST": "ssh://far/run/podman.sock"} if run == "far" else {}
+            box = self.start(run, "help", FAKE_TRACK_BOXES="1", CONTAINER_CONNECTION=connection, **far, **env)
+            output, _ = box.communicate(timeout=20)
+            self.assertEqual(box.returncode, 0, output)
+            self.assertEqual((self.dir / f"run-via.{run}").read_text().strip(), via)
+        self.assertEqual(self.removed(), [])
+        self.assertEqual(list((self.dir / "state" / "owners").glob("*/*")), [])
+
+    def test_a_connection_podman_does_not_know_starts_no_box(self):
+        for listing, text in (("unknown", None), ("unreadable", "Error: no connections file\n"), ("none", "null\n"),
+                              ("nameless", '[{"URI": "ssh://c"}]'), ("addressless", '[{"Name": "c"}]')):
+            with self.subTest(listing=listing):
+                if text is None:
+                    self.connections()
+                else:
+                    (self.dir / "connections.json").write_text(text)
+                box = self.start(listing, "help", CONTAINER_CONNECTION="c")
+                output, _ = box.communicate(timeout=20)
+                self.assertEqual(box.returncode, 1, output)
+                self.assertEqual(output, "gradle-box: podman has no connection named c\n")
+                self.assertEqual(self.asked(), [])
+
+    def test_off_linux_with_no_default_connection_the_box_goes_where_podman_sends_it(self):
+        env = self.on_a_mac()
+        self.connections(default=None)
+        box = self.start("a", "help", **env)
+        output, _ = box.communicate(timeout=20)
+        self.assertEqual(box.returncode, 0, output)
+        self.assertEqual((self.dir / "run-via.a").read_text().strip(), "||")
+
+    def test_on_linux_a_build_asks_podman_of_no_connection_and_keeps_the_variables_it_ran_with(self):
+        self.hold("a")
+        box = self.start("a", "help", CONTAINER_HOST="ssh://far/run/podman.sock", CONTAINER_SSHKEY="/keys/far")
+        self.wait_for("started.a", box)
+        owner, = (self.dir / "state" / "owners").glob(f"*/*.{box.pid}")
+        self.assertEqual(owner.read_text().splitlines()[1:],
+                         ["connection=", "host=ssh://far/run/podman.sock", "sshkey=/keys/far", "uri="])
+        self.release("a")
+        output, _ = box.communicate(timeout=20)
+        self.assertEqual(box.returncode, 0, output)
+        # Linux's own podman takes no connection unless asked, so none is pinned, even with a default.
+        self.connections()
+        local = self.start("local", "help")
+        output, _ = local.communicate(timeout=20)
+        self.assertEqual(local.returncode, 0, output)
+        self.assertEqual((self.dir / "run-via.local").read_text().strip(), "||")
+        self.assertFalse((self.dir / "system").exists())
+
+    def test_a_dead_builds_box_is_removed_through_the_podman_variables_it_ran_with(self):
+        state = self.dir / "state"
+        (state / "queue").mkdir(parents=True)
+        owners = state / "owners" / self.box_scope()
+        owners.mkdir(parents=True)
+        pid = os.getpid()
+        names = {}
+        for order, record in enumerate((
+                # Read by name, in any order.
+                ["sshkey=/keys/far", "host=ssh://far/run/podman.sock", "connection="],
+                ["connection=", "host=", "sshkey=", "uri="],
+                # From an older script, which named only its box.
+                []), start=1):
+            names[order] = f"{self.box_prefix()}{pid}-0-{str(order) * 32}"
+            (state / "queue" / f"{order}.{pid}").write_text("1\n")
+            (owners / f"{order}.{pid}").write_text("\n".join([names[order], *record]) + "\n")
+        self.connections()
+        box = self.start("a", "help", CONTAINER_CONNECTION="b", CONTAINER_HOST="ssh://near/run/podman.sock",
+                         CONTAINER_SSHKEY="/keys/near")
+        output, _ = box.communicate(timeout=20)
+        self.assertEqual(box.returncode, 0, output)
+        near = "b|ssh://near/run/podman.sock|/keys/near"
+        self.assertEqual(self.removed_through(), [
+            f"|ssh://far/run/podman.sock|/keys/far {names[1]}",
+            f"|| {names[2]}",
+            f"{near} {names[3]}",
+        ])
+        self.assertEqual(list(owners.glob("*")), [])
+        self.assertEqual((self.dir / "run-via.a").read_text().strip(), near)
+
+    def test_a_failed_removal_names_the_podman_its_box_ran_through(self):
+        pid = os.getpid()
+        for kind, record, via, where in (
+                ("far", ["host=ssh://far/run/podman.sock", "sshkey=/keys/far", "connection="],
+                 "|ssh://far/run/podman.sock|/keys/far", "ssh://far/run/podman.sock"),
+                ("local", ["connection=", "host=", "sshkey=", "uri="], "||", "its default")):
+            with self.subTest(kind=kind):
+                state = self.dir / "state"
+                (state / "queue").mkdir(parents=True)
+                owners = state / "owners" / self.box_scope()
+                owners.mkdir(parents=True)
+                (state / "queue" / f"1.{pid}").write_text("1\n")
+                owner = owners / f"1.{pid}"
+                owner.write_text("\n".join([f"{self.box_prefix()}{pid}-0-{'a' * 32}", *record]) + "\n")
+                box = self.start(kind, "help", CONTAINER_HOST="ssh://near/run/podman.sock", FAKE_RM_FAIL_VIA=via)
+                output, _ = box.communicate(timeout=20)
+                self.assertEqual(box.returncode, 1, output)
+                self.assertIn(f"gradle-box: the box ran through Podman at {where}. Start that machine, or delete {owner} "
+                              "once that box is gone (Issue #1658).", output)
+                self.assertTrue(owner.exists())
+                self.assertFalse((self.dir / f"started.{kind}").exists())
+                shutil.rmtree(state)
 
     def killed_then_another(self, slots):
         """Issue #1408 in a real podman: a script killed with SIGKILL runs no trap, so its box goes on building.

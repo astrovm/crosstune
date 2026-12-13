@@ -47,7 +47,9 @@
 # Rosetta runs it about 4 times faster than qemu (Issue #936), and the box says when it runs through qemu. Podman 6
 # makes a libkrun machine by default, which has no Rosetta: make one with `podman machine init --provider applehv NAME`,
 # and set `rosetta = true` under `[machine]` in containers.conf, which podman reads each time the machine starts.
-# A machine made beside another is the one the box uses with CONTAINER_CONNECTION=NAME. Below 12 GiB on
+# A machine made beside another is the one the box uses with CONTAINER_CONNECTION=NAME. Builds through different
+# connections share this queue; the box of one whose launcher died is removed through its own connection before
+# another build takes its place, and while that connection can't, the next build stops and says so. Below 12 GiB on
 # Apple Silicon, ask for :app:ci alone (optionally with --max-workers=2). The box builds its heaviest
 # prerequisites in fresh Gradle processes with bounded JVM, JIT code-cache and malloc settings before it
 # runs :app:ci, all in the same slot; an 8 GiB Mac needs a 4 GiB applehv Rosetta VM with GRADLE_BOX_MEMORY=3
@@ -137,9 +139,34 @@ except BlockingIOError:
     sys.exit(1)' "$@"
 }
 
+meminfo=${GRADLE_BOX_MEMINFO:-/proc/meminfo}
+
+# What podman knows of its connections: with no name, the default's name; with one, that connection's URI.
+known_connection() {
+    podman system connection list --format json | python3 -c 'import json, sys
+try:
+    found = next(c for c in json.load(sys.stdin) if (c["Name"] == sys.argv[1] if sys.argv[1:] else c.get("Default")))
+    print(found["URI"] if sys.argv[1:] else found["Name"])
+except (ValueError, TypeError, KeyError, StopIteration):
+    sys.exit(1)' "$@"
+}
+
+# Two Podman connections can share this queue, its checkouts and its Gradle homes, but not their boxes.
+# Asked through another connection to remove a box by name, podman finds none and --ignore calls that done,
+# so a waiter freed the slot and checkout of a box still building (Issue #1658). So this launcher keeps the
+# connection it started with, even if the default changes meanwhile, and its owner record names it: a
+# waiter removes the box through that connection, and frees nothing while that connection can't.
+if [[ ! -r $meminfo && -z ${CONTAINER_CONNECTION:-} && -z ${CONTAINER_HOST:-} ]] && default_connection=$(known_connection); then
+    export CONTAINER_CONNECTION=$default_connection
+fi
+connection_uri=
+if [[ -n ${CONTAINER_CONNECTION:-} ]] && ! connection_uri=$(known_connection "$CONTAINER_CONNECTION"); then
+    echo "gradle-box: podman has no connection named $CONTAINER_CONNECTION" >&2
+    exit 1
+fi
+
 # Off Linux, podman runs the box in a machine of its own, which has to be on, and the box can have
 # no more memory or CPUs than it has.
-meminfo=${GRADLE_BOX_MEMINFO:-/proc/meminfo}
 machine=
 if [[ ! -r $meminfo ]]; then
     if ! machine=$(podman info --format '{{.Host.MemTotal}} {{.Host.CPUs}}' 2>/dev/null) || [[ ! $machine =~ ^[0-9]+\ [0-9]+$ ]]; then
@@ -249,9 +276,41 @@ cleanup_warning() {
     (echo "gradle-box: $1" >&2) || true
 }
 
+# Any arguments after the box's name come before podman, to choose the connection it goes through.
 remove_orphaned_box() {
-    if ! podman rm --force --time 0 --ignore "$1" >/dev/null; then
-        cleanup_warning "cannot remove the orphaned box $1"
+    local name=$1
+    shift
+    if ! "$@" podman rm --force --time 0 --ignore "$name" >/dev/null; then
+        cleanup_warning "cannot remove the orphaned box $name"
+        return 1
+    fi
+}
+
+# Removes the box an owner record names through the connection that ran it, as the launcher set it up: the
+# same variables, with a named connection still at the URI it had then. A record from an older script names
+# no connection, and its box is removed through this one, as that script would have.
+remove_recorded_box() {
+    local owned=$1 name=$2 line recorded='' connection='' host='' sshkey='' uri='' now
+    local -a through=(env -u CONTAINER_CONNECTION -u CONTAINER_HOST -u CONTAINER_SSHKEY)
+    # The first line, the box's name, starts with none of these.
+    while IFS= read -r line; do
+        case $line in
+            connection=*) recorded=1; connection=${line#*=};;
+            host=*) host=${line#*=};;
+            sshkey=*) sshkey=${line#*=};;
+            uri=*) uri=${line#*=};;
+        esac
+    done < "$owned"
+    [[ -n $recorded ]] || { remove_orphaned_box "$name"; return; }
+    if [[ -n $connection ]] && { ! now=$(known_connection "$connection") || [[ $now != "$uri" ]]; }; then
+        cleanup_warning "the box $name ran through the Podman connection $connection, which is not at $uri any more. Delete $owned once that box is gone (Issue #1658)."
+        return 1
+    fi
+    [[ -z $connection ]] || through+=("CONTAINER_CONNECTION=$connection")
+    [[ -z $host ]] || through+=("CONTAINER_HOST=$host")
+    [[ -z $sshkey ]] || through+=("CONTAINER_SSHKEY=$sshkey")
+    if ! remove_orphaned_box "$name" "${through[@]}"; then
+        cleanup_warning "the box ran through Podman at ${connection:-${host:-its default}}. Start that machine, or delete $owned once that box is gone (Issue #1658)."
         return 1
     fi
 }
@@ -266,7 +325,7 @@ reap_owned_boxes() {
         entry=${owned##*/}
         pid=${entry##*.}
         box_owner_gone "$name" "$pid" || continue
-        remove_orphaned_box "$name" || return 1
+        remove_recorded_box "$owned" "$name" || return 1
         # Another reaper may have finished first. Do not remove a new ticket or start marker that
         # has since taken its place, even if the clock moved back and the PID was reused.
         exec 7>"$state/queue.lock"
@@ -387,7 +446,8 @@ printf '%s\n' "${checkouts[@]}" > "$state/checkouts.$$"
 mv "$state/checkouts.$$" "$checkout_ticket"
 echo "$memory" > "$state/ticket.$$"
 if [[ $scope != unverified ]]; then
-    printf '%s\n' "$box_name" > "$state/owner.$$"
+    printf '%s\n' "$box_name" "connection=${CONTAINER_CONNECTION:-}" "host=${CONTAINER_HOST:-}" \
+        "sshkey=${CONTAINER_SSHKEY:-}" "uri=$connection_uri" > "$state/owner.$$"
     mv "$state/owner.$$" "$owner_ticket"
 fi
 mv "$state/ticket.$$" "$ticket"
