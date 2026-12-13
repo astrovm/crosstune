@@ -99,8 +99,8 @@ class HistoryStoreTest {
         // Kept now, each stays.
         assertEquals(entries, HistoryStore(preferences).load())
         val old = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
-        // Albums and playlists as kept before answers were kept by their link; songs and artists at the version every kind has.
-        val kept = kinds.map { if (it == ItemType.ALBUM || it == ItemType.PLAYLIST) beforeLinksCounted else BASE_MATCH_VERSION }
+        // Albums and playlists before answers were kept by their link, songs and artists before wide guest markers.
+        val kept = kinds.map { if (it == ItemType.ALBUM || it == ItemType.PLAYLIST) beforeLinksCounted else BASE_MATCH_VERSION - 1 }
         for (index in 0 until old.length()) {
             val destinations = old.getJSONObject(index).getJSONObject("destinations")
             for ((service, current) in versions[index]) {
@@ -112,7 +112,7 @@ class HistoryStoreTest {
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
-        // Only albums, playlists and tracks on Spotify and the YouTube services were kept before their current versions.
+        // All those answers need another lookup.
         assertEquals(
             versions.mapIndexed { index, current -> current.mapValues { (_, version) -> kept[index].takeIf { it != version } } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }

@@ -102,6 +102,29 @@ class MatcherEditionsTest {
     }
 
     @Test
+    fun aLiveArrangementAllowsItsOwnRowButNoOtherTake() {
+        for (tag in listOf("Live Acoustic", "Live Remix", "Live Karaoke", "Live with Cover", "En Vivo Remix", "ライブカラオケ", "라이브 리믹스", "現場 翻唱")) {
+            val title = "Song ($tag)"
+            val link = MusicMetadata(title, "Artist", lengthMs = 240_000)
+            val catalog = apple(title, "Artist", 240_000, 11, "Hits")
+            val own = row(title, "Artist • Hits • 3:30", "own00000000")
+            assertEquals(title, "own00000000", opens(link, listOf(own), emptyList(), catalog))
+            val translated = row("歌", "Artist • Hits • 4:00", "studio00000")
+            assertEquals(title, null, opens(link, listOf(translated), emptyList(), catalog))
+            val extra = row("Song ($tag) (Instrumental)", "Artist • Hits • 4:00", "extra000000")
+            assertEquals(title, null, opens(link, listOf(extra), emptyList(), catalog))
+            for (other in listOf("Live", "Live Instrumental", "Live Demo")) {
+                val different = row("Song ($other)", "Artist • Hits • 3:30", "other000000")
+                assertEquals("$title vs $other", null, opens(link, listOf(different), emptyList(), catalog))
+            }
+        }
+        // A plain live request still opens an unplugged concert row on a live unplugged album.
+        val unplugged = row("Song (Unplugged)", "Artist • MTV Unplugged (Live) • 4:00", "unplugged00")
+        assertEquals("unplugged00", opens(MusicMetadata("Song (Live)", "Artist", lengthMs = 240_000),
+            listOf(unplugged), emptyList(), apple("Song (Live)", "Artist", 240_000, 11, "MTV Unplugged (Live)")))
+    }
+
+    @Test
     fun anExplicitAndACleanEditionOpenTheFirstAsMainDidWhereAppleCantTellThemApart() {
         val video = listOf(row("Artist - Song (Official Video)", "Artist • 10M views • 4:05", "video000000"))
         assertEquals("explicit000", opens(song, explicitFirst, emptyList(), bothAtApple, deezerSong))
@@ -166,6 +189,49 @@ class MatcherEditionsTest {
         val takes = listOf(row("Song", "Artist • Album • 4:00", "studio00000"), row("Song", "Artist • Live at Budokan • 4:01", "live0000000"),
             row("Song", "Artist, Rapper • Song (Rapper Version) • 4:02", "collab00000"))
         assertTrue(opens(song.copy(album = null), takes, emptyList(), null) != "collab00000")
+    }
+
+    @Test
+    fun aRadioEditOrItsVideoWinsOverTheLongAlbumTake() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 210_000)
+        val album = row("Song", "Artist • Album • 4:30", "album000000")
+        val longer = apple("Song", "Artist", 270_000, 12, "Album")
+        val both = apple("Song", "Artist", 210_000, 11, "Song - Single") + "," + longer
+        for (catalog in listOf(both, longer, null)) {
+            for (label in listOf("Radio Edit", "Single Version")) {
+                val edit = row("Song ($label)", "Artist • Single • 3:30", "radio000000")
+                assertEquals("$catalog $label", "radio000000", opens(link, listOf(album, edit), emptyList(), catalog))
+            }
+            for (label in listOf("Radio Edit", "Official Video")) {
+                val video = row("Artist - Song ($label)", "Artist • 500 views • 3:30", "video000000")
+                assertEquals("$catalog $label", "video000000", opens(link, listOf(album), listOf(video), catalog))
+            }
+        }
+    }
+
+    @Test
+    fun aDifferentTakeOrAnotherChannelCannotDisplaceTheAlbumCut() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 210_000)
+        val album = row("Song", "Artist • Album • 4:30", "album000000")
+        val longer = apple("Song", "Artist", 270_000, 12, "Album")
+        val videoAtLinkLength = row("Artist - Song (Radio Edit)", "Artist • 500 views • 3:30", "video000000")
+        // A second either way at the edit boundary, with a catalog that lists only the long cut.
+        val justLonger = row("Song", "Artist • Album • 3:39", "album000000")
+        val eightApart = row("Artist - Song (Radio Edit)", "Artist • 500 views • 3:31", "video000000")
+        assertEquals("album000000", opens(link, listOf(justLonger), listOf(eightApart), longer))
+        assertEquals("video000000", opens(link, listOf(justLonger), listOf(videoAtLinkLength), longer))
+        val shorter = row("Song", "Artist • Album • 2:30", "short000000")
+        assertEquals("short000000", opens(link, listOf(shorter), listOf(videoAtLinkLength), apple("Song", "Artist", 150_000, 12, "Album")))
+        val near = row("Artist - Song (Radio Edit)", "Artist • 500 views • 3:33", "video000000")
+        assertEquals("video000000", opens(link, listOf(album), listOf(near), longer))
+        for (video in listOf(
+            row("Artist - Song (Radio Edit)", "Fan • 500 views • 3:30", "video000000"),
+            row("Artist - Song (Radio Edit)", "Artist • 500 views • 3:34", "video000000"),
+            row("Artist - Song (Live)", "Artist • 500 views • 3:30", "video000000"),
+            row("Artist - Other (Official Video)", "Artist • 500 views • 3:30", "video000000")
+        )) {
+            assertEquals("album000000", opens(link, listOf(album), listOf(video), longer))
+        }
     }
 
     @Test

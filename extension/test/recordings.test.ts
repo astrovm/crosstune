@@ -1,0 +1,303 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Apis } from "../src/apis.ts";
+import { decide } from "../src/destination.ts";
+import { linkFor } from "../src/links.ts";
+import { resolveMetadata } from "../src/resolver.ts";
+import { lookFor } from "../src/matcher.ts";
+import { anotherAlbumTake, sameRecording, withoutEditionTag, withoutFeaturing } from "../src/names.ts";
+import { internet, spotifyAlbumEmbed, spotifyEmbed, type Answered } from "./support.ts";
+
+test("only the guest disappears, even beside a styled letter", () => {
+  assert.equal(withoutFeaturing("𝐒𝐨𝐧𝐠 (𝐟𝐞𝐚𝐭. Guest)"), "𝐒𝐨𝐧𝐠");
+  assert.equal(withoutFeaturing("Song (ft. Guest)"), "Song");
+});
+
+test("wide and styled guest markers leave the rest of the title as written", () => {
+  for (const guest of ["（ｆｅａｔ． Guest）", "(𝐟𝐞𝐚𝐭. Guest)", "［ＦＴ． Guest］", "𝐟𝐞𝐚𝐭. Guest"]) {
+    assert.equal(withoutEditionTag(`Ｓｏｎｇ ${guest} (2019 Remaster)`), "Ｓｏｎｇ");
+    assert.equal(withoutEditionTag(`Song (Live) ${guest}`), "Song (Live)");
+  }
+  assert.equal(withoutEditionTag("ﬂow (𝐟𝐞𝐚𝐭. A)"), "ﬂow");
+  assert.equal(withoutEditionTag("𝐒𝐨𝐧𝐠 (𝐟𝐞𝐚𝐭. A) [feat. B] (Live)"), "𝐒𝐨𝐧𝐠 (Live)");
+  for (const title of ["6 ｆｔ． Under", "Song （ｆｅａｔｈｅｒ）", "（ｆｅａｔ． Guest）", "Song （ｆｅａｔ． Guest）́"]) {
+    assert.equal(withoutEditionTag(title), title);
+  }
+});
+
+test("the end of a guest stays separate from the next title or recording note", () => {
+  assert.equal(withoutFeaturing("Song( feat. A)𝐁"), "Song𝐁");
+  assert.equal(withoutFeaturing("Song  featuring   Guest   (Live)"), "Song   (Live)");
+  assert.equal(withoutFeaturing("Song ft Guest(Live)"), "Song(Live)");
+  assert.equal(withoutFeaturing("Song (featuring Guest)"), "Song");
+  assert.equal(withoutFeaturing("6  ft Under"), "6  ft Under");
+});
+
+test("a live note can name another recording and several notes must all agree", () => {
+  for (const tag of ["Live  Remix Version", "En Vivo Acoustic", "Ao Vivo Cover", "En Directo Karaoke", "ライブ リミックス", "라이브 리믹스", "現場 混音", "现场 伴奏"]) {
+    assert.equal(anotherAlbumTake(`Hits (  ${tag} )`, "Song"), true, tag);
+  }
+  assert.equal(anotherAlbumTake("Hits (Acoustic) (Cover)", "Song (Cover)"), true);
+  assert.equal(anotherAlbumTake("Hits (Acoustic) (Cover)", "Song (Cover) (Acústico)"), false);
+  assert.equal(anotherAlbumTake("Hits - Mono - Instrumental", "Song"), true);
+  assert.equal(anotherAlbumTake("Hits - Live  Karaoke (Mono)", "Song"), true);
+  assert.equal(anotherAlbumTake("Hits (ReLive Mix)", "Song"), false);
+  assert.equal(anotherAlbumTake("Hits (Alive Acoustic)", "Song"), false);
+  assert.equal(anotherAlbumTake("Hits (Original Instrumental)", "Song"), true);
+  assert.equal(anotherAlbumTake("Hits (Live Forever)", "Song"), false);
+  assert.equal(anotherAlbumTake("Hits (2018 Remaster)", "Song"), false);
+});
+
+test("live arrangements on live albums match while studio links still reject tagged albums", () => {
+  for (const [title, album] of [
+    ["Song (Live Acoustic)", "MTV Unplugged"],
+    ["Song (Live Acoustic)", "Hits (Live)"],
+    ["Song (Live Remix)", "Hits (Live)"],
+    ["Song (Live) (Acoustic)", "Hits (Live)"],
+    ["Song (Live 2023)", "Hits (Live)"],
+    ["Song (Live Sessions)", "Hits (Live)"],
+    ["Song (Live Concert)", "Hits (Live)"],
+    ["Song (Live Performance)", "Hits (Live)"],
+    ["Song (ライブバージョン)", "ライブ"],
+    ["Song (2019 Live)", "Hits (Live)"],
+    ["Song (Live - 1991)", "Hits (Live)"],
+    ["Song Remix", "Hits (Remix)"],
+    ["Song (2020 Acoustic)", "Hits (Acoustic)"],
+    ["Song (Piano Karaoke Version)", "Hits (Karaoke)"],
+    ["Song (Acoustic Cover by Artist)", "Hits (Cover)"],
+  ] as const) {
+    assert.equal(sameRecording(title, title, album), true, `${title} / ${album}`);
+  }
+  for (const album of [
+    "Hits (Live 2023)",
+    "Hits (ライブバージョン)",
+    "Hits (Live Sessions)",
+    "Hits (Piano Karaoke Version)",
+  ]) {
+    assert.equal(sameRecording("Song", "Song", album), false, album);
+  }
+  assert.equal(sameRecording("Song (Live)", "Song (Live Acoustic)", "Hits (Live)"), false);
+  assert.equal(sameRecording("Song (Live Acoustic)", "Song", "Hits (Live)"), false);
+  assert.equal(sameRecording("Song (Acoustic Cover by Artist)", "Song (Acoustic Cover by Artist)", "Hits (Acoustic)"), false);
+  assert.equal(sameRecording("Song (Piano Karaoke Version)", "Song (Piano Karaoke Version)", "Hits (Piano)"), false);
+});
+
+test("competing takes inside an unplugged show tag reject a plain live recording", () => {
+  for (const album of [
+    "Hits (Unplugged in Tokyo Remix)",
+    "Hits (Unplugged in Tokyo Karaoke)",
+    "Hits (Unplugged Live Remix)",
+    "Hits (Unplugged Live Cover)",
+    "Hits (MTV Unplugged Live Remix)",
+    "Hits (MTV Unplugged in New York Remix)",
+    "Hits (MTV Unplugged at Studio Karaoke)",
+    "Hits (MTV Unplugged (Karaoke))",
+    "Hits (🎸 MTV Unplugged(Remix))",
+  ]) {
+    assert.equal(sameRecording("Song (Live)", "Song (Live)", album), false, album);
+  }
+  assert.equal(anotherAlbumTake("Hits (MTV Unplugged カラオケ)", "Song"), false);
+  assert.equal(sameRecording("Song (Live)", "Song", "Hits (MTV Unplugged カラオケ)"), false);
+  assert.equal(sameRecording("Song (Live)", "Song", "Hits (MTV Unplugged ライブ)"), true);
+  for (const album of [
+    "Hits (MTV Unplugged Live)",
+    "Hits (MTV Unplugged in New York)",
+    "Hits (Unplugged at the Mix Lounge)",
+    "Hits (MTV Unplugged (Deluxe))",
+    "Hits (MTV Unplugged ライブ)",
+    "Hits (MTV Unplugged 라이브)",
+    "Hits (MTV Unplugged in Concert)",
+    "Hits (MTV Unplugged Live Session)",
+    "Hits (MTV Unplugged Live Sessions)",
+    "Hits (MTV Unplugged Live Tour)",
+    "Hits (MTV Unplugged Live Ver)",
+    "Hits (MTV Unplugged Live En Vivo)",
+    "Hits (MTV Unplugged Live En Directo)",
+  ]) {
+    assert.equal(sameRecording("Song (Live)", "Song (Live)", album), true, album);
+  }
+});
+
+test("candidate tags are not re-scanned loosely for unplugged or incidental venue words", () => {
+  assert.equal(sameRecording("Song", "Song (Unplugged)", "MTV Unplugged", "MTV Unplugged"), true);
+  assert.equal(sameRecording("Song", "Song (MTV Unplugged)", "MTV Unplugged", "MTV Unplugged"), true);
+  assert.equal(sameRecording("Song", "Song (Unplugged)", "Hits", "Hits (Unplugged)"), true);
+  assert.equal(sameRecording("Song", "Song (アンプラグド)", "Hits (アンプラグド)", "Hits (アンプラグド)"), true);
+  assert.equal(sameRecording("Song (Live)", "Song (Unplugged)", "Hits (Unplugged)"), true);
+  assert.equal(sameRecording("Song (Live)", "Song (Live at Piano Bar)", "Hits (Live)"), true);
+  assert.equal(anotherAlbumTake("Hits (Live)", "Song", "Hits (Live)", "Song (Live at Piano Bar)"), false);
+  assert.equal(sameRecording("Song", "Song (Short Version)", "Hits"), true);
+  assert.equal(sameRecording("Song", "Song (アンプラグド)", "Hits", "Hits"), false);
+  assert.equal(sameRecording("Song", "Song (ボーナストラック)", "Hits", "Hits"), false);
+  assert.equal(sameRecording("Song (!!!)", "Song (Special)", "Hits"), false);
+});
+
+test("unplugged show tags locate nested brackets across surrogate pairs", () => {
+  assert.equal(anotherAlbumTake("Hits (🎸 MTV Unplugged(Deluxe))", "Song"), true);
+  assert.equal(anotherAlbumTake("Hits (🎸🎸 MTV Unplugged (Deluxe))", "Song"), true);
+  assert.equal(anotherAlbumTake("Hits (🎸 MTV Unplugged (Deluxe) (2020))", "Song"), true);
+  assert.equal(anotherAlbumTake("Hits ((MTV Unplugged))", "Song"), false);
+});
+
+function row(album: string, videoId: string, title = "Live Forever") {
+  const flexColumns = [title, album === "" ? "AC/DC" : `AC/DC • ${album} • 1:30`].map((text) => ({
+    musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text }] } },
+  }));
+  return { musicResponsiveListItemRenderer: { flexColumns, playlistItemData: { videoId } } };
+}
+
+async function opens(title: string, ...rows: ReturnType<typeof row>[]) {
+  const page = { contents: { sectionListRenderer: { contents: [{ musicShelfRenderer: { contents: rows } }] } } };
+  const net = internet([["https://music.youtube.com/youtubei/v1/search", JSON.stringify(page)]]);
+  return lookFor("youtubemusic", { title, type: "track", artist: "AC/DC", lengthMs: 90_000 }, new Apis(net.fetch, "US"));
+}
+
+test("a tagged album identifies another recording even when the row has a plain title", async () => {
+  const studio = row("Hits (2019 Remaster)", "studio00000");
+  for (const tag of ["(MTV Unplugged) (Instrumental)", "[Remix]", "(Acoustic)", "(Karaoke Version)", "（伴奏）", "【リミックス】", "- 커버"]) {
+    const other = row(`Hits ${tag}`, "another0000");
+    for (const rows of [[other, studio], [studio, other]]) {
+      assert.deepEqual(await opens("Live Forever", ...rows), { kind: "found", url: "https://music.youtube.com/watch?v=studio00000" });
+    }
+    assert.deepEqual(await opens("Live Forever", other), { kind: "missing" });
+  }
+  assert.deepEqual(await opens("Live Forever (Remix)", studio, row("Hits (Remix)", "another0000")), {
+    kind: "found", url: "https://music.youtube.com/watch?v=another0000",
+  });
+});
+
+test("a guest before a spaced dash leaves the recording label and its spelling intact", () => {
+  for (const suffix of [" - Live", " - Remix", "  – Ｌｉｖｅ", "　－　Ｒｅｍｉｘ", " — Live (2019 Remaster)"]) {
+    for (const guest of ["feat. A", "ｆｔ． A-B", "𝐟𝐞𝐚𝐭. 𝐀"]) {
+      assert.equal(withoutFeaturing(`𝐒ｏｎｇ ${guest}${suffix}`), `𝐒ｏｎｇ${suffix}`);
+    }
+  }
+  assert.equal(withoutEditionTag("Song feat. A - Remix"), "Song - Remix");
+  assert.equal(withoutEditionTag("Song feat. A - Live"), "Song - Live");
+  assert.equal(withoutFeaturing("Song ft. A -B"), "Song");
+  assert.equal(withoutFeaturing("Song ft. A- B"), "Song");
+});
+
+const spotify = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
+const apple = "https://music.apple.com/us/album/song/1?i=2";
+const deezer = "https://www.deezer.com/track/14408104";
+const track = { trackName: "Live Forever", artistName: "AC/DC", trackTimeMillis: 90_000 };
+const instrumental = row("Hits (Instrumental)", "backing0000");
+const vocal = row("Hits", "vocals00000");
+
+function fromLink(url: string, source: Answered, rows: ReturnType<typeof row>[], target: "youtubemusic" | "youtube" = "youtubemusic") {
+  const search = { contents: { sectionListRenderer: { contents: [{ musicShelfRenderer: { contents: rows } }] } } };
+  const net = internet([
+    ["https://open.spotify.com/embed/track/", spotifyEmbed("Live Forever", "AC/DC", 90_000)],
+    [url === apple ? "https://itunes.apple.com/lookup" : url === deezer ? "https://api.deezer.com/track/" : spotify, source],
+    ["https://music.youtube.com/youtubei/v1/search", JSON.stringify(search)],
+  ]);
+  return decide(url, target, { fetch: net.fetch, country: "US" });
+}
+
+test("a plain title on an instrumental album opens its own take in either order", async () => {
+  const album = "Hits (Instrumental)";
+  for (const [url, answer] of [
+    [spotify, `<meta property="og:description" content="AC/DC · ${album} · Song · 2026"/>`],
+    [apple, JSON.stringify({ results: [{ ...track, collectionName: album }] })],
+    [deezer, JSON.stringify({ title: "Live Forever", artist: { name: "AC/DC" }, album: { title: album } })],
+  ] as const) {
+    for (const rows of [[vocal, instrumental], [instrumental, vocal], [instrumental]]) {
+      assert.deepEqual(await fromLink(url, answer, rows), { kind: "go", how: "exact", url: "https://music.youtube.com/watch?v=backing0000" }, url);
+    }
+    assert.deepEqual(await fromLink(url, answer, [instrumental], "youtube"), { kind: "go", how: "exact", url: "https://www.youtube.com/watch?v=backing0000" });
+    const onlyVocals = await fromLink(url, answer, [vocal]);
+    assert.ok(onlyVocals.kind === "go" && onlyVocals.how === "search");
+  }
+});
+
+test("when the track page gives no album, the embed still identifies the studio row", async () => {
+  for (const source of ["unreachable", { status: 403 }, "<html></html>", '<meta property="og:description" content="AC/DC · Song · 2026"/>']) {
+    assert.deepEqual(await fromLink(spotify, source, [instrumental, vocal]), { kind: "go", how: "exact", url: "https://music.youtube.com/watch?v=vocals00000" });
+  }
+});
+
+test("Unplugged identifies a concert, including a link that requests it as Live", async () => {
+  for (const album of ["Hits (Unplugged)", "Hits (アンプラグド)", "Hits (MTV Unplugged)", "MTV Unplugged in New York", "Hits (Unplugged in Tokyo)"]) {
+    const concert = row(album, "concert0000");
+    assert.deepEqual(await opens("Live Forever (Live)", vocal, concert), { kind: "found", url: "https://music.youtube.com/watch?v=concert0000" }, album);
+    assert.deepEqual(await opens("Live Forever", concert, vocal), { kind: "found", url: "https://music.youtube.com/watch?v=vocals00000" }, album);
+    assert.deepEqual(await fromLink(apple, JSON.stringify({ results: [{ ...track, collectionName: album }] }), [vocal, concert]),
+      { kind: "go", how: "exact", url: "https://music.youtube.com/watch?v=concert0000" });
+  }
+  for (const tag of ["Unplugged Remix", "Unplugged Karaoke", "アンプラグドリミックス", "Unplugged Instrumental"]) {
+    assert.deepEqual(await opens("Live Forever (Live)", row("Hits (" + tag + ")", "remix000000")), { kind: "missing" });
+  }
+  assert.deepEqual(await opens("Song (Live)", row("Live", "concert0000", "Song")), { kind: "found", url: "https://music.youtube.com/watch?v=concert0000" });
+  assert.deepEqual(await opens("Live", row("Live", "studio00000", "Live")), { kind: "found", url: "https://music.youtube.com/watch?v=studio00000" });
+  const unplugged = JSON.stringify({ results: [{ ...track, collectionName: "Hits (Unplugged)" }] });
+  assert.deepEqual(await fromLink(apple, unplugged, [vocal, row("Hits", "concert0000", "Live Forever (Live)")]), {
+    kind: "go", how: "exact", url: "https://music.youtube.com/watch?v=concert0000",
+  });
+});
+
+test("a release label can move to the title but cannot identify another song", async () => {
+  const tagged = { ...track, collectionName: "Hits (Instrumental)" };
+  const onApple = JSON.stringify({ results: [tagged] });
+  const named = row("Hits", "backing0000", "Live Forever (Instrumental)");
+  const wrong = row("Hits", "another0000", "Other Song (Instrumental)");
+  assert.deepEqual(await fromLink(apple, onApple, [wrong, named]), { kind: "go", how: "exact", url: "https://music.youtube.com/watch?v=backing0000" });
+  assert.deepEqual(await opens("Song (Live)", row("Hits (Unplugged)", "concert0000", "Song")), {
+    kind: "found", url: "https://music.youtube.com/watch?v=concert0000",
+  });
+  assert.deepEqual(await opens("Song (Live)", row("Hits (Unplugged)", "concert0000", "Other Song")), { kind: "missing" });
+  assert.deepEqual(await opens("Song (Live)", row("Hits (Live)", "concert0000", "Song (Remix)")), { kind: "missing" });
+  assert.deepEqual(await opens("Live Forever", row("", "plain000000")), { kind: "found", url: "https://music.youtube.com/watch?v=plain000000" });
+});
+
+test("the Spotify album reader only tolerates network failures", async () => {
+  await assert.rejects(fromLink(spotify, () => { throw new Error("broken request"); }, [vocal]), /broken request/);
+});
+
+test("only a Spotify song headed for a YouTube search needs the track page", async () => {
+  const track = linkFor(spotify);
+  const release = linkFor(spotify.replace("/track/", "/album/"));
+  assert.ok(track && release);
+  const item = { title: "Song", artist: "Band", type: "track" };
+  const embed = spotifyEmbed("Song", "Band");
+  for (const answer of [{ status: 403 }, "<html></html>"]) {
+    const net = internet([["https://open.spotify.com/embed/track/", embed], [spotify, answer]]);
+    assert.deepEqual(await resolveMetadata(track, net.fetch, new Apis(net.fetch, "US"), "youtube"), item);
+  }
+  const net = internet([
+    ["https://open.spotify.com/embed/track/", embed],
+    ["https://open.spotify.com/embed/album/", spotifyAlbumEmbed("Hits", "Band")],
+  ]);
+  const apis = new Apis(net.fetch, "US");
+  assert.deepEqual(await resolveMetadata(track, net.fetch, apis, "deezer"), item);
+  assert.equal((await resolveMetadata(release, net.fetch, apis, "youtubemusic"))?.title, "Hits");
+  const empty = internet([["https://open.spotify.com/embed/track/", "<html></html>"]]);
+  assert.equal(await resolveMetadata(track, empty.fetch, apis, "youtubemusic"), null);
+});
+
+test("a whole concert label identifies a show, a word in a name does not", () => {
+  for (const name of [" Unplugged ", " Live Ver ", "ライブ", "ライヴバージョン", "라이브버전", "라이브", "Hits (  Live   )", "Hits (  Unplugged  )"]) {
+    assert.equal(anotherAlbumTake(name, "Song"), true, name);
+  }
+  for (const name of ["Fieldwork Live", "Hits (Not Unplugged)", "Live Forever", "Happy MTV Unplugged", "Hits (At Home)", "Hits (Session)", "Hits (  Remastered )"]) {
+    assert.equal(anotherAlbumTake(name, "Song"), false, name);
+  }
+  assert.equal(anotherAlbumTake("MTV Unplugged (Karaoke)", "Song (Karaoke)"), false);
+  assert.equal(withoutFeaturing("Song ft. A - Side B"), "Song");
+  assert.equal(withoutFeaturing("Song ft. A【Live】 - Remaster"), "Song");
+  assert.equal(withoutFeaturing("Song ft.  - Live"), "Song");
+});
+
+test("words in a release name alone cannot supply a requested edition", async () => {
+  const link = JSON.stringify({ results: [{ ...track, collectionName: "Sunset Special" }] });
+  const other = row("Hits", "special0000", "Live Forever (Special)");
+  const answer = await fromLink(apple, link, [other]);
+  assert.ok(answer.kind === "go" && answer.how === "search");
+});
+
+test("a destination that only compares titles can still open the song", async () => {
+  const answer = { results: [{ ...track, trackViewUrl: apple }] };
+  const net = internet([["https://itunes.apple.com/search", JSON.stringify(answer)]]);
+  const source = { title: track.trackName, artist: track.artistName, type: "track" as const };
+  assert.deepEqual(await lookFor("applemusic", source, new Apis(net.fetch, "US")), { kind: "found", url: apple });
+});

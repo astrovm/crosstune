@@ -9,6 +9,35 @@ import org.junit.Test
 class SongNamesVersionTest {
 
     @Test
+    fun aWrittenGuestStopsBeforeASpacedDash() {
+        for (tag in listOf(" - Live", " - Remix", "  – Ｌｉｖｅ", "　－　Ｒｅｍｉｘ", " — Live (2019 Remaster)")) {
+            for (guest in listOf("feat. A", "ｆｔ． A-B", "𝐟𝐞𝐚𝐭. 𝐀")) {
+                assertEquals("𝐒ｏｎｇ$tag", SongNames.withoutFeaturing("𝐒ｏｎｇ $guest$tag"))
+            }
+        }
+        assertEquals("𝐒ｏｎｇ　－　Ｒｅｍｉｘ", SongNames.withoutEditionTag("𝐒ｏｎｇ feat. 𝐀　－　Ｒｅｍｉｘ"))
+        assertEquals("Song - Remix", SongNames.withoutEditionTag("Song feat. A - Remix"))
+        assertEquals("Song - Live", SongNames.withoutEditionTag("Song feat. A - Live"))
+        assertEquals("Song", SongNames.withoutFeaturing("Song ft. A -B"))
+        assertEquals("Song", SongNames.withoutFeaturing("Song ft. A- B"))
+        assertEquals("Song", SongNames.withoutFeaturing("Song ft. A【Live】 - Remaster"))
+        assertEquals("Band", SongNames.withoutGuests("Band ft. A - B"))
+    }
+
+    @Test
+    fun editionTagsReadWideAndStyledGuestsAndKeepTheSongsOwnLetters() {
+        for (guest in listOf("（ｆｅａｔ． Guest）", "(𝐟𝐞𝐚𝐭. Guest)", "［ＦＴ． Guest］", "𝐟𝐞𝐚𝐭. Guest")) {
+            assertEquals(guest, "Ｓｏｎｇ", SongNames.withoutEditionTag("Ｓｏｎｇ $guest (2019 Remaster)"))
+            assertEquals(guest, "Song (Live)", SongNames.withoutEditionTag("Song (Live) $guest"))
+        }
+        assertEquals("Song", SongNames.withoutEditionTag("Song （ｆｅａｔ． Guest (𝐟𝐭. B)）"))
+        assertEquals("Song", SongNames.withoutEditionTag("Song (fｅat. Guest)"))
+        for (title in listOf("6 ｆｔ． Under", "Song （ｆｅａｔｈｅｒ）", "（ｆｅａｔ． Guest）", "Song （ｆｅａｔ． Guest）́")) {
+            assertEquals(title, title, SongNames.withoutEditionTag(title))
+        }
+    }
+
+    @Test
     fun aTitleThatSaysItsACoverNamesItsSong() {
         assertEquals(SongNames.Covered("Bring Me to Life", null), SongNames.coverOf("Bring Me to Life (Cyberpunk Shamisen Cover)"))
         assertEquals(SongNames.Covered("Creep", null), SongNames.coverOf("Creep - Acoustic Cover"))

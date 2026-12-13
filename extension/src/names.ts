@@ -2,6 +2,8 @@
 // same two names are the same song here and there. Left out: what only the app's fallbacks need
 // (loose matching for queues, kanji, names in another script, covers).
 
+import { str } from "./json.ts";
+
 const leadingArticle = /^the\s+/i;
 const artistSeparator = /[,&+\/]|\bx\b|\b(?:featuring|feat|ft)(?=[.\s()\[\]]|$)\.?/gi;
 // Mask only the sign, so every index still points to the name as written.
@@ -19,7 +21,7 @@ const wordSplit = /[^a-z0-9]+/;
 const conjunction = /\s+(?:and|y|und|et)\s+/i;
 
 /** A guest credited in the title, as "(feat. Emel)", which some services leave out. */
-const featuring = /\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]/gi;
+const featuring = /\s*[(（\[［]\s*(?:feat|ft|featuring)\b[^()（）\[\]［］]*[)）\]］](?!\p{M})|(?<![\p{Nd}\s])\s+(?:feat|ft|featuring)\.?\s+([^()（）\[\]［］]*?)(?=\s*[(（\[［]|$)/giu;
 
 const EDITION_WORDS = String.raw`original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)`;
 /** The song a film or show opens, ends or plays it in, or its soundtrack. */
@@ -40,6 +42,314 @@ const editionTag = new RegExp(
 /** Words in a tag that make it another recording, though it also says it's remastered or in mono. */
 const OTHER_RECORDING = new Set(["live", "remix", "acoustic", "demo", "instrumental", "unplugged", "karaoke", "cover", "session", "sessions"]);
 
+// A recording note belongs to the row even when only the album carries it. A compilation name like
+// "Acoustic Covers Collection" or a song like "Live Forever" has no such note.
+const TAG_BRACKET_OPENS = "([【〔（［";
+const TAG_BRACKET_CLOSES = ")]】〕）］";
+const TAG_DASHES = "-–—";
+
+const LIVE_WORDS = new Set(["live", "vivo", "directo"]);
+const LIVE_PAIRS = new Set(["envivo", "aovivo", "endirecto"]);
+const LIVE_MARKS = ["ライブ", "ライヴ", "现场", "現場", "演唱会", "演唱會", "라이브"].map(normalize);
+const LIVE_NOTE_WORDS = new Set([
+  "at", "from", "in", "on", "version", "ver", "performance", "acoustic", "recording", "remix", "session", "sessions", "concert", "tour",
+]);
+const LIVE_ALBUM_LABELS = new Set([
+  "live", "live ver", "live version", "en vivo", "ao vivo", "ライブ", "ライヴ", "ライブバージョン", "ライヴバージョン", "现场版", "現場版", "라이브", "라이브버전",
+].map(normalize));
+
+const UNPLUGGED_MARKS = ["unplugged", "アンプラグド", "언플러그드"].map(normalize);
+const VERSION_ENDINGS = new Set(["version", "versions", "ver", "edit", "バージョン", "버전"].map(normalize));
+const TAKE_PAIRS = new Set(["offvocal", "offvoice"]);
+const TAKE_MARKS = [
+  "リミックス", "리믹스", "混音", "カバー", "カヴァー", "翻唱", "커버", "歌ってみた", "演奏してみた", "弾いてみた", "叩いてみた",
+  "カラオケ", "伴唱", "卡拉ok", "노래방", "伴奏", "伴奏版", "オフボーカル", "オフヴォーカル", "オフボ", "インスト", "纯音乐", "純音樂", "인스트",
+].map(normalize);
+
+function kinds(entries: ReadonlyArray<readonly [string, string]>): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const [take, list] of entries) {
+    for (const word of list.split(" ")) map.set(word, take);
+  }
+  return map;
+}
+
+const TAKE_VERSION_WORDS = kinds([
+  ["karaoke", "karaoke ktv"],
+  ["instrumental", "instrumental inst"],
+  ["acoustic", "acoustic unplugged acustico acustica"],
+  ["demo", "demo"],
+  ["cover", "cover"],
+  ["piano", "piano"],
+  ["guitar", "guitar"],
+  ["remix", "remix"],
+  ["music_box", "orgel musicbox"],
+  ["a_cappella", "acapella acappella cappella"],
+  ["short", "short"],
+]);
+const OTHER_PAIRS = kinds([
+  ["instrumental", "offvocal offvoice"],
+  ["short", "tvsize tvedit tvver opsize edsize"],
+]);
+const OTHER_LAST_WORDS = kinds([
+  ["remix", "remix"],
+  ["cover", "cover"],
+  ["karaoke", "karaoke"],
+  ["instrumental", "instrumental"],
+]);
+const TAKE_QUALIFIERS = new Set(["version", "ver", "edit", "edition"]);
+const TAKE_ENDINGS = new Set([...OTHER_LAST_WORDS.keys(), "remixes", "covers", "instrumentals", "inst"]);
+const SHOW_PLACES = new Set(["in", "at", "from", "live"]);
+const LIVE_PRESENTATION_WORDS = "live vivo directo ver unplugged mtv session sessions concert tour ライブ 라이브";
+
+const OTHER_MARKS: ReadonlyArray<readonly [string, string]> = [...kinds([
+  ["karaoke", "カラオケ 伴唱 卡拉ok 노래방"],
+  ["instrumental", "伴奏 オフボーカル オフヴォーカル オフボ インスト 纯音乐 純音樂 伴奏版 인스트"],
+  ["acoustic", "弾き語り アコースティック アンプラグド 어쿠스틱"],
+  ["cover", "歌ってみた 演奏してみた 弾いてみた 叩いてみた カバー カヴァー 翻唱 커버"],
+  ["remix", "リミックス 리믹스 混音"],
+  ["piano", "ピアノ"],
+  ["guitar", "ギター"],
+  ["music_box", "オルゴール"],
+  ["a_cappella", "アカペラ"],
+  ["medley", "メドレー"],
+  ["practice", "練習"],
+  ["short", "ショートバージョン ショートver ショートサイズ tvサイズ"],
+])].map(([mark, take]) => [normalize(mark), take]);
+
+const concertAlbum = /^(?:mtv unplugged\b|unplugged(?:$| in .)|live (?:at|in|from) )/u;
+
+function isDigits(word: string): boolean {
+  return word !== "" && /^\d+$/.test(word);
+}
+
+function dropLeadingDigits(list: string[]): string[] {
+  let i = 0;
+  while (i < list.length && isDigits(list[i] ?? "")) i++;
+  return list.slice(i);
+}
+
+function writtenWords(title: string): string[] {
+  return title.normalize("NFD").replace(marks, "").toLowerCase().split(lettersAndDigits).filter((word) => word !== "");
+}
+
+function afterSpacedDashes(name: string): string[] {
+  const cuts: number[] = [];
+  for (let at = 1; at < name.length - 1; at++) {
+    if (TAG_DASHES.includes(name[at] ?? "") && /\s/.test(name[at - 1] ?? "") && /\s/.test(name[at + 1] ?? "")) {
+      cuts.push(at);
+    }
+  }
+  return cuts.map((from, i) => name.slice(from, cuts[i + 1] ?? name.length));
+}
+
+function tagsOf(name: string): string[] {
+  const tags: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let at = 0; at < name.length; at++) {
+    const ch = name[at] ?? "";
+    if (TAG_BRACKET_OPENS.includes(ch)) {
+      if (depth++ === 0) start = at + 1;
+    } else if (TAG_BRACKET_CLOSES.includes(ch) && depth > 0) {
+      if (--depth === 0) tags.push(name.slice(start, at));
+    }
+  }
+  return [...tags, ...afterSpacedDashes(name)];
+}
+
+function scriptRuns(word: string): string[] {
+  const runs: string[] = [];
+  let start = 0;
+  while (start < word.length) {
+    const latin = /[a-z0-9]/.test(word[start] ?? "");
+    let end = start + 1;
+    while (end < word.length && /[a-z0-9]/.test(word[end] ?? "") === latin) end++;
+    runs.push(word.slice(start, end));
+    start = end;
+  }
+  return runs;
+}
+
+function endsInTake(list: string[]): boolean {
+  const last = list[list.length - 1] ?? "";
+  const pair = list.slice(-2).join("");
+  return TAKE_ENDINGS.has(last) || TAKE_PAIRS.has(pair) || TAKE_MARKS.some((mark) => last.endsWith(mark));
+}
+
+function unpluggedTag(tag: string): boolean {
+  const list = dropLeadingDigits(writtenWords(tag).map(normalize).flatMap(scriptRuns));
+  const first = list[0] ?? "";
+  const mark = UNPLUGGED_MARKS.find((candidate) => first.startsWith(candidate));
+  if (mark === undefined) return false;
+  if (mark === "unplugged" && first !== "unplugged") return false;
+  let end = list.length;
+  while (end > 0 && (VERSION_ENDINGS.has(list[end - 1] ?? "") || isDigits(list[end - 1] ?? ""))) end--;
+  return !endsInTake(list.slice(0, end));
+}
+
+function saysAnotherVersionThanLive(tag: string): boolean {
+  return saysAnotherVersion(tag, LIVE_PRESENTATION_WORDS, "");
+}
+
+function tagNamesUnpluggedShow(tag: string): boolean {
+  if (saysAnotherVersionThanLive(tag)) return false;
+  let open = -1;
+  for (let i = 0; i < tag.length; i++) {
+    if (TAG_BRACKET_OPENS.includes(tag.charAt(i))) {
+      open = i;
+      break;
+    }
+  }
+  const head = open >= 0 ? tag.slice(0, open) : tag;
+  const list = wordList(head);
+  const at = list.indexOf("unplugged");
+  if (at < 0) return false;
+  const before = list.slice(0, at);
+  const validPrefix = before.length === 0 || (before.length === 1 && (before[0] === "mtv" || before[0] === "live"));
+  const next = list[at + 1];
+  return validPrefix && (next === undefined || SHOW_PLACES.has(next));
+}
+
+function trailingTake(list: string[]): string | undefined {
+  let end = list.length;
+  while (end > 0 && (TAKE_QUALIFIERS.has(list[end - 1] ?? "") || isDigits(list[end - 1] ?? ""))) end--;
+  return OTHER_LAST_WORDS.get(list[end - 1] ?? "");
+}
+
+function lastTakeOf(list: string[], alreadyTake: boolean): string | undefined {
+  const by = list.indexOf("by");
+  const beforeBy = by >= 0 ? list.slice(0, by) : list;
+  if (alreadyTake) {
+    for (let i = beforeBy.length - 1; i >= 0; i--) {
+      const take = OTHER_LAST_WORDS.get(beforeBy[i] ?? "");
+      if (take !== undefined) return take;
+    }
+    return undefined;
+  }
+  return trailingTake(list) ?? trailingTake(beforeBy);
+}
+
+function otherTakesOf(tag: string): Set<string> {
+  const list = dropLeadingDigits(wordList(tag));
+  const first = list[0];
+  const pair = list.slice(0, 2).join("");
+  const other = first !== undefined && LIVE_WORDS.has(first) ? list.slice(1)
+    : LIVE_PAIRS.has(pair) ? list.slice(2)
+    : list;
+  const letters = normalize(tag).replace(/^\d+/, "");
+  const liveMark = LIVE_MARKS.find((mark) => letters.startsWith(mark));
+  const afterLive = liveMark !== undefined ? letters.slice(liveMark.length) : letters;
+  const start = OTHER_MARKS.find(([mark]) => afterLive.startsWith(mark))?.[1]
+    ?? TAKE_VERSION_WORDS.get(other[0] ?? "")
+    ?? OTHER_PAIRS.get(other.slice(0, 2).join(""));
+  const direct = lastTakeOf(other, start !== undefined) ?? start;
+  const result = new Set<string>();
+  if (direct !== undefined) result.add(direct);
+  for (const nested of tagsOf(tag)) {
+    for (const take of otherTakesOf(nested)) result.add(take);
+  }
+  return result;
+}
+
+function isLiveTag(tag: string): boolean {
+  const list = dropLeadingDigits(wordList(tag));
+  const first = list[0];
+  if (first !== undefined && LIVE_WORDS.has(first)) {
+    if (first !== "live" || list.length === 1) return true;
+    const following = list[1] ?? "";
+    if (LIVE_NOTE_WORDS.has(following) || isDigits(following) || otherTakesOf(tag).size > 0) return true;
+  }
+  if (LIVE_PAIRS.has(list.slice(0, 2).join(""))) return true;
+  const letters = normalize(tag).replace(/^\d+/, "");
+  return LIVE_MARKS.some((mark) => letters.startsWith(mark));
+}
+
+function takesInTags(name: string): Set<string> {
+  const takes = new Set<string>();
+  for (const tag of tagsOf(name.normalize("NFKC"))) {
+    if (unpluggedTag(tag) || tagNamesUnpluggedShow(tag)) {
+      takes.add("live");
+      for (const nested of tagsOf(tag)) {
+        for (const take of otherTakesOf(nested)) takes.add(take);
+      }
+    } else {
+      for (const take of otherTakesOf(tag)) takes.add(take);
+      if (isLiveTag(tag)) takes.add("live");
+    }
+  }
+  return takes;
+}
+
+function looseTakes(title: string): Set<string> {
+  const text = withoutFeaturing(title).normalize("NFKC");
+  const list = wordList(text);
+  const letters = normalize(text);
+  const takes = new Set<string>();
+  for (const word of list) {
+    const take = TAKE_VERSION_WORDS.get(word);
+    if (take !== undefined) takes.add(take);
+  }
+  for (let i = 0; i + 1 < list.length; i++) {
+    const take = OTHER_PAIRS.get((list[i] ?? "") + (list[i + 1] ?? ""));
+    if (take !== undefined) takes.add(take);
+  }
+  for (const [mark, take] of OTHER_MARKS) {
+    if (letters.includes(mark)) takes.add(take);
+  }
+  return takes;
+}
+
+function titleNotes(title: string): Set<string> {
+  const cleaned = withoutEditionTag(title);
+  const tags = takesInTags(cleaned);
+  if ([...tags].some((take) => take !== "live")) return tags;
+  return new Set([...tags, ...looseTakes(cleaned)]);
+}
+
+function albumNotes(name: string, song: string): Set<string> {
+  const narrow = name.normalize("NFKC");
+  const album = narrow.toLowerCase().trim();
+  // "Live" on "Live" can be a single named after the song.
+  let concert = concertAlbum.test(album) || (LIVE_ALBUM_LABELS.has(normalize(narrow)) && !same(narrow, bareTitle(song)));
+  const notes = new Set<string>();
+  const cleaned = withoutEditionTag(narrow);
+  for (const tag of tagsOf(cleaned)) {
+    if (unpluggedTag(tag) || tagNamesUnpluggedShow(tag)) {
+      concert = true;
+      for (const nested of tagsOf(tag)) {
+        for (const take of otherTakesOf(nested)) notes.add(take);
+      }
+    } else {
+      for (const take of otherTakesOf(tag)) notes.add(take);
+    }
+  }
+  if (!concert) {
+    for (const tag of tagsOf(narrow)) {
+      if (unpluggedTag(tag) || tagNamesUnpluggedShow(tag) || isLiveTag(tag)) concert = true;
+    }
+  }
+  // A live remix belongs to the remix. Unplugged on its own is a concert.
+  if (concert && notes.size === 0) notes.add("live");
+  return notes;
+}
+
+/** A row must say the take the source album names, even if both titles are plain. */
+export function anotherAlbumTake(album: string, title: string, sourceAlbum?: string, candidate?: string): boolean {
+  const onSource = albumNotes(str(sourceAlbum), title);
+  const requested = new Set([...titleNotes(title), ...onSource]);
+  const found = new Set([...takesInTags(withoutEditionTag(str(candidate))), ...albumNotes(album, candidate ?? title)]);
+  return requested.has("live") !== found.has("live") || [...found].some((take) => !requested.has(take)) || [...onSource].some((take) => !found.has(take));
+}
+
+/** A recording label can move from the album to the title, or from the title to the album. */
+export function sameRecording(title: string, candidate: string, album: string, sourceAlbum?: string): boolean {
+  if (anotherAlbumTake(album, title, sourceAlbum, candidate)) return false;
+  const release = (name: string, song: string) => albumNotes(name, song).has("live") ? name + " Live Unplugged" : name;
+  return sameVersion(title, candidate, release(album, candidate)) ||
+    (albumNotes(str(sourceAlbum), title).size > 0 && sameVersion(candidate, title, release(str(sourceAlbum), title)));
+}
+
 /** What a name adds at its end, in brackets or after a dash: "(2018 Remix)", "[Live]", " - Remastered". */
 const trailingTag = /(?:\s*[(\[][^()\[\]]*[)\]]|\s+[-–]\s+[^-–]*)$/;
 
@@ -48,14 +358,41 @@ export function normalize(text: string): string {
   return text.normalize("NFD").replace(marks, "").toLowerCase().replace(lettersAndDigits, "");
 }
 
+/** The words written in letters and digits, in order, as [words] reads them. */
+function wordList(title: string): string[] {
+  return title.normalize("NFD").replace(marks, "").toLowerCase().split(wordSplit).filter((word) => word !== "");
+}
+
 /** The words written in letters and digits: another script's are what the other title spells out. */
 export function words(title: string): Set<string> {
-  return new Set(title.normalize("NFD").replace(marks, "").toLowerCase().split(wordSplit).filter((word) => word !== ""));
+  return new Set(wordList(title));
 }
 
 /** Leave the recording labels intact, including ones that also say when it was remastered. */
-export function withoutFeaturing(title: string): string {
-  return title.replace(featuring, "");
+export function withoutFeaturing(title: string, keepRecording = true): string {
+  // Styled letters can occupy two positions in the title. Keep the original offsets of the words we read.
+  const starts: number[] = [];
+  const read = title.replace(/(?![a-z])[\p{L}．]/giu, (letter, at: number) => {
+    const plain = letter.normalize("NFKC");
+    if (plain.length !== 1) return letter;
+    if (letter.length === 2) starts.push(at - starts.length);
+    return plain;
+  });
+  let extra = 0;
+  function original(at: number) {
+    while ((starts[extra] ?? Infinity) < at) extra++;
+    return at + extra;
+  }
+  let kept = "";
+  let from = 0;
+  for (const match of read.matchAll(featuring)) {
+    kept += title.slice(from, original(match.index));
+    const guest = str(match[1]);
+    const dash = /\s+[-–—－]\s/u.exec(guest);
+    const suffix = keepRecording && dash !== null && takesInTags(guest.slice(dash.index)).size !== 0 ? guest.length - dash.index : 0;
+    from = original(match.index + match[0].length - suffix);
+  }
+  return kept + title.slice(from);
 }
 
 /**
@@ -63,11 +400,11 @@ export function withoutFeaturing(title: string): string {
  * "Song (Live; 2013 Remaster)" and "Song - Stereo MC's Remix" are other recordings, so they keep
  * their tags.
  */
-export function withoutEditionTag(title: string): string {
+export function withoutEditionTag(title: string, keepRecording = true): string {
   let stripped = title;
   // "Song - 2012 Remaster (Mono)" has two, and a title that's only a tag is left as it is.
   for (;;) {
-    const unfeatured = withoutFeaturing(stripped);
+    const unfeatured = withoutFeaturing(stripped, keepRecording);
     const tag = editionTag.exec(unfeatured)?.[0] ?? "";
     if ([...words(tag)].some((word) => OTHER_RECORDING.has(word))) return unfeatured;
     const shorter = unfeatured.replace(editionTag, "");
@@ -274,9 +611,9 @@ export function sameVersion(title: string, candidate: string, album = ""): boole
   const bare = bareTitle(named);
   if (bare === named || normalize(bare) !== normalize(bareTitle(withoutEditionTag(candidate)))) return false;
   // What the tags say, "(Remix)", has to be said there too.
-  const version = words(named.slice(bare.length));
+  const version = new Set(writtenWords(named.slice(bare.length)));
   if (version.size === 0) return false;
-  const said = new Set([...words(candidate), ...words(album)]);
+  const said = new Set([...writtenWords(candidate), ...writtenWords(album)]);
   return [...version].every((word) => said.has(word));
 }
 

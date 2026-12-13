@@ -81,7 +81,7 @@ async function decideFor(link: MusicLink, preferred: Service, io: Io, apis: Apis
   const video = youtubeVideoOn(link, preferred);
   if (video !== null) return go(video, "direct");
 
-  const metadata = await resolveMetadata(link, io.fetch, apis);
+  const metadata = await resolveMetadata(link, io.fetch, apis, preferred);
   if (metadata === null) return LEAVE;
   if (canMatchExactly(preferred, metadata.type)) {
     const match = await lookFor(preferred, withOwnArtist(metadata, link), apis);

@@ -8,7 +8,7 @@ import { Unreachable, parseJson } from "./http.ts";
 import { str } from "./json.ts";
 import type { MusicLink } from "./links.ts";
 import * as parse from "./parsers.ts";
-import type { Metadata } from "./services.ts";
+import type { Metadata, Service } from "./services.ts";
 
 function oEmbed(endpoint: string, link: MusicLink): string {
   return `${endpoint}?${new URLSearchParams({ format: "json", url: link.url })}`;
@@ -57,8 +57,20 @@ async function soundCloudUpload(apis: Apis, url: string): Promise<Metadata | nul
   }
 }
 
+/** Only YouTube looks at the release. Spotify sometimes sends browsers just an empty player. */
+async function withSpotifyAlbum(track: Metadata, url: string, fetcher: Fetcher): Promise<Metadata> {
+  try {
+    const page = await fetcher(url);
+    const album = page.ok ? parse.spotifyAlbum(page.text) : "";
+    if (album !== "") return { ...track, album };
+  } catch (error) {
+    if (!(error instanceof Unreachable)) throw error;
+  }
+  return track;
+}
+
 /** What [link] is, by its service; null when the service doesn't say. */
-export async function resolveMetadata(link: MusicLink, fetcher: Fetcher, apis: Apis): Promise<Metadata | null> {
+export async function resolveMetadata(link: MusicLink, fetcher: Fetcher, apis: Apis, target: Service): Promise<Metadata | null> {
   try {
     if (link.service === "youtubemusic" && (link.type === "album" || link.type === "artist")) {
       return parse.youtubeMusicPage(await apis.youtubeMusic(YOUTUBE_MUSIC_BROWSE_URL, "browseId", link.id), link.type);
@@ -75,8 +87,10 @@ export async function resolveMetadata(link: MusicLink, fetcher: Fetcher, apis: A
     }
     if (!reply.ok) return null;
     switch (link.service) {
-      case "spotify":
-        return parse.spotify(reply.text, link.type);
+      case "spotify": {
+        const item = parse.spotify(reply.text, link.type);
+        return item?.type === "track" && (target === "youtube" || target === "youtubemusic") ? withSpotifyAlbum(item, link.url, fetcher) : item;
+      }
       case "youtube":
       case "youtubemusic":
         return parse.youtube(parseJson(reply));

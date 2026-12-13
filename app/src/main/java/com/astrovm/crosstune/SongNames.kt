@@ -37,23 +37,29 @@ internal object SongNames {
      * or the end. Read in code as the pattern `\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]|(?<!\d)\s+(?:feat\.?|ft\.?|
      * featuring)\s+[^()\[\]]*?(?=\s*[(\[]|$)` read it, from the left, as that pattern read on to the next bracket from
      * each place, and took time squared on a long title. A guest marked in wide or styled letters, "ｆｅａｔ．", "（feat. Guest）"
-     * or "𝐟𝐞𝐚𝐭.", is cut too (Issues #1471 and #1472), and what's left is as written.
+     * or "𝐟𝐞𝐚𝐭.", is cut too (Issues #1471 and #1472). A recording after a spaced dash stays, as written.
      */
-    fun withoutFeaturing(title: String): String = withoutGuestsIn(title, credit = false)
+    fun withoutFeaturing(title: String): String = withoutGuestsIn(title, GuestIn.TITLE)
 
     /** [credit] without its guests, as [withoutFeaturing], but a credit has no feet: "112 feat. Guest" is 112's (Issue #1430). */
-    fun withoutGuests(credit: String): String = withoutGuestsIn(credit, credit = true)
+    fun withoutGuests(credit: String): String = withoutGuestsIn(credit, GuestIn.CREDIT)
 
-    /** [text] without its guests, found in its [NarrowText] reading and cut as written: a [credit]'s or a title's. */
-    private fun withoutGuestsIn(text: String, credit: Boolean): String {
+    private enum class GuestIn { TITLE, CREDIT, VIDEO }
+
+    /** [text] without its guests, found in its [NarrowText] reading and cut as written: a credit's or a title's. */
+    private fun withoutGuestsIn(text: String, context: GuestIn): String {
         val narrow = NarrowText(text)
         // Read as written, it has no wide bracket to put back, and the cut text is the text kept.
         val asWritten = narrow.read === text
         // A guest is cut only between characters as a person sees them: never a mark from its letter.
         val cut = CutTitle(if (asWritten) text else guestBracketsOnly(narrow), TitleDelimiters.tagOpens, TitleDelimiters.tagCloses).apply {
-            cutEach(CutTitle.ALL) { at, word -> guestEnd(this, at, word, credit)?.takeIf { end -> narrow.breaksAt(at) && narrow.breaksAt(end) } }
+            cutGuests(narrow, context)
         }
         return if (asWritten) cut.toString() else narrow.kept(cut)
+    }
+
+    private fun CutTitle.cutGuests(narrow: NarrowText, context: GuestIn, since: Int = CutTitle.ALL) {
+        cutEach(since) { at, word -> guestEnd(this, at, word, context)?.takeIf { end -> narrow.breaksAt(at) && narrow.breaksAt(end) } }
     }
 
     /**
@@ -88,8 +94,8 @@ internal object SongNames {
     }
 
     /** Where a guest from [at] in [title] ends, [word] being where the spaces from there end, or null. */
-    private fun guestEnd(title: CutTitle, at: Int, word: Int, credit: Boolean): Int? =
-        guestInBrackets(title, word) ?: if (word > at) guestWrittenOut(title, at, word, credit) else null
+    private fun guestEnd(title: CutTitle, at: Int, word: Int, context: GuestIn): Int? =
+        guestInBrackets(title, word) ?: if (word > at) guestWrittenOut(title, at, word, context) else null
 
     /** "(feat. A)", at [open]: where it ends, or null. */
     private fun guestInBrackets(title: CutTitle, open: Int): Int? {
@@ -102,17 +108,22 @@ internal object SongNames {
     }
 
     /** " ft. A", from the spaces at [at] before [word]: up to the spaces before the next tag, or to the end. Where it ends, or null. */
-    private fun guestWrittenOut(title: CutTitle, at: Int, word: Int, credit: Boolean): Int? {
-        if (!title.beginsWith(word, 'f') || !credit && title.afterDigit(at)) return null
+    private fun guestWrittenOut(title: CutTitle, at: Int, word: Int, context: GuestIn): Int? {
+        if (!title.beginsWith(word, 'f') || context != GuestIn.CREDIT && title.afterDigit(at)) return null
         val said = featuringSaid.matchAt(title.letters(word, LONGEST_WORD), 0) ?: return null
         val guest = title.spacesEnd(title.after(word, said.value.length - 1))
         val bracket = title.nextBracket(guest)
-        return when {
+        val end = when {
             // A guest starts on a letter that's no space, so past the line break that ends the title only at its end.
             bracket >= title.end -> maxOf(title.lineEnd(), guest)
-            title[bracket] in title.closes -> null
+            title[bracket] in title.closes -> return null
             else -> title.spacesStart(bracket, guest)
         }
+        if (context != GuestIn.TITLE) return end
+        // Read only a guest we can cut. Looking to a stray closing bracket from every "ft." would cost time squared.
+        val text = title.letters(guest until end)
+        val dash = text.indices.firstOrNull { (text[it] in TitleDelimiters.DASHES || text[it] == '－') && isBetweenSpaces(text, it) } ?: return end
+        return if (Takes.takesInTags(narrow(text.substring(dash - 1))).isEmpty()) end else title.spacesStart(title.after(guest, dash), guest)
     }
 
     private val featuringWord = phoneRegex("""(?:feat|ft|featuring)\b""", RegexOption.IGNORE_CASE)
@@ -338,10 +349,31 @@ internal object SongNames {
      * "Song - Remastered 2012", "Song (2003 Remaster)" and "Song (feat. A)" are the song itself; "Song
      * (Live; 2013 Remaster)" and "Song - Stereo MC's Remix" are other recordings, so they keep their tags.
      */
-    fun withoutEditionTag(title: String): String = withoutEditionTag(CutTitle(title))
+    fun withoutEditionTag(title: String): String = withoutEditionTag(title, GuestIn.TITLE)
+
+    /** When looking for an artist separator, a dash in "Song feat. A - Remix" belongs to the title. */
+    fun withoutVideoTags(title: String): String = withoutEditionTag(title, GuestIn.VIDEO)
+
+    private fun withoutEditionTag(title: String, context: GuestIn): String {
+        val narrow = NarrowText(title)
+        // A styled letter elsewhere in the title must not change the order in which guests and editions are cut.
+        val wideGuest = narrow.read !== title && featuringWord.matchesIn(narrow.read).any { !title.startsWith(it.value, narrow.start(it.range.first)) || narrow.read.startsWith(".", it.range.last + 1) && title[narrow.start(it.range.last + 1)] != '.' }
+        if (!wideGuest) return withoutEditionTag(CutTitle(title), context)
+        val cut = CutTitle(narrow.read)
+        var since = CutTitle.ALL
+        do {
+            val pass = cut.cuts
+            cut.cutGuests(narrow, context, since)
+            since = pass
+        } while (cut.cuts != since)
+        val kept = if (cut.isBlank()) title else narrow.kept(cut)
+        return withoutEditionTag(CutTitle(kept), context)
+    }
 
     /** [withoutEditionTag] on [cut], which counts the steps it takes. */
-    internal fun withoutEditionTag(cut: CutTitle): String {
+    internal fun withoutEditionTag(cut: CutTitle): String = withoutEditionTag(cut, GuestIn.TITLE)
+
+    private fun withoutEditionTag(cut: CutTitle, context: GuestIn): String {
         var guestsSince = CutTitle.ALL
         var marksSince = CutTitle.ALL
         var look: TagLook? = null
@@ -350,7 +382,7 @@ internal object SongNames {
         // "Song - 2012 Remaster (Mono)" has two, and a title that's only a tag is left as it is.
         while (true) {
             val pass = cut.cuts
-            cut.cutEach(guestsSince) { at, word -> guestEnd(cut, at, word, credit = false) }
+            cut.cutEach(guestsSince) { at, word -> guestEnd(cut, at, word, context) }
             guestsSince = pass
             val marks = cut.cuts
             cut.cutEach(marksSince) { at, mark -> markEnd(cut, at, mark) }

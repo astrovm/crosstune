@@ -260,8 +260,9 @@ internal object MetadataParsers {
 
     private fun spotify(html: String, type: ItemType, tags: Map<String, String>): MusicMetadata? {
         val rawTitle = tags["og:title"]?.removeSuffix(" | Spotify")?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val description = tags["og:description"].orEmpty().split(" · ")
         val artist = when (type) {
-            ItemType.TRACK, ItemType.ALBUM -> tags["og:description"]?.split(" · ")?.first()?.trim().orEmpty()
+            ItemType.TRACK, ItemType.ALBUM -> description.first().trim()
             ItemType.ARTIST, ItemType.PLAYLIST -> ""
         }
         val byArtist = " by $artist"
@@ -275,8 +276,10 @@ internal object MetadataParsers {
         // A song's page says how long it is, in seconds, which tells its versions apart.
         val length = songLengthRegex.find(html)?.groupValues?.get(1)?.toLongOrNull()?.takeIf { type == ItemType.TRACK }?.times(1000)
         // An album's page says its kind of release second: "Kendrick Lamar · Album · 2017 · 14 songs".
-        val release = releaseType(tags["og:description"]?.split(" · ")?.getOrNull(1)).takeIf { type == ItemType.ALBUM }
-        return MusicMetadata(title, artist, type, tags.image(), trackCount = count, lengthMs = length, releaseType = release)
+        val release = releaseType(description.getOrNull(1)).takeIf { type == ItemType.ALBUM }
+        // A song with no album says "Artist · Song · Year". A music video can put its own name in the album's place.
+        val album = if (type == ItemType.TRACK && description.getOrNull(2) == "Song") description[1].trim().ifEmpty { null } else null
+        return MusicMetadata(title, artist, type, tags.image(), trackCount = count, lengthMs = length, album = album, releaseType = release)
     }
 
     /** A kind of release as Deezer names them, from how a service says it, or none for what isn't one. */
@@ -708,7 +711,7 @@ internal object MetadataParsers {
         // Remastered 2011" and "Artist — Song — Remastered 2011" still have their artist's dash. The tag is read past what
         // a full-width bracket says of the video, as past "[4K]", which is cut before: "Song - Remastered 2011 【4K】".
         val read = withoutVideoNoise(rawTitle, TitleDelimiters.versionOpens, TitleDelimiters.versionCloses)
-        val untagged = SongNames.withoutEditionTag(read)
+        val untagged = SongNames.withoutVideoTags(read)
         val tagOnly = untagged != read && SPACED_DASHES.none { it in untagged }
         val separator = if (channel.endsWith(TOPIC) || tagOnly && !sessionCaption) null else artistSeparatorRange(rawTitle)
         if (separator == null) return MusicMetadata(rawTitle, author)

@@ -28,12 +28,33 @@ class MetadataParsersTest {
     }
 
     @Test
+    fun aRecordingAfterAGuestNamesNoArtist() {
+        for (title in listOf("Song feat. A - Live", "Song 𝐟𝐭. A - Remix")) {
+            assertEquals(MusicMetadata(title, "Band"), MetadataParsers.youtubeVideo(title, "Band"))
+            assertEquals(MusicMetadata(title, "Band"), MetadataParsers.youtubeVideo("Band - $title", "Label"))
+        }
+    }
+
+    @Test
+    fun spotifyNamesTheAlbumBetweenTheArtistAndSong() {
+        fun read(description: String, type: ItemType = ItemType.TRACK) =
+            MetadataParsers.spotify(FakeSpotify.trackPage("Song", description), type)?.album
+        assertEquals("Hits (Instrumental)", read("Artist · Hits (Instrumental) · Song · 2026"))
+        assertEquals("Hits & More", read("Artist · Hits &amp; More · Song · 2026"))
+        assertNull(read("Artist · Song · 2026"))
+        assertNull(read("Artist ·  · Song · 2026"))
+        assertNull(read("Artist · Album · 2026 · 14 songs"))
+        assertNull(read("Artist · Hits · Music video · 2026"))
+        assertNull(read("Artist · Hits · Song · 2026", ItemType.ALBUM))
+    }
+
+    @Test
     fun readsTagsInAnyAttributeOrderAndQuoteStyle() {
         val html = """
             <meta content='Carly Rae Jepsen · Cut To The Feeling · Song · 2017' property='og:description'>
             <META CONTENT="Cut To The Feeling" PROPERTY="og:title" />
         """
-        assertEquals(MusicMetadata("Cut To The Feeling", "Carly Rae Jepsen"), MetadataParsers.spotify(html, ItemType.TRACK))
+        assertEquals(MusicMetadata("Cut To The Feeling", "Carly Rae Jepsen", album = "Cut To The Feeling"), MetadataParsers.spotify(html, ItemType.TRACK))
     }
 
     @Test
@@ -54,7 +75,7 @@ class MetadataParsersTest {
             <meta property="og:description" content="New Order · Brotherhood · Song · 1986">
             <meta name="music:duration" content="261">
         """
-        assertEquals(MusicMetadata("Bizarre Love Triangle", "New Order", lengthMs = 261_000), MetadataParsers.spotify(html, ItemType.TRACK))
+        assertEquals(MusicMetadata("Bizarre Love Triangle", "New Order", lengthMs = 261_000, album = "Brotherhood"), MetadataParsers.spotify(html, ItemType.TRACK))
         assertNull(MetadataParsers.spotify(html, ItemType.ALBUM)?.lengthMs)
     }
 

@@ -16,6 +16,8 @@ export interface Metadata {
   type: ItemType;
   /** How long a song lasts, when its service says, to tell its versions apart. */
   lengthMs?: number;
+  /** A track's own release, when the source names it. */
+  album?: string;
   /** A Deezer link's own item, as TIDAL finds a Deezer artist by it. */
   deezerId?: string;
   /** Where MusicBrainz may know another service's artist link by, as TIDAL finds an artist Deezer doesn't name by it. */
