@@ -364,18 +364,17 @@ internal class ExactMatcher(
         val tryMs = tryMs(target, metadata)
         // For a Spotify list the second attempt has the same deadline as the first.
         val lastCall = lookupTime.markNow() + (tryMs - tryMs / LAST_CALL_PARTS).milliseconds
-        return lookUpOnce(target, metadata, loosely, tryMs, lastCall)
-            ?: (if (retrying) lookUpOnce(target, metadata, loosely, tryMs, lastCall) else null)
+        val search = suspend { findOn(target, metadata, loosely, lastCall, retrying) }
+        return lookUpOnce(tryMs, search)
+            ?: (if (retrying) lookUpOnce(tryMs, search) else null)
             ?: Looked(Match.Failed)
     }
 
     /** One search of [lookUp], given [tryMs]: null when it failed or timed out, which is no answer. */
-    private suspend fun lookUpOnce(
-        target: MusicService, metadata: MusicMetadata, loosely: Boolean, tryMs: Long, lastCall: TimeMark
-    ): Looked? {
+    private suspend fun lookUpOnce(tryMs: Long, search: suspend () -> Answer): Looked? {
         val start = lookupTime.markNow()
         val answer = try {
-            withTimeoutOrNull(tryMs) { findOn(target, metadata, loosely, lastCall) } ?: return null
+            withTimeoutOrNull(tryMs) { search() } ?: return null
         } catch (failure: IOException) {
             // A queue must leave a rate-limited service alone, even when there's time to try again.
             return if (rateLimited(failure)) Looked(Match.Failed) else null
@@ -405,12 +404,14 @@ internal class ExactMatcher(
     private fun rateLimited(failure: Throwable): Boolean =
         failure is ServiceApis.ServiceException && failure.code == HTTP_TOO_MANY_REQUESTS
 
-    private suspend fun findOn(target: MusicService, metadata: MusicMetadata, loosely: Boolean, lastCall: TimeMark): Answer = when (target) {
+    private suspend fun findOn(
+        target: MusicService, metadata: MusicMetadata, loosely: Boolean, lastCall: TimeMark, queued: Boolean
+    ): Answer = when (target) {
         MusicService.APPLE_MUSIC -> Answer(findOnAppleMusic(metadata)?.url)
         MusicService.DEEZER -> Answer(findOnDeezer(metadata))
         MusicService.BANDCAMP -> Answer(findOnBandcamp(metadata))
         MusicService.TIDAL -> Answer(findOnTidal(metadata))
-        MusicService.SPOTIFY -> findOnSpotify(metadata, lastCall)
+        MusicService.SPOTIFY -> findOnSpotify(metadata, lastCall, queued)
         MusicService.SOUNDCLOUD -> Answer(findOnSoundCloud(metadata))
         MusicService.AUDIOMACK -> Answer(findOnAudiomack(metadata))
         MusicService.PRESTO_MUSIC -> Answer(findOnPresto(metadata))
@@ -1247,14 +1248,28 @@ internal class ExactMatcher(
      * each song's own page says its name, artist and length, so the one that's this song is picked
      * from the first few. Only songs: ListenBrainz knows no albums or artists, see [canMatchExactly].
      */
-    private suspend fun findOnSpotify(metadata: MusicMetadata, lastCall: TimeMark): Answer {
-        val pages = spotifyPages(metadata, lastCall)
+    private suspend fun findOnSpotify(metadata: MusicMetadata, lastCall: TimeMark, queued: Boolean): Answer = coroutineScope {
+        val pages = async { spotifyPages(metadata, lastCall) }
+        // On a slow list the album lookup can run out of time. Ask MusicBrainz for the artist while
+        // ListenBrainz is still busy. Only ask Spotify for the artist's songs if we need them.
+        val artist = async(start = CoroutineStart.LAZY) { tried { spotifyArtistId(metadata.artist) } }
+        try {
+            if (queued && withTimeoutOrNull(SPOTIFY_HEAD_START_MS) { pages.join() } == null) artist.start()
+            spotifyAnswer(metadata, lastCall, pages.await(), artist)
+        } finally {
+            artist.cancel()
+        }
+    }
+
+    private suspend fun spotifyAnswer(
+        metadata: MusicMetadata, lastCall: TimeMark, pages: SpotifyPages, artist: Deferred<Result<String?>>
+    ): Answer {
         fun named(found: List<MusicMetadata>) =
             byWholeCredit(metadata, found.filter { matches(metadata, it.title, it.artist) }, opens = { asLong(metadata, it) { song -> song.lengthMs } && it.url != null }) { it.artist }
         // ListenBrainz learns of a song a while after it's out; a new one is among its artist's most played.
         val found = named(pages.songs).ifEmpty {
             pages.failure?.takeIf(::rateLimited)?.let { throw it }
-            named(artistsSongs(metadata))
+            named(artistsSongs(artist.await().getOrThrow()))
         }
         val url = asLongAs(metadata, found) { it.lengthMs }?.url
         if (url != null) return Answer(url, lasting = pages.failure == null)
@@ -1312,17 +1327,16 @@ internal class ExactMatcher(
         // Only a second lead has the song on their artist page. Don't search every contributor's catalogue.
         val url = matching(pages.songs) ?: if (role == "Main") {
             pages.failure?.takeIf(::rateLimited)?.let { throw it }
-            matching(artistsSongs(song.copy(artist = other)))
+            matching(artistsSongs(spotifyArtistId(other)))
         } else null
         if (url == null) pages.failure?.let { throw it }
         return Answer(url, lasting = pages.failure == null)
     }
 
-    /** The most played songs on Spotify of the first artist [metadata] credits. */
-    private suspend fun artistsSongs(metadata: MusicMetadata): List<MusicMetadata> {
-        val artist = SongNames.artistNames(metadata.artist).firstOrNull() ?: return emptyList()
-        return spotifyArtist(artist)?.let { apis.spotifyArtistSongs(it) }.orEmpty()
-    }
+    private suspend fun spotifyArtistId(credit: String): String? =
+        SongNames.artistNames(credit).firstOrNull()?.let { spotifyArtist(it) }
+
+    private suspend fun artistsSongs(id: String?): List<MusicMetadata> = id?.let { apis.spotifyArtistSongs(it) }.orEmpty()
 
     /**
      * Anyone can upload to SoundCloud under any name, so a song or album counts only when it's the
@@ -3412,8 +3426,9 @@ internal class ExactMatcher(
         const val TIMEOUT_MS = 5_000L
 
         /** How many of the Spotify songs ListenBrainz knows by a name are read to find the one. */
-        const val HTTP_TOO_MANY_REQUESTS = 429
         const val SPOTIFY_PAGES = 6
+        const val SPOTIFY_HEAD_START_MS = 1_500L
+        const val HTTP_TOO_MANY_REQUESTS = 429
 
         /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
         const val TIDAL_CODES = 3
