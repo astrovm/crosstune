@@ -71,6 +71,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.AppTypography
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
@@ -299,6 +300,44 @@ class FixBarRoomTest {
         val button = compose.onNode(hasText(string(R.string.undo_button)) and hasClickAction())
         assertWhole(button, "Undo")
         assertTrue("Undo at ${bounds(button)} under the status bar", bounds(button).top >= 24)
+    }
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h235dp", fontScale = 2f)
+    fun undoInTheNarrowPlaylist() = undoAboveTheWindowEdge()
+
+    @Test
+    @Config(qualifiers = "en-w200dp-h247dp", fontScale = 2f)
+    fun undoInTheNarrowPlaylistJustBeforeTheTopBarPins() = undoAboveTheWindowEdge()
+
+    @Test
+    @Config(qualifiers = "de-w200dp-h235dp", fontScale = 2f)
+    fun undoInALongLanguageOnTheNarrowPlaylist() = undoAboveTheWindowEdge()
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h235dp", fontScale = 2f)
+    fun undoInTheShortPlaylistWithFixes() = undoAboveTheWindowEdge()
+
+    private fun undoAboveTheWindowEdge() {
+        val (state, _) = scrollPlaylist(canFollowApps = false)
+        val undo = HistoryUndo(state.value.history, removedOne = false)
+        state.value = state.value.copy(history = emptyList(), historyUndo = undo)
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        val button = compose.onNode(hasText(string(R.string.undo_button)) and hasClickAction())
+        val message = compose.onNode(hasText(string(R.string.history_cleared)))
+        assertWhole(button, "Undo")
+        assertWhole(message, "Recent cleared")
+        assertTrue("Undo at ${bounds(button)} under the status bar", bounds(button).top >= 24)
+        assertTrue("Message at ${bounds(message)} under the status bar", bounds(message).top >= 24)
+        assertTrue("Undo at ${bounds(button)} under navigation", bounds(button).bottom <= bounds(compose.onRoot()).bottom - 48)
+        assertTrue("Undo needs a full tap target", bounds(button).height >= 48)
+        for (id in listOf(R.string.history_cleared, R.string.undo_button)) {
+            val text = compose.onNode(hasText(string(id)), useUnmergedTree = true)
+            val layouts = mutableListOf<TextLayoutResult>()
+            text.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+            assertFalse("The text of ${string(id)} overflowed", layouts.single().hasVisualOverflow)
+        }
     }
 
     private fun scrollPlaylist(history: List<HistoryEntry> = recent(1), canFollowApps: Boolean = true): Pair<MutableState<UiState>, SemanticsNodeInteraction> {
