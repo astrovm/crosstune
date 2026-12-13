@@ -252,6 +252,56 @@ class DownloadResumeTest {
         assertFalse(file.exists())
         assertEquals("bytes=120000-", ranges.last())
         assertTrue(sent <= 120_000L + 8192)
+        assertEquals(120_000L, checkNotNull(dir.listFiles()).single().length())
+    }
+
+    @Test
+    fun aCompleteFileInterruptedDuringSyncIsCheckedAndSyncedAgainWithoutDownloading() = runBlocking {
+        val file = File(dir, "weights")
+        for (length in listOf(-1L, 66_000L)) {
+            serve(0, length = length)
+            val transfer = launch {
+                fake.client().fetchChecked(url, hash, file, 70_000L, { true }, sync = { cancel() }, resumeOnCancel = true)
+            }
+            transfer.join()
+            assertTrue(transfer.isCancelled)
+            assertFalse(file.exists())
+            val requests = ranges.size
+            val part = checkNotNull(dir.listFiles()).single()
+            assertArrayEquals(bytes, part.readBytes())
+            var synced = false
+            assertTrue(fake.client().fetchChecked(url, hash, file, 70_000L, { true }, sync = { synced = true }, resumeOnCancel = true))
+            assertTrue(synced)
+            assertEquals(requests, ranges.size)
+            assertArrayEquals(bytes, file.readBytes())
+            assertFalse(part.exists())
+            assertTrue(file.delete())
+        }
+    }
+
+    @Test
+    fun aMeteredSwitchDuringSyncWaitsForPermissionToUseTheCompleteFile() = runBlocking {
+        val file = File(dir, "weights")
+        var allowed = true
+        serve(0)
+        assertFalse(fake.client().fetchChecked(url, hash, file, 66_000L, { allowed }, sync = { allowed = false }, resumeOnCancel = true))
+        assertFalse(file.exists())
+        assertFalse(fake.client().fetchChecked(url, hash, file, 66_000L, { allowed }, resumeOnCancel = true))
+        assertFalse(file.exists())
+        allowed = true
+        assertTrue(fake.client().fetchChecked(url, hash, file, 66_000L, { allowed }, resumeOnCancel = true))
+        assertEquals(66_000L, sent)
+        assertArrayEquals(bytes, file.readBytes())
+    }
+
+    @Test
+    fun aCompletedPartThatChangedOnDiskIsReplacedWithAFreshDownload() = runBlocking {
+        val part = interrupt()
+        part.writeBytes(ByteArray(bytes.size))
+        serve(0)
+        assertArrayEquals(bytes, checkNotNull(model().file()).readBytes())
+        assertFalse(part.exists())
+        assertEquals(listOf(null, null), ranges)
     }
 
     @Test

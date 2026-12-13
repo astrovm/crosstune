@@ -2,6 +2,8 @@ package com.astrovm.crosstune
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -112,6 +114,31 @@ class UniDicTest {
             assertTrue(second.exists())
             createTempDirTracked("files.", folder)
         })
+        assertEquals(listOf("files"), dir.list()?.toList())
+    }
+
+    @Test
+    fun closingTheAppDuringExtractionKeepsTheArchiveUntilTheDictionaryIsInstalled() = runBlocking {
+        val archive = dictionaryArchive(NAMES)
+        val digest = sha256(archive)
+        val fake = serving(archive)
+        val attempt = launch {
+            val first = UniDic(
+                fake.client(), dir, { true }, Dispatchers.Unconfined, "https://maven.test/unidic.jar",
+                sha256 = digest, room = 0, openArchive = { file ->
+                    cancel()
+                    ZipFile(file)
+                }
+            )
+            first.fetched { createTempDirTracked("files.", it) }
+        }
+        attempt.join()
+        assertTrue(attempt.isCancelled)
+        assertFalse(File(dir, "files").exists())
+        UniDic.sweepStale(dir, "https://maven.test/unidic.jar", digest)
+        assertEquals(archive.size.toLong(), checkNotNull(dir.listFiles()).single().length())
+        assertTrue(uniDic(fake, sha256 = digest).fetched { createTempDirTracked("files.", it) })
+        assertEquals(1, fake.requestedUrls.size)
         assertEquals(listOf("files"), dir.list()?.toList())
     }
 
