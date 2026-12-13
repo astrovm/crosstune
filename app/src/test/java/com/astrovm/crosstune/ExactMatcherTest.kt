@@ -2199,6 +2199,131 @@ class ExactMatcherTest {
         assertEquals(1, calls.get())
     }
 
+    private val christmasSong = MusicMetadata(
+        "Christmas In The City", "Mary J. Blige", url = "https://www.deezer.com/track/7333173",
+        lengthMs = 276_000, isrc = "USUG10400563", explicit = false
+    )
+
+    private fun collaboration(song: MusicMetadata, name: String, role: String): JSONObject = JSONObject()
+        .put("id", song.url?.substringAfterLast('/')).put("isrc", song.isrc).put("duration", song.lengthMs?.div(1_000))
+        .put("title", song.title).put("artist", JSONObject().put("name", song.artist)).put("explicit_lyrics", song.explicit)
+        .put("contributors", JSONArray()
+            .put(JSONObject().put("name", song.artist).put("role", "Main"))
+            .put(JSONObject().put("name", name).put("role", role)))
+
+    private fun spotifyCollaboration(
+        song: MusicMetadata, source: JSONObject, names: String, id: String?, track: String,
+        embed: String = FakeSpotify.artistPage(""), credits: MutableList<String> = mutableListOf()
+    ) {
+        fake.handler = { request ->
+            val url = request.url
+            val body = when (url.host) {
+                "labs.api.listenbrainz.org" -> {
+                    val credit = JSONArray(request.requestBodyText()).getJSONObject(0).getString("artist_name")
+                    credits.add(credit)
+                    val ids = JSONArray()
+                    if (credit == names && id != null) ids.put(id)
+                    JSONArray().put(JSONObject().put("spotify_track_ids", ids)).toString()
+                }
+                "api.deezer.com" -> {
+                    assertEquals("https://api.deezer.com/track/${song.url?.substringAfterLast('/')}", url.toString())
+                    source.toString()
+                }
+                "open.spotify.com" -> if (url.encodedPath == "/track/$id") track else embed
+                else -> error("Unexpected request $url")
+            }
+            FakeSpotify.html(request, body)
+        }
+    }
+
+    @Test
+    fun spotifyTriesTheDeezerTracksFullCreditAfterTheSingleNameFindsNothing() = runBlocking {
+        val song = christmasSong
+        val full = "Mary J. Blige, Angie Martinez"
+        val id = "5exwTxfCoV8RwqGinCaXJs"
+        val credits = mutableListOf<String>()
+        val source = collaboration(song, "Angie Martinez", "Featured")
+        fun serve(page: String) = spotifyCollaboration(song, source, full, id, page, credits = credits)
+        serve(spotifyPage(song.title, "$full · A Very Special Christmas 3 · Song · 1997", 277))
+        assertEquals("https://open.spotify.com/track/$id", matcher().findForList(MusicService.SPOTIFY, song))
+        assertEquals(listOf(song.artist, full), credits)
+        for (page in listOf(
+            spotifyPage("Christmas In The City (Live)", "$full · A · Song · 1997", 277),
+            spotifyPage(song.title, "$full · A · Song · 1997", 308),
+            spotifyPage(song.title, "Mary J. Blige · A · Song · 1997", 277),
+            spotifyPage(song.title, "Angie Martinez · A · Song · 1997", 277),
+            spotifyPage(song.title, "Mary J. Blige, Angie Martinez Band · A · Song · 1997", 277)
+        )) {
+            serve(page)
+            assertNull(matcher().findForList(MusicService.SPOTIFY, song))
+        }
+    }
+
+    @Test
+    fun theSecondMainArtistCanNameARecentSpotifyCollaborationButAFeaturedArtistCannot() = runBlocking {
+        val song = MusicMetadata(
+            "Another Drink", "Marshmello", url = "https://www.deezer.com/track/4098248331",
+            lengthMs = 153_000, isrc = "USUG12602962", explicit = true
+        )
+        val second = "Kelsea Ballerini"
+        val id = "3OeZBIb1CsV2rrNNVeiglf"
+        val full = "Marshmello, $second"
+        val embed = FakeSpotify.artistPage("Marshmello,\u00a0$second", Triple(song.title, id, 153))
+        val who = mutableListOf<String>()
+        suspend fun find(role: String): String? {
+            who.clear()
+            spotifyCollaboration(song, collaboration(song, second, role), full, null, "", embed)
+            val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = { name ->
+                who.add(name)
+                "3RqBeV12Tt7A8xH3zBDDUF".takeIf { name == second }
+            })
+            return matcher.findForList(MusicService.SPOTIFY, song)
+        }
+        assertEquals("https://open.spotify.com/track/$id", find("Main"))
+        assertEquals(listOf(song.artist, second), who)
+        for (role in listOf("Featured", "Producer")) {
+            assertNull(find(role))
+            assertEquals(listOf(song.artist), who)
+        }
+    }
+
+    @Test
+    fun aDifferentDeezerRecordingCannotSupplyAnotherCreditForSpotify() = runBlocking {
+        val song = christmasSong
+        fun source() = collaboration(song, "Angie Martinez", "Featured")
+        val credits = mutableListOf<String>()
+        for (source in listOf(
+            source().put("id", 1234),
+            source().put("isrc", "USUG10400562"),
+            source().put("duration", 220),
+            source().put("title", "Christmas In The City (Live)"),
+            source().put("artist", JSONObject().put("name", "A cover band")),
+            source().put("explicit_lyrics", true),
+            source().put("contributors", JSONArray()),
+            source().put("contributors", JSONArray().put(JSONObject().put("name", "Guest").put("role", "Main"))),
+            source().put("contributors", JSONArray().put(JSONObject().put("name", song.artist).put("role", "Main"))),
+            JSONObject().put("error", JSONObject().put("code", 800))
+        )) {
+            credits.clear()
+            spotifyCollaboration(song, source, "Mary J. Blige, Angie Martinez", null, "", credits = credits)
+            assertNull(matcher().findForList(MusicService.SPOTIFY, song))
+            assertEquals(listOf(song.artist), credits)
+        }
+    }
+
+    @Test
+    fun spotifyLooksUpExtraCreditsOnlyForAnIdentifiedDeezerRecording() = runBlocking {
+        val song = christmasSong
+        fake.handler = { request ->
+            assertEquals("labs.api.listenbrainz.org", request.url.host)
+            FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+        }
+        for (other in listOf(
+            song.copy(url = null), song.copy(url = "https://www.deezer.com/album/7333173"),
+            song.copy(url = "https://open.spotify.com/track/5exwTxfCoV8RwqGinCaXJs"), song.copy(isrc = null), song.copy(lengthMs = null)
+        )) assertNull(matcher().findForList(MusicService.SPOTIFY, other))
+    }
+
     @Test
     fun spotifyFindsNothingWhenListenBrainzKnowsNoneOrNoneIsTheArtists() {
         val song = MusicMetadata("Song", "Band")
