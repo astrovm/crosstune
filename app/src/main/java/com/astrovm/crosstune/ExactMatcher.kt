@@ -1595,7 +1595,7 @@ internal class ExactMatcher(
         fun onAlbum(albums: List<String>, anyLength: Boolean) = listOf<(String) -> String>({ it }, SongNames::withoutEditionTag).firstNotNullOfOrNull { named ->
             albums.firstNotNullOfOrNull { album -> plain.firstOrNull { row ->
                 (anyLength || asLongAsLink(row, metadata.linkLengthMs)) &&
-                    SongNames.normalize(named(row.details.getOrNull(1).orEmpty())) == SongNames.normalize(named(album))
+                    sameAlbum(named(row.details.getOrNull(1).orEmpty()), named(album))
             } }
         }
         return onAlbum(linkAlbums + listOfNotNull(names.corroboratingAlbum, names.editionAlbum), false) ?: onAlbum(linkAlbums, true)
@@ -1936,7 +1936,7 @@ internal class ExactMatcher(
         val edition = sourceEdition(rows, explicit)
         if (sameDisplayedRows(rows)) return edition
         val namedAlbum = album?.takeIf(String::isNotBlank)?.let { name ->
-            rows.singleOrNull { SongNames.normalize(it.details.getOrNull(1).orEmpty()) == SongNames.normalize(name) }
+            rows.singleOrNull { sameAlbum(it.details.getOrNull(1).orEmpty(), name) }
         }
         if (namedAlbum != null) return namedAlbum
         if (saysLive(requestedTitle)) return rows.singleOrNull(::rowIsLive)
@@ -2606,7 +2606,7 @@ internal class ExactMatcher(
          * the artist's own row may be missing. See [namesOf].
          */
         var complete: Boolean,
-        val failedLookups: Set<String>,
+        private val failedLookups: Set<String>,
         /** The one album Apple has the song on, among its editions as long as the link, whoever it credits. */
         val editionAlbum: String?,
         /** The link's credit before its guests, when a row is credited to all of it, as one name: see [wholeCredit]. */
@@ -3281,6 +3281,17 @@ internal class ExactMatcher(
     /** One of the artist's names in [name], as [titleIn] tells. */
     private fun artistIn(artist: String, name: String): Boolean =
         SongNames.artistNames(artist).any { titleIn(SongNames.withoutArticle(it), name) }
+
+    /**
+     * [one] and [other] name one album: by their letters and digits, or, where a name has none, as "÷", by its signs. So
+     * "÷" isn't "+", though neither has a letter. [SongNames.same] reads a song's name of marks the same way.
+     */
+    private fun sameAlbum(one: String, other: String): Boolean {
+        val letters = SongNames.normalize(one)
+        return letters == SongNames.normalize(other) && (letters.isNotEmpty() || signsOf(one) == signsOf(other))
+    }
+
+    private fun signsOf(name: String) = SongNames.narrow(name).filterNot(Char::isWhitespace)
 
     private fun JSONObject.text(): String = optJSONObject("text").runsText()
 

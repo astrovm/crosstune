@@ -188,7 +188,7 @@ key = f"{view}:{os.getuid()}:{os.path.realpath(sys.argv[2])}"
 print(hashlib.sha256(key.encode()).hexdigest() if view else "unverified", uuid.uuid4().hex)' "$host" "$state")
 
 process_start() {
-    local pid=$1 info
+    local pid=$1 info life
     local -a fields
     if [[ $host == Linux ]]; then
         # Read to EOF, since the parenthesized command name can contain spaces, parentheses and newlines.
@@ -196,13 +196,18 @@ process_start() {
         read -r -a fields <<< "${info##*) }"
         # Fields after the command name start at 3. The start time is field 22, in ticks since boot.
         [[ ${fields[19]:-} =~ ^[0-9]+$ ]] || return 1
-        printf '%s\n' "${fields[19]}"
+        life=${fields[0]}
+        info=${fields[19]}
     else
-        info=$(TZ=UTC0 LC_ALL=C ps -o lstart= -p "$pid" 2>/dev/null) || return 1
+        info=$(TZ=UTC0 LC_ALL=C PATH=/usr/bin:/bin ps -o state= -o lstart= -p "$pid" 2>/dev/null) || return 1
+        read -r life info <<< "$info"
         info=${info//[[:space:]]/}
         [[ -n $info ]] || return 1
-        printf '%s\n' "${info//:/_}"
     fi
+    # A zombie has closed its lock. It still has a start time and passes kill -0,
+    # so report no matching start time until its parent collects it.
+    [[ $life != Z* ]] || return 0
+    printf '%s\n' "${info//:/_}"
 }
 
 owner_gone() {
@@ -218,10 +223,12 @@ owner_gone() {
     fi
 }
 
-if [[ $scope == unverified ]] || ! started_at=$(process_start "$$"); then
-    # Build as before this cleanup. Do not publish an owner that a trusted reaper could misread.
-    scope=unverified
+if [[ $scope == unverified ]]; then
     started_at=unknown
+elif ! started_at=$(process_start "$$"); then
+    # A waiter needs a real start time to tell a reused PID from a live Mac launcher.
+    echo "gradle-box: cannot read the launcher's start time. No build was submitted. Try again." >&2
+    return 1
 fi
 box_prefix=gradle-box-v2-$scope-
 box_label=io.github.astrovm.crosstune.gradle-box.scope=$scope
@@ -237,9 +244,15 @@ box_owner_gone() {
     owner_gone "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
 }
 
+# A closed terminal can reject the write. A log reader that has exited can even
+# kill the writer with SIGPIPE. Neither should stop cleanup or change the exit code.
+cleanup_warning() {
+    (echo "gradle-box: $1" >&2) || true
+}
+
 remove_orphaned_box() {
     if ! podman rm --force --time 0 --ignore "$1" >/dev/null; then
-        echo "gradle-box: cannot remove the orphaned box $1" >&2
+        cleanup_warning "cannot remove the orphaned box $1"
         return 1
     fi
 }
@@ -471,6 +484,10 @@ while :; do
     sleep 1
 done
 
+# The previous owner can die while we list boxes. Check again with the slot locked
+# before touching the Gradle home it may have been using.
+reap_owned_boxes
+
 echo "$slots" > "$state/started.$$.tmp"
 mv "$state/started.$$.tmp" "$started_ticket"
 
@@ -574,19 +591,17 @@ else
     run=(./gradlew --no-daemon "$@")
 fi
 # The box's own memory, which the machine's pressure above doesn't show, is told from inside it.
-run=(bash "$root/scripts/gradle-box/in-box.sh" "${run[@]}")
+run=("$root/scripts/gradle-box/in-box.sh" "${run[@]}")
 child=
 stopped=
-trap 'stopped=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' INT TERM
+trap 'stopped=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' HUP INT TERM
 launch=(nice -n 10)
 if [[ $host == Linux ]]; then
     # The Podman client must not create a box after a killed shell's owner record is reaped.
     # Check the parent after arming PR_SET_PDEATHSIG, in case it already died before prctl.
     # Exec keeps the same PID, so the shell still forwards a stop directly to Podman.
-    # A system that refuses prctl (a seccomp policy) still builds, with the late-box window
-    # the Mac has (Issue #1442), rather than not at all. It still checks the parent, so a
-    # shell that died before this line starts no box. BASHPID, not $$: the parent is the
-    # shell that runs this line, which is $$ only outside a subshell.
+    # If prctl is refused, the box still waits for the launcher below. BASHPID names
+    # the parent even inside a subshell, where $$ can name another shell.
     launch+=(python3 -c 'import ctypes, os, signal, sys
 PR_SET_PDEATHSIG = 1
 libc = ctypes.CDLL(None, use_errno=True)
@@ -596,9 +611,47 @@ if os.getppid() != int(sys.argv[1]):
     sys.exit(128 + signal.SIGKILL)
 os.execvp(sys.argv[2], sys.argv[2:])' "$BASHPID")
 fi
-"${launch[@]}" podman run "${box[@]}" "$image" "${run[@]}" &
+# A remote Podman can accept a request after the launcher dies, even after an older
+# checkout has reused the slot (Issue #1442). The box asks this launcher to let it run.
+# Send the check with the request so switching checkouts cannot change it. The Gradle
+# home is already shared with the box. Each request has its own random name there.
+# A forced stop can leave one of these files behind. Only this launcher owns the slot now.
+rm -f "$home"/.gradle-box-*.request "$home"/.gradle-box-*.request.go
+request=$home/.gradle-box-$nonce.request
+guard=$(cat <<'BASH'
+# As PID 1 the shell needs a handler to honor a stop before it hands over to in-box.sh.
+trap 'exit 143' HUP INT TERM
+request=$1
+shift
+: > "$request" || exit 125
+for ((n=0; n<100; n++)); do
+    if [[ -f $request.go ]]; then
+        rm -f "$request.go"
+        # Keep the stop handler until in-box.sh installs its own. An exec
+        # would reset it, and PID 1 ignores an unhandled TERM.
+        source "$@"
+        exit
+    fi
+    sleep 0.05
+done
+rm -f "$request"
+echo "gradle-box: no answer from the launcher. No build was started." >&2
+exit 125
+BASH
+)
+"${launch[@]}" podman run "${box[@]}" "$image" bash -c "$guard" gradle-box "$request" "${run[@]}" &
 child=$!
 [[ -z $stopped ]] || kill -TERM "$child" 2>/dev/null || true
+while [[ -z $stopped ]] && kill -0 "$child" 2>/dev/null; do
+    if [[ -f $request ]]; then
+        # A timed-out box may already have removed its request.
+        mv "$request" "$request.go" 2>/dev/null || true
+        break
+    fi
+    # A signal to the process group interrupts sleep too. Still wait for the
+    # client and clean up its container before giving up the slot.
+    sleep 0.05 || break
+done
 # A stop ends the wait early, with 128 and the signal: while the build still runs, wait again for its own code.
 while :; do
     status=0
@@ -607,10 +660,18 @@ while :; do
         break
     fi
 done
-((status != 0)) || keep_downloads
+# A later user of this slot retries removal before submitting its request.
+rm -f "$request" "$request.go" || cleanup_warning "could not remove the request files in $home"
+if ((status == 0)) && [[ -z $stopped ]]; then
+    keep_downloads
+else
+    # A failed client can leave a box running. If removal fails, keep the owner
+    # for another waiter to retry and report the original exit code.
+    remove_orphaned_box "$box_name" || owner_ticket=
+fi
 lost=$((($(stalled total) - stalled_before) / 1000000))
 if ((lost >= 5)); then
-    echo "gradle-box: the machine was out of memory for $lost s of this build. A test that timed out may have waited on that, not on the app (Issue #852)." >&2
+    cleanup_warning "the machine was out of memory for $lost s of this build. A test that timed out may have waited on that, not on the app (Issue #852)."
 fi
 touch "$home"
 return "$status"
