@@ -110,7 +110,7 @@ class UniDicTest {
             val parts = DownloadParts(folder, "https://maven.test/unidic.jar", digest, UniDic.SIZE)
             val second = parts.claim()
             second.writeBytes(archive.copyOf(100))
-            parts.release(second, resumeOnCancel = true) { false }
+            runBlocking { parts.release(second, resumeOnCancel = true) { false } }
             assertTrue(second.exists())
             createTempDirTracked("files.", folder)
         })
