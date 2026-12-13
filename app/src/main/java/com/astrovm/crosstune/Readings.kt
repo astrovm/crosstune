@@ -245,7 +245,13 @@ internal object Readings {
         return JoinedMarks(line, text.toString(), inLine)
     }
 
-    private fun String.endsInKana() = (joinedMarks(this, attach = true)?.text ?: this).lastOrNull()?.let(::kanaLetter) == true
+    /** The kana as read, where we don't need the offsets back into the line. */
+    fun joinedKana(line: String, attach: Boolean = false): String {
+        val joined = joinedMarks(line, attach) ?: return line
+        return joined.text
+    }
+
+    private fun String.endsInKana() = kanaLetter(joinedKana(this, attach = true).last())
 
     private fun kanaLetter(c: Char) = isKana(c) && c.isLetter() && c != 'ｰ'
 
@@ -281,8 +287,9 @@ internal object Readings {
         }.joinToString("")
         val known = okurigana(line, text, whichOne(ipadicPieces(line, text)))
         val other = uniDic
-        val mixed = groupedNumbersJoined(other?.let { mixed(known, uniDicPieces(it, line, text)) } ?: known, text, joining)
-        val read = saidAsWritten(modernPieces(splitLeadingLongMarks(line, text, mixed)))
+        val wordsInLine = if (other == null) known else mixed(known, uniDicPieces(other, line, text))
+        val joined = groupedNumbersJoined(wordsInLine, text, joining)
+        val read = saidAsWritten(modernPieces(splitLeadingLongMarks(line, text, joined)))
         val old = if (other == null) wholeOldKanaWord(line, read) ?: read else read
         val words = goodAfterDemo(nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(old)))))
         val numbers = if (line.any { it in POINTS }) decimalNumbers(words) else words
@@ -1306,7 +1313,7 @@ internal object Readings {
         val joined = joinedMarks(line)
         fun offset(at: Int) = joined?.offset(at) ?: at
         var cut = 0
-        return givenReading.matchesIn(longMarks(joined?.text ?: line)).map { match ->
+        return givenReading.matchesIn(longMarks(if (joined == null) line else joined.text)).map { match ->
             val start = offset(match.range.first)
             val end = offset(match.range.first + match.given(1).length)
             val brackets = line.substring(end, offset(match.range.last + 1))
@@ -2077,7 +2084,7 @@ internal object Readings {
             val word = last?.takeUnless { beforeNumber?.subkind in NUMBERS }
                 ?.let { TOGETHER[(it.surface + piece.surface).map { c -> KANJI_DIGITS[c] ?: c }.joinToString("")] }
             // 分 after a number after 寸 or 割 is a tenth of it, ぶ: 四寸四分, 五割五分. Elsewhere, minutes.
-            val tenth = piece.surface == "分" && last?.subkind in NUMBERS && beforeNumber?.surface?.lastOrNull()?.let { it in TENTHS } == true
+            val tenth = piece.surface == "分" && last?.subkind in NUMBERS && beforeNumber != null && beforeNumber.surface.last() in TENTHS
             val count = last?.takeUnless { tenth }?.let { counted(it, piece) }
             val saidCount = last?.let { saidBefore(it, beforeNumber, piece, next) }
             val digitMinutes = last?.let { minutesAfterDigits(it, piece) }
@@ -2367,7 +2374,7 @@ internal object Readings {
 
     /** A number piece in half width, without grouping commas. Only [groupedNumbersJoined] puts commas in a number. */
     private fun numberOf(written: String): String? {
-        if (written.firstOrNull()?.isDigit() != true || !written.last().isDigit()) return null
+        if (!written.first().isDigit() || !written.last().isDigit()) return null
         return buildString {
             for (c in written) when {
                 c.isDigit() -> append('0' + c.digitToInt())
@@ -2408,7 +2415,8 @@ internal object Readings {
     /** Before a numeral or a pause, 分の can still be a fraction. */
     private fun minutesAt(pieces: List<Piece>, at: Int): Boolean {
         val piece = pieces[at]
-        if (piece.surface != "分の" || piece.kana != "ぶんの" || pieces.getOrNull(at - 1)?.surface?.let(::numberOf) == null) return false
+        // Only IPADIC keeps 分の in one piece, and always as ぶんの.
+        if (at == 0 || piece.surface != "分の" || numberOf(pieces[at - 1].surface) == null) return false
         val next = pieces.subList(at + 1, pieces.size).firstOrNull { it.surface.isNotBlank() } ?: return false
         val first = next.surface.first()
         return isHan(first) && first !in KANJI_NUMERALS || inKatakana(next)
@@ -2426,7 +2434,7 @@ internal object Readings {
         var at = 0
         while (at < pieces.size) {
             val whole = pieces[at]
-            val point = pieces.getOrNull(at + 1)?.surface?.singleOrNull()
+            val point = pieces.getOrNull(at + 1)?.let { it.surface.singleOrNull() }
             val part = pieces.getOrNull(at + 2)?.surface
             val decimal = point != null && point in POINTS && part != null && part.all { it in PLAIN_DIGITS }
             if (decimal && numberOf(whole.surface) != null) {
@@ -2447,12 +2455,12 @@ internal object Readings {
     private fun digitsAsWritten(pieces: List<Piece>): List<Piece> = pieces.indices.flatMap { at ->
         val piece = pieces[at]
         if (piece.surface.first() !in PLAIN_DIGITS || piece.base == "1日中") return@flatMap listOf(piece)
-        val counter = piece.surface.getOrNull(1) ?: pieces.getOrNull(at + 1)?.surface?.firstOrNull()
+        val counter = piece.surface.getOrNull(1) ?: pieces.getOrNull(at + 1)?.let { it.surface.first() }
         if (counter == null || !isHan(counter)) return@flatMap listOf(piece)
         val digit = piece.surface.first().digitToInt()
         val name = DIGIT_NAMES[digit]
         // Only いち, はち and ろく run into a counter, いっぷん, as ranInto has it: よっか, 4日, is a word of its own.
-        val runInto = name.takeIf { it.last() in "ちく" }?.dropLast(1)?.plus("っ")
+        val runInto = if (name.last() in "ちく") name.dropLast(1) + "っ" else null
         val said = listOfNotNull(name, runInto).firstOrNull { piece.kana.startsWith(it) }
         if (said == null) listOf(piece) else listOfNotNull(
             Piece(piece.surface.take(1), digit.toString(), "名詞", "数", reader = Reader.RULES),
@@ -2497,20 +2505,24 @@ internal object Readings {
      * can start a line about a length of time. Without a date cue, leave it to the dictionary.
      */
     private fun saidBefore(number: Piece, before: Piece?, piece: Piece, next: Piece?): String? {
-        if (number.subkind !in NUMBERS || !piece.counts()) return null
+        if (number.subkind !in NUMBERS) return null
+        // Spell out the number only for a counter that can change its sound.
+        val first = piece.surface.first()
+        val changes = SAID_BEFORE[first]
+        if (changes == null && (first != '日' || !piece.kana.startsWith("にち"))) return null
+        if (!piece.counts()) return null
         val said = saidNumber(number.kana.replace(",", "")) ?: number.kana
-        if (piece.surface.first() == '日' && piece.kana.startsWith("にち")) {
-            return days(said, before, next)?.plus(piece.kana.drop(2))
-        }
-        val change = SAID_BEFORE[piece.surface.first()]?.entries?.firstOrNull { said.endsWith(it.key) } ?: return null
+        if (changes == null) return days(said, before, next)?.plus(piece.kana.drop(2))
+        val change = changes.entries.firstOrNull { said.endsWith(it.key) } ?: return null
         return said.dropLast(change.key.length) + change.value + piece.kana
     }
 
     /** 十三日 ends in three, but never takes the reading of 三日 alone. JMdict can still read 十四日 and 二十日 whole. */
     private fun days(said: String, before: Piece?, next: Piece?): String? {
         val compound = before?.subkind in NUMBERS
-        if (said.endsWith("じゅうなな") || before?.surface?.endsWith("十") == true && said == "なな") return said.dropLast(2) + "しちにち"
-        if (said.endsWith("じゅうきゅう") || before?.surface?.endsWith("十") == true && said == "きゅう") return said.dropLast(3) + "くにち"
+        val afterTen = before != null && before.surface.endsWith("十")
+        if (said.endsWith("じゅうなな") || afterTen && said == "なな") return said.dropLast(2) + "しちにち"
+        if (said.endsWith("じゅうきゅう") || afterTen && said == "きゅう") return said.dropLast(3) + "くにち"
         if (compound) return null
         return DAYS[said] ?: said.takeIf { it.endsWith("よん") }?.let { it.dropLast(2) + "よっか" }
             ?: "ついたち".takeIf { said == "いち" && (monthBefore(before) || next?.surface == "付") }
@@ -2537,7 +2549,12 @@ internal object Readings {
         digit == 0 -> ""
         place == 0 -> DIGIT_NAMES[digit]
         digit == 1 -> PLACES[place]
-        else -> hundreds(DIGIT_NAMES[digit], PLACES[place])?.let { it.first + it.second } ?: (DIGIT_NAMES[digit] + PLACES[place])
+        else -> {
+            val name = DIGIT_NAMES[digit]
+            val unit = PLACES[place]
+            val changed = hundreds(name, unit)
+            if (changed == null) name + unit else changed.first + changed.second
+        }
     }
 
     /** How the word a number ends on is said before a counter, where it isn't as alone: 四時 よじ, 七時 しちじ, 九時 くじ, 四人 よにん, 四年 よねん. */
@@ -2916,8 +2933,8 @@ internal object Readings {
     private fun digitsRead(pieces: List<Ruby>, reading: String?): List<Ruby> {
         val digits = pieces.first().takeIf { it.reading == null && numberOf(it.text) != null } ?: return pieces
         val rest = pieces.drop(1).joinToString("") { hiragana(it.reading ?: it.text) }
-        val said = reading?.takeIf { it.endsWith(rest) }?.dropLast(rest.length) ?: return pieces
-        return listOf(Ruby(digits.text, said)) + pieces.drop(1)
+        if (reading == null || !reading.endsWith(rest)) return pieces
+        return listOf(Ruby(digits.text, reading.dropLast(rest.length))) + pieces.drop(1)
     }
 
     /** The line from [from] to [to], one of our parts, read as the fixes [inside] it say; null when they leave one of its kanji unread. */
@@ -3043,8 +3060,7 @@ internal object Readings {
             val touching = before != null && index[before] == index[word.first()]?.minus(1)
             // The dictionaries can split a repeated cry even when each あ has its own combining mark.
             val cry = before?.strained() == true && word.first().strained()
-            val doubled = words.lastOrNull()?.lastOrNull()?.let { it in "っッ" } == true && text.firstOrNull()?.let(::isConsonant) == true
-            if (touching && (cry || doubled)) {
+            if (touching && (cry || doublesConsonant(words.last(), text))) {
                 words[words.lastIndex] += text
             } else {
                 words += text
@@ -3057,6 +3073,10 @@ internal object Readings {
     private val COMBINING = setOf('\u3099', '\u309a')
 
     private fun Piece.strained() = surface.lastOrNull() in COMBINING && surface.dropLast(1).lastOrNull() == kana.lastOrNull()
+
+    // A reading over several words can leave the following ones silent.
+    private fun doublesConsonant(before: String, next: String) =
+        before.lastOrNull()?.let { it in "っッ" } == true && next.firstOrNull()?.let(::isConsonant) == true
 
     /** Kana that start with a consonant, which a small っ before them doubles: not a vowel, ん, ー, a mark that repeats a kana, or a small kana. */
     private fun isConsonant(kana: Char) = isKana(kana) && kana !in "あいうえおアイウエオゐゑヰヱんンー・ゝゞヽヾぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ"
@@ -3118,7 +3138,7 @@ internal object Readings {
             // the dictionary splits, "Don't" into Don, ' and t, stays as written. A mark goes with the word
             // before it, also one the dictionary takes for a word, as "!" in "Shock!".
             val english = previous != null && isEnglish(previous.surface) && isEnglish(piece.surface)
-            val longMark = piece.kana.all { it == 'ー' } && previous?.surface?.endsInKana() == true
+            val longMark = piece.kana.all { it == 'ー' } && previous != null && previous.surface.endsInKana()
             val mark = (piece.kind == "記号" || piece.surface.none(Char::isLetterOrDigit)) && !opening
             val withPrevious = opened || english || longMark || mark
             // A split long mark ends the word it draws out. 好き after 食べるー is a new word.
@@ -3226,13 +3246,13 @@ internal object Readings {
         // Keep what the number counts in the lookup: ２１人 and 21人 both ask for 21人, not 21, and 1234.5円 for 1234.5円.
         val after = text.getOrNull(head.surface.length)
         val count = numberOf(head.surface)?.takeIf { after != null && (isHan(after) || isKana(after)) }
-        val base = count?.plus(text.drop(head.surface.length)) ?: head.base
+        val base = if (count == null) head.base else count + text.drop(head.surface.length)
         // IPADIC says a few words in old kana alone as they're said today, きのふ as きのー: it names them so. Not an old
         // verb that ends in ひ, as that's a verb and 日 as well: ふるひ is 降る日 more than 振るひ.
         val ipadicSaid = word.singleOrNull()?.takeIf { it.reader == Reader.IPADIC && !(it.kind == "動詞" && it.surface.endsWith('ひ')) }?.said
         val ruled = word.joinToString("") { it.today ?: it.surface }.wordText().takeIf { it != text }
         val modern = (if (inWordWrittenToday(text, line, place, sameSpan = true)) null else spelledToday(text, kana, said, ipadicSaid)) ?: ruled
-        return Word(text, kana.takeIf { it != (joinedMarks(text, attach = true)?.text ?: text) }, romaji(said), lookup = base, typed = romaji(typed, typed = true), by = by, modern = modern,
+        return Word(text, kana.takeIf { it != joinedKana(text, attach = true) }, romaji(said), lookup = base, typed = romaji(typed, typed = true), by = by, modern = modern,
             lookupKana = baseKana(head))
     }
 
@@ -3522,7 +3542,7 @@ internal object Readings {
     )
 
     /** Katakana as hiragana, which is how furigana are written. */
-    fun hiragana(katakana: String): String = (joinedMarks(katakana)?.text ?: katakana)
+    fun hiragana(katakana: String): String = joinedKana(katakana)
         .map { if (it in 'ァ'..'ヶ') it - KATAKANA_TO_HIRAGANA else it }.joinToString("")
 
     /**

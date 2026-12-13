@@ -41,8 +41,12 @@ class FuriganaTest {
 
     @Test
     fun aLongMarkAndSeparateVoicingKeepTheWrittenKanaBesideTheKanji() {
-        for (ending in listOf("ひ\u3099", "ひ゛", "ﾋﾞ")) {
-            assertEquals(listOf(Ruby("飛", "と"), Ruby(ending), Ruby("立", "た"), Ruby("つ")), Furigana.over("飛${ending}立つ", "とびたつ"))
+        // Either side can have the mark written separately. Only the lyric keeps its original spelling.
+        val spellings = listOf("び", "ひ\u3099", "ひ゛", "ﾋﾞ")
+        for (written in spellings) for (read in spellings) {
+            val text = "飛${written}立つ"
+            val kana = "と${read}たつ"
+            assertEquals("$text $kana", listOf(Ruby("飛", "と"), Ruby(written), Ruby("立", "た"), Ruby("つ")), Furigana.over(text, kana))
         }
         assertEquals(listOf(Ruby("思", "おも"), Ruby("ゐい")), Furigana.over("思ゐい", "おもゐ〜"))
         assertEquals(listOf(Ruby("思", "おも"), Ruby("ヸい")), Furigana.over("思ヸい", "おもゐ゛ー"))

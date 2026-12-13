@@ -4360,6 +4360,20 @@ class ReadingsTest {
 
 
     @Test
+    fun aReadingOverTwoWordsDoesNotDoubleAConsonantPastTheSilentWord() {
+        // A cry over both names leaves the second name silent. The っ cuts the cry short.
+        val parts = listOf(Ruby("東京大阪", "あっ", Reader.USER), Ruby("空", "そら"))
+        fun check() {
+            val line = Readings.readAs(parts)
+            assertEquals("あっそら", line.reading)
+            assertEquals("a sora", line.romanized)
+            assertEquals("a sora", line.typed)
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
     fun aSungReadingIsMadeWhereItsKanjiAreHoweverTheDictionarySplitThem() {
         fun line(vararg parts: Ruby) = LineReading(parts.toList(), parts.joinToString("") { it.reading ?: it.text }, "")
         // UtaTen reads as one what the dictionary split in two: 闇間 is やみま, not 闇 and 間 read やみかん.
@@ -4557,6 +4571,10 @@ class ReadingsTest {
             "十七日" to "じゅうしちにち", "十九日" to "じゅうくにち", "二十九日" to "にじゅうくにち",
             "27日" to "にじゅうしちにち", "29日" to "にじゅうくにち",
             "一日中" to "いちにちじゅう", "１日中" to "いちにちじゅう", "1日中に" to "いちにちじゅうに",
+            // The 1 in 十1 ends a number. It cannot start the word for all day.
+            "十1日中" to "じゅう1にちちゅう", "二十１日中" to "にじゅう1にちちゅう",
+            // These are words that start with 日, even when its sound is にち.
+            "4日記" to "4にっき", "10日曜" to "10にちよう",
             "3時" to "3じ", "12時" to "12じ", "12日" to "12にち", "11日" to "11にち", "30日" to "30にち", "100日" to "100にち",
             "04時" to "04じ", "10004年" to "10004ねん", "5人" to "5にん", "1.4時" to "1.4じ", "1.5日" to "1.5にち",
             "1日1回" to "1にち1かい", "毎日1日" to "まいにち1にち", "今日は1日中" to "きょうはいちにちじゅう"
@@ -4633,7 +4651,7 @@ class ReadingsTest {
                 "１０分の休み" to "10ぷんのやすみ", "3分の休み" to "3ぷんのやすみ", "1分の休み" to "1ぷんのやすみ",
                 // Before の and a number it's a fraction, ぶん; so it is where the line ends after の, and after a kanji number.
                 "3分の2" to "3ぶんの2", "10分の1秒" to "10ぶんの1びょう", "30分の三" to "30ぶんのさん",
-                "10分の" to "10ぶんの", "十分の休み" to "じゅうぶんのやすみ",
+                "分の" to "ぶんの", "百分の一" to "ひゃくぶんのいち", "10分の" to "10ぶんの", "十分の休み" to "じゅうぶんのやすみ",
             )
             said.forEach { (written, kana) -> assertEquals("$withUniDic $written", kana, read(written).reading) }
             // 分 after a number after 割 is still a tenth, ぶ; and 数分, some minutes, has no number in digits.

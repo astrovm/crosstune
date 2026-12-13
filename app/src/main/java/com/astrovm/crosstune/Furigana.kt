@@ -16,10 +16,9 @@ internal object Furigana {
 
     /** [surface] with its [kana] over the kanji only, split around the kana written among them. */
     fun over(surface: String, kana: String): List<Ruby> {
-        val written = Readings.joinedMarks(surface, attach = true)
-        val read = Readings.joinedMarks(kana)?.text ?: kana
-        val parts = laid(written?.text ?: surface, read)
-        if (written == null) return parts
+        val read = Readings.joinedKana(kana)
+        val written = Readings.joinedMarks(surface, attach = true) ?: return laid(surface, read)
+        val parts = laid(written.text, read)
         var at = 0
         return parts.map { part ->
             val start = at
