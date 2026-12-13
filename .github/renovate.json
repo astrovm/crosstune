@@ -49,6 +49,11 @@
         "/^org\\.jetbrains\\.kotlin[.:]/"
       ],
       "allowedVersions": "<2.4.30"
+    },
+    {
+      "description": "Update a gem's dependencies only where its new version needs it. Without --conservative, `bundler lock --update GEM` also moves every gem GEM depends on to its newest release, past minimumReleaseAge: webmock's update moved bigdecimal to a release from the same day (PR #1674).",
+      "matchManagers": ["bundler"],
+      "postUpdateOptions": ["bundlerConservative"]
     }
   ]
 }
