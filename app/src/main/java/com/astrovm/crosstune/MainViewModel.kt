@@ -3302,9 +3302,7 @@ internal class MainViewModel(
         timeSavedLines(song)
         learn()
         chords()
-        // Japanese in romaji or Korean in Latin letters is written back in its own script, so it
-        // reads like any song in it.
-        if (usesChatGpt()) romanizedScript(answer.words)?.let { writeInOwnScript(song, it) }
+        restoreIfNeeded(song)
     }
 
     /** Restore saved points for these timestamps, including when retiming returns the sheet they were set on. */
@@ -3410,6 +3408,7 @@ internal class MainViewModel(
         }
         learn()
         chords()
+        restoreIfNeeded(song)
         return true
     }
 
@@ -5841,6 +5840,12 @@ internal class MainViewModel(
     }
 
     private var restoreJob: Job? = null
+
+    // Show the Latin spelling while waiting. Even if the whole sheet was saved, an
+    // unsuccessful answer last time must not prevent a new try when the words reopen.
+    private fun restoreIfNeeded(song: MusicMetadata) {
+        if (restored == null && usesChatGpt()) romanizedScript(uiState.lyrics)?.let { writeInOwnScript(song, it) }
+    }
 
     /**
      * Has ChatGPT write [song]'s words, found in Latin letters, in [script], Japanese or Korean, each

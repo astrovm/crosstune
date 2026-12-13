@@ -293,11 +293,12 @@ internal class ChatGptTutor(
             val written = array.strings()
             if (written.size != lines.size) return@cachedArray null
             written.mapIndexed { index, line ->
-                // Keep gaps as they were. An extra break in a sung line would move all later rows.
+                // Keep gaps as they were. An extra break inside a verse would move all later rows.
+                val verse = line.trim()
                 when {
                     lines[index].isBlank() -> lines[index]
-                    '\n' in line || '\r' in line -> return@cachedArray null
-                    else -> line.trim()
+                    verse.hasLineBreak() -> return@cachedArray null
+                    else -> verse
                 }
             }
         }
