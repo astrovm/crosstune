@@ -1418,6 +1418,26 @@ class PracticeCardsTest {
     }
 
     @Test
+    fun addingTheRecordingLengthLeavesTheCurrentLinePlaying() {
+        val first = line()
+        keep(first, types = listOf(READ_IT.copy(options = CardOptions(CardSide(words = true, sound = true), CardSide(words = true)))))
+        appPlays(spotify, speed = 1f)
+        val cards = cards()
+        cards.start(null, before = null)
+        waitFor("the music app plays the line") { true in playback.plays && practice?.sound == LineSound.PLAYING }
+        val played = playback.plays.toList()
+        shows { it.copy(savedLines = listOf(first.copy(lengthMs = 180_000))) }
+        cards.timingChanged()
+        assertEquals(180_000L, practice?.line?.lengthMs)
+        assertEquals(LineSound.PLAYING, practice?.sound)
+        assertEquals(played, playback.plays.toList())
+        shows { it.copy(savedLines = listOf(first.copy(startMs = 14_000))) }
+        cards.timingChanged()
+        assertFalse(checkNotNull(playback.playing.value).clock.playing)
+        assertEquals(LineSound.PLAYED, practice?.sound)
+    }
+
+    @Test
     fun changingALaterCardsTimingLeavesTheCurrentSoundAndTheReviewOrderAlone() {
         val first = line()
         val second = line("Morning", start = 30_000)

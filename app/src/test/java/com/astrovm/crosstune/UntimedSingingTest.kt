@@ -27,6 +27,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -230,7 +231,7 @@ class UntimedSingingTest {
         waitUntil { state().lyricsTimedByEar && singing.hears > before }
     }
 
-    private fun reportDuration(durationMs: Long) {
+    private fun reportDuration(durationMs: Long?) {
         playback.playing.value = checkNotNull(playback.playing.value).copy(durationMs = durationMs)
         waitUntil { state().following?.durationMs == durationMs }
     }
@@ -268,6 +269,23 @@ class UntimedSingingTest {
             assertEquals(176_490L, cards.load().single().startMs)
         }
         assertEquals(before, singing.hears)
+    }
+
+    @Test
+    fun aMissingLengthInTheSamePlayDoesNotBringTheRejectedChorusBack() {
+        keepRecordedChorus(null, fresh = true, save = 27)
+        shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
+        openLyrics()
+        assertEquals(176_490L, lineStarts()[27])
+        for (ms in listOf(283_000L, 0L, null)) {
+            reportDuration(ms)
+            assertEquals(LyricLine.NOT_HEARD, lineStarts()[27])
+            assertNull(cards.load().single().startMs)
+        }
+        // A new recording with no duration can use the saved hearing on its own.
+        playback.playing.value = checkNotNull(playback.playing.value).copy(appPackage = "other.music", recording = "new")
+        waitUntil { state().following?.recording == "new" }
+        assertEquals(176_490L, lineStarts()[27])
     }
 
     @Test
@@ -608,7 +626,12 @@ class UntimedSingingTest {
     }
 
     @Test
-    fun aTimingWorkedOutAsTimedWordsAreFoundIsntShownOverThem() {
+    fun aTimingWorkedOutAsTimedWordsAreFoundIsntShownOverThem() = timedCopy(heardFirst = false)
+
+    @Test
+    fun aTimedCopyReplacesTheTimeHeardForASavedLineInPractice() = timedCopy(heardFirst = true)
+
+    private fun timedCopy(heardFirst: Boolean) {
         // LRCLIB has the words with no timing when they're first looked up. Looked up again to time them
         // better, it has a copy timed line by line, from 10 s in, held till the test says.
         val timedMs = lines.indices.map { 10_000L + it * 4_000L }
@@ -630,12 +653,30 @@ class UntimedSingingTest {
         openLyrics()
         waitUntil { lookedUp.get() == 2 }
         // The singing heard meanwhile is timed away from the screen, and held there.
-        gate.held = true
-        plays()
-        waitUntil { gate.queued.isNotEmpty() }
-        // The timed copy comes first, and its lines show.
-        again.countDown()
+        gate.held = !heardFirst
+        try {
+            plays()
+            if (heardFirst) {
+                waitUntil { state().lyricsTimedByEar }
+                composeRule.runOnIdle {
+                    model().toggleSavedLine(0)
+                    model().startPractice()
+                }
+                assertEquals(2_000L, cards.load().single().startMs)
+                assertEquals(2_000L, state().practice?.line?.startMs)
+            } else {
+                waitUntil { gate.queued.isNotEmpty() }
+            }
+        } finally {
+            again.countDown()
+        }
         waitUntil { lineStarts() == timedMs }
+        if (heardFirst) {
+            assertEquals(10_000L, cards.load().single().startMs)
+            assertNull(cards.load().single().heardFor)
+            assertEquals(10_000L, state().practice?.line?.startMs)
+            composeRule.runOnIdle { model().stopPractice() }
+        }
         // What was heard then comes too late: the timed words stay.
         gate.letGo()
         composeRule.waitForIdle()
