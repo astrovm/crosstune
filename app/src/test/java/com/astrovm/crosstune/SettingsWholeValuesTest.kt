@@ -28,6 +28,35 @@ class SettingsWholeValuesTest {
     val compose = createComposeRule()
 
     @Test
+    fun aNarrowSettingsPageKeepsChatGptAndJapaneseTitlesWhole() {
+        settings("ja", 200, 5)
+        assertEquals(listOf("ChatGPT"), linesOf("ChatGPT"))
+        assertEquals(listOf("カラー"), linesOf("カラー"))
+        checkBreaks("アプリ情報")
+    }
+
+    @Test
+    fun theSpotifySwitchKeepsItsKoreanWordsAndParticlesWhole() {
+        RuntimeEnvironment.setQualifiers("ko-w240dp-h800dp-420dpi")
+        RuntimeEnvironment.setFontScale(2f)
+        val label = "Spotify 다음 곡을 위해 화면 켜기"
+        val hint = "곡이 끝날 때마다 화면을 켜서 Spotify가 다음 곡을 재생하게 해요."
+        compose.setContent {
+            CrosstuneTheme { SettingSwitch(label, hint, true, {}) }
+        }
+        checkBreaks(label)
+        checkBreaks(hint)
+    }
+
+    private fun checkBreaks(text: String) {
+        val layout = layoutOf(text)
+        assertEquals(text, layout.layoutInput.text.text)
+        val ends = (0 until layout.lineCount - 1).map { layout.getLineEnd(it, visibleEnd = true) }
+        assertTrue(linesOf(layout).toString(), endsAtWords(text, ends))
+        assertFalse(layout.hasVisualOverflow)
+    }
+
+    @Test
     fun violetFitsOnOneLineAt200dp() {
         settings("ja", 200, 5)
         assertEquals(listOf("バイオレット"), linesOf("バイオレット"))

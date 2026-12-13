@@ -96,6 +96,25 @@ class MarkedValueTest {
 
     /** A row that is as wide as it likes, as one in a horizontal scroll is, gives the words as much room as they ask: on one line, and no room is worked out of what has no end. */
     @Test
+    fun aRowNarrowerThanTheMarkAndArrowStillHasRoomForItsWords() {
+        var room = -1
+        composeRule.setContent {
+            Box(Modifier.width(64.dp).testTag("row")) {
+                MarkedValue(80, { Box(Modifier.size(42.dp).testTag("mark")) }, { Box(Modifier.size(24.dp).testTag("arrow")) }) { given ->
+                    room = given
+                    Text("Live", modifier = Modifier.testTag("words"))
+                }
+            }
+        }
+        fun box(name: String) = composeRule.onNodeWithTag(name).fetchSemanticsNode().boundsInRoot
+        assertEquals(box("row").width.toInt(), room)
+        assertTrue(box("words").width > 0)
+        assertTrue(box("mark").bottom <= box("words").top)
+        assertTrue(box("words").bottom <= box("arrow").top)
+        assertEquals(box("row").right, box("arrow").right)
+    }
+
+    @Test
     fun aRowWithNoLimitToItsWidthLaysItsWordsOutOnOneLine() {
         var room = -1
         composeRule.setContent {

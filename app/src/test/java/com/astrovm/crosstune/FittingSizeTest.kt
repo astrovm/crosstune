@@ -171,9 +171,25 @@ class FittingSizeTest {
 
     @Test
     @Config(sdk = [32])
-    fun android12LJoinsTheCounterToItsNumberInTheLayoutOnly() {
-        val drawn = fittedLayout("6個オン")
-        assertTrue(drawn.layoutInput.text.text.startsWith("6${WORD_JOINER}個"))
+    fun android12LDisplaysEachLetterWhereAccessibilityExpectsIt() {
+        val value = "6個オン"
+        val drawn = fittedLayout(value)
+        assertEquals(value, drawn.layoutInput.text.text)
+        for (i in value.indices) assertTrue("no ink at $i", drawn.getBoundingBox(i).width > 0)
+    }
+
+    @Test
+    @Config(sdk = [26, 32])
+    fun aWrappedValueHasTheSameOffsetsForDrawingAndReading() {
+        val value = "バイオレット 6個オン 5個オフ"
+        val drawn = fittedLayout(value, 84)
+        assertTrue(drawn.lineCount > 1)
+        assertEquals(value, drawn.layoutInput.text.text)
+        for (i in value.indices) {
+            if (value[i] != ' ') assertTrue("no ink at $i", drawn.getBoundingBox(i).width > 0)
+        }
+        val cuts = (1 until drawn.lineCount).map(drawn::getLineStart)
+        for (counter in value.indices.filter { value[it] == '個' }) assertTrue("cut at $counter", counter !in cuts)
     }
 
     @Test
@@ -185,9 +201,9 @@ class FittingSizeTest {
         assertEquals(LineBreak.WordBreak.Phrase, drawn.layoutInput.style.lineBreak.wordBreak)
     }
 
-    private fun fittedLayout(value: String): TextLayoutResult {
+    private fun fittedLayout(value: String, room: Int = 300): TextLayoutResult {
         composeRule.setContent {
-            CrosstuneTheme { FittedValueText(value, MaterialTheme.typography.bodyMedium, room = 300) }
+            CrosstuneTheme { FittedValueText(value, MaterialTheme.typography.bodyMedium, room) }
         }
         return composeRule.onNodeWithTag(MENU_VALUE_TAG).assertTextEquals(value).textLayout()
     }
