@@ -921,7 +921,7 @@ internal fun LazyPage(
     keeps: Int = 0,
     content: LazyListScope.() -> Unit
 ) {
-    val scroll = PageScroll(listState)
+    val scroll = remember(listState) { PageScroll(listState) }
     val moveWith = { room: Int, bar: Int, bottom: Int ->
         scroll.takeUnless { topBarPinned(room - bottom, bar, keeps) }
     }
@@ -929,12 +929,12 @@ internal fun LazyPage(
         LazyColumn(
             modifier = Modifier.widthIn(max = ContentMaxWidth).fillMaxWidth().then(entered),
             state = listState,
-            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 32.dp)
-        ) {
+            contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 32.dp),
             // Keep the bar's place even at zero height, so a resize never renumbers the works.
-            item { top() }
-            content()
-        }
+            content = remember(content) {
+                { item { top() }; content() }
+            }
+        )
     }
 }
 

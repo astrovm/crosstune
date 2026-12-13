@@ -95,6 +95,7 @@ final class AppMutationExclusions {
         place("CrosstuneScreen.kt", "CrosstuneScreenKt", "DestinationPicker$lambda$1", 2796, "Box(Modifier.size(32.dp), contentAlignment = Alignment.Cente", "c5a37278832b"),
         place("CrosstuneScreen.kt", "CrosstuneScreenKt", "ErrorCard$lambda$1", 1788, "AppIcon(R.drawable.ic_error, contentDescription = null, modi", "7a80dacbfa4c"),
         place("CrosstuneScreen.kt", "CrosstuneScreenKt", "Handoff$lambda$0$0$1", 1439, "AppLogo(size = 64.dp)", "bec43148a84a"),
+        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "LazyPage", 928, "PageFrame(title, null, navigationIcon, {}, {}, {}, {}, Modif", "7b39f585c74f"),
         place("CrosstuneScreen.kt", "CrosstuneScreenKt", "NoticeStrip$lambda$0", 1492, "AppIcon(R.drawable.ic_info, contentDescription = null, modif", "b902f27b39b3"),
         place("CrosstuneScreen.kt", "CrosstuneScreenKt", "ResultMissingBanner$lambda$0", 1979, "Box(", "3b60ef5c0eae"),
         place("CrosstuneScreen.kt", "ScreenActions", "_init_$lambda$37", 261, "val onAddCustom: (String, String) -> Boolean = { _, _ -> fal", "47499b9ded38"),
@@ -281,22 +282,22 @@ final class AppMutationExclusions {
         place("RootShell.kt", "RootShell", "getRoot", 18, "override val root = true", "3d9a5a215633"),
         place("RootShell.kt", "RootShell$1", "invoke", 13, "private val fileExists: (File) -> Boolean = File::exists,", "ec783a143f0d"),
         place("SettingsScreen.kt", "ComposableSingletons$SettingsScreenKt", "lambda__1104828535$lambda$0", 535, "AppIcon(if (chatGpt) R.drawable.ic_translator_chatgpt else R", "37c41901ef11"),
-        place("SettingsScreen.kt", "ComposableSingletons$SettingsScreenKt", "lambda__631025737$lambda$0", 1241, "AppIcon(R.drawable.ic_add, contentDescription = null, modifi", "6940ae76d5d5"),
+        place("SettingsScreen.kt", "ComposableSingletons$SettingsScreenKt", "lambda__631025737$lambda$0", 1286, "AppIcon(R.drawable.ic_add, contentDescription = null, modifi", "6940ae76d5d5"),
         place("SettingsScreen.kt", "SettingsScreenKt", "ChatGptRow", 557, "if (email != null) AppIcon(R.drawable.ic_translator_chatgpt,", "ed370b1714f7"),
-        place("SettingsScreen.kt", "SettingsScreenKt", "ChoiceRow_PfoAEA0$lambda$1$0", 1521, ") = MenuRow(label, shown, inset = inset, shownMark = mark?.l", "638cb7a59e02"),
+        place("SettingsScreen.kt", "SettingsScreenKt", "ChoiceRow_PfoAEA0$lambda$1$0", 1566, ") = MenuRow(label, shown, inset = inset, shownMark = mark?.l", "638cb7a59e02"),
         place("SettingsScreen.kt", "SettingsScreenKt", "ExactReminderRow$lambda$0$0", 261, "AppIcon(R.drawable.ic_open_in_new, contentDescription = null", "21eb2bf48956"),
         place("SettingsScreen.kt", "SettingsScreenKt", "FrontendSiteRow", 499, "AppIcon(R.drawable.ic_edit, contentDescription = null, modif", "1b82d53feec2"),
         place("SettingsScreen.kt", "SettingsScreenKt", "LanguageMark", 544, "else AppIcon(R.drawable.ic_language, contentDescription = nu", "ada490af062f"),
         place("SettingsScreen.kt", "SettingsScreenKt", "LicensesPage$lambda$21$0", 849, "focusedKey = \"work:$closing\"", "72212b372613"),
         place("SettingsScreen.kt", "SettingsScreenKt", "LinkOwnerRow", 477, "AppIcon(R.drawable.ic_open_in_new, contentDescription = null", "620ec224d4cd"),
         place("SettingsScreen.kt", "SettingsScreenKt", "ManageUsageRow", 616, "AppIcon(R.drawable.ic_open_in_new, contentDescription = null", "4cc92e0fd0fa"),
-        place("SettingsScreen.kt", "SettingsScreenKt", "NoticeLink", 1028, "AppIcon(R.drawable.ic_open_in_new, contentDescription = null", "01a400168579"),
+        place("SettingsScreen.kt", "SettingsScreenKt", "NoticeLink", 1039, "AppIcon(R.drawable.ic_open_in_new, contentDescription = null", "01a400168579"),
         place("SettingsScreen.kt", "SettingsScreenKt", "PageRow", 739, "AppIcon(R.drawable.ic_chevron_right, contentDescription = nu", "4191065abdc8"),
-        place("SettingsScreen.kt", "SettingsScreenKt", "PaletteRow", 1611, "val dark = MaterialTheme.colorScheme.surface.luminance() < 0", "abfb7004cf99"),
+        place("SettingsScreen.kt", "SettingsScreenKt", "PaletteRow", 1656, "val dark = MaterialTheme.colorScheme.surface.luminance() < 0", "abfb7004cf99"),
         place("SettingsScreen.kt", "SettingsScreenKt", "SettingsList$lambda$1", 291, 320, "Spacer(Modifier.height(16.dp))", "Spacer(Modifier.height(16.dp))", "53627c7a2a7d"),
-        place("SettingsScreen.kt", "SettingsScreenKt", "SourceSummaryRow", 1862, "DestinationIcon(item.icon, installed)", "d551f835a60a"),
+        place("SettingsScreen.kt", "SettingsScreenKt", "SourceSummaryRow", 1907, "DestinationIcon(item.icon, installed)", "d551f835a60a"),
         place("SettingsScreen.kt", "SettingsScreenKt", "StepsRow-0vH8DBg", 700, "if (icon != null) AppIcon(icon, contentDescription = null, m", "89ed00a4425a"),
-        place("SettingsScreen.kt", "SettingsScreenKt", "returnToLicenceRow$lambda$1", 931, "snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { i", "cb421f467059"),
+        place("SettingsScreen.kt", "SettingsScreenKt", "returnToLicenceRow$lambda$1", 942, "snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { i", "cb421f467059"),
         place("ShazamSignature.kt", "ShazamSignature", "peaks", 76, "if (processed >= DELAY) pickPeaks(spectra, spread, position,", "46c6e79137cf"),
         place("ShazamSignature.kt", "ShazamSignature", "pickPeaks", 90, "for (k in 10..1014) {", "4febc4ea2542"),
         place("ShizukuShell.kt", "ShizukuShell", "getRoot", 18, "override val root = false", "9ceff5833344"),
@@ -710,6 +711,8 @@ final class AppMutationExclusions {
         }
         // The glyph beside More in the picker.
         return owner.equals("com/astrovm/crosstune/CrosstuneScreenKt") && (method.equals("DestinationPicker$lambda$1") && appIcon(change) ||
+            // Compose ORs disjoint $changed bitmasks into PageFrame; AND yields 0 (uncertain), so PageFrame checks each parameter identically.
+            method.equals("LazyPage") && mutation.getLineNumber() == 928 && change.equals("Replaced bitwise OR with AND") ||
             // The line across the icon of an app a song is missing from. The icon and the words that say so stay in scope.
             method.equals("ResultMissingBanner$lambda$0") && change.equals(CALL + "androidx/compose/foundation/layout/BoxKt::Box"));
     }

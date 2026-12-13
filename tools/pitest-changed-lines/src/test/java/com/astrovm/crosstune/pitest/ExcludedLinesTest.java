@@ -87,6 +87,7 @@ public class ExcludedLinesTest {
         {"ExactMatcher.kt", "3060", "if (open < 1 || !title.endsWith(')')) return title"},
         {"ExactMatcher.kt", "3061", "if (!title[open - 1].isWhitespace()) return title"},
         {"ExactMatcher.kt", "3063", "if (')' in credit) return title"},
+        {"CrosstuneScreen.kt", "928", "PageFrame(title, null, navigationIcon, {}, {}, {}, {}, Modifier, moveWith)"},
     };
 
     @Test

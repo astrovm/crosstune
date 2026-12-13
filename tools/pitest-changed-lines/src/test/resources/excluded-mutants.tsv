@@ -109,6 +109,7 @@ CrosstuneScreen.kt:261-261 ScreenActions::_init_$lambda$37	261	replaced boolean 
 CrosstuneScreen.kt:263-263 ScreenActions::_init_$lambda$39	263	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$39	1
 CrosstuneScreen.kt:2715-2715 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2715	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:2796-2796 CrosstuneScreenKt::DestinationPicker$lambda$1	2796	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:928-928 CrosstuneScreenKt::LazyPage	928	Replaced bitwise OR with AND	2
 CrosstuneWidget.kt:310-310 CrosstuneWidgetKt::WidgetContent$lambda$0$0	310	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:323-323 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0$0	323	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	340	removed call to androidx/glance/layout/SpacerKt::Spacer	1
@@ -451,12 +452,12 @@ ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	78	removed call to a
 RootShell.kt:13-13 RootShell$1::invoke	13	replaced Boolean return with False for com/astrovm/crosstune/RootShell$1::invoke	1
 RootShell.kt:13-13 RootShell$1::invoke	13	replaced Boolean return with True for com/astrovm/crosstune/RootShell$1::invoke	1
 RootShell.kt:18-18 RootShell::getRoot	18	replaced boolean return with true for com/astrovm/crosstune/RootShell::getRoot	1
-SettingsScreen.kt:1241-1241 ComposableSingletons$SettingsScreenKt::lambda__631025737$lambda$0	1241	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-SettingsScreen.kt:1521-1521 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1521	Replaced Shift Right with Shift Left	1
-SettingsScreen.kt:1521-1521 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1521	Replaced bitwise AND with OR	1
-SettingsScreen.kt:1521-1521 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1521	Replaced bitwise OR with AND	1
-SettingsScreen.kt:1611-1611 SettingsScreenKt::PaletteRow	1611	changed conditional boundary	1
-SettingsScreen.kt:1862-1862 SettingsScreenKt::SourceSummaryRow	1862	removed call to com/astrovm/crosstune/CrosstuneScreenKt::DestinationIcon-6a0pyJM	1
+SettingsScreen.kt:1286-1286 ComposableSingletons$SettingsScreenKt::lambda__631025737$lambda$0	1286	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:1566-1566 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1566	Replaced Shift Right with Shift Left	1
+SettingsScreen.kt:1566-1566 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1566	Replaced bitwise AND with OR	1
+SettingsScreen.kt:1566-1566 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1566	Replaced bitwise OR with AND	1
+SettingsScreen.kt:1656-1656 SettingsScreenKt::PaletteRow	1656	changed conditional boundary	1
+SettingsScreen.kt:1907-1907 SettingsScreenKt::SourceSummaryRow	1907	removed call to com/astrovm/crosstune/CrosstuneScreenKt::DestinationIcon-6a0pyJM	1
 SettingsScreen.kt:261-261 SettingsScreenKt::ExactReminderRow$lambda$0$0	261	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 SettingsScreen.kt:291-320 SettingsScreenKt::SettingsList$lambda$1	291	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 SettingsScreen.kt:291-320 SettingsScreenKt::SettingsList$lambda$1	299	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
@@ -470,8 +471,8 @@ SettingsScreen.kt:616-616 SettingsScreenKt::ManageUsageRow	616	removed call to c
 SettingsScreen.kt:700-700 SettingsScreenKt::StepsRow-0vH8DBg	700	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 SettingsScreen.kt:739-739 SettingsScreenKt::PageRow	739	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 SettingsScreen.kt:849-849 SettingsScreenKt::LicensesPage$lambda$21$0	849	removed call to com/astrovm/crosstune/SettingsScreenKt::LicensesPage$lambda$5	1
-SettingsScreen.kt:931-931 SettingsScreenKt::returnToLicenceRow$lambda$1	931	replaced boolean return with true for com/astrovm/crosstune/SettingsScreenKt::returnToLicenceRow$lambda$1	1
-SettingsScreen.kt:1028-1028 SettingsScreenKt::NoticeLink	1028	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:942-942 SettingsScreenKt::returnToLicenceRow$lambda$1	942	replaced boolean return with true for com/astrovm/crosstune/SettingsScreenKt::returnToLicenceRow$lambda$1	1
+SettingsScreen.kt:1039-1039 SettingsScreenKt::NoticeLink	1039	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 ShazamSignature.kt:76-76 ShazamSignature::peaks	76	changed conditional boundary	1
 ShazamSignature.kt:90-90 ShazamSignature::pickPeaks	90	changed conditional boundary	1
 ShizukuShell.kt:18-18 ShizukuShell::getRoot	18	replaced boolean return with false for com/astrovm/crosstune/ShizukuShell::getRoot	1
