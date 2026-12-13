@@ -348,7 +348,10 @@ internal class WhisperModel(
     private suspend fun fetch(anyway: Boolean): File? =
         file.takeIf {
             // Download by hand takes over an automatic attempt. Only Not now discards its progress.
-            client.fetchChecked(url, sha256, it, SIZE, keepGoing = if (anyway) { { true } } else mayFetch, resumeOnCancel = !anyway)
+            client.fetchChecked(
+                url, sha256, it, SIZE, keepGoing = if (anyway) { { true } } else mayFetch,
+                installed = it::isFile, resumeOnCancel = !anyway
+            )
         }
 
     companion object {

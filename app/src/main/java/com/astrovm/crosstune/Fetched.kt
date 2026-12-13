@@ -148,7 +148,8 @@ internal suspend fun OkHttpClient.fetchChecked(
     clockMs: () -> Long = downloadClockMs,
     sync: (FileOutputStream) -> Unit = syncDownload,
     hasRoom: (Long) -> Boolean = { true },
-    installed: () -> Boolean = file::isFile,
+    // A caller replacing an older file cannot tell a successful install by its presence.
+    installed: () -> Boolean = { false },
     resumeOnCancel: Boolean = false,
 ): Boolean {
     if (!keepGoing()) return false
@@ -192,7 +193,7 @@ private fun Response.downloadTotal(part: File, maxBytes: Long): Long? {
     val total = when {
         code == 416 -> null
         code != 200 && code != 206 -> return null // A temporary failure can still be retried at this offset.
-        header("Content-Encoding")?.equals("identity", ignoreCase = true) == false -> null
+        headers("Content-Encoding").any { !it.equals("identity", ignoreCase = true) } -> null
         code == 206 -> rangeTotal(part, maxBytes)
         body.contentLength() > maxBytes || header("Content-Range") != null -> null
         else -> {
@@ -247,7 +248,8 @@ private fun copyHashed(
 ): Boolean {
     val digest = part.prefixDigest(keepGoing)
     val limit = if (total == -1L) maxBytes else total
-    var written = part.length()
+    val offset = part.length()
+    var written = offset
     // Only bytes arriving over the network count towards the progress floor.
     var windowStartMs = clockMs()
     var windowBytes = 0L
@@ -271,7 +273,11 @@ private fun copyHashed(
             digest.update(buffer, 0, read)
             out.write(buffer, 0, read)
         }
-        if (written < total) throw IOException("Incomplete download")
+        if (written < total) {
+            // An empty range ended normally. Asking for it again cannot advance this download.
+            if (written == offset) return false
+            throw IOException("Incomplete download")
+        }
         if (digest.hex() != sha256) return false
         try {
             sync(out)
