@@ -103,7 +103,6 @@ import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
@@ -1168,7 +1167,7 @@ private fun MainScreen(state: UiState, actions: ScreenActions, onOpenSettings: (
         titleLeading = { AppLogo() },
         actions = { MainTopActions(state, actions, onOpenPractice, onOpenSettings) },
         bottomBar = { MainBottomBar(toFix, fixBarInPage, bar, fixPlace, actions) },
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { UndoHost(snackbar) },
         floatingActionButton = { if (floats) PlayButton(songList, state, actions, visible = !mainButtonShown) },
         scrollState = scroll,
         room = fixPlace.page,

@@ -13,7 +13,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -65,7 +64,7 @@ internal fun PracticeList(state: UiState, actions: ScreenActions, onBack: () -> 
     var opener by remember { mutableStateOf<RemoteTarget?>(null) }
     Page(
         title = stringResource(R.string.saved_practice),
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { UndoHost(snackbar) },
         navigationIcon = { BackButton(onBack) },
         actions = { ReminderBell(state, actions) }
     ) {
