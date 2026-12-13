@@ -391,7 +391,7 @@ sys.exit(status)
         self.assertNotIn("GRADLE_BOX_AMD64_ON_ARM", command)
         self.assertNotIn("MALLOC_ARENA_MAX", command)
         self.assertTrue(command.endswith(
-            f"bash {self.checkout('a')}/scripts/gradle-box/in-box.sh ./gradlew --no-daemon :app:assembleDebug --stacktrace"), command)
+            f"{self.checkout('a')}/scripts/gradle-box/in-box.sh ./gradlew --no-daemon :app:assembleDebug --stacktrace"), command)
         mounted = [part.split(":")[0] for part in command.split() if part.startswith("/") and ":" in part]
         self.assertNotIn(str(self.home), mounted)
         self.assertEqual([line for line in self.asked() if line.split()[1] == "build"], [])
@@ -1577,6 +1577,18 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
 
     def test_the_previous_owner_dies_between_a_waiters_sweep_and_its_slot_lock(self):
         self.intel_mac()
+        self.slot_reused_after_exit(reap=True)
+
+    @unittest.skipUnless(hasattr(os, "WNOWAIT"), "needs waitid to leave a zombie")
+    def test_a_zombie_mac_launcher_does_not_keep_its_box_running_after_slot_reuse(self):
+        self.intel_mac()
+        self.slot_reused_after_exit(reap=False)
+
+    @unittest.skipUnless(hasattr(os, "WNOWAIT") and Path("/proc/self/stat").exists(), "needs Linux procfs")
+    def test_a_zombie_linux_launcher_does_not_keep_its_box_running_after_slot_reuse(self):
+        self.slot_reused_after_exit(reap=False)
+
+    def slot_reused_after_exit(self, reap):
         self.hold("late")
         self.hold("list.next")
         late = self.start("late", "help", slots="2", FAKE_TRACK_BOXES="1")
@@ -1586,7 +1598,12 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             other = self.start("next", "help", slots="2", FAKE_TRACK_BOXES="1", FAKE_LIST="fail")
             self.wait_for("listing.next", other)
             late.kill()
-            late.wait(timeout=10)
+            if reap:
+                late.wait(timeout=10)
+            else:
+                # The launcher has exited and closed its lock, but kill -0 still succeeds.
+                os.waitid(os.P_PID, late.pid, os.WEXITED | os.WNOWAIT)
+                os.kill(late.pid, 0)
             # The launcher's last sleep may still hold the file open briefly.
             import fcntl
             with (self.dir / "state" / "slot-1.lock").open() as lock:
@@ -1607,6 +1624,17 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         # Stop the shell inside the box just when it accepts its launcher's reply.
         env = self.dir / "cancel"
         env.write_text('if [[ $0 == gradle-box ]]; then rm() { kill -TERM "$$"; }; fi\n')
+        self.check_cancel_before_build(gradlew, env)
+
+    def test_term_while_reading_initial_memory_pressure_prevents_gradle_from_starting(self):
+        self.intel_mac()
+        gradlew = self.box_that_runs()
+        env = self.dir / "cancel"
+        # A signal to the shell running in-box.sh, before it starts its child.
+        env.write_text('awk() { if [[ $* == *memory.pressure* ]]; then kill -TERM "$$"; fi; command awk "$@"; }\n')
+        self.check_cancel_before_build(gradlew, env)
+
+    def check_cancel_before_build(self, gradlew, env):
         box = self.start("stop", "help", FAKE_GRADLEW=str(gradlew), BASH_ENV=str(env))
         output, _ = box.communicate(timeout=20)
         # A shell without the trap returns -15 here. As PID 1 it could ignore TERM altogether.

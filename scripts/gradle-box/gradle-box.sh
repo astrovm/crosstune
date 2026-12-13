@@ -188,7 +188,7 @@ key = f"{view}:{os.getuid()}:{os.path.realpath(sys.argv[2])}"
 print(hashlib.sha256(key.encode()).hexdigest() if view else "unverified", uuid.uuid4().hex)' "$host" "$state")
 
 process_start() {
-    local pid=$1 info
+    local pid=$1 info life
     local -a fields
     if [[ $host == Linux ]]; then
         # Read to EOF, since the parenthesized command name can contain spaces, parentheses and newlines.
@@ -196,13 +196,18 @@ process_start() {
         read -r -a fields <<< "${info##*) }"
         # Fields after the command name start at 3. The start time is field 22, in ticks since boot.
         [[ ${fields[19]:-} =~ ^[0-9]+$ ]] || return 1
-        printf '%s\n' "${fields[19]}"
+        life=${fields[0]}
+        info=${fields[19]}
     else
-        info=$(TZ=UTC0 LC_ALL=C PATH=/usr/bin:/bin ps -o lstart= -p "$pid" 2>/dev/null) || return 1
+        info=$(TZ=UTC0 LC_ALL=C PATH=/usr/bin:/bin ps -o state= -o lstart= -p "$pid" 2>/dev/null) || return 1
+        read -r life info <<< "$info"
         info=${info//[[:space:]]/}
         [[ -n $info ]] || return 1
-        printf '%s\n' "${info//:/_}"
     fi
+    # A zombie has closed its lock. It still has a start time and passes kill -0,
+    # so report no matching start time until its parent collects it.
+    [[ $life != Z* ]] || return 0
+    printf '%s\n' "${info//:/_}"
 }
 
 owner_gone() {
@@ -580,7 +585,7 @@ else
     run=(./gradlew --no-daemon "$@")
 fi
 # The box's own memory, which the machine's pressure above doesn't show, is told from inside it.
-run=(bash "$root/scripts/gradle-box/in-box.sh" "${run[@]}")
+run=("$root/scripts/gradle-box/in-box.sh" "${run[@]}")
 child=
 stopped=
 trap 'stopped=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' HUP INT TERM
@@ -616,7 +621,10 @@ shift
 for ((n=0; n<100; n++)); do
     if [[ -f $request.go ]]; then
         rm -f "$request.go"
-        exec "$@"
+        # Keep the stop handler until in-box.sh installs its own. An exec
+        # would reset it, and PID 1 ignores an unhandled TERM.
+        source "$@"
+        exit
     fi
     sleep 0.05
 done
