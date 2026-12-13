@@ -2968,8 +2968,8 @@ class LyricsFinderTest {
                 fake.handler = online
 
                 val asked = fake.requestedUrls.size
-                cache.put(key, """{"words":"A different saved sheet","lines":[],"source":"lrclib"}""")
-                assertEquals(Lyrics.Found("A different saved sheet", source = LyricsFinder.LRCLIB), finder.lyricsOf(cover))
+                cache.put(key, """{"words":"A different saved sheet","lines":[],"source":"youtube_music"}""")
+                assertEquals(Lyrics.Found("A different saved sheet", source = LyricsFinder.YOUTUBE_MUSIC), finder.lyricsOf(cover))
                 assertEquals(asked, fake.requestedUrls.size)
 
                 val offline = MusicMetadata("Sunshine Kiz", "Piper", lengthMs = 187_000)
@@ -4703,10 +4703,11 @@ class LyricsFinderTest {
     @Test
     fun aGuestNamedOnlyInTheOldAnswerCannotKeepTheWrongWords() {
         for (version in listOf(18, 20, 25)) checkGuestOnlyInAnswer(version)
+        checkGuestOnlyInAnswer(18, artist = "Corvo", wrongCredit = "Fake Duo (with Corvo Band)")
     }
 
-    private fun checkGuestOnlyInAnswer(version: Int) {
-        val song = MusicMetadata("Song", "The Walkers", lengthMs = 180_000)
+    private fun checkGuestOnlyInAnswer(version: Int, artist: String = "The Walkers", wrongCredit: String = "Fake Duo (with Walkers Band)") {
+        val song = MusicMetadata("Song", artist, lengthMs = 180_000)
         val cache = LookupCache(File.createTempFile("lyrics-credit", ".json").apply { deleteOnExit() }, Dispatchers.Unconfined)
         val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, cache = cache)
         runBlocking {
@@ -4717,7 +4718,7 @@ class LyricsFinderTest {
             val offline = finder.firstLook(song)
             assertEquals("Wrong", (offline.lyrics as Lyrics.Found).words)
             assertTrue(offline.fallback)
-            val wrong = answer(song.title, "Fake Duo (with Walkers Band)", "Wrong", "[00:10.00] Wrong")
+            val wrong = answer(song.title, wrongCredit, "Wrong", "[00:10.00] Wrong")
             val right = answer(song.title, song.artist, "Right", "[00:10.00] Right")
             respond("[$wrong,$right]")
             assertEquals("Right", (finder.lyricsOf(song) as Lyrics.Found).words)

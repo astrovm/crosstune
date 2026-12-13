@@ -1244,27 +1244,30 @@ internal class ExactMatcher(
      * artist's own, or a verified account's, and an artist only when verified.
      */
     private suspend fun findOnSoundCloud(metadata: MusicMetadata): String? {
-        fun link(result: JSONObject) = result.optString("permalink_url").linkTo(MusicService.SOUNDCLOUD)
         val query = searchQuery(metadata)
         val tracks = metadata.type == ItemType.TRACK
         if (!tracks && metadata.type != ItemType.ALBUM) {
             return apis.soundCloudSearch("users", query).firstOrNull { result ->
                 result.optBoolean("verified") && matches(metadata, result.optString("username"), "")
-            }?.let(::link)
+            }?.let(::soundCloudLink)
         }
-        val rows = apis.soundCloudSearch(if (tracks) "tracks" else "albums", query).mapNotNull { result ->
-            // SoundCloud gives milliseconds. Older uploads can omit the duration.
-            val duration = result.optLong("duration")
-            if (tracks && duration > 0 && !asLong(metadata, result) { duration }) return@mapNotNull null
-            val user = result.optJSONObject("user") ?: return@mapNotNull null
-            val uploader = user.optString("username")
-            if (!user.optBoolean("verified") && !sameArtist(metadata, uploader)) return@mapNotNull null
-            val song = if (tracks) ServiceApis.soundCloudTrack(result) ?: return@mapNotNull null
-            else MusicMetadata(result.optString("title"), uploader, ItemType.ALBUM)
-            val url = link(result) ?: return@mapNotNull null
-            if (matches(metadata, song.title, song.artist)) song.artist to url else null
-        }
+        val rows = apis.soundCloudSearch(if (tracks) "tracks" else "albums", query).mapNotNull { soundCloudRow(metadata, it, tracks) }
         return byWholeCredit(metadata, rows, { true }) { it.first }.firstOrNull()?.second
+    }
+
+    private fun soundCloudLink(result: JSONObject) = result.optString("permalink_url").linkTo(MusicService.SOUNDCLOUD)
+
+    private fun soundCloudRow(metadata: MusicMetadata, result: JSONObject, tracks: Boolean): Pair<String, String>? {
+        // SoundCloud gives milliseconds. Older uploads can omit the duration.
+        val duration = result.optLong("duration")
+        if (tracks && duration > 0 && !asLong(metadata, result) { duration }) return null
+        val user = result.optJSONObject("user") ?: return null
+        val uploader = user.optString("username")
+        if (!user.optBoolean("verified") && !sameArtist(metadata, uploader)) return null
+        val song = if (tracks) ServiceApis.soundCloudTrack(result) ?: return null
+        else MusicMetadata(result.optString("title"), uploader, ItemType.ALBUM)
+        val url = soundCloudLink(result) ?: return null
+        return if (matches(metadata, song.title, song.artist)) song.artist to url else null
     }
 
     /** Like SoundCloud, anyone can upload to Audiomack, so only the artist's own or a verified account's upload counts. */

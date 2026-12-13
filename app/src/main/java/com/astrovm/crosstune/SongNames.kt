@@ -1044,8 +1044,8 @@ internal object SongNames {
         if (!(same(title, song.title) || wordsMatch(title, song.title) || inferred)) return false
         if (compatibleArtists(artist, song.artist)) return true
         // A guest must be credited by name. The word "Lantern" in "Lantern Band" isn't a credit for Lantern.
-        if (named != null && (sameArtist(named.artist, song.artist) ||
-                same(named.artist, song.title) && sameArtist(named.title, song.artist))) return true
+        val namedArtist = named?.let { sameArtist(it.artist, song.artist) || same(it.artist, song.title) && sameArtist(it.title, song.artist) }
+        if (namedArtist == true) return true
         val lead = words(firstArtist(song.artist).orEmpty())
         return lead.isNotEmpty() && words(title).containsAll(lead)
     }

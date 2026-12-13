@@ -297,6 +297,8 @@ class SongNamesEdgesTest {
         assertEquals("Corvo", SongNames.leadArtist("Corvo×Lantern"))
         assertEquals("Corvo", SongNames.leadArtist("Corvo v. Lantern"))
         assertEquals(null, SongNames.leadArtist("Corvo V. Lantern"))
+        assertFalse(SongNames.couldMatchPart("Band"))
+        assertTrue(SongNames.couldMatchPart("Corvo"))
     }
 
     @Test
