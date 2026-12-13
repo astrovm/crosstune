@@ -51,8 +51,11 @@
 # Rosetta runs it about 4 times faster than qemu (Issue #936), and the box says when it runs through qemu. Podman 6
 # makes a libkrun machine by default, which has no Rosetta: make one with `podman machine init --provider applehv NAME`,
 # and set `rosetta = true` under `[machine]` in containers.conf, which podman reads each time the machine starts.
-# A machine made beside another is the one the box uses with CONTAINER_CONNECTION=NAME. On an M1 with 8 GB one
-# :app:ci was killed for memory each time, while its tasks passed in runs of their own (Issue #936).
+# A machine made beside another is the one the box uses with CONTAINER_CONNECTION=NAME. Below 12 GiB on
+# Apple Silicon, ask for :app:ci alone (optionally with --max-workers=2). The box builds its heaviest
+# prerequisites in fresh Gradle processes with bounded JVM, JIT code-cache and malloc settings before it
+# runs :app:ci, all in the same slot; an 8 GiB Mac needs a 4 GiB applehv Rosetta VM with GRADLE_BOX_MEMORY=3
+# (Issue #936).
 # GRADLE_BOX_KEYSTORE names a debug key to mount instead of ~/.android/debug.keystore. Set it empty to
 # leave the host key alone and let the box make its own.
 #
@@ -519,11 +522,12 @@ if [[ $scope != unverified ]]; then
     box+=(--label "$box_label")
 fi
 # So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take
-# malloc arenas of their own, which Gradle on an M1 filled with 1.4 GiB. With two arenas the daemon's peak during R8
-# was 4.5 GiB in one run, where three runs without them had 5.2 to 5.7 GiB, in the same time, and the unit tests ran
-# to the end in an 8 GiB machine, if only 70 MiB under its limit, where without them the test process was killed for
-# memory (Issue #936). Measured under Rosetta only: through qemu the box gets them too, unmeasured.
-((${#platform[@]} == 0)) || box+=(-e GRADLE_BOX_AMD64_ON_ARM=1 -e MALLOC_ARENA_MAX=2)
+# malloc arenas of their own, which Gradle on an M1 filled with 1.4 GiB. With two arenas alone, glibc still grew
+# its dynamic mmap threshold up to 32 MiB and kept ~889 MiB in the main brk heap of a -Xmx768m Gradle daemon.
+# Pinning mmap and trim thresholds to 128 KiB cut that daemon from 1968 MiB to 576 MiB, cut testDebugUnitTest
+# anonymous memory from 3018 MiB (OOM) to 2306 MiB, and let compile, lint and R8 fit in a 3 GiB container
+# (Issue #936). Measured under Rosetta only: through qemu the box gets them too, unmeasured.
+((${#platform[@]} == 0)) || box+=(-e GRADLE_BOX_AMD64_ON_ARM=1 -e MALLOC_ARENA_MAX=2 -e MALLOC_MMAP_THRESHOLD_=131072 -e MALLOC_TRIM_THRESHOLD_=131072)
 if [[ -n ${GRADLE_BOX_MEMORY_HIGH:-} ]]; then
     box+=(--cgroup-conf "memory.high=$(awk -v gib="$GRADLE_BOX_MEMORY_HIGH" 'BEGIN { printf "%d", gib * 1073741824 }')")
 fi
@@ -583,10 +587,32 @@ keep_downloads() {
 }
 
 stalled_before=$(stalled total)
+# Split only a single :app:ci with options safe to repeat. Leave other tasks, task options,
+# exclusions and commands such as --dry-run and --continue to a single Gradle invocation.
+small_mac_ci() {
+    ((${#platform[@]} && memory < 12)) || return 1
+    local ci=0
+    while (($#)); do
+        case "$1" in
+            :app:ci) ci=$((ci + 1));;
+            --max-workers) shift; [[ ${1:-} =~ ^[1-9][0-9]*$ ]] || return 1;;
+            --max-workers=*) [[ ${1#*=} =~ ^[1-9][0-9]*$ ]] || return 1;;
+            --stacktrace|--info|--offline|--no-daemon|--build-cache|--no-build-cache|--console=plain) ;;
+            *) return 1;;
+        esac
+        shift
+    done
+    ((ci == 1))
+}
+split=0
+if small_mac_ci "$@"; then
+    split=1
+    box+=(-e GRADLE_BOX_SPLIT_CI=1 -e "GRADLE_BOX_TEST_INIT=$root/scripts/gradle-box/small-mac-tests.init.gradle")
+fi
 # A child rather than exec, so the ticket goes when it ends, and stopping this stops the build.
-if ((${#also[@]})); then
+if ((split || ${#also[@]})); then
     # Each checkout in turn, all of them whatever fails: the first failure is the exit code.
-    run=(bash "$root/scripts/gradle-box/each-checkout.sh" "${#also[@]}" "${also[@]}" "$@")
+    run=(bash "$root/scripts/gradle-box/each-checkout.sh" "${#also[@]}" "${also[@]+"${also[@]}"}" "$@")
 else
     run=(./gradlew --no-daemon "$@")
 fi
