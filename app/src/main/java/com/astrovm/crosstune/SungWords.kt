@@ -8,6 +8,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -340,7 +341,15 @@ internal class WhisperModel(
     suspend fun file(): File? = get(anyway = false)
 
     /** The model, fetched now whatever the network, when asked for by hand; null when it couldn't be. */
-    suspend fun fetchAnyway(): File? = get(anyway = true)
+    suspend fun fetchAnyway(): File? = try {
+        get(anyway = true)
+    } catch (dismissed: ModelDownloadDismissed) {
+        // Not now can arrive while the automatic download still owns the prefix. Wait for it to let go.
+        withContext(NonCancellable + ioDispatcher) {
+            fetching.withLock { DownloadParts(dir, url, sha256, SIZE).sweep(published = true) }
+        }
+        throw dismissed
+    }
 
     private suspend fun get(anyway: Boolean): File? = withContext(ioDispatcher) {
         fetching.withLock {
@@ -351,10 +360,9 @@ internal class WhisperModel(
 
     private suspend fun fetch(anyway: Boolean): File? =
         file.takeIf {
-            // Download by hand takes over an automatic attempt. Only Not now discards its progress.
             client.fetchChecked(
                 url, sha256, it, SIZE, keepGoing = if (anyway) { { true } } else mayFetch,
-                installed = it::isFile, resumeOnCancel = !anyway
+                installed = it::isFile, resumeOnCancel = true
             )
         }
 

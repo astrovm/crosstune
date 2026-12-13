@@ -76,7 +76,7 @@ internal class UniDic(
             val ready = client.fetchChecked(
                 url, sha256, jar, SIZE, keepGoing = mayFetch,
                 hasRoom = { saved -> availableSpace(dir) >= room - saved },
-                installed = files::isDirectory
+                installed = files::isDirectory, resumeOnCancel = true
             )
             if (!ready) return false
             unpacking = makeUnpackDir(dir)
