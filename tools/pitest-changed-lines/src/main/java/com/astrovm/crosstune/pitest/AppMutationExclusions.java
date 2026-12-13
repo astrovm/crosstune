@@ -306,7 +306,7 @@ final class AppMutationExclusions {
         place("SungTiming.kt", "SungTiming", "backed", 368, "val beside = listOfNotNull(chain.getOrNull(k - 1), chain.get", "ebe059baa0e8"),
         place("SungTiming.kt", "SungTiming", "found", 453, "for (i in 1..n) for (j in 1..m) {", "46d29b2ff7a9"),
         place("SungTiming.kt", "SungTiming", "likeness", 589, 592, "for (i in 1..heard.length) {", "for (j in 1..written.length) {", "5dfff7bfd99c"),
-        place("SungWords.kt", "SingingListener", "hear", 181, "val (file, heard) = recording.use {", "194007e43981"),
+        place("SungWords.kt", "SingingListener", "hear", 183, "val (file, heard) = recording.use {", "194007e43981"),
         place("Tutoring.kt", "Tutoring", "explainSong", 181, "songExplanationJob?.cancel()", "9770e5b9ad11")
     );
 
