@@ -52,6 +52,7 @@ test("neither an unrelated artist nor a numbered part is a plain title in anothe
 test("a short Spotify link searches YouTube when only the much longer song is available", async () => {
   const net = internet([
     ["https://open.spotify.com/embed/track/", spotifyEmbed(song.title, song.artist, 90_000)],
+    ["https://open.spotify.com/track/", '<meta property="og:description" content="Band · Album · Song · 2026"/>'],
     ["https://music.youtube.com/youtubei/v1/search", JSON.stringify({ contents: [row("4:00")] })],
   ]);
   assert.deepEqual(await decide("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT", "youtube", { fetch: net.fetch, country: "US" }), {
