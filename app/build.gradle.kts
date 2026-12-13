@@ -606,10 +606,12 @@ val robolectricJvmArgs = listOf(
 )
 
 object TestForks {
+    // With Kotlin in process, the daemon still held 6.5 GB after :app:ci. The next two test JVMs
+    // needed another 4.9 and 2.7 GB. Leave room for native allocations and the file cache too.
     fun count(name: String, memory: Long, processors: Int): Int = when {
         name == "growthTests" || processors < 4 -> 1
         memory >= (18L shl 30) -> 3
-        memory >= (12L shl 30) -> 2
+        memory >= (15L shl 30) -> 2
         else -> 1
     }
 }

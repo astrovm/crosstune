@@ -20,8 +20,8 @@
 # succeeds makes it again.
 #
 # GRADLE_BOX_MEMORY is each build's limit in GiB, 16 by default: :app:ci holds about 13 at its peak,
-# between Gradle, the Kotlin compiler and, from 12 GiB, two test processes side by side, and at 8 or 12
-# one of them gets killed. A few test classes (--tests) hold up to 6, so 7 is enough for them. Builds
+# between Gradle, the Kotlin compiler and the tests. Below 15 GiB only one test process runs at a
+# time. A few test classes (--tests) hold up to 6, so 7 is enough for them. Builds
 # run side by side while what they ask for, added up, fits in three quarters of the RAM, and one
 # always runs: three that ask for 7 run beside each other where one that asks for 16 runs alone. Each
 # gets the share of the CPUs that its memory is of that. GRADLE_BOX_SLOTS can lower how many run at
