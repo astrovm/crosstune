@@ -531,21 +531,28 @@ class MatcherEditionsTest {
     }
 
     /**
-     * No answer from MusicBrainz leaves the native name unproved: never the concert take, and nothing lasting. The row on
-     * the one album Apple has the song on opens meanwhile, wherever it's listed; with Apple down too, it's retried.
+     * Without MusicBrainz, Apple's artist page can still name the artist. The row on the one album Apple has the song on
+     * opens meanwhile, wherever it's listed. Without the artist page or with Apple down, it's retried.
      */
     @Test
     fun aNativeArtistWithNoAliasAnswerIsNotTheConcertTake() {
         val listed = listOf(row("突然の贈りもの - Totsuzen No Okurimono", "Taeko Onuki • Symphonic Concert 2016 • 5:02", "concert0000"),
             row("突然の贈りもの - Totsuzen No Okurimono", "Taeko Onuki • Mignonne • 5:05", "studio00000"))
-        val apple = """{"trackId":7,"trackName":"Totsuzen No Okurimono","artistName":"Taeko Onuki","trackTimeMillis":304293,"collectionName":"Mignonne"}"""
+        val apple = """{"trackId":7,"artistId":74564428,"trackName":"Totsuzen No Okurimono","artistName":"Taeko Onuki","trackTimeMillis":304293,"collectionName":"Mignonne"}"""
         val deezer = """[{"title":"Totsuzen No Okurimono","artist":{"id":1,"name":"Taeko Onuki"},"album":{"title":"Mignonne"},"duration":304}]"""
-        for (appleUp in listOf(true, false)) for (songs in listOf(listed, listed.reversed())) {
+        val page = "https://music.apple.com/jp/artist/%E5%A4%A7%E8%B2%AB%E5%A6%99%E5%AD%90/74564428?uo=4"
+        for ((appleUp, profile) in listOf(true to true, true to false, false to false)) for (songs in listOf(listed, listed.reversed())) {
             serve(songs, emptyList(), apple.takeIf { appleUp }, deezer, artist = "Taeko Onuki")
+            val answer = fake.handler
+            fake.handler = { request ->
+                if (profile && request.url.queryParameter("id") == "74564428" && request.url.queryParameter("country") == "JP") {
+                    FakeSpotify.html(request, """{"results":[{"artistId":74564428,"artistName":"Taeko Onuki","artistLinkUrl":"$page"}]}""")
+                } else answer(request)
+            }
             val match = runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.YOUTUBE_MUSIC,
                 MusicMetadata("Totsuzen No Okurimono", "大貫妙子", lengthMs = 304_293)) }
             val studio = ExactMatcher.Match.Found(WATCH + "studio00000", lasting = false)
-            assertEquals("Apple up: $appleUp", if (appleUp) studio else ExactMatcher.Match.Failed, match)
+            assertEquals("Apple up: $appleUp, artist page: $profile", if (profile) studio else ExactMatcher.Match.Failed, match)
         }
     }
 
