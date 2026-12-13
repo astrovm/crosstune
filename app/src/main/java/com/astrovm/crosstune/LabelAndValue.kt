@@ -322,7 +322,7 @@ internal fun ShortWindowTitle(text: String, style: TextStyle) {
 }
 
 /** One line, at the largest size that keeps it to one, else [wholeWordsSize]'s. */
-private data class TitleSize(val style: TextStyle) : TextAutoSize {
+internal data class TitleSize(val style: TextStyle) : TextAutoSize {
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit {
         val oneLine = largestSize(style, fontScale) { performLayout(constraints, text, it.fontSize).lineCount == 1 }
         if (performLayout(constraints, text, oneLine).lineCount == 1) return oneLine

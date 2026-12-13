@@ -8,6 +8,7 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.ui.draw.rotate
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.alpha
@@ -41,6 +42,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -172,6 +174,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -1929,7 +1932,9 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
             if (losesTool) focus.focusOn(MAIN_FOCUS)
         }
         RemoteBackAfterMatch(state, buttons, focus)
-        MainButton(buttons.first(), state, actions, onMainButtonShown)
+        BoxWithConstraints {
+            MainButton(buttons.first(), state, actions, onMainButtonShown, constraints.maxWidth)
+        }
         QueueProgress(state.queueProgress)
         if (destination != state.defaultDestination) {
             TextButton(onClick = actions.onMakeDefault, modifier = Modifier.align(Alignment.CenterHorizontally)) {
@@ -2155,9 +2160,14 @@ private class Tool(
  * end opens the apps to pick from for just this result.
  */
 @Composable
-private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions, onShown: (Boolean) -> Unit) {
+private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions, onShown: (Boolean) -> Unit, width: Int) {
     val press = rememberPress()
     val labelStyle = MaterialTheme.typography.labelLarge
+    // The app picker, divider, padding, icon and gap used to leave 21 dp for "Play all" in a split screen.
+    // When even the smallest label would be cut off, let it have the width under its icon.
+    val widthOf = rememberTextWidth()
+    val beside = with(LocalDensity.current) { width - (72.dp + 1.dp + 48.dp + 24.dp + ButtonDefaults.IconSpacing).roundToPx() }
+    val compact = widthOf(main.label, labelStyle.copy(fontSize = 8.sp)) > beside
     // While it can't be pressed, the whole button is grey as any disabled one is. The app can still be picked.
     val ink = if (main.enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val fill = if (main.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
@@ -2169,7 +2179,7 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
             .padding(top = 12.dp)
             .height(IntrinsicSize.Min)
             .then(press.modifier)
-            .clip(CircleShape)
+            .clip(if (compact) RoundedCornerShape(24.dp) else CircleShape)
             .background(fill)
             // Once it scrolls away, a floating copy of it takes over.
             .onGloballyPositioned { onShown(it.boundsInWindow().height > 0f) }
@@ -2184,25 +2194,30 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
         ) {
             // The icon and word say what it does, the app at its end where; screen readers hear the app's name too.
             AnimatedContent(targetState = main, transitionSpec = { swap() }, contentKey = { Triple(it.icon, it.label, it.description) }, contentAlignment = Alignment.Center, label = "main") { shown ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .padding(horizontal = 24.dp, vertical = 8.dp)
-                        .then(if (shown.description != shown.label) Modifier.clearAndSetSemantics { contentDescription = shown.description } else Modifier)
-                ) {
-                    shown.icon?.let { DestinationIcon(it, state.installed, size = 24.dp) }
-                        ?: AppIcon(shown.drawable, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
-                    Spacer(Modifier.size(ButtonDefaults.IconSpacing))
-                    // Whole on one line: smaller only where even the whole width is too narrow for it.
-                    Text(
-                        shown.label,
-                        style = labelStyle,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = labelStyle.fontSize),
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
+                val words = if (shown.description != shown.label) Modifier.clearAndSetSemantics { contentDescription = shown.description } else Modifier
+                if (compact) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = words.padding(8.dp)) {
+                        MainIcon(shown, state)
+                        Spacer(Modifier.height(2.dp))
+                        Text(shown.label, style = labelStyle, lineHeight = 1.3.em, textAlign = TextAlign.Center, autoSize = TitleSize(labelStyle))
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                        modifier = words.padding(horizontal = 24.dp, vertical = 8.dp)
+                    ) {
+                        MainIcon(shown, state)
+                        Spacer(Modifier.size(ButtonDefaults.IconSpacing))
+                        Text(
+                            shown.label,
+                            style = labelStyle,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = labelStyle.fontSize),
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                    }
                 }
             }
         }
@@ -2219,7 +2234,8 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
                     role = Role.Button
                 }
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 14.dp, end = 12.dp)) {
+                val inset = if (compact) Modifier.padding(horizontal = 8.dp) else Modifier.padding(start = 14.dp, end = 12.dp)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = inset) {
                     DestinationIcon(state.resultDestination, state.installed, size = 24.dp)
                     AppIcon(R.drawable.ic_expand_more, contentDescription = stringResource(R.string.choose_app_button), modifier = Modifier.padding(start = 4.dp).size(18.dp).flipWhen(expanded))
                 }
@@ -2232,6 +2248,12 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
             }
         }
     }
+}
+
+@Composable
+private fun MainIcon(shown: MainAction, state: UiState) {
+    shown.icon?.let { DestinationIcon(it, state.installed, size = 24.dp) }
+        ?: AppIcon(shown.drawable, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
 }
 
 /** The tools a song needs less often, behind ⋮: each said whole, with its icon. */
