@@ -108,9 +108,13 @@ jobs:
           gradle: read-only
 
       # Lived changes are findings for the issue; only a run that never got to its tally fails. So is a test
-      # that failed before any change, which PIT leaves out.
+      # that failed before any change, which PIT leaves out. PIT stops well before the job's limit, which would
+      # lose all of the part: what it got to is listed, and the part is said to be unfinished.
       - name: Mutation testing
-        run: python3 scripts/mutants-part/mutants_part.py "${{ matrix.part }}" 64 --gradle "./gradlew --build-cache --configuration-cache" --lived "$RUNNER_TEMP/lived.txt" --failing "$RUNNER_TEMP/failing.txt"
+        run: >-
+          python3 scripts/mutants-part/mutants_part.py "${{ matrix.part }}" 64 --gradle "./gradlew --build-cache --configuration-cache"
+          --lived "$RUNNER_TEMP/lived.txt" --failing "$RUNNER_TEMP/failing.txt"
+          --stop-after 270 --unfinished "$RUNNER_TEMP/unfinished.txt"
 
       - name: Upload what lived
         if: always()
@@ -120,6 +124,7 @@ jobs:
           path: |
             ${{ runner.temp }}/lived.txt
             ${{ runner.temp }}/failing.txt
+            ${{ runner.temp }}/unfinished.txt
             app/build/reports/pitest/debug/
           retention-days: 14
           if-no-files-found: ignore
@@ -160,6 +165,7 @@ jobs:
         run: |
           : > all-lived.txt
           : > failing.md
+          : > unfinished.md
           missing_parts=""
           for part in $(jq -r '.[]' <<< "$PARTS"); do
             mapfile -t files < <(find "results/mutants-part-$part" -type f -name lived.txt 2>/dev/null)
@@ -170,6 +176,11 @@ jobs:
               continue
             fi
             cat "${files[0]}" >> all-lived.txt
+            # A part stopped at its time limit lists only what it got to.
+            mapfile -t stopped < <(find "results/mutants-part-$part" -type f -name unfinished.txt 2>/dev/null)
+            if [ "${#stopped[@]}" -gt 0 ] && [ -s "${stopped[0]}" ]; then
+              printf '**%s**\n\n' "$(cat "${stopped[0]}")" >> unfinished.md
+            fi
             if [ -s "${failing[0]}" ]; then
               {
                 echo "**Part $part left out tests that failed before any change**, so what only they catch is listed as lived. Its log says why each failed:"
@@ -187,7 +198,7 @@ jobs:
               echo "**No results from part $part, so its mutants are not listed.** Rerun the failed jobs of the run."
               echo
             done
-            cat failing.md
+            cat unfinished.md failing.md
             if [ "$JOBS" != success ]; then
               echo 'At least one part failed. Its results may be missing; see the run.'
             fi
@@ -195,7 +206,7 @@ jobs:
               echo "**The full MatcherCasesTest run ended $MATCHER**: a link may open another song than main's. See its job in the run."
               echo
             fi
-            if [ -z "$lived" ] && [ "$JOBS" = success ] && [ -z "$missing_parts" ] && [ ! -s failing.md ]; then
+            if [ -z "$lived" ] && [ "$JOBS" = success ] && [ -z "$missing_parts" ] && [ ! -s failing.md ] && [ ! -s unfinished.md ]; then
               echo 'Every change in these parts was caught by a test.'
             elif [ -z "$lived" ]; then
               echo 'No findings were recovered from the completed parts.'
@@ -211,12 +222,13 @@ jobs:
           if [ "$(wc -c < report.md)" -gt 1000000 ]; then
             printf '\nReport truncated. See the run artifacts for full results.\n' >> "$GITHUB_STEP_SUMMARY"
           fi
-          # A lost part is a finding too: it must reach the issue even when nothing lived. So is a test left out.
+          # A lost part is a finding too: it must reach the issue even when nothing lived. So is a test left out, and
+          # a part that stopped before it tried every change.
           has_findings=false
-          if [ -n "$lived" ] || [ -n "$missing_parts" ] || [ -s failing.md ] || [ "$MATCHER" != success ]; then has_findings=true; fi
+          if [ -n "$lived" ] || [ -n "$missing_parts" ] || [ -s failing.md ] || [ -s unfinished.md ] || [ "$MATCHER" != success ]; then has_findings=true; fi
           if [ "$POST" = true ]; then
             scripts/mutants-post.sh report.md "$has_findings"
           else
             echo "A run on $REF, not main: its report is the run's summary, not the issue."
           fi
-          [ -z "$missing_parts" ] && [ ! -s failing.md ] && [ "$MATCHER" = success ]
+          [ -z "$missing_parts" ] && [ ! -s failing.md ] && [ ! -s unfinished.md ] && [ "$MATCHER" = success ]

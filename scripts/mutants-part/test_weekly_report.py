@@ -13,7 +13,7 @@ LOST_32 = '**No results from part 32, so its mutants are not listed.** Rerun the
 
 
 class WeeklyReport(unittest.TestCase):
-    def run_report(self, present, contents="", jobs="success", parts=(32,), matcher="success", failing="", post="true"):
+    def run_report(self, present, contents="", jobs="success", parts=(32,), matcher="success", failing="", post="true", unfinished=None):
         workflow = (ROOT / '.github/workflows/mutants-weekly.yml').read_text()
         step = workflow.split('      - name: List what lived in the open issue\n', 1)[1]
         script = step.split('        run: |\n', 1)[1]
@@ -49,6 +49,8 @@ if args[:2] in (["issue", "create"], ["issue", "comment"]):
                 file.write_text(contents)
                 if failing is not None:
                     (file.parent / 'failing.txt').write_text(failing)
+                if unfinished is not None:
+                    (file.parent / 'unfinished.txt').write_text(unfinished)
             env = {**os.environ, 'PATH': f"{root / 'bin'}:{os.environ['PATH']}",
                    'PARTS': json.dumps(list(parts)), 'JOBS': jobs, 'MATCHER': matcher, 'RUN': 'https://example.invalid/run',
                    'GITHUB_STEP_SUMMARY': str(root / 'summary'), 'GH_REPO': 'example/repo',
@@ -107,6 +109,27 @@ if args[:2] in (["issue", "create"], ["issue", "comment"]):
         self.assertIn('- `com.astrovm.crosstune.SomeTest.flaky`', summary)
         self.assertIn(named, self.posted)
         self.assertNotIn('Every change in these parts was caught', summary)
+
+    def test_a_part_stopped_at_its_time_limit_reaches_the_issue_and_fails_the_report(self):
+        stopped = 'Part 32 of 64 stopped at its time limit of 270 minutes, after PIT started 40 of its changes: the rest have no result.'
+        result, summary = self.run_report((32,), 'Example.kt:3  no result: boundary\n', unfinished=stopped + '\n')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(f'**{stopped}**', summary)
+        self.assertIn(f'**{stopped}**', self.posted)
+        self.assertIn('Example.kt:3  no result: boundary', self.posted)
+
+    def test_a_part_stopped_with_nothing_lived_still_reaches_the_issue(self):
+        stopped = 'Part 32 of 64 stopped at its time limit of 270 minutes, after PIT started 0 of its changes.'
+        result, summary = self.run_report((32,), unfinished=stopped + '\n')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn('Every change in these parts was caught', summary)
+        self.assertIn(f'**{stopped}**', self.posted)
+
+    def test_a_part_that_ended_in_time_is_clean(self):
+        result, summary = self.run_report((32,), unfinished='')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Every change in these parts was caught', summary)
+        self.assertEqual(self.posted, '')
 
     def test_a_part_without_its_failing_file_is_lost(self):
         result, summary = self.run_report((32,), failing=None)
