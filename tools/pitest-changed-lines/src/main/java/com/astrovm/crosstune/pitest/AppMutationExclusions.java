@@ -526,7 +526,8 @@ final class AppMutationExclusions {
             case "longMarkLookup" -> change.equals(boundary) && line == 810 && index == 200;
             // A piece with ぁ or ゔ only adds stems that hold them, and no IPADIC verb whose reading ends in ム, ブ or ヌ holds
             // ァ or ヴ: of all 104 such spellings in its readings, none is one known verb. And of costs as low, either is.
-            case "voicedTariStem" -> change.equals(boundary) && (line == 2277 || line == 2290);
+            // The loop also run for a count of 0 tries a stem of no pieces, which is shorter than 2 and skipped.
+            case "voicedTariStem" -> change.equals(boundary) && (line == 2277 || line == 2290 || line == 2278 && index == 237);
             // A start further back leaves no room for a spelling that reaches the kana.
             case "writtenToday" -> change.equals("Replaced integer addition with subtraction") && line == 1033;
             // A changed kana never starts a word, as that is turned down above, so the word before never ends there.

@@ -105,6 +105,7 @@ public class ExcludedLinesTest {
         {"Readings.kt", "1379", "val cut = reading.end - at - (part.text.length - rest.text.length)"},
         {"Readings.kt", "1384", "if (rest.text.isNotEmpty()) out += rest"},
         {"Readings.kt", "2277", "piece.surface.all { it in 'ぁ'..'ん' }"},
+        {"Readings.kt", "2278", "for (count in suffix.size downTo 1) {"},
         {"Readings.kt", "2290", "val lowest = candidates.minOfOrNull { it.second }"},
         {"Readings.kt", "2603", "over.length > 1 && over.last() == 'れ' && after == 'る'"},
         {"Readings.kt", "2727", "stem.surface.length > 1 && stem.surface.last() == 'し'"},

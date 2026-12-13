@@ -806,6 +806,22 @@ class SungTimingTest {
         assertEquals(mapOf(0 to 10_000L, 3 to 25_000L), got)
     }
 
+    /**
+     * A wrong best can make a chain point back to itself, and walking it then fills memory faster than any time limit
+     * runs out. This quick case fails such a change first.
+     */
+    @Test
+    fun aChainScoreFindsNoneBeforeAnyCandidateIsInAndThenTheHeaviestBefore() {
+        fun placed(ms: Long, support: Double) =
+            SungTiming.Placed(0, ms, support, 2, SungTiming.HeardAt(ms, 0)..SungTiming.HeardAt(ms, 0), 0)
+        val candidates = listOf(placed(0, 1.0), placed(10, 3.0), placed(20, 1.0))
+        val scores = SungTiming.ChainScores(candidates, DoubleArray(candidates.size) { candidates[it].support }, reverse = false)
+        assertEquals(-1, scores.best(2))
+        scores.add(0)
+        scores.add(1)
+        assertEquals(1, scores.best(2))
+    }
+
     @Test
     fun indexedChainBoundsAndTiesMatchAPairwiseSearch() {
         val random = kotlin.random.Random(21882)

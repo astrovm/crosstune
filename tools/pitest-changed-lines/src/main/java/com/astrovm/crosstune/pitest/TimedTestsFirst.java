@@ -29,7 +29,9 @@ import org.pitest.mutationtest.build.TestPrioritiserFactory;
  * Runs a test that fails on its own time limit before the other tests that reach a mutant, which keep PIT's order, the
  * fastest first. A change that loops for good then fails that test in seconds, and PIT counts it caught; run first by any
  * other test, it waits out PIT's far longer limit, and PIT counts it timed out, which the weekly run reports as lived.
- * A test has a limit when its JUnit 4 {@code @Test} gives a timeout, or its class has a {@code Timeout} rule.
+ * A test's limit stops a loop when its class has a {@code Timeout} rule, or its JUnit 4 {@code @Test} gives a timeout and
+ * Robolectric doesn't run it. Robolectric's runner only interrupts a test past that timeout, which ends a wait but not a
+ * loop, so those tests run next, and the tests with no limit last.
  */
 public final class TimedTestsFirst implements TestPrioritiserFactory {
 
@@ -43,7 +45,7 @@ public final class TimedTestsFirst implements TestPrioritiserFactory {
         return mutation -> {
             List<TestInfo> tests = new ArrayList<>(fastest.assignTests(mutation));
             // A stable sort: each group keeps PIT's own order.
-            tests.sort(Comparator.comparing(test -> !limits.timed(test)));
+            tests.sort(Comparator.comparingInt(limits::group));
             return tests;
         };
     }
@@ -62,10 +64,13 @@ public final class TimedTestsFirst implements TestPrioritiserFactory {
             this.classes = classes;
         }
 
-        synchronized boolean timed(TestInfo test) {
+        /** 0 when the test's limit stops a loop, 1 when it only ends a wait, and 2 when it has none. */
+        synchronized int group(TestInfo test) {
             String owner = TestInfo.toDefiningClassName().apply(test).asJavaName();
             Timed timed = read.computeIfAbsent(owner, name -> classes.apply(name).map(Timed::of).orElse(Timed.NONE));
-            return timed.wholeClass || timed.methods.contains(method(test.getName()));
+            if (timed.wholeClass) return 0;
+            if (!timed.methods.contains(method(test.getName()))) return 2;
+            return timed.robolectric ? 1 : 0;
         }
 
         /** The method of JUnit 4's "com.example.SomeTest.itWorks(com.example.SomeTest)", or of one case of it, "itWorks[2]". */
@@ -76,19 +81,33 @@ public final class TimedTestsFirst implements TestPrioritiserFactory {
         }
     }
 
-    /** A test class's limits: on the whole class, by a Timeout rule, or on the methods whose @Test gives one. */
+    /** A test class's limits: on the whole class, by a Timeout rule, or on the methods whose @Test gives one, and its runner. */
     static final class Timed {
         static final Timed NONE = new Timed();
         private static final String TEST = "Lorg/junit/Test;";
         private static final String RULE = "Lorg/junit/Rule;";
         private static final String TIMEOUT = "Lorg/junit/rules/Timeout;";
+        private static final String RUN_WITH = "Lorg/junit/runner/RunWith;";
 
         boolean wholeClass;
+        boolean robolectric;
         final Set<String> methods = new HashSet<>();
 
         static Timed of(byte[] bytes) {
             Timed timed = new Timed();
             new ClassReader(bytes).accept(new ClassVisitor(Opcodes.ASM9) {
+                @Override
+                public AnnotationVisitor visitAnnotation(String annotation, boolean visible) {
+                    if (!annotation.equals(RUN_WITH)) return null;
+                    return new AnnotationVisitor(Opcodes.ASM9) {
+                        @Override
+                        public void visit(String element, Object runner) {
+                            // Its one element, the runner's class, which ASM gives as a Type.
+                            timed.robolectric = ((Type) runner).getInternalName().startsWith("org/robolectric/");
+                        }
+                    };
+                }
+
                 @Override
                 public FieldVisitor visitField(int access, String name, String descriptor, String signature, Object value) {
                     return new FieldVisitor(Opcodes.ASM9) {

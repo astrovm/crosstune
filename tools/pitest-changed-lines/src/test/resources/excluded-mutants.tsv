@@ -442,6 +442,7 @@ Readings.kt:1238-1243 Readings::mixed	1243	changed conditional boundary	1
 Readings.kt:1379-1384 Readings::withGiven	1379	Replaced integer subtraction with addition	2
 Readings.kt:1379-1384 Readings::withGiven	1384	changed conditional boundary	1
 Readings.kt:2277-2290 Readings::voicedTariStem	2277	changed conditional boundary	2
+Readings.kt:2277-2290 Readings::voicedTariStem	2278	changed conditional boundary	1
 Readings.kt:2277-2290 Readings::voicedTariStem	2290	changed conditional boundary	1
 Readings.kt:2603-2603 Readings::classical	2603	changed conditional boundary	1
 Readings.kt:2727-2727 Readings::stemOfVerb	2727	changed conditional boundary	1

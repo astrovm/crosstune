@@ -21,6 +21,7 @@ import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.pitest.classinfo.ClassName;
 import org.pitest.classpath.CodeSource;
 import org.pitest.coverage.CoverageDatabase;
@@ -106,6 +107,33 @@ public class TimedTestsFirstTest {
         return writer.toByteArray();
     }
 
+    /**
+     * A class run by [runner] with a test whose @Test gives a limit, as Kotlin writes it with its metadata, and a
+     * Timeout rule too if [rule].
+     */
+    private static byte[] runBy(String runner, boolean rule) {
+        ClassWriter writer = new ClassWriter(0);
+        writer.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "com/example/RunBy", null, "java/lang/Object", null);
+        AnnotationVisitor metadata = writer.visitAnnotation("Lkotlin/Metadata;", true);
+        metadata.visit("k", 1);
+        metadata.visitEnd();
+        AnnotationVisitor runWith = writer.visitAnnotation("Lorg/junit/runner/RunWith;", true);
+        runWith.visit("value", Type.getObjectType(runner));
+        runWith.visitEnd();
+        if (rule) {
+            MethodVisitor getter = writer.visitMethod(Opcodes.ACC_PUBLIC, "getTimeout", "()Lorg/junit/rules/Timeout;", null, null);
+            getter.visitAnnotation("Lorg/junit/Rule;", true).visitEnd();
+            getter.visitEnd();
+        }
+        MethodVisitor method = writer.visitMethod(Opcodes.ACC_PUBLIC, "any", "()V", null, null);
+        AnnotationVisitor test = method.visitAnnotation("Lorg/junit/Test;", true);
+        test.visit("timeout", 1_000L);
+        test.visitEnd();
+        method.visitEnd();
+        writer.visitEnd();
+        return writer.toByteArray();
+    }
+
     private static Optional<byte[]> bytes(String className) {
         String file = "/" + className.replace('.', '/') + ".class";
         try (InputStream in = TimedTestsFirstTest.class.getResourceAsStream(file)) {
@@ -165,17 +193,35 @@ public class TimedTestsFirstTest {
     @Test
     public void onlyATimeoutRuleOrAPositiveLongTimeoutIsALimit() {
         TimedTestsFirst.Limits limits = new TimedTestsFirst.Limits(TimedTestsFirstTest::bytes);
-        assertFalse(limits.timed(test(NoLimit.class, "any", 1)));
-        assertFalse(limits.timed(test(NoLimit.class, "throwing", 1)));
+        assertEquals(2, limits.group(test(NoLimit.class, "any", 1)));
+        assertEquals(2, limits.group(test(NoLimit.class, "throwing", 1)));
         TimedTestsFirst.Limits odd = new TimedTestsFirst.Limits(name -> Optional.of(intLimit()));
-        assertFalse(odd.timed(new TestInfo("com.example.IntLimit", "com.example.IntLimit.any(com.example.IntLimit)", 1, Optional.empty(), 1)));
+        assertEquals(2, odd.group(new TestInfo("com.example.IntLimit", "com.example.IntLimit.any(com.example.IntLimit)", 1, Optional.empty(), 1)));
+    }
+
+    @Test
+    public void underRobolectricATestsOwnLimitOnlyEndsAWaitSoItRunsAfterLimitsThatStopALoop() {
+        TestInfo any = new TestInfo("com.example.RunBy", "com.example.RunBy.any(com.example.RunBy)", 1, Optional.empty(), 1);
+        TestInfo other = new TestInfo("com.example.RunBy", "com.example.RunBy.other(com.example.RunBy)", 1, Optional.empty(), 1);
+        TimedTestsFirst.Limits robolectric = new TimedTestsFirst.Limits(name -> Optional.of(runBy("org/robolectric/RobolectricTestRunner", false)));
+        assertEquals(1, robolectric.group(any));
+        assertEquals(2, robolectric.group(other));
+        assertEquals(1, new TimedTestsFirst.Limits(name -> Optional.of(runBy("org/robolectric/ParameterizedRobolectricTestRunner", false))).group(any));
+        // A rule's limit runs the test on a thread of its own, and stops waiting for it under Robolectric too.
+        assertEquals(0, new TimedTestsFirst.Limits(name -> Optional.of(runBy("org/robolectric/RobolectricTestRunner", true))).group(other));
+        assertEquals(0, new TimedTestsFirst.Limits(name -> Optional.of(runBy("org/junit/runners/JUnit4", false))).group(any));
+        TestPrioritiser fastest = mutation -> List.of(test(NoLimit.class, "any", 1), any, test(TimedMethod.class, "limited", 3));
+        Function<String, Optional<byte[]>> classes = name -> name.equals("com.example.RunBy")
+            ? Optional.of(runBy("org/robolectric/RobolectricTestRunner", false)) : bytes(name);
+        assertEquals(List.of("TimedMethod.limited", "RunBy.any", "NoLimit.any"),
+            names(TimedTestsFirst.order(fastest, new TimedTestsFirst.Limits(classes)).assignTests(null)));
     }
 
     @Test
     public void aClassThatCantBeReadHasNoLimit() {
         TimedTestsFirst.Limits limits = new TimedTestsFirst.Limits(name -> Optional.empty());
-        assertFalse(limits.timed(test(TimedMethod.class, "limited", 1)));
-        assertTrue(new TimedTestsFirst.Limits(TimedTestsFirstTest::bytes).timed(test(TimedMethod.class, "limited", 1)));
+        assertEquals(2, limits.group(test(TimedMethod.class, "limited", 1)));
+        assertEquals(0, new TimedTestsFirst.Limits(TimedTestsFirstTest::bytes).group(test(TimedMethod.class, "limited", 1)));
     }
 
     @Test

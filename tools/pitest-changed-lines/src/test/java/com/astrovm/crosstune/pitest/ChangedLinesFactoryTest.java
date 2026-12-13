@@ -170,6 +170,8 @@ public class ChangedLinesFactoryTest {
         String layer = "LyricsHeader$lambda$9$2$0";
         assertTrue(AppMutationExclusions.matches(changedCall(screen, file, "LyricsHeader$lambda$2",
             "replaced Boolean return with True for com/astrovm/crosstune/LyricsScreenKt::LyricsHeader$lambda$2")));
+        // Only its two answers: a change to how it's worked out stays in scope.
+        assertFalse(AppMutationExclusions.matches(changedCall(screen, file, "LyricsHeader$lambda$2", "negated conditional")));
         assertTrue(AppMutationExclusions.matches(changedCall(screen + "$LyricsHeader$1$1", file, "invokeSuspend",
             "removed call to com/astrovm/crosstune/LyricsScreenKt::access$LyricsHeader$lambda$3")));
         assertTrue(AppMutationExclusions.matches(changedCall(screen, file, layer, "removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setAlpha")));
@@ -652,6 +654,9 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3688, 23)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3688, 19)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3689, 23)));
+        // Only the loop's end on this line, where a count of 0 tries an empty stem that is skipped.
+        assertTrue(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2278, 237)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2278, 236)));
         assertTrue(AppMutationExclusions.matches(reading(readings, "longMarkLookup", boundary, 810, 200)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "longMarkLookup", boundary, 810, 196)));
         // Another class in the file, and another method, keep theirs.
