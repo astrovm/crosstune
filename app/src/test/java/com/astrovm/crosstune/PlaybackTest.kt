@@ -5243,6 +5243,22 @@ class PlaybackTest {
     }
 
     @Test
+    fun theDurationOfAnOrdinaryPlayerStillDistinguishesRecordingsAtTheLimit() {
+        allow()
+        sounding()
+        val app = "org.example.player"
+        val track = MusicMetadata("Fake Song", "Fake Artist")
+        shadowOf(sessions).addController(player(app, "VRadio", track.title, track.artist, album = "VRadio", duration = 240_000))
+        fun plays(length: Long?) = playback.appFor(track.copy(lengthMs = length))?.packageName
+        assertEquals(app, plays(null))
+        assertEquals(app, plays(240_000))
+        for (sign in listOf(-1, 1)) {
+            assertEquals(app, plays(240_000 + sign * ExactMatcher.SAME_LENGTH_MS))
+            assertNull(plays(240_000 + sign * (ExactMatcher.SAME_LENGTH_MS + 1)))
+        }
+    }
+
+    @Test
     fun aRadioWithNoAlbumStillHasAStreamClock() {
         allow()
         sounding()
