@@ -1266,7 +1266,7 @@ class FixBarRoomTest {
 
     @Test
     @Config(qualifiers = "en-w200dp-h380dp", fontScale = 2f)
-    fun aLongListsTallTopBarStaysPinnedInAVeryShortWindowWithTheListUnderIt() {
+    fun aLongListsTallTopBarScrollsWithTheListInAVeryShortWindow() {
         showContent(insets = false) {
             CrosstuneTheme {
                 LazyPage(title = longTitle, navigationIcon = { BackIcon() }, listState = rememberLazyListState()) {
@@ -1274,8 +1274,13 @@ class FixBarRoomTest {
                 }
             }
         }
-        assertFalse(inThePage(back()))
+        assertTrue(inThePage(back()))
         assertTrue("Row 0 at ${bounds(compose.onNodeWithText("Row 0"))}, under the top bar to ${bounds(back()).bottom}", bounds(compose.onNodeWithText("Row 0")).top >= bounds(back()).bottom)
+        val top = bounds(back()).top
+        scrollPage(20f)
+        assertEquals(top - 20f, bounds(back()).top, 0.5f)
+        scrollPage(400f)
+        back().assertIsNotDisplayed()
     }
 
     private fun back() = compose.onNode(hasContentDescription(string(R.string.back_button)))

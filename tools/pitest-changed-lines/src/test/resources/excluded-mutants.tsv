@@ -98,17 +98,17 @@ Chords.kt:412-414 ChordSheets::letterAt	414	changed conditional boundary	1
 Chords.kt:883-883 ChordSheets::estimatedOffsets	883	changed conditional boundary	1
 Chords.kt:933-933 ChordSheets$Letters::key	933	changed conditional boundary	2
 ClipboardTileService.kt:19-19 ClipboardTileService::onClick	19	removed call to android/service/quicksettings/TileService::onClick	1
-CrosstuneScreen.kt:1421-1421 CrosstuneScreenKt::Handoff$lambda$0$0$1	1421	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
-CrosstuneScreen.kt:1474-1474 CrosstuneScreenKt::NoticeStrip$lambda$0	1474	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1698-1698 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1698	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1770-1770 CrosstuneScreenKt::ErrorCard$lambda$1	1770	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1961-1961 CrosstuneScreenKt::ResultMissingBanner$lambda$0	1961	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
-CrosstuneScreen.kt:2448-2448 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2448	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2609-2609 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2609	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1433-1433 CrosstuneScreenKt::Handoff$lambda$0$0$1	1433	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
+CrosstuneScreen.kt:1486-1486 CrosstuneScreenKt::NoticeStrip$lambda$0	1486	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1710-1710 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1710	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1782-1782 CrosstuneScreenKt::ErrorCard$lambda$1	1782	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1973-1973 CrosstuneScreenKt::ResultMissingBanner$lambda$0	1973	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
+CrosstuneScreen.kt:2460-2460 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2460	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2621-2621 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2621	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:261-261 ScreenActions::_init_$lambda$37	261	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$37	1
 CrosstuneScreen.kt:263-263 ScreenActions::_init_$lambda$39	263	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$39	1
-CrosstuneScreen.kt:2697-2697 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2697	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2778-2778 CrosstuneScreenKt::DestinationPicker$lambda$1	2778	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2709-2709 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2709	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2790-2790 CrosstuneScreenKt::DestinationPicker$lambda$1	2790	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneWidget.kt:310-310 CrosstuneWidgetKt::WidgetContent$lambda$0$0	310	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:323-323 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0$0	323	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	340	removed call to androidx/glance/layout/SpacerKt::Spacer	1
@@ -451,27 +451,27 @@ ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	78	removed call to a
 RootShell.kt:13-13 RootShell$1::invoke	13	replaced Boolean return with False for com/astrovm/crosstune/RootShell$1::invoke	1
 RootShell.kt:13-13 RootShell$1::invoke	13	replaced Boolean return with True for com/astrovm/crosstune/RootShell$1::invoke	1
 RootShell.kt:18-18 RootShell::getRoot	18	replaced boolean return with true for com/astrovm/crosstune/RootShell::getRoot	1
-SettingsScreen.kt:1208-1208 ComposableSingletons$SettingsScreenKt::lambda__631025737$lambda$0	1208	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-SettingsScreen.kt:1488-1488 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1488	Replaced Shift Right with Shift Left	1
-SettingsScreen.kt:1488-1488 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1488	Replaced bitwise AND with OR	1
-SettingsScreen.kt:1488-1488 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1488	Replaced bitwise OR with AND	1
-SettingsScreen.kt:1578-1578 SettingsScreenKt::PaletteRow	1578	changed conditional boundary	1
-SettingsScreen.kt:1829-1829 SettingsScreenKt::SourceSummaryRow	1829	removed call to com/astrovm/crosstune/CrosstuneScreenKt::DestinationIcon-6a0pyJM	1
-SettingsScreen.kt:255-255 SettingsScreenKt::ExactReminderRow$lambda$0$0	255	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-SettingsScreen.kt:285-314 SettingsScreenKt::SettingsList$lambda$1	285	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
-SettingsScreen.kt:285-314 SettingsScreenKt::SettingsList$lambda$1	293	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
-SettingsScreen.kt:285-314 SettingsScreenKt::SettingsList$lambda$1	314	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
-SettingsScreen.kt:471-471 SettingsScreenKt::LinkOwnerRow	471	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-SettingsScreen.kt:493-493 SettingsScreenKt::FrontendSiteRow	493	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-SettingsScreen.kt:529-529 ComposableSingletons$SettingsScreenKt::lambda__1104828535$lambda$0	529	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-SettingsScreen.kt:538-538 SettingsScreenKt::LanguageMark	538	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-SettingsScreen.kt:551-551 SettingsScreenKt::ChatGptRow	551	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-SettingsScreen.kt:610-610 SettingsScreenKt::ManageUsageRow	610	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-SettingsScreen.kt:694-694 SettingsScreenKt::StepsRow-0vH8DBg	694	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-SettingsScreen.kt:733-733 SettingsScreenKt::PageRow	733	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-SettingsScreen.kt:843-843 SettingsScreenKt::LicensesPage$lambda$21$0	843	removed call to com/astrovm/crosstune/SettingsScreenKt::LicensesPage$lambda$5	1
-SettingsScreen.kt:901-901 SettingsScreenKt::returnToLicenceRow$lambda$1	901	replaced boolean return with true for com/astrovm/crosstune/SettingsScreenKt::returnToLicenceRow$lambda$1	1
-SettingsScreen.kt:998-998 SettingsScreenKt::NoticeLink	998	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:1241-1241 ComposableSingletons$SettingsScreenKt::lambda__631025737$lambda$0	1241	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:1521-1521 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1521	Replaced Shift Right with Shift Left	1
+SettingsScreen.kt:1521-1521 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1521	Replaced bitwise AND with OR	1
+SettingsScreen.kt:1521-1521 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1521	Replaced bitwise OR with AND	1
+SettingsScreen.kt:1611-1611 SettingsScreenKt::PaletteRow	1611	changed conditional boundary	1
+SettingsScreen.kt:1862-1862 SettingsScreenKt::SourceSummaryRow	1862	removed call to com/astrovm/crosstune/CrosstuneScreenKt::DestinationIcon-6a0pyJM	1
+SettingsScreen.kt:261-261 SettingsScreenKt::ExactReminderRow$lambda$0$0	261	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:291-320 SettingsScreenKt::SettingsList$lambda$1	291	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
+SettingsScreen.kt:291-320 SettingsScreenKt::SettingsList$lambda$1	299	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
+SettingsScreen.kt:291-320 SettingsScreenKt::SettingsList$lambda$1	320	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
+SettingsScreen.kt:477-477 SettingsScreenKt::LinkOwnerRow	477	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:499-499 SettingsScreenKt::FrontendSiteRow	499	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:535-535 ComposableSingletons$SettingsScreenKt::lambda__1104828535$lambda$0	535	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:544-544 SettingsScreenKt::LanguageMark	544	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:557-557 SettingsScreenKt::ChatGptRow	557	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:616-616 SettingsScreenKt::ManageUsageRow	616	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:700-700 SettingsScreenKt::StepsRow-0vH8DBg	700	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:739-739 SettingsScreenKt::PageRow	739	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+SettingsScreen.kt:849-849 SettingsScreenKt::LicensesPage$lambda$21$0	849	removed call to com/astrovm/crosstune/SettingsScreenKt::LicensesPage$lambda$5	1
+SettingsScreen.kt:931-931 SettingsScreenKt::returnToLicenceRow$lambda$1	931	replaced boolean return with true for com/astrovm/crosstune/SettingsScreenKt::returnToLicenceRow$lambda$1	1
+SettingsScreen.kt:1028-1028 SettingsScreenKt::NoticeLink	1028	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 ShazamSignature.kt:76-76 ShazamSignature::peaks	76	changed conditional boundary	1
 ShazamSignature.kt:90-90 ShazamSignature::pickPeaks	90	changed conditional boundary	1
 ShizukuShell.kt:18-18 ShizukuShell::getRoot	18	replaced boolean return with false for com/astrovm/crosstune/ShizukuShell::getRoot	1

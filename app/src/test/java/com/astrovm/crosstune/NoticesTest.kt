@@ -84,6 +84,27 @@ class NoticesTest {
     }
 
     @Test
+    fun aLicenceBreaksBeforeTheLastSentenceInsteadOfAfterAnAbbreviationInIt() {
+        val edrdg = Notices.text(Notices.all.first()).lines().single { "Anyone distributing apps, etc." in it }
+        val before = edrdg.substringBefore(" Anyone distributing")
+        val after = edrdg.removePrefix("$before ")
+        assertEquals(listOf(before, after), licenseUnits(edrdg).map { it.text })
+        for (short in listOf("i.e. using", "e.g. German", "Inc. using", "M.I.T. using")) {
+            val sentence = after.replace("etc. using", short)
+            assertEquals(listOf(before, sentence), licenseUnits("$before $sentence").map { it.text })
+        }
+    }
+
+    @Test
+    fun theLastRealSentenceEndStillWinsEvenIfItEndsInAnAbbreviation() {
+        for (end in listOf("etc.", "Inc.", "works.", "works;", "works:", "works!", "works?")) {
+            val first = "One sentence. ".repeat(12) + end
+            val next = "Another sentence " + "about licences ".repeat(12).trimEnd()
+            assertEquals(listOf(first, next), licenseUnits("$first $next").map { it.text })
+        }
+    }
+
+    @Test
     fun aLongParagraphIsCutAtASentenceEndElseBetweenWordsElseWhereItMust() {
         val most = LICENSE_ROW * LICENSE_ROWS
         // A sentence ends past a third of the way: cut there.
