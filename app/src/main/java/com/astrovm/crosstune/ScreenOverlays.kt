@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AlertDialogDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -734,4 +735,9 @@ private fun Scrim(onDismiss: () -> Unit, closeLabel: String?, taps: Boolean, fad
             .then(if (taps) Modifier.pointerInput(onDismiss) { detectTapGestures { onDismiss() } } else Modifier)
             .then(if (closeLabel == null) Modifier else Modifier.semantics { contentDescription = closeLabel; traversalIndex = 1f; onClick { onDismiss(); true } })
     )
+}
+
+@Composable
+internal fun ScreenMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, content = content)
 }

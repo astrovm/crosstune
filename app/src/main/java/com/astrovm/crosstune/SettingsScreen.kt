@@ -81,7 +81,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -1544,7 +1543,7 @@ private fun MenuRow(
                     // Android hyphenates a word of its own only where not even the smallest size fits it, which is better than a letter cut off.
                     FittedValueText(shown, usual, room)
                 }
-                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
+                ScreenMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
             }
         }
     }
@@ -1677,7 +1676,7 @@ internal fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) 
                 )
                 ValueChevron(expanded)
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            ScreenMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 AppLanguage.untranslatedTags.forEach { tag ->
                     val picked = tag in untranslated
                     PickedChoice(AppLanguage.displayName(tag), picked, onClick = { onChange(if (picked) untranslated - tag else untranslated + tag) }) { LanguageMark(tag) }
@@ -1966,7 +1965,7 @@ private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: Li
                     .testTag(RULE_MENU_ARROW_TAG)
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ScreenMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             PickedChoice(defaultLabel, rule == null, onClick = {
                 expanded = false
                 onChange(null)

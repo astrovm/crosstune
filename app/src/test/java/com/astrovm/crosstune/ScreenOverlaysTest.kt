@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -95,6 +96,46 @@ class ScreenOverlaysTest {
     fun putAwayTheFixtureBeforeRemovingItsScreen() {
         compose.runOnIdle { contentShown = false }
         compose.waitForIdle()
+    }
+
+    private fun menu(inside: Boolean, touch: Boolean) {
+        screen(inside, touch) {
+            Button(onClick = { alert = true }) { Text("Show menu") }
+            ScreenMenu(expanded = alert, onDismissRequest = { alert = false; dismissed++ }) {
+                DropdownMenuItem(text = { Text("Copy link") }, onClick = { alert = false; confirmed++ })
+            }
+        }
+    }
+
+    @Test
+    fun backOnTheCoverMenuClosesOnlyTheMenuAndItCanBeOpenedAgain() {
+        menu(inside = true, touch = true)
+        handle.assertExists()
+        compose.onNodeWithText("Copy link").assertExists()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(1, dismissed)
+        compose.onNodeWithText("Show menu").performClick()
+        compose.onNodeWithText("Copy link").performClick()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(1, confirmed)
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun theActivityMenuStaysAPopup() {
+        menu(inside = false, touch = true)
+        handle.assertDoesNotExist()
+        compose.onNodeWithText("Copy link").performClick()
+        assertEquals(1, confirmed)
+    }
+
+    @Test
+    fun theTvMenuStaysAPopup() {
+        menu(inside = true, touch = false)
+        handle.assertDoesNotExist()
+        compose.onNodeWithText("Copy link").performClick()
+        assertEquals(1, confirmed)
     }
 
     @Test
