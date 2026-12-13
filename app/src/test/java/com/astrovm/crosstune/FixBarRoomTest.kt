@@ -1252,6 +1252,14 @@ class FixBarRoomTest {
         assertTrue("The remote is on ${bounds(focused)}, off the screen", bounds(focused).top >= 0f)
     }
 
+    @Test
+    fun aPageWithoutATitleStartsAtTheTopOfTheWindow() {
+        showContent(insets = false) {
+            CrosstuneTheme { Page(title = null) { Text("First") } }
+        }
+        assertEquals(0f, bounds(compose.onNodeWithText("First")).top, 0.5f)
+    }
+
     /** A title that takes four rows at 200 dp and font 2.0: 266 dp of the top bar, over two thirds of 380. */
     private val longTitle = "Every thing that can be fixed here"
 

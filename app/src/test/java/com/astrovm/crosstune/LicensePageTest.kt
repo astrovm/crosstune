@@ -2,10 +2,13 @@ package com.astrovm.crosstune
 
 import androidx.activity.OnBackPressedDispatcher
 import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -23,6 +26,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -43,6 +48,8 @@ class LicensePageTest {
     private lateinit var back: OnBackPressedDispatcher
     private var page by mutableStateOf<String?>(LICENSES_PAGE)
 
+    private var height by mutableStateOf<Dp?>(null)
+
     private fun show() {
         val cache = LicenseCache()
         cache.words("en")
@@ -50,8 +57,10 @@ class LicensePageTest {
         compose.setContent {
             back = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
             LocalInputModeManager.current.requestInputMode(InputMode.Keyboard)
-            CrosstuneTheme {
-                SettingsScreen(UiState(phone = Phone.TV), ScreenActions(), onBack = {}, openSource = page, onOpenSource = { page = it }, licenseCache = cache)
+            Box(height?.let { Modifier.height(it) } ?: Modifier) {
+                CrosstuneTheme {
+                    SettingsScreen(UiState(phone = Phone.TV), ScreenActions(), onBack = {}, openSource = page, onOpenSource = { page = it }, licenseCache = cache)
+                }
             }
         }
         compose.waitForIdle()
@@ -120,13 +129,7 @@ class LicensePageTest {
     fun backInsideALicenceReturnsToTheWorkAndItCanBeOpenedAgain() {
         show()
         repeat(2) {
-            row("JMdict").assertIsFocused()
-            press(Key.DirectionCenter)
-            read(row("JMdict"))
-            press(Key.DirectionDown)
-            read(compose.onNodeWithText(checkNotNull(Notices.all.first().url).removePrefix("https://")))
-            press(Key.DirectionDown)
-            compose.onNodeWithText("ELECTRONIC DICTIONARY RESEARCH AND DEVELOPMENT GROUP").assertIsFocused()
+            openJmdict().assertIsFocused()
             compose.runOnIdle { back.onBackPressed() }
             compose.waitForIdle()
             row("JMdict").assertIsFocused()
@@ -134,6 +137,35 @@ class LicensePageTest {
         compose.runOnIdle { back.onBackPressed() }
         compose.waitForIdle()
         assertEquals("about", page)
+    }
+
+    private fun openJmdict(): SemanticsNodeInteraction {
+        row("JMdict").assertIsFocused()
+        press(Key.DirectionCenter)
+        read(row("JMdict"))
+        press(Key.DirectionDown)
+        read(compose.onNodeWithText(checkNotNull(Notices.all.first().url).removePrefix("https://")))
+        press(Key.DirectionDown)
+        return compose.onNodeWithText("ELECTRONIC DICTIONARY RESEARCH AND DEVELOPMENT GROUP")
+    }
+
+    @Test
+    @Config(qualifiers = "en-w320dp-h444dp", fontScale = 2f)
+    fun resizingWithAnOpenLicenceKeepsTheRemoteOnItsTextAndBackFindsTheWork() {
+        height = 180.dp
+        show()
+        val piece = openJmdict().assertIsFocused()
+        height = null
+        compose.waitForIdle()
+        compose.onNodeWithText("Licenses").assertIsDisplayed()
+        piece.assertIsFocused().assertIsDisplayed()
+        height = 180.dp
+        compose.waitForIdle()
+        compose.onNodeWithText("Licenses").assertIsNotDisplayed()
+        piece.assertIsFocused().assertIsDisplayed()
+        compose.runOnIdle { back.onBackPressed() }
+        compose.waitForIdle()
+        row("JMdict").assertIsFocused().assertIsDisplayed()
     }
 
     @Test

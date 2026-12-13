@@ -98,17 +98,17 @@ Chords.kt:412-414 ChordSheets::letterAt	414	changed conditional boundary	1
 Chords.kt:883-883 ChordSheets::estimatedOffsets	883	changed conditional boundary	1
 Chords.kt:933-933 ChordSheets$Letters::key	933	changed conditional boundary	2
 ClipboardTileService.kt:19-19 ClipboardTileService::onClick	19	removed call to android/service/quicksettings/TileService::onClick	1
-CrosstuneScreen.kt:1433-1433 CrosstuneScreenKt::Handoff$lambda$0$0$1	1433	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
-CrosstuneScreen.kt:1486-1486 CrosstuneScreenKt::NoticeStrip$lambda$0	1486	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1710-1710 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1710	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1782-1782 CrosstuneScreenKt::ErrorCard$lambda$1	1782	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1973-1973 CrosstuneScreenKt::ResultMissingBanner$lambda$0	1973	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
-CrosstuneScreen.kt:2460-2460 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2460	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2621-2621 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2621	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1439-1439 CrosstuneScreenKt::Handoff$lambda$0$0$1	1439	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
+CrosstuneScreen.kt:1492-1492 CrosstuneScreenKt::NoticeStrip$lambda$0	1492	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1716-1716 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1716	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1788-1788 CrosstuneScreenKt::ErrorCard$lambda$1	1788	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1979-1979 CrosstuneScreenKt::ResultMissingBanner$lambda$0	1979	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
+CrosstuneScreen.kt:2466-2466 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2466	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2627-2627 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2627	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:261-261 ScreenActions::_init_$lambda$37	261	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$37	1
 CrosstuneScreen.kt:263-263 ScreenActions::_init_$lambda$39	263	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$39	1
-CrosstuneScreen.kt:2709-2709 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2709	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2790-2790 CrosstuneScreenKt::DestinationPicker$lambda$1	2790	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2715-2715 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2715	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2796-2796 CrosstuneScreenKt::DestinationPicker$lambda$1	2796	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneWidget.kt:310-310 CrosstuneWidgetKt::WidgetContent$lambda$0$0	310	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:323-323 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0$0	323	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	340	removed call to androidx/glance/layout/SpacerKt::Spacer	1

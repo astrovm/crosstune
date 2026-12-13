@@ -879,7 +879,7 @@ internal fun Page(
 ) {
     var shown by remember { mutableIntStateOf(0) }
     val end = remember { PageEnd() }
-    val scroll = PageScroll({ scrollState.value }) { scrollState.animateScrollTo(0) }
+    val scroll = PageScroll(scrollState)
     val moveWith = { room: Int, bar: Int, laidOut: Int ->
         // And room for its last row, as the last song in Recent, to show whole.
         scroll.takeUnless { topBarPinned(room - (bottomBars?.invoke() ?: laidOut), bar, maxOf(keeps(), end.last)) }
@@ -921,10 +921,9 @@ internal fun LazyPage(
     keeps: Int = 0,
     content: LazyListScope.() -> Unit
 ) {
+    val scroll = PageScroll(listState)
     val moveWith = { room: Int, bar: Int, bottom: Int ->
-        PageScroll({ if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else bar }) {
-            listState.animateScrollToItem(0)
-        }.takeUnless { topBarPinned(room - bottom, bar, keeps) }
+        scroll.takeUnless { topBarPinned(room - bottom, bar, keeps) }
     }
     PageFrame(title, null, navigationIcon, {}, {}, {}, {}, Modifier, moveWith) { top, entered ->
         LazyColumn(
@@ -940,7 +939,14 @@ internal fun LazyPage(
 }
 
 /** How far the bar has scrolled with the page, and how to bring it back for the remote. */
-private class PageScroll(val offset: () -> Int, val toTop: suspend () -> Unit)
+private class PageScroll private constructor(val offset: (Int) -> Int, val toTop: suspend () -> Unit) {
+    constructor(state: ScrollState) : this({ state.value }, { state.animateScrollTo(0) })
+
+    constructor(state: LazyListState) : this(
+        { bar -> if (state.firstVisibleItemIndex == 0) state.firstVisibleItemScrollOffset else bar },
+        { state.animateScrollToItem(0) }
+    )
+}
 
 /** Where a page's top bar is: how much of the page's top it takes as it scrolls with the page, none while pinned. */
 @Stable
@@ -1048,7 +1054,7 @@ private fun PageFrame(
             val page = pages.first().measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight - height + top.height))
             layout(constraints.maxWidth, constraints.maxHeight) {
                 page.place(0, height - top.height)
-                bar?.place(0, -(scroll?.offset() ?: 0))
+                bar?.place(0, -(scroll?.offset(height) ?: 0))
             }
         }
     }
