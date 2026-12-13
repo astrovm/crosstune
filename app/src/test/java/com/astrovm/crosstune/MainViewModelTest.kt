@@ -9960,6 +9960,21 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aPlayTapCountsPlaybackOnBothSidesOfTheAdWait() {
+        val playback = FakePlayback().apply { access = true }
+        playTappedInSpotify(playback)
+        pass(11_900)
+        playback.playsAd = MusicService.SPOTIFY.packageName
+        pass(300)
+        playback.playsAd = null
+        playback.playing.value = spotifyFollowed()
+        pass(999)
+        assertEquals(0, playback.cameBack)
+        pass(1)
+        assertEquals(1, playback.cameBack)
+    }
+
+    @Test
     fun anotherSongIsNotLearnedForTheLinkAcrossTheAdWaitBoundary() {
         val spotify = MusicService.SPOTIFY.packageName
         val playback = FakePlayback().apply { access = true }

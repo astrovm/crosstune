@@ -945,6 +945,22 @@ class PlayQueueTest {
 
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
+    fun theHoldForALaterSongCountsPlaybackOnBothSidesOfTheAdWait() {
+        spotifyOnSecond()
+        time.advanceTimeBy(11_900)
+        phone.playsAd = spotify
+        time.advanceTimeBy(300)
+        phone.playsAd = null
+        spotifyPlays("Song 2", 5)
+        // At 13 s, 800 ms of the song have already played. It needs just 200 ms more.
+        time.advanceTimeBy(1_000)
+        assertEquals(0, phone.cameBack)
+        time.runCurrent()
+        assertEquals(1, phone.cameBack)
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun aLaterSongOfAListInSpotifyIsWaitedForThroughTheAdsBeforeIt() {
         spotifyOnSecond()
         // The free plan plays two ads first, marked as such, with a moment between them that says
