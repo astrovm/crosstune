@@ -57,6 +57,13 @@ class KeptWordsTest {
     }
 
     @Test
+    fun aSheetThatKeptTwoRowsInOneRestoredVerseIsLookedUpAgain() {
+        for (broken in listOf("晴れ\nた日に", "晴れ\rた日に")) {
+            assertEquals(null, KeptWords.from(all.copy(japanese = listOf(broken)).json()))
+        }
+    }
+
+    @Test
     fun wordsKeptOnDiskReadBackAsTheyWereLeft() {
         for (canPreview in listOf(null, false, true)) {
             val words = all.copy(canPreview = canPreview)

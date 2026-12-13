@@ -4886,6 +4886,37 @@ class MainViewModelTest {
     }
 
     @Test
+    fun reopeningAKeptSheetRetriesWritingTheWordsInTheirOwnScriptAfterABrokenReply() {
+        val openAi = FakeOpenAi(System::currentTimeMillis)
+        val chatGpt = account(openAi, accountFile(), signedIn = true)
+        val romaji = listOf("ashita no sora wa aoi kara", "kimi to aruku michi de", "boku wa zutto matte iru yo")
+        val japanese = listOf("明日の空は青いから", "君と歩く道で", "僕はずっと待っているよ")
+        val tries = java.util.concurrent.atomic.AtomicInteger()
+        openAi.reply = { body ->
+            val reply = when {
+                "restore song lyrics written in romaji" !in body.getString("instructions") -> "[]"
+                tries.incrementAndGet() == 1 -> JSONArray(listOf("明日の空は\n青いから") + japanese.drop(1)).toString()
+                else -> JSONArray(japanese).toString()
+            }
+            200 to FakeOpenAi.stream(reply)
+        }
+        val model = timedByACopy(
+            words = romaji, chatGpt = chatGpt, openAi = openAi,
+            copy = "[00:10.00] ashita no sora wa aoi kara\\n[00:20.00] kimi to aruku michi de\\n[00:30.00] boku wa zutto matte iru yo"
+        )
+        until("the original words with the failed reply finished") { tries.get() == 1 && model.wordsReadyToKeep() }
+        assertEquals(romaji, model.uiState.wordLines)
+        repeat(2) {
+            model.dismissLyrics()
+            model.playerLyrics()
+            until("the restored words ready to keep") {
+                model.uiState.wordLines == japanese && model.wordsReadyToKeep()
+            }
+            assertEquals(2, tries.get())
+        }
+    }
+
+    @Test
     fun wordsChatGptWroteInTheirOwnScriptStaySoEachOnItsLineWhenACopyTimesThem() {
         val openAi = FakeOpenAi(System::currentTimeMillis)
         val chatGpt = account(openAi, accountFile(), signedIn = true)

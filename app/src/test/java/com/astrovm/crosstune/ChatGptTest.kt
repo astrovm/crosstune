@@ -1314,6 +1314,13 @@ class ChatGptTest {
     }
 
     @Test
+    fun lineBreaksAroundAWholeRestoredVerseAreTrimmed() {
+        val tutor = tutor()
+        answering(JSONArray(listOf(" \r\n君\n", "\n歌\r\n ")).toString())
+        assertEquals(listOf("君", "歌"), runBlocking { tutor.fromRomaji(aSong, listOf("kimi", "uta")) })
+    }
+
+    @Test
     fun anExtraBreakInAnExistingGapDoesNotDiscardTheSong() {
         val tutor = tutor()
         answering(JSONArray(listOf("君", "\n", "歌")).toString())
