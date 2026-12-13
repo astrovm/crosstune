@@ -332,7 +332,7 @@ class FormKeyboardTest {
     }
 
     @Test
-    @Config(qualifiers = "w960dp-h540dp-xhdpi")
+    @Config(qualifiers = "w960dp-h504dp-xhdpi")
     fun gboardOnATvLeavesBothButtonsInViewEvenWithoutAskingAndroidForRoom() {
         composeRule.setContent {
             view = LocalView.current
@@ -341,12 +341,15 @@ class FormKeyboardTest {
         button(R.string.add_custom_destination_button).performScrollTo().performClick()
         composeRule.waitForIdle()
         field(R.string.custom_name_label).requestFocus()
+        composeRule.waitForIdle()
         val bottom = page().bottom
         // Android TV at 1080p gives a visible IME with no inset. Its touchable region starts at y=600.
+        // With no status bar the real TV's buttons reach y=620. This window gives the same overlap here.
+        assertTrue("The button starts behind the keyboard", !button(R.string.add_button).over(224.dp))
         keyboard(0.dp, visible = true)
-        assertEquals(keyboardTop(240.dp), page().bottom)
-        assertTrue(button(R.string.add_button).over(240.dp))
-        assertTrue(button(R.string.cancel_button).over(240.dp))
+        assertEquals(keyboardTop(224.dp), page().bottom)
+        assertTrue(button(R.string.add_button).over(224.dp))
+        assertTrue(button(R.string.cancel_button).over(224.dp))
         keyboard(256.dp)
         assertEquals(keyboardTop(256.dp), page().bottom)
         keyboard(0.dp)

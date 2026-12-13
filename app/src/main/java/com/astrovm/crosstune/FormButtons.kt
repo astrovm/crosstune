@@ -3,10 +3,12 @@ package com.astrovm.crosstune
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -142,11 +144,13 @@ private val FORM_BUTTONS_GAP = 4.dp
  * shows under a field. An error that shows with nothing typed in shows too, as it can push the buttons
  * off the page; but then the keyboard changing leaves the page where it's scrolled to.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun Form(content: @Composable FormInView.() -> Unit) {
     val inView = remember { FormInView() }
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
-    LaunchedEffect(inView.typedIn, keyboard, inView.tall) { inView.show() }
+    // A TV keyboard can take room on the page without changing its reported height.
+    LaunchedEffect(inView.typedIn, keyboard, WindowInsets.isImeVisible, inView.tall) { inView.show() }
     FormColumn(
         modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp).then(inView.frame),
         verticalArrangement = Arrangement.Top
