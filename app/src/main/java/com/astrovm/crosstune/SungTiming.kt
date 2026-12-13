@@ -270,7 +270,7 @@ internal object SungTiming {
      * Best chain weights by two bounds: the start corrected for the letters before
      * it, and the first or last heard piece. A prior line must have orderMs no greater than this
      * one and end no later than its first heard piece. Lines enter together, so none follows itself.
-     * A two-dimensional prefix tree answers each bound without comparing every pair of matches.
+     * The prefix tree stores each one-based index at index - 1. Zero ends a query and has no row to update.
      */
     internal class ChainScores(candidates: List<Placed>, private val weights: DoubleArray, reverse: Boolean) {
         private val times = candidates.map { it.orderMs }.distinct().sorted().toLongArray()
@@ -287,25 +287,25 @@ internal object SungTiming {
             val at = places.binarySearch(if (reverse) candidates[k].heardMs.endInclusive else candidates[k].heardMs.start)
             if (reverse) places.lastIndex - at else at
         }
-        private val rows = Array(times.size + 1) { mutableListOf<Int>() }.let { pending ->
+        private val rows = Array(times.size) { mutableListOf<Int>() }.let { pending ->
             for (k in candidates.indices) {
                 var x = xs[k]
-                while (x < pending.size) {
-                    pending[x] += inserted[k]
+                while (x <= pending.size) {
+                    pending[x - 1] += inserted[k]
                     x += x and -x
                 }
             }
             pending.map { it.distinct().sorted().toIntArray() }
         }
-        private val best = rows.map { IntArray(it.size + 1) { -1 } }
+        private val best = rows.map { IntArray(it.size) { -1 } }
         // These bounds do not change as weights enter. Look up each path once, including its y bound.
         private val updates = Array(candidates.size) { k ->
             buildList {
                 var x = xs[k]
-                while (x < rows.size) {
-                    val at = rows[x].binarySearch(inserted[k])
+                while (x <= rows.size) {
+                    val at = rows[x - 1].binarySearch(inserted[k])
                     check(at >= 0) { "A chain point is missing from its row" }
-                    add(x)
+                    add(x - 1)
                     add(at + 1)
                     x += x and -x
                 }
@@ -315,8 +315,8 @@ internal object SungTiming {
             buildList {
                 var x = xs[k]
                 while (x > 0) {
-                    val at = rows[x].binarySearch(asked[k])
-                    add(x)
+                    val at = rows[x - 1].binarySearch(asked[k])
+                    add(x - 1)
                     add(if (at >= 0) at + 1 else -at - 1)
                     x -= x and -x
                 }
@@ -328,8 +328,8 @@ internal object SungTiming {
             for (at in path.indices step 2) {
                 val row = best[path[at]]
                 var y = path[at + 1]
-                while (y < row.size) {
-                    if (better(k, row[y])) row[y] = k
+                while (y <= row.size) {
+                    if (better(k, row[y - 1])) row[y - 1] = k
                     y += y and -y
                 }
             }
@@ -342,7 +342,7 @@ internal object SungTiming {
                 val row = best[path[at]]
                 var y = path[at + 1]
                 while (y > 0) {
-                    if (better(row[y], found)) found = row[y]
+                    if (better(row[y - 1], found)) found = row[y - 1]
                     y -= y and -y
                 }
             }
