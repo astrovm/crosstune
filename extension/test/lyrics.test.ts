@@ -723,3 +723,26 @@ test("a join at the start of a name or a middle initial does not introduce a gue
     assert.deepEqual(artistNames(name), [name]);
   }
 });
+
+test("a punctuation-only lead cannot turn the following credit into a partial lead", () => {
+  for (const guest of ["!!!, Lantern", "feat. Lantern", "(feat. Lantern)", "(feat. Jo) feat. Lantern"]) {
+    assert.equal(artistInside("Lantern Band", guest), false, guest);
+    assert.equal(artistInside(guest, "Lantern Band"), false, guest);
+  }
+  assert.equal(artistInside("feat. Lantern", "(feat. Al) feat. Alpha (feat. Beta)"), false);
+});
+
+test("the article and guest can appear on either side of a band comparison", () => {
+  for (const [left, right] of [
+    ["(feat. Jo) Lantern", "feat. Lantern"],
+    ["The Lantern & Stone ft. Jane", "Lantern Band"],
+    ["The Lantern & Stone ft. Jane", "The LanternStone Band"],
+    ["The Alpha / Beta", "(feat. Jane) Alpha Co."],
+  ] as const) {
+    assert.equal(artistInside(left, right), true, left);
+    assert.equal(artistInside(right, left), true, right);
+  }
+  assert.equal(leadArtist("Alpha ( feat. Guest)"), "Alpha");
+  assert.equal(leadArtist("Alpha (US)(feat. Guest)"), "Alpha (US)");
+  assert.equal(leadArtist("Alpha (feat. Guest"), undefined);
+});

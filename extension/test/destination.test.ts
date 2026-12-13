@@ -2152,3 +2152,16 @@ test("a Deezer result by half a band can supply the band's recording code but ne
   apis.tidalTracksByIsrc = async (code) => [{ ...track("AC/DC", code), id: 2 }];
   assert.deepEqual(await lookFor("tidal", metadata, apis), { kind: "found", url: "https://tidal.com/browse/track/2" });
 });
+
+test("a guest's TIDAL release alone cannot stand in for the known band", async () => {
+  const apis = fixtureApis();
+  const guest = { id: 1, title: "Record", artist: { name: "Guest" }, artists: [{ name: "Guest" }], isrc: "AB1" };
+  apis.deezerSearch = async () => [guest];
+  apis.deezer = async () => ({ upc: "0123" });
+  apis.tidalAlbumsByUpc = async () => [guest];
+  apis.tidalTracksByIsrc = async () => [guest];
+  for (const type of ["track", "album"] as const) {
+    assert.deepEqual(await lookFor("tidal", { type, title: "Record", artist: "AC/DC feat. Guest" }, apis),
+      { kind: "missing" }, type);
+  }
+});

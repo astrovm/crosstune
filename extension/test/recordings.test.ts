@@ -368,3 +368,30 @@ test("an edition word or a credit may follow the recording kind", () => {
   assert.equal(anotherAlbumTake("Hits (Acoustic (Cover))", "Song (Cover)"), false);
   assert.equal(anotherAlbumTake("Hits - Demo - Cover", "Song (Cover)"), true);
 });
+
+test("an album can spell out the same take as the title in another language", () => {
+  for (const [album, song] of [
+    ["Hits (Karaoke)", "Song Karaoke"],
+    ["Hits (Cover)", "Song Cover"],
+    ["Hits (ライブ伴奏)", "Song (Instrumental)"],
+    ["Hits (Off Vocal Version)", "Song (Instrumental)"],
+    ["Hits (Vivo Buenos Aires)", "Song (Live)"],
+    ["Hits (マイUnplugged)", "Song (Live)"],
+    ["Hits (Live at Piano Bar)", "Piano Song (Live)"],
+  ] as const) {
+    assert.equal(anotherAlbumTake(album, song), false, album);
+    assert.equal(anotherAlbumTake(album, "Song"), true, album);
+  }
+});
+
+test("dates in concert tags are separate words and do not join two halves of a tag", () => {
+  assert.equal(anotherAlbumTake("Hits (Live 1988)", "Song"), true);
+  for (const tag of ["Live 1988th", "Live hall2", "ラ1イブ", "カ2ラオケ", "MTV Special Unplugged"]) {
+    assert.equal(anotherAlbumTake(`Hits (${tag})`, "Song"), false, tag);
+  }
+});
+
+test("a live title can still name an instrument outside its tags", () => {
+  assert.equal(anotherAlbumTake("Hits (Piano)", "Piano Song (Live)", undefined, "Song (Live)"), false);
+  assert.equal(anotherAlbumTake("Hits (Acoustic)", "Piano Song (Live)", undefined, "Song (Live)"), true);
+});
