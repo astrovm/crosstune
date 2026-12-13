@@ -782,6 +782,67 @@ class UntimedSingingTest {
     }
 
     @Test
+    fun pausingWhileTheFirstLinesAreTimedDoesNotStartAnotherHearing() {
+        val gate = Gate()
+        MainActivity.systemDispatcher = gate
+        singing.answer = {
+            if (singing.hears == 1) gate.held = true
+            sung(count = 4)
+        }
+        openLyrics()
+        plays()
+        waitUntil { gate.queued.isNotEmpty() }
+        plays(playing = false)
+        gate.letGo()
+        waitUntil { state().lyricsTimedByEar }
+        assertEquals(1, singing.hears)
+        assertEquals((0..3).map(::lineMs), lineStarts().take(4))
+    }
+
+    @Test
+    fun aStreamThatStopsDuringAHearingLeavesNoTimesForTheNextSong() {
+        MainActivity.hearingFactory = { SongHearing { Heard.Song(MusicMetadata("Demo", "Band"), null, 0, startedAt) } }
+        try {
+            val answer = CompletableDeferred<Sung>()
+            singing.answer = { answer.await() }
+            openLyrics()
+            startedAt = SystemClock.elapsedRealtime()
+            playback.playing.value = Following(PlaybackClock(364_000, startedAt), "VRadio", canSeek = false, appPackage = "com.ilv.vradio")
+            waitUntil { singing.hears == 1 }
+            playback.playing.value = null
+            composeRule.waitForIdle()
+            answer.complete(sung())
+            composeRule.waitForIdle()
+            assertTrue(state().lyricLines.isEmpty())
+        } finally {
+            MainActivity.hearingFactory = null
+        }
+    }
+
+    @Test
+    fun aStreamPlacesUntimedWordsFromTheSongHeardInIt() {
+        val shazam = Channel<Heard>(Channel.UNLIMITED)
+        MainActivity.hearingFactory = { SongHearing { shazam.receive() } }
+        try {
+            singing.answer = { sung(count = 4) }
+            openLyrics()
+            startedAt = SystemClock.elapsedRealtime()
+            playback.playing.value = Following(PlaybackClock(364_000, startedAt), "VRadio", canSeek = false,
+                appPackage = "com.ilv.vradio", durationMs = 540_000)
+            waitUntil { state().following?.timingKnown == false }
+            assertEquals(0, singing.hears)
+            shazam.trySend(Heard.Song(MusicMetadata("Demo", "Band"), null, 0, startedAt))
+            waitUntil { state().lyricsTimedByEar }
+            assertEquals((0..3).map(::lineMs), lineStarts().take(4))
+            playback.playing.value = playback.playing.value?.copy(durationMs = 600_000)
+            composeRule.waitForIdle()
+            assertEquals(0L, state().following?.clock?.positionAt(startedAt))
+        } finally {
+            MainActivity.hearingFactory = null
+        }
+    }
+
+    @Test
     fun aVideoTimedByEarGoesByItsClock() {
         singing.answer = { sung(count = 4) }
         openLyrics()

@@ -1779,7 +1779,7 @@ internal class MediaSessionPlayback(
         // Where a video is isn't where its song is, as it may open with more, so it isn't given.
         // Nor where a song waiting for an ad to end is, as it isn't playing yet.
         val follows = following(controller, asked)
-        val clock = follows?.takeIf { !it.video }?.clock?.takeIf { it.playing }
+        val clock = follows?.songClock()
         val id = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
         val uri = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_URI)
         val duration = controller.lengthOf(metadata, asked)
@@ -2006,6 +2006,16 @@ internal class KeptReads<K, V>(kept: Int, private val read: (K) -> V) {
         return value
     }
 }
+
+/**
+ * VRadio reports a single clock across songs (Issue #1600). Its duration grows by the minute and can
+ * match a song by chance. Neither a whole-minute duration nor a missing seek button tells us this
+ * about another app.
+ */
+internal val Following.streamClock: Boolean get() = appPackage == "com.ilv.vradio"
+
+private fun Following.songClock(): PlaybackClock? =
+    clock.takeIf { it.playing && !video && !streamClock }
 
 /** How many titles and artists apps said are kept as read: more than a phone has apps playing at once. */
 private const val SONGS_READ_KEPT = 32

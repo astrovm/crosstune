@@ -509,7 +509,11 @@ private fun PlayerTools(
             AppIcon(R.drawable.ic_queue_music, contentDescription = stringResource(R.string.player_up_next))
         }
     }
-    if (hasWords && words.isNotEmpty()) LyricsPeek(words, player.linesByEar, following?.ahead(state.linesEarlyMs), tint, actions.onPlayerLyrics, Modifier.padding(top = 8.dp))
+    if (hasWords && words.isNotEmpty()) {
+        // Until the song is heard, offer the first line as for words with no timing.
+        val song = following?.takeUnless { it.streamClock }
+        LyricsPeek(words, player.linesByEar, song?.ahead(state.linesEarlyMs), tint, actions.onPlayerLyrics, Modifier.padding(top = 8.dp))
+    }
 }
 
 /** The scopes the player's parts move in, from where they were to where they go, as what plays next opens or closes. */

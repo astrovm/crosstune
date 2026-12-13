@@ -5212,6 +5212,37 @@ class PlaybackTest {
     }
 
     @Test
+    fun aRadioNamesBothSongsButOnlyTheHearingSaysWhereTheyAre() = runBlocking {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio",
+            at = NOW - 240_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        fun named(title: String): Heard.Song {
+            val song = checkNotNull(playback.nowPlaying())
+            assertEquals(title, song.metadata.title)
+            assertEquals(song, playback.songForRecognition())
+            return song
+        }
+        val first = named("Fake Song")
+        radio.radioSays("Other Song", 780_000, position = 604_000, at = NOW)
+        val next = named("Other Song")
+        assertEquals(listOf(null, null), listOf(first.offsetMs, next.offsetMs))
+        assertNull(first.startedAtMs)
+        assertNull(next.startedAtMs)
+        val heard = Heard.Song(MusicMetadata("Other Song", "Fake Artist"), null, offsetMs = 12_000, startedAtMs = NOW)
+        assertEquals(heard, PlayingFirst(playback, SongHearing { heard }).listen())
+        assertEquals(next, PlayingFirst(playback, SongHearing { Heard.Nothing }).listen())
+        // Neither the label nor an unseekable four-minute song makes another app a stream.
+        ShadowMediaSessionManager.reset()
+        shadowOf(sessions).addController(player("org.example.player", "VRadio", "Other Song", "Fake Artist", album = "VRadio",
+            at = NOW, position = 64_000, duration = 240_000, actions = 2_355))
+        val ordinary = named("Other Song")
+        assertEquals(64_000L, ordinary.offsetMs)
+        assertEquals(ordinary, PlayingFirst(playback, SongHearing { error("the player already placed the song") }).listen())
+    }
+
+    @Test
     fun aSongARadioSaysLongerEachMinuteItPlaysOnStaysOneRecordingTillTheNextSong() {
         allow()
         sounding()
