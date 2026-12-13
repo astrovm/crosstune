@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.LocaleManager
+import android.app.NotificationManager
 import android.content.Context
 import android.content.res.Configuration
 import android.os.Build
@@ -74,7 +75,28 @@ internal object AppLanguage {
                 if (tag == null) LocaleList.getEmptyLocaleList() else LocaleList.forLanguageTags(tag)
         } else {
             activity.appPreferences().edit { if (tag == null) remove(KEY) else putString(KEY, tag) }
+            renameChannels(wordsFor(activity.applicationContext, tag))
             if (recreate) activity.recreate()
+        }
+    }
+
+    /**
+     * Android keeps the names it shows in Settings. Reuse the existing channels so a language
+     * change keeps the user's choices and never brings back a deleted channel.
+     */
+    private fun renameChannels(words: Context) {
+        val notices = words.getSystemService(NotificationManager::class.java)
+        for (channel in notices.notificationChannels) {
+            val name = when (channel.id) {
+                PracticeReminders.CHANNEL -> R.string.practice_reminders
+                RETURN_CHANNEL -> R.string.return_channel
+                ChatGptSignInService.CHANNEL -> R.string.chatgpt_channel
+                CaptureService.CHANNEL -> R.string.hearing_channel
+                FloatingLyricsService.CHANNEL -> R.string.floating_channel
+                else -> continue
+            }
+            channel.name = words.getString(name)
+            notices.createNotificationChannel(channel)
         }
     }
 
