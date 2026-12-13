@@ -42,7 +42,9 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.isNotFocusable
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
@@ -813,6 +815,16 @@ class TvPlayTest {
         more.requestFocus()
         more.performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
+        // Back puts the popup menu away before picking from it.
+        val menuWindow = (composeRule.onNode(isPopup()).fetchSemanticsNode().root as ViewRootForTest).view.rootView
+        composeRule.runOnUiThread {
+            menuWindow.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            menuWindow.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodes(hasText(string(R.string.copy_link_button))).fetchSemanticsNodes().size)
+        more.performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
         composeRule.onNode(hasText(string(R.string.copy_link_button))).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
         // The menu is gone, and the remote is where it was, not lost.
@@ -825,6 +837,15 @@ class TvPlayTest {
         launch()
         val button = composeRule.onAllNodes(hasContentDescription(play))[0]
         val chip = composeRule.onNode(hasTestTag(DEFAULT_MENU_TAG))
+        chip.performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        val menuWindow = (composeRule.onNode(isPopup()).fetchSemanticsNode().root as ViewRootForTest).view.rootView
+        composeRule.runOnUiThread {
+            menuWindow.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+            menuWindow.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodes(isPopup()).fetchSemanticsNodes().size)
         button.requestFocus()
         button.performKeyInput { pressKey(Key.DirectionRight) }
         composeRule.waitForIdle()
@@ -1996,11 +2017,12 @@ class TvPlayTest {
     }
 
     /**
-     * Issue #1297, case 3: the player's menu over the cover is a popup, a window of its own, which takes the Back pressed
-     * on it and closes, leaving the player and the cover as they were.
+     * Issue #1297, case 3: the player's menu over the cover on a phone is drawn inside the cover as a sheet rather than
+     * a popup window, so a Back gesture closes only the menu and leaves the player and the cover as they were.
      */
     @Test
     fun onAPhoneBackOnThePlayersMenuOverTheCoverClosesOnlyTheMenu() {
+        val window = backWindow()
         val floating = coveredInFront()
         pressBack(floating.get())
         afterBack { onPlayer() }
@@ -2008,11 +2030,12 @@ class TvPlayTest {
         val before = windows().size
         composeRule.onNode(hasContentDescription(string(R.string.more_button))).performSemanticsAction(SemanticsActions.OnClick)
         waitUntil { shown(string(R.string.copy_link_button)) }
-        val menu = windows().last()
-        assertEquals(before + 1, windows().size)
-        assertEquals(WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL, (menu.layoutParams as WindowManager.LayoutParams).type)
-        assertTrue(menu.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
-        assertTrue(menu.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
+        assertEquals(before, windows().size)
+        assertTrue(shown(DRAG_HANDLE))
+        window.gesture(letGo = false)
+        composeRule.waitForIdle()
+        assertTrue(shown(string(R.string.copy_link_button)))
+        window.gesture(letGo = true)
         waitUntil { !shown(string(R.string.copy_link_button)) }
         assertTrue(onPlayer())
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)

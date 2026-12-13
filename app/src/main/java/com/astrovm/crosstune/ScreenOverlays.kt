@@ -48,6 +48,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -737,7 +738,24 @@ private fun Scrim(onDismiss: () -> Unit, closeLabel: String?, taps: Boolean, fad
     )
 }
 
+/**
+ * A [DropdownMenu], or in a touch cover an inline sheet so a predictive Back gesture puts away only
+ * the menu instead of hitting Android 16's popup Back crash over a service window. It only hands its
+ * parts to [InlineSheet] or [DropdownMenu], so it has no scope of its own to restart.
+ */
 @Composable
+@NonRestartableComposable
 internal fun ScreenMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, content = content)
+    val overlays = LocalOverlays.current
+    if (overlays != null && LocalSheetsDrag.current) {
+        if (expanded) {
+            InOverlay(overlays, opener = null) {
+                InlineSheet(onDismissRequest, overlays, drags = true) {
+                    Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), content = content)
+                }
+            }
+        }
+    } else {
+        DropdownMenu(expanded = expanded, onDismissRequest = onDismissRequest, content = content)
+    }
 }

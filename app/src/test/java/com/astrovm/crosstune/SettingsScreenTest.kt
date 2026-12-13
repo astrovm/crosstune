@@ -226,6 +226,9 @@ class SettingsScreenTest {
         val flags = AppLanguage.tags.mapNotNull(AppLanguage::flag)
         assertTrue(flags.isNotEmpty())
         for (flag in flags) assertTrue(flag, composeRule.onAllNodesWithText(flag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty())
+        backOnTheMenu()
+        composeRule.waitForIdle()
+        composeRule.onAllNodes(isPopup()).assertCountEquals(0)
     }
 
     @Test

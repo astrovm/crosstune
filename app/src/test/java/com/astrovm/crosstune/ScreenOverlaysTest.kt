@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
@@ -25,10 +26,12 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isNotFocusable
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -44,6 +47,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeUp
@@ -134,8 +138,129 @@ class ScreenOverlaysTest {
     fun theTvMenuStaysAPopup() {
         menu(inside = true, touch = false)
         handle.assertDoesNotExist()
+        compose.onAllNodes(hasContentDescription("Close sheet")).assertCountEquals(0)
         compose.onNodeWithText("Copy link").performClick()
         assertEquals(1, confirmed)
+    }
+
+    @Test
+    fun aClosedCoverMenuShowsNothingUntilOpened() {
+        alert = false
+        menu(inside = true, touch = true)
+        handle.assertDoesNotExist()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        compose.onAllNodes(hasContentDescription("Close sheet")).assertCountEquals(0)
+        compose.onNodeWithText("Show menu").performClick()
+        handle.assertExists()
+        compose.onNodeWithText("Copy link").assertExists()
+    }
+
+    @Test
+    fun aTapBesideTheCoverMenuPutsItAwayOnceAndItCanBeOpenedAgain() {
+        menu(inside = true, touch = true)
+        compose.onRoot().performTouchInput { click(Offset(2f, 2f)) }
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        handle.assertDoesNotExist()
+        assertEquals(1, dismissed)
+        compose.onNodeWithText("Show menu").performClick()
+        handle.assertExists()
+        compose.onNodeWithText("Copy link").performClick()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(1, confirmed)
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun swipingDownTheCoverMenuPutsItAwayOnceAndItCanBeOpenedAgain() {
+        menu(inside = true, touch = true)
+        handle.performTouchInput { swipeDown(startY = centerY, endY = centerY + 600f, durationMillis = 200) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(1, dismissed)
+        compose.onNodeWithText("Show menu").performClick()
+        compose.onNodeWithText("Copy link").performTouchInput { swipeDown(startY = centerY, endY = centerY + 600f, durationMillis = 200) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(2, dismissed)
+        compose.onNodeWithText("Show menu").performClick()
+        compose.onNodeWithText("Copy link").performClick()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(1, confirmed)
+        assertEquals(2, dismissed)
+    }
+
+    @Test
+    fun pickingFromTheCoverMenuClosesItWithoutDismissingAndItCanBeOpenedAgain() {
+        menu(inside = true, touch = true)
+        compose.onNodeWithText("Copy link").performClick()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        handle.assertDoesNotExist()
+        assertEquals(1, confirmed)
+        assertEquals(0, dismissed)
+        compose.onNodeWithText("Show menu").performClick()
+        handle.assertExists()
+        compose.onNodeWithText("Copy link").performClick()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        assertEquals(2, confirmed)
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun aLongCoverMenuScrollsToItsLastChoice() {
+        screen(inside = true, touch = true) {
+            ScreenMenu(expanded = alert, onDismissRequest = { alert = false; dismissed++ }) {
+                repeat(LINES) { index ->
+                    DropdownMenuItem(text = { Text("Choice $index") }, onClick = { alert = false; confirmed++ })
+                }
+            }
+        }
+        compose.onNode(hasScrollAction()).assertExists()
+        compose.onNodeWithText("Choice ${LINES - 1}").performScrollTo().performClick()
+        compose.onNodeWithText("Choice 0").assertDoesNotExist()
+        assertEquals(1, confirmed)
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun aPopupMenuFollowsAChangedDismissAndChangedChoices() {
+        var dismiss by mutableStateOf<() -> Unit>({ dismissed++ })
+        var choices by mutableStateOf<@androidx.compose.runtime.Composable ColumnScope.() -> Unit>({
+            DropdownMenuItem(text = { Text("First") }, onClick = {})
+        })
+        screen(inside = false, touch = true) {
+            ScreenMenu(expanded = true, onDismissRequest = dismiss, content = choices)
+        }
+        compose.onNodeWithText("First").assertExists()
+        // Only the choices change while the menu stays open.
+        choices = { DropdownMenuItem(text = { Text("Second") }, onClick = {}) }
+        compose.waitForIdle()
+        compose.onNodeWithText("Second").assertExists()
+        compose.onNodeWithText("First").assertDoesNotExist()
+        // Only what puts it away changes, then Back on the menu's popup window calls the new one.
+        dismiss = { confirmed++ }
+        compose.waitForIdle()
+        val window = (compose.onNode(isPopup()).fetchSemanticsNode().root as ViewRootForTest).view.rootView
+        compose.runOnUiThread {
+            window.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_BACK))
+            window.dispatchKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_BACK))
+        }
+        assertEquals(1, confirmed)
+        assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun aCoverMenuFollowsAChangedDismiss() {
+        var dismiss by mutableStateOf<() -> Unit>({ dismissed++ })
+        screen(inside = true, touch = true) {
+            ScreenMenu(expanded = true, onDismissRequest = dismiss) {
+                DropdownMenuItem(text = { Text("Copy link") }, onClick = {})
+            }
+        }
+        dismiss = { confirmed++ }
+        compose.waitForIdle()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        assertEquals(1, confirmed)
+        assertEquals(0, dismissed)
     }
 
     @Test
