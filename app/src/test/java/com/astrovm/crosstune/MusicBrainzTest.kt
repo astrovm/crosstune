@@ -17,12 +17,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -335,12 +337,38 @@ class MusicBrainzTest {
         assertEquals(asked + 3, fake.requestedUrls.size)
         // No answer isn't kept: it's asked again.
         fake.handler = { request -> FakeSpotify.html(request, "", code = 503) }
-        assertNull(spotifyArtist("Later"))
+        assertThrows(IOException::class.java) { spotifyArtist("Later") }
         // Nor is an answer that isn't MusicBrainz's, as a captive Wi-Fi page.
         fake.handler = { request -> FakeSpotify.html(request, "<html>Sign in</html>") }
-        assertNull(spotifyArtist("Later"))
+        assertThrows(JSONException::class.java) { spotifyArtist("Later") }
         knowing(listOf("later" to "Later"), mapOf("later" to listOf("https://open.spotify.com/artist/1LaterAAAAAAAAAAAAAAAA")))
         assertEquals("1LaterAAAAAAAAAAAAAAAA", spotifyArtist("Later"))
+    }
+
+    @Test
+    fun aBusySpotifyArtistLookupDoesNotHideTheSongOnRetry() = ask {
+        knowing(listOf("her" to "Stella Lefty"), mapOf("her" to listOf("https://open.spotify.com/artist/6hp2uD84OrQ3u3ukmTjLz2")))
+        val answer = fake.handler
+        var busy = true
+        var calls = 0
+        fake.handler = { request ->
+            when (request.url.host) {
+                "labs.api.listenbrainz.org" -> FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+                "open.spotify.com" -> FakeSpotify.html(request, FakeSpotify.artistPage("Stella Lefty", Triple("Boston", "2QihEF7BIfPCJjkB0c4Rrv", 170)))
+                else -> {
+                    calls++
+                    if (busy) FakeSpotify.html(request, "", code = 503) else answer(request)
+                }
+            }
+        }
+        val brainz = brainz()
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = brainz::spotifyArtist, missingForMs = 1_800_000L)
+        val boston = MusicMetadata("Boston", "Stella Lefty", lengthMs = 170_000)
+        assertEquals(ExactMatcher.Match.Failed, matcher.lookFor(MusicService.SPOTIFY, boston))
+        assertEquals(4, calls)
+        busy = false
+        assertEquals("https://open.spotify.com/track/2QihEF7BIfPCJjkB0c4Rrv", matcher.find(MusicService.SPOTIFY, boston))
+        assertEquals(6, calls)
     }
 
     @Test

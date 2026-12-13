@@ -69,7 +69,7 @@ class HistoryStoreTest {
         // TIDAL songs and albums and the songs YouTube Music finds have their own versions.
         val kinds = listOf(ItemType.ALBUM, ItemType.PLAYLIST, ItemType.TRACK, ItemType.ARTIST)
         val services = listOf(
-            MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE, MusicService.APPLE_MUSIC, MusicService.QOBUZ
+            MusicService.TIDAL, MusicService.DEEZER, MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE, MusicService.APPLE_MUSIC, MusicService.QOBUZ, MusicService.SPOTIFY
         )
         val targets = services.map { Destination.Service(it) } + listOf(
             Destination.Service(MusicService.YOUTUBE_MUSIC, "app.morphe.android.apps.youtube.music"),
@@ -86,6 +86,7 @@ class HistoryStoreTest {
                     ItemType.TRACK -> when (target.matchService) {
                         MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE -> YOUTUBE_SEARCH_MATCH_VERSION
                         MusicService.TIDAL -> MATCH_VERSION
+                        MusicService.SPOTIFY -> 33
                         else -> BASE_MATCH_VERSION
                     }
                     ItemType.ARTIST -> if (target.matchService == MusicService.TIDAL) tidalArtistsVersion else BASE_MATCH_VERSION
@@ -111,7 +112,7 @@ class HistoryStoreTest {
         preferences.edit { putString(HistoryStore.KEY_HISTORY, old.toString()) }
         val again = HistoryStore(preferences).load()
         assertEquals(kinds, again.map { it.link.type })
-        // Each is old where it's kept below its version now: every album and playlist, and songs on TIDAL and the YouTube services.
+        // Each is old where it's kept below its version now: every album and playlist, and songs on Spotify, TIDAL and the YouTube services.
         assertEquals(
             versions.mapIndexed { index, current -> current.mapValues { (_, version) -> kept[index].takeIf { it != version } } },
             again.map { entry -> entry.destinationLinks.mapValues { it.value.olderMatcher } }

@@ -2052,6 +2052,87 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun spotifyOpensTheAudioSingleEvenWhenTheVideoIsListedFirst() = runBlocking {
+        val video = "1kltf0u3dVgbFzxYtBE0cp"
+        val audio = "05CjWFAcAlY6O9po6Qwakk"
+        val track = MusicMetadata("Be Her", "Ella Langley", lengthMs = 217_000)
+        fun page(kind: String, seconds: Int) = spotifyPage(track.title, "Ella Langley · Be Her · $kind · 2026", seconds)
+        suspend fun checkOrder(pages: Map<String, String>, wanted: String) {
+            spotifyKnows(pages.keys.toList(), pages)
+            assertEquals("https://open.spotify.com/track/$wanted", matcher().find(MusicService.SPOTIFY, track))
+        }
+        val clip = page("Music video", 218)
+        val song = page("Song", 217)
+        checkOrder(mapOf(video to clip, audio to song), audio)
+        checkOrder(mapOf(audio to song, video to clip), audio)
+        checkOrder(mapOf(video to clip), video)
+        checkOrder(mapOf(video to clip, audio to page("Song", 310)), video)
+        // A record called Music Video is still a song. Leave same-kind results in service order.
+        val album = spotifyPage(track.title, "Ella Langley · Music Video · Song · 2026", 218)
+        checkOrder(mapOf(video to album, audio to song), video)
+        // A page in another language names its type in the track entity.
+        val localized = page("Videoclip", 218)
+        fun state(id: String, kind: String): String {
+            val json = """{"entities":{"items":{"spotify:track:$id":{"mediaType":"$kind"}}}}"""
+            val encoded = java.util.Base64.getEncoder().encodeToString(json.toByteArray())
+            return """<script id="initialState" type="text/plain">$encoded</script>"""
+        }
+        checkOrder(mapOf(video to localized + state(video, "VIDEO"), audio to song), audio)
+        checkOrder(mapOf(video to localized + state(audio, "VIDEO"), audio to song), video)
+        checkOrder(mapOf(video to localized + state(video, "AUDIO"), audio to song), video)
+        checkOrder(mapOf(video to localized, audio to song), video)
+    }
+
+    @Test
+    fun anUnavailableSpotifyTrackCanBeRetriedAndDoesNotHideAnotherResult() = runBlocking {
+        val track = MusicMetadata("Boston", "Stella Lefty", lengthMs = 170_000)
+        val id = "2QihEF7BIfPCJjkB0c4Rrv"
+        val url = "https://open.spotify.com/track/$id"
+        val page = spotifyPage(track.title, "Stella Lefty · Boston · Song · 2026", 170)
+        val matcher = ExactMatcher(fake.client(), "AR", missingForMs = 1_800_000L)
+        fun server(status: Int, other: Boolean = false) {
+            spotifyKnows(if (other) listOf("7sWq1qcnvlz7AbT02cayiG", id) else listOf(id), mapOf(id to page))
+            val answer = fake.handler
+            fake.handler = { request ->
+                if (request.url.host == "open.spotify.com" && (!other || request.url.toString() != url)) {
+                    FakeSpotify.html(request, "Unavailable", code = status)
+                } else answer(request)
+            }
+        }
+        for (code in listOf(503, 429, 200)) {
+            server(code)
+            assertEquals(ExactMatcher.Match.Failed, matcher.lookFor(MusicService.SPOTIFY, track))
+        }
+        server(503, other = true)
+        assertEquals(ExactMatcher.Match.Found(url, lasting = false), matcher.lookFor(MusicService.SPOTIFY, track))
+        for (code in listOf(404, 410)) {
+            server(code)
+            assertEquals(ExactMatcher.Match.Missing, matcher().lookFor(MusicService.SPOTIFY, track))
+        }
+        server(404, other = true)
+        assertEquals(ExactMatcher.Match.Found(url), matcher().lookFor(MusicService.SPOTIFY, track))
+    }
+
+    @Test
+    fun aSpotifyArtistsUnavailablePageIsNotAnEmptyList() = runBlocking {
+        val song = MusicMetadata("Boston", "Stella Lefty")
+        val matcher = ExactMatcher(fake.client(), "AR", missingForMs = 1_800_000L, spotifyArtist = { "6hp2uD84OrQ3u3ukmTjLz2" })
+        var code = 503
+        var text = "Please retry"
+        fake.handler = { request ->
+            if (request.url.host == "open.spotify.com") FakeSpotify.html(request, text, code = code)
+            else FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+        }
+        assertEquals(ExactMatcher.Match.Failed, matcher.lookFor(MusicService.SPOTIFY, song))
+        code = 200
+        assertEquals(ExactMatcher.Match.Failed, matcher.lookFor(MusicService.SPOTIFY, song))
+        text = FakeSpotify.artistPage(song.artist, Triple(song.title, "2QihEF7BIfPCJjkB0c4Rrv", 170))
+        assertEquals("https://open.spotify.com/track/2QihEF7BIfPCJjkB0c4Rrv", matcher.find(MusicService.SPOTIFY, song))
+        code = 404
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookFor(MusicService.SPOTIFY, song.copy(title = "Other")))
+    }
+
+    @Test
     fun spotifyFindsNothingWhenListenBrainzKnowsNoneOrNoneIsTheArtists() {
         val song = MusicMetadata("Song", "Band")
         spotifyKnows(emptyList(), emptyMap())
