@@ -680,7 +680,8 @@ class PlayQueueTest {
         queue.playingInTidal(4)
         tidalPlays("Song 1", 155)
         queue.skipping(phone).skipFrom(1)
-        runBlocking { queue.playFrom(1) }
+        // If a bad queue position asks for song two again, let the test release it and see what played.
+        scope.launch { queue.playFrom(1) }
         lookup.complete("https://tidal.com/browse/track/2")
         assertEquals(listOf(tracks[3] to tidal), phone.songsAsked)
         assertEquals(listOf("https://tidal.com/browse/track/4"), phone.linksAsked)
