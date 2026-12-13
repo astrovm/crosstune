@@ -51,15 +51,16 @@ internal class HeldPlay<T>(private val now: () -> Long) {
 
     private var started: Pair<T, Long>? = null
 
-    /** How long [value] has played: since the hold a wait's end cut off began, if that was [same] song; else none. */
-    fun playedMs(value: T, same: (T, T) -> Boolean): Long {
-        val at = started?.takeIf { same(it.first, value) }?.second ?: now().also { started = value to it }
-        return now() - at
-    }
-
-    /** The song isn't playing any more: a hold after this starts its count again. */
-    fun broke() {
-        started = null
+    /** Record each resume, even if a late pause was allowed to keep the current hold alive. */
+    fun playedMs(value: T, playing: Boolean, same: (T, T) -> Boolean): Long {
+        if (!playing) {
+            started = null
+            return 0L
+        }
+        pausedEarly = false
+        val time = now()
+        val at = started?.takeIf { same(it.first, value) }?.second ?: time.also { started = value to it }
+        return time - at
     }
 }
 
@@ -93,14 +94,13 @@ internal suspend fun <T> Flow<T>.firstHeld(
     collect { value ->
         val keepsNow = keeps(value)
         val playing = keepsNow && starts(value)
-        if (playing) play.pausedEarly = false else play.broke()
+        val played = play.playedMs(value, playing, same).coerceIn(0L, ms)
         if (keepsNow && holding?.pausedTooSoon(value, playing, same) == true) play.pausedEarly = true
         if (!keepsNow || holding?.breaksOn(value, playing, same) == true) {
             holding?.job?.cancel()
             holding = null
         }
         if (holding == null && playing) {
-            val played = play.playedMs(value, same).coerceIn(0L, ms)
             val beforePause = (playBeforePauseMs - played).coerceAtLeast(0)
             val next = SongHold(value, canPause = beforePause == 0L)
             onStarted(value)
