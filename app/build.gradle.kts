@@ -641,6 +641,7 @@ tasks.register("checkTestForks") {
         check(forks(16 * gib) == 2)
         check(forks(18 * gib - 1) == 2)
         check(forks(18 * gib) == 3)
+        check(forks(24 * gib) == 3)
         check(forks(18 * gib, cpus = 3) == 1)
         check(TestForks.count("growthTests", 18 * gib, 4) == 1)
     }
