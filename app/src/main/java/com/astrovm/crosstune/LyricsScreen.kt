@@ -3382,7 +3382,7 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
     // A word whose reading is being marked wrong, and the flag to give the remote back to.
     var markingWrong by remember { mutableStateOf<Word?>(null) }
     val flag = remember { FocusRequester() }
-    val saved = state.savedLines.any { it.text == text && it.title == state.lyricsFor?.title && it.artist == state.lyricsFor.artist }
+    val saved = state.savedLine(text)
     // The line's readings over it, when there are any to show.
     val parts = reading?.parts?.takeIf { parts -> parts.any { it.reading != null } }
     // On a TV, a word link that goes away should leave the remote on the line's first tool. If the link stays,
@@ -3483,9 +3483,18 @@ private fun LineSheet(index: Int, state: UiState, actions: ScreenActions, onDism
                     )
                 }
                 LineAction(
-                    if (saved) R.string.lyrics_line_saved else R.string.lyrics_save_line, if (saved) R.drawable.ic_bookmark_added else R.drawable.ic_bookmark,
-                    selected = saved
+                    if (saved != null) R.string.lyrics_line_saved else R.string.lyrics_save_line, if (saved != null) R.drawable.ic_bookmark_added else R.drawable.ic_bookmark,
+                    selected = saved != null
                 ) { actions.onToggleSavedLine(index) }
+                if (saved != null && !saved.timed && saved.line == null) {
+                    val cue = state.lyricLines.getOrNull(index)
+                    if (cue != null && cue.heard) {
+                        LineAction(R.string.lyrics_use_line_time, R.drawable.ic_timer) {
+                            actions.onUseLineTime(saved, index, cue)
+                            onDismiss()
+                        }
+                    }
+                }
             }
             if (explanation != null) {
                 // Used up for now, it says so; failed, it can be asked again from its button.

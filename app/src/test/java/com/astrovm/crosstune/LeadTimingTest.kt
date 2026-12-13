@@ -218,4 +218,22 @@ class LeadTimingTest {
         prefs.edit().putString("video_timing", JSONObject().put(RecordingKey.of(song), -300_001L).toString()).commit()
         assertNull(store.load(song))
     }
+
+    @Test fun loadMostRecentPrefersTheLatestValidKeyAmongCandidates() {
+        val store = LeadStore(prefs)
+        val withLength = song.copy(lengthMs = 62_000)
+        val other = song.copy(lengthMs = 90_000)
+        assertNull(store.loadMostRecent(withLength, song))
+        store.save(withLength, 10_000)
+        store.save(other, 5_000)
+        assertEquals(10_000L, store.loadMostRecent(withLength, song))
+        store.save(song, 12_000)
+        assertEquals(12_000L, store.loadMostRecent(withLength, song))
+        // An out-of-range newer entry is ignored in favor of the last valid one.
+        val raw = JSONObject(prefs.getString("video_timing", "{}") ?: "{}")
+        raw.remove(RecordingKey.of(withLength))
+        raw.put(RecordingKey.of(withLength), 300_001L)
+        prefs.edit().putString("video_timing", raw.toString()).commit()
+        assertEquals(12_000L, store.loadMostRecent(withLength, song))
+    }
 }

@@ -289,13 +289,14 @@ internal class PracticeCards(
     }
 
     private fun lineWindow(line: SavedLine, state: Following?): LineWindow =
-        LineWindow.of(line, lead = if (state?.video == true) line.leadMs else 0L)
+        LineWindow.of(line, lead = store.leadFor(line, state))
 
     /**
      * False when [app] stopped short in [song] before [line] ends, see [stoppedAt]: it would stop inside the line, and the
      * line be heard cut and then again from the player. So is a line from a little before where it stopped, as apps round.
      */
     private fun reaches(app: String?, song: MusicMetadata, state: Following?, line: SavedLine): Boolean {
+        if (state?.ad == true) return true
         val stop = app?.let { stoppedAt[it to song] } ?: return true
         val window = lineWindow(line, state)
         return window.start < stop - LineWindow.SEEK_SLACK_MS && window.end <= stop
@@ -310,7 +311,7 @@ internal class PracticeCards(
     }
 
     private fun fits(state: Following?, line: SavedLine): Boolean =
-        state == null || lineWindow(line, state).within(state.durationMs) != null
+        state == null || state.ad || lineWindow(line, state).within(state.durationMs) != null
 
     private fun pauseOthers(targets: List<NativeTarget>, chosen: Pair<String?, Int>?, song: MusicMetadata, line: SavedLine) {
         targets.filter { it.key != chosen }.forEach { target ->
@@ -341,11 +342,8 @@ internal class PracticeCards(
      */
     private suspend fun playLine(target: NativeTarget, song: MusicMetadata, line: SavedLine, explicit: Boolean, following: () -> Following?): Boolean {
         val app = target.app
-        // What the app plays may end before the line does, as TIDAL's 30 s preview without an account: it's paused at its end, before it goes on to its next song.
-        val window = lineWindow(line, following()).within(following()?.durationMs)
-            ?: return notThere(target, song, wantsSound(line, explicit))
-        val (reached, playing) = reachAsAsked(target, song, line, window, explicit, following)
-        val at = reached ?: return notThere(target, song, playing)
+        val (reached, playing) = reachAsAsked(target, song, line, explicit, following)
+        val (at, window) = reached ?: return notThere(target, song, playing)
         // The card says the line plays before the sound comes out. A listener can already hear it
         // while the card still says it is loading, if the sound is let out first.
         if (playing) setSound(line, LineSound.PLAYING)
@@ -360,16 +358,18 @@ internal class PracticeCards(
         }
     }
 
+    private data class Reached(val at: Long, val window: LineWindow)
+
     /**
-     * Gets [target] to [window]. Checks the visible side again after readiness changes.
+     * Gets [target] to [line]. Checks the visible side again after readiness changes.
      * Returns where it arrived and whether it was asked to play.
      */
-    private suspend fun reachAsAsked(target: NativeTarget, song: MusicMetadata, line: SavedLine, window: LineWindow, explicit: Boolean, following: () -> Following?): Pair<Long?, Boolean> {
+    private suspend fun reachAsAsked(target: NativeTarget, song: MusicMetadata, line: SavedLine, explicit: Boolean, following: () -> Following?): Pair<Reached?, Boolean> {
         val playing = wantsSound(line, explicit)
-        val reached = reach(target, song, window, playing, following)
+        val reached = reach(target, song, line, playing, following)
         val wanted = wantsSound(line, explicit)
         if (reached == null || playing == wanted) return reached to playing
-        return reach(target, song, window, wanted, following) to wanted
+        return reach(target, song, line, wanted, following) to wanted
     }
 
     private fun rememberControl(target: NativeTarget, playing: Boolean, works: Boolean) {
@@ -399,12 +399,12 @@ internal class PracticeCards(
     }
 
     /**
-     * Sends [app] to [window] and has it [play] there, or pause, once it's ready: following the song, able to move, and not in
+     * Sends [target] to [line] and has it [play] there, or pause, once it's ready: following the song, able to move, and not in
      * an ad. Then waits for it to say it's at the line, as asked; where it said it was, or nowhere when it doesn't in
      * [LineWindow.SEEK_WAIT_MS], or says it stopped short of it, see [LineWindow.stoppedShort]: TIDAL at its preview's
      * end has nowhere else to go. One that falls out on the way, as YouTube Music errs, and comes back is asked once more.
      */
-    private suspend fun reach(target: NativeTarget, song: MusicMetadata, window: LineWindow, play: Boolean, following: () -> Following?): Long? = target.clockPhase("reach_result") {
+    private suspend fun reach(target: NativeTarget, song: MusicMetadata, line: SavedLine, play: Boolean, following: () -> Following?): Reached? = target.clockPhase("reach_result") {
         val source = target.source
         val app = target.app
         val sent = sentPlaces.getOrPut(target.key) { SentPlaces() }
@@ -412,17 +412,28 @@ internal class PracticeCards(
         val result = withTimeoutOrNull(LineWindow.SEEK_WAIT_MS) {
             var asks = 0
             var wasReady = false
+            var window = LineWindow.of(line, lead = 0)
             var at: Long? = null
             // When it was last sent, on the app's clock, so a report from before isn't taken as its answer, and the places it was since.
             var sentAt = 0L
             val was = mutableListOf<PlaybackClock>()
             while (at == null) {
                 val latest = following()
-                target.clockSample("reach", window, latest)
                 val ready = latest?.takeIf { it.canSeek && !it.ad }
-                if (ready != null && !wasReady && asks < ASKS) {
+                val seek = ready?.takeIf { !wasReady && asks < ASKS }
+                if (seek != null) {
+                    // An ad may report the previous video's ID and duration. Use the recording we actually seek.
+                    val actual = playableWindow(song, line, seek)
+                    if (actual == null) {
+                        reason = "outside_recording"
+                        return@withTimeoutOrNull null
+                    }
+                    window = actual
+                }
+                target.clockSample("reach", window, latest)
+                if (seek != null) {
                     sentAt = now()
-                    was += sent.lately(app, sentAt) + ready.clock
+                    was += sent.lately(app, sentAt) + seek.clock
                     sent.note(app, window.start, sentAt)
                     nativeSound = NativeSound(song, target)
                     target.clockNote("seek_request") {
@@ -435,7 +446,7 @@ internal class PracticeCards(
                     source.playPause(song, play, app)
                     asks++
                 } else if (asks > 0) {
-                    if (ready != null && ready.clock.atMs >= sentAt && window.stoppedShort(ready.clock, was)) {
+                    if (ready != null && window.stoppedShort(ready.clock, sentAt, was)) {
                         step("${app ?: "the app"} stopped at ${ready.clock.positionMs} ms, short of the line")
                         stoppedShort(app, song, ready.clock.positionMs)
                         reason = "stopped_short"
@@ -449,10 +460,15 @@ internal class PracticeCards(
                 delay(SOUND_CHECK_MS)
             }
             reason = "at_line"
-            at
+            Reached(at, window)
         }
         target.clockVerdict("reach_result", if (result != null) "reached" else "not_reached", reason)
         result
+    }
+
+    private fun playableWindow(song: MusicMetadata, line: SavedLine, ready: Following): LineWindow? {
+        if (!reaches(ready.appPackage, song, ready, line)) return null
+        return lineWindow(line, ready).within(ready.durationMs)
     }
 
     /**
@@ -549,7 +565,7 @@ internal class PracticeCards(
             put("reason", reason)
             put("window_start_ms", line.startMs ?: JSONObject.NULL)
             put("window_end_ms", line.endMs ?: JSONObject.NULL)
-            put("lead_ms", line.leadMs)
+            put("lead_ms", store.leadFor(line, match.following))
             clock(match.following, at)
         }
     }

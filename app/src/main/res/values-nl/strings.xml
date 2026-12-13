@@ -370,6 +370,7 @@
     <string name="lyrics_stop_repeating">Stoppen met herhalen</string>
     <string name="lyrics_save_line">Regel bewaren</string>
     <string name="lyrics_line_saved">Bewaard</string>
+    <string name="lyrics_use_line_time">Deze timing gebruiken</string>
     <string name="lyrics_word_failed">Kon de betekenis nu niet vinden.</string>
     <string name="lyrics_word_unknown">Geen woordenboekvermelding voor dit woord.</string>
     <string name="lyrics_word_modern">Oude spelling van %1$s</string>

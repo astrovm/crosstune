@@ -371,6 +371,7 @@
     <string name="lyrics_stop_repeating">Smetti di ripetere</string>
     <string name="lyrics_save_line">Salva riga</string>
     <string name="lyrics_line_saved">Salvata</string>
+    <string name="lyrics_use_line_time">Usa questo tempo</string>
     <string name="lyrics_word_failed">Impossibile trovare il significato ora.</string>
     <string name="lyrics_word_unknown">Nessuna voce di dizionario per questa parola.</string>
     <string name="lyrics_word_modern">Grafia antica di %1$s</string>

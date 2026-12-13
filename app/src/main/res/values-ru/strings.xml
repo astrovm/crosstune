@@ -370,6 +370,7 @@
     <string name="lyrics_stop_repeating">Больше не повторять</string>
     <string name="lyrics_save_line">Сохранить строку</string>
     <string name="lyrics_line_saved">Сохранено</string>
+    <string name="lyrics_use_line_time">Использовать это время</string>
     <string name="lyrics_word_failed">Сейчас не удалось найти значение.</string>
     <string name="lyrics_word_unknown">Для этого слова нет словарной статьи.</string>
     <string name="lyrics_word_modern">Старое написание слова %1$s</string>

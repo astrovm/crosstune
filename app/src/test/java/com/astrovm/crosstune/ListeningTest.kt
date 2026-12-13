@@ -4717,9 +4717,10 @@ class ListeningTest {
         opened: String? = "video:demo",
         appPackage: String? = null,
         appLengthMs: Long? = null,
+        lyricsSeconds: Int? = 52,
     ): FakePlayback {
         listeningAlong(hearing)
-        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":52,"syncedLyrics":"$synced"}]""" else "{}") }
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") """[{"trackName":"Demo","artistName":"Band","duration":$lyricsSeconds,"syncedLyrics":"$synced"}]""" else "{}") }
         val song = MusicMetadata("Demo", "Band", recordingId = opened)
         val phone = FakePlayback().apply {
             access = true
@@ -4994,9 +4995,108 @@ class ListeningTest {
     }
 
     @Test
-    fun theSameVideoPausedMovedAndNamedOnlyLaterKeepsItsLead() {
+    fun aVideoLengthOnACardIsNotTheLengthOfTheWordsOnAnotherVideo() {
+        videoWithWords(FakeHearing(), permission = false, durationMs = 230_000, lyricsSeconds = null)
+        waitForText("Demo two")
+        composeRule.runOnIdle { controllerModel().toggleSavedLine(1) }
+        val store = SavedLinesStore(prefs())
+        val card = store.load().single()
+        assertEquals(230_000L, card.lengthMs)
+        val edit = MusicMetadata(card.title, card.artist, recordingId = "video:other", lengthMs = 220_000)
+        val playing = Following(PlaybackClock(0, 0), "Video", canSeek = true, video = true, recording = edit.recordingId, durationMs = edit.lengthMs)
+        LeadStore(prefs()).save(edit, 20_000)
+        assertEquals(20_000L, store.leadFor(card, playing))
+    }
+
+    @Test
+    fun aVideoNamedAfterAHandCorrectionRestoresItsOriginalLeadOnReset() {
+        val phone = videoLinedUp(FakeHearing(), recording = null, matchId = "reference")
+        val playing = checkNotNull(phone.playing.value)
+        val video = MusicMetadata("Demo", "Band", recordingId = "$YOUTUBE:demo", lengthMs = playing.durationMs)
+        val leads = LeadStore(prefs())
+        composeRule.runOnIdle { controllerModel().nudgeSync(2_000) }
+        composeRule.runOnIdle { phone.playing.value = playing.copy(recording = video.recordingId) }
+        composeRule.waitForIdle()
+        val corrected = checkNotNull(leads.load(video))
+        assertEquals(12_000.0, corrected.toDouble(), 1_000.0)
+        composeRule.runOnIdle { controllerModel().resetSync() }
+        composeRule.waitForIdle()
+        assertEquals(corrected - 2_000, leads.load(video))
+    }
+
+    @Test
+    fun anAudioAppsLengthOnACardWithoutLyricsLengthStillBoundsVideoLeads() {
+        videoWithWords(FakeHearing(), permission = false, video = false, durationMs = 230_000, lyricsSeconds = null)
+        waitForText("Demo two")
+        composeRule.runOnIdle { controllerModel().toggleSavedLine(1) }
+        val card = SavedLinesStore(prefs()).load().single()
+        assertEquals(230_000L, card.lengthMs)
+        assertFalse(card.videoLength)
+    }
+
+    @Test
+    fun zeroLyricsDurationFallsBackToTheVideosOwnLength() {
+        videoWithWords(FakeHearing(), permission = false, durationMs = 230_000, lyricsSeconds = 0)
+        waitForText("Demo two")
+        composeRule.runOnIdle { controllerModel().toggleSavedLine(1) }
+        val card = SavedLinesStore(prefs()).load().single()
+        assertEquals(230_000L, card.lengthMs)
+        assertTrue(card.videoLength)
+    }
+
+    @Test
+    fun aLateVideoNameAfterASwitchKeepsEarlierAppsResetLeadAndRestoresItsOwnLength() {
         val hearing = FakeHearing()
-        val phone = videoWithWords(hearing, recording = null, opened = "$YOUTUBE:demo", appPackage = YOUTUBE)
+        val phone = videoLinedUp(hearing, opened = "$YOUTUBE:demo", matchId = "reference")
+        val firstSong = checkNotNull(controllerModel().uiState.lyricsFor)
+        val leads = LeadStore(prefs())
+        val firstOriginal = checkNotNull(leads.load(firstSong))
+        composeRule.runOnIdle { controllerModel().nudgeSync(2_000) }
+        composeRule.waitForIdle()
+        // Switch to another app playing an unnamed video, line it up with a known Shazam length, correct it, then let it name itself.
+        val secondPlaying = Following(PlaybackClock(20_000, SystemClock.elapsedRealtime()), "NewPipe", canSeek = true, appPackage = NEWPIPE, video = true, durationMs = 90_000)
+        composeRule.runOnIdle { phone.playing.value = secondPlaying }
+        waitUntil(TIMEOUT_MS) { hearing.listens == 4 }
+        hearIntro(phone, hearing, 0..2, leadMs = 25_000, lengthMs = 52_000, listened = 3, matchId = "reference")
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        composeRule.runOnIdle { controllerModel().nudgeSync(2_000) }
+        composeRule.waitForIdle()
+        val secondVideo = MusicMetadata("Demo", "Band", recordingId = "$NEWPIPE:late", lengthMs = 90_000)
+        composeRule.runOnIdle { phone.playing.value = checkNotNull(phone.playing.value).copy(recording = secondVideo.recordingId) }
+        composeRule.waitForIdle()
+        val secondCorrected = checkNotNull(leads.load(secondVideo))
+        assertEquals(52_000L, leads.placedInMs(secondVideo))
+        // Reset restores both the first video's original lead and the second video's original lead with its placedInMs.
+        composeRule.runOnIdle { controllerModel().resetSync() }
+        composeRule.waitForIdle()
+        assertEquals(firstOriginal, leads.load(firstSong))
+        assertEquals(secondCorrected - 2_000, leads.load(secondVideo))
+        assertEquals(52_000L, leads.placedInMs(secondVideo))
+    }
+
+    @Test
+    fun aNonVideoAppPlayingAnotherRecordingDoesNotSaveALateVideoLead() {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, video = false, opened = "audio:opened", recording = "audio:other")
+        waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
+        hearIntro(phone, hearing, 0..2)
+        waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
+        val other = MusicMetadata("Demo", "Band", recordingId = "audio:other", lengthMs = 62_000)
+        assertNull(LeadStore(prefs()).load(other))
+    }
+
+    @Test
+    fun theSameVideoPausedMovedAndNamedOnlyLaterKeepsItsLead() = practiceAfterLateName("$YOUTUBE:demo")
+
+    @Test
+    fun aVideoNamedAfterOpeningTheWordsWithoutAnIdKeepsItsOwnIntroForPractice() = practiceAfterLateName(null)
+
+    @Test
+    fun aVideoNamedAfterOpeningAnotherLinkKeepsItsOwnIntroForPractice() = practiceAfterLateName("$YOUTUBE:other")
+
+    private fun practiceAfterLateName(opened: String?) {
+        val hearing = FakeHearing()
+        val phone = videoWithWords(hearing, recording = null, opened = opened, appPackage = YOUTUBE)
         waitUntil(TIMEOUT_MS) { hearing.listens == 1 }
         hearIntro(phone, hearing, 0..2)
         waitUntil(TIMEOUT_MS) { !controllerModel().uiState.listeningAlong }
@@ -5015,6 +5115,24 @@ class ListeningTest {
             assertTrue(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following).timingKnown)
         }
         assertEquals(3, hearing.listens)
+        phone.obeys = true
+        composeRule.runOnIdle {
+            controllerModel().toggleSavedLine(1)
+            controllerModel().startPractice()
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        val saved = SavedLinesStore(prefs()).load().single()
+        assertEquals("Demo two", saved.text)
+        assertEquals(10_000.0, saved.leadMs.toDouble(), 1_000.0)
+        assertEquals(listOf(10_000L + saved.leadMs), phone.seeks.toList())
+        val song = checkNotNull(controllerModel().uiState.lyricsFor)
+        val leads = LeadStore(prefs())
+        if (opened == "$YOUTUBE:demo") {
+            assertEquals(saved.leadMs, leads.load(song))
+        } else {
+            assertNull(leads.load(song))
+            assertEquals(saved.leadMs, leads.load(song.copy(recordingId = "$YOUTUBE:demo", lengthMs = 62_000)))
+        }
     }
 
     @Test
@@ -6212,6 +6330,31 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { controllerModel().uiState.savedLines.single().leadMs in 9_000..11_000 }
         assertEquals(controllerModel().uiState.savedLines, SavedLinesStore(prefs()).load())
         assertTrue(TimingLog.lastMinute(), Regex("lead -?\\d+ from hearing at").containsMatchIn(TimingLog.lastMinute()))
+    }
+
+    @Test
+    fun practiceAfterRestartUsesTheOpenVideoEvenWhenTheCardWasSavedFromAnother() {
+        val first = MusicMetadata("Demo", "Band", recordingId = "$YOUTUBE:demo")
+        val live = first.copy(recordingId = "$YOUTUBE:live")
+        LeadStore(prefs()).apply {
+            save(first, 3_000)
+            save(live, 8_000)
+        }
+        SavedLinesStore(prefs()).toggle(SavedLine("Demo two", title = "Demo", artist = "Band", translation = "Dos",
+            startMs = 10_000, endMs = 15_000, leadMs = 3_000, app = YOUTUBE))
+        val phone = FakePlayback().apply {
+            access = true
+            obeys = true
+            playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = false), "YouTube",
+                canSeek = true, appPackage = YOUTUBE, video = true, durationMs = 90_000, recording = live.recordingId)
+        }
+        MainActivity.playbackFactory = { phone }
+        launch()
+        click("${string(R.string.saved_practice)}, ${string(R.string.practice_due, 1)}")
+        click(string(R.string.practice_all_songs))
+        // Practice checks the session on a timer. Let the paused main looper run those checks.
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        assertEquals(listOf(18_000L), phone.seeks.toList())
     }
 
     @Test
@@ -8955,6 +9098,31 @@ class ListeningTest {
         // The dictionary reads 君 as くん here; ChatGPT puts it right.
         waitUntil(TIMEOUT_MS) { readingShown("きみ") }
         assertFalse(readingShown("くん"))
+    }
+
+    @Test
+    fun choosingTheSecondChorusTimesTheOldCardAndKeepsItsReviews() {
+        // As saved before 2.30, with no timestamp or record of which chorus was kept.
+        val old = """[{"text":"君","title":"Demo","artist":"Band","reading":"きみ","byHand":true,"ruby":[["君","きみ","user"]],
+            "interval":8,"ease":220,"step":1,"due":555,"reviews":{"listen":{"interval":7,"ease":180,"step":1,"due":777}},
+            "translation":"You","explanation":"A friend."}]"""
+        prefs().edit().putString("saved_lines", old).commit()
+        val before = SavedLinesStore(prefs()).load().single()
+        val chorus = listOf("After dark", "君", "Before dawn")
+        val lines = chorus + chorus
+        wordsOf(lines.mapIndexed { i, text -> "[00:${10 + 5 * i}.00] $text" }.joinToString("\\n"), (chorus + "" + chorus).joinToString("\\n"))
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricLines.size == lines.size }
+        assertFalse(SavedLinesStore(prefs()).load().single().timed)
+        composeRule.onAllNodesWithTag(LYRIC_LINE_TAG)[4].performSemanticsAction(SemanticsActions.OnLongClick)
+        waitForText("Use this timing")
+        click("Use this timing")
+        val kept = SavedLinesStore(prefs()).load().single()
+        assertEquals(30_000L, kept.startMs)
+        assertEquals(35_000L, kept.endMs)
+        assertEquals(35_000L, kept.nextMs)
+        assertEquals(SavedRepeat.of(lines, 4, 1, 2), kept.repeat)
+        assertEquals(before, kept.copy(startMs = null, endMs = null, nextMs = null, lengthMs = null, artworkUrl = null, repeat = null))
+        assertEquals(kept, controllerModel().uiState.savedLines.single())
     }
 
     @Test

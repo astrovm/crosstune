@@ -23,9 +23,12 @@ internal data class LineWindow(val start: Long, val end: Long) {
      * the song's start, where YouTube Music sits while it loads. None says it went anywhere. A real place short of the line
      * does, so the app needn't be waited for.
      */
-    fun stoppedShort(clock: PlaybackClock, was: List<PlaybackClock>): Boolean =
-        !clock.playing && clock.positionMs in SEEK_SLACK_MS..<start - SEEK_SLACK_MS &&
+    fun stoppedShort(clock: PlaybackClock, sentAt: Long, was: List<PlaybackClock>): Boolean {
+        // A report made before the seek can arrive after it.
+        if (clock.atMs < sentAt) return false
+        return !clock.playing && clock.positionMs in SEEK_SLACK_MS..<start - SEEK_SLACK_MS &&
             was.none { clock.positionMs in it.positionMs - SEEK_SLACK_MS..it.positionAt(clock.atMs) + SEEK_SLACK_MS }
+    }
 
     /** The app has played the line out. */
     fun over(position: Long) = position >= end
@@ -36,6 +39,7 @@ internal data class LineWindow(val start: Long, val end: Long) {
      * Unchanged when the length isn't known.
      */
     fun within(lengthMs: Long?): LineWindow? {
+        if (end <= start) return null
         val last = lengthMs?.takeIf { it > 0 }?.minus(END_GUARD_MS) ?: return this
         return if (start >= last) null else copy(end = minOf(end, last))
     }
@@ -58,7 +62,7 @@ internal data class LineWindow(val start: Long, val end: Long) {
             val start = (line.startMs ?: 0L) + lead
             // The next line sits that same lead later in the video.
             val next = line.nextMs?.plus(lead)
-            return LineWindow(start, playedUntil(start, (line.endMs ?: 0L) + lead, next))
+            return LineWindow(start.coerceAtLeast(0L), playedUntil(start, (line.endMs ?: 0L) + lead, next))
         }
 
         /**

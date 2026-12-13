@@ -370,6 +370,7 @@
     <string name="lyrics_stop_repeating">Nicht mehr wiederholen</string>
     <string name="lyrics_save_line">Zeile speichern</string>
     <string name="lyrics_line_saved">Gespeichert</string>
+    <string name="lyrics_use_line_time">Diese Zeit übernehmen</string>
     <string name="lyrics_word_failed">Konnte die Bedeutung gerade nicht finden.</string>
     <string name="lyrics_word_unknown">Kein Wörterbucheintrag für dieses Wort.</string>
     <string name="lyrics_word_modern">Alte Schreibung von %1$s</string>

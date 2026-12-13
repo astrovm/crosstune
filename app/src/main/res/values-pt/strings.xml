@@ -370,6 +370,7 @@
     <string name="lyrics_stop_repeating">Parar de repetir</string>
     <string name="lyrics_save_line">Salvar linha</string>
     <string name="lyrics_line_saved">Salva</string>
+    <string name="lyrics_use_line_time">Usar este tempo</string>
     <string name="lyrics_word_failed">Não foi possível achar o significado agora.</string>
     <string name="lyrics_word_unknown">Nenhuma entrada de dicionário para esta palavra.</string>
     <string name="lyrics_word_modern">Grafia antiga de %1$s</string>

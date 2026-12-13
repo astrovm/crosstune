@@ -3878,7 +3878,9 @@ internal class MainViewModel(
     }
 
     /** How long the recording the words are timed for is, when they're timed and say. */
-    private val wordsMs get() = found?.lengthMs?.takeIf { foundLines.isNotEmpty() }
+    private val wordsMs get() = wordsLength()?.takeIf { foundLines.isNotEmpty() }
+
+    private fun wordsLength(): Long? = found?.lengthMs
 
     private fun learnGap(app: Following, shown: MusicMetadata, heard: Heard.Song) {
         val match = heard.matchId ?: return
@@ -5049,8 +5051,14 @@ internal class MainViewModel(
         // Gone on to another video of the song, or to another app, it's heard and lined up again, as a new play
         // would be: how far the last one was ahead, where the song was heard in it and where its lines were heard
         // sung, by its clock, say nothing of this one.
+        val wasUnnamed = leadPlay?.second == null
         if (playing?.let(::playsAnother) == true) switchedPlay()
         playing?.durationMs?.takeIf { it > 0 }?.let { playerLengthMs = it }
+        // A video can first name itself after we finished listening or correcting by hand. A switch above clears the previous lead.
+        if (wasUnnamed && playing?.recording != null) {
+            handGap = handGap?.let { hand -> hand.copy(leads = hand.leads.map { if (it.here) it.copy(app = playing) else it }) }
+            appLeadMs?.let { keepLead(song, playing, it) }
+        }
         playing?.clock?.let(::noteClock)
         // Listening by itself only lines up what the app plays: once it plays this no more, there's
         // nothing for it, and the microphone would hear the room, as between two songs.
@@ -5347,10 +5355,17 @@ internal class MainViewModel(
      * recording the words were opened for, with how long the recording Shazam placed the song in to learn it was, [lengthMs].
      */
     private fun keepLead(song: MusicMetadata, app: Following, lead: Long, lengthMs: Long? = leadLengthMs) {
-        if (!keptFor(song, app)) return
+        if (!keptFor(song, app)) {
+            // A link or an unnamed song can open the words before the player identifies its own video.
+            lateVideo(song, app)?.let { leadStore.save(it, lead, lengthMs) }
+            return
+        }
         leadStore.save(song, lead, lengthMs)
         if (app.video) leadSavedLines(song, app.appPackage, lead)
     }
+
+    private fun lateVideo(song: MusicMetadata, app: Following): MusicMetadata? =
+        if (app.video && app.recording != null) MusicMetadata(song.title, song.artist, recordingId = app.recording, lengthMs = app.durationMs) else null
 
     /** Back from Android's settings, where following music apps may have just been allowed. */
     fun refreshFollowing() {
@@ -5956,7 +5971,8 @@ internal class MainViewModel(
      * it's kept for, even once the app stopped, and followed again while that play goes on; not once another plays.
      */
     private fun putLeadBack(song: MusicMetadata, lead: HandLead) {
-        keepLead(song, lead.app, lead.ms, leadStore.placedInMs(song))
+        val stored = if (keptFor(song, lead.app)) song else lateVideo(song, lead.app)
+        keepLead(song, lead.app, lead.ms, stored?.let(leadStore::placedInMs))
         if (!lead.here) return
         appLeadMs = lead.ms
         leadTiming = LeadTiming()
@@ -6124,6 +6140,13 @@ internal class MainViewModel(
         uiState = uiState.copy(savedLines = savedLinesStore.toggle(line))
     }
 
+    /** A card kept before repeats were recorded. The chosen line must still be on this song's sheet. */
+    fun useLineTime(saved: SavedLine, index: Int, cue: LyricLine) {
+        if (uiState.savedLine(cue.text) != saved || !cue.heard) return
+        if (uiState.lyricLines.getOrNull(index) != cue) return
+        uiState = uiState.copy(savedLines = savedLinesStore.timed(saved.timedAt(index)))
+    }
+
     /**
      * The lines of a song chosen to learn: lines [add] of the words shown kept, each with what helps
      * read it, and [remove] let go; then, when asked to [practise], the song's practised on its own.
@@ -6167,10 +6190,14 @@ internal class MainViewModel(
         val lines = uiState.lyricLines
         val kept = atOccurrence(wordLines(), index)
         val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return kept.copy(artworkUrl = uiState.lyricsFor?.artworkUrl)
+        // A correction can put the opening before zero. Save only the part the player can reach.
+        val from = start.coerceAtLeast(0L)
         // Timed again, it stays with the app it was kept from, when none follows the words now.
         val app = appFollowing
+        val (lengthMs, videoLength) = recordingLength(app)
         return kept.copy(
-            startMs = start, endMs = endOf(lines, index), nextMs = nextStart(lines, index), lengthMs = recordingLength(),
+            startMs = from, endMs = endOf(lines, index).coerceAtLeast(from + 1),
+            nextMs = nextStart(lines, index)?.takeIf { it > from }, lengthMs = lengthMs, videoLength = videoLength,
             heardFor = timedHearing.takeIf { uiState.lyricsTimedByEar },
             leadMs = appLeadMs?.takeIf { app?.video == true } ?: leadMs.takeIf { app == null } ?: 0L,
             app = app?.appPackage ?: this.app, artworkUrl = uiState.lyricsFor?.artworkUrl ?: artworkUrl
@@ -6193,10 +6220,14 @@ internal class MainViewModel(
     }
 
     /**
-     * How long the recording these words were timed on lasts. The words say, when they do. Otherwise
-     * the app that was playing them, when it says a real length. 0 is not one.
+     * How long the recording these words were timed on lasts, and whether that came only from a playing video.
+     * The words say, when they do. Otherwise the app that was playing them, when it says a real length. 0 is not one.
      */
-    private fun recordingLength(): Long? = found?.lengthMs?.takeIf { it > 0 } ?: appFollowing?.durationMs?.takeIf { it > 0 }
+    private fun recordingLength(app: Following?): Pair<Long?, Boolean> {
+        wordsLength()?.let { return it to false }
+        val duration = app?.durationMs?.takeIf { it > 0 } ?: return null to false
+        return duration to app.video
+    }
 
     /**
      * Lines of [song] kept are read as its lines are now, put right, but for what the user put right in
@@ -6295,12 +6326,13 @@ internal class MainViewModel(
     private fun movedSavedLine(saved: SavedLine, was: SavedLine, moved: SavedLine, script: Script?): SavedLine {
         // Bounds are one edit: mixing an old end with a newer start can reverse the window.
         val timing = if (saved.startMs == was.startMs && saved.endMs == was.endMs && saved.nextMs == was.nextMs) moved else saved
+        val length = if (saved.lengthMs == was.lengthMs) moved else saved
         val replacement = saved.copy(
             text = moved.text, reading = moved.reading, romanized = moved.romanized, ruby = moved.ruby,
             readByHand = false, typed = moved.typed, readWith = moved.readWith, repeat = moved.repeat,
             translation = if (saved.translation == was.translation) moved.translation else saved.translation,
             startMs = timing.startMs, endMs = timing.endMs, nextMs = timing.nextMs, heardFor = timing.heardFor,
-            lengthMs = if (saved.lengthMs == was.lengthMs) moved.lengthMs else saved.lengthMs,
+            lengthMs = length.lengthMs, videoLength = length.videoLength,
             leadMs = if (saved.leadMs == was.leadMs) moved.leadMs else saved.leadMs,
             app = if (saved.app == was.app) moved.app else saved.app,
             artworkUrl = if (saved.artworkUrl == was.artworkUrl) moved.artworkUrl else saved.artworkUrl

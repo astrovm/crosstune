@@ -61,7 +61,8 @@ class PracticeCardsTest {
     @Volatile private var cardsThread: Thread? = null
     private val cardsExecutor = Executors.newSingleThreadExecutor { Thread(it, "practice-cards").also { made -> cardsThread = made } }
     private val scope = CoroutineScope(SupervisorJob() + cardsExecutor.asCoroutineDispatcher() + CoroutineExceptionHandler { _, error -> crashed.compareAndSet(null, error) })
-    private val store = SavedLinesStore(ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("practice-cards", Context.MODE_PRIVATE))
+    private val preferences = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("practice-cards", Context.MODE_PRIVATE)
+    private val store = SavedLinesStore(preferences)
 
     @After
     fun stop() {
@@ -116,8 +117,8 @@ class PracticeCardsTest {
     private fun cards(
         source: PlaybackSource? = playback, songLoadMs: Long = MainViewModel.LOAD_SONG_MS, player: FakeLinePlayer? = this.player,
         now: () -> Long = { System.currentTimeMillis() }, matcher: ExactMatcher = ExactMatcher(sites.client(), "AR"), traitStore: AppTraitsStore = traits, cardScope: CoroutineScope = scope,
-        state: MutableState<UiState> = screen
-    ) = Cards(PracticeCards(state, cardScope, source, matcher, store, traitStore, { 1_000_000L }, now, songLoadMs = songLoadMs, newPlayer = player?.let { made -> { made } }, clockLog = PracticeClockLog(true)), onItsThread = cardScope === scope)
+        state: MutableState<UiState> = screen, saved: SavedLinesStore = store
+    ) = Cards(PracticeCards(state, cardScope, source, matcher, saved, traitStore, { 1_000_000L }, now, songLoadMs = songLoadMs, newPlayer = player?.let { made -> { made } }, clockLog = PracticeClockLog(true)), onItsThread = cardScope === scope)
 
     /** YouTube Music having the demo song, 3:20 long, as its video "demo0000000". */
     private fun youTubeHasTheSong() {
@@ -423,6 +424,53 @@ class PracticeCardsTest {
         cards.replay()
         waitFor("the line was played and paused") { playback.plays == listOf(false, true, false) && practice?.sound == LineSound.PLAYED }
         assertEquals(listOf(10_000L, 10_000L), playback.seeks)
+    }
+
+    @Test
+    fun onlyTheMatchingVideoGetsTheLeadWhenThePlayerNamesItByLength() {
+        val app = MusicService.SPOTIFY.packageName
+        val recording = RecordingKey.playing(app, null, 220_000)
+        val video = Following(PlaybackClock(0, 0), "Video", canSeek = true, appPackage = app, video = true, recording = recording, durationMs = 220_000)
+        val line = keptFromSpotify.copy(leadMs = 2_000)
+        LeadStore(preferences).save(MusicMetadata(line.title, line.artist, recordingId = recording), -1_000)
+        assertEquals(-1_000L, store.leadFor(line, video))
+        assertEquals(0L, store.leadFor(line, null))
+        assertEquals(0L, store.leadFor(line, video.copy(video = false)))
+        assertEquals(0L, store.leadFor(line, video.copy(recording = RecordingKey.playing(app, null, 230_000))))
+        assertEquals(0L, store.leadFor(line.copy(artist = "Someone else"), video))
+    }
+
+    @Test
+    fun twoVideosInOneAppKeepTheirOwnIntrosAcrossPracticeSessions() {
+        val app = MusicService.SPOTIFY.packageName
+        val first = MusicMetadata("Demo", "Band", recordingId = RecordingKey.playing(app, "first", 200_000))
+        val second = first.copy(recordingId = RecordingKey.playing(app, "second", 200_000), lengthMs = 200_000)
+        ShadowLog.setLoggable(PracticeClockLog.TAG, Log.DEBUG)
+        LeadStore(preferences).apply {
+            save(first, 3_000)
+            save(second, 8_000)
+        }
+        keep(keptFromSpotify.copy(leadMs = 2_000))
+        fun seek(recording: String?, expected: Long, appPackage: String = app) {
+            playing(video = true)
+            playback.playing.value = checkNotNull(playback.playing.value).copy(recording = recording, appPackage = appPackage)
+            playback.seeks.clear()
+            val reopened = SavedLinesStore(preferences)
+            val fresh = mutableStateOf(UiState(savedLines = reopened.load()))
+            val cards = cards(state = fresh, saved = reopened)
+            cards.start(null, before = null)
+            waitFor("the video reached the line") { fresh.value.practice?.sound == LineSound.PLAYED }
+            assertEquals(listOf(expected), playback.seeks)
+            val candidate = ShadowLog.getLogsForTag(PracticeClockLog.TAG).map { JSONObject(it.msg) }.last { it.getString("event") == "candidate" }
+            assertEquals(expected - 10_000, candidate.getLong("lead_ms"))
+            cards.release()
+        }
+        seek(first.recordingId, 13_000)
+        seek(second.recordingId, 18_000)
+        seek("unknown", 10_000)
+        seek(null, 12_000)
+        seek(null, 10_000, "another.app")
+        seek(first.recordingId, 13_000)
     }
 
     @Test
@@ -2094,6 +2142,150 @@ class PracticeCardsTest {
     }
 
     @Test
+    fun practiceSeeksTheVideoThatStartsAfterTheAd() {
+        val first = MusicMetadata("Demo", "Band", recordingId = "$ytMusic:first", lengthMs = 62_000)
+        val second = first.copy(recordingId = "$ytMusic:second", lengthMs = 67_000)
+        LeadStore(preferences).apply {
+            save(first, 3_000)
+            save(second, 8_000)
+        }
+        keep(line().copy(lengthMs = 52_000), types = hearIt)
+        appPlays(ytMusic, positionMs = 0)
+        val flow = playback.appPlaying.getValue(ytMusic)
+        val ad = checkNotNull(flow.value).copy(video = true, recording = first.recordingId, durationMs = first.lengthMs, ad = true)
+        flow.value = ad
+        ShadowLog.setLoggable(PracticeClockLog.TAG, Log.DEBUG)
+        cards().start(null, before = null)
+        waitFor("the card sees the ad") { ShadowLog.getLogsForTag(PracticeClockLog.TAG).any { JSONObject(it.msg).getString("event") == "card_clock" } }
+        assertTrue(playback.seeks.isEmpty())
+        flow.value = ad.copy(ad = false, recording = second.recordingId, durationMs = second.lengthMs)
+        waitFor("the song is sent to the line") { playback.seeks.isNotEmpty() }
+        assertEquals(listOf(18_000L), playback.seeks.toList())
+        waitFor("the song plays to the end of the line") { traits.of(ytMusic).works && practice?.sound == LineSound.PLAYED }
+        val play = ShadowLog.getLogsForTag(PracticeClockLog.TAG).map { JSONObject(it.msg) }.first { it.optString("phase") == "play" }
+        assertEquals(18_000L, play.getLong("window_start_ms"))
+        assertEquals(23_000L + MainViewModel.LINE_TAIL_MS, play.getLong("window_end_ms"))
+    }
+
+    @Test
+    fun anAdsShortDurationCannotRuleOutTheSongAndTheSongsOwnLimitStillApplies() {
+        youTubeHasTheSong()
+        keep(line())
+        appPlays(ytMusic, positionMs = 0)
+        val song = checkNotNull(playback.playing.value)
+        ShadowLog.setLoggable(PracticeClockLog.TAG, Log.DEBUG)
+        val cards = cards()
+        fun afterAd(duration: Long) {
+            playback.playing.value = song.copy(ad = true, durationMs = 5_000)
+            val seen = ShadowLog.getLogsForTag(PracticeClockLog.TAG).size
+            cards.start(null, before = null)
+            waitFor("the card waits through the short ad") {
+                ShadowLog.getLogsForTag(PracticeClockLog.TAG).drop(seen).any { JSONObject(it.msg).getString("event") == "card_clock" } || practice?.video != null
+            }
+            assertNull(practice?.video)
+            playback.playing.value = song.copy(durationMs = duration)
+        }
+        afterAd(60_000)
+        waitFor("the full recording reached the line") { practice?.sound == LineSound.PLAYED }
+        assertEquals(listOf(10_000L), playback.seeks.toList())
+        cards.stop()
+        afterAd(8_000)
+        waitForThePlayer()
+        assertEquals(listOf(10_000L), playback.seeks.toList())
+        val result = ShadowLog.getLogsForTag(PracticeClockLog.TAG).map { JSONObject(it.msg) }.last { it.getString("event") == "reach_result" }
+        assertEquals("outside_recording", result.getString("reason"))
+    }
+
+    @Test
+    fun practiceChecksBothLimitsOfTheLeadForNamedAndUnnamedVideos() {
+        val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
+        val video = Following(PlaybackClock(0, 0), "Video", canSeek = true, video = true, recording = song.recordingId, durationMs = 62_000)
+        val line = line().copy(lengthMs = 52_000)
+        for ((lead, expected) in listOf(-8_001L to 0L, -8_000L to -8_000L, 18_000L to 18_000L, 18_001L to 0L)) {
+            LeadStore(preferences).save(song, lead)
+            assertEquals(expected, store.leadFor(line, video))
+            assertEquals(expected, store.leadFor(line.copy(leadMs = lead), video.copy(recording = null)))
+        }
+        assertEquals(18_001L, store.leadFor(line, video.copy(durationMs = null)))
+        assertEquals(18_001L, store.leadFor(line.copy(lengthMs = null), video))
+    }
+
+    @Test
+    fun theMostRecentVideoCorrectionAppliesWhetherItCameWithTheLengthOrWithoutIt() {
+        val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
+        val video = Following(PlaybackClock(0, 0), "Video", canSeek = true, video = true, recording = song.recordingId, durationMs = 62_000)
+        val card = line().copy(lengthMs = 52_000)
+        val leads = LeadStore(preferences)
+        leads.save(song.copy(lengthMs = video.durationMs), 10_000)
+        leads.save(song, 12_000)
+        assertEquals(12_000L, store.leadFor(card, video))
+        leads.save(song.copy(lengthMs = video.durationMs), 11_000)
+        leads.save(song.copy(lengthMs = 90_000), 5_000)
+        assertEquals(11_000L, store.leadFor(card, video))
+        assertEquals(5_000L, store.leadFor(card, video.copy(durationMs = 90_000)))
+        assertEquals(12_000L, store.leadFor(card, video.copy(durationMs = null)))
+    }
+
+    @Test
+    fun aCardWithOnlyTheVideoLengthKeepsALongIntroWithinTheUnknownLengthLimits() {
+        val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
+        val video = Following(PlaybackClock(0, 0), "Video", canSeek = true, video = true, recording = song.recordingId, durationMs = 230_000)
+        val card = line().copy(lengthMs = video.durationMs)
+        for ((lead, expected) in listOf(20_000L to 20_000L, 60_000L to 60_000L, 60_001L to 0L, -8_000L to -8_000L, -8_001L to 0L)) {
+            LeadStore(preferences).save(song, lead)
+            assertEquals(expected, store.leadFor(card, video))
+            assertEquals(expected, store.leadFor(card.copy(leadMs = lead), video.copy(recording = null)))
+        }
+    }
+
+    @Test
+    fun aCardWithVideoLengthKeepsAndUpdatesItsFlagAcrossRetiming() {
+        val song = MusicMetadata("Demo", "Band", recordingId = "video:other")
+        val video = Following(PlaybackClock(0, 0), "Video", canSeek = true, video = true, recording = song.recordingId, durationMs = 220_000)
+        val initial = line().copy(lengthMs = 230_000, videoLength = true)
+        store.toggle(initial)
+        // Retiming without a new length keeps both the stored length and videoLength flag.
+        store.timed(initial.copy(lengthMs = null, videoLength = false), again = true)
+        val kept = store.load().single()
+        assertEquals(230_000L, kept.lengthMs)
+        assertTrue(kept.videoLength)
+        for ((lead, expected) in listOf(60_000L to 60_000L, 60_001L to 0L, -2_000L to -2_000L, -2_001L to 0L)) {
+            LeadStore(preferences).save(song, lead)
+            assertEquals(expected, store.leadFor(kept, video))
+        }
+        // Retiming with a known lyric length clears videoLength.
+        store.timed(initial.copy(lengthMs = 230_000, videoLength = false), again = true)
+        val known = store.load().single()
+        assertFalse(known.videoLength)
+        LeadStore(preferences).save(song, 20_000L)
+        assertEquals(0L, store.leadFor(known, video))
+    }
+
+    @Test
+    fun practiceRejectsAnImpossibleVideoLead() {
+        val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
+        LeadStore(preferences).save(song, -27_000)
+        keep(line(lead = 3_000).copy(lengthMs = 52_000))
+        playing(video = true)
+        playback.playing.value = checkNotNull(playback.playing.value).copy(recording = song.recordingId, durationMs = 62_000)
+        cards().start(null, before = null)
+        waitFor("practice seeks the video") { playback.seeks.isNotEmpty() }
+        assertEquals(listOf(10_000L), playback.seeks.toList())
+    }
+
+    @Test
+    fun practiceClipsAnOpeningLineWhenAValidLeadIsNegative() {
+        val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
+        LeadStore(preferences).save(song, -8_000)
+        keep(line(start = 5_000).copy(lengthMs = 52_000))
+        playing(video = true)
+        playback.playing.value = checkNotNull(playback.playing.value).copy(recording = song.recordingId, durationMs = 62_000)
+        cards().start(null, before = null)
+        waitFor("practice seeks the opening") { playback.seeks.isNotEmpty() }
+        assertEquals(listOf(0L), playback.seeks.toList())
+    }
+
+    @Test
     fun anAppInAnAdIsNotSentToTheLineUntilTheAdIsOver() {
         youTubeHasTheSong()
         keep(line(), types = hearIt)
@@ -2348,6 +2540,19 @@ class PracticeCardsTest {
         shows { it.copy(savedLines = listOf(line("Past it in the video", start = 22_000, lead = 4_000).copy(endMs = 26_000, nextMs = 26_500))) }
         cards.start(null, before = null)
         waitFor("the line past the stop in the video falls back") { player.shown.size > shown }
+        cards.stop()
+        // The ad doesn't say which recording will follow. Check the previous stop once the video returns.
+        ShadowLog.setLoggable(PracticeClockLog.TAG, Log.DEBUG)
+        val before = player.shown.size
+        val video = checkNotNull(flow.value)
+        flow.value = video.copy(ad = true)
+        cards.start(null, before = null)
+        waitFor("the short video waits for the ad") {
+            ShadowLog.getLogsForTag(PracticeClockLog.TAG).any { JSONObject(it.msg).getString("event") == "card_clock" } || player.shown.size > before
+        }
+        assertEquals(before, player.shown.size)
+        flow.value = video
+        waitFor("the line still past the stop falls back") { player.shown.size > before }
         assertEquals(listOf(43_270L), playback.seeks.toList())
     }
 
