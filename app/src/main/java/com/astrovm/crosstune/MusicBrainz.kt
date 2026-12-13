@@ -281,7 +281,7 @@ internal class MusicBrainz(
                         turn.waitFor(maxOf(busyFor(response), again))
                         null
                     }
-                    !response.isSuccessful -> throw IOException("MusicBrainz returned ${response.code}")
+                    !response.isSuccessful -> throw ServiceApis.ServiceException(response.code)
                     else -> JSONObject(response.body.stringAtMost())
                 }
             }

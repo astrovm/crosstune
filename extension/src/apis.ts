@@ -492,14 +492,16 @@ export class Apis {
   async spotifyIds(title: string, artist: string): Promise<string[]> {
     const answer = await this.postJson(LISTENBRAINZ_SPOTIFY_IDS, [{ artist_name: artist, release_name: "", track_name: title }]);
     if (!Array.isArray(answer)) throw new Unreachable("Not a list");
-    return list(obj(answer[0])?.["spotify_track_ids"]).map(str).filter((id) => id.trim() !== "");
+    const ids = obj(answer[0])?.["spotify_track_ids"];
+    if (!Array.isArray(ids)) throw new Unreachable("Missing Spotify track IDs");
+    return ids.map(str).filter((id) => id.trim() !== "");
   }
 
   /** A Spotify song's name, artist and length, from its embed page, which anyone can read; null when it's gone. */
   async spotifySong(id: string): Promise<{ metadata: Metadata; url: string; isMusicVideo: boolean | undefined } | null> {
     const url = `https://open.spotify.com/track/${id}`;
     const reply = await this.fetcher(spotifyEmbedUrl("track", id));
-    if (reply.status === 404) return null;
+    if (reply.status === 404 || reply.status === 410) return null;
     if (!reply.ok) throw new ServiceRefused(reply.status, new URL(reply.url).hostname);
     const item = spotifyItem(reply.text, "track");
     if (item === null) throw new Unreachable("Unreadable Spotify embed page");
