@@ -65,6 +65,8 @@ internal data class SavedLine(
     val readWith: Int? = null,
     /** Which copy of the same words was kept, even when none of them had times yet. */
     val repeat: SavedRepeat? = null,
+    /** The recording and words whose singing gave this time, so it can change as the hearing is refined. */
+    val heardFor: String? = null,
 ) {
     /** It as the card of kind [id], with that card's schedule in the place of the first kind's. */
     fun forType(id: String): SavedLine {
@@ -176,6 +178,12 @@ internal data class SavedLine(
 
     /** Whether it can be practised: it has a reading or a meaning to recall, or a sound to recall it by. */
     val practisable get() = translation != null || reading != null || timed
+
+    /** Adopt a correction without changing this card's reading, side or review schedule. */
+    fun withTimingFrom(line: SavedLine) = copy(
+        startMs = line.startMs, endMs = line.endMs, nextMs = line.nextMs, lengthMs = line.lengthMs ?: lengthMs,
+        leadMs = line.leadMs, app = line.app ?: app, artworkUrl = artworkUrl ?: line.artworkUrl, repeat = line.repeat, heardFor = line.heardFor
+    )
 
     fun isSame(other: SavedLine) = text == other.text && title == other.title && artist == other.artist
 
@@ -375,7 +383,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
                 json.interval(), json.optInt("ease", START_EASE), json.optInt("step"), json.optLong("due"), json.time("start"), json.time("end"), json.time("next"), json.span("length"), json.optLong("lead"), json.text("app"), json.text("artwork"),
                 json.text("line"), json.ruby(), json.optBoolean("byHand"), json.text("typed"), json.reviews(),
                 readWith = (json.opt(READ_WITH) as? Int)?.takeIf { it > 0 },
-                repeat = json.repeat()
+                repeat = json.repeat(), heardFor = json.text("heardFor")
             )
         })
     }
@@ -428,13 +436,13 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
 
     /**
      * Puts timing, the app and the cover on [line], kept before without them, or [again] over its timing, for the next time it's practised.
+     * A correction to [heardFor] only replaces a time still from that hearing when we write it.
      * A length it already has stays when the new timing has none, so a later look at the words does not forget the recording.
      */
-    fun timed(line: SavedLine, again: Boolean = false): List<SavedLine> = update(line) {
-        if (again || !it.timed) it.copy(
-            startMs = line.startMs, endMs = line.endMs, nextMs = line.nextMs, lengthMs = line.lengthMs ?: it.lengthMs,
-            leadMs = line.leadMs, app = line.app ?: it.app, artworkUrl = it.artworkUrl ?: line.artworkUrl, repeat = line.repeat
-        ) else it
+    fun timed(line: SavedLine, again: Boolean = false, heardFor: String? = null, legacy: SavedLine? = null): List<SavedLine> = update(line) {
+        val fromHere = heardFor != null && it.heardFor == heardFor
+        val replace = again || fromHere || it == legacy
+        if (!it.timed || replace) it.withTimingFrom(line) else it
     }
 
     /** Keeps each line kept as the first of [changes] as the second, practised as far as it had been. */
@@ -475,7 +483,7 @@ internal class SavedLinesStore(private val preferences: SharedPreferences) {
                 JSONObject().put("text", line.text).put("reading", line.reading).put("romanized", line.romanized)
                     .put("translation", line.translation).put("title", line.title).put("artist", line.artist)
                     .put("explanation", line.explanation).put("interval", line.interval).put("ease", line.ease).put("step", line.step).put("due", line.due)
-                    .put("start", line.startMs).put("end", line.endMs).put("next", line.nextMs).put("length", line.lengthMs).put("lead", line.leadMs).put("app", line.app)
+                    .put("heardFor", line.heardFor).put("start", line.startMs).put("end", line.endMs).put("next", line.nextMs).put("length", line.lengthMs).put("lead", line.leadMs).put("app", line.app)
                     .put("artwork", line.artworkUrl).put("line", line.line).put("typed", line.typed)
                     .put("ruby", line.ruby?.let { parts -> JSONArray(parts.map { part -> JSONArray().put(part.text).put(part.reading ?: JSONObject.NULL).also { array -> part.by?.let { array.put(it.key) } } }) })
                     .apply { if (line.readByHand) put("byHand", true) }

@@ -659,10 +659,10 @@ internal class HeardSongs(private val cache: LookupCache) {
         return HeardStretch(json.getLong("from"), json.getLong("to"), (0 until words.length()).map { words.getJSONArray(it).let { word -> word.getString(0) to word.getLong(1) } })
     }
 
-    /** Other words for the song are other lines, so they're heard again. */
-    private fun keyOf(song: MusicMetadata, words: String) = RecordingKey.of(song) + "\u0000" + words.hashCode().toString(16)
-
     companion object {
+        /** Other words for the song are other lines, so they're heard again. */
+        fun keyOf(song: MusicMetadata, words: String) = RecordingKey.of(song) + "\u0000" + words.hashCode().toString(16)
+
         /**
          * Half an hour heard: a song up to 15 minutes long heard through twice, as hearing stops there, so
          * none of it is lost. Hearing a longer one stops here too. The oldest go first.
