@@ -13,8 +13,14 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# The Compose compiler plugin's package name, which Renovate's matchPackageNames reads.
-KOTLIN = "org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin"
+# The Compose compiler plugin as Renovate sees it, by the selector that reads each value.
+KOTLIN = {
+    "matchPackageNames": "org.jetbrains.kotlin.plugin.compose:org.jetbrains.kotlin.plugin.compose.gradle.plugin",
+    "matchDepNames": "org.jetbrains.kotlin.plugin.compose",
+    "matchManagers": "gradle",
+    "matchDatasources": "maven",
+    "matchFileNames": "build.gradle.kts",
+}
 
 
 def config() -> dict:
@@ -22,12 +28,12 @@ def config() -> dict:
 
 
 def matches_one(pattern: str, name: str) -> bool:
-    """One of Renovate's patterns: "*" is every name, /.../ (with flags) a regular expression, anything else a glob."""
+    """One of Renovate's patterns: "*" is every name, /.../ or /.../i a regular expression, anything else a glob."""
     if pattern == "*":
         return True
-    regex = re.fullmatch(r"/(.+)/([a-z]*)", pattern)
+    regex = re.fullmatch(r"/(.+)/(i?)", pattern)
     if regex:
-        return re.search(regex.group(1), name, re.IGNORECASE if "i" in regex.group(2) else 0) is not None
+        return re.search(regex.group(1), name, re.IGNORECASE if regex.group(2) else 0) is not None
     return fnmatch.fnmatchcase(name.lower(), pattern.lower())
 
 
@@ -43,6 +49,19 @@ def only_by_name(rule: dict) -> bool:
     return not any(k.startswith(("match", "exclude")) and k != "matchPackageNames" for k in rule)
 
 
+def for_kotlin(rule: dict) -> bool | None:
+    """Whether the rule applies to the Compose compiler plugin, or None when that depends on the update itself."""
+    if any(k.startswith(("match", "exclude")) and k not in KOTLIN for k in rule):
+        return None
+    return all(matches(rule[k], value) for k, value in KOTLIN.items() if k in rule)
+
+
+def last_for_kotlin(rules: list[dict], key: str) -> int | None:
+    """The rule that gives Kotlin its `key`: Renovate applies the rules in order, so the last one that may apply."""
+    setting = [i for i, rule in enumerate(rules) if key in rule and for_kotlin(rule) is not False]
+    return setting[-1] if setting else None
+
+
 def version(text: str) -> tuple[int, ...]:
     """The numbers a version starts with: 2.4.21-RC is (2, 4, 21)."""
     found = re.match(r"\d+(?:\.\d+)*", text)
@@ -53,17 +72,16 @@ def version(text: str) -> tuple[int, ...]:
 class KotlinTest(unittest.TestCase):
     def test_kotlin_waits_in_a_pr_of_its_own_below_what_codeql_reads(self):
         rules = config().get("packageRules", [])
-        holds = [i for i, rule in enumerate(rules) if matches(rule.get("matchPackageNames", []), KOTLIN) and "allowedVersions" in rule]
-        self.assertEqual(1, len(holds), "no Renovate rule holds Kotlin back")
-        rule = rules[holds[0]]
-        self.assertTrue(only_by_name(rule), "the Kotlin rule leaves some updates out")
-        self.assertEqual("kotlin", rule.get("groupName"), "Kotlin updates join the grouped PR")
-        # A later rule that sets a group for Kotlin too would put it back in that group.
-        later = [
-            r for r in rules[holds[0] + 1:]
-            if only_by_name(r) and matches(r.get("matchPackageNames", ["*"]), KOTLIN) and ("groupName" in r or "groupSlug" in r)
-        ]
-        self.assertEqual([], later, "a later rule moves Kotlin to another group")
+        # A rule that depends on the update (its type, its current version, ...) leaves some Kotlin updates out.
+        hold, group, slug = (last_for_kotlin(rules, key) for key in ("allowedVersions", "groupName", "groupSlug"))
+        self.assertIsNotNone(hold, "no Renovate rule holds Kotlin back")
+        self.assertIs(True, for_kotlin(rules[hold]), "the Kotlin rule leaves some updates out")
+        self.assertIsNotNone(group, "Kotlin updates join the grouped PR")
+        self.assertIs(True, for_kotlin(rules[group]), "the Kotlin group leaves some updates out")
+        self.assertEqual("kotlin", rules[group]["groupName"], "Kotlin updates join another group")
+        # A slug set after the name would put Kotlin's PR on that branch.
+        self.assertTrue(slug is None or slug <= group, "a later rule moves Kotlin to another branch")
+        rule = rules[hold]
         cap = re.fullmatch(r"<(\d+(?:\.\d+)+)", rule["allowedVersions"])
         self.assertIsNotNone(cap, f"not an upper limit: {rule['allowedVersions']}")
         built = re.search(r'id\("org\.jetbrains\.kotlin\.plugin\.compose"\) version "([^"]+)"', (ROOT / "build.gradle.kts").read_text(encoding="utf-8"))
@@ -83,10 +101,10 @@ class GemsTest(unittest.TestCase):
 
     def test_each_play_gem_has_one_version(self):
         gemfile = (ROOT / ".github/play/Gemfile").read_text(encoding="utf-8")
-        gems = re.findall(r"""^\s*gem\s+(["'])([^"']+)\1(?:\s*,\s*(["'])([^"']*)\3)?""", gemfile, re.MULTILINE)
+        gems = re.findall(r"""^\s*gem[\s(]+(["'])([^"']+)\1(?:\s*,\s*(["'])([^"']*)\3)?""", gemfile, re.MULTILINE)
         self.assertTrue(gems, "the Gemfile names no gem")
         # Without one, Renovate runs `bundler lock --update GEM`, and Bundler takes the newest release, however new.
-        self.assertEqual([], [name for _, name, _, pin in gems if not re.fullmatch(r"\d+(\.\d+)+", pin)])
+        self.assertEqual([], [name for _, name, _, pin in gems if not re.fullmatch(r"(=\s*)?\d+(\.\d+)+", pin)])
 
 
 if __name__ == "__main__":
