@@ -2,6 +2,8 @@
 // same two names are the same song here and there. Left out: what only the app's fallbacks need
 // (loose matching for queues, kanji, names in another script, covers).
 
+import { str } from "./json.ts";
+
 const leadingArticle = /^the\s+/i;
 const artistSeparator = /\s*(?:,|&|\+|\/|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b)\s*/i;
 const marks = /\p{M}+/gu;
@@ -12,7 +14,7 @@ const wordSplit = /[^a-z0-9]+/;
 const conjunction = /\s+(?:and|y|und|et)\s+/i;
 
 /** A guest credited in the title, as "(feat. Emel)", which some services leave out. */
-const featuring = /\s*[(（\[［]\s*(?:feat|ft|featuring)\b[^()（）\[\]［］]*[)）\]］](?!\p{M})|(?<![\p{Nd}\s])\s+(?:feat|ft|featuring)\.?\s[^()（）\[\]［］]*?(?=\s*[(（\[［]|$)/giu;
+const featuring = /\s*[(（\[［]\s*(?:feat|ft|featuring)\b[^()（）\[\]［］]*[)）\]］](?!\p{M})|(?<![\p{Nd}\s])\s+(?:feat|ft|featuring)\.?\s+([^()（）\[\]［］]*?)(?=\s*[(（\[［]|$)/giu;
 
 const EDITION_WORDS = String.raw`original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)`;
 /** The song a film or show opens, ends or plays it in, or its soundtrack. */
@@ -40,25 +42,49 @@ const recordings = [
   ["remix", /^(?:remix\b|リミックス|리믹스|混音)|\bremix(?:\s+(?:version|edit|ver))?$/u],
   ["karaoke", /^(?:karaoke\b|ktv\b|カラオケ|伴唱|卡拉ok|노래방)/u],
   ["instrumental", /^(?:(?:instrumental|inst|off\s+vocal)\b|伴奏|オフ・?[ボヴ]ーカル|インスト|纯音乐|純音樂|인스트)/u],
-  ["acoustic", /^(?:acoustic\b|ac[uú]stic[oa]\b|unplugged\b|弾き語り|アコースティック|アンプラグド|어쿠스틱)/u],
+  ["acoustic", /^(?:acoustic\b|ac[uú]stic[oa]\b|弾き語り|アコースティック|어쿠스틱)/u],
   ["cover", /^(?:cover\b|カバー|カヴァー|翻唱|커버|歌ってみた)|\bcover$/u],
 ] as const;
 
-function recordingNotes(name: string): Set<string> {
+const livePrefix = /^(?:live\b|en vivo\b|ao vivo\b|en directo\b|ライブ|ライヴ|라이브|現場|现场)\s*/u;
+const unplugged = /^(?:(?:mtv )?unplugged\b|アンプラグド|언플러그드)/u;
+
+const concertAlbum = /^(?:mtv unplugged\b|unplugged(?:$| in .)|live (?:at|in|from) )/u;
+const liveAlbum = /^(?:live(?: ver(?:sion)?)?|en vivo|ao vivo|ライ[ブヴ](?:バージョン)?|現場版|现场版|라이브(?:버전)?)$/u;
+
+function recordingNotes(name: string, song?: string): Set<string> {
   const notes = new Set<string>();
-  for (const match of name.normalize("NFKC").toLowerCase().matchAll(recordingTags)) {
-    const tag = match.slice(1).join("").trim().replace(/^(?:live\b|en vivo\b|ao vivo\b|en directo\b|ライブ|라이브|現場|现场)\s*/u, "");
-    const take = recordings.find(([, pattern]) => pattern.test(tag));
+  const text = name.normalize("NFKC").toLowerCase();
+  const album = text.trim();
+  // "Live" on "Live" can be a single named after the song.
+  let concert = song !== undefined && (concertAlbum.test(album) || (liveAlbum.test(album) && !same(album, bareTitle(song))));
+  for (const match of text.matchAll(recordingTags)) {
+    const label = match.slice(1).join("").trim();
+    const tag = label.replace(livePrefix, "");
+    const arrangement = tag.replace(unplugged, "").trim();
+    const take = recordings.find(([, pattern]) => pattern.test(arrangement));
     if (take) notes.add(take[0]);
+    else if (arrangement !== tag || (tag !== label && /^(?:$|at |from |in |ver\b|version\b|session\b)/u.test(tag))) concert = true;
   }
+  // A live remix belongs to the remix. Unplugged on its own is a concert.
+  if (concert && notes.size === 0) notes.add("live");
   return notes;
 }
 
-/** The extension has the link's title, but no store lookup for its album. */
-export function anotherAlbumTake(album: string, title: string): boolean {
-  const takes = recordingNotes(album);
-  const requested = recordingNotes(title);
-  return [...takes].some((take) => !requested.has(take));
+/** A row must say the take the source album names, even if both titles are plain. */
+export function anotherAlbumTake(album: string, title: string, sourceAlbum?: string, candidate?: string): boolean {
+  const onSource = recordingNotes(str(sourceAlbum), title);
+  const requested = new Set([...recordingNotes(title), ...onSource]);
+  const found = new Set([...recordingNotes(str(candidate)), ...recordingNotes(album, candidate ?? title)]);
+  return requested.has("live") !== found.has("live") || [...found].some((take) => !requested.has(take)) || [...onSource].some((take) => !found.has(take));
+}
+
+/** A recording label can move from the album to the title, or from the title to the album. */
+export function sameRecording(title: string, candidate: string, album: string, sourceAlbum?: string): boolean {
+  if (anotherAlbumTake(album, title, sourceAlbum, candidate)) return false;
+  const release = (name: string, song: string) => recordingNotes(name, song).has("live") ? name + " Live Unplugged" : name;
+  return sameVersion(title, candidate, release(album, candidate)) ||
+    (recordingNotes(str(sourceAlbum), title).size > 0 && sameVersion(candidate, title, release(str(sourceAlbum), title)));
 }
 
 /** What a name adds at its end, in brackets or after a dash: "(2018 Remix)", "[Live]", " - Remastered". */
@@ -75,7 +101,7 @@ export function words(title: string): Set<string> {
 }
 
 /** Leave the recording labels intact, including ones that also say when it was remastered. */
-export function withoutFeaturing(title: string): string {
+export function withoutFeaturing(title: string, keepRecording = true): string {
   // Styled letters can occupy two positions in the title. Keep the original offsets of the words we read.
   const starts: number[] = [];
   const read = title.replace(/(?![a-z])[\p{L}．]/giu, (letter, at: number) => {
@@ -93,7 +119,10 @@ export function withoutFeaturing(title: string): string {
   let from = 0;
   for (const match of read.matchAll(featuring)) {
     kept += title.slice(from, original(match.index));
-    from = original(match.index + match[0].length);
+    const guest = str(match[1]);
+    const dash = /\s+[-–—－]\s/u.exec(guest);
+    const suffix = keepRecording && dash !== null && recordingNotes(guest.slice(dash.index)).size !== 0 ? guest.length - dash.index : 0;
+    from = original(match.index + match[0].length - suffix);
   }
   return kept + title.slice(from);
 }
@@ -103,11 +132,11 @@ export function withoutFeaturing(title: string): string {
  * "Song (Live; 2013 Remaster)" and "Song - Stereo MC's Remix" are other recordings, so they keep
  * their tags.
  */
-export function withoutEditionTag(title: string): string {
+export function withoutEditionTag(title: string, keepRecording = true): string {
   let stripped = title;
   // "Song - 2012 Remaster (Mono)" has two, and a title that's only a tag is left as it is.
   for (;;) {
-    const unfeatured = withoutFeaturing(stripped);
+    const unfeatured = withoutFeaturing(stripped, keepRecording);
     const tag = editionTag.exec(unfeatured)?.[0] ?? "";
     if ([...words(tag)].some((word) => OTHER_RECORDING.has(word))) return unfeatured;
     const shorter = unfeatured.replace(editionTag, "");

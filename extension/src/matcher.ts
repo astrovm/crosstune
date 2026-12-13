@@ -14,7 +14,7 @@ import {
 } from "./apis.ts";
 import { Unreachable } from "./http.ts";
 import { num, obj, objects, str, type Obj } from "./json.ts";
-import { anotherAlbumTake, artists, creditsArtist, sameVersion, wholeArtist } from "./names.ts";
+import { artists, creditsArtist, sameRecording, sameVersion, wholeArtist } from "./names.ts";
 import { serviceFor, searchQuery, type ItemType, type Metadata, type Service } from "./services.ts";
 
 /** What looking for something came to: found, not there, or no answer, e.g. offline, which says neither. */
@@ -77,8 +77,9 @@ function sameArtist(metadata: Metadata, name: string): boolean {
   return [...artists(name)].some((artist) => wanted.has(artist));
 }
 
-function matches(metadata: Metadata, name: string, artist: string, album = ""): boolean {
-  if (!sameVersion(metadata.title, name, album)) return false;
+function matches(metadata: Metadata, name: string, artist: string, album?: string): boolean {
+  const named = album === undefined ? sameVersion(metadata.title, name) : sameRecording(metadata.title, name, album, metadata.album);
+  if (!named) return false;
   if (metadata.type === "artist") return true;
   return sameArtist(metadata, artist);
 }
@@ -681,9 +682,8 @@ async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: stri
     const details = (columns[1] ?? "").split(" • ");
     const artist = isSong ? (details[0] ?? "") : (details[1] ?? "");
     // A song's album may say what version it is, "Song" on "… Remix".
-    const album = isSong ? (details[1] ?? "") : "";
+    const album = isSong ? str(details[1]) : undefined;
     if (!matches(metadata, name, artist === "" ? name : artist, album)) continue;
-    if (isSong && anotherAlbumTake(album, metadata.title)) continue;
     let url: string | undefined;
     if (isSong) {
       const id = str(obj(item["playlistItemData"])?.["videoId"]);

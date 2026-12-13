@@ -69,6 +69,13 @@ export function spotify(html: string, type: ItemType): Metadata | null {
   return type === "track" && lengthMs > 0 ? { title, artist, type, lengthMs } : { title, artist, type };
 }
 
+/** A Spotify track page can say "Artist · Album · Song · Year". Its embed only names the artists. */
+export function spotifyAlbum(html: string): string {
+  const description = /<meta property="og:description" content="([^"]*)"/i.exec(html)?.[1];
+  const [, album, kind] = decodeEntities(str(description)).split(" · ");
+  return kind === "Song" ? str(album).trim() : "";
+}
+
 /** How many songs Spotify's embed page lists at most. */
 const SPOTIFY_EMBED_SONGS = 100;
 
@@ -155,7 +162,8 @@ export function youtubeVideo(title: string, channel: string): Metadata | null {
   }
   // Topic channels title songs by name alone, so a dash there is part of it, e.g. "Song - Remastered 2011";
   // anywhere, a dash before only such a tag is.
-  const untagged = withoutEditionTag(raw);
+  // A recording after a guest, "Song feat. A - Remix", has no artist separator either.
+  const untagged = withoutEditionTag(raw, false);
   const tagOnly = untagged !== raw && !untagged.includes(" - ");
   const separator = channel.endsWith(" - Topic") || tagOnly ? -1 : artistSeparator(raw);
   if (separator <= 0) return { title: raw, artist: author, type: "track" };
@@ -247,6 +255,8 @@ export function appleMusic(answer: unknown, type: ItemType): Metadata | null {
   if (type === "track") {
     const length = num(result["trackTimeMillis"]);
     found = { title: str(result["trackName"]), artist, type, ...(length > 0 ? { lengthMs: length } : {}) };
+    const album = str(result["collectionName"]).trim();
+    if (album !== "") found.album = album;
   } else if (type === "album") {
     found = { title: removeSuffix(removeSuffix(str(result["collectionName"]), " - Single"), " - EP"), artist, type };
     const explicit = APPLE_EXPLICITNESS[str(result["collectionExplicitness"])];
@@ -284,7 +294,11 @@ export function deezer(answer: unknown, type: ItemType): Metadata | null {
     const value = json[key];
     if (typeof value === "string" && value.trim() !== "") found[key] = value.trim();
   }
-  if (type === "track" && length > 0) found.lengthMs = length * 1000;
+  if (type === "track") {
+    const album = str(obj(json["album"])?.["title"]).trim();
+    if (album !== "") found.album = album;
+    if (length > 0) found.lengthMs = length * 1000;
+  }
   return found;
 }
 

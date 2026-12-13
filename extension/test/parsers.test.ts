@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appleMusic, deezer, soundCloud, spotify, tidal, youtube } from "../src/parsers.ts";
+import { appleMusic, deezer, soundCloud, spotify, spotifyAlbum, tidal, youtube } from "../src/parsers.ts";
 import { fixture } from "./support.ts";
 
 test("a Spotify embed page names the song, its artist and its length", () => {
   assert.deepEqual(spotify(fixture("spotify-embed-track.html"), "track"), { title: "Never Gonna Give You Up", artist: "Rick Astley", type: "track", lengthMs: 213_573 });
+});
+
+test("a track page names Spotify's album, while the embed and music video do not identify a song release", () => {
+  const album = (description: string) => spotifyAlbum(`<meta property="og:description" content="${description}"/>`);
+  assert.equal(album("Tame Impala · Deadbeat · Song · 2025"), "Deadbeat");
+  assert.equal(album("Band ·  Hits &amp; More  · Song · 2025"), "Hits & More");
+  assert.equal(album("Ella Langley · Be Her · Music video · 2026"), "");
+  assert.equal(album("Band · Song · 2025"), "");
+  assert.equal(spotifyAlbum(fixture("spotify-embed-track.html")), "");
 });
 
 test("a Spotify album's embed page names its artist under its name", () => {
@@ -29,14 +38,32 @@ test("a page with nothing to read is no metadata", () => {
   assert.equal(tidal("<html></html>", "track"), null);
 });
 
+test("a dash after a guest can identify the recording in a video title", () => {
+  for (const title of ["Song feat. A - Live", "Song 𝐟𝐭. A - Remix"]) {
+    const song = { title, artist: "Band", type: "track" };
+    assert.deepEqual(youtube({ title, author_name: "Band" }), song);
+    assert.deepEqual(youtube({ title: "Band - " + title, author_name: "Label" }), song);
+  }
+});
+
 test("YouTube's title is cleaned of the video's decoration, and the channel is the artist", () => {
   const named = youtube(JSON.parse(fixture("youtube-oembed.json")));
   assert.equal(named?.title, "Never Gonna Give You Up");
   assert.equal(named?.artist, "Rick Astley");
+  assert.equal(named?.album, undefined);
 });
 
 test("Apple Music, Deezer, TIDAL and SoundCloud answers name the item", () => {
-  assert.equal(appleMusic(JSON.parse(fixture("itunes-lookup-song.json")), "track")?.title, "Never Gonna Give You Up");
+  const track = JSON.parse(fixture("itunes-lookup-song.json")).results[0];
+  assert.equal(appleMusic({ results: [track] }, "track")?.title, "Never Gonna Give You Up");
+  assert.equal(appleMusic({ results: [track] }, "track")?.album, "Whenever You Need Somebody");
+  assert.equal(appleMusic({ results: [{ ...track, collectionName: "  " }] }, "track")?.album, undefined);
+  assert.equal(appleMusic({ results: [{ ...track, collectionName: " Hits " }] }, "track")?.album, "Hits");
+  const song = JSON.parse(fixture("deezer-track.json"));
+  assert.equal(deezer({ ...song, duration: 0 }, "track")?.lengthMs, undefined);
+  assert.equal(deezer({ ...song, album: { title: "Hits" } }, "album")?.album, undefined);
+  assert.equal(deezer({ ...song, album: { title: " Hits " } }, "track")?.album, "Hits");
+  assert.equal(deezer({ ...song, album: { title: " " } }, "track")?.album, undefined);
   assert.deepEqual(deezer(JSON.parse(fixture("deezer-track.json")), "track"), { title: "Harder, Better, Faster, Stronger", artist: "Daft Punk", type: "track", lengthMs: 226_000 });
   assert.deepEqual(tidal(fixture("tidal-track.html"), "track"), { title: "Pleasant Relief", artist: "Afterhour Chillout", type: "track" });
   assert.deepEqual(soundCloud(JSON.parse(fixture("soundcloud-oembed.json")), "track"), { title: "Never Be Like You", artist: "Flume", type: "track" });

@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Apis } from "../src/apis.ts";
+import { decide } from "../src/destination.ts";
+import { linkFor } from "../src/links.ts";
+import { resolveMetadata } from "../src/resolver.ts";
 import { lookFor } from "../src/matcher.ts";
 import { anotherAlbumTake, withoutEditionTag, withoutFeaturing } from "../src/names.ts";
-import { internet } from "./support.ts";
+import { internet, spotifyAlbumEmbed, spotifyEmbed, type Answered } from "./support.ts";
 
 test("only the guest disappears, even beside a styled letter", () => {
   assert.equal(withoutFeaturing("𝐒𝐨𝐧𝐠 (𝐟𝐞𝐚𝐭. Guest)"), "𝐒𝐨𝐧𝐠");
@@ -44,8 +47,8 @@ test("a live note can name another recording and several notes must all agree", 
   assert.equal(anotherAlbumTake("Hits (2018 Remaster)", "Song"), false);
 });
 
-function row(album: string, videoId: string) {
-  const flexColumns = ["Live Forever", `AC/DC • ${album} • 1:30`].map((text) => ({
+function row(album: string, videoId: string, title = "Live Forever") {
+  const flexColumns = [title, album === "" ? "AC/DC" : `AC/DC • ${album} • 1:30`].map((text) => ({
     musicResponsiveListItemFlexColumnRenderer: { text: { runs: [{ text }] } },
   }));
   return { musicResponsiveListItemRenderer: { flexColumns, playlistItemData: { videoId } } };
@@ -69,4 +72,140 @@ test("a tagged album identifies another recording even when the row has a plain 
   assert.deepEqual(await opens("Live Forever (Remix)", studio, row("Hits (Remix)", "another0000")), {
     kind: "found", url: "https://music.youtube.com/watch?v=another0000",
   });
+});
+
+test("a guest before a spaced dash leaves the recording label and its spelling intact", () => {
+  for (const suffix of [" - Live", " - Remix", "  – Ｌｉｖｅ", "　－　Ｒｅｍｉｘ", " — Live (2019 Remaster)"]) {
+    for (const guest of ["feat. A", "ｆｔ． A-B", "𝐟𝐞𝐚𝐭. 𝐀"]) {
+      assert.equal(withoutFeaturing(`𝐒ｏｎｇ ${guest}${suffix}`), `𝐒ｏｎｇ${suffix}`);
+    }
+  }
+  assert.equal(withoutEditionTag("Song feat. A - Remix"), "Song - Remix");
+  assert.equal(withoutEditionTag("Song feat. A - Live"), "Song - Live");
+  assert.equal(withoutFeaturing("Song ft. A -B"), "Song");
+  assert.equal(withoutFeaturing("Song ft. A- B"), "Song");
+});
+
+const spotify = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
+const apple = "https://music.apple.com/us/album/song/1?i=2";
+const deezer = "https://www.deezer.com/track/14408104";
+const track = { trackName: "Live Forever", artistName: "AC/DC", trackTimeMillis: 90_000 };
+const instrumental = row("Hits (Instrumental)", "backing0000");
+const vocal = row("Hits", "vocals00000");
+
+function fromLink(url: string, source: Answered, rows: ReturnType<typeof row>[], target: "youtubemusic" | "youtube" = "youtubemusic") {
+  const search = { contents: { sectionListRenderer: { contents: [{ musicShelfRenderer: { contents: rows } }] } } };
+  const net = internet([
+    ["https://open.spotify.com/embed/track/", spotifyEmbed("Live Forever", "AC/DC", 90_000)],
+    [url === apple ? "https://itunes.apple.com/lookup" : url === deezer ? "https://api.deezer.com/track/" : spotify, source],
+    ["https://music.youtube.com/youtubei/v1/search", JSON.stringify(search)],
+  ]);
+  return decide(url, target, { fetch: net.fetch, country: "US" });
+}
+
+test("a plain title on an instrumental album opens its own take in either order", async () => {
+  const album = "Hits (Instrumental)";
+  for (const [url, answer] of [
+    [spotify, `<meta property="og:description" content="AC/DC · ${album} · Song · 2026"/>`],
+    [apple, JSON.stringify({ results: [{ ...track, collectionName: album }] })],
+    [deezer, JSON.stringify({ title: "Live Forever", artist: { name: "AC/DC" }, album: { title: album } })],
+  ] as const) {
+    for (const rows of [[vocal, instrumental], [instrumental, vocal], [instrumental]]) {
+      assert.deepEqual(await fromLink(url, answer, rows), { kind: "go", how: "exact", url: "https://music.youtube.com/watch?v=backing0000" }, url);
+    }
+    assert.deepEqual(await fromLink(url, answer, [instrumental], "youtube"), { kind: "go", how: "exact", url: "https://www.youtube.com/watch?v=backing0000" });
+    const onlyVocals = await fromLink(url, answer, [vocal]);
+    assert.ok(onlyVocals.kind === "go" && onlyVocals.how === "search");
+  }
+});
+
+test("when the track page gives no album, the embed still identifies the studio row", async () => {
+  for (const source of ["unreachable", { status: 403 }, "<html></html>", '<meta property="og:description" content="AC/DC · Song · 2026"/>']) {
+    assert.deepEqual(await fromLink(spotify, source, [instrumental, vocal]), { kind: "go", how: "exact", url: "https://music.youtube.com/watch?v=vocals00000" });
+  }
+});
+
+test("Unplugged identifies a concert, including a link that requests it as Live", async () => {
+  for (const album of ["Hits (Unplugged)", "Hits (アンプラグド)", "Hits (MTV Unplugged)", "MTV Unplugged in New York", "Hits (Unplugged in Tokyo)"]) {
+    const concert = row(album, "concert0000");
+    assert.deepEqual(await opens("Live Forever (Live)", vocal, concert), { kind: "found", url: "https://music.youtube.com/watch?v=concert0000" }, album);
+    assert.deepEqual(await opens("Live Forever", concert, vocal), { kind: "found", url: "https://music.youtube.com/watch?v=vocals00000" }, album);
+    assert.deepEqual(await fromLink(apple, JSON.stringify({ results: [{ ...track, collectionName: album }] }), [vocal, concert]),
+      { kind: "go", how: "exact", url: "https://music.youtube.com/watch?v=concert0000" });
+  }
+  for (const tag of ["Unplugged Remix", "Unplugged Karaoke", "アンプラグドリミックス", "Unplugged Instrumental"]) {
+    assert.deepEqual(await opens("Live Forever (Live)", row("Hits (" + tag + ")", "remix000000")), { kind: "missing" });
+  }
+  assert.deepEqual(await opens("Song (Live)", row("Live", "concert0000", "Song")), { kind: "found", url: "https://music.youtube.com/watch?v=concert0000" });
+  assert.deepEqual(await opens("Live", row("Live", "studio00000", "Live")), { kind: "found", url: "https://music.youtube.com/watch?v=studio00000" });
+  const unplugged = JSON.stringify({ results: [{ ...track, collectionName: "Hits (Unplugged)" }] });
+  assert.deepEqual(await fromLink(apple, unplugged, [vocal, row("Hits", "concert0000", "Live Forever (Live)")]), {
+    kind: "go", how: "exact", url: "https://music.youtube.com/watch?v=concert0000",
+  });
+});
+
+test("a release label can move to the title but cannot identify another song", async () => {
+  const tagged = { ...track, collectionName: "Hits (Instrumental)" };
+  const onApple = JSON.stringify({ results: [tagged] });
+  const named = row("Hits", "backing0000", "Live Forever (Instrumental)");
+  const wrong = row("Hits", "another0000", "Other Song (Instrumental)");
+  assert.deepEqual(await fromLink(apple, onApple, [wrong, named]), { kind: "go", how: "exact", url: "https://music.youtube.com/watch?v=backing0000" });
+  assert.deepEqual(await opens("Song (Live)", row("Hits (Unplugged)", "concert0000", "Song")), {
+    kind: "found", url: "https://music.youtube.com/watch?v=concert0000",
+  });
+  assert.deepEqual(await opens("Song (Live)", row("Hits (Unplugged)", "concert0000", "Other Song")), { kind: "missing" });
+  assert.deepEqual(await opens("Song (Live)", row("Hits (Live)", "concert0000", "Song (Remix)")), { kind: "missing" });
+  assert.deepEqual(await opens("Live Forever", row("", "plain000000")), { kind: "found", url: "https://music.youtube.com/watch?v=plain000000" });
+});
+
+test("the Spotify album reader only tolerates network failures", async () => {
+  await assert.rejects(fromLink(spotify, () => { throw new Error("broken request"); }, [vocal]), /broken request/);
+});
+
+test("only a Spotify song headed for a YouTube search needs the track page", async () => {
+  const track = linkFor(spotify);
+  const release = linkFor(spotify.replace("/track/", "/album/"));
+  assert.ok(track && release);
+  const item = { title: "Song", artist: "Band", type: "track" };
+  const embed = spotifyEmbed("Song", "Band");
+  for (const answer of [{ status: 403 }, "<html></html>"]) {
+    const net = internet([["https://open.spotify.com/embed/track/", embed], [spotify, answer]]);
+    assert.deepEqual(await resolveMetadata(track, net.fetch, new Apis(net.fetch, "US"), "youtube"), item);
+  }
+  const net = internet([
+    ["https://open.spotify.com/embed/track/", embed],
+    ["https://open.spotify.com/embed/album/", spotifyAlbumEmbed("Hits", "Band")],
+  ]);
+  const apis = new Apis(net.fetch, "US");
+  assert.deepEqual(await resolveMetadata(track, net.fetch, apis, "deezer"), item);
+  assert.equal((await resolveMetadata(release, net.fetch, apis, "youtubemusic"))?.title, "Hits");
+  const empty = internet([["https://open.spotify.com/embed/track/", "<html></html>"]]);
+  assert.equal(await resolveMetadata(track, empty.fetch, apis, "youtubemusic"), null);
+});
+
+test("a whole concert label identifies a show, a word in a name does not", () => {
+  for (const name of [" Unplugged ", " Live Ver ", "ライブ", "ライヴバージョン", "라이브버전", "라이브", "Hits (  Live   )", "Hits (  Unplugged  )"]) {
+    assert.equal(anotherAlbumTake(name, "Song"), true, name);
+  }
+  for (const name of ["Fieldwork Live", "Hits (Not Unplugged)", "Live Forever", "Happy MTV Unplugged", "Hits (At Home)", "Hits (Session)", "Hits (  Remastered )"]) {
+    assert.equal(anotherAlbumTake(name, "Song"), false, name);
+  }
+  assert.equal(anotherAlbumTake("MTV Unplugged (Karaoke)", "Song (Karaoke)"), false);
+  assert.equal(withoutFeaturing("Song ft. A - Side B"), "Song");
+  assert.equal(withoutFeaturing("Song ft. A【Live】 - Remaster"), "Song");
+  assert.equal(withoutFeaturing("Song ft.  - Live"), "Song");
+});
+
+test("words in a release name alone cannot supply a requested edition", async () => {
+  const link = JSON.stringify({ results: [{ ...track, collectionName: "Sunset Special" }] });
+  const other = row("Hits", "special0000", "Live Forever (Special)");
+  const answer = await fromLink(apple, link, [other]);
+  assert.ok(answer.kind === "go" && answer.how === "search");
+});
+
+test("a destination that only compares titles can still open the song", async () => {
+  const answer = { results: [{ ...track, trackViewUrl: apple }] };
+  const net = internet([["https://itunes.apple.com/search", JSON.stringify(answer)]]);
+  const source = { title: track.trackName, artist: track.artistName, type: "track" as const };
+  assert.deepEqual(await lookFor("applemusic", source, new Apis(net.fetch, "US")), { kind: "found", url: apple });
 });
