@@ -79,6 +79,7 @@ public class ExcludedLinesTest {
         {"ExactMatcher.kt", "2998", "row.name.none { it.isLetter() && it.code > 0x7f }"},
         {"ExactMatcher.kt", "3211", "letters.any { it.code > 0x7f }"},
         {"ExactMatcher.kt", "2461", "search.names.lengthsMs.minOfOrNull"},
+        {"ExactMatcher.kt", "2040", "eligible.minOfOrNull { SongNames.artists(it.details.first()).size }"},
         {"ExactMatcher.kt", "2108", "if (live || !names.appleFound) return emptySet()"},
         {"ExactMatcher.kt", "2111", "if (primary != null && group.size > 1)"},
         {"ExactMatcher.kt", "2798", "deezerArtistId(first) ?: return emptyList()"},
