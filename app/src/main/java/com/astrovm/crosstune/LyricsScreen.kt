@@ -2414,12 +2414,12 @@ private fun LyricLines(
     val keys = learning.originalLineKeys.takeIf { it.size == texts.size } ?: remember(texts) { lineKeys(texts) }
     val chords = rememberChords(state.chords, texts)
     val look = WordsLook.on(state.phone)
-    val scroll = remember { LyricScroll() }
+    val scroll = remember(list) { LyricScroll() }
     val pausedAt = state.following?.pausedAt()
     // Plain text and players without a song clock have no verse to follow.
     if (player?.timingKnown == true) {
         val third = with(LocalDensity.current) { 160.dp.roundToPx() }
-        LaunchedEffect(active, pausedAt) {
+        LaunchedEffect(list, active, pausedAt) {
             val now = SystemClock.elapsedRealtime()
             TimingLog.note("lit $active at $now pos ${player.clock.positionAt(now)}")
             if (scroll.follows(active, pausedAt)) list.bringToThird(active, third)
@@ -2506,6 +2506,7 @@ private class LyricScroll {
     private var paused: PausedAt? = null
 
     fun hold(pausedAt: PausedAt?) {
+        last = -1
         paused = pausedAt
     }
 

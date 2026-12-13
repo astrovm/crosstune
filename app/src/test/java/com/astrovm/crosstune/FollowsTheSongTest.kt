@@ -14,6 +14,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
@@ -557,6 +559,8 @@ class FollowsTheSongTest {
         url = "https://tabs.ultimate-guitar.com/tab/river-1"
     )
 
+    private var lyricsSong by mutableStateOf(MusicMetadata("River Road", "The Walkers"))
+
     private var lyricLines by mutableStateOf(lines)
 
     /** Whether [lyricLines] are timed by the singing heard, the words found having no timing. */
@@ -574,7 +578,7 @@ class FollowsTheSongTest {
     private fun WordsScreen() {
         LyricsScreen(
             UiState(
-                lyricsFor = MusicMetadata("River Road", "The Walkers"),
+                lyricsFor = lyricsSong,
                 lyrics = lyricLines.joinToString("\n") { it.text },
                 lyricLines = lyricLines,
                 lyricsTimedByEar = byEar,
@@ -975,6 +979,46 @@ class FollowsTheSongTest {
         passes(1_200 + ROSE_MS)
         assertFalse(exists(heardLines[0].text))
         assertTrue(exists("River Road"))
+    }
+
+    @Test
+    fun switchingToACachedSongAtTheSameLineScrollsTheNewSongToThatLine() {
+        fun verses(prefix: String) = (0 until 60).map { LyricLine(it * 1_000L, "$prefix $it") }
+        lyricsSong = MusicMetadata("Song A", "Band")
+        lyricLines = verses("Song A")
+        following = pausedAt(35_000)
+        words()
+        compose.onNodeWithText("Song A 35").assertIsDisplayed()
+        // Single-frame switch to a cached song paused at the exact same position.
+        lyricsSong = MusicMetadata("Song B", "Band")
+        lyricLines = verses("Song B")
+        settles()
+        compose.onNodeWithText("Song B 35").assertIsDisplayed()
+        // Asynchronous switch where follow() clears first and emits at the same line.
+        lyricsSong = MusicMetadata("Song C", "Band")
+        lyricLines = verses("Song C")
+        following = null
+        settles()
+        following = pausedAt(35_000)
+        settles()
+        compose.onNodeWithText("Song C 35").assertIsDisplayed()
+    }
+
+    @Test
+    fun returningToKnownTimingWhilePlayingScrollsBackToTheCurrentLine() {
+        lyricLines = (0 until 60).map { LyricLine(it * 1_000L, "Verse $it") }
+        following = pausedAt(0)
+        words()
+        playsFrom(35_500)
+        compose.onNodeWithText("Verse 35").assertIsDisplayed()
+        // Timing drops while the reader scrolls back to the top, then returns on the same verse.
+        following = following?.copy(timingKnown = false)
+        settles()
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(0)
+        settles()
+        compose.onNodeWithText("Verse 0").assertIsDisplayed()
+        playsFrom(35_500)
+        compose.onNodeWithText("Verse 35").assertIsDisplayed()
     }
 
     private companion object {
