@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.SemanticsActions
@@ -1144,6 +1146,65 @@ class TvTest {
         field().assertIsFocused()
         words.assertIsNotFocused()
     }
+
+    /** Open the panel with Center. The edited type may disappear, or come back with a different name. */
+    private fun withCardOptions(types: List<CardType> = DEFAULT_CARD_TYPES, check: () -> Unit) {
+        val line = SavedLine("A verse", translation = "Una estrofa", title = "Night", artist = "Band")
+        val state = mutableStateOf(UiState(phone = Phone.TV, practice = Practice(queue = listOf(line), total = 1),
+            savedLines = listOf(line), cardTypes = types))
+        val actions = ScreenActions(onCardTypesChange = { list, _ -> state.value = state.value.copy(cardTypes = list) })
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            screen.get().setContent {
+                LocalInputModeManager.current.requestInputMode(InputMode.Keyboard)
+                CrosstuneTheme { PracticeScreen(state.value, actions) }
+            }
+            composeRule.waitForIdle()
+            enterCardControl(string(R.string.practice_card_options))
+            check()
+        } finally {
+            screen.pause().stop().destroy()
+        }
+    }
+
+    private fun enterCardControl(label: String) {
+        composeRule.onNode(hasContentDescription(label) or hasText(label)).requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+    }
+
+    private fun pencil(title: String) = "$title, ${string(R.string.card_type_edit)}"
+
+    @Test
+    fun onATvDeletingANewCardTypeReturnsToThePencilBeforeIt() = withCardOptions {
+        enterCardControl(string(R.string.card_type_new))
+        enterCardControl(string(R.string.card_type_delete))
+        assertEquals(pencil(string(R.string.card_type_translate)), focusedWords())
+    }
+
+    @Test
+    fun onATvDeletingAMiddleCardTypeReturnsToTheNextPencil() =
+        withCardOptions(DEFAULT_CARD_TYPES + listOf(READ_IT.copy(id = "one", name = "First"), HEAR_IT.copy(id = "two", name = "Second"))) {
+            enterCardControl(pencil("First"))
+            enterCardControl(string(R.string.card_type_delete))
+            assertEquals(pencil("Second"), focusedWords())
+        }
+
+    @Test
+    fun onATvBackFromTheCardTypeReturnsToItsPencil() = withCardOptions {
+        val edit = pencil(string(R.string.card_type_hear))
+        enterCardControl(edit)
+        composeRule.onNode(hasContentDescription(string(R.string.back_button))).requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        assertEquals(edit, focusedWords())
+    }
+
+    @Test
+    fun onATvResettingACardTypeKeepsTheRemoteInTheEditor() =
+        withCardOptions(listOf(READ_IT.copy(name = "Renamed"), HEAR_IT, TRANSLATE_IT)) {
+            enterCardControl(pencil("Renamed"))
+            enterCardControl(string(R.string.card_type_reset))
+            assertEquals(string(R.string.back_button), focusedWords())
+        }
 
     @Test
     fun onATvBackFromPracticeLandsOnTheRowThatStartedIt() {

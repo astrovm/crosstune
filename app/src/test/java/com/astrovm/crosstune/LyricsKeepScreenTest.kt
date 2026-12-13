@@ -102,6 +102,32 @@ class LyricsKeepScreenTest {
     }
 
     @Test
+    fun aTimingOfferWaitsForTheSongAfterAMarkedAd() {
+        val player = following(playing = false)
+        var shown by mutableStateOf(state(player.copy(ad = true)).copy(lyricsOffTake = true))
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(shown, ScreenActions()) } }
+        val strip = composeRule.onNodeWithText(composeRule.activity.getString(R.string.lyrics_sync_hint))
+        strip.assertDoesNotExist()
+        shown = shown.copy(following = player)
+        strip.assertExists()
+        composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_sync_done)).performClick()
+        shown = shown.copy(lyricsFor = song.copy(artworkUrl = "https://example.com/cover.jpg"))
+        strip.assertDoesNotExist()
+    }
+
+    @Test
+    fun onlyAnAutomaticTimingOfferExplainsTheDifferentRecording() {
+        show(state(following(playing = false)).copy(lyricsOffTake = true))
+        val reason = composeRule.onNodeWithText("These lyrics were timed for another recording.")
+        reason.assertExists()
+        composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_sync_done)).performClick()
+        reason.assertDoesNotExist()
+        composeRule.onNodeWithContentDescription(composeRule.activity.getString(R.string.lyrics_sync)).performClick()
+        composeRule.onNodeWithText(composeRule.activity.getString(R.string.lyrics_sync_hint)).assertExists()
+        reason.assertDoesNotExist()
+    }
+
+    @Test
     fun aSongTimedForAnotherTakeOffersSyncOnceAndTheNextSongCanOfferItAgain() {
         val clock = following(playing = false)
         var shown by mutableStateOf(state(clock))
