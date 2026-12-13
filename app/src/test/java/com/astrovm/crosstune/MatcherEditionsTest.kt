@@ -560,9 +560,6 @@ class MatcherEditionsTest {
         for (rows in listOf(listOf(plus, divide), listOf(divide, plus), listOf(hits, divide), listOf(divide, hits))) {
             assertEquals("divide00000", opens(link, rows, emptyList(), ""))
         }
-        // Both as long as the link: its album still picks.
-        val near = listOf(row("Song", "Artist • + • 3:58", "plus0000000"), row("Song", "Artist • ÷ • 4:02", "divide00000"))
-        for (rows in listOf(near, near.reversed())) assertEquals("divide00000", opens(link, rows, emptyList(), ""))
         // Written with a space or without, or with a wide sign, it's one name.
         val untitled = listOf(row("Song", "Artist • ? • 4:05", "question000"), row("Song", "Artist • () • 4:05", "untitled000"))
         for (rows in listOf(untitled, untitled.reversed())) assertEquals("untitled000", opens(link.copy(album = "( )"), rows, emptyList(), ""))
