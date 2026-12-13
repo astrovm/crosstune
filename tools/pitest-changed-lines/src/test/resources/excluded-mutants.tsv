@@ -98,17 +98,17 @@ Chords.kt:412-414 ChordSheets::letterAt	414	changed conditional boundary	1
 Chords.kt:883-883 ChordSheets::estimatedOffsets	883	changed conditional boundary	1
 Chords.kt:933-933 ChordSheets$Letters::key	933	changed conditional boundary	2
 ClipboardTileService.kt:19-19 ClipboardTileService::onClick	19	removed call to android/service/quicksettings/TileService::onClick	1
-CrosstuneScreen.kt:1439-1439 CrosstuneScreenKt::Handoff$lambda$0$0$1	1439	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
-CrosstuneScreen.kt:1492-1492 CrosstuneScreenKt::NoticeStrip$lambda$0	1492	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1716-1716 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1716	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1788-1788 CrosstuneScreenKt::ErrorCard$lambda$1	1788	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1979-1979 CrosstuneScreenKt::ResultMissingBanner$lambda$0	1979	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
-CrosstuneScreen.kt:2466-2466 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2466	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2627-2627 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2627	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1455-1455 CrosstuneScreenKt::Handoff$lambda$0$0$1	1455	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
+CrosstuneScreen.kt:1508-1508 CrosstuneScreenKt::NoticeStrip$lambda$0	1508	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1732-1732 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1732	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1804-1804 CrosstuneScreenKt::ErrorCard$lambda$1	1804	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1995-1995 CrosstuneScreenKt::ResultMissingBanner$lambda$0	1995	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
+CrosstuneScreen.kt:2482-2482 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2482	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2640-2640 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2640	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:260-260 ScreenActions::_init_$lambda$37	260	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$37	1
 CrosstuneScreen.kt:262-262 ScreenActions::_init_$lambda$39	262	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$39	1
-CrosstuneScreen.kt:2715-2715 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2715	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2796-2796 CrosstuneScreenKt::DestinationPicker$lambda$1	2796	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2728-2728 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2728	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2809-2809 CrosstuneScreenKt::DestinationPicker$lambda$1	2809	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneWidget.kt:310-310 CrosstuneWidgetKt::WidgetContent$lambda$0$0	310	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:323-323 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0$0	323	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	340	removed call to androidx/glance/layout/SpacerKt::Spacer	1
@@ -142,24 +142,24 @@ Feedback.kt:82-82 Report::getSung	82	replaced boolean return with true for com/a
 Feedback.kt:83-83 Report::getLengthMs	83	replaced Long return value with 0L for com/astrovm/crosstune/Report::getLengthMs	1
 Feedback.kt:84-84 Report::getTiming	84	replaced return value with Collections.emptyList for com/astrovm/crosstune/Report::getTiming	1
 Feedback.kt:85-85 Report::getProblem	85	replaced return value with null for com/astrovm/crosstune/Report::getProblem	1
-FixCenter.kt:502-504 FixCenterKt::FixAll$lambda$0$1	502	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-FixCenter.kt:502-504 FixCenterKt::FixAll$lambda$0$1	504	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
-FixCenter.kt:598-602 FixCenterKt::NeedIcon-rAjV9yQ	598	removed call to com/astrovm/crosstune/ChoicesKt::PackageIcon-rAjV9yQ	1
-FixCenter.kt:598-602 FixCenterKt::NeedIcon-rAjV9yQ	599	negated conditional	1
-FixCenter.kt:598-602 FixCenterKt::NeedIcon-rAjV9yQ	600	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
-FixCenter.kt:598-602 FixCenterKt::NeedIcon-rAjV9yQ	602	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-FixCenter.kt:679-679 FixCenterKt::FixStepPage$lambda$5$1$0$0$1	679	removed call to com/astrovm/crosstune/FixCenterKt::NeedIcon-rAjV9yQ	1
-FixCenter.kt:732-733 FixCenterKt::StepButtons$lambda$0$1	732	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-FixCenter.kt:732-733 FixCenterKt::StepButtons$lambda$0$1	733	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
-FixCenter.kt:761-761 FixCenterKt::bold	761	removed call to com/astrovm/crosstune/FixCenterKt::emphasizeWords	1
-FixCenter.kt:769-769 FixCenterKt::emphasizeWords	769	Replaced integer addition with subtraction	1
-FixCenter.kt:769-769 FixCenterKt::emphasizeWords	769	changed conditional boundary	1
-FixCenter.kt:769-769 FixCenterKt::emphasizeWords	769	negated conditional	1
-FixCenter.kt:769-769 FixCenterKt::emphasizeWords	769	removed call to androidx/compose/ui/text/AnnotatedString$Builder::addStyle	1
-FixCenter.kt:831-831 FixCenterKt::followSteps$lambda$1	831	removed call to com/astrovm/crosstune/AndroidPicturesKt::PictureGap	1
-FixCenter.kt:841-841 FixCenterKt::followSteps$lambda$2	841	removed call to com/astrovm/crosstune/AndroidPicturesKt::PictureGap	1
-FixCenter.kt:956-962 FixCenterKt::FloatingGuide$lambda$0	956	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-FixCenter.kt:956-962 FixCenterKt::FloatingGuide$lambda$0	962	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
+FixCenter.kt:503-505 FixCenterKt::FixAll$lambda$0$1	503	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+FixCenter.kt:503-505 FixCenterKt::FixAll$lambda$0$1	505	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
+FixCenter.kt:599-603 FixCenterKt::NeedIcon-rAjV9yQ	599	removed call to com/astrovm/crosstune/ChoicesKt::PackageIcon-rAjV9yQ	1
+FixCenter.kt:599-603 FixCenterKt::NeedIcon-rAjV9yQ	600	negated conditional	1
+FixCenter.kt:599-603 FixCenterKt::NeedIcon-rAjV9yQ	601	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
+FixCenter.kt:599-603 FixCenterKt::NeedIcon-rAjV9yQ	603	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+FixCenter.kt:680-680 FixCenterKt::FixStepPage$lambda$5$1$0$0$1	680	removed call to com/astrovm/crosstune/FixCenterKt::NeedIcon-rAjV9yQ	1
+FixCenter.kt:733-734 FixCenterKt::StepButtons$lambda$0$1	733	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+FixCenter.kt:733-734 FixCenterKt::StepButtons$lambda$0$1	734	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
+FixCenter.kt:762-762 FixCenterKt::bold	762	removed call to com/astrovm/crosstune/FixCenterKt::emphasizeWords	1
+FixCenter.kt:770-770 FixCenterKt::emphasizeWords	770	Replaced integer addition with subtraction	1
+FixCenter.kt:770-770 FixCenterKt::emphasizeWords	770	changed conditional boundary	1
+FixCenter.kt:770-770 FixCenterKt::emphasizeWords	770	negated conditional	1
+FixCenter.kt:770-770 FixCenterKt::emphasizeWords	770	removed call to androidx/compose/ui/text/AnnotatedString$Builder::addStyle	1
+FixCenter.kt:832-832 FixCenterKt::followSteps$lambda$1	832	removed call to com/astrovm/crosstune/AndroidPicturesKt::PictureGap	1
+FixCenter.kt:842-842 FixCenterKt::followSteps$lambda$2	842	removed call to com/astrovm/crosstune/AndroidPicturesKt::PictureGap	1
+FixCenter.kt:957-963 FixCenterKt::FloatingGuide$lambda$0	957	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+FixCenter.kt:957-963 FixCenterKt::FloatingGuide$lambda$0	963	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
 FloatingLyrics.kt:246-246 FloatingLyricsKt::FloatingOverApps$lambda$3$2	246	removed call to com/astrovm/crosstune/FloatingLyricsKt::EmptyFloatingPanel	1
 FloatingLyrics.kt:265-265 FloatingLyricsKt::EmptyFloatingPanel	265	Replaced bitwise AND with OR	1
 FloatingLyrics.kt:265-265 FloatingLyricsKt::EmptyFloatingPanel	265	negated conditional	5

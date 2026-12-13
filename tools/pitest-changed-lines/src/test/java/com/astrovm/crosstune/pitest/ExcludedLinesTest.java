@@ -122,7 +122,7 @@ public class ExcludedLinesTest {
         {"ExactMatcher.kt", "2726", "if (start < 1 || !isPatternSpace(this[start - 1])"},
         {"ExactMatcher.kt", "1864", "if (videoNamesDifferentEdition(row.name, names)) return false"},
         {"ExactMatcher.kt", "3325", "if (open < 1 || !title.endsWith(')')) return title"},
-        {"FixCenter.kt", "599", "} else if (need == Need.Links) {"},
+        {"FixCenter.kt", "600", "} else if (need == Need.Links) {"},
         {"ExactMatcher.kt", "3326", "if (!title[open - 1].isWhitespace()) return title"},
         {"ExactMatcher.kt", "3328", "if (')' in credit) return title"},
     };

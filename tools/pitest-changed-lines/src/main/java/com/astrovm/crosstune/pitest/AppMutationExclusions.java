@@ -88,15 +88,15 @@ final class AppMutationExclusions {
         place("Chords.kt", "ChordSheets", "letterAt", 412, 414, "val nearer = distance < bestDistance - JTOTAL_TIE_DISTANCE", "if (nearer || (tied && start > bestStart + JTOTAL_TIE_DISTAN", "02ecc0e686d2"),
         place("Chords.kt", "ChordSheets$Letters", "key", 933, "val plain = if (letter in '！'..'～') letter - 0xFEE0 else let", "6fc981bec7f8"),
         place("ClipboardTileService.kt", "ClipboardTileService", "onClick", 19, "super.onClick()", "0cb1f1d49072"),
-        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda_1205451222$lambda$0", 2627, "AppIcon(R.drawable.ic_play, contentDescription = null, modif", "49395f6a016f"),
-        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda_603765026$lambda$0", 1716, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "60223f21cd85"),
-        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda__1712586204$lambda$0", 2715, "leadingIcon = { Box(Modifier.size(32.dp), contentAlignment =", "8029f0bd81e5"),
-        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda__521640490$lambda$0", 2466, "leadingIcon = { AppIcon(R.drawable.ic_search, contentDescrip", "8ac88ee9f4a0"),
-        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "DestinationPicker$lambda$1", 2796, "Box(Modifier.size(32.dp), contentAlignment = Alignment.Cente", "c5a37278832b"),
-        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "ErrorCard$lambda$1", 1788, "AppIcon(R.drawable.ic_error, contentDescription = null, modi", "7a80dacbfa4c"),
-        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "Handoff$lambda$0$0$1", 1439, "AppLogo(size = 64.dp)", "bec43148a84a"),
-        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "NoticeStrip$lambda$0", 1492, "AppIcon(R.drawable.ic_info, contentDescription = null, modif", "b902f27b39b3"),
-        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "ResultMissingBanner$lambda$0", 1979, "Box(", "3b60ef5c0eae"),
+        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda_1205451222$lambda$0", 2640, "AppIcon(R.drawable.ic_play, contentDescription = null, modif", "49395f6a016f"),
+        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda_603765026$lambda$0", 1732, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "60223f21cd85"),
+        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda__1712586204$lambda$0", 2728, "leadingIcon = { Box(Modifier.size(32.dp), contentAlignment =", "8029f0bd81e5"),
+        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda__521640490$lambda$0", 2482, "leadingIcon = { AppIcon(R.drawable.ic_search, contentDescrip", "8ac88ee9f4a0"),
+        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "DestinationPicker$lambda$1", 2809, "Box(Modifier.size(32.dp), contentAlignment = Alignment.Cente", "c5a37278832b"),
+        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "ErrorCard$lambda$1", 1804, "AppIcon(R.drawable.ic_error, contentDescription = null, modi", "7a80dacbfa4c"),
+        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "Handoff$lambda$0$0$1", 1455, "AppLogo(size = 64.dp)", "bec43148a84a"),
+        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "NoticeStrip$lambda$0", 1508, "AppIcon(R.drawable.ic_info, contentDescription = null, modif", "b902f27b39b3"),
+        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "ResultMissingBanner$lambda$0", 1995, "Box(", "3b60ef5c0eae"),
         place("CrosstuneScreen.kt", "ScreenActions", "_init_$lambda$37", 260, "val onAddCustom: (String, String) -> Boolean = { _, _ -> fal", "47499b9ded38"),
         place("CrosstuneScreen.kt", "ScreenActions", "_init_$lambda$39", 262, "val onFrontendInstanceChange: (Frontend, String) -> Boolean ", "f9f239a99d90"),
         place("CrosstuneWidget.kt", "CrosstuneWidgetKt", "WidgetContent$lambda$0$0", 310, "Spacer(GlanceModifier.width(10.dp))", "59cfdb06984c"),
@@ -123,15 +123,15 @@ final class AppMutationExclusions {
         place("Feedback.kt", "Report", "getTimed", 77, "val timed: Boolean = false,", "a8cde30a0575"),
         place("Feedback.kt", "Report", "getTiming", 84, "val timing: List<HandTiming> = emptyList(),", "e36e22cde488"),
         place("Feedback.kt", "Report", "getVersion", 75, "val version: String,", "477f4fb0b2a2"),
-        place("FixCenter.kt", "FixCenterKt", "FixAll$lambda$0$1", 502, 504, "AppIcon(icon, contentDescription = null, modifier = Modifier", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "9749588eabc4"),
-        place("FixCenter.kt", "FixCenterKt", "FixStepPage$lambda$5$1$0$0$1", 679, "NeedIcon(shown)", "79f33c2f3ffd"),
-        place("FixCenter.kt", "FixCenterKt", "FloatingGuide$lambda$0", 956, 962, "AppIcon(R.drawable.ic_check, contentDescription = null, tint", "AppLogo(size = 18.dp)", "a559890fe7db"),
-        place("FixCenter.kt", "FixCenterKt", "NeedIcon-rAjV9yQ", 598, 602, "PackageIcon(need.app.packageName, size)", "AppIcon(need.icon(), contentDescription = null, tint = Mater", "c37d2efbcaa3"),
-        place("FixCenter.kt", "FixCenterKt", "StepButtons$lambda$0$1", 732, 733, "AppIcon(R.drawable.ic_open_in_new, contentDescription = null", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "c0e62d2c0caa"),
-        place("FixCenter.kt", "FixCenterKt", "bold", 761, "emphasizeWords(text, words)", "47b5f8c31910"),
-        place("FixCenter.kt", "FixCenterKt", "emphasizeWords", 769, "if (at >= 0) addStyle(SpanStyle(fontWeight = FontWeight.Semi", "6773e20bff0f"),
-        place("FixCenter.kt", "FixCenterKt", "followSteps$lambda$1", 831, "PictureGap()", "2c9ee1fc9290"),
-        place("FixCenter.kt", "FixCenterKt", "followSteps$lambda$2", 841, "PictureGap()", "2c9ee1fc9290"),
+        place("FixCenter.kt", "FixCenterKt", "FixAll$lambda$0$1", 503, 505, "AppIcon(icon, contentDescription = null, modifier = Modifier", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "9749588eabc4"),
+        place("FixCenter.kt", "FixCenterKt", "FixStepPage$lambda$5$1$0$0$1", 680, "NeedIcon(shown)", "79f33c2f3ffd"),
+        place("FixCenter.kt", "FixCenterKt", "FloatingGuide$lambda$0", 957, 963, "AppIcon(R.drawable.ic_check, contentDescription = null, tint", "AppLogo(size = 18.dp)", "a559890fe7db"),
+        place("FixCenter.kt", "FixCenterKt", "NeedIcon-rAjV9yQ", 599, 603, "PackageIcon(need.app.packageName, size)", "AppIcon(need.icon(), contentDescription = null, tint = Mater", "c37d2efbcaa3"),
+        place("FixCenter.kt", "FixCenterKt", "StepButtons$lambda$0$1", 733, 734, "AppIcon(R.drawable.ic_open_in_new, contentDescription = null", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "c0e62d2c0caa"),
+        place("FixCenter.kt", "FixCenterKt", "bold", 762, "emphasizeWords(text, words)", "47b5f8c31910"),
+        place("FixCenter.kt", "FixCenterKt", "emphasizeWords", 770, "if (at >= 0) addStyle(SpanStyle(fontWeight = FontWeight.Semi", "6773e20bff0f"),
+        place("FixCenter.kt", "FixCenterKt", "followSteps$lambda$1", 832, "PictureGap()", "2c9ee1fc9290"),
+        place("FixCenter.kt", "FixCenterKt", "followSteps$lambda$2", 842, "PictureGap()", "2c9ee1fc9290"),
         place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "lambda_1975554855$lambda$0", 307, "IconButton(onClick = onSettings) { AppIcon(R.drawable.ic_tun", "2ed7d167bb81"),
         place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "lambda_21004624$lambda$0", 308, "IconButton(onClick = actions.onClose) { AppIcon(R.drawable.i", "9bd5ed4ff41c"),
         place("FloatingLyrics.kt", "ComposableSingletons$FloatingLyricsKt", "lambda_750546797$lambda$0", 362, "AppIcon(R.drawable.ic_lock, contentDescription = null)", "4d23b7e8b22e"),
@@ -377,7 +377,7 @@ final class AppMutationExclusions {
                 method.equals("FixAll$lambda$0$1") && appIcon(change) ||
                 method.equals("FixAll$lambda$0$1") && change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer") ||
                 // A need's icon only pictures what its title already names, in the list and on its page.
-                method.equals("NeedIcon-rAjV9yQ") && (change.equals("negated conditional") && mutation.getLineNumber() == 599 || appIcon(change) ||
+                method.equals("NeedIcon-rAjV9yQ") && (change.equals("negated conditional") && mutation.getLineNumber() == 600 || appIcon(change) ||
                     change.equals(CALL + "com/astrovm/crosstune/ChoicesKt::PackageIcon-rAjV9yQ") ||
                     change.equals(CALL + "com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ")) ||
                 method.startsWith("FixStepPage$lambda$") && change.equals(CALL + "com/astrovm/crosstune/FixCenterKt::NeedIcon-rAjV9yQ");
