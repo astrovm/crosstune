@@ -8251,6 +8251,40 @@ class MainViewModelTest {
     }
 
     @Test
+    fun choosingTheSecondOfTwoEqualCuesKeepsItsOccurrence() {
+        val store = SavedLinesStore(prefs())
+        val card = SavedLine("Again", title = song.title, artist = song.artist)
+        store.toggle(card)
+        val repeated = """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:10.00][00:10.00] Again\n[00:20.00] End"}]"""
+        val model = lyricsModel(FakePlayback(), answer = repeated)
+        val cues = model.uiState.lyricLines
+        assertEquals(cues[0], cues[1])
+        model.useLineTime(card, cues[1])
+        assertEquals(SavedRepeat.of(cues.map { it.text }, 1, 1, 2), store.load().single().repeat)
+    }
+
+    @Test
+    fun choosingAnOpeningRepeatAfterMovingTheWordsEarlierSurvivesReload() {
+        val store = SavedLinesStore(prefs())
+        val card = SavedLine("Again", title = song.title, artist = song.artist, due = 555, interval = 8)
+        store.toggle(card)
+        val repeated = """[{"trackName":"Hush","artistName":"Band","duration":60,"syncedLyrics":"[00:00.00] Again\n[00:10.00] Middle\n[00:20.00] Again"}]"""
+        val model = lyricsModel(FakePlayback(), answer = repeated, app = null)
+        model.nudgeSync(-500)
+        val cue = model.uiState.lyricLines.first()
+        assertEquals(-500L, cue.timeMs)
+        model.useLineTime(card, cue)
+        val saved = store.load().single()
+        assertEquals(0L, saved.startMs)
+        assertEquals(9_500L, saved.endMs)
+        assertEquals(9_500L, saved.nextMs)
+        assertEquals(555L, saved.due)
+        assertEquals(8, saved.interval)
+        assertEquals(SavedRepeat.of(model.uiState.wordLines, 0, 0, 2), saved.repeat)
+        assertEquals(model.uiState.savedLines.single(), saved)
+    }
+
+    @Test
     fun choosingARepeatWithNoRealTimeLeavesTheCardUnchanged() {
         val card = SavedLine("Zero", title = song.title, artist = song.artist)
         SavedLinesStore(prefs()).toggle(card)

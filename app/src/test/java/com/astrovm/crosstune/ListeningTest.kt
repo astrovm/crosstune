@@ -4990,6 +4990,17 @@ class ListeningTest {
             assertTrue(controllerModel().uiState.following.toString(), checkNotNull(controllerModel().uiState.following).timingKnown)
         }
         assertEquals(3, hearing.listens)
+        phone.obeys = true
+        composeRule.runOnIdle {
+            controllerModel().toggleSavedLine(1)
+            controllerModel().startPractice()
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(1))
+        val saved = SavedLinesStore(prefs()).load().single()
+        assertEquals("Demo two", saved.text)
+        assertEquals(10_000.0, saved.leadMs.toDouble(), 1_000.0)
+        assertEquals(listOf(10_000L + saved.leadMs), phone.seeks.toList())
+        assertEquals(saved.leadMs, LeadStore(prefs()).load(checkNotNull(controllerModel().uiState.lyricsFor)))
     }
 
     @Test

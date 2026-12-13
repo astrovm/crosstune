@@ -2091,6 +2091,53 @@ class PracticeCardsTest {
     }
 
     @Test
+    fun practiceSeeksTheVideoThatStartsAfterTheAd() {
+        val first = MusicMetadata("Demo", "Band", recordingId = "$ytMusic:first", lengthMs = 62_000)
+        val second = first.copy(recordingId = "$ytMusic:second", lengthMs = 67_000)
+        LeadStore(preferences).apply {
+            save(first, 3_000)
+            save(second, 8_000)
+        }
+        keep(line().copy(lengthMs = 52_000), types = hearIt)
+        appPlays(ytMusic, positionMs = 0)
+        val flow = playback.appPlaying.getValue(ytMusic)
+        val ad = checkNotNull(flow.value).copy(video = true, recording = first.recordingId, durationMs = first.lengthMs, ad = true)
+        flow.value = ad
+        ShadowLog.setLoggable(PracticeClockLog.TAG, Log.DEBUG)
+        cards().start(null, before = null)
+        waitFor("the card sees the ad") { ShadowLog.getLogsForTag(PracticeClockLog.TAG).any { JSONObject(it.msg).getString("event") == "card_clock" } }
+        assertTrue(playback.seeks.isEmpty())
+        flow.value = ad.copy(ad = false, recording = second.recordingId, durationMs = second.lengthMs)
+        waitFor("the song is sent to the line") { playback.seeks.isNotEmpty() }
+        assertEquals(listOf(18_000L), playback.seeks.toList())
+        waitFor("the song plays to the end of the line") { traits.of(ytMusic).works && practice?.sound == LineSound.PLAYED }
+    }
+
+    @Test
+    fun practiceRejectsAnImpossibleVideoLead() {
+        val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
+        LeadStore(preferences).save(song, -27_000)
+        keep(line(lead = 3_000).copy(lengthMs = 52_000))
+        playing(video = true)
+        playback.playing.value = checkNotNull(playback.playing.value).copy(recording = song.recordingId, durationMs = 62_000)
+        cards().start(null, before = null)
+        waitFor("practice seeks the video") { playback.seeks.isNotEmpty() }
+        assertEquals(listOf(10_000L), playback.seeks.toList())
+    }
+
+    @Test
+    fun practiceClipsAnOpeningLineWhenAValidLeadIsNegative() {
+        val song = MusicMetadata("Demo", "Band", recordingId = "video:demo")
+        LeadStore(preferences).save(song, -8_000)
+        keep(line(start = 5_000).copy(lengthMs = 52_000))
+        playing(video = true)
+        playback.playing.value = checkNotNull(playback.playing.value).copy(recording = song.recordingId, durationMs = 62_000)
+        cards().start(null, before = null)
+        waitFor("practice seeks the opening") { playback.seeks.isNotEmpty() }
+        assertEquals(listOf(0L), playback.seeks.toList())
+    }
+
+    @Test
     fun anAppInAnAdIsNotSentToTheLineUntilTheAdIsOver() {
         youTubeHasTheSong()
         keep(line(), types = hearIt)
