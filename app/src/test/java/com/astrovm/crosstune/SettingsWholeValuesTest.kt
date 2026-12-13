@@ -68,7 +68,8 @@ class SettingsWholeValuesTest {
         val layout = layoutOf(text)
         assertEquals(text, layout.layoutInput.text.text)
         val ends = (0 until layout.lineCount - 1).map { layout.getLineEnd(it, visibleEnd = true) }
-        assertTrue(linesOf(layout).toString(), endsAtWords(text, ends))
+        val input = layout.layoutInput
+        assertTrue("${linesOf(layout)} in ${input.constraints.maxWidth} px at ${input.style.fontSize}", endsAtWords(text, ends))
         assertFalse(layout.hasVisualOverflow)
     }
 

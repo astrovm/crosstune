@@ -1,6 +1,9 @@
 package com.astrovm.crosstune
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -196,6 +199,26 @@ class FittingSizeTest {
     }
 
     @Test
+    @Config(sdk = [26, 32])
+    fun anExplicitLineBreakBetweenCountersDoesNotAddABlankLine() {
+        val value = "6個\n5個"
+        val drawn = fittedLayout(value)
+        assertEquals(value, drawn.layoutInput.text.text)
+        assertEquals(2, drawn.lineCount)
+        assertEquals(value.indexOf('5'), drawn.getLineStart(1))
+        assertTrue(drawn.getBoundingBox(1).bottom <= drawn.getBoundingBox(3).top)
+    }
+
+    @Test
+    @Config(sdk = [26, 32])
+    fun aJoinerNeverGetsALineOfItsOwnEvenWhenOneLetterCannotFit() {
+        val value = "6個"
+        val drawn = fittedLayout(value, room = 1)
+        assertEquals(value, drawn.layoutInput.text.text)
+        assertEquals(listOf(0, 1), (0 until drawn.lineCount).map(drawn::getLineStart))
+    }
+
+    @Test
     @Config(sdk = [33])
     fun android13BreaksByPhraseWithoutAddingJoiners() {
         val value = "6個オン"
@@ -206,7 +229,12 @@ class FittingSizeTest {
 
     private fun fittedLayout(value: String, room: Int = 300): TextLayoutResult {
         composeRule.setContent {
-            CrosstuneTheme { FittedValueText(value, MaterialTheme.typography.bodyMedium, room) }
+            CrosstuneTheme {
+                // Give the text the same width it was measured for, as the menu row does.
+                Box(Modifier.width(with(LocalDensity.current) { room.toDp() })) {
+                    FittedValueText(value, MaterialTheme.typography.bodyMedium, room)
+                }
+            }
         }
         return composeRule.onNodeWithTag(MENU_VALUE_TAG).assertTextEquals(value).textLayout()
     }
