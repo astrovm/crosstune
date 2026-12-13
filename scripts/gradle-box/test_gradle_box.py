@@ -923,7 +923,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
     def test_half_the_hosts_ram_limits_the_box_even_when_it_runs_alone(self):
         for i, (kib, request, limit) in enumerate((
             (32765976, None, "15999m"),  # A little under 32 GiB. Rounding first would allow 16 GiB.
-            (64 * 2**20, "100000", "32768m"),
+            (64 * 2**20, "999999999", "32768m"),
             (64 * 2**20, "32", "32g"),
             (64 * 2**20, None, "16g"),
             (2**20, "1", "512m"),
@@ -935,8 +935,28 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                 self.assertEqual(box.returncode, 0, output)
                 self.assertIn(f"--memory {limit} --memory-swap {limit}", self.asked()[-1])
 
+    def mac_memory(self, gib):
+        self.tool("sysctl", f'case "$2" in hw.memsize) echo {gib * 2**30};; kern.bootsessionuuid) echo mac-test;; *) exit 1;; esac\n')
+
+    def test_a_capped_box_runs_alone_even_when_the_next_vm_is_larger(self):
+        self.mac_memory(8)
+        self.hold("first")
+        env = dict(slots=None, GRADLE_BOX_MEMINFO=str(self.dir / "none"))
+        first = self.start("first", "help", **env, FAKE_MACHINE="3865470566 3", GRADLE_BOX_MEMORY="16")
+        self.wait_for("started.first")
+        self.assertEqual((self.dir / "state" / "started" / str(first.pid)).read_text().strip(), "1")
+        second = self.start("second", "help", **env, FAKE_MACHINE="4294967296 4", GRADLE_BOX_MEMORY="1")
+        self.said(second, "waiting, 1 ahead of you")
+        self.assertFalse((self.dir / "started.second").exists())
+        self.release("first")
+        for box in (first, second):
+            output, _ = box.communicate(timeout=20)
+            self.assertEqual(box.returncode, 0, output)
+        self.assertTrue((self.dir / "started.second").exists())
+
     def test_a_large_podman_machine_still_reserves_half_the_macs_ram(self):
-        self.tool("sysctl", 'test "$2" = hw.memsize && echo 8589934592\n')
+        self.tool("uname", "echo Darwin\n")
+        self.mac_memory(8)
         box = self.start("mac", "help", GRADLE_BOX_MEMINFO=str(self.dir / "none"),
                          FAKE_MACHINE=f"{6 * 2**30} 4", GRADLE_BOX_MEMORY=None)
         output, _ = box.communicate(timeout=20)
@@ -944,7 +964,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertIn("--memory 4096m --memory-swap 4096m", self.asked()[0])
 
     def test_invalid_memory_cannot_start_an_unlimited_box(self):
-        for i, request in enumerate(("0", "-1", "1+1", "08", "99999999999999999999")):
+        for i, request in enumerate(("0", "-1", "1+1", "08", "1000000000", "99999999999999999999")):
             with self.subTest(request=request):
                 box = self.start(str(i), "help", GRADLE_BOX_MEMORY=request)
                 output, _ = box.communicate(timeout=20)
@@ -1194,7 +1214,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertNotIn("memory", output)
 
     def test_off_linux_the_box_gets_no_more_than_podmans_machine_has(self):
-        self.tool("sysctl", 'test "$2" = hw.memsize && echo 68719476736\n')
+        self.mac_memory(64)
         box = self.start("a", "help", GRADLE_BOX_MEMINFO=str(self.dir / "none"), GRADLE_BOX_MEMORY="16", FAKE_MACHINE="3221225472 3")
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)
@@ -1204,7 +1224,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertIn("--memory 3072m --memory-swap 3072m", command)
 
     def test_off_linux_the_box_never_gets_more_than_a_machine_between_whole_gib(self):
-        self.tool("sysctl", 'test "$2" = hw.memsize && echo 68719476736\n')
+        self.mac_memory(64)
         for run, machine, memory, limit in (("most", "3865470566 3", "16", 3686), ("least", "536870912 1", "1", 512)):
             box = self.start(run, "help", GRADLE_BOX_MEMINFO=str(self.dir / "none"), GRADLE_BOX_MEMORY=memory, FAKE_MACHINE=machine)
             output, _ = box.communicate(timeout=20)
@@ -1213,7 +1233,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             self.assertIn(f"--memory {limit}m --memory-swap {limit}m", self.asked()[-1])
 
     def test_off_linux_a_box_that_fits_podmans_machine_is_told_nothing(self):
-        self.tool("sysctl", 'test "$2" = hw.memsize && echo 68719476736\n')
+        self.mac_memory(64)
         # The Mac's own count isn't the machine's.
         self.tool("nproc", "echo 99\n")
         box = self.start("a", "help", GRADLE_BOX_MEMINFO=str(self.dir / "none"), FAKE_MACHINE="17179869184 8")
@@ -1380,7 +1400,7 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
 
     def test_a_small_intel_mac_runs_ci_once(self):
         env = self.small_mac()
-        self.tool("sysctl", 'case "$2" in hw.memsize) echo 8589934592;; kern.bootsessionuuid) echo mac-test;; esac\n')
+        self.mac_memory(8)
         box = self.start("intel", ":app:ci", **env)
         output, _ = box.communicate(timeout=20)
         self.assertEqual(box.returncode, 0, output)

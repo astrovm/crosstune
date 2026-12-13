@@ -338,16 +338,18 @@ fi
 # Tickets use whole GiB across checkouts. A capped build takes the entire queue, even below 1 GiB.
 budget=$((available / 1024))
 ((budget >= 1)) || budget=1
+# No more builds than fit at 1 GiB each, however small they ask.
+slots=${GRADLE_BOX_SLOTS:-$budget}
+((slots <= budget)) || slots=$budget
+((slots >= 1)) || slots=1
 limit=${memory}g
 if ((memory * 1024 > available)); then
     echo "gradle-box: limiting the build to $available MiB (requested $memory GiB)" >&2
     limit=${available}m
     memory=$budget
+    # A waiter may have a larger VM or an older budget. The ticket alone rounds down fractional GiB.
+    slots=1
 fi
-# No more builds than fit at 1 GiB each, however small they ask.
-slots=${GRADLE_BOX_SLOTS:-$budget}
-((slots <= budget)) || slots=$budget
-((slots >= 1)) || slots=1
 cpus=$((cores * memory / budget))
 # With the builds at once held to fewer than fit, each has the room of those that don't run.
 ((cpus >= cores / slots)) || cpus=$((cores / slots))
