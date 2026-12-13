@@ -2669,7 +2669,7 @@ private fun Strip(@StringRes says: Int, centered: Boolean, @StringRes reason: In
             val width = if (stacked) Modifier.fillMaxWidth() else Modifier.weight(1f)
             Column(if (centered) width.align(Alignment.CenterVertically) else width) {
                 if (reason != null) Text(stringResource(reason), style = MaterialTheme.typography.bodyMedium)
-                Text(stringResource(says), style = MaterialTheme.typography.bodyMedium)
+                Text(stringResource(says), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth())
             }
             Row(verticalAlignment = Alignment.CenterVertically, content = tools)
         }

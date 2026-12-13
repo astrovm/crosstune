@@ -45,6 +45,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** The song's info and the bar under the words get out of their way, and come back to a touch or the remote's key. */
 @RunWith(RobolectricTestRunner::class)
@@ -749,7 +750,13 @@ class LyricsToolsTest {
     }
 
     @Test
-    fun puttingTheWordsInTimeInGermanOverTheBiggestFontKeepsItsHintReadableAndSmall() {
+    fun puttingTheWordsInTimeInGermanOverTheBiggestFontKeepsItsHintReadableAndSmall() = germanTimingHint()
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun puttingTheWordsInTimeInGermanFitsWithAndroidsFontMeasurements() = germanTimingHint()
+
+    private fun germanTimingHint() {
         phone = Phone.OTHER
         org.robolectric.RuntimeEnvironment.setQualifiers("+de-w411dp-h914dp")
         org.robolectric.RuntimeEnvironment.setFontScale(2f)
