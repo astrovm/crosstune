@@ -309,6 +309,16 @@ class TvTest {
     }
 
     @Test
+    fun aPlayerWithoutALabelKeepsTheReaderInPlaceAfterTimingDropsABlankLine() = withRetimedLyrics(label = null) { retime, _ ->
+        composeRule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Verse 35"))
+        val line = composeRule.onNodeWithText("Verse 34")
+        val before = line.getBoundsInRoot().top
+        retime()
+        line.assertIsDisplayed()
+        assertEquals(before, line.getBoundsInRoot().top)
+    }
+
+    @Test
     fun aTranslatedVerseKeepsTheRemoteAfterTimingArrives() = withRetimedLyrics(untimed = true) { retime, _ ->
         val line = composeRule.onNodeWithText("Verse 3")
         line.performScrollTo().requestFocus()
@@ -380,6 +390,7 @@ class TvTest {
         untimed: Boolean = false,
         earlier: Boolean = false,
         restore: Boolean = false,
+        label: String? = "Player",
         check: (retime: () -> Unit, seek: (Long) -> Unit) -> Unit
     ) {
         val japanese = listOf("明日の空は青いから", "君と歩く道で", "僕はずっと待っているよ")
@@ -394,7 +405,7 @@ class TvTest {
             lyricLines = if (untimed) emptyList() else rough,
             learning = Learning(translation = untimed, translations = if (untimed) rough.map { "Meaning of ${it.text}" } else emptyList()),
             lyricsTimedByEar = !untimed,
-            following = Following(PlaybackClock(2_050, SystemClock.elapsedRealtime(), playing = false), "Player", canSeek = true)
+            following = Following(PlaybackClock(2_050, SystemClock.elapsedRealtime(), playing = false), label, canSeek = true, appPackage = "com.example.player")
         ))
         val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         try {
@@ -416,7 +427,7 @@ class TvTest {
                 composeRule.waitForIdle()
             }, { at ->
                 composeRule.runOnIdle {
-                    state.value = state.value.copy(following = Following(PlaybackClock(at, SystemClock.elapsedRealtime(), playing = false), "Player", canSeek = true))
+                    state.value = state.value.copy(following = Following(PlaybackClock(at, SystemClock.elapsedRealtime(), playing = false), label, canSeek = true, appPackage = "com.example.player"))
                 }
                 composeRule.waitForIdle()
             })

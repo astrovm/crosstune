@@ -1295,6 +1295,32 @@ class ChatGptTest {
     }
 
     @Test
+    fun aRestorationCachedBeforeWeCheckedForExtraLinesIsReplacedOnce() {
+        val chat = signedIn()
+        val cache = LookupCache(File(folder.root, "answers.json"), Dispatchers.Unconfined)
+        val tutor = ChatGptTutor(chat, cache)
+        val model = runBlocking { chat.model() }
+        for ((script, prefix) in listOf(Script.JAPANESE to "romaji", Script.KOREAN to "hangul")) {
+            val lines = listOf("kimi", "uta")
+            val key = "$prefix|$model|Song|Band|${lines.hashCode()}"
+            runBlocking { cache.keep(key, JSONArray(listOf("君\nの", "歌")).toString()) }
+            val answer = if (script == Script.JAPANESE) listOf("君", "歌") else listOf("그대", "노래")
+            answering(JSONArray(answer).toString())
+            assertEquals(answer, runBlocking { tutor.fromRomaji(aSong, lines, script) })
+            assertEquals(JSONArray(answer).toString(), runBlocking { cache.peek(key) })
+            assertEquals(answer, runBlocking { tutor.fromRomaji(aSong, lines, script) })
+        }
+        assertEquals(2, openAi.asked.size)
+    }
+
+    @Test
+    fun anExtraBreakInAnExistingGapDoesNotDiscardTheSong() {
+        val tutor = tutor()
+        answering(JSONArray(listOf("君", "\n", "歌")).toString())
+        assertEquals(listOf("君", " ", "歌"), runBlocking { tutor.fromRomaji(aSong, listOf("kimi", " ", "uta")) })
+    }
+
+    @Test
     fun japaneseInRomajiIsWrittenInJapaneseLineByLine() {
         val tutor = tutor()
         val song = MusicMetadata("Owaranai Uta", "Paranmaum")
