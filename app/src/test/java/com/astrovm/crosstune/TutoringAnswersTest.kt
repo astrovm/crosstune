@@ -70,6 +70,12 @@ class TutoringAnswersTest {
     }
 
     @Test(timeout = 30_000)
+    fun theCompleteLineExplanationOutlastsItsQueuedText() {
+        asked { explainLine(0) }
+        assertEquals(LineExplanation(0, "Hello", done = true), screen.value.learning.explanation)
+    }
+
+    @Test(timeout = 30_000)
     fun aSongExplainedBeforeWhatWasWrittenOfItIsShownStaysExplained() {
         asked { explainSong() }
         assertEquals(LineExplanation(MainViewModel.SONG, "Hello", done = true), screen.value.learning.songExplanation)
