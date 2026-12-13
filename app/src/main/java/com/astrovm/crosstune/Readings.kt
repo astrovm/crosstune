@@ -1978,7 +1978,7 @@ internal object Readings {
             if (match == null) add(pieces[at++]) else {
                 add(match.word)
                 addAll(match.particles)
-                at = match.end
+                at = maxOf(match.end, at + 1)
                 val next = pieces.getOrNull(at)?.takeIf { it.subkind == "接尾" }
                 val reading = next?.let { alone(it.surface) }
                 if (next != null && reading != null) {
@@ -3558,7 +3558,7 @@ internal object Readings {
                 when (val c = hira[i]) {
                     'っ' -> {
                         // A small っ cuts the sound off before these marks and has no consonant to double.
-                        val end = afterLongMarks(hira, i + 1)
+                        val end = maxOf(afterLongMarks(hira, i + 1), i + 1)
                         double = end == i + 1
                         i = end - 1
                     }

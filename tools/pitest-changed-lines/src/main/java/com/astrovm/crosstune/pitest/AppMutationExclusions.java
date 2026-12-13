@@ -275,7 +275,9 @@ final class AppMutationExclusions {
         place("Readings.kt", "Readings", "mixed", 1238, 1243, "while (i < ours.size && j < theirs.size) {", "while (a.last().end != b.last().end) if (a.last().end < b.la", "697ab2f9b115"),
         place("Readings.kt", "Readings", "modernPiece", 1126, "start <= change && change < ends[i] && writtenToday(line, at", "00a690e155da"),
         place("Readings.kt", "Readings", "okurigana", 912, 915, "while (i < pieces.size && j < theirs.size) {", "while (a.last().end != b.last().end) if (a.last().end < b.la", "f5fc80ff8324"),
+        place("Readings.kt", "Readings", "romaji", 3561, "val end = maxOf(afterLongMarks(hira, i + 1), i + 1)", "d8647a6f6060"),
         place("Readings.kt", "Readings", "said$lambda$3", 3688, "val start = if (starts[i] == 'ㄹ' && heard(ends.getOrElse(i -", "1e11e0ed67cb"),
+        place("Readings.kt", "Readings", "shiftedRead", 1981, "at = maxOf(match.end, at + 1)", "99ab39c4ef0d"),
         place("Readings.kt", "Readings", "spelled", 1213, 1216, "val there = spelling.getOrElse(at) { ' ' }", "kana == 'ー' && out.isNotEmpty() -> LONG[romaji(out.last().to", "3773b29c6ab1"),
         place("Readings.kt", "Readings", "stemOfVerb", 2727, "private fun stemOfVerb(stem: Piece, next: Piece) = stem.kind", "f139c521de2e"),
         place("Readings.kt", "Readings", "voicedTariStem", 2277, 2290, "val suffix = pieces.takeLastWhile { piece -> piece.kind != \"", "val lowest = candidates.minOfOrNull { it.second } ?: continu", "42e77496716c"),
@@ -312,10 +314,11 @@ final class AppMutationExclusions {
         place("SongNames.kt", "SongNames", "firstBeforeJoiner", 1652, "for (at in 1 until read.length) {", "2a5613fe3fcb"),
         place("SongNames.kt", "SongNames", "firstListArtist", 1640, "for (at in (firstContent + 1) until lastContent) {", "1b4da2f5d6ec"),
         place("SongNames.kt", "SongNames", "isSign", 311, "if (code < ASCII_END || Character.isWhitespace(code) || isLe", "f27f02d00f4f"),
-        place("SongNames.kt", "SongNames", "mayNameEdition", 236, 238, "if (letter.code > 127) return true", "wordStart = letter !in 'a'..'z' && letter !in 'A'..'Z' && le", "c684e2484311"),
+        place("SongNames.kt", "SongNames", "mayNameEdition", 236, 240, "if (letter.code > 127) return true", "return false", "8e935ecc4a46"),
         place("SongNames.kt", "SongNames", "titleWordsMatch", 1143, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
         place("SongNames.kt", "SongNames", "wordsMatch", 1117, "val (shorter, longer) = if (ours.size <= theirs.size) ours t", "8d7d221b31e6"),
         place("SongNames.kt", "SongNames$RecordingNotes", "<init>", 1247, 1261, "private val lastWord = IntArray(tokens.size + 1) { -1 }", "for (at in 0..text.length) {", "5e08543ea89e"),
+        place("SongNames.kt", "SongNames$RecordingNotes", "<init>", 1272, "unknown[i + 1] = unknown[i] + if (known(i)) 0 else 1", "d4c6d512ca85"),
         place("SongNames.kt", "SongNames$RecordingNotes", "descriptor", 1322, "if (ending <= first || tokens[ending].letters !in NOTE_ENDS)", "0684a4c42a0a"),
         place("SongNames.kt", "SongNames$RecordingNotes", "language", 1336, "return version > first && versionLabels[version] && language", "c2074310e8b3"),
         place("SongNames.kt", "SongNames$RecordingNotes", "languageUnknown_delegate$lambda$0", 1253, "for (i in tokens.indices) counts[i + 1] = counts[i] + if (kn", "b67e80608a5f"),
@@ -528,6 +531,12 @@ final class AppMutationExclusions {
             // ァ or ヴ: of all 104 such spellings in its readings, none is one known verb. And of costs as low, either is.
             // The loop also run for a count of 0 tries a stem of no pieces, which is shorter than 2 and skipped.
             case "voicedTariStem" -> change.equals(boundary) && (line == 2277 || line == 2290 || line == 2278 && index == 237);
+            // A walk's step is one at least, so a change that stops it ends in a wrong reading rather than a loop. A shifted
+            // word ends past where it starts, a whole one at its last piece + 1 and one with particles at its last piece +
+            // the pieces they take, at least 1, so one less than the start is never the larger.
+            case "shiftedRead" -> change.equals("Replaced integer addition with subtraction") && line == 1981 && index == 64;
+            // The long marks after a っ are looked for from the next kana on, so where they end is never before it.
+            case "romaji" -> change.equals("Replaced integer addition with subtraction") && line == 3561 && index == 187;
             // A start further back leaves no room for a spelling that reaches the kana.
             case "writtenToday" -> change.equals("Replaced integer addition with subtraction") && line == 1033;
             // A changed kana never starts a word, as that is turned down above, so the word before never ends there.
@@ -572,7 +581,9 @@ final class AppMutationExclusions {
                 // a recording's end. Only an empty text skips the loop over its places, and it has no word whose start
                 // reads nonspace at 0.
                 case "<init>" -> change.equals("negated conditional") && (line == 1247 && index == 376 || line == 1248 && index == 409)
-                    || change.equals(boundary) && line == 1261 && index == 473;
+                    || change.equals(boundary) && line == 1261 && index == 473
+                    // The unknown words' counts too are only compared for being equal, as languageUnknown's below.
+                    || change.equals("Replaced integer addition with subtraction") && line == 1272 && index == 595;
                 // Its counts are only compared for being equal: counted down, two places' counts are equal just when no
                 // unknown word is between them, as counted up.
                 case "languageUnknown_delegate$lambda$0" -> change.equals("Replaced integer addition with subtraction") && line == 1253 && index == 55;
@@ -597,7 +608,9 @@ final class AppMutationExclusions {
             // U+007F is no letter, a range that loses its first letter makes more word starts, and a tag's text always
             // has a space, a bracket or a dash that starts a word and isn't one of "amorst".
             case "mayNameEdition" -> change.equals(boundary) && (line == 236 || line == 238 && (index == 53 || index == 71 || index == 89))
-                || change.equals("negated conditional") && line == 237 && index == 45;
+                || change.equals("negated conditional") && line == 237 && index == 45
+                // Never ruling a tag out leaves every title to the full pattern.
+                || change.startsWith("replaced boolean return with true") && line == 240;
             // A closing bracket is looked for past the marker, so it's never at 0.
             case "bracketedGuestEnd" -> change.equals(boundary) && line == 1620;
             // The last letter that's no space or separator is no separator, so looking at it too finds none.

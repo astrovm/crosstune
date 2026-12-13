@@ -582,12 +582,18 @@ public class ChangedLinesFactoryTest {
             {notes, "SongNames.kt", "<init>", boundary, 1261, 474, false},
             {notes, "SongNames.kt", "<init>", boundary, 1262, 473, false},
             {notes, "SongNames.kt", "<init>", added, 1261, 473, false},
+            {notes, "SongNames.kt", "<init>", added, 1272, 595, true},
+            {notes, "SongNames.kt", "<init>", added, 1272, 579, false},
+            {notes, "SongNames.kt", "<init>", boundary, 1272, 595, false},
             {names, "SongNames.kt", "addNote", boundary, 1193, 1, true},
             {names, "SongNames.kt", "addNote", negated, 1193, 1, false},
             {names, "SongNames.kt", "addNote", boundary, 1194, 1, false},
             {names, "SongNames.kt", "beginsWith", always, 128, 1, true},
             {names, "SongNames.kt", "beginsWith", always.replace("true", "false"), 128, 1, false},
             {names, "SongNames.kt", "beginsWith", always, 129, 1, false},
+            {names, "SongNames.kt", "mayNameEdition", always.replace("beginsWith", "mayNameEdition"), 240, 124, true},
+            {names, "SongNames.kt", "mayNameEdition", always.replace("beginsWith", "mayNameEdition"), 239, 124, false},
+            {names, "SongNames.kt", "mayNameEdition", always.replace("true", "false").replace("beginsWith", "mayNameEdition"), 240, 124, false},
             {timing + "Kt", "SungTiming.kt", "found", boundary, 454, 1, false},
             {chain, "SungTiming.kt", "better", boundary, 359, 37, true},
             {chain, "SungTiming.kt", "worse", boundary, 359, 37, false},
@@ -654,6 +660,15 @@ public class ChangedLinesFactoryTest {
         assertTrue(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3688, 23)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3688, 19)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "said$lambda$3", boundary, 3689, 23)));
+        // Only the step of one at least: another change on its line stays in scope.
+        assertTrue(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 1981, 64)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 1981, 63)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", boundary, 1981, 64)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "shiftedRead", added, 1982, 64)));
+        assertTrue(AppMutationExclusions.matches(reading(readings, "romaji", added, 3561, 187)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3561, 183)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", boundary, 3561, 187)));
+        assertFalse(AppMutationExclusions.matches(reading(readings, "romaji", added, 3562, 187)));
         // Only the loop's end on this line, where a count of 0 tries an empty stem that is skipped.
         assertTrue(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2278, 237)));
         assertFalse(AppMutationExclusions.matches(reading(readings, "voicedTariStem", boundary, 2278, 236)));

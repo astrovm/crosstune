@@ -295,6 +295,8 @@ class SongNamesVersionTest {
         assertTrue(SongNames.wholeTitle("Song - Bob's Vocal Edit", "Song"))
         assertFalse(SongNames.wholeTitle("Bob's - Vocal Edit", "Bob's"))
         assertFalse(SongNames.wholeTitle("Song - Taylor's Love Version", "Song"))
+        // An s that starts the title has nothing before it to own.
+        assertTrue(SongNames.wholeTitle("S Is For Song - Live", "S Is For Song"))
         // A credit names who or what it's from: a film in quotes, or someone after its words.
         assertTrue(SongNames.wholeTitle("Song - From \"Frozen\"", "Song"))
         assertFalse(SongNames.wholeTitle("Song - From Paris", "Song"))
