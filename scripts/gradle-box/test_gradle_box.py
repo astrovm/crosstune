@@ -272,6 +272,8 @@ import os, subprocess, sys, time
 from pathlib import Path
 args = sys.argv[1:]
 folder = Path(os.environ["FAKE_DIR"])
+if args[:1] == ["info"]:
+    print(os.environ["FAKE_MACHINE"])
 if args[:1] == ["rm"] and (folder / "hold.removal").exists():
     (folder / "removing").touch()
     while (folder / "hold.removal").exists():
@@ -289,6 +291,10 @@ if os.environ["FAKE_RUN"] == "late":
     (folder / "delivered").touch()
 at = next(i for i, arg in enumerate(args) if arg.startswith("localhost/crosstune-gradle-box:"))
 command = args[at + 1:]
+for i, option in enumerate(args[:at]):
+    if option == "-e":
+        key, value = args[i + 1].split("=", 1)
+        os.environ[key] = value
 # The script the box runs, with this gradlew for the checkout's own.
 for i, arg in enumerate(command):
     if arg.endswith("each-checkout.sh"):
@@ -390,6 +396,8 @@ sys.exit(status)
         self.assertNotIn("/usr/bin/git", command)
         self.assertNotIn("GRADLE_BOX_AMD64_ON_ARM", command)
         self.assertNotIn("MALLOC_ARENA_MAX", command)
+        self.assertNotIn("MALLOC_MMAP_THRESHOLD_", command)
+        self.assertNotIn("MALLOC_TRIM_THRESHOLD_", command)
         self.assertTrue(command.endswith(
             f"{self.checkout('a')}/scripts/gradle-box/in-box.sh ./gradlew --no-daemon :app:assembleDebug --stacktrace"), command)
         mounted = [part.split(":")[0] for part in command.split() if part.startswith("/") and ":" in part]
@@ -1215,6 +1223,8 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
         self.assertNotIn(f"-v {self.sdk}:", run)
         self.assertIn("-e GRADLE_BOX_AMD64_ON_ARM=1", run)
         self.assertIn("-e MALLOC_ARENA_MAX=2", run)
+        self.assertIn("-e MALLOC_MMAP_THRESHOLD_=131072", run)
+        self.assertIn("-e MALLOC_TRIM_THRESHOLD_=131072", run)
         name = run.split(" --name ")[1].split()[0]
         self.assertRegex(name, fr"^{self.box_prefix('mac-test')}{box.pid}-\w+_\d{{2}}_\d{{2}}\d{{4}}-[0-9a-f]{{32}}$")
 
@@ -1234,6 +1244,131 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
             self.assertNotIn("-amd64", command)
         self.assertNotIn("GRADLE_BOX_AMD64_ON_ARM", run)
         self.assertNotIn("MALLOC_ARENA_MAX", run)
+        self.assertNotIn("MALLOC_MMAP_THRESHOLD_", run)
+        self.assertNotIn("MALLOC_TRIM_THRESHOLD_", run)
+
+    def small_mac(self):
+        self.tool("uname", "echo Darwin\n")
+        self.tool("sysctl", 'case "$2" in hw.optional.arm64) echo 1;; kern.bootsessionuuid) echo mac-test;; esac\n')
+        return dict(FAKE_GRADLEW=str(self.box_that_runs()), GRADLE_BOX_MEMINFO=str(self.dir / "none"),
+                    FAKE_MACHINE=f"{7900 * 1024**2} 8", GRADLE_BOX_MEMORY="16")
+
+    def test_small_mac_ci_uses_fresh_gradle_processes_in_one_box_then_runs_the_full_gate(self):
+        env = self.small_mac()
+        gradlew = Path(env["FAKE_GRADLEW"])
+        gradlew.write_text('#!/bin/sh\necho "$PWD $*" >> "$FAKE_DIR/ran"\necho "${GRADLE_OPTS:-}" >> "$FAKE_DIR/gradle_opts"\nexit 0\n')
+        build_jvm = "-Dorg.gradle.jvmargs=-Xmx2048m -XX:+UseSerialGC -XX:MaxHeapFreeRatio=20 -XX:MinHeapFreeRatio=10 -XX:ReservedCodeCacheSize=64m -Dfile.encoding=UTF-8"
+        test_jvm = "-Dorg.gradle.jvmargs=-Xmx768m -XX:+UseSerialGC -XX:MaxHeapFreeRatio=20 -XX:MinHeapFreeRatio=10 -XX:ReservedCodeCacheSize=48m -XX:TieredStopAtLevel=1 -Dfile.encoding=UTF-8"
+        build_tasks = ("compileDebugKotlin", "compileDebugUnitTestKotlin",
+                       "lintAnalyzeDebug", "lintAnalyzeDebugAndroidTest", "lintAnalyzeDebugUnitTest", "lintDebug",
+                       "assembleDebug", "compileReleaseKotlin", "assembleRelease")
+        test_tasks = ("testDebugUnitTest", "growthTests")
+        for i, args in enumerate(((":app:ci",), ("--max-workers=2", ":app:ci", "--stacktrace"),
+                                  (":app:ci", "--max-workers", "1"),
+                                  ("--info", "--offline", "--no-daemon", "--build-cache", ":app:ci"),
+                                  ("--no-build-cache", ":app:ci", "--console=plain"))):
+            with self.subTest(args=args):
+                if i:
+                    env["GRADLE_BOX_MEMORY"] = "11"
+                    env["FAKE_MACHINE"] = f"{16 * 1024**3} 8"
+                box = self.start("small", *args, **env)
+                output, _ = box.communicate(timeout=20)
+                self.assertEqual(box.returncode, 0, output)
+                self.assertIn("building :app:lintAnalyzeDebug separately", output)
+                self.assertIn("building :app:testDebugUnitTest separately", output)
+                self.assertEqual(len(self.asked()), i + 1)
+                ran = (self.dir / "ran").read_text().splitlines()
+                opts = (self.dir / "gradle_opts").read_text().splitlines()
+                (self.dir / "ran").unlink()
+                (self.dir / "gradle_opts").unlink()
+                root = self.checkout("small")
+                init = root / "scripts" / "gradle-box" / "small-mac-tests.init.gradle"
+                self.assertTrue(init.is_file())
+                tail = f"--no-watch-fs {' '.join(args)}"
+                expected = [f"{root} --no-daemon {build_jvm} {tail.replace(':app:ci', f':app:{task}')}" for task in build_tasks]
+                expected += [f"{root} --no-daemon --init-script {init} {test_jvm} {tail.replace(':app:ci', f':app:{task}')}" for task in test_tasks]
+                expected.append(f"{root} --no-daemon --init-script {init} {test_jvm} {tail}")
+                self.assertEqual(ran, expected)
+                self.assertEqual(opts, ["-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=32m"] * len(expected))
+
+    def test_small_mac_ci_stops_on_failure_in_build_test_or_final_gate_and_still_builds_other_checkout(self):
+        for stage, expected_count in ((":app:compileDebugKotlin", 1), (":app:testDebugUnitTest", 10), (":app:ci", 12)):
+            with self.subTest(stage=stage):
+                env = self.small_mac()
+                first = self.checkout("small")
+                other = self.checkout("other")
+                gradlew = Path(env["FAKE_GRADLEW"])
+                gradlew.write_text(
+                    '#!/bin/sh\necho "$PWD $*" >> "$FAKE_DIR/ran"\n'
+                    f'if [ "$PWD" = "{first}" ]; then for a in "$@"; do [ "$a" = "{stage}" ] && exit 3; done; fi\n'
+                    'exit 0\n'
+                )
+                box = self.start("small", f"--also={other}", ":app:ci", **env)
+                output, _ = box.communicate(timeout=20)
+                self.assertEqual(box.returncode, 3, output)
+                ran = (self.dir / "ran").read_text().splitlines()
+                (self.dir / "ran").unlink()
+                self.assertEqual(sum(line.startswith(str(first)) for line in ran), expected_count)
+                self.assertEqual(sum(line.startswith(str(other)) for line in ran), 12)
+                self.assertTrue(ran[-1].startswith(f"{other} --no-daemon --init-script {first}/scripts/gradle-box/small-mac-tests.init.gradle "), ran[-1])
+                self.assertTrue(ran[-1].endswith(" --no-watch-fs :app:ci"), ran[-1])
+
+    def test_the_box_leaves_other_gradle_commands_and_larger_machines_alone(self):
+        env = self.small_mac()
+        gradlew = Path(env["FAKE_GRADLEW"])
+        gradlew.write_text('#!/bin/sh\necho "$PWD $*" >> "$FAKE_DIR/ran"\necho "${GRADLE_OPTS:-}" >> "$FAKE_DIR/gradle_opts"\nexit 0\n')
+        for args in (("help",), (":app:ci", "anotherTask"), ("--dry-run", ":app:ci"),
+                     ("--rerun-tasks", ":app:ci"), ("-Pvalue=a b", ":app:ci"),
+                     ("-x", ":app:ci"), (":app:ci", "--continue"), (":app:ci", ":app:ci"),
+                     ("--max-workers=0", ":app:ci"), (":app:ci", "--max-workers"),
+                     ("--max-workers", "0", ":app:ci"), ("--max-workers", "-1", ":app:ci"),
+                     ("--offline",), (":app:ci",)):
+            with self.subTest(args=args):
+                if args == (":app:ci",):
+                    env["FAKE_MACHINE"] = f"{12 * 1024**3} 8"
+                box = self.start("plain", *args, **env)
+                output, _ = box.communicate(timeout=20)
+                self.assertEqual(box.returncode, 0, output)
+                self.assertEqual((self.dir / "ran").read_text().splitlines(),
+                                 [f"{self.checkout('plain')} --no-daemon {' '.join(args)}"])
+                self.assertEqual((self.dir / "gradle_opts").read_text().splitlines(), [""])
+                (self.dir / "ran").unlink()
+                (self.dir / "gradle_opts").unlink()
+
+    def test_a_small_intel_mac_runs_ci_once(self):
+        env = self.small_mac()
+        self.tool("sysctl", 'test "$2" = kern.bootsessionuuid && echo mac-test\n')
+        box = self.start("intel", ":app:ci", **env)
+        output, _ = box.communicate(timeout=20)
+        self.assertEqual(box.returncode, 0, output)
+        self.assertEqual((self.dir / "ran").read_text().splitlines(),
+                         [f"{self.checkout('intel')} --no-daemon :app:ci"])
+
+    def test_split_ci_does_not_build_in_the_wrong_folder_if_an_extra_checkout_disappears(self):
+        env = self.small_mac()
+        other = self.checkout("gone")
+        gradlew = Path(env["FAKE_GRADLEW"])
+        gradlew.write_text(f'#!/bin/sh\necho "$PWD" >> "$FAKE_DIR/ran"\n'
+                           f'if [ -d "{other}" ]; then mv "{other}" "{other}.moved"; fi\n')
+        box = self.start("first", f"--also={other}", ":app:ci", **env)
+        output, _ = box.communicate(timeout=20)
+        self.assertNotEqual(box.returncode, 0, output)
+        self.assertIn(str(other), output)
+        self.assertEqual((self.dir / "ran").read_text().splitlines(), [str(self.checkout("first"))] * 12)
+
+    def test_small_mac_test_init_script_caps_test_workers_without_changing_growth_tests(self):
+        script = (BOX.parent / "small-mac-tests.init.gradle").read_text()
+        for expected in (
+            'if (t.name != "growthTests")',
+            't.maxHeapSize = "1408m"',
+            't.maxParallelForks = 1',
+            't.forkEvery = 10L',
+            '"-XX:+UseSerialGC"',
+            '"-XX:MaxHeapFreeRatio=20"',
+            '"-XX:MinHeapFreeRatio=10"',
+            '"-XX:ReservedCodeCacheSize=64m"',
+        ):
+            self.assertIn(expected, script)
 
     def test_the_sdk_override_applies_when_each_checkout_names_a_host_sdk(self):
         roots = (self.checkout("a"), self.checkout("b"))
