@@ -2133,6 +2133,52 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aStalledSpotifyPageDoesNotLoseTheSongAnotherPageFound() = runBlocking {
+        val song = MusicMetadata("Boston", "Stella Lefty", lengthMs = 170_000)
+        val id = "2QihEF7BIfPCJjkB0c4Rrv"
+        val slow = "7sWq1qcnvlz7AbT02cayiG"
+        spotifyKnows(listOf(slow, id), mapOf(id to spotifyPage(song.title, "Stella Lefty · Boston · Song · 2026", 170)))
+        val answer = fake.handler
+        val release = CountDownLatch(1)
+        val held = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.pathSegments.last() == slow) {
+                held.countDown()
+                release.await(10, SECONDS)
+            }
+            answer(request)
+        }
+        try {
+            val matcher = ExactMatcher(fake.client(), "AR", timeoutMs = 3_000)
+            val result = matcher.lookFor(MusicService.SPOTIFY, song)
+            assertEquals(0L, held.count)
+            assertEquals(ExactMatcher.Match.Found("https://open.spotify.com/track/$id", lasting = false), result)
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun aSpotifyRateLimitOnEitherPageStopsTheRetryEvenAfterAnOutage() = runBlocking {
+        val first = "7sWq1qcnvlz7AbT02cayiG"
+        val second = "2QihEF7BIfPCJjkB0c4Rrv"
+        val song = MusicMetadata("Boston", "Stella Lefty")
+        spotifyKnows(listOf(first, second), emptyMap())
+        val answer = fake.handler
+        for (limited in listOf(first, second)) {
+            val calls = AtomicInteger()
+            fake.handler = { request ->
+                if (request.url.host == "open.spotify.com") {
+                    calls.incrementAndGet()
+                    FakeSpotify.html(request, "", code = if (request.url.pathSegments.last() == limited) 429 else 503)
+                } else answer(request)
+            }
+            assertNull(matcher().findForList(MusicService.SPOTIFY, song))
+            assertEquals(2, calls.get())
+        }
+    }
+
+    @Test
     fun aSpotifyListRetriesOneLookupFailureButNotARateLimitOrAnEmptyResult() = runBlocking {
         val song = MusicMetadata("Boston", "Stella Lefty")
         val id = "2QihEF7BIfPCJjkB0c4Rrv"

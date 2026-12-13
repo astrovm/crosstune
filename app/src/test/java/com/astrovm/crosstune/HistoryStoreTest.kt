@@ -120,6 +120,18 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun recentRetriesOldSpotifySearchesOnlyWhenMatchingWasOn() {
+        val search = PreparedLink("https://open.spotify.com/search/demo", exact = false, matchingEnabled = true)
+        val key = MusicService.SPOTIFY.name
+        for (n in 1..2) store.add(entry(n).copy(destinationLinks = mapOf(key to search.copy(matchingEnabled = n == 1))))
+        val saved = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        for (i in 0..1) saved.getJSONObject(i).getJSONObject("destinations").getJSONObject(key).put("matcher", 29)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, saved.toString()) }
+        val again = HistoryStore(preferences).load().map { it.destinationLinks.getValue(key) }
+        assertEquals(listOf(search.copy(matchingEnabled = false), search.copy(olderMatcher = 29)), again)
+    }
+
+    @Test
     fun aYouTubeSearchMissOnAFrontendIsLookedUpAgain() {
         // Metrolist opens YouTube Music and NewPipe YouTube: the YouTube Music search found both. NewPipe's SoundCloud didn't.
         val music = Destination.Alternative(Frontend.METROLIST).key

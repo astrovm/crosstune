@@ -425,6 +425,7 @@ class MusicBrainzTest {
             albumTrack(credit = "Ashanti's Band"), albumTrack(title = "We Wish You A Merry Christmas (Live)"),
             albumTrack(seconds = 130), albumTrack(explicit = true), albumTrack().replace(spotifySong, "bad"),
             FakeSpotify.artistPage(ashanti.artist, Triple(ashanti.title, spotifySong, 95), Triple(ashanti.title, "4UjYZS6Jbt3lee27qmiNOu", 96))
+                .replace("\"duration\"", "\"isExplicit\":false,\"duration\"")
         )) assertNull(spotifyAlbumLookup(songs = songs).findForList(MusicService.SPOTIFY, ashanti))
         assertEquals(ExactMatcher.Match.Failed, spotifyAlbumLookup(songs = "Busy").lookFor(MusicService.SPOTIFY, ashanti))
     }
@@ -459,6 +460,21 @@ class MusicBrainzTest {
         assertThrows(JSONException::class.java) { spotifyArtist("Later") }
         knowing(listOf("later" to "Later"), mapOf("later" to listOf("https://open.spotify.com/artist/1LaterAAAAAAAAAAAAAAAA")))
         assertEquals("1LaterAAAAAAAAAAAAAAAA", spotifyArtist("Later"))
+    }
+
+    @Test
+    fun aSpotifyListDoesNotAskMusicBrainzAgainAfterARateLimit() = ask {
+        var calls = 0
+        fake.handler = { request ->
+            if (request.url.host == "labs.api.listenbrainz.org") FakeSpotify.html(request, """[{"spotify_track_ids":[]}]""")
+            else {
+                calls++
+                FakeSpotify.html(request, "", code = 429)
+            }
+        }
+        val matcher = ExactMatcher(fake.client(), "AR", spotifyArtist = brainz()::spotifyArtist)
+        assertNull(matcher.findForList(MusicService.SPOTIFY, song))
+        assertEquals(1, calls)
     }
 
     @Test

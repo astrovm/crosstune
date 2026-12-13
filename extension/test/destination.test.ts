@@ -1685,6 +1685,21 @@ test("Spotify uses a matching song before a stalled page exhausts the lookup", a
   assert.equal(slow.signal()?.aborted, true);
 });
 
+test("Spotify leaves the original link alone if ListenBrainz omits the list of tracks", async () => {
+  for (const reply of [[], [{}], [{ spotify_track_ids: null }], [{ spotify_track_ids: {} }]]) {
+    const net = internet([
+      ["https://api.deezer.com/track/3834003271", JSON.stringify({ title: "Be Her", artist: { name: "Ella Langley" }, duration: 217 })],
+      ["https://labs.api.listenbrainz.org/", JSON.stringify(reply)],
+    ]);
+    assert.deepEqual(await run(BE_HER, "spotify", net), { kind: "leave" });
+  }
+});
+
+test("Spotify searches when the only page is permanently gone", async () => {
+  const gone = spotifyPages([["gone", { status: 410 }]]);
+  assert.deepEqual(await run(BE_HER, "spotify", gone), { kind: "go", how: "search", url: "https://open.spotify.com/search/Be%20Her%20Ella%20Langley" });
+});
+
 test("Spotify treats a missing page as gone and a busy one as a failed lookup until the next try", async () => {
   const gone = spotifyPages([["gone", { status: 404 }]]);
   assert.deepEqual(await run(BE_HER, "spotify", gone), { kind: "go", how: "search", url: "https://open.spotify.com/search/Be%20Her%20Ella%20Langley" });
