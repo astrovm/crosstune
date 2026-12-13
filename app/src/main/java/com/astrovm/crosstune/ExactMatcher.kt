@@ -85,13 +85,13 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 30 lets in only the take an album or a title says, on YouTube Music and YouTube songs: a remix isn't the song
  * Apple has on a karaoke album (Issue #1552).
  * Version 31 takes a Deezer song's own recording and edition on TIDAL, and keeps the first rank of a repeated album barcode.
- * Version 32 checks Apple's romanized credit and rules out an added part or a much longer namesake on YouTube and YouTube Music.
+ * Version 34 checks Apple's romanized credit and rules out an added part or a much longer namesake on YouTube and YouTube Music.
  */
 // A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
 // FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
 // at those stay: it keeps each kind's at the higher of this and its own.
 internal const val MATCH_VERSION = 31
-internal const val YOUTUBE_SEARCH_MATCH_VERSION = 32
+internal const val YOUTUBE_SEARCH_MATCH_VERSION = 34
 /** The latest version that applies to every kind of answer: 29, when wide-bracket and em-dash version tags were read. */
 internal const val BASE_MATCH_VERSION = 29
 
