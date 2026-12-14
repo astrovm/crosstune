@@ -1,7 +1,9 @@
 package com.astrovm.crosstune
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -20,7 +22,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.round
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -70,32 +74,39 @@ class CastButtonTest {
     @Test
     fun theSongCardUsesTheConnectedIconOnlyWhileCasting() {
         var to by mutableStateOf<String?>(null)
+        var referenceAt by mutableStateOf<IntOffset?>(null)
         var primary = 0
         compose.setContent {
             CrosstuneTheme {
                 primary = MaterialTheme.colorScheme.primary.toArgb()
                 Box {
                     CrosstuneScreen(UiState(result = MusicMetadata("Song", "Artist"), castAround = true, castingTo = to), ScreenActions())
-                    AppIcon(if (to == null) R.drawable.ic_cast else R.drawable.ic_cast_connected, null,
-                        Modifier.size(22.dp).testTag("reference"), tint = MaterialTheme.colorScheme.primary)
+                    referenceAt?.let { position ->
+                        AppIcon(if (to == null) R.drawable.ic_cast else R.drawable.ic_cast_connected, null,
+                            Modifier.offset { position }.size(22.dp).background(MaterialTheme.colorScheme.surface).testTag("reference"),
+                            tint = MaterialTheme.colorScheme.primary)
+                    }
                 }
             }
         }
         for (name in listOf(null, "Living room")) {
-            compose.runOnIdle { to = name }
-            val actual = compose.onNodeWithContentDescription(if (name == null) "Cast to a TV" else "Casting to Living room")
-                .captureToImage().asAndroidBitmap()
-            val expected = compose.onNodeWithTag("reference").captureToImage().asAndroidBitmap()
-            val left = (actual.width - expected.width) / 2
+            compose.runOnIdle {
+                referenceAt = null
+                to = name
+            }
+            val button = compose.onNodeWithContentDescription(if (name == null) "Cast to a TV" else "Casting to Living room")
+            val actual = button.captureToImage().asAndroidBitmap()
+            val size = with(compose.density) { 22.dp.roundToPx() }
+            val left = (actual.width - size) / 2
             val top = with(compose.density) { 8.dp.roundToPx() }
-            val expectedMask = BooleanArray(expected.width * expected.height) { index ->
-                expected.getPixel(index % expected.width, index / expected.width) == primary
-            }
-            val actualMask = BooleanArray(expectedMask.size) { index ->
-                actual.getPixel(left + index % expected.width, top + index / expected.width) == primary
-            }
-            org.junit.Assert.assertTrue("Reference has visible ink", expectedMask.any { it })
-            org.junit.Assert.assertTrue("The card shows the expected Cast icon", expectedMask.contentEquals(actualMask))
+            // Dithering depends on the screen position. Draw the reference there after capturing the button.
+            val origin = button.fetchSemanticsNode().boundsInRoot.topLeft.round() + IntOffset(left, top)
+            compose.runOnIdle { referenceAt = origin }
+            val expected = compose.onNodeWithTag("reference").captureToImage().asAndroidBitmap()
+            val reference = IntArray(size * size).also { expected.getPixels(it, 0, size, 0, 0, size, size) }
+            val shown = IntArray(size * size).also { actual.getPixels(it, 0, size, left, top, size, size) }
+            org.junit.Assert.assertTrue("Reference has visible ink", reference.any { it == primary })
+            assertArrayEquals("The card shows the expected Cast icon", reference, shown)
         }
     }
 
