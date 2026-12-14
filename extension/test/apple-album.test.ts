@@ -76,10 +76,23 @@ for (const target of services) {
       const net = releases([[`${apple}?upc=${second}&`, JSON.stringify(reply)]]);
       assert.deepEqual(await open(target, net), found(target, three));
     }
-    for (const reply of [several, clocks[two], { results: [{ ...row, collectionId: null }] }, { results: [{ ...row, collectionId: "abc" }] }]) {
+    for (const reply of [several, clocks[two], { results: [{ ...row, collectionId: null }] }, { results: [{ ...row, collectionId: "abc" }] },
+      { results: [{ ...row, collectionId: "bad1" }] }, { results: [{ ...row, collectionId: "1bad" }] }]) {
       const net = releases([[`${apple}?upc=${first}&`, JSON.stringify(reply)]]);
       assert.deepEqual(await open(target, net), found(target, three));
     }
+  });
+
+  test(`${target} keeps the first ranked release when the second replies first and both claim the link`, async () => {
+    const net = releases([
+      [`${deezer}/album/303447`, async () => {
+        await new Promise((resolve) => setImmediate(resolve));
+        return JSON.stringify(clocks["303447"]);
+      }],
+      [`${apple}?upc=${first}&`, JSON.stringify(clocks[two])],
+    ]);
+    assert.deepEqual(await open(target, net), found(target, three));
+    assert.deepEqual(reverse(net).map((url) => new URL(url).searchParams.get("upc")), [second, first]);
   });
 
   test(`${target} treats a malformed Apple response as a failed lookup`, async () => {
@@ -122,6 +135,7 @@ for (const target of services) {
   test(`${target} needs a tie at the top, of the same kind and explicitness, before asking Apple`, async () => {
     for (const rows of [[a], [a, { ...b, record_type: "album" }], [a, { ...b, explicit_lyrics: true }],
       [{ ...a, explicit_lyrics: true }, b], [a, { ...b, artist: { name: "Someone Else" } }], [a, a],
+      [{ ...a, record_type: " " }, { ...b, record_type: " " }],
       [{ ...a, record_type: "" }, { ...b, record_type: "" }], [{ ...a, record_type: null }, b]]) {
       const net = releases([search(rows)]);
       assert.deepEqual(await open(target, net), found(target, three));
@@ -154,6 +168,17 @@ test("TIDAL cannot substitute another barcode even when that album is more popul
   }
 });
 
+test("TIDAL accepts a shorter UPC when Deezer padded its barcode with zeros", async () => {
+  const padded = "00" + second;
+  const net = releases([
+    [`${deezer}/album/303446`, JSON.stringify({ upc: padded })],
+    [`${apple}?upc=${padded}&`, JSON.stringify(clocks[two])],
+    [`${tidal}?upc=${padded}&`, JSON.stringify({ items: [{ ...clocks[second].items[0], upc: second }] })],
+  ]);
+  assert.deepEqual(await open("tidal", net), found("tidal", two));
+  assert.equal(net.asked.filter((url) => url.startsWith(tidal)).length, 1);
+});
+
 test("a missing or conflicting TIDAL edition keeps the existing ranking without repeating any lookup", async () => {
   const copy = clocks[second].items[0];
   for (const items of [[], [{ ...copy, explicit: true }], [{ ...copy, explicit: undefined }], [{ ...copy, artists: [{ name: "Someone Else" }] }]]) {
@@ -166,7 +191,7 @@ test("a missing or conflicting TIDAL edition keeps the existing ranking without 
 });
 
 test("no extra Deezer requests for a missing ID, invalid destination or a fourth candidate", async () => {
-  for (const rows of [[a, { ...b, id: 0 }], [a, { ...b, link: "https://example.org/" }],
+  for (const rows of [[{ ...a, id: 0 }, a, b], [a, { ...b, id: 0 }], [a, { ...b, link: "https://example.org/" }],
     [a, { ...b, explicit_lyrics: true }, { ...b, record_type: "album" }, b]]) {
     const net = releases([search(rows)]);
     assert.deepEqual(await open("deezer", net), found("deezer", three));
@@ -206,6 +231,14 @@ test("a slow Apple check shares the lookup deadline and stops before asking TIDA
   assert.deepEqual(await answer, { kind: "leave" });
   assert.equal(reading?.aborted, true);
   assert.equal(net.asked.some((url) => url.startsWith(tidal)), false);
+});
+
+test("missing edition flags on both services do not establish an Apple tie", async () => {
+  const net = releases([search([{ ...a, explicit_lyrics: undefined }, { ...b, explicit_lyrics: undefined }])]);
+  const album = { type: "album", artist: "Coldplay", title: "Clocks", appleAlbum: { id: two, country: "us" } } as const;
+  assert.deepEqual(await lookFor("deezer", album, new Apis(net.fetch, "AR")), { kind: "found", url: found("deezer", three).url });
+  assert.deepEqual(details(net), []);
+  assert.deepEqual(reverse(net), []);
 });
 
 test("an Apple album without a store uses the same US default as the source lookup", async () => {
