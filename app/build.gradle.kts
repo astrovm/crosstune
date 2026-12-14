@@ -733,7 +733,13 @@ pitest {
     skipFailingTests.set(providers.gradleProperty("mutateSkipFailing").map { it.toBoolean() }.orElse(false))
     // The process collecting coverage indexes the Android classpath and keeps the coverage of
     // the whole suite, even when only one part is mutated. Its heap is separate from the test JVMs.
-    mainProcessJvmArgs.set(listOf("-Xmx5g"))
+    // Once the tests have run, the collector waits for the workers. Let G1 give back the space
+    // used to build the index while it waits. On Linux also return free native pages after each
+    // Android runtime is discarded. The two workers share the runner with the collector and Gradle.
+    val trimPages = if (providers.systemProperty("os.name").get() == "Linux") listOf("-XX:TrimNativeHeapInterval=5000") else emptyList()
+    mainProcessJvmArgs.set(
+        trimPages + listOf("-Xmx5g", "-XX:G1PeriodicGCInterval=20000", "-XX:MinHeapFreeRatio=12", "-XX:MaxHeapFreeRatio=22"),
+    )
     // Each mutant's tests run on Robolectric, with the Android runtimes the test task is told of.
     // Each mutant's classes are loaded again, and their adapters and stubs fill the JIT's small code
     // heap for them long before the Java heap fills, which PIT reports as a MEMORY_ERROR. One code
@@ -741,7 +747,12 @@ pitest {
     // MatcherCasesTest's matrix and made-up searches take over a minute for each change that lives, so here only its
     // fixed cases run: the matcher job in CI runs all of them whenever the matcher or what it calls changes.
     // The fuzz tests read a few titles there, not thousands (Fuzz.kt).
-    jvmArgs.set(robolectricJvmArgs + listOf("-Dcrosstune.mutationRun=true", "-Xmx3g", "-XX:-SegmentedCodeCache", "-XX:ReservedCodeCacheSize=512m", "-Drobolectric-deps.properties=" + layout.buildDirectory.file("robolectric-deps.properties").get().asFile.path))
+    jvmArgs.set(
+        robolectricJvmArgs + trimPages + listOf(
+            "-Dcrosstune.mutationRun=true", "-Xmx3g", "-XX:-SegmentedCodeCache", "-XX:ReservedCodeCacheSize=512m",
+            "-Drobolectric-deps.properties=" + layout.buildDirectory.file("robolectric-deps.properties").get().asFile.path,
+        ),
+    )
 }
 
 // After the plugin's own setup, which gives the tests only what they compile against.
