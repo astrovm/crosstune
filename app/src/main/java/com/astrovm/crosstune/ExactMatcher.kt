@@ -1113,10 +1113,10 @@ internal class ExactMatcher(
 
     /** TIDAL sometimes pads a UPC with a zero. If it gives a different code, popularity cannot make that the same release. */
     private fun sameBarcode(album: JSONObject, upc: String): Boolean {
-        val listed = when (val code = album.opt("upc")) {
-            is Number -> code.toString()
-            else -> album.code("upc") ?: return true
-        }
+        val code = album.opt("upc")
+        // An integer also names an edition. Only a missing barcode leaves the other evidence to decide.
+        val listed = if (code is Number) code.toString() else album.code("upc")
+        if (listed == null) return true
         return listed.trimStart('0') == upc.trimStart('0')
     }
 
