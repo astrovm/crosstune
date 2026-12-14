@@ -11,7 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
 import java.time.Duration
@@ -63,6 +65,8 @@ class MilkdropVisualsTest {
     private val milkdrop = FakeMilkdrop()
     private var play by mutableStateOf(VisualsPlay())
     private var shown by mutableStateOf(true)
+    /** Where the screen puts them. */
+    private var place by mutableStateOf<Modifier>(Modifier)
     private lateinit var root: View
     private val app = ApplicationProvider.getApplicationContext<Context>()
     private val store = VisualsStore(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
@@ -89,7 +93,7 @@ class MilkdropVisualsTest {
     private fun drawing(): MilkdropRenderer {
         composeRule.setContent {
             root = LocalView.current
-            if (shown) LocalVisuals.current(play, Modifier)
+            if (shown) LocalVisuals.current(play, place)
         }
         return started()
     }
@@ -107,6 +111,17 @@ class MilkdropVisualsTest {
     private fun MilkdropRenderer.draw(frames: Int, ms: Long) {
         milkdrop.drawMs = ms
         repeat(frames) { frame() }
+    }
+
+    @Test
+    fun theVisualsAreWhereTheScreenPutsThemAndMoveWhenOnlyThatChanges() {
+        place = Modifier.testTag("behind the words")
+        drawing()
+        composeRule.onNodeWithTag("behind the words").assertExists()
+        // Asked for the same visuals somewhere else, as when the words make room, they're drawn there.
+        place = Modifier.testTag("over the card")
+        composeRule.onNodeWithTag("over the card").assertExists()
+        composeRule.onNodeWithTag("behind the words").assertDoesNotExist()
     }
 
     @Test
