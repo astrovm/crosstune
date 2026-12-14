@@ -102,6 +102,26 @@ class LyricsFinderShapesTest {
     }
 
     @Test
+    fun aSongNamedAfterItsBandCanHaveJustOneHeadingLineOnNetEase() {
+        // The first hit and lyric format in the extension's NetEase fixtures, with a self-titled song too.
+        fun read(title: String, lines: String): Lyrics {
+            val hit = """{"id":2016009,"name":"$title","duration":295000,"artists":[{"name":"TOTO"}],"album":{"name":"Africa"}}"""
+            route(
+                search = """{"result":{"songs":[$hit]},"code":200}""",
+                lyric = """{"sgc":false,"lrc":{"version":1,"lyric":${quote(lines)}},"code":200}"""
+            )
+            return lookUp(MusicMetadata(title, "TOTO"))
+        }
+
+        // With the instrumental mark removed, only one line remains.
+        assertEquals(Lyrics.Instrumental, read("TOTO", "[00:00.00]TOTO\n[00:01.00][Instrumental]"))
+        val sung = "Paper boats along the river"
+        val expected = Lyrics.Found(sung, listOf(LyricLine(10_500, sung)), lengthMs = 295_000, source = LyricsFinder.NETEASE)
+        assertEquals(expected, read("TOTO", "[00:00.00]TOTO\n[00:01.00]\n[00:02.00]TOTO\n[00:10.50]$sung"))
+        assertEquals(expected, read("Africa", "[00:00.00]TOTO\n[00:01.00]Africa\n[00:10.50]$sung"))
+    }
+
+    @Test
     fun aNetEaseLyricThatIsntAnObjectOrHasNoWordsIsNone() {
         route(search = netSong(), lyric = "[]")
         assertEquals(Lyrics.None, lookUp())
