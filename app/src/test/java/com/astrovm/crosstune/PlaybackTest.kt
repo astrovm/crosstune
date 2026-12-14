@@ -860,7 +860,11 @@ class PlaybackTest {
             }
             val pending = callbacks()
             assertTrue(pending.isNotEmpty())
-            val guardField = pending.flatMap { runnable -> runnable.javaClass.declaredFields.map { runnable to it } }
+            // A timer hands the refresh to SharedSessions.soon. The refresh holds the guard.
+            val refreshes = pending.map { timer ->
+                timer.javaClass.declaredFields.single { it.type == Runnable::class.java }.apply { isAccessible = true }.get(timer)
+            }
+            val guardField = refreshes.flatMap { runnable -> runnable.javaClass.declaredFields.map { runnable to it } }
                 .first { (_, field) -> field.type.simpleName == "ObserverGuard" }
             val guard = guardField.second.apply { isAccessible = true }.get(guardField.first)
             val active = guard.javaClass.getDeclaredField("active").apply { isAccessible = true }.get(guard) as Function0<*>
