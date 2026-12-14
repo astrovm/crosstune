@@ -294,6 +294,11 @@ def glossed(kanji, kana, senses):
 class ReadingMeanings(unittest.TestCase):
     """Each reading of a written form whose readings are different words, with what it means (Issue #1452)."""
 
+    def test_a_gloss_without_a_part_of_speech_keeps_its_words(self):
+        words = [glossed([("印", [], True)], [(kana, [], True, ["*"])], [([meaning], ["*"], ["*"])])
+                 for kana, meaning in [("しるし", "sign"), ("いん", "seal")]]
+        self.assertEqual({"印": {"しるし": ["sign"], "いん": ["seal"]}}, readingsaudit.reading_meanings(words))
+
     def test_a_noun_translated_as_a_verb_gets_an_article_only_when_it_stands_alone(self):
         def entry_for(word, kana, pos, meanings):
             entry = glossed([(word, [], True)], [(kana, [], True, ["*"])], [([meaning], ["*"], ["*"]) for meaning in meanings])
