@@ -1077,7 +1077,7 @@ private fun LyricsPeek(lines: List<LyricLine>, byEar: Boolean, following: Follow
         // Named as the button it stands in for: the line changes as it's sung, which a screen reader would read out each time.
         AppIcon(R.drawable.ic_lyrics, contentDescription = name, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
         Crossfade(line to ink, label = "sung line", modifier = Modifier.weight(1f).padding(start = 12.dp)) { (text, color) ->
-            Text(text, style = MaterialTheme.typography.titleMedium, color = color, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            SongLineText(text, style = MaterialTheme.typography.titleMedium.writing(text), color = color, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

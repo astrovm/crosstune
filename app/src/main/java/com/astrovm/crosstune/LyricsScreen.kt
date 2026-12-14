@@ -1853,8 +1853,8 @@ private fun ChoiceRow(text: String, on: Boolean, onChange: (Boolean) -> Unit, be
     ) {
         Checkbox(checked = on, onCheckedChange = null)
         Column(modifier = Modifier.weight(1f).padding(start = 12.dp)) {
-            Text(text, style = MaterialTheme.typography.bodyLarge.writing(text))
-            below?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            SongLineText(text, style = MaterialTheme.typography.bodyLarge.writing(text))
+            below?.let { SongLineText(it, style = MaterialTheme.typography.bodySmall.writing(it), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         after()
     }

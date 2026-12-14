@@ -279,17 +279,20 @@ internal fun CardSideEditor(line: SavedLine, side: CardSide, lyrics: Learning, o
     // Readings go over the words as written, in Japanese or Chinese.
     if ((script == Script.JAPANESE || script == Script.CHINESE) && shows == WordsAs.WRITTEN) {
         CardLayer(R.string.lyrics_readings, side.readings, { onChange(side.copy(readings = it)) }, side.readingScale, MIN_READING_SCALE..MAX_READING_SCALE, { onChange(side.copy(readingScale = it)) }) {
-            Text(line.reading ?: stringResource(R.string.lyrics_readings), style = small.scaled(side.readingScale).writing(line.reading.orEmpty()))
+            val reading = line.reading ?: stringResource(R.string.lyrics_readings)
+            SongLineText(reading, style = small.scaled(side.readingScale).writing(reading))
         }
     }
     WordsLayer(line, side, wordsAs, shows, lyrics, onChange)
     if (script != null && shows != WordsAs.LATIN) {
         CardLayer(R.string.lyrics_romanized, side.latin, { onChange(side.copy(latin = it)) }, side.wordsScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, { onChange(side.copy(wordsScale = it)) }) {
-            Text(line.latin(lyrics.romajiTyped) ?: stringResource(R.string.lyrics_romanized), style = small.scaled(side.wordsScale))
+            val latin = line.latin(lyrics.romajiTyped) ?: stringResource(R.string.lyrics_romanized)
+            SongLineText(latin, style = small.scaled(side.wordsScale).writing(latin))
         }
     }
     CardLayer(R.string.lyrics_translation, side.translation, { onChange(side.copy(translation = it)) }, side.translationScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, { onChange(side.copy(translationScale = it)) }) {
-        Text(line.translation ?: stringResource(R.string.lyrics_translation), style = MaterialTheme.typography.titleLarge.scaled(side.translationScale))
+        val translation = line.translation ?: stringResource(R.string.lyrics_translation)
+        SongLineText(translation, style = MaterialTheme.typography.titleLarge.scaled(side.translationScale).writing(translation))
     }
 }
 
@@ -318,7 +321,8 @@ private fun WordsLayer(line: SavedLine, side: CardSide, wordsAs: List<WordsAs>, 
             }
         }
     ) {
-        Text(line.shownAs(shows, lyrics).ifBlank { line.text }, style = words.writing(line.text))
+        val text = line.shownAs(shows, lyrics).ifBlank { line.text }
+        SongLineText(text, style = words.writing(text))
     }
 }
 

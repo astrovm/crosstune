@@ -12,14 +12,23 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 
 /** A line of lyrics or its translation. Plain text can take the usual fast path unless it needs word breaks. */
 @Composable
 @NonRestartableComposable
-internal fun SongLineText(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified) {
-    if (needsKoreanBreaks(text)) KoreanLine(AnnotatedString(text), style, modifier, color) {}
-    else Text(text, style = style, modifier = modifier, color = color)
+internal fun SongLineText(
+    text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = Color.Unspecified,
+    minLines: Int = 1, maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip
+) {
+    if (needsKoreanBreaks(text)) {
+        KoreanLine(AnnotatedString(text), style) { broken ->
+            Text(broken, style = style, modifier = modifier, color = color, minLines = minLines, maxLines = maxLines, overflow = overflow)
+        }
+    } else {
+        Text(text, style = style, modifier = modifier, color = color, minLines = minLines, maxLines = maxLines, overflow = overflow)
+    }
 }
 
 /** Word taps, chords and readings are all placed by offsets in the original line. */
@@ -32,12 +41,17 @@ internal fun SongLineText(
     color: Color = Color.Unspecified,
     onTextLayout: (TextLayoutResult) -> Unit = {}
 ) {
-    if (needsKoreanBreaks(text.text)) KoreanLine(text, style, modifier, color, onTextLayout)
-    else Text(text, style = style, modifier = modifier, color = color, onTextLayout = onTextLayout)
+    if (needsKoreanBreaks(text.text)) {
+        KoreanLine(text, style) { broken ->
+            Text(broken, style = style, modifier = modifier, color = color, onTextLayout = onTextLayout)
+        }
+    } else {
+        Text(text, style = style, modifier = modifier, color = color, onTextLayout = onTextLayout)
+    }
 }
 
 @Composable
-private fun KoreanLine(text: AnnotatedString, style: TextStyle, modifier: Modifier, color: Color, onTextLayout: (TextLayoutResult) -> Unit) {
+private fun KoreanLine(text: AnnotatedString, style: TextStyle, content: @Composable (AnnotatedString) -> Unit) {
     val draw: @Composable () -> Unit = {
         val width = lineRoom
         val measurer = rememberTextMeasurer()
@@ -46,7 +60,7 @@ private fun KoreanLine(text: AnnotatedString, style: TextStyle, modifier: Modifi
             val lines = measurer.measure(joined, style, constraints = Constraints(maxWidth = width))
             valueAtBreaks(text, joined.text, lines)
         }
-        Text(broken, style = style, modifier = modifier, color = color, onTextLayout = onTextLayout)
+        content(broken)
     }
     // The lyrics list already supplies the width for fitting type. Practice cards use their own width.
     if (lineRoom == Constraints.Infinity) LineRoom(Modifier, Alignment.TopStart, draw) else draw()
