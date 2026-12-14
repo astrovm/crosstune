@@ -743,13 +743,14 @@ pitest {
     // Each mutant's tests run on Robolectric, with the Android runtimes the test task is told of.
     // Each mutant's classes are loaded again, and their adapters and stubs fill the JIT's small code
     // heap for them long before the Java heap fills, which PIT reports as a MEMORY_ERROR. One code
-    // cache, unsplit, gives them the room.
+    // cache, unsplit, gives them the room. The workers discard those classes as soon as they have
+    // tried the tests. Stop after the first compiler tier so they spend less time optimizing them.
     // MatcherCasesTest's matrix and made-up searches take over a minute for each change that lives, so here only its
     // fixed cases run: the matcher job in CI runs all of them whenever the matcher or what it calls changes.
     // The fuzz tests read a few titles there, not thousands (Fuzz.kt).
     jvmArgs.set(
         robolectricJvmArgs + trimPages + listOf(
-            "-Dcrosstune.mutationRun=true", "-Xmx3g", "-XX:-SegmentedCodeCache", "-XX:ReservedCodeCacheSize=512m",
+            "-Dcrosstune.mutationRun=true", "-Xmx3g", "-XX:TieredStopAtLevel=1", "-XX:-SegmentedCodeCache", "-XX:ReservedCodeCacheSize=512m",
             "-Drobolectric-deps.properties=" + layout.buildDirectory.file("robolectric-deps.properties").get().asFile.path,
         ),
     )
