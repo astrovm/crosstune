@@ -55,6 +55,29 @@ class PracticeTimingTest {
         assertEquals(listOf(10_000L), playback.seeks)
         assertEquals(listOf(false), playback.plays)
         assertEquals(LineSound.PLAYED, sound)
+        cards.turn()
+        advanceUntilIdle()
+        assertEquals(listOf(false, true, false), playback.plays)
+        assertEquals(LineSound.PLAYED, sound)
+    }
+
+    @Test
+    fun restoringTheSongGivesTheAppTimeToSeekAfterItAnswers() = runTest {
+        val cards = cards()
+        cards.start(null, Before(MusicMetadata("Before", "Band"), 4_000, app))
+        cards.backToBefore()
+        // The app has 400 ms to answer, then another 400 ms to offer seeking.
+        delay(300)
+        playback.playing.value = ready.copy(canSeek = false)
+        delay(300)
+        assertTrue(playback.seeks.isEmpty())
+        assertTrue(playback.plays.isEmpty())
+        playback.playing.value = ready
+        advanceUntilIdle()
+        assertTrue(playback.songsAsked.isEmpty())
+        assertEquals(listOf(4_000L), playback.seeks)
+        assertEquals(listOf(true), playback.plays)
+        assertEquals(0, playback.playing.subscriptionCount.value)
     }
 
     @Test
@@ -168,6 +191,7 @@ class PracticeTimingTest {
 
     @Test
     fun anAppThatKeepsLosingItsSeekControlGetsOnlyOneRetry() = runTest {
+        ShadowLog.setLoggable("CrosstuneChain", Log.DEBUG)
         playback.playing.value = ready
         playback.ignoredSeeks += 0
         val cards = cards()
@@ -182,6 +206,21 @@ class PracticeTimingTest {
         assertEquals(listOf(10_000L, 10_000L), playback.seeks)
         assertEquals(LineSound.NONE, sound)
         assertTrue(app in playback.pausedApps)
+        assertTrue(ShadowLog.getLogsForTag("CrosstuneChain").any { it.msg == "$app did not get to the line" })
+    }
+
+    @Test
+    fun turningToASilentBackWhileLookingForTheSongStillPreparesIt() = runTest {
+        val cards = cards(hear = true)
+        cards.start(null, null)
+        delay(100)
+        assertEquals(LineSound.LOADING, sound)
+        cards.turn()
+        playback.playing.value = ready
+        advanceUntilIdle()
+        assertEquals(listOf(10_000L), playback.seeks)
+        assertEquals(listOf(false), playback.plays)
+        assertEquals(LineSound.PLAYED, sound)
     }
 
     @Test
