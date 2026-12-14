@@ -42,6 +42,9 @@ class SongNamesVersionTest {
 
     @Test
     fun anyDashAfterAGuestReadsAsAHyphenForTheEditionBeforeABracket() {
+        assertEquals("Song - Remastered", SongNames.withoutFeaturing("Song ft. X - Remastered"))
+        assertEquals("Song (Live)", SongNames.withoutFeaturing("Song ft. X - — Remastered (Live)"))
+
         // A second dash starts another tag, and what's left at the dash is read for guests again. The browser extension
         // reads these alike.
         val read = listOf(
