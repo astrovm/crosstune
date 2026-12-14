@@ -503,8 +503,7 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     // leaves Back to Android, which goes back to that app. First, so whatever is over the card goes before it.
     var closedSong by remember { mutableStateOf<String?>(null) }
     BackHandler(enabled = screen == Screen.MAIN && !state.idle && !state.fromAnotherApp) {
-        // Only one Recent lists, as no row would take the remote and clear it otherwise.
-        closedSong = state.link?.url?.takeIf { url -> tv && state.history.any { it.link.url == url } }
+        closedSong = state.recentToFocus()
         actions.onClear()
     }
     // Another song shown, the one put away no longer wants the remote, even if its row was hidden by a search.
@@ -558,6 +557,9 @@ internal fun CrosstuneScreen(state: UiState, actions: ScreenActions) {
     }
     }
 }
+
+/** Only a row still in Recent can take the TV remote and clear the pending focus request. */
+private fun UiState.recentToFocus() = link?.url?.takeIf { url -> phone == Phone.TV && history.any { it.link.url == url } }
 
 /** Keep both directions of the trip between lyrics and the player with the same set of screen actions. */
 private class WordsAndPlayer(

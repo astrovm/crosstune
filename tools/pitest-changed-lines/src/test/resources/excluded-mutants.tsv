@@ -98,17 +98,17 @@ Chords.kt:412-414 ChordSheets::letterAt	414	changed conditional boundary	1
 Chords.kt:883-883 ChordSheets::estimatedOffsets	883	changed conditional boundary	1
 Chords.kt:933-933 ChordSheets$Letters::key	933	changed conditional boundary	2
 ClipboardTileService.kt:19-19 ClipboardTileService::onClick	19	removed call to android/service/quicksettings/TileService::onClick	1
-CrosstuneScreen.kt:1500-1500 CrosstuneScreenKt::Handoff$lambda$0$0$1	1500	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
-CrosstuneScreen.kt:1553-1553 CrosstuneScreenKt::NoticeStrip$lambda$0	1553	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1777-1777 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1777	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1849-1849 CrosstuneScreenKt::ErrorCard$lambda$1	1849	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2050-2050 CrosstuneScreenKt::ResultMissingBanner$lambda$0	2050	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
-CrosstuneScreen.kt:2557-2557 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2557	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1502-1502 CrosstuneScreenKt::Handoff$lambda$0$0$1	1502	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
+CrosstuneScreen.kt:1555-1555 CrosstuneScreenKt::NoticeStrip$lambda$0	1555	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1779-1779 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1779	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1851-1851 CrosstuneScreenKt::ErrorCard$lambda$1	1851	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2052-2052 CrosstuneScreenKt::ResultMissingBanner$lambda$0	2052	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
+CrosstuneScreen.kt:2559-2559 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2559	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:263-263 ScreenActions::_init_$lambda$37	263	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$37	1
 CrosstuneScreen.kt:265-265 ScreenActions::_init_$lambda$39	265	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$39	1
-CrosstuneScreen.kt:2715-2715 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2715	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2803-2803 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2803	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2884-2884 CrosstuneScreenKt::DestinationPicker$lambda$1	2884	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2717-2717 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2717	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2805-2805 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2805	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2886-2886 CrosstuneScreenKt::DestinationPicker$lambda$1	2886	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneWidget.kt:310-310 CrosstuneWidgetKt::WidgetContent$lambda$0$0	310	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:323-323 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0$0	323	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	340	removed call to androidx/glance/layout/SpacerKt::Spacer	1
@@ -443,11 +443,11 @@ Readings.kt:1349-1354 Readings::mixed	1354	changed conditional boundary	1
 Readings.kt:1498-1503 Readings::withGiven	1498	Replaced integer subtraction with addition	2
 Readings.kt:1498-1503 Readings::withGiven	1503	changed conditional boundary	1
 Readings.kt:2205-2205 Readings::shiftedRead	2205	Replaced integer addition with subtraction	1
-Readings.kt:2867-2867 Readings::classical	2867	changed conditional boundary	1
-Readings.kt:2998-2998 Readings::stemOfVerb	2998	changed conditional boundary	1
-Readings.kt:3792-3792 Readings::isKana	3792	changed conditional boundary	1
-Readings.kt:3835-3835 Readings::romaji	3835	Replaced integer addition with subtraction	1
-Readings.kt:3962-3962 Readings::said$lambda$3	3962	changed conditional boundary	1
+Readings.kt:2869-2869 Readings::classical	2869	changed conditional boundary	1
+Readings.kt:3000-3000 Readings::stemOfVerb	3000	changed conditional boundary	1
+Readings.kt:3794-3794 Readings::isKana	3794	changed conditional boundary	1
+Readings.kt:3837-3837 Readings::romaji	3837	Replaced integer addition with subtraction	1
+Readings.kt:3964-3964 Readings::said$lambda$3	3964	changed conditional boundary	1
 Readings.kt:808-808 Readings::ipadicPieces	808	changed conditional boundary	1
 Readings.kt:877-877 Readings::drawnAuxiliaryHead	877	changed conditional boundary	2
 Readings.kt:921-921 Readings::longMarkLookup	921	changed conditional boundary	1

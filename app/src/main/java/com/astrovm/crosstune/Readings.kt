@@ -2543,7 +2543,7 @@ internal object Readings {
      */
     private fun inflectedCompound(before: Piece, ending: Piece, after: Piece?): Piece? {
         if (before.kind != "名詞" || !isHan(before.surface.last()) || ending.kind !in GRAMMAR) return null
-        val stemOnly = after?.kind == "助動詞" && after.base in setOf("たい", "ます")
+        val stemOnly = after.takesCompoundStem()
         if (after?.surface != "そう" && !stemOnly) return null
         val left = tokenizer.knownWord(before.surface.dropLast(1)) ?: return null
         val right = tokenizer.knownWord(before.surface.takeLast(1) + ending.surface) ?: return null
@@ -2552,6 +2552,8 @@ internal object Readings {
         val kana = listOf(left.reading, right.reading).takeIf { parts -> parts.all { it != null && it != "*" } } ?: return null
         return Piece(before.surface + ending.surface, kana.joinToString("") { hiragana(it) }, "動詞", "自立", reader = Reader.RULES)
     }
+
+    private fun Piece?.takesCompoundStem() = this?.kind == "助動詞" && (base == "たい" || base == "ます")
 
     /**
      * How a [number] and the counter [piece] after it read, when the number runs into it: いち, はち and
