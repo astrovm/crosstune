@@ -1366,21 +1366,55 @@ class SungWordsTest {
     }
 
     @Test
-    fun eightWordsOverThreeLinesAreEnoughButSevenArent() {
-        val earlier = Sung(0, middles(takeLines, listOf(2), 23_600).words + (1..2).map { wordOf(takeLines, 3, it, 23_600) })
-        assertEquals(23_600L, corroborated(earlier, middles(takeLines, listOf(6), 23_600)))
-        assertNull(corroborated(earlier, Sung(0, middles(takeLines, listOf(6), 23_600).words.dropLast(1))))
-        // Or over two.
-        assertNull(corroborated(middles(takeLines, listOf(2), 23_600), Sung(0, (0..4).map { wordOf(takeLines, 6, it, 23_600) })))
+    fun fourWordsInEachWhileOverThreeLinesAreEnough() {
+        // Two words of each of two lines, then four of a third.
+        val earlier = Sung(0, (1..2).map { wordOf(takeLines, 2, it, 23_600) } + (1..2).map { wordOf(takeLines, 3, it, 23_600) })
+        val later = (0..3).map { wordOf(takeLines, 6, it, 23_600) }
+        assertEquals(23_600L, corroborated(earlier, Sung(0, later)))
+        // Over two lines, they aren't.
+        assertNull(corroborated(Sung(0, (0..3).map { wordOf(takeLines, 2, it, 23_600) }), Sung(0, later)))
+    }
+
+    @Test
+    fun aWhileThatMakesOutTooFewWordsDoesntAgreeHoweverManyTheOtherDoes() {
+        val later = (0..3).map { wordOf(takeLines, 6, it, 23_600) }
+        // Three words in one while aren't enough, though the other made out four.
+        val earlier = Sung(0, (1..2).map { wordOf(takeLines, 2, it, 23_600) } + (1..2).map { wordOf(takeLines, 3, it, 23_600) })
+        assertNull(corroborated(earlier, Sung(0, later.dropLast(1))))
+        // Nor two, as a couple of letters of a Japanese word are, though the other made out nine over three lines.
+        assertNull(corroborated(middles(takeLines, listOf(2, 3, 4), 23_600), Sung(0, later.take(2))))
+        assertNull(corroborated(Sung(0, (1..2).map { wordOf(takeLines, 2, it, 23_600) }), middles(takeLines, listOf(6, 7, 8), 23_600)))
     }
 
     @Test
     fun aWhileHeardBetterElsewhereDoesntAgree() {
         val earlier = middles(takeLines, listOf(2, 3, 4), 23_600)
-        val later = (1..2).map { wordOf(takeLines, 6, it, 23_600) }
+        val later = (0..3).map { wordOf(takeLines, 6, it, 23_600) }
         assertEquals(23_600L, corroborated(earlier, Sung(0, later)))
-        // Four words of a line sung later, heard as if it were 8 s off, are more than the later while heard here.
-        assertNull(corroborated(earlier, Sung(0, later + (0..3).map { wordOf(takeLines, 10, it, 8_000) })))
+        // Five words of a line sung later, heard as if it were 8 s off, are more than the later while heard here.
+        assertNull(corroborated(earlier, Sung(0, later + (0..4).map { wordOf(takeLines, 10, it, 8_000) })))
+    }
+
+    @Test
+    fun aWhileThatMatchesTheLinesTimedWhereItWasHeardStays() {
+        // The words the earlier while makes out are sung one after the other in the line timed where it was heard too,
+        // timed word by word further apart than heard, as a chorus sung again more slowly would be: they may be that
+        // one, so the lines aren't moved.
+        val again = "rivers carry fallen roads remember quiet".split(' ')
+        val lines = takeLines.mapIndexed { index, line ->
+            if (index != 7) line else LyricLine(line.timeMs, again.joinToString(" "), again.mapIndexed { at, word -> TimedWord(line.timeMs + at * 2_000L, word) })
+        }
+        val later = middles(lines, listOf(8, 9), 23_600)
+        assertNull(corroborated(middles(lines, listOf(2, 3), 23_600), later, lines))
+        // Matching there less than half as well as far off, they agree.
+        assertEquals(23_600L, corroborated(middles(lines, listOf(2, 3, 4, 5, 6), 23_600), later, lines))
+    }
+
+    @Test
+    fun twoWhilesDontAgreeOnLinesSungOverAndOver() {
+        // The same line sung four times in a row: the earlier while could be hearing any two of them.
+        val lines = takeLines.mapIndexed { index, line -> if (index in 2..5) line.copy(text = takeLines[2].text) else line }
+        assertNull(corroborated(middles(lines, listOf(2, 3), 23_600), middles(lines, listOf(8, 9), 23_600), lines))
     }
 
     /** The first three words of each of [lines] in [all], heard [shiftMs] later than they're timed: where each starts. */

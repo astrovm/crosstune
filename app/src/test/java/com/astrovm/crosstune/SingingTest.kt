@@ -70,6 +70,7 @@ import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
@@ -1928,6 +1929,51 @@ class SingingTest {
         composeRule.waitForIdle()
         assertEquals(takeTimes.map { it * 1_000L + 500L }, model().uiState.lyricLines.map { it.timeMs })
         assertEquals(byHand, prefs().getString("lyrics_sync", null))
+    }
+
+    @Test
+    fun twoWhilesThatEachHeardTooLittleDontMoveWordsKeptFromBefore() {
+        // A play before kept them 1.5 s later than timed. Two whiles that each heard little don't undo that.
+        twoWeakWhiles()
+        LyricsSyncStore(prefs()).save(MusicMetadata("Demo", "Band"), takeLines.zip(takeTimes) { line, at -> LyricLine(at * 1_000L, line) }, listOf(SyncPoint(takeTimes.first() * 1_000L, takeTimes.first() * 1_000L + 1_500L)))
+        openLyrics()
+        waitUntil { model().uiState.lyricsSynced }
+        val kept = prefs().getString("lyrics_sync", null)
+        plays(positionMs = 3_000)
+        passes(3_000)
+        waitUntil { singing.hears == 1 }
+        passes(20_000)
+        waitUntil { singing.hears == 2 }
+        composeRule.waitForIdle()
+        assertEquals(takeTimes.map { it * 1_000L + 1_500L }, model().uiState.lyricLines.map { it.timeMs })
+        assertEquals(kept, prefs().getString("lyrics_sync", null))
+    }
+
+    @Test
+    fun twoWhilesThatEachHeardTooLittleAgreeOnNothingOnceTheSongMovesWhileItsWorkedOut() {
+        // The second while is worked out off the main thread, held there till the song's moved on.
+        val holding = AtomicBoolean(false)
+        val held = CopyOnWriteArrayList<Runnable>()
+        MainActivity.systemDispatcher = object : CoroutineDispatcher() {
+            override fun isDispatchNeeded(context: CoroutineContext) = holding.get()
+            override fun dispatch(context: CoroutineContext, block: Runnable) = if (holding.get()) held.add(block).let {} else block.run()
+        }
+        twoWeakWhiles()
+        val answer = singing.answer
+        singing.answer = { answer().also { if (singing.hears == 2) holding.set(true) } }
+        openLyrics()
+        plays(positionMs = 3_000)
+        passes(1_000)
+        waitUntil { singing.hears == 1 }
+        passes(20_000)
+        waitUntil { held.isNotEmpty() }
+        holding.set(false)
+        plays(positionMs = 90_000)
+        held.forEach { it.run() }
+        passes(1_000)
+        assertFalse(model().uiState.lyricsSynced)
+        assertFalse(prefs().contains("lyrics_sync"))
+        assertEquals(takeTimes.map { it * 1_000L }, model().uiState.lyricLines.map { it.timeMs })
     }
 
     @Test
