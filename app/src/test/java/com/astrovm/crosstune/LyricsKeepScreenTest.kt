@@ -145,6 +145,27 @@ class LyricsKeepScreenTest {
     }
 
     @Test
+    fun liningUpAVideoOffersTimingOnlyAfterTheWordsAreStillOff() {
+        val video = following(playing = false).copy(video = true)
+        var shown by mutableStateOf(state(video.copy(timingKnown = false)).copy(lyricsOffTake = true))
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(shown, ScreenActions()) } }
+        val reason = composeRule.onNodeWithText(composeRule.activity.getString(R.string.lyrics_sync_reason))
+        reason.assertDoesNotExist()
+        shown = shown.copy(following = video)
+        reason.assertDoesNotExist()
+        shown = shown.copy(lyricsOffTake = false)
+        reason.assertDoesNotExist()
+        shown = shown.copy(lyricsOffTake = true)
+        reason.assertExists()
+        shown = shown.copy(following = video.copy(ad = true))
+        reason.assertDoesNotExist()
+        shown = shown.copy(lyricsFor = MusicMetadata("Another Way", "The Walkers"))
+        reason.assertDoesNotExist()
+        shown = shown.copy(following = video)
+        reason.assertExists()
+    }
+
+    @Test
     fun aTimingOfferWaitsForTheSongAfterAMarkedAd() {
         val player = following(playing = false)
         var shown by mutableStateOf(state(player.copy(ad = true)).copy(lyricsOffTake = true))

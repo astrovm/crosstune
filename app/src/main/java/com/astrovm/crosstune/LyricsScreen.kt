@@ -305,17 +305,17 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     }
     // Putting the words in time: a line tapped is the one being sung. Only while something says where the song is.
     var timingPrompt by rememberSaveable(song) { mutableStateOf<TimingPrompt?>(null) }
-    val track = state.following?.takeIf { it.timingKnown && !it.ad }
-    // Wait for the song's own clock before offering timing. Keep the tools open if the user asked for them.
+    val player = state.following?.takeUnless { it.ad }
+    val track = player?.takeIf { it.timingKnown }
+    // Leave timing tools the user opened in place while the player is catching up.
     val timingTrack = if (timingPrompt == TimingPrompt.MANUAL) state.following else track
     val syncing = timingPrompt != null && timingTrack != null && state.lyricLines.isNotEmpty() && !state.lyricsTimedByEar
-    // Words timed for another take of the song are likely off, so putting them in time is offered once for each song, as soon as
-    // there's a clock. Keyed on the song too: the next song's words can be timed for another take as well, with nothing between.
-    // Not on the clock coming to say where the song is: a video's does as a hearing lines it up, while the words aren't taken as off;
-    // once that's done, they're taken as off again only if it found no lead it trusts.
+    // A music app can give us the title before the position. Offer timing when both are here.
+    // A video's position can become usable because we just lined it up. In that case wait for
+    // the result of the alignment to tell us if the words still need a correction.
     var offered by rememberSaveable(song) { mutableStateOf(false) }
     val offTake = state.lyricsOffTake
-    LaunchedEffect(song, offTake, track != null) {
+    LaunchedEffect(song, offTake, track != null || player?.video == true) {
         if (offTake && track != null && !offered) {
             offered = true
             if (timingPrompt == null) timingPrompt = TimingPrompt.AUTOMATIC
