@@ -1810,11 +1810,11 @@ internal object Readings {
 
     /**
      * よ, は or や before ええ, as in 友よええ歌 and 母はええ人, where the word before makes it a particle, unless
-     * [cantBeParticle] says it can't be one there.
+     * [cantBeParticle] says it can't be one there. IPADIC tags や after a pronoun as Kansai's だ, 君やええ: it stays too.
      */
     private fun particleBeforeEe(text: String, first: Piece, ahead: List<Piece>, after: List<Piece>): Boolean =
-        first.kind == "助詞" && first.surface in setOf("よ", "は", "や") && text.removePrefix(first.surface).startsWith("え") &&
-            !cantBeParticle(first, ahead, after)
+        (first.kind == "助詞" || (first.surface == "や" && first.kind == "助動詞")) && first.surface in setOf("よ", "は", "や") &&
+            text.removePrefix(first.surface).startsWith("え") && !cantBeParticle(first, ahead, after)
 
     /**
      * Whether [first], a よ, は or や before ええ, can't be a particle after the pieces [ahead] of it, so its kana start a
@@ -1843,12 +1843,17 @@ internal object Readings {
     }
 
     /**
-     * Whether a question word starts the phrase that ends in the でも last in [ahead]: 何でも, どいつでも, どんな人でも,
-     * どんな小さな事でも, 何時でも (何 and 時). The tags can't tell 何 from あいつ, so the words are looked up. The phrase starts
+     * Whether a question word comes right before the でも last in [ahead] after a pronoun, 俺何でも, or starts its phrase: 何でも, どいつでも,
+     * どんな人でも, どんな小さな事でも, 何時でも (何 and 時). The tags can't tell 何 from あいつ, so the words are looked up. The phrase starts
      * after nothing, a mark or a particle (君は何でも, どこの誰でも): 派手なんでも is な and ん, the flashy one, and
      * ボロなんでも only ends in なん.
      */
     private fun askedBefore(ahead: List<Piece>): Boolean {
+        // A question word right after a pronoun asks, 俺何でも, and a pronoun right before でも takes it for "even":
+        // なにあんたでも is "even you".
+        val last = ahead.getOrNull(ahead.lastIndex - 1)
+        if (last?.surface in QUESTION_WORDS && ahead.getOrNull(ahead.lastIndex - 2)?.subkind == "代名詞") return true
+        if (last?.subkind == "代名詞" && last.surface !in QUESTION_WORDS) return false
         // The first piece always starts a phrase. A lone でも is not a question word either.
         val start = (ahead.lastIndex - 1 downTo 1).firstOrNull { ahead.startsPhrase(it) } ?: 0
         return ahead[start].surface in QUESTION_WORDS
@@ -1856,16 +1861,16 @@ internal object Readings {
 
     /**
      * Whether the pieces [after] ええ say "not", as わけやない, ってもんちゃう and わけあらへん do: a tail that can carry it
-     * starts them, and a "not" is among the first three. いつでもはええもんな (always quick, after all), いつでもはええわけだ and
+     * starts them, and a "not" is among the first four. いつでもはええもんな (always quick, after all), いつでもはええわけだ and
      * いつでもはええって say no "not". Further on, as in もんやあらへん, it's missed.
      */
     private fun saysNot(after: List<Piece>): Boolean {
         val next = after.take(2).joinToString("") { it.surface }
-        return NOT_AFTER.any(next::startsWith) && after.take(3).any(::isNot)
+        return NOT_AFTER.any(next::startsWith) && after.take(4).any(::isNot)
     }
 
-    /** How what comes after ええ starts when it says "not" about it: わけやない, もんちゃう, ってもんやない. */
-    private val NOT_AFTER = listOf("わけ", "もん", "って")
+    /** How what comes after ええ starts when it says "not" about it: わけやない, もんちゃう, ってもんやない, とは言えない. */
+    private val NOT_AFTER = listOf("わけ", "もん", "って", "と")
 
     /** Whether [piece] says "not": ない (ねえ too), ちゃう, あらへん, or ん after a verb, as in 言えん. */
     private fun isNot(piece: Piece) =
@@ -1958,8 +1963,25 @@ internal object Readings {
             Piece(token.surface, hiragana(token.reading), token.partOfSpeechLevel1, token.partOfSpeechLevel2, token.baseForm, reader = Reader.RULES)
         }
         val after = particles + pieces.drop(end + suffix.first).take(3)
+        particleAndEe(prefix, pieces[at], pieces.subList(0, at), after)?.let { (particle, ee) ->
+            return ShiftedMatch(end + suffix.first, particle, listOf(ee) + particles)
+        }
         val word = shiftedWord(prefix, pieces.subList(at, end + 1), pieces.subList(0, at), after) ?: return null
         return ShiftedMatch(end + suffix.first, word, particles)
+    }
+
+    /**
+     * The particle and ええ, いい, that [text] is, where [particleBeforeEe] keeps the particle and the dictionary's pieces
+     * run past ええ: え and the filler えと in 何でもはええとは言えない, or the noun はえ, a fly, that takes the particle は in
+     * 君のはええんだよ.
+     */
+    private fun particleAndEe(text: String, first: Piece, ahead: List<Piece>, after: List<Piece>): Pair<Piece, Piece>? {
+        val said = text.dropLast(2).takeIf { text.endsWith("ええ") } ?: return null
+        val particle = if (first.surface == said) first else {
+            Piece(said, said, "助詞", "係助詞", reader = Reader.RULES).takeIf { said == "は" && first.kind == "名詞" && first.surface.startsWith(said) }
+        }
+        if (particle == null || !particleBeforeEe(text, particle, ahead, after)) return null
+        return particle to Piece("ええ", "ええ", "形容詞", "自立", "いい", reader = Reader.RULES)
     }
 
     private fun shiftedWhole(pieces: List<Piece>, at: Int, end: Int, text: String): ShiftedMatch? {
@@ -2036,6 +2058,9 @@ internal object Readings {
             if (at < end) continue
             val length = iiAt(pieces, at)
             if (length == 0) add(pieces[at]) else {
+                // Before ええ ending the phrase, や is a particle, not Kansai's だ: 君やええ is 君 や ええ.
+                val ya = lastOrNull()?.takeIf { it.surface == "や" && it.kind == "助動詞" && pieces[at].kind != "形容詞" }
+                if (ya != null) set(lastIndex, ya.read("や", "助詞", "副助詞"))
                 add(Piece("ええ", "ええ", "形容詞", "自立", "いい", reader = Reader.RULES))
                 end = at + length
             }
@@ -2063,7 +2088,8 @@ internal object Readings {
         val next = pieces.getOrNull(at + length)
         val before = pieces.getOrNull(at - 1)
         val nounAfter = next?.kind == "名詞" && next.surface.any(Char::isLetter)
-        val afterParticle = before?.kind == "助詞" && before.surface in setOf("は", "が", "も", "で", "でも") &&
+        val afterParticle = (before?.kind == "助詞" || (before?.surface == "や" && before.kind == "助動詞")) &&
+            before.surface in setOf("は", "が", "も", "で", "でも", "や") &&
             phraseEnds(pieces.drop(at + length).take(3))
         return nounAfter || afterParticle
     }
