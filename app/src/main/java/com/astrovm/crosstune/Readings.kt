@@ -1986,9 +1986,20 @@ internal object Readings {
 
     private fun shiftedWhole(pieces: List<Piece>, at: Int, end: Int, text: String): ShiftedMatch? {
         val first = pieces[at]
-        if (end == at && first.kind == "名詞" && first.base != first.surface) return null
-        val word = shiftedWord(text, pieces.subList(at, end + 1), pieces.subList(0, at), pieces.drop(end + 1).take(3)) ?: return null
+        val drawn = end == at && first.kind == "名詞" && first.base != first.surface
+        // A noun drawn out stays, あめー, but one drawn out by a small ぇ, うめぇ, is read as the noun and え, as うめえ is.
+        val span = if (drawn) drawnBySmallE(first) ?: return null else pieces.subList(at, end + 1)
+        val word = shiftedWord(text, span, pieces.subList(0, at), pieces.drop(end + 1).take(3)) ?: return null
         return ShiftedMatch(end + 1, word)
+    }
+
+    /** The noun and the え of [noun], a noun drawn out by a small ぇ, read here as え: うめ and え for うめぇ. */
+    private fun drawnBySmallE(noun: Piece): List<Piece>? {
+        if (noun.surface != noun.base + "え") return null
+        return listOf(
+            Piece(noun.base, noun.kana.dropLast(1), noun.kind, noun.subkind, end = noun.end - 1),
+            Piece("え", "え", "フィラー", "*", end = noun.end, reader = Reader.RULES)
+        )
     }
 
     private fun shiftedMayStart(previous: Piece?): Boolean {
@@ -2014,12 +2025,13 @@ internal object Readings {
     }
 
     /**
-     * [pieces] with their shifted adjectives read, as written with a small ぇ that draws one out too, すげぇ and
-     * やべぇ, read as すげえ and やべえ: the line keeps its ぇ. A ぇ said with the kana before it, ちぇ, stays.
+     * [pieces] with their shifted adjectives read, as written with a small ぇ that draws one out too, すげぇ, やべぇ and
+     * 強ぇ, read as すげえ, やべえ and 強え: the line keeps its ぇ. A ぇ said with the kana before it, ちぇ, stays.
      */
     private fun shiftedAdjectives(pieces: List<Piece>): List<Piece> {
         val written = pieces.joinToString("") { it.surface }
-        val small = written.indices.filter { written[it] == 'ぇ' && tokenizer.drawsOut(written, it) }.toSet()
+        // After a kanji, the stem of an adjective, 強ぇ and 痛ぇ, it draws out too.
+        val small = written.indices.filter { written[it] == 'ぇ' && (tokenizer.drawsOut(written, it) || isHan(written.getOrNull(it - 1) ?: ' ')) }.toSet()
         if (small.isEmpty()) return shiftedRead(pieces)
         val full = written.mapIndexed { at, c -> if (at in small) 'え' else c }.joinToString("")
         var at = 0
