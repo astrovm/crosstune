@@ -7388,6 +7388,29 @@ class MainViewModelTest {
     }
 
     @Test
+    fun timedLinesKeptWithoutTheLookupCanStillLearnThePaceOfTheSong() = runBlocking {
+        val disk = File(app.cacheDir, "kept-no-lookup.json").apply { delete() }
+        val cache = LookupCache(disk, Dispatchers.Unconfined)
+        lyricsModel(FakePlayback(), keptOnDisk = cache).dismissLyrics()
+        idle()
+        // The lines and their times survived, but nothing says which recording they were timed for.
+        val (key, json) = cache.entries().single()
+        cache.keep(key, checkNotNull(KeptWords.from(json)).copy(found = null).json())
+        val model = lyricsModel(
+            FakePlayback(), answer = "[]", app = following().copy(durationMs = 60_000),
+            keptOnDisk = LookupCache(disk, Dispatchers.Unconfined), listener = ScriptedEars(heardNow().copy(speed = 1.25f))
+        )
+        assertFalse(model.uiState.lyricsOffTake)
+        assertEquals(listOf(0L, 10_000L, 20_000L), model.uiState.lyricLines.map { it.timeMs })
+        model.listenAlong()
+        idle()
+        model.stopListeningAlong()
+        // From the first line put in time, ten seconds of the words take eight seconds to sing.
+        model.nudgeSync(500)
+        assertEquals(listOf(500L, 8_500L, 16_500L), model.uiState.lyricLines.map { it.timeMs })
+    }
+
+    @Test
     fun aLineKeptFromOtherWordsMovesToItsLineInTheKeptWordsOpenedAgain() {
         val disk = File(app.cacheDir, "kept-other-words.json").apply { delete() }
         lyricsModel(FakePlayback(), answer = timed.replace("Two", "Two again"), keptOnDisk = LookupCache(disk, Dispatchers.Unconfined)).dismissLyrics()
