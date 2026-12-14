@@ -126,6 +126,8 @@ class PlaybackTest {
 
     @Before
     fun nothingAskedYet() {
+        // Robolectric omits the app's own permission that Android grants at install for private receivers before API 33.
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
         AppAsked.calls.clear()
         // The phone's clock starts over: one left later by a test before would answer for times it never got to.
         AnsweredByNow.phone = 0
