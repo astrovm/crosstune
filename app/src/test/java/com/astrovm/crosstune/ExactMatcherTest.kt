@@ -197,6 +197,40 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun anotherWritingOfTheArtistCannotConfirmASongMoreThanTwiceAsLong() = runBlocking {
+        val link = MusicMetadata("Fake Song", "Band", lengthMs = 90_000)
+        val row = youTubeMusicRow(link.title, "Band • Album • 4:00", videoId = "long0000000")
+        val longer = appleSong(link.title, link.artist, 240_000)
+        val japan = appleSong(link.title, "バンド", 240_000)
+        namesAndTabs(songs = listOf(row), apple = mapOf("US" to longer), elsewhere = mapOf("JP" to japan))
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, link))
+        assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, link.copy(lengthMs = 119_999)))
+        assertEquals("https://music.youtube.com/watch?v=long0000000",
+            matcher("US").find(MusicService.YOUTUBE_MUSIC, link.copy(lengthMs = 120_000)))
+    }
+
+    @Test
+    fun aPartAfterAFeaturedGuestStillNamesTheSongOnDeezer() = runBlocking {
+        fun result(part: Int) = """{"title":"Song feat. Rae - Part $part","artist":{"name":"Alpha"},"link":"https://www.deezer.com/track/$part"}"""
+        val link = MusicMetadata("Song feat. Rae - Part 1", "Alpha")
+        respond("""{"data":[${result(2)},${result(1)}]}""")
+        assertEquals("https://www.deezer.com/track/1", matcher().find(MusicService.DEEZER, link))
+        respond("""{"data":[${result(2)}]}""")
+        assertNull(matcher().find(MusicService.DEEZER, link))
+    }
+
+    @Test
+    fun twoDifferentLeadsDoNotMatchOnDeezerOnTheStrengthOfTheirGuestAlone() = runBlocking {
+        val link = MusicMetadata("Song", "Alpha featuring Bea")
+        val other = """{"title":"Song","artist":{"name":"Beta feat. Bea"},"link":"https://www.deezer.com/track/2"}"""
+        val same = """{"title":"Song","artist":{"name":"Alpha, Bea"},"link":"https://www.deezer.com/track/1"}"""
+        respond("""{"data":[$other,$same]}""")
+        assertEquals("https://www.deezer.com/track/1", matcher().find(MusicService.DEEZER, link))
+        respond("""{"data":[$other]}""")
+        assertNull(matcher().find(MusicService.DEEZER, link))
+    }
+
+    @Test
     fun aShortSongDoesNotOpenAMuchLongerNamesake() = runBlocking {
         val link = MusicMetadata("Fake Song", "Band", lengthMs = 90_000)
         val apple = appleSong(link.title, link.artist, 90_000)

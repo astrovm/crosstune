@@ -123,7 +123,8 @@ internal object SongNames {
         // Read only a guest we can cut. Looking to a stray closing bracket from every "ft." would cost time squared.
         val text = title.letters(guest until end)
         val dash = text.indices.firstOrNull { (text[it] in TitleDelimiters.DASHES || text[it] == '－') && isBetweenSpaces(text, it) } ?: return end
-        return if (Takes.takesInTags(narrow(text.substring(dash - 1))).isEmpty()) end else title.spacesStart(title.after(guest, dash), guest)
+        // A spaced dash ends the credit. What follows can name a part as well as a take.
+        return title.spacesStart(title.after(guest, dash), guest)
     }
 
     private val featuringWord = phoneRegex("""(?:feat|ft|featuring)\b""", RegexOption.IGNORE_CASE)

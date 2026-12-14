@@ -25,7 +25,10 @@ class SongNamesVersionTest {
         assertEquals("Song - Live", SongNames.withoutEditionTag("Song feat. A - Live"))
         assertEquals("Song", SongNames.withoutFeaturing("Song ft. A -B"))
         assertEquals("Song", SongNames.withoutFeaturing("Song ft. A- B"))
-        assertEquals("Song", SongNames.withoutFeaturing("Song ft. A【Live】 - Remaster"))
+        assertEquals("Song - Side B", SongNames.withoutFeaturing("Song ft. A - Side B"))
+        assertEquals("Song - Remaster", SongNames.withoutFeaturing("Song ft. A【Live】 - Remaster"))
+        assertEquals("Song", SongNames.withoutEditionTag("Song ft. A【Live】 - Remaster"))
+        assertEquals("Song - Part 1", SongNames.withoutEditionTag("Song feat. A - Part 1 - 2019 Remaster"))
         assertEquals("Band", SongNames.withoutGuests("Band ft. A - B"))
     }
 

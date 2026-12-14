@@ -183,11 +183,37 @@ class AppleAlbumTest {
     }
 
     @Test
+    fun aCleanSingleComesBeforeTheExplicitSingleAndTheCleanAlbum() {
+        overrides["303448"] = "{}" // TIDAL can check all three barcodes in parallel.
+        for (target in targets) {
+            val album = row(0).put("id", 303448).put("link", "https://www.deezer.com/album/303448").put("record_type", "album")
+            val explicit = row(0).put("explicit_lyrics", true)
+            search(explicit, row(1))
+            assertEquals(target.name, found(target, TWO), open(target))
+            search(album, explicit, row(1))
+            assertEquals(target.name, found(target, TWO), open(target))
+        }
+        assertEquals(0, lookups().size)
+    }
+
+    @Test
+    fun anAlbumWhoseNameIsASignKeepsItsNameWhenTheKindIsKnown() = runBlocking {
+        val source = MusicLink(MusicService.APPLE_MUSIC, ItemType.ALBUM, TWO, "https://music.apple.com/album/$TWO")
+        val link = MusicMetadata("÷ (Deluxe)", "Coldplay", ItemType.ALBUM, explicit = false, releaseType = "single")
+        val album = row(0).put("title", link.title).put("record_type", "album")
+        val other = row(1).put("title", "+ (Deluxe)")
+        search(album, other)
+        assertEquals(found(MusicService.DEEZER, THREE), matcher.lookup(MusicService.DEEZER, link, link = source).match)
+        search(other)
+        assertEquals(ExactMatcher.Match.Missing, matcher.lookup(MusicService.DEEZER, link, link = source).match)
+    }
+
+    @Test
     fun onlyTiesAtTheTopWithinOneKindAndEditionNeedProof() {
         val other = row(1).put("artist", JSONObject().put("name", "Someone Else"))
         for (target in targets) {
             for (rows in listOf(listOf(row(0)), listOf(row(0), row(1).put("record_type", "album")),
-                listOf(row(0), row(1).put("explicit_lyrics", true)), listOf(row(0).put("explicit_lyrics", true), row(1)),
+                listOf(row(0), row(1).put("explicit_lyrics", true)),
                 listOf(row(0), other), listOf(row(0), row(0)), listOf(row(0).put("record_type", ""), row(1).put("record_type", "")))) {
                 fake.requestedUrls.clear()
                 search(*rows.toTypedArray())

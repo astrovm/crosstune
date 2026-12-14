@@ -971,7 +971,7 @@ internal class ExactMatcher(
             val otherEdition = metadata.type == ItemType.TRACK && explicit != null && metadata.explicit != null && explicit != metadata.explicit
             val title = it.optString("title")
             !otherEdition && (matches(metadata, title, artist(it)) ||
-                SongNames.wholeArtist(artist(it)) in parts && SongNames.sameVersion(metadata.title, title))
+                SongNames.wholeArtist(artist(it)) in parts && matchesTitle(metadata, title))
         }
         val whole = lead ?: wholeCredit(metadata, found.filter(opens).map(::artist))
         val named = byWholeCredit(found, whole, opens, ::artist)
@@ -1096,7 +1096,11 @@ internal class ExactMatcher(
     /** Apple names a single or an EP even when Deezer lists a full album of that name first. */
     private fun releaseKindFirst(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
         val kind = metadata.releaseType?.takeUnless(::albumLike)
-        return if (kind == null) albums else albums.sortedBy { it.optString("record_type") != kind }
+        if (kind == null) return albums
+        val (same, others) = albums.partition { it.optString("record_type") == kind }
+        // Two singles can have different B-sides. An explicit one still cannot outrank a clean link's clean single.
+        val explicit = metadata.explicit ?: return same + others
+        return same.sortedBy { it.opt("explicit_lyrics") != explicit } + others
     }
 
     /**
@@ -2200,7 +2204,10 @@ internal class ExactMatcher(
 
     private fun fitsNamedSong(row: Row, metadata: MusicMetadata, names: Names, sourceLength: Long?): Boolean {
         names.linkedEdition?.let { return fitsLinkedEdition(row, it) }
-        return fitsReleaseLength(row, sourceLength) || appleNamedArtist(metadata, names) && SongNames.same(metadata.title, row.name)
+        val source = sourceLength ?: return true
+        val length = row.lengthMs ?: return true
+        if (!compatibleEdit(length, source)) return false
+        return fitsReleaseLength(row, source) || appleNamedArtist(metadata, names) && SongNames.same(metadata.title, row.name)
     }
 
     private fun fitsLinkedEdition(row: Row, edition: LinkedEdition): Boolean {
@@ -3594,12 +3601,16 @@ internal class ExactMatcher(
         }
     }
 
+    private fun matchesTitle(metadata: MusicMetadata, name: String, album: String = ""): Boolean =
+        SongNames.sameVersion(metadata.title, name, album) &&
+            (metadata.type != ItemType.ALBUM || albumSigns(metadata.title) == albumSigns(name))
+
     /**
      * Requires the same name and at least one artist in common, so remixes, covers and deluxe
      * editions don't win by rank. Whole names are compared: "Sia" must not match "Asia".
      */
     private fun matches(metadata: MusicMetadata, name: String, artist: String, album: String = "", radio: Boolean = false): Boolean {
-        val titleMatches = if (radio) RadioGarden.sameTitle(metadata.title, name) else SongNames.sameVersion(metadata.title, name, album)
+        val titleMatches = if (radio) RadioGarden.sameTitle(metadata.title, name) else matchesTitle(metadata, name, album)
         if (!titleMatches) return false
         if (metadata.type == ItemType.ARTIST) return true
         // With no artist to check, e.g. a Google link that only names the song, any song of that name
@@ -3926,10 +3937,14 @@ internal fun outsideBrackets(name: String) = replacingBracketTags(name, "([（�
 /** Keep the signs in a name like "÷ (Deluxe)". The edition alone would put it on "+ (Deluxe)" too. */
 internal fun albumKey(name: String, disco: Boolean = false): String {
     val letters = if (disco) Takes.withoutDiscoNote(name) else SongNames.normalize(name)
+    return albumSigns(name) + letters
+}
+
+private fun albumSigns(name: String): String {
     val title = SongNames.bareTitle(SongNames.narrow(name))
-    if (SongNames.normalize(title).isNotEmpty()) return letters
+    if (SongNames.normalize(title).isNotEmpty()) return ""
     // Stores can print a minus as a dash, and a heart as either text or emoji.
     val signs = title.filterNot(Char::isWhitespace).replace('−', '-').replace('–', '-')
         .replace("\uFE0E", "").replace("\uFE0F", "")
-    return "$signs:$letters"
+    return "$signs:"
 }
