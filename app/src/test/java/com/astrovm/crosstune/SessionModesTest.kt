@@ -171,6 +171,39 @@ class SessionModesTest {
     }
 
     @Test
+    fun aLateConnectionIsReleasedWithoutChangingThePlayerNowWatched() {
+        advertise(shuffle or repeat)
+        val token = media3Token()
+        val first = SettableFuture.create<Player>()
+        val current = ModesPlayer()
+        val connections = ArrayDeque(listOf(first, Futures.immediateFuture(current.player)))
+        val connect = throughMedia3(app, tokenFor = { Futures.immediateFuture(token) }, connectTo = { connections.removeFirst() })
+        val changes = mutableListOf<Repeat?>()
+        SessionModes(app, connect).use { modes ->
+            assertNull(modes.shuffles(media))
+            shadowOf(looper).idle()
+            // Android unlists the session and lists it again before Media3 answers.
+            modes.retain(emptySet())
+            modes.watch(media, Handler(looper)) { changes += it }
+            shadowOf(looper).idle()
+            assertEquals(listOf(Repeat.OFF), changes)
+
+            val late = ModesPlayer()
+            first.set(late.player)
+            shadowOf(looper).idle()
+            assertTrue(late.released)
+            assertFalse(current.released)
+            assertEquals(listOf(Repeat.OFF), changes)
+            modes.shuffle(media, on = true)
+            shadowOf(looper).idle()
+            assertEquals(listOf(true), current.commands)
+            assertTrue(late.commands.isEmpty())
+        }
+        shadowOf(looper).idle()
+        assertTrue(current.released)
+    }
+
+    @Test
     fun connectsToAMedia3SessionToReadItsModes() {
         advertise(shuffle or repeat)
         val player = object : SimpleBasePlayer(looper) {
@@ -203,6 +236,9 @@ class SessionModesTest {
         private var repeats = Player.REPEAT_MODE_OFF
         private val listeners = mutableListOf<Player.Listener>()
         val commands = mutableListOf<Any>()
+        var released = false
+            private set
+
         val player: Player = Player::class.java.let { type ->
             val proxy = Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
                 when (method.name) {
@@ -214,7 +250,10 @@ class SessionModesTest {
                         listeners -= Player.Listener::class.java.cast(args[0])
                         null
                     }
-                    "release" -> null
+                    "release" -> {
+                        released = true
+                        null
+                    }
                     "getShuffleModeEnabled" -> shuffles
                     "getRepeatMode" -> repeats
                     "setShuffleModeEnabled" -> {
