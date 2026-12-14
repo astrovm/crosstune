@@ -13,7 +13,7 @@ import {
   tidalTrack,
 } from "./apis.ts";
 import { Unreachable } from "./http.ts";
-import { num, obj, objects, str, type Obj } from "./json.ts";
+import { list, num, obj, objects, str, type Obj } from "./json.ts";
 import { artists, bandName, creditsArtist, sameRecording, sameVersion, wholeArtist } from "./names.ts";
 import { serviceFor, searchQuery, type ItemType, type Metadata, type Service } from "./services.ts";
 
@@ -91,12 +91,12 @@ function byWholeCredit<T>(metadata: Metadata, named: T[], artist: (row: T) => st
   return named.filter((row) => creditsArtist(artist(row), whole));
 }
 
-function asLongAs<T>(metadata: Metadata, named: T[], lengthMs: (row: T) => number | undefined,
-    artist?: (row: T) => string, opens: (row: T) => boolean = () => true): T | undefined {
+function byLengthAndCredit<T>(metadata: Metadata, named: T[], lengthMs: (row: T) => number | undefined,
+    artist?: (row: T) => string, opens: (row: T) => boolean = () => true): T[] {
   const ordered = asLongFirst(metadata, named, lengthMs);
-  if (artist === undefined || metadata.type === "artist") return ordered[0];
+  if (artist === undefined || metadata.type === "artist") return ordered;
   const playable = ordered.filter(opens);
-  return byWholeCredit(metadata, playable, artist, playable.filter((row) => fitsLength(metadata.lengthMs, lengthMs(row))))[0];
+  return byWholeCredit(metadata, playable, artist, playable.filter((row) => fitsLength(metadata.lengthMs, lengthMs(row))));
 }
 
 function fitsLength(wanted: number | undefined, found: number | undefined): boolean {
@@ -185,8 +185,8 @@ async function findOnAppleMusic(metadata: Metadata, apis: Apis): Promise<string 
     const name = str(result[nameKey]).replace(/ - (?:Single|EP)$/, "");
     return matches(metadata, name, str(result["artistName"]));
   });
-  const found = asLongAs(metadata, named, (result) => num(result["trackTimeMillis"]),
-    (row) => str(row["artistName"]), (row) => linkTo(str(row[urlKey]), "applemusic") !== null);
+  const found = byLengthAndCredit(metadata, named, (result) => num(result["trackTimeMillis"]),
+    (row) => str(row["artistName"]), (row) => linkTo(str(row[urlKey]), "applemusic") !== null)[0];
   return found === undefined ? undefined : (linkTo(str(found[urlKey]), "applemusic") ?? undefined);
 }
 
@@ -197,8 +197,9 @@ async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | un
     const artist = str(obj(result["artist"])?.["name"]) || name;
     return matches(metadata, name, artist);
   });
-  const found = asLongAs(metadata, named, (result) => num(result["duration"]) * 1000,
+  const ranked = byLengthAndCredit(metadata, named, (result) => num(result["duration"]) * 1000,
     (row) => str(obj(row["artist"])?.["name"]), (row) => linkTo(str(row["link"]), "deezer") !== null);
+  const found = await appleEdition(metadata, ranked, apis) ?? ranked[0];
   return found === undefined ? undefined : (linkTo(str(found["link"]), "deezer") ?? undefined);
 }
 
@@ -381,7 +382,7 @@ async function findSongOnTidal(metadata: Metadata, apis: Apis, timeoutMs: number
   const wholeOnTidal = found.some((item) => asLong(item) && wholeArtist(artist(item)) === whole);
   const kept = together || wholeOnTidal ? found.filter(byWhole) : found;
   const eligible = ownCode === undefined ? kept : kept.filter(asLong);
-  const pick = asLongAs(metadata, mostPlayed(eligible), duration);
+  const pick = byLengthAndCredit(metadata, mostPlayed(eligible), duration)[0];
   if (pick === undefined && failed !== undefined) throw failed;
   return pick === undefined ? undefined : url(pick);
 }
@@ -426,16 +427,69 @@ async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreacha
   const together = metadata.upc !== undefined || bandName(metadata.artist) !== undefined || named.some((row) => wholeArtist(deezerArtist(row)) === whole);
   const first = (row: Obj) => !together || creditsArtist(deezerArtist(row), whole);
   const asked = new Map<string, Promise<Obj | undefined>>();
-  const under = async (album: Obj) => {
-    const upc = code((await apis.deezer(`album/${num(album["id"])}`))?.["upc"]);
+  const under = async (album: Obj, codes: Map<number, string>) => {
+    const id = num(album["id"]);
+    const upc = codes.get(id) ?? await barcode(id, apis);
     if (upc === "") return undefined;
     const answer = asked.get(upc) ?? albumOnTidal(metadata, upc, apis, together);
     asked.set(upc, answer);
     return answer;
   };
-  const search = (rows: Obj[]) => firstFound(editionFirst(rows, metadata.explicit).slice(0, TIDAL_CODES),
-    albumShape, (album) => editionRank(metadata, album), failed, under);
+  const search = async (rows: Obj[]) => {
+    const candidates = editionFirst(rows, metadata.explicit).slice(0, TIDAL_CODES);
+    const codes = new Map<number, string>();
+    const preferred = await appleEdition(metadata, candidates, apis, codes);
+    if (preferred !== undefined) {
+      const release = await under(preferred, codes);
+      if (release !== undefined && editionRank(metadata, release) === 0) return release;
+    }
+    return firstFound(candidates, albumShape, (album) => editionRank(metadata, album), failed, (row) => under(row, codes));
+  };
   return await search(named.filter(first)) ?? search(named.filter((row) => !first(row)));
+}
+
+async function barcode(id: number, apis: Apis): Promise<string> {
+  return code((await apis.deezer(`album/${id}`))?.["upc"]);
+}
+
+/**
+ * Apple names both Clocks singles alike. Check only releases tied with the first for kind and explicitness.
+ * A barcode can name several Apple collections, and several barcodes can name the same collection.
+ * Keep the order in either case. TIDAL reuses the barcodes, including missing ones.
+ */
+async function appleEdition(metadata: Metadata, rows: Obj[], apis: Apis, codes = new Map<number, string>()): Promise<Obj | undefined> {
+  const source = metadata.appleAlbum;
+  const first = rows[0];
+  if (source === undefined || metadata.explicit === undefined || first === undefined) return undefined;
+  const kind = first["record_type"];
+  if (typeof kind !== "string" || kind.trim() === "") return undefined;
+  const tied = rows.slice(0, TIDAL_CODES).filter((row) =>
+    row["record_type"] === kind && row["explicit_lyrics"] === metadata.explicit && num(row["id"]) > 0);
+  const ids = [...new Set(tied.map((row) => num(row["id"])))];
+  if (tied[0] !== first || ids.length < 2) return undefined;
+
+  await Promise.all(ids.map(async (id) => {
+    try {
+      codes.set(id, await barcode(id, apis));
+    } catch (error) {
+      if (!(error instanceof DeezerError && error.noData)) throw error;
+      codes.set(id, "");
+    }
+  }));
+  const barcodes = [...new Set(codes.values())].filter((value) => /^(?:[0-9]{8}|[0-9]{12,14})$/.test(value));
+  if (barcodes.length < 2) return undefined;
+  const answers = await Promise.all(barcodes.map(async (upc) => {
+    const query = new URLSearchParams({ upc, country: source.country ?? "us" });
+    const answer = obj(await apis.getJson(`https://itunes.apple.com/lookup?${query}`));
+    const results = list(answer?.["results"]);
+    const only = obj(results[0]);
+    if (results.length !== 1 || only?.["wrapperType"] !== "collection") return "";
+    const id = str(only["collectionId"]);
+    return /^[1-9][0-9]*$/.test(id) ? id : "";
+  }));
+  if (answers.includes("")) return undefined;
+  const matches = barcodes.filter((_, index) => answers[index] === source.id);
+  return matches.length === 1 ? tied.find((row) => codes.get(num(row["id"])) === matches[0]) : undefined;
 }
 
 /** An ISRC or barcode Deezer gives, without the spaces around it, as TIDAL finds none with them; only as text, which keeps its leading zeros. */
@@ -760,5 +814,5 @@ async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: stri
   // A radio edit may find only the album track. A row over twice as long needs more than a matching name.
   const wanted = metadata.lengthMs;
   const eligible = isSong && wanted ? found.filter(({ lengthMs }) => (lengthMs ?? wanted) - wanted <= Math.max(wanted, SAME_LENGTH_MS)) : found;
-  return asLongAs(metadata, eligible, (row) => row.lengthMs, (row) => row.artist)?.url;
+  return byLengthAndCredit(metadata, eligible, (row) => row.lengthMs, (row) => row.artist)[0]?.url;
 }

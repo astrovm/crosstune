@@ -120,6 +120,24 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun recentChecksAppleAlbumLinksAgainOnlyForDeezerAndTidal() {
+        val found = PreparedLink("https://example.com/found", exact = true, matchingEnabled = true)
+        val answers = listOf("DEEZER", "TIDAL", "YOUTUBE_MUSIC").associateWith { found }
+        val album = entry(1, ItemType.ALBUM, MusicService.APPLE_MUSIC).copy(destinationLinks = answers)
+        val song = entry(2, ItemType.TRACK, MusicService.APPLE_MUSIC).copy(destinationLinks = answers)
+        store.replace(listOf(album, song))
+        val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
+        val kept = stored.getJSONObject(0).getJSONObject("destinations")
+        assertEquals(listOf(35, 35, 32), answers.keys.map { kept.getJSONObject(it).getInt("matcher") })
+        assertEquals(32, stored.getJSONObject(1).getJSONObject("destinations").getJSONObject("TIDAL").getInt("matcher"))
+        answers.keys.forEach { kept.getJSONObject(it).put("matcher", 32) }
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+        val loaded = HistoryStore(preferences).load()
+        assertEquals(mapOf("DEEZER" to 32, "TIDAL" to 32, "YOUTUBE_MUSIC" to null), loaded.first().destinationLinks.mapValues { it.value.olderMatcher })
+        assertEquals(answers, loaded.last().destinationLinks)
+    }
+
+    @Test
     fun recentRetriesOldSpotifySearchesOnlyWhenMatchingWasOn() {
         val search = PreparedLink("https://open.spotify.com/search/demo", exact = false, matchingEnabled = true)
         val key = MusicService.SPOTIFY.name

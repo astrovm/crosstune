@@ -2621,7 +2621,7 @@ class MainActivityTest {
     fun aRecentTidalAlbumSavedAt21IsLookedUpAgain() {
         val expected = "https://tidal.com/browse/album/8"
         assertRecentAlbumOpens(storedAt = 21, opened = expected, searches = 1)
-        assertEquals(MATCH_VERSION, recentRecordsVersion())
+        assertEquals(APPLE_ALBUM_MATCH_VERSION, recentRecordsVersion())
         assertEquals(expected, openRecentRecord())
         assertEquals(1, recordSearches())
     }
@@ -2682,8 +2682,7 @@ class MainActivityTest {
         fake.handler = ::recordOnTidal
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
-        // A TIDAL album's version is past every album's, as TIDAL looks for its edition too.
-        assertEquals(maxOf(MATCH_VERSION, HistoryStore.FIRST_TIDAL_EDITION_MATCH_VERSION), recentRecordsVersion())
+        assertEquals(APPLE_ALBUM_MATCH_VERSION, recentRecordsVersion())
         assertEquals("https://tidal.com/browse/album/8", openRecentRecord())
         assertEquals(1, recordSearches())
     }

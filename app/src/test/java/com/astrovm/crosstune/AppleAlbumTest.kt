@@ -2,8 +2,15 @@ package com.astrovm.crosstune
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
+import okio.ForwardingSource
+import okio.buffer
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -11,6 +18,9 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit.SECONDS
 
 /** Coldplay's two Clocks singles on 2026-12-13. Apple's lookup by ID and by barcode gave the same collection for each. */
 @RunWith(RobolectricTestRunner::class)
@@ -22,14 +32,17 @@ class AppleAlbumTest {
     private val fake = FakeSpotify().apply { handler = { request -> FakeSpotify.html(request, answer(request)) } }
     private val targets = listOf(MusicService.DEEZER, MusicService.TIDAL)
 
+    private val overrides = mutableMapOf<String, String>()
+    private val client = fake.inlineClient()
+    private val matcher = ExactMatcher(client, "AR", Dispatchers.Unconfined)
+
     private fun answer(request: Request): String {
         val url = request.url
         val key = when (url.host) {
             "itunes.apple.com" -> {
-                assertEquals("us", url.queryParameter("country"))
                 url.queryParameter("id") ?: when (url.queryParameter("upc")) {
-                    FIRST -> THREE
-                    SECOND -> TWO
+                    FIRST -> "apple-$FIRST"
+                    SECOND -> "apple-$SECOND"
                     else -> error("Unexpected lookup $url")
                 }
             }
@@ -37,12 +50,19 @@ class AppleAlbumTest {
             "api.tidal.com" -> requireNotNull(url.queryParameter("upc"))
             else -> error("Unexpected request $url")
         }
-        return clocks.getJSONObject(key).toString()
+        overrides[key]?.let { if (it == "offline") throw IOException("offline") else return it }
+        val fixture = when (key) {
+            "apple-$FIRST" -> THREE
+            "apple-$SECOND" -> TWO
+            else -> key
+        }
+        if (fixture == "bad&country=jp") return """{"items":[]}"""
+        return clocks.getJSONObject(fixture).toString()
     }
 
-    private fun open(target: MusicService, id: String = TWO, matcher: ExactMatcher = ExactMatcher(fake.client(), "AR")) = runBlocking {
+    private fun open(target: MusicService, id: String = TWO, matcher: ExactMatcher = this.matcher) = runBlocking {
         val input = checkNotNull(MusicLinks.parse("https://music.apple.com/us/album/clocks-single/$id"))
-        val album = LinkResolver(fake.client()).resolve(input) as Resolution.Resolved
+        val album = LinkResolver(client, Dispatchers.Unconfined).resolve(input) as Resolution.Resolved
         matcher.lookup(target, album.metadata, link = album.link).match
     }
 
@@ -54,13 +74,205 @@ class AppleAlbumTest {
     @Test
     fun bothAppleSinglesOpenTheirOwnEditionOnBothServices() {
         val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
-        val matcher = ExactMatcher(fake.client(), "AR", cache = cache)
+        val matcher = ExactMatcher(client, "AR", Dispatchers.Unconfined, cache = cache)
         for (target in targets) {
             for (id in listOf(THREE, TWO, THREE, TWO)) {
                 assertEquals(found(target, id), open(target, id, matcher))
             }
         }
         assertEquals(4, fake.requestedUrls.count { it.toHttpUrl().encodedPath == "/search/album" })
+    }
+
+    private fun lookups() = fake.requestedUrls.map { it.toHttpUrl() }.filter { it.host == "itunes.apple.com" && it.queryParameter("upc") != null }
+
+    private fun row(index: Int) = JSONObject(clocks.getJSONObject("search").getJSONArray("data").getJSONObject(index).toString())
+
+    private fun search(vararg rows: JSONObject) {
+        overrides["search"] = JSONObject().put("data", JSONArray(rows.toList())).toString()
+    }
+
+    @Test
+    fun songCountsAndSearchOrderDoNotChooseTheReleaseAndEachCodeIsAskedOnce() {
+        search(row(1), row(0).put("nb_tracks", 2))
+        for (target in targets) {
+            fake.requestedUrls.clear()
+            assertEquals(found(target, THREE), open(target, THREE))
+            assertEquals(listOf(SECOND, FIRST), lookups().map { it.queryParameter("upc").orEmpty() }.sorted())
+            assertEquals(listOf("us", "us"), lookups().map { it.queryParameter("country") })
+            assertEquals(listOf("/album/303446", "/album/303447"), fake.requestedUrls.map { it.toHttpUrl().encodedPath }.filter { it.startsWith("/album/") }.sorted())
+            val tidal = fake.requestedUrls.map { it.toHttpUrl() }.filter { it.host == "api.tidal.com" }
+            assertEquals(if (target == MusicService.TIDAL) listOf(FIRST) else emptyList(), tidal.map { it.queryParameter("upc") })
+        }
+    }
+
+    @Test
+    fun neitherAnAmbiguousBarcodeNorTwoBarcodesForTheSameCollectionMoveAReleaseAhead() {
+        val both = """{"results":[{"wrapperType":"collection","collectionId":$TWO},{"wrapperType":"collection","collectionId":$THREE}]}"""
+        for (target in targets) {
+            for (response in listOf(both, "{}", """{"results":[]}""", """{"results":[null]}""", """{"results":[{"wrapperType":"track","collectionId":$TWO}]}""",
+                """{"results":[{"wrapperType":"collection"}]}""", clocks.getJSONObject(THREE).toString())) {
+                overrides["apple-$SECOND"] = response
+                assertEquals(found(target, THREE), open(target))
+            }
+            overrides.clear()
+            for (response in listOf(both, clocks.getJSONObject(TWO).toString(), """{"results":[{"wrapperType":"collection","collectionId":null}]}""")) {
+                overrides["apple-$FIRST"] = response
+                assertEquals(found(target, THREE), open(target))
+            }
+            overrides.clear()
+        }
+    }
+
+    @Test
+    fun appleIsNotAskedAboutOneBarcodeOrAnInvalidOne() {
+        for (target in targets) {
+            for (response in listOf("""{"upc":"$FIRST"}""", """{"upc":"bad&country=jp"}""", """{"upc":$SECOND}""", "{}", """{"error":{"code":800}}""")) {
+                overrides["303446"] = response
+                fake.requestedUrls.clear()
+                assertEquals(found(target, THREE), open(target))
+                assertEquals(0, lookups().size)
+                assertEquals(2, fake.requestedUrls.count { it.toHttpUrl().encodedPath.startsWith("/album/") })
+            }
+        }
+    }
+
+    @Test
+    fun onlyTiesAtTheTopWithinOneKindAndEditionNeedProof() {
+        val other = row(1).put("artist", JSONObject().put("name", "Someone Else"))
+        for (target in targets) {
+            for (rows in listOf(listOf(row(0)), listOf(row(0), row(1).put("record_type", "album")),
+                listOf(row(0), row(1).put("explicit_lyrics", true)), listOf(row(0).put("explicit_lyrics", true), row(1)),
+                listOf(row(0), other), listOf(row(0), row(0)), listOf(row(0).put("record_type", ""), row(1)))) {
+                fake.requestedUrls.clear()
+                search(*rows.toTypedArray())
+                assertEquals(found(target, THREE), open(target))
+                assertEquals(0, lookups().size)
+                if (target == MusicService.DEEZER) assertEquals(2, fake.requestedUrls.size)
+            }
+            overrides.clear()
+            overrides[TWO] = clocks.getJSONObject(TWO).toString().replace("notExplicit", "unknown")
+            assertEquals(found(target, THREE), open(target))
+            assertEquals(0, lookups().size)
+            overrides.clear()
+            search()
+            assertEquals(ExactMatcher.Match.Missing, open(target))
+        }
+    }
+
+    @Test
+    fun aStorefrontAndAnEditionCannotBorrowAnotherOnesAnswer() = runBlocking {
+        val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
+        val through = ExactMatcher(client, "AR", Dispatchers.Unconfined, cache = cache)
+        val source = MusicLink(MusicService.APPLE_MUSIC, ItemType.ALBUM, TWO, "https://music.apple.com/album/$TWO")
+        val single = MusicMetadata("Clocks", "Coldplay", ItemType.ALBUM, explicit = false)
+        suspend fun match(album: MusicMetadata, link: MusicLink) = through.lookup(MusicService.DEEZER, album, link = link).match
+        assertEquals(found(MusicService.DEEZER, TWO), match(single, source))
+        assertEquals(listOf("us", "us"), lookups().map { it.queryParameter("country") })
+        assertEquals(found(MusicService.DEEZER, THREE), match(single.copy(explicit = null), source))
+        fake.requestedUrls.clear()
+        overrides["apple-$SECOND"] = """{"results":[]}"""
+        assertEquals(found(MusicService.DEEZER, THREE), match(single, source.copy(region = "ar")))
+        assertEquals(listOf("ar", "ar"), lookups().map { it.queryParameter("country") })
+        assertEquals(found(MusicService.DEEZER, TWO), match(single, source))
+    }
+
+    @Test
+    fun anInvalidDestinationOrIdOrAFourthResultDoesNotAddDeezerRequests() {
+        for (rows in listOf(listOf(row(0), row(1).put("link", "https://example.org/")), listOf(row(0), row(1).put("id", 0)),
+            listOf(row(0), row(1).put("explicit_lyrics", true), row(1).put("record_type", "album"), row(1)))) {
+            search(*rows.toTypedArray())
+            fake.requestedUrls.clear()
+            assertEquals(found(MusicService.DEEZER, THREE), open(MusicService.DEEZER))
+            assertEquals(2, fake.requestedUrls.size)
+        }
+    }
+
+    @Test
+    fun repeatedRowsCostOneLookupAndTheThirdResultCanProveTheRelease() {
+        search(row(0), row(0), row(1))
+        for (target in targets) {
+            fake.requestedUrls.clear()
+            assertEquals(found(target, TWO), open(target))
+            assertEquals(2, lookups().size)
+            assertEquals(2, fake.requestedUrls.count { it.toHttpUrl().encodedPath.startsWith("/album/") })
+        }
+    }
+
+    @Test
+    fun theLinksOwnBarcodeNeedsNoSearchOrChecks() = runBlocking {
+        val single = MusicMetadata("Clocks", "Coldplay", ItemType.ALBUM, explicit = false, upc = FIRST)
+        val source = MusicLink(MusicService.DEEZER, ItemType.ALBUM, "303447", "https://www.deezer.com/album/303447")
+        assertEquals(found(MusicService.TIDAL, THREE), matcher.lookup(MusicService.TIDAL, single, link = source).match)
+        assertEquals(listOf(FIRST), fake.requestedUrls.map { it.toHttpUrl().queryParameter("upc") })
+    }
+
+    @Test
+    fun anotherServicesLinkDoesNotNeedAppleToBreakATie() = runBlocking {
+        val single = MusicMetadata("Clocks", "Coldplay", ItemType.ALBUM, explicit = false)
+        val source = MusicLink(MusicService.SPOTIFY, ItemType.ALBUM, TWO, "https://open.spotify.com/album/$TWO")
+        for (target in targets) {
+            assertEquals(found(target, THREE), matcher.lookup(target, single, link = source).match)
+            assertEquals(0, lookups().size)
+        }
+    }
+
+    @Test
+    fun aFailedCheckDoesNotSaveTheOtherEdition() {
+        for (target in targets) {
+            val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
+            val through = ExactMatcher(client, "AR", Dispatchers.Unconfined, cache = cache)
+            for (key in listOf("303446", "apple-$FIRST", "apple-$SECOND")) {
+                overrides[key] = "offline"
+                assertEquals(ExactMatcher.Match.Failed, open(target, matcher = through))
+                overrides.clear()
+            }
+            if (target == MusicService.TIDAL) {
+                overrides[SECOND] = "offline"
+                assertEquals(ExactMatcher.Match.Failed, open(target, matcher = through))
+                overrides.clear()
+            }
+            assertEquals(found(target, TWO), open(target, matcher = through))
+        }
+    }
+
+    @Test
+    fun theLookupDeadlineStopsReadingAppleBeforeAskingTidal() {
+        val reading = CountDownLatch(1)
+        val cancelled = CountDownLatch(1)
+        val slow = fake.client().newBuilder().eventListener(object : EventListener() {
+            override fun canceled(call: Call) {
+                if (call.request().url.queryParameter("upc") == SECOND) cancelled.countDown()
+            }
+        }).build()
+        val answer = fake.handler
+        fake.handler = { request ->
+            if (request.url.queryParameter("upc") != SECOND) answer(request) else {
+                val body = object : ForwardingSource(Buffer()) {
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        reading.countDown()
+                        cancelled.await(7, SECONDS)
+                        throw IOException("Socket closed")
+                    }
+                }
+                FakeSpotify.html(request, "").newBuilder().body(body.buffer().asResponseBody()).build()
+            }
+        }
+        assertEquals(ExactMatcher.Match.Failed, open(MusicService.TIDAL, matcher = ExactMatcher(slow, "AR", timeoutMs = 2_000)))
+        assertEquals(0L, reading.count)
+        assertEquals(0L, cancelled.count)
+        assertEquals(0, fake.requestedUrls.count { it.toHttpUrl().host == "api.tidal.com" })
+    }
+
+    @Test
+    fun tidalStillChecksTheEditionAndArtistAndDoesNotAskTwiceWhenFallingBack() {
+        val response = clocks.getJSONObject(SECOND).toString()
+        for (reply in listOf("""{"items":[]}""", response.replace("false", "true"), response.replace("false", "null"), response.replace("Coldplay", "Someone Else"))) {
+            overrides[SECOND] = reply
+            fake.requestedUrls.clear()
+            assertEquals(found(MusicService.TIDAL, THREE), open(MusicService.TIDAL))
+            assertEquals(fake.requestedUrls.distinct().size, fake.requestedUrls.size)
+            assertEquals(2, fake.requestedUrls.count { it.toHttpUrl().host == "api.tidal.com" })
+        }
     }
 
     private companion object {
