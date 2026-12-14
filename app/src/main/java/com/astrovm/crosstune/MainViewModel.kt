@@ -3312,7 +3312,7 @@ internal class MainViewModel(
         lyricsCanPreview = !answer.markedInstrumental || heardSinging
         useFoundTiming(song, answer)
         uiState = uiState.copy(
-            lyrics = answer.words, lyricLines = adjustedLines(syncPoints), lyricsSynced = syncPoints.isNotEmpty(), lyricsFailed = false,
+            lyrics = answer.words, lyricLines = adjustedLines(song, syncPoints), lyricsSynced = syncPoints.isNotEmpty(), lyricsFailed = false,
             lyricsInstrumental = false, lyricsOffTake = timedForAnother(song)
         )
         uiState = uiState.copy(learning = uiState.learning.fresh(Readings.displayScriptOf(wordLines())))
@@ -3368,7 +3368,7 @@ internal class MainViewModel(
         val hearing = heardReadingSheet?.takeIf { sameSong(it.song, song) && it.lines == wordLines() }
         // Where lines were heard this time only isn't kept: next time the app's clock may be sure.
         val points = withGuess(syncPoints)
-        val lines = if (heardPoints.isEmpty() && points == syncPoints) uiState.lyricLines else linesFrom(points)
+        val lines = if (heardPoints.isEmpty() && points == syncPoints) uiState.lyricLines else linesFrom(song, points)
         val words = KeptWords(
             uiState.lyrics, lines, uiState.lyricsSynced, found, foundLines, restored, points,
             // A translation that failed is asked for again.
@@ -3469,7 +3469,7 @@ internal class MainViewModel(
         // written for, wherever the copy has it (Issue #1578).
         restored = carryRestored(found, better)
         useFoundTiming(song, better)
-        uiState = uiState.copy(lyricLines = shown(adjustedLines(syncPoints)), lyricsSynced = syncPoints.isNotEmpty(), lyricsTimedByEar = false, lyricsOffTake = timedForAnother(song))
+        uiState = uiState.copy(lyricLines = shown(adjustedLines(song, syncPoints)), lyricsSynced = syncPoints.isNotEmpty(), lyricsTimedByEar = false, lyricsOffTake = timedForAnother(song))
         val moved = MovedLines(was, wordLines())
         if (wordLines() != was) linesMoved(moved)
         // A line repeated is played from where the copy times it now.
@@ -3711,7 +3711,7 @@ internal class MainViewModel(
 
     private fun followHearing(hearing: Heard.Song, shown: MusicMetadata, playerSpeed: Float, capturedClock: PlaybackClock?) {
         val song = hearing.metadata
-        noteHeardSpeed(hearing, playerSpeed)
+        noteHeardSpeed(shown, hearing, playerSpeed)
         appFollowing?.takeIf(::learnsGap)?.let { learnGap(it, shown, hearing) }
         appFollowing?.let { learnPace(it, shown, hearing, playerSpeed) }
         val gap = if (sameHeardTake(song, shown)) gapOf(hearing) else 0L
@@ -3813,12 +3813,12 @@ internal class MainViewModel(
         return (numbers + named).toSet()
     }
 
-    private fun noteHeardSpeed(hearing: Heard.Song, playerSpeed: Float) {
+    private fun noteHeardSpeed(shown: MusicMetadata, hearing: Heard.Song, playerSpeed: Float) {
         if (hearing.clock != null) {
             heardAtMs = now()
             val pacedBefore = pace
             leadSpeeds += hearing.speed / playerSpeed
-            if (pace != pacedBefore) showPoints()
+            if (pace != pacedBefore) showPoints(shown)
         }
     }
 
@@ -3962,7 +3962,7 @@ internal class MainViewModel(
         wordsPace = heardPace
         TimingLog.note("pace $heardPace from speed ${heard.speed} player speed $playerSpeed")
         syncStore.save(shown, foundLines, withGuess(syncPoints), heardPace, keptByHand, ownTimes)
-        showPoints()
+        showPoints(shown)
     }
 
     /** How far the words are from Shazam's place in [heard], as learnt for the recording it matched. */
@@ -4506,7 +4506,7 @@ internal class MainViewModel(
             val sheet = hearingReadings(song, lines) ?: return null
             val clock = playing.clock
             val points = if (putInTime) shownPoints else heardAt(sung, clock, shown, readingShift, shownPoints).second
-            val window = sheet.plan.inWindow(adjustedLines(points), clock.positionAt(sung.startedAtMs), clock.positionAt(end)) ?: return null
+            val window = sheet.plan.inWindow(adjustedLines(song, points), clock.positionAt(sung.startedAtMs), clock.positionAt(end)) ?: return null
             if (!bindReadingPlayback(sheet.song, playing)) return null
             return window.copy(delivery = ReadingDelivery { decode, release, later ->
                 deliver(sheet, playing, window, decode, release, later)
@@ -4721,7 +4721,7 @@ internal class MainViewModel(
             farReportPending = false
             farOffMs = null
             heardPoints = heardAt(sung, clock, kept, keptShift, syncPoints).second
-            showPoints()
+            showPoints(song)
             return
         }
         val (line, heard) = heardAt(sung, clock, shown, shift, shownPoints)
@@ -4750,7 +4750,7 @@ internal class MainViewModel(
             whole -> heardNear(song, offMs)
         }
         heardPoints = heard
-        showPoints()
+        showPoints(song)
     }
 
     /**
@@ -4864,8 +4864,8 @@ internal class MainViewModel(
     /** The lines put in time: where they were heard this time, with the app's clock unsure, or else as kept. */
     private val shownPoints get() = heardPoints.ifEmpty { syncPoints }
 
-    private fun showPoints() {
-        uiState = uiState.copy(lyricLines = linesFrom(shownPoints))
+    private fun showPoints(song: MusicMetadata) {
+        uiState = uiState.copy(lyricLines = linesFrom(song, shownPoints))
     }
 
     /**
@@ -4873,22 +4873,25 @@ internal class MainViewModel(
      * timing have no lines found: those shown were timed by ear, by the clock of what plays at the speed
      * it plays, so no point or pace moves them, and they stay as they are.
      */
-    private fun linesFrom(points: List<SyncPoint>) = if (foundLines.isEmpty()) uiState.lyricLines else shown(adjustedLines(points))
+    private fun linesFrom(song: MusicMetadata, points: List<SyncPoint>) = if (foundLines.isEmpty()) uiState.lyricLines else shown(adjustedLines(song, points))
 
     /** Only lines heard, or put in time by hand, can bring a longer take's ending into this recording. */
-    private fun adjustedLines(points: List<SyncPoint>) =
-        LyricsSync.adjust(foundLines, points, pace, if (keptByHand) null else appFollowing?.recordingDuration(uiState.lyricsFor) ?: uiState.lyricsFor?.songDurationMs, found?.lengthMs)
+    private fun adjustedLines(song: MusicMetadata, points: List<SyncPoint>): List<LyricLine> {
+        val duration = if (keptByHand) null else appFollowing?.recordingDuration(song) ?: song.songDurationMs
+        return LyricsSync.adjust(foundLines, points, pace, duration, found?.lengthMs)
+    }
 
     /**
      * Forgets where lines were heard this time, as the app's clock is sure now, or it stopped. Not that singing was
      * heard where they're timed in a video as long as their recording: that's so wherever it's played from.
      */
     private fun forgetHeard() {
+        val song = uiState.lyricsFor ?: return
         if (heardPoints.isEmpty()) return
         heardPoints = emptyList()
         movedFar = false
         farReportPending = false
-        showPoints()
+        showPoints(song)
     }
 
     /**
@@ -5090,7 +5093,7 @@ internal class MainViewModel(
         if (playing?.let(::mayGuessLead) == true && guessedLeadMs == null) guessLead(playing, song)
         calibrateIfNeeded(playing)
         // What the app plays tells whether the words are timed for it.
-        uiState = uiState.copy(following = inSong(playing) ?: heardFollowing(song) ?: left?.let { Following(it, app = null, canSeek = false) }, lyricsOffTake = timedForAnother(song), lyricLines = if (shownPoints.isEmpty()) uiState.lyricLines else linesFrom(shownPoints))
+        uiState = uiState.copy(following = inSong(playing) ?: heardFollowing(song) ?: left?.let { Following(it, app = null, canSeek = false) }, lyricsOffTake = timedForAnother(song), lyricLines = if (shownPoints.isEmpty()) uiState.lyricLines else linesFrom(song, shownPoints))
         hearSinging()
     }
 
@@ -6054,7 +6057,7 @@ internal class MainViewModel(
         keptByHand = timedByHand
         syncStore.save(song, foundLines, withGuess(points), wordsPace, keptByHand, ownTimes)
         val before = uiState.lyricLines
-        uiState = uiState.copy(lyricLines = linesFrom(points), lyricsSynced = points.isNotEmpty(), lyricsOffTake = false)
+        uiState = uiState.copy(lyricLines = linesFrom(song, points), lyricsSynced = points.isNotEmpty(), lyricsOffTake = false)
         keepInTime()
         // Lines kept to practise play from where they're heard now.
         timeSavedLines(song, again = true, before = before)

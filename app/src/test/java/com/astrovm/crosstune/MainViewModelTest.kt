@@ -8069,6 +8069,24 @@ class MainViewModelTest {
     )
 
     @Test
+    fun onlyTheSongsOwnLengthCanKeepALongerTakesEndingOutOfARadioEdit() {
+        val edit = song.copy(lengthMs = 18_000)
+        val lines = listOf(LyricLine(0, "One"), LyricLine(10_000, "Two"), LyricLine(20_000, "Three"))
+        LyricsSyncStore(prefs()).save(edit, lines, listOf(SyncPoint(10_000, 5_000)))
+        fun times(metadata: MusicMetadata, app: Following): List<Long> {
+            val model = lyricsModel(FakePlayback(), song = metadata, app = app)
+            until("following the player") { model.uiState.following != null }
+            return model.uiState.lyricLines.drop(1).map { it.timeMs }
+        }
+        // The second line was heard five seconds early. The last one is beyond the end of the edit.
+        assertEquals(listOf(5_000L, 20_000L), times(edit, following()))
+        assertEquals(listOf(5_000L, 20_000L), times(edit, radioStream()))
+        // If the 18 seconds came from VRadio itself, they say nothing about where the song ends.
+        val stream = radioStream().copy(clock = PlaybackClock(12_000, SystemClock.elapsedRealtime()), durationMs = 18_000)
+        assertEquals(listOf(5_000L, 15_000L), times(edit.copy(playedBy = station.app), stream))
+    }
+
+    @Test
     fun aRadioStreamStartsOverInANewSessionEvenWhenTheSongAndDurationMatch() {
         val playback = FakePlayback()
         val radio = radioStream().copy(clock = PlaybackClock(87_000, SystemClock.elapsedRealtime()), recording = "same")
