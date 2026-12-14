@@ -294,9 +294,29 @@ internal object Readings {
         val joined = groupedNumbersJoined(wordsInLine, text, joining)
         val read = saidAsWritten(modernPieces(splitLeadingLongMarks(line, text, joined)))
         val old = if (other == null) wholeOldKanaWord(line, read) ?: read else read
-        val words = goodAfterDemo(nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(old)))))
+        val words = painInKana(goodAfterDemo(nanDa(clauseNan(repeatedKatakanaNanDa(particleBeforeMou(old))))))
         val numbers = if (line.any { it in POINTS }) decimalNumbers(words) else words
         return if ("分の" in line) minutesBeforeNo(numbers) else numbers
+    }
+
+    /**
+     * いたい after a subject's が, ending its phrase, is 痛い, it hurts: 頭がいたい. IPADIC reads it as いる and たい, want to
+     * be, which takes no が of a thing. After a person, 君がいたい, it can be.
+     */
+    private fun painInKana(pieces: List<Piece>): List<Piece> = buildList {
+        var at = 0
+        while (at < pieces.size) {
+            val piece = pieces[at]
+            val next = pieces.getOrNull(at + 1)
+            val subject = markedSubject(this)
+            val after = pieces.drop(at + 2).take(3)
+            if (piece.surface == "い" && piece.base == "いる" && next?.surface == "たい" && next.kind == "助動詞" && subject != null &&
+                !isPerson(subject) && subject.surface !in PERSON_WORDS && (phraseEnds(after) || goesOn(after))
+            ) {
+                add(Piece("いたい", "いたい", "形容詞", "自立", "いたい", end = next.end, reader = Reader.RULES))
+                at += 2
+            } else add(pieces[at++])
+        }
     }
 
     /**
