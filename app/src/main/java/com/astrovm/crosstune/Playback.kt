@@ -1820,22 +1820,21 @@ internal class MediaSessionPlayback(
     override fun plays(app: String): Flow<AppPlays?> = changes {
         runCatching { activeSessions() }.getOrNull().orEmpty()
             .filter { sameApp(app, it.packageName, context::hasApp) }
-            .firstNotNullOfOrNull { controller ->
-                val ended = controller.ended()
-                // An ad is no song the app plays, nor one it was asked to: what it plays after is.
-                controller.takeIf { !it.playsAd() && (ended || (it.playbackStateNow?.state ?: PlaybackState.STATE_NONE) !in NOT_PLAYING) }
-                    // A video that doesn't say it's music is still what the app was asked to play: YouTube
-                    // names "Thriller" by "Michael Jackson" with no album, as it does any video.
-                    ?.let { appPlays(it, ended) }
-            }
+            .firstNotNullOfOrNull(::appPlays)
     }.transform { active ->
         if (active == null) emit(null) else active.confirmed?.let { emit(it) }
     }
 
-    private fun appPlays(controller: MediaController, ended: Boolean): ActiveSong? {
+    private fun appPlays(controller: MediaController): ActiveSong? {
+        // Pair the song, its place in the queue and the end check with the same playback state.
+        val playback = controller.playbackStateNow ?: return null
+        val ended = controller.ended(playback)
+        // An ad is no song the app plays, nor one it was asked to. What it plays after is.
+        if (controller.playsAd() || (!ended && playback.state in NOT_PLAYING)) return null
         val playing = playing(controller)
+        // YouTube can give a video a title and an artist without saying it's music.
         val song = playing?.metadata ?: controller.named() ?: return null
-        val number = controller.playbackStateNow?.activeQueueItemId?.takeIf { it != MediaSession.QueueItem.UNKNOWN_ID.toLong() }
+        val number = playback.activeQueueItemId.takeIf { it != MediaSession.QueueItem.UNKNOWN_ID.toLong() }
         // A playlist can stop or renumber itself on a mismatched pair. If the number never
         // arrives, follow the title as we do for a player that doesn't number its songs.
         val id = if (number == null) null else when (controller.queueReport()) {
@@ -1845,9 +1844,8 @@ internal class MediaSessionPlayback(
         }
         val queue = SessionReads.queue(controller, queueOf).orEmpty()
         val previous = queue.getOrNull(queue.indexOfFirst { it.queueId == id } - 1)?.queueId
-        val state = controller.playbackStateNow?.state
-        return ActiveSong(AppPlays(song, id, ended, previous, playing = !ended && state == PlaybackState.STATE_PLAYING,
-            session = sessionNumbers.of(controller.sessionToken), ad = playing?.ad ?: false, paused = state == PlaybackState.STATE_PAUSED))
+        return ActiveSong(AppPlays(song, id, ended, previous, playing = !ended && playback.state == PlaybackState.STATE_PLAYING,
+            session = sessionNumbers.of(controller.sessionToken), ad = playing?.ad ?: false, paused = playback.state == PlaybackState.STATE_PAUSED))
     }
 
     override fun adUpdates(app: String): Flow<Boolean> = changes {
@@ -1966,9 +1964,8 @@ internal class MediaSessionPlayback(
     }
 
     /** Only the song's own pause or stop can mark the end of a playlist. */
-    private fun MediaController.ended(): Boolean {
+    private fun MediaController.ended(state: PlaybackState): Boolean {
         if (waitingClock() != null) return false
-        val state = playbackStateNow ?: return false
         val duration = metadataNow?.let { saidLength(it) } ?: return false
         return state.state in STILL && state.position >= duration - ENDED_WITHIN_MS
     }
