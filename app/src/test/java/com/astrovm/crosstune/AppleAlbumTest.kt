@@ -247,6 +247,20 @@ class AppleAlbumTest {
     }
 
     @Test
+    fun aSavedDeezerSingleAndAnEpWithTheSameNameKeepSeparateLinks() = runBlocking {
+        val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
+        val through = ExactMatcher(client, "AR", Dispatchers.Unconfined, cache = cache)
+        val source = MusicLink(MusicService.APPLE_MUSIC, ItemType.ALBUM, TWO, "https://music.apple.com/album/$TWO")
+        val single = MusicMetadata("Clocks", "Coldplay", ItemType.ALBUM, explicit = false, releaseType = "single")
+        search(row(0).put("record_type", "ep"), row(1).put("record_type", "single"))
+        suspend fun match(album: MusicMetadata) = through.lookup(MusicService.DEEZER, album, link = source).match
+        assertEquals(found(MusicService.DEEZER, TWO), match(single))
+        assertEquals(found(MusicService.DEEZER, THREE), match(single.copy(releaseType = "ep")))
+        assertEquals(found(MusicService.DEEZER, TWO), match(single))
+        assertEquals(2, fake.requestedUrls.count { it.toHttpUrl().encodedPath == "/search/album" })
+    }
+
+    @Test
     fun aStorefrontAndAnEditionCannotBorrowAnotherOnesAnswer() = runBlocking {
         val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
         val through = ExactMatcher(client, "AR", Dispatchers.Unconfined, cache = cache)
