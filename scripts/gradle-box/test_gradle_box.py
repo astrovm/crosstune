@@ -1354,6 +1354,27 @@ Path(args[-1].removeprefix("PNG32:")).write_text(run)
                 self.assertEqual(ran, expected)
                 self.assertEqual(opts, ["-XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=32m"] * len(expected))
 
+    def test_small_mac_ci_splits_both_flavors_and_still_builds_an_older_checkout(self):
+        env = self.small_mac()
+        first = self.checkout("cast")
+        (first / "app/src/play").mkdir(parents=True)
+        other = self.checkout("old")
+        Path(env["FAKE_GRADLEW"]).write_text(
+            '#!/bin/sh\nfor a in "$@"; do case "$a" in :app:*) echo "$PWD $a" >> "$FAKE_DIR/ran";; esac; done\n'
+        )
+        box = self.start("cast", f"--also={other}", ":app:ci", **env)
+        output, _ = box.communicate(timeout=20)
+        self.assertEqual(box.returncode, 0, output)
+        ran = (self.dir / "ran").read_text().splitlines()
+        stages = ("compilePlayDebugKotlin", "compilePlayDebugUnitTestKotlin", "lintAnalyzePlayDebug",
+                  "lintAnalyzePlayDebugAndroidTest", "lintAnalyzePlayDebugUnitTest", "lintPlayDebug", "assemblePlayDebug",
+                  "compilePlayReleaseKotlin", "assemblePlayRelease", "compileFossDebugKotlin", "compileFossDebugUnitTestKotlin",
+                  "lintAnalyzeFossDebug", "lintAnalyzeFossDebugAndroidTest", "lintAnalyzeFossDebugUnitTest", "lintFossDebug",
+                  "compileFossReleaseKotlin", "assembleFossRelease", "testPlayDebugUnitTest", "testFossDebugUnitTest", "growthTests", "ci")
+        self.assertEqual([line for line in ran if line.startswith(str(first))], [f"{first} :app:{task}" for task in stages])
+        self.assertEqual(ran[len(stages)], f"{other} :app:compileDebugKotlin")
+        self.assertEqual(ran[-2:], [f"{other} :app:growthTests", f"{other} :app:ci"])
+
     def test_small_mac_ci_stops_on_failure_in_build_test_or_final_gate_and_still_builds_other_checkout(self):
         for stage, expected_count in ((":app:compileDebugKotlin", 1), (":app:testDebugUnitTest", 10), (":app:ci", 12)):
             with self.subTest(stage=stage):

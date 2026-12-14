@@ -459,7 +459,7 @@ object CompileNote {
 val kotlinCompiled = layout.buildDirectory.dir("crosstune/kotlin-compiled")
 val kotlinInputsNowFile = layout.buildDirectory.file("crosstune/kotlin-inputs-now.txt")
 
-tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.name == "compileDebugKotlin" }.configureEach {
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.name == "compilePlayDebugKotlin" }.configureEach {
     outputs.dir(kotlinCompiled).withPropertyName("crosstuneCompiled")
     val note = kotlinCompiled.get().file("note.txt").asFile
     val classes = destinationDirectory
@@ -473,7 +473,7 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.
 }
 
 tasks.register("kotlinInputsNow") {
-    val compile = tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().getByName("compileDebugKotlin")
+    val compile = tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().getByName("compilePlayDebugKotlin")
     // What makes the files the compile reads, as resources' R classes, runs first; the compile itself doesn't.
     val read = compile.inputs.files
     inputs.files(read).withPropertyName("read")

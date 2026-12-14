@@ -232,8 +232,6 @@ internal data class ScreenActions(
     val onPlayerOpenApp: () -> Unit = {},
     val onPlayerOpenWith: () -> Unit = {},
     val onPlayerMenu: () -> Unit = {},
-    /** Hands the song to a TV with Crosstune, or shows the one it's cast to. */
-    val onCast: () -> Unit = {},
     val onPlayerPlayPause: () -> Unit = {},
     val onPlayerSkip: (next: Boolean) -> Unit = {},
     val onPlayerShuffle: () -> Unit = {},
@@ -465,6 +463,8 @@ internal data class ScreenActions(
     val onPickSong: (MusicMetadata) -> Unit = {},
     /** Closes the list of songs. */
     val onDismissSongSearch: () -> Unit = {},
+    /** Hands the song to a TV with Crosstune, or shows the one it's cast to. */
+    val onCast: () -> Unit = {},
     val loadArtwork: suspend (String) -> ImageBitmap? = { null },
     val covers: Covers? = null
 )

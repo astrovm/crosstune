@@ -271,7 +271,7 @@ public class ExcludedLinesTest {
      * what it would read now, as app/build.gradle.kts writes them.
      */
     static String stale(Path compiled, Path now, Path classes) throws IOException {
-        String rerun = ": run ./gradlew :app:compileDebugKotlin --rerun";
+        String rerun = ": run ./gradlew :app:compilePlayDebugKotlin --rerun";
         if (!Files.exists(compiled)) return "No note of the Kotlin compile in " + compiled + rerun;
         List<String> note = Files.readAllLines(compiled);
         if (!note.get(0).equals("inputs " + Files.readString(now).trim())) {

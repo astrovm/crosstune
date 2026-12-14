@@ -65,11 +65,14 @@ class CastViewModelTest {
             preferences = prefs(),
             interception = LinkInterception(app),
             artwork = ArtworkLoader(client, Dispatchers.Unconfined),
+            translationLanguage = { Translator.languageOf(java.util.Locale.getDefault()) },
             listener = SongHearing { Heard.Nothing },
             lyricsFinder = lyricsFinder,
             systemDispatcher = Dispatchers.Unconfined,
             phone = phone,
             cast = cast,
+            mayCalibrate = { false },
+            newLinePlayer = null,
             mayCapture = { false }
         ).also { made += it }
     }
