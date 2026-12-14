@@ -68,7 +68,6 @@ public class ExcludedLinesTest {
         {"SongNames.kt", "1423", "return version > first && versionLabels[version] && languages[first]"},
         {"SongNames.kt", "1727", "if (close < 0) return null"},
         {"SongNames.kt", "1747", "for (at in (firstContent + 1) until lastContent)"},
-        {"SongNames.kt", "1759", "for (at in 1 until read.length)"},
         {"SungTiming.kt", "73", "if (letter < '\\u0250')"},
         {"SungTiming.kt", "225", "other.line < placed.line"},
         {"SungTiming.kt", "269", "for (line in lines - 2 downTo 0)"},

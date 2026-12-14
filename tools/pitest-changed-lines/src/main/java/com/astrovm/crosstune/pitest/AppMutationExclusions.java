@@ -310,7 +310,6 @@ final class AppMutationExclusions {
         place("SongNames.kt", "SongNames", "addNote", 1280, "while (notes.isNotEmpty() && notes.last().first >= from) not", "770e6784ecba"),
         place("SongNames.kt", "SongNames", "beginsWith", 147, "private fun CutTitle.beginsWith(at: Int, letter: Char) = at ", "b9615d8ecdff"),
         place("SongNames.kt", "SongNames", "bracketedGuestEnd", 1727, "if (close < 0) return null", "49b9244aab4e"),
-        place("SongNames.kt", "SongNames", "firstBeforeJoiner", 1759, "for (at in 1 until read.length) {", "2a5613fe3fcb"),
         place("SongNames.kt", "SongNames", "firstListArtist", 1747, "for (at in (firstContent + 1) until lastContent) {", "1b4da2f5d6ec"),
         place("SongNames.kt", "SongNames", "isSign", 330, "if (code < ASCII_END || Character.isWhitespace(code) || isLe", "f27f02d00f4f"),
         place("SongNames.kt", "SongNames", "mayNameEdition", 255, 259, "if (letter.code > 127) return true", "return false", "8e935ecc4a46"),
@@ -611,8 +610,6 @@ final class AppMutationExclusions {
             case "bracketedGuestEnd" -> change.equals(boundary) && line == 1727;
             // The last letter that's no space or separator is no separator, so looking at it too finds none.
             case "firstListArtist" -> change.equals(boundary) && line == 1747;
-            // No joining word starts at the credit's end.
-            case "firstBeforeJoiner" -> change.equals(boundary) && line == 1759;
             default -> false;
         };
     }

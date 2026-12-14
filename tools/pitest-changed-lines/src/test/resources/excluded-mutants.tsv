@@ -500,7 +500,6 @@ SongNames.kt:1409-1409 SongNames$RecordingNotes::descriptor	1409	changed conditi
 SongNames.kt:1423-1423 SongNames$RecordingNotes::language	1423	changed conditional boundary	1
 SongNames.kt:1727-1727 SongNames::bracketedGuestEnd	1727	changed conditional boundary	1
 SongNames.kt:1747-1747 SongNames::firstListArtist	1747	changed conditional boundary	1
-SongNames.kt:1759-1759 SongNames::firstBeforeJoiner	1759	changed conditional boundary	1
 SongNames.kt:255-259 SongNames::mayNameEdition	255	changed conditional boundary	1
 SongNames.kt:255-259 SongNames::mayNameEdition	256	negated conditional	1
 SongNames.kt:255-259 SongNames::mayNameEdition	257	changed conditional boundary	3
