@@ -3805,7 +3805,10 @@ internal class MainViewModel(
         // Full-width digits, as Japanese titles write them, are the digits.
         val name = Normalizer.normalize(title, Normalizer.Form.NFKC)
         val tags = SongNames.wordList(name).drop(SongNames.wordList(SongNames.bareTitle(name)).size)
-        val numbers = tags.filter { word -> word.length < YEAR_DIGITS && word.all(Char::isDigit) }
+        // The size of a record names a version, as in "12 Inch Remix", never a part of the song.
+        val numbers = tags.filterIndexed { index, word ->
+            word.length < YEAR_DIGITS && word.all(Char::isDigit) && tags.getOrNull(index + 1) !in RECORD_UNITS
+        }
         val named = tags.zipWithNext().filter { (word, _) -> word in PART_WORDS }.map { it.second }
         return (numbers + named).toSet()
     }
@@ -7520,6 +7523,7 @@ internal class MainViewModel(
 
         /** Words a title names a part of a song by, before its number: "Part Two", "Pt. II". */
         private val PART_WORDS = setOf("part", "pt")
+        private val RECORD_UNITS = setOf("inch", "inches")
         /** A number this long in a title's tag is a year, not a part. */
         private const val YEAR_DIGITS = 4
         /** How long one listen is, at most as long as a song plays on through one that names nothing. */
