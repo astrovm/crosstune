@@ -2787,6 +2787,24 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(sdk = [26, 36])
+    fun onlyLeavingThroughHomeOrRecentAppsInvalidatesTheWaitWhenSystemDialogsClose() {
+        fun close(reason: String?) {
+            app.sendBroadcast(Intent(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS).putExtra("reason", reason))
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        for (reason in listOf("homekey", "recentapps")) {
+            val waiting = playback.unlockGuard()
+            close(null)
+            close("dream")
+            assertTrue(waiting())
+            close(reason)
+            assertFalse(waiting())
+            assertTrue(playback.unlockGuard()())
+        }
+    }
+
+    @Test
     fun dismissingTheLockScreenInvalidatesAnEarlierWaitEvenWithoutAScreenOffEvent() {
         val mayPlay = playback.unlockGuard()
         val lock = shadowOf(app.getSystemService(KeyguardManager::class.java))

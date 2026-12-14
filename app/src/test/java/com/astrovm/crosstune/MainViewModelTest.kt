@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import android.app.AlarmManager
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.verify.domain.DomainVerificationUserState
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -10427,6 +10428,25 @@ class MainViewModelTest {
         assertEquals(0, playback.cameBack)
         pass(1)
         until("came back") { playback.cameBack == 1 }
+    }
+
+    @Test
+    fun leavingSpotifyForHomeBeforeTheSongStartsDoesNotBringCrosstuneOverTheLauncher() {
+        val playback = FakePlayback().apply { access = true }
+        val media = MediaSessionPlayback(app)
+        val source = object : PlaybackSource by playback {
+            override fun lockCount() = media.lockCount()
+        }
+        val model = playTappedInSpotify(playback, source)
+        pass(2_300)
+        app.sendBroadcast(Intent(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS).putExtra("reason", "homekey"))
+        idle()
+        playback.playing.value = spotifyFollowed()
+        playsOn()
+        idle()
+        assertEquals(0, playback.cameBack)
+        assertNotNull(model.uiState.player)
+        assertFalse(model.uiState.playingResult)
     }
 
     @Test
