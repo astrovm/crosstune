@@ -443,7 +443,7 @@ async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreacha
       const release = await under(preferred, codes);
       if (release !== undefined && editionRank(metadata, release) === 0) return release;
     }
-    return firstFound(candidates, albumShape, (album) => editionRank(metadata, album), failed, (row) => under(row, codes));
+    return firstFound<Obj, Obj>(candidates, albumShape, (album) => editionRank(metadata, album), failed, (row) => under(row, codes));
   };
   return await search(named.filter(first)) ?? search(named.filter((row) => !first(row)));
 }
