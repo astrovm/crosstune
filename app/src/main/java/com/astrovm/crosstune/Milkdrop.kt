@@ -1025,7 +1025,9 @@ internal class GlThread(
     }
 
     override fun run() = try {
-        draw()
+        // One thread draws [renderer] at a time. A view given a new surface before the last one's thread is done
+        // with its frame waits for that thread to stop the visuals, rather than having it stop the new ones.
+        synchronized(renderer) { draw() }
     } finally {
         release()
     }
