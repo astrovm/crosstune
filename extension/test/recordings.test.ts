@@ -254,6 +254,16 @@ test("the Spotify album reader only tolerates network failures", async () => {
   await assert.rejects(fromLink(spotify, () => { throw new Error("broken request"); }, [vocal]), /broken request/);
 });
 
+test("an unavailable or unnamed Spotify release leaves the known song alone", async () => {
+  const track = { type: "track" as const, title: "Song", artist: "Band" };
+  for (const page of [{ status: 404 }, { text: "<html></html>" }]) {
+    const net = internet([[spotify, page]]);
+    const apis = new Apis(net.fetch, "US");
+    assert.deepEqual(await apis.withSpotifyAlbum(track, spotify, new AbortController().signal), track);
+    assert.deepEqual(net.asked, [spotify]);
+  }
+});
+
 test("only a Spotify song headed for a YouTube search needs the track page", async () => {
   const track = linkFor(spotify);
   const release = linkFor(spotify.replace("/track/", "/album/"));
@@ -451,4 +461,13 @@ test("a song's title cannot stand in for a missing artist, even for a self-title
     const credited = row("Hits", "vocals00000", title);
     assert.deepEqual(await opens(title, missing, credited), { kind: "found", url: "https://music.youtube.com/watch?v=vocals00000" });
   }
+});
+
+test("a self-titled solo recording still needs an artist in the search result", async () => {
+  const missing = row("Hits", "wrong000000", "Rain");
+  missing.musicResponsiveListItemRenderer.flexColumns.pop();
+  const page = { contents: { sectionListRenderer: { contents: [{ musicShelfRenderer: { contents: [missing] } }] } } };
+  const net = internet([["https://music.youtube.com/youtubei/v1/search", JSON.stringify(page)]]);
+  const metadata = { type: "track" as const, title: "Rain", artist: "Rain" };
+  assert.deepEqual(await lookFor("youtubemusic", metadata, new Apis(net.fetch, "US")), { kind: "missing" });
 });
