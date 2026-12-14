@@ -746,7 +746,7 @@ async function findOnYouTubeMusic(metadata: Metadata, apis: Apis, watchUrl: stri
     const artist = isSong ? (details[0] ?? "") : (details[1] ?? "");
     // A song's album may say what version it is, "Song" on "… Remix".
     const album = isSong ? str(details[1]) : undefined;
-    if (!matches(track, name, artist === "" ? name : artist, album)) continue;
+    if (!matches(track, name, artist, album)) continue;
     let url: string | undefined;
     if (isSong) {
       const id = str(obj(item["playlistItemData"])?.["videoId"]);
