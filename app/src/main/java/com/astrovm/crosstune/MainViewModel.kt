@@ -2669,10 +2669,9 @@ internal class MainViewModel(
     }
 
     /**
-     * Opens the player on [unnamed], what an app plays with no song named, e.g. the next station or a file
-     * with no tags, when the app went on to it from [song] once it [played]. What reports no state has
-     * no transport to follow, even if it has the same title or another session can still be [following].
-     * Only in the player's own app, only when no named song is [playing], and not when YouTube names [song] by its title alone.
+     * Shows what the player's own app goes on to once the song has [played], with no named song [playing].
+     * A station with no state has no transport to follow. YouTube can give just the video's title through
+     * an ad or after it. Keep the song in the first case and bring it back in the second.
      */
     private fun tookUpUnnamed(unnamed: Unnamed?, playing: Heard.Song?, following: Following?, played: Boolean, player: PlayerState, beforeAd: BeforeAd?): Boolean {
         val next = unnamedNext(unnamed, playing, played) ?: return false
@@ -2681,7 +2680,7 @@ internal class MainViewModel(
             openNext(player, Heard.Song(beforeAd.song, null, app = next.app))
         } else {
             // A second ad must not replace the song we can go back to or start its wait again.
-            val previous = beforeAd ?: player.song.takeUnless { it.unnamed }?.let { BeforeAd(it) }
+            val previous = beforeAd ?: BeforeAd(player.song)
             openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = player.wordsBackUntilMs, beforeAd = previous)
         }
         return true
@@ -5258,7 +5257,7 @@ internal class MainViewModel(
      * The app the words followed went on to [next], which names no song: the words are the song before's, so they go,
      * down to the player on what the app plays now, as it names it, with no words to show. A player under the words
      * that took it up already, see [tookUpUnnamed], is opened on it again all the same, to know the words left from it.
-     * They come back when that app names a song within [ADS_MS], see [followPlayer].
+     * Within [ADS_MS] the words return when the app names a song or YouTube gives the same video's title.
      */
     private fun leaveWordsFor(next: Unnamed, song: MusicMetadata) {
         val previous = BeforeAd(song)
