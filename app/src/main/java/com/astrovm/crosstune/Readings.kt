@@ -1916,12 +1916,15 @@ internal object Readings {
         return past?.kind == "助動詞" && past.base == "た" && span.drop(2).all { it.kind in setOf("助詞", "フィラー") }
     }
 
+    /** IPADIC can tag や as Kansai's だ, as in 君やええ. It still leaves room for ええ. */
+    private fun Piece.allowsEe() = kind == "助詞" || (surface == "や" && kind == "助動詞")
+
     /**
      * よ, は or や before ええ, as in 友よええ歌 and 母はええ人, where the word before makes it a particle, unless
-     * [cantBeParticle] says it can't be one there. IPADIC tags や after a pronoun as Kansai's だ, 君やええ: it stays too.
+     * [cantBeParticle] says it can't be one there.
      */
     private fun particleBeforeEe(text: String, first: Piece, ahead: List<Piece>, after: List<Piece>): Boolean =
-        (first.kind == "助詞" || (first.surface == "や" && first.kind == "助動詞")) && first.surface in setOf("よ", "は", "や") &&
+        first.allowsEe() && first.surface in setOf("よ", "は", "や") &&
             text.removePrefix(first.surface).startsWith("え") && !cantBeParticle(first, ahead, after)
 
     /**
@@ -1957,13 +1960,16 @@ internal object Readings {
      * ボロなんでも only ends in なん.
      */
     private fun askedBefore(ahead: List<Piece>): Boolean {
-        // A question word right after a pronoun asks, 俺何でも, and a pronoun right before でも takes it for "even":
-        // なにあんたでも is "even you".
-        val last = ahead.getOrNull(ahead.lastIndex - 1)
-        if (last?.surface in QUESTION_WORDS && ahead.getOrNull(ahead.lastIndex - 2)?.subkind == "代名詞") return true
-        if (last?.subkind == "代名詞" && last.surface !in QUESTION_WORDS) return false
-        // The first piece always starts a phrase. A lone でも is not a question word either.
-        val start = (ahead.lastIndex - 1 downTo 1).firstOrNull { ahead.startsPhrase(it) } ?: 0
+        val at = ahead.lastIndex - 1
+        // Only with two words before でも can a pronoun change what the start of the phrase says.
+        // 俺何でも asks, while なにあんたでも is "even you".
+        if (at > 0) {
+            val last = ahead[at]
+            val asks = last.surface in QUESTION_WORDS
+            if (asks && ahead[at - 1].subkind == "代名詞") return true
+            if (!asks && last.subkind == "代名詞") return false
+        }
+        val start = (at downTo 1).firstOrNull { ahead.startsPhrase(it) } ?: 0
         return ahead[start].surface in QUESTION_WORDS
     }
 
@@ -2115,10 +2121,13 @@ internal object Readings {
      */
     private fun particleAndEe(text: String, first: Piece, ahead: List<Piece>, after: List<Piece>): Pair<Piece, Piece>? {
         val said = text.dropLast(2).takeIf { text.endsWith("ええ") } ?: return null
-        val particle = if (first.surface == said) first else {
-            Piece(said, said, "助詞", "係助詞", reader = Reader.RULES).takeIf { said == "は" && first.kind == "名詞" && first.surface.startsWith(said) }
+        val particle = when {
+            first.surface == said -> first
+            // The first piece supplies the first letter of text, so a は here starts that noun.
+            first.kind == "名詞" && said == "は" -> Piece(said, said, "助詞", "係助詞", reader = Reader.RULES)
+            else -> return null
         }
-        if (particle == null || !particleBeforeEe(text, particle, ahead, after)) return null
+        if (!particleBeforeEe(text, particle, ahead, after)) return null
         return particle to Piece("ええ", "ええ", "形容詞", "自立", "いい", reader = Reader.RULES)
     }
 
@@ -2248,7 +2257,7 @@ internal object Readings {
         val next = pieces.getOrNull(at + length)
         val before = pieces.getOrNull(at - 1)
         val nounAfter = next?.kind == "名詞" && next.surface.any(Char::isLetter)
-        val afterParticle = (before?.kind == "助詞" || (before?.surface == "や" && before.kind == "助動詞")) &&
+        val afterParticle = before != null && before.allowsEe() &&
             before.surface in setOf("は", "が", "も", "で", "でも", "や") &&
             phraseEnds(pieces.nextPieces(at + length, 3))
         return nounAfter || afterParticle
