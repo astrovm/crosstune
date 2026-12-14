@@ -8060,10 +8060,13 @@ class MainViewModelTest {
         assertEquals(0L, waiting.clock.positionAt(restart))
         assertFalse(waiting.timingKnown)
         assertTrue(waiting.canSkipNext)
-        ears.queue.add(heardNow(at = 3_000))
+        // The result places the song at the restart, even if a frame passes before it arrives.
+        pass(15)
+        ears.queue.add(heardNow(at = 3_000).copy(startedAtMs = restart))
         model.listenAlong()
         idle()
         assertEquals(3_000L, model.uiState.following?.clock?.positionAt(restart))
+        assertEquals(3_015L, model.uiState.following?.clock?.positionAt(restart + 15))
         assertTrue(checkNotNull(model.uiState.following).timingKnown)
         // A jump to just past the start window, or within the stale-clock tolerance, is not a restart.
         pass(5_000)
