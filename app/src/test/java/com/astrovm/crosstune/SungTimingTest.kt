@@ -716,6 +716,15 @@ class SungTimingTest {
     }
 
     @Test
+    fun unmatchedWordsAroundMusicDoNotJoinGuessedSyllables() {
+        val interrupted = heard(6_000, listOf(
+            "ネヌメヨワ青空" to 11_550L, "um" to 12_450L, "[Music]" to 12_550L,
+            "uh" to 13_400L, "白星ネヌメヨワ" to 13_550L
+        ))
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(listOf("見上げる青空白星に光る"), listOf(interrupted), 40_000))
+    }
+
+    @Test
     fun aPhraseWithGuessedSyllableTimesCannotBridgeEvenAShortMusicCue() {
         val cue = listOf("[Music]" to 12_550L)
         val start = listOf("Blue" to 11_550L, "lanterns" to 11_830L)
