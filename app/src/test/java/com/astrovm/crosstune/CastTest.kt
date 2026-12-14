@@ -136,6 +136,35 @@ class CastTest {
     }
 
     @Test
+    fun aBlankTitleFromTheTvDoesNotReplaceTheSongOrGiveControlBackToThePhone() = runBlocking {
+        val source = FakePlayback()
+        source.playing.value = Following(PlaybackClock(900, 0, playing = true), "Spotify", canSeek = true)
+        val cast = FakeCast().apply { target.value = CastTarget("Living room", tv) }
+        val playback = castPlayback(cast, source)
+        playback.casting(song)
+        val track = playback.track(song)
+        assertEquals(5_000L, track.following().first()?.clock?.positionMs)
+        cast.target.value = CastTarget("Living room", tv.copy(title = "   "))
+        assertTrue(playback.isCasting(song))
+        assertNull(track.observation(includeUnnamed = true).first().playing)
+        assertNull(playback.follow(song).first())
+        cast.target.value = CastTarget("Living room", tv.copy(positionMs = 8_000))
+        assertEquals(8_000L, track.following().first()?.clock?.positionMs)
+    }
+
+    @Test
+    fun theConnectedTvIsStillOfferedAfterDiscoveryEndsButOnlyForATrack() {
+        val connected = UiState(result = song, castAround = false, castingTo = "Living room")
+        assertTrue(connected.canCast)
+        assertFalse(connected.copy(castingTo = null).canCast)
+        for (type in listOf(ItemType.ALBUM, ItemType.ARTIST, ItemType.PLAYLIST)) {
+            val collection = connected.copy(result = song.copy(type = type))
+            assertNull(collection.songToCast)
+            assertFalse(collection.canCast)
+        }
+    }
+
+    @Test
     fun theControlsOfTheCastSongGoToTheTvAndOthersToTheApp() {
         val source = FakePlayback()
         val cast = FakeCast().apply { target.value = CastTarget("Living room", tv) }

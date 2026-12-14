@@ -134,6 +134,15 @@ class UpdatesTest {
     }
 
     @Test
+    fun aBareTagPrefixDoesNotCacheAnEmptyVersionAndHideTheNextRelease() = runBlocking {
+        release("v", "Crosstune-v.apk")
+        assertNull(checker().newer())
+        release("v2.9.0", "Crosstune-v2.9.0.apk")
+        assertEquals("2.9.0", checker().newer()?.version)
+        assertEquals(2, fake.requestedUrls.size)
+    }
+
+    @Test
     fun aVersionIsNewerByItsFirstNumberThatDiffers() {
         assertTrue(UpdateChecker.isNewer("2.8.17", "2.8.16"))
         assertTrue(UpdateChecker.isNewer("2.10.0", "2.9.9"))
