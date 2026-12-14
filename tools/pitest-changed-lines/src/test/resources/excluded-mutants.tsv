@@ -509,17 +509,17 @@ SongNames.kt:322-322 SongNames::isSign	322	changed conditional boundary	1
 SongNames.kt:1023-1023 SongNames$TrailingMarks::<init>	1023	changed conditional boundary	2
 SongRecognizers.kt:13-13 SongRecognizer::getPackageName	13	replaced return value with "" for com/astrovm/crosstune/SongRecognizer::getPackageName	1
 SongRecognizers.kt:60-60 RecognizeSongActivity::onCreate	60	removed call to android/app/Activity::onCreate	1
-SungTiming.kt:224-224 SungTiming::foundAgainInstead	224	changed conditional boundary	1
-SungTiming.kt:268-273 SungTiming::starting	268	changed conditional boundary	1
-SungTiming.kt:268-273 SungTiming::starting	273	changed conditional boundary	1
-SungTiming.kt:370-370 SungTiming$ChainScores::better	370	changed conditional boundary	1
-SungTiming.kt:379-379 SungTiming::backed	379	changed conditional boundary	1
-SungTiming.kt:451-451 SungTiming::distinctWordStarts$app	451	changed conditional boundary	1
-SungTiming.kt:465-465 SungTiming::found	465	changed conditional boundary	2
-SungTiming.kt:513-514 SungTiming::traced	513	changed conditional boundary	1
-SungTiming.kt:513-514 SungTiming::traced	514	changed conditional boundary	1
-SungTiming.kt:632-635 SungTiming::likeness	632	changed conditional boundary	1
-SungTiming.kt:632-635 SungTiming::likeness	635	changed conditional boundary	1
+SungTiming.kt:225-225 SungTiming::foundAgainInstead	225	changed conditional boundary	1
+SungTiming.kt:269-274 SungTiming::starting	269	changed conditional boundary	1
+SungTiming.kt:269-274 SungTiming::starting	274	changed conditional boundary	1
+SungTiming.kt:371-371 SungTiming$ChainScores::better	371	changed conditional boundary	1
+SungTiming.kt:380-380 SungTiming::backed	380	changed conditional boundary	1
+SungTiming.kt:452-452 SungTiming::distinctWordStarts$app	452	changed conditional boundary	1
+SungTiming.kt:466-466 SungTiming::found	466	changed conditional boundary	2
+SungTiming.kt:516-517 SungTiming::traced	516	changed conditional boundary	1
+SungTiming.kt:516-517 SungTiming::traced	517	changed conditional boundary	1
+SungTiming.kt:648-651 SungTiming::likeness	648	changed conditional boundary	1
+SungTiming.kt:648-651 SungTiming::likeness	651	changed conditional boundary	1
 SungTiming.kt:73-73 SpokenWords::plain	73	changed conditional boundary	1
 SungWords.kt:183-183 SingingListener::hear	183	replaced return value with null for com/astrovm/crosstune/SingingListener::hear	2
 Tutoring.kt:186-186 Tutoring::explainSong	186	removed call to kotlinx/coroutines/Job::cancel$default	1
