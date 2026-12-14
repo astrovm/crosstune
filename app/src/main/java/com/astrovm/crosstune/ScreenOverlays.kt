@@ -150,12 +150,19 @@ internal class Overlays(private val putAway: (own: Boolean) -> Boolean) {
     /** Whether a dialog or sheet is shown now, rather than as of the last recomposition. */
     val any get() = shown.isNotEmpty()
 
+    /** Where the remote belongs when a button inside the top sheet has gone away. */
+    val top: RemoteTarget
+        get() {
+            val overlay = shown.lastOrNull() ?: return screen
+            return overlay.focus
+        }
+
     /** [overlay] put away: the remote goes back to its opener, unless the last one, with none of its own, was given somewhere. */
     fun gone(overlay: Overlay) {
         // A screen can close with its sheet. Its opener has gone too, so let the screen underneath take the remote.
         val own = overlay.opener !== screen && overlay.opener.attached
         if (shown.isEmpty() && putAway(own)) return
-        if (!overlay.opener.requestFocus()) (shown.lastOrNull()?.focus ?: screen).requestFocus()
+        if (!overlay.opener.requestFocus()) top.requestFocus()
     }
 }
 
@@ -263,12 +270,13 @@ private val MOVES = setOf(FocusDirection.Up, FocusDirection.Down, FocusDirection
 
 /** Shows [content] in [overlays] for as long as this is in the composition. */
 @Composable
+@NonRestartableComposable
 private fun InOverlay(overlays: Overlays, opener: RemoteTarget?, content: @Composable () -> Unit) {
     val latest = rememberUpdatedState(content)
     val touch = LocalSheetsDrag.current
     val input = LocalInputModeManager.current
     DisposableEffect(overlays) {
-        val overlay = Overlay(latest, opener ?: overlays.shown.lastOrNull()?.focus ?: overlays.screen)
+        val overlay = Overlay(latest, opener ?: overlays.top)
         overlays.shown.add(overlay)
         // Once it's gone, the remote goes back to what opened it, before what gives it somewhere else once it's gone,
         // like the song picker, which so has the last word. Gone with the screen it was over, when it's that that put it away.
@@ -306,6 +314,7 @@ internal fun ScreenAlert(
 /** A [ModalBottomSheet], or on a TV its place in the screen, which gives the remote back to [opener] once it's put away. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@NonRestartableComposable
 internal fun ScreenSheet(onDismiss: () -> Unit, opener: RemoteTarget? = null, content: @Composable ColumnScope.() -> Unit) {
     val overlays = LocalOverlays.current
     if (overlays == null) {
