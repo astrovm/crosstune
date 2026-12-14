@@ -124,7 +124,7 @@ Release APKs are signed with this certificate. Its SHA-256 fingerprint is also l
 ## Building
 
 Crosstune builds with the Android SDK and JDK 17 or newer, from a clone with its submodules.
-The commands are in [AGENTS.md](AGENTS.md#commands), and how to build, test and release it is in [CONTRIBUTING.md](CONTRIBUTING.md).
+See the [contributor guide](CONTRIBUTING.md#building) for build commands, tests and releases.
 
 Crosstune is licensed under the [GNU General Public License v3.0 only](LICENSE) (GPL-3.0-only).
 
