@@ -177,7 +177,7 @@ private fun CardTypesList(
 
 /** A kind of card in the list: what it is and what each side shows, lit while it's on, a tap to turn it on or off and a pencil to set its sides. */
 @Composable
-private fun KindRow(kind: CardType, script: Script?, last: Boolean, pencil: Modifier, edits: CardEdits) {
+private fun KindRow(kind: CardType, script: Script?, last: Boolean, modifier: Modifier, edits: CardEdits) {
     val title = kind.title()
     // One kind always stays on, so there's always a card.
     KindFrame(kind.on) {
@@ -197,7 +197,7 @@ private fun KindRow(kind: CardType, script: Script?, last: Boolean, pencil: Modi
                 }
             }
         }
-        IconButton(onClick = { edits.edit(kind.id) }, modifier = pencil) { AppIcon(R.drawable.ic_edit, contentDescription = "$title, ${stringResource(R.string.card_type_edit)}") }
+        IconButton(onClick = { edits.edit(kind.id) }, modifier = modifier) { AppIcon(R.drawable.ic_edit, contentDescription = "$title, ${stringResource(R.string.card_type_edit)}") }
     }
 }
 
