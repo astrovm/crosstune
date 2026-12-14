@@ -175,6 +175,11 @@ test("a guest before a spaced dash leaves the recording label and its spelling i
   assert.equal(withoutEditionTag("Song feat. A - Remix"), "Song - Remix");
   assert.equal(withoutEditionTag("Song feat. A - Live"), "Song - Live");
   assert.equal(withoutEditionTag("Song feat. A - Part 1 - 2019 Remaster"), "Song - Part 1");
+  assert.equal(withoutEditionTag("Song ft. X - Remastered (Live)"), "Song (Live)");
+  assert.equal(withoutEditionTag("Song ft. X — Remastered (Live)"), "Song (Live)");
+  assert.equal(withoutEditionTag("Song ft. X - Part 1 (Live)"), "Song - Part 1 (Live)");
+  assert.equal(withoutFeaturing("Song ft. X - Live Remaster (Mono)"), "Song - Live Remaster (Mono)");
+  assert.equal(withoutFeaturing("Song ft. X - Part 1 - Remaster (Live)"), "Song - Part 1 - Remaster (Live)");
   assert.equal(withoutFeaturing("Song ft. A -B"), "Song");
   assert.equal(withoutFeaturing("Song ft. A- B"), "Song");
 });
