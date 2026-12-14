@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import android.content.Context
 import android.content.res.Configuration
+import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,32 @@ class NarrowCardActionTest {
     val compose = createComposeRule()
 
     @Test
+    fun bothThePickedAppAndTheOtherAppsKeepTheirNamesWhole() {
+        val services = listOf(MusicService.YOUTUBE_MUSIC, MusicService.SOUNDCLOUD)
+        val choices = services.map { Destination.Service(it) }
+        val picked = mutableListOf<Destination>()
+        compose.setContent {
+            CrosstuneTheme {
+                Column { DestinationChoices(choices, services.toSet(), choices.first()) { picked += it } }
+            }
+        }
+        for (label in listOf("YouTube Music", "SoundCloud")) {
+            assertWhole(label, "app picker")
+            compose.onNode(hasText(label) and hasClickAction()).performClick()
+        }
+        assertEquals(choices, picked)
+    }
+
+    private fun assertWhole(label: String, where: String) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNode(hasText(label), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
+        val layout = layouts.single()
+        assertFalse("$where cuts off $label in ${layout.size}", layout.hasVisualOverflow)
+        val ends = (0 until layout.lineCount - 1).map { layout.getLineEnd(it, visibleEnd = true) }
+        assertTrue("$where breaks $label at $ends", endsAtWords(label, ends))
+    }
+
+    @Test
     fun playlistActionsKeepAllTheirWordsBesideTheAppPicker() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val url = "https://open.spotify.com/playlist/1"
@@ -72,12 +99,7 @@ class NarrowCardActionTest {
                 compose.waitForIdle()
                 val picker = compose.onNodeWithTag(DEFAULT_MENU_TAG).performScrollTo().assertIsDisplayed().getUnclippedBoundsInRoot()
                 assertTrue("Picker at $picker", picker.right - picker.left >= 48.dp && picker.bottom - picker.top >= 48.dp)
-                val layouts = mutableListOf<TextLayoutResult>()
-                compose.onNode(hasText(label), useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { check(it(layouts)) }
-                val layout = layouts.single()
-                assertFalse("$tag cuts off $label in ${layout.size}", layout.hasVisualOverflow)
-                val ends = (0 until layout.lineCount - 1).map { layout.getLineEnd(it, visibleEnd = true) }
-                assertTrue("$tag breaks $label at $ends", endsAtWords(label, ends))
+                assertWhole(label, tag)
                 compose.onNode(hasContentDescription(spoken) and hasClickAction()).assertIsDisplayed().performClick()
             }
         }
