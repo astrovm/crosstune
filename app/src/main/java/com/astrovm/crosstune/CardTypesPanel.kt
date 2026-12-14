@@ -321,7 +321,7 @@ private fun WordsLayer(line: SavedLine, side: CardSide, wordsAs: List<WordsAs>, 
             }
         }
     ) {
-        val text = line.shownAs(shows, lyrics).ifBlank { line.text }
+        val text = line.shownAs(shows, lyrics)
         SongLineText(text, style = words.writing(text))
     }
 }

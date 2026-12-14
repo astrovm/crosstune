@@ -673,9 +673,8 @@ private fun layerBackTo(
     Screen.SETTINGS -> screenOf(state, fixes, showSettings, showPracticeList, settings = false)
     Screen.PRACTICE -> screenOf(state, fixes, showSettings, showPracticeList, practice = false)
     Screen.PRACTICE_LIST -> screenOf(state, fixes, showSettings, showPracticeList, practiceList = false)
-    Screen.PLAYER -> if (playerFromWords) Screen.LYRICS else down?.to
-    Screen.LYRICS -> down?.to
-    else -> null
+    // Only the player and the words have a layer below them. Back usually goes the same way as swiping down.
+    else -> if (screen == Screen.PLAYER && playerFromWords) Screen.LYRICS else down?.to
 }
 
 @Composable

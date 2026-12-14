@@ -32,6 +32,17 @@ class WordCardTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun aWordWithNoReadingToReportLeavesOutTheFlag() {
+        composeRule.setContent {
+            CrosstuneTheme {
+                WordCard(WordMeaning(Word("rain")), examples = null, canFindExamples = false, onWrongReading = {}) {}
+            }
+        }
+        composeRule.onNodeWithText("rain").assertExists()
+        composeRule.onNode(hasClickAction()).assertDoesNotExist()
+    }
+
+    @Test
     fun theReadingCanBeFlaggedWithoutATargetForTheRemoteToReturnTo() {
         var flagged = false
         composeRule.setContent {

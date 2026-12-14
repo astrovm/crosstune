@@ -597,7 +597,7 @@ internal fun LyricsScreen(state: UiState, actions: ScreenActions) {
     }
     songTab?.let { tab ->
         SongSheet(
-            state, actions, tab, onTab = openTab, onReport = { reporting = true },
+            state, actions, tab, onTab = openTab, onReport = { reporting = true }, onSongsLike = { actions.onSongsLike(lyricsFor) },
             onDismiss = {
                 songTab = null
                 wake()
@@ -2939,8 +2939,8 @@ private fun sungText(words: List<TimedWord>, sung: Int): AnnotatedString {
 /** The line being sung, timed word by word: each word lights as it's sung. */
 @Composable
 private fun SungWords(words: List<TimedWord>, following: Following, style: TextStyle) {
-    val sung = rememberWhilePlaying(following, words, { at -> SyncedLyrics.nextAfter(words.map { it.timeMs }, at) }) { SyncedLyrics.wordsSungBy(words, it) }
-    SongLineText(sungText(words, sung ?: 0), style = style)
+    val sung by whilePlaying(following, words, { at -> SyncedLyrics.nextAfter(words.map { it.timeMs }, at) }) { SyncedLyrics.wordsSungBy(words, it) }
+    SongLineText(sungText(words, sung), style = style)
 }
 
 /** How bright the words of the line being sung are before they're sung. */
@@ -3754,7 +3754,7 @@ private fun ReadingFlag(onWrongReading: () -> Unit, flag: RemoteTarget?) {
     IconButton(
         onClick = onWrongReading,
         // Put the icon's edge where the card's words end.
-        modifier = Modifier.offset(x = 12.dp, y = (-8).dp).then(flag?.let { Modifier.remoteTarget(it) } ?: Modifier)
+        modifier = Modifier.offset(x = 12.dp, y = (-8).dp).then(if (flag == null) Modifier else flag.modifier)
     ) {
         AppIcon(R.drawable.ic_flag, contentDescription = stringResource(R.string.reading_wrong), modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -3788,7 +3788,7 @@ private fun Examples(asking: Asking<List<Example>>) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTab: (SongTab) -> Unit, onReport: () -> Unit, onDismiss: () -> Unit, opener: RemoteTarget, reportButton: RemoteTarget) {
+private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTab: (SongTab) -> Unit, onReport: () -> Unit, onSongsLike: () -> Unit, onDismiss: () -> Unit, opener: RemoteTarget, reportButton: RemoteTarget) {
     val margin = 24.dp
     ScreenSheet(onDismiss, opener) {
         Column(
@@ -3813,7 +3813,7 @@ private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTa
                 if (tab == SongTab.MEANING) SongMeaning(state, actions)
                 if (tab == SongTab.WORDS) WordsToKnow(state, actions)
                 if (tab == SongTab.ARTIST) AboutArtist(state, actions)
-                OutlinedButton(onClick = { state.lyricsFor?.let(actions.onSongsLike) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                OutlinedButton(onClick = onSongsLike, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     AppIcon(R.drawable.ic_queue_music, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(stringResource(R.string.lyrics_songs_like), modifier = Modifier.padding(start = 8.dp))
                 }
