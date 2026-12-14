@@ -704,7 +704,7 @@ internal class ExactMatcher(
         val named = byWholeCredit(metadata, searchDeezer(metadata).filter { result ->
             matches(metadata, result.optString("title").ifEmpty { result.optString("name") }, artist(result))
         }, opens = { asLong(metadata, it, ::durationMs) && it.optString("link").linkTo(MusicService.DEEZER) != null }, artist = ::artist)
-        val ranked = asLongFirst(metadata, named, ::durationMs)
+        val ranked = if (apple == null) asLongFirst(metadata, named, ::durationMs) else releaseKindFirst(named, metadata)
         val codes = mutableMapOf<Long, String?>()
         val preferred = apple?.let { source ->
             appleEdition(source, metadata, ranked.filter { it.optString("link").linkTo(MusicService.DEEZER) != null }, codes)?.album
@@ -1088,9 +1088,13 @@ internal class ExactMatcher(
      * Deezer's has 14, and calls an EP without " - EP" in its name an album, so neither moves an album ahead.
      */
     private fun tidalCandidates(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
+        return editionFirst(releaseKindFirst(albums, metadata), metadata.explicit).take(TIDAL_CODES)
+    }
+
+    /** Apple names a single or an EP even when Deezer lists a full album of that name first. */
+    private fun releaseKindFirst(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
         val kind = metadata.releaseType?.takeUnless(::albumLike)
-        val ofKind = if (kind == null) albums else albums.sortedBy { it.optString("record_type") != kind }
-        return editionFirst(ofKind, metadata.explicit).take(TIDAL_CODES)
+        return if (kind == null) albums else albums.sortedBy { it.optString("record_type") != kind }
     }
 
     /**

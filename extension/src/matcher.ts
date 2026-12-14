@@ -197,8 +197,9 @@ async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | un
     const artist = str(obj(result["artist"])?.["name"]) || name;
     return matches(metadata, name, artist);
   });
-  const ranked = byLengthAndCredit(metadata, named, (result) => num(result["duration"]) * 1000,
+  const available = byLengthAndCredit(metadata, named, (result) => num(result["duration"]) * 1000,
     (row) => str(obj(row["artist"])?.["name"]), (row) => linkTo(str(row["link"]), "deezer") !== null);
+  const ranked = releaseKindFirst(available, metadata);
   const codes: AlbumCodes = new Map();
   const found = await appleEdition(metadata, ranked, apis, codes) ?? ranked.find((row) => codes.get(num(row["id"])) !== null);
   return found === undefined ? undefined : (linkTo(str(found["link"]), "deezer") ?? undefined);
@@ -438,7 +439,7 @@ async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreacha
     return answer;
   };
   const search = async (rows: Obj[]) => {
-    const candidates = editionFirst(rows, metadata.explicit).slice(0, TIDAL_CODES);
+    const candidates = editionFirst(releaseKindFirst(rows, metadata), metadata.explicit).slice(0, TIDAL_CODES);
     const codes: AlbumCodes = new Map();
     const preferred = await appleEdition(metadata, candidates, apis, codes);
     if (preferred !== undefined) {
@@ -526,6 +527,13 @@ function editionRank(metadata: Metadata, album: Obj): number {
   const explicit = album["explicit"];
   if (metadata.explicit === undefined || explicit === metadata.explicit) return 0;
   return typeof explicit === "boolean" ? RANK_IF_NONE_FAILED : 1;
+}
+
+/** Prefer the single or EP Apple names before comparing the barcodes of tied releases. */
+function releaseKindFirst(albums: Obj[], metadata: Metadata): Obj[] {
+  const kind = metadata.releaseType;
+  if (kind === undefined) return albums;
+  return [...albums].sort((a, b) => Number(a["record_type"] !== kind) - Number(b["record_type"] !== kind));
 }
 
 /**

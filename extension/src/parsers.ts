@@ -266,7 +266,10 @@ export function appleMusic(answer: unknown, type: ItemType): Metadata | null {
     const album = str(result["collectionName"]).trim();
     if (album !== "") found.album = album;
   } else if (type === "album") {
-    found = { title: removeSuffix(removeSuffix(str(result["collectionName"]), " - Single"), " - EP"), artist, type };
+    const name = str(result["collectionName"]);
+    found = { title: removeSuffix(removeSuffix(name, " - Single"), " - EP"), artist, type };
+    if (name.endsWith(" - Single")) found.releaseType = "single";
+    if (name.endsWith(" - EP")) found.releaseType = "ep";
     const explicit = APPLE_EXPLICITNESS[str(result["collectionExplicitness"])];
     if (explicit !== undefined) found.explicit = explicit;
   } else {
