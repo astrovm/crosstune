@@ -24,6 +24,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Runs under Robolectric for the real org.json implementation. */
 @RunWith(RobolectricTestRunner::class)
@@ -677,6 +678,25 @@ class LyricsFinderTest {
         searches.clear()
         assertEquals(Lyrics.None, found(MusicMetadata("Fake Tune | A | B | C | Fake Singer", "Fake Label")))
         assertEquals(listOf("Fake Tune A", "Fake Tune B", "Fake Tune C"), searches)
+    }
+
+    @Test
+    fun aCreditFoundInTheTitleIsNotAConfirmedCopyOfTheWords() {
+        val checked = AtomicBoolean()
+        fake.handler = { request ->
+            val url = request.url
+            when {
+                url.host != "lrclib.net" -> FakeSpotify.html(request, "{}")
+                url.queryParameter("q") == "Fake Tune Fake Singer" ->
+                    FakeSpotify.html(request, "[${answer("Fake Tune", "Fake Singer", "Unconfirmed words")}]")
+                else -> {
+                    if (url.queryParameter("track_name") == "Fake Tune" && url.queryParameter("artist_name") == "Fake Singer") checked.set(true)
+                    FakeSpotify.html(request, "[]")
+                }
+            }
+        }
+        assertEquals(Lyrics.None, found(MusicMetadata("Fake Tune | Fake Singer", "Fake Label")))
+        assertTrue(checked.get())
     }
 
     @Test
