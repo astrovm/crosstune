@@ -1,7 +1,10 @@
 package com.astrovm.crosstune
 
 import com.astrovm.crosstune.LyricsFinder.Lyrics
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -34,6 +37,7 @@ class NamesakeAlbumsTest {
     private val pieces = results(pianist, album(11, "Instrumental"), album(12, "Folk"), album(13, "Jazz"))
 
     /** Only [songs] and [retry] answer searches for this artist's recordings. A title-only search for a cover finds none. */
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun expect(
         expected: Lyrics,
         lookup: Boolean = false,
@@ -42,8 +46,10 @@ class NamesakeAlbumsTest {
         albums: String? = pieces,
         title: String = "Rain Piano Solo",
         retry: String = songs,
-        words: String = "[]"
-    ) {
+        words: String = "[]",
+        by: String = "Fake Trio",
+        albumDelayMs: Long = 0
+    ) = runTest {
         val fake = FakeSpotify()
         fake.handler = { request ->
             val url = request.url
@@ -51,9 +57,12 @@ class NamesakeAlbumsTest {
                 "lrclib.net" -> words
                 "itunes.apple.com" -> when (url.queryParameter("entity")) {
                     "musicArtist" -> artists
-                    "album" -> albums ?: throw IOException("offline")
+                    "album" -> {
+                        if (albumDelayMs > 0) testScheduler.advanceTimeBy(albumDelayMs)
+                        albums ?: throw IOException("offline")
+                    }
                     "song" -> when (url.queryParameter("term")) {
-                        "$title Fake Trio" -> songs
+                        "$title $by" -> songs
                         title -> results()
                         else -> retry
                     }
@@ -63,13 +72,15 @@ class NamesakeAlbumsTest {
             }
             FakeSpotify.html(request, body)
         }
-        val answer = runBlocking { LyricsFinder(fake.inlineClient(), "test", busyPauseMs = 0).lyricsOf(MusicMetadata(title, "Fake Trio")) }
+        val worker = StandardTestDispatcher(testScheduler)
+        val finder = LyricsFinder(fake.inlineClient(), "test", ioDispatcher = worker, busyPauseMs = 0, matching = worker)
+        val answer = finder.lyricsOf(MusicMetadata(title, by))
         assertEquals(title, expected, answer)
         val asked = fake.requestedUrls.filter { "itunes.apple.com" in it }
         val album = "https://itunes.apple.com/lookup?id=101&country=us&entity=album&limit=10"
         assertEquals(if (lookup) listOf(album) else emptyList(), asked.filter { "entity=album" in it })
-        val searches = asked.count { "entity=song" in it && "Fake%20Trio" in it }
-        assertEquals(title, if (title == "Rain (Live)" || ": 1." in title) 2 else 1, searches)
+        val searches = asked.count { "entity=song" in it && it.toHttpUrl().queryParameter("term")?.endsWith(" $by") == true }
+        assertEquals(title, if (title.startsWith("Rain (") || ": 1." in title) 2 else 1, searches)
     }
 
     @Test
@@ -82,6 +93,7 @@ class NamesakeAlbumsTest {
         }
         // An artist can have another name in the store's language and still have the very same ID.
         expect(Lyrics.LikelyInstrumental, lookup = true, songs = results(song(101, "Trío de Prueba")))
+        expect(Lyrics.LikelyInstrumental, lookup = true, songs = results(song(101), song(null), song(0)))
         // A wordless genre tied twice for first is also eligible.
         expect(Lyrics.LikelyInstrumental, lookup = true, artists = results(singer, artist(104, "New Age"), pianist, artist(105, "Country"), dj))
     }
@@ -107,6 +119,8 @@ class NamesakeAlbumsTest {
         )) expect(Lyrics.None, artists = results(profile, singer, dj))
         expect(Lyrics.None, artists = results(pianist, artist(102, "Country", 502), dj))
         expect(Lyrics.None, artists = results(pianist, singer, dj, artist(104, "Country"), artist(105, "Dance")))
+        // Different names made entirely of marks both normalize to the empty string.
+        expect(Lyrics.None, by = "★", artists = results(artist(101, "Classical", 501, "♪"), singer, dj))
         // The rules for two namesakes and for a clear lead still apply, with no album request.
         expect(Lyrics.None, artists = results(singer, pianist))
         expect(Lyrics.LikelyInstrumental, artists = results(pianist, singer))
@@ -135,6 +149,7 @@ class NamesakeAlbumsTest {
         for (albums in listOf(null, "{", "[]", "{}", results())) {
             expect(Lyrics.None, lookup = true, title = "Rain (Live)", albums = albums)
         }
+        expect(Lyrics.None, lookup = true, albumDelayMs = LyricsFinder.TIMEOUT_MS + 1)
     }
 
     @Test
@@ -153,6 +168,7 @@ class NamesakeAlbumsTest {
     fun wordsOrTheRecordingsOwnGenreWinBeforeAnyAlbumLookup() {
         expect(Lyrics.None, songs = results(song(101, title = "Rain Piano Solo", genre = "Pop")))
         expect(Lyrics.LikelyInstrumental, songs = results(song(101, title = "Rain Piano Solo")))
+        expect(Lyrics.LikelyInstrumental, title = "Rain (Instrumental)")
         val sung = """[{"trackName":"Rain Piano Solo","artistName":"Fake Trio","plainLyrics":"I hear the rain"}]"""
         expect(Lyrics.Found("I hear the rain", source = LyricsFinder.LRCLIB), words = sung)
         // Only the last search, for the names in the title, can find these words.
