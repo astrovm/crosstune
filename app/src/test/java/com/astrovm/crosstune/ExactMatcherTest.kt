@@ -1540,6 +1540,48 @@ class ExactMatcherTest {
             {"musicShelfRenderer":{"contents":[${rows.joinToString(",")}]}}]}}}}]}}}"""
 
     @Test
+    fun aLinkedLocalizedCreditCanProveTheRequestedDiscoAlbumAfterBothStoresMiss() {
+        val song = MusicMetadata("Lemon", "米津玄師", album = "Lemon (Disco Mix)")
+        val original = localizedRow("Kenshi Yonezu", "original000", time = "7:27")
+        val right = localizedRow(song.artist, "original000", song.album, "7:27")
+        var searches = 0
+        fun find(local: String, requested: MusicMetadata = song, english: String = original) =
+            localizedMatch(requested, listOf(english), mapOf("ja" to listOf(local)), emptyStores = true) { searches++ }
+
+        assertEquals(ExactMatcher.Match.Found("https://music.youtube.com/watch?v=original000"), find(right))
+        assertEquals(1, searches)
+        assertEquals(ExactMatcher.Match.Missing, find(localizedRow(song.artist, "original000", time = "7:27")))
+        assertEquals(ExactMatcher.Match.Missing, find(localizedRow(song.artist, "original000", "Other (Disco Mix)", "7:27")))
+        assertEquals(ExactMatcher.Match.Missing, find(localizedRow(song.artist, "original000", song.album, "4:17")))
+        assertEquals(ExactMatcher.Match.Missing, find(localizedRow(song.artist, "another0000", song.album, "7:27")))
+        assertEquals(ExactMatcher.Match.Missing, find(localizedRow(song.artist, "original000", song.album, "7:27", artistId = "UCother")))
+        assertEquals(ExactMatcher.Match.Missing, find(right, english = localizedRow("Kenshi Yonezu", "original000", album = null)))
+        assertEquals(ExactMatcher.Match.Missing, find(localizedRow(song.artist, "original000", album = null)))
+        assertEquals(ExactMatcher.Match.Missing, find(right, requested = song.copy(lengthMs = 257_000)))
+        assertEquals(ExactMatcher.Match.Missing, find(right, english = localizedRow("Kenshi Yonezu", "original000", "Lemon (Live)", "7:27")))
+        assertEquals(ExactMatcher.Match.Missing, find(right, english = localizedRow("Kenshi Yonezu", "original000", "Other (Disco Version)", "7:27")))
+        // These labels share a cache key. The native credit can use either for the same release.
+        assertEquals(ExactMatcher.Match.Found("https://music.youtube.com/watch?v=original000"),
+            find(right, english = localizedRow("Kenshi Yonezu", "original000", "Lemon (Disco Version)", "7:27")))
+        assertEquals(ExactMatcher.Match.Found("https://music.youtube.com/watch?v=original000"),
+            find(localizedRow(song.artist, "original000", "Lemon (ディスコ版)", "7:27")))
+        assertEquals(ExactMatcher.Match.Found("https://music.youtube.com/watch?v=original000"),
+            find(right, requested = song.copy(album = "Lemon - Ｄｉｓｃｏ　Ｖｅｒ．")))
+        assertEquals(ExactMatcher.Match.Found("https://music.youtube.com/watch?v=original000"),
+            find(localizedRow(song.artist, "original000", song.album, "7:24")))
+        assertEquals(ExactMatcher.Match.Missing, find(localizedRow(song.artist, "original000", song.album, "7:23")))
+        val cut = localizedRow("Kenshi Yonezu", "original000")
+        val translated = localizedRow(song.artist, "original000", song.album)
+        fun withoutApple(local: String) = localizedMatch(song, listOf(cut), mapOf("ja" to listOf(local)))
+        assertEquals(localizedFound("original000"), withoutApple(translated))
+        assertEquals(ExactMatcher.Match.Failed, withoutApple(localizedRow(song.artist, "original000")))
+        searches = 0
+        assertEquals(ExactMatcher.Match.Missing, find(right, requested = song.copy(album = "Lemon")))
+        assertEquals(ExactMatcher.Match.Missing, find(right, english = localizedRow("Kenshi Yonezu", "original000", artistId = "")))
+        assertEquals(0, searches)
+    }
+
+    @Test
     fun aLocalizedCreditOnlyProvesTheSameSongId() {
         val song = MusicMetadata("Lemon", "米津玄師", lengthMs = 256_000)
         val original = localizedRow("Kenshi Yonezu", "original000")
@@ -1682,9 +1724,13 @@ class ExactMatcherTest {
 
     private fun localizedMatch(
         song: MusicMetadata, original: List<String>, localized: Map<String, List<String>>,
-        matcher: ExactMatcher = matcher(), apple: String? = null, onVideos: () -> Unit = {}, onLocalized: () -> Unit = {}
+        matcher: ExactMatcher = matcher(), apple: String? = null, emptyStores: Boolean = false,
+        onVideos: () -> Unit = {}, onLocalized: () -> Unit = {}
     ): ExactMatcher.Match {
-        fake.handler = { request ->
+        fake.handler = handler@ { request ->
+            if (emptyStores && request.url.host in setOf("itunes.apple.com", "api.deezer.com")) {
+                return@handler FakeSpotify.html(request, """{"results":[],"data":[]}""")
+            }
             when (request.url.host) {
                 "itunes.apple.com" -> {
                     if (apple == null || request.url.queryParameter("country") != "JP" || request.url.encodedPath != "/search") {
