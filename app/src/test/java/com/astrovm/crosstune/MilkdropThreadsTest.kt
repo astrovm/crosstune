@@ -168,7 +168,7 @@ class MilkdropThreadsTest {
         var uncaught: Throwable? = null
         fun thread(released: CountDownLatch) = GlThread(Any(), renderer, release = released::countDown).apply {
             setUncaughtExceptionHandler { _, error -> uncaught = error }
-            resize(200, 120)
+            changeWindow { resize(200, 120) }
         }
         val firstReleased = CountDownLatch(1)
         val first = thread(firstReleased).also { it.start() }
@@ -189,11 +189,14 @@ class MilkdropThreadsTest {
             assertTrue(interrupted.isInterrupted)
             next.start()
         } finally {
-            first.finish()
-            milkdrop.letTheFirstFrameEnd.countDown()
+            try {
+                changeWindow { first.finish() }
+            } finally {
+                milkdrop.letTheFirstFrameEnd.countDown()
+            }
         }
         assertEquals(listOf("open", "draw", "close", "open", "draw again"), untilTheNextDraw(milkdrop))
-        next.finish()
+        changeWindow { next.finish() }
         assertTrue(nextReleased.await(5, TimeUnit.SECONDS))
         assertTrue(firstReleased.await(5, TimeUnit.SECONDS))
     }
@@ -227,7 +230,7 @@ class MilkdropThreadsTest {
         assertTrue(firstReleased.await(5, TimeUnit.SECONDS))
         // Its visuals stopped, it's done with them, so the next one starts its own.
         assertEquals(listOf("close", "open", "draw"), List(3) { milkdrop.calls.poll(5, TimeUnit.SECONDS) })
-        next.finish()
+        changeWindow { next.finish() }
         assertTrue(nextReleased.await(5, TimeUnit.SECONDS))
         first.join(5_000)
         assertFalse(first.isAlive)

@@ -87,7 +87,7 @@ class MilkdropTest {
         thread.start()
         if (finish) {
             assertTrue(milkdrop.opened.await(10, TimeUnit.SECONDS))
-            thread.finish()
+            onScreen { thread.finish() }
         }
         thread.join(10_000)
         assertFalse("the GL thread didn't end", thread.isAlive)
@@ -644,6 +644,16 @@ class MilkdropTest {
         assertNull(OutputMixTap.open { throw UnsupportedOperationException("No visualizer here") })
     }
 
+    // A drawing thread that keeps its lock must fail the callback, even when it has already exited.
+    private fun <T> onScreen(action: () -> T): T {
+        val screen = Executors.newSingleThreadExecutor { Thread(it, "Test screen").apply { isDaemon = true } }
+        return try {
+            screen.submit<T> { action() }.get(2, TimeUnit.SECONDS)
+        } finally {
+            screen.shutdownNow()
+        }
+    }
+
     @Test
     fun theSurfaceIsLetGoByTheThreadDrawingOnItOnceItsDone() {
         val view = MilkdropView(ApplicationProvider.getApplicationContext(), MilkdropRenderer(FakeMilkdrop(), { emptyList() }, { null }))
@@ -654,14 +664,8 @@ class MilkdropTest {
             override fun release() = released.countDown()
         }
         view.onSurfaceTextureAvailable(surface, 100, 100)
-        // Drawing, the thread does, once it's stopped, without the screen waiting for it: a thread
-        // that keeps hold of the drawing's lock fails here, rather than holding up the tests.
-        val screen = Executors.newSingleThreadExecutor { Thread(it, "Test screen").apply { isDaemon = true } }
-        try {
-            assertFalse(screen.submit<Boolean> { view.onSurfaceTextureDestroyed(surface) }.get(2, TimeUnit.SECONDS))
-        } finally {
-            screen.shutdownNow()
-        }
+        // The drawing thread releases the surface. The screen can return before that happens.
+        assertFalse(onScreen { view.onSurfaceTextureDestroyed(surface) })
         assertTrue(released.await(5, TimeUnit.SECONDS))
     }
 

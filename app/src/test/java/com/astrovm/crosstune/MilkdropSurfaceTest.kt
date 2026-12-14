@@ -216,7 +216,7 @@ class MilkdropSurfaceTest {
             assertTrue(Windows.opened.isEmpty())
             assertEquals(listOf("display"), Windows.closed.toList())
         } finally {
-            view.onSurfaceTextureDestroyed(surface)
+            changeWindow { view.onSurfaceTextureDestroyed(surface) }
             Windows.finished.release()
         }
     }
@@ -232,7 +232,7 @@ class MilkdropSurfaceTest {
             assertEquals(listOf("context", "surface"), Windows.opened.toList())
             assertEquals(listOf("surface", "context", "display"), Windows.closed.toList())
         } finally {
-            view.onSurfaceTextureDestroyed(surface)
+            changeWindow { view.onSurfaceTextureDestroyed(surface) }
             Windows.finished.release()
         }
     }
