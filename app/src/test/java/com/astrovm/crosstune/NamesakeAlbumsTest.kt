@@ -80,6 +80,8 @@ class NamesakeAlbumsTest {
         for (artists in listOf(results(pianist, singer, dj, other), results(singer, dj, other, pianist), namesakes)) {
             expect(Lyrics.LikelyInstrumental, lookup = true, artists = artists, songs = songs)
         }
+        // An artist can have another name in the store's language and still have the very same ID.
+        expect(Lyrics.LikelyInstrumental, lookup = true, songs = results(song(101, "Trío de Prueba")))
         // A wordless genre tied twice for first is also eligible.
         expect(Lyrics.LikelyInstrumental, lookup = true, artists = results(singer, artist(104, "New Age"), pianist, artist(105, "Country"), dj))
     }
@@ -143,6 +145,7 @@ class NamesakeAlbumsTest {
         expect(Lyrics.LikelyInstrumental, title = played, retry = results(song(101, title = named)))
         expect(Lyrics.None, title = played, retry = results(song(102)))
         expect(Lyrics.None, title = played, songs = results(song(102)), retry = results(song(101)))
+        expect(Lyrics.None, title = played, songs = results(), retry = results(song(101)))
         expect(Lyrics.LikelyInstrumental, lookup = true, title = played, retry = results())
     }
 
