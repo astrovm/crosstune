@@ -1,0 +1,59 @@
+package com.astrovm.crosstune
+
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ComposeShapesTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    @Test
+    fun shapes() {
+        val ticks = mutableIntStateOf(0)
+        composeRule.setContent {
+            Defaults("a")
+            Defaults("b", 3, loud = true)
+            Keyed("c", 1, loud = false)
+            PassesBits("d", shown = true)
+            ReadsState(ticks)
+            OneKey("e", 2)
+            KeyedChildren("f", 3)
+            ShapesHolder("g").Member()
+            Many(1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1)
+        }
+        composeRule.onAllNodesWithTagText("defaults", listOf("a 2", "B 3"))
+        composeRule.onNodeWithTag("keyed").assertTextEquals("c 1")
+        composeRule.onNodeWithTag("passes").assertTextEquals("d")
+        composeRule.onNodeWithTag("shown").assertTextEquals("d")
+        ticks.intValue = 1
+        composeRule.onNodeWithTag("reads").assertTextEquals("1")
+        composeRule.onNodeWithTag("one").assertTextEquals("e! 2")
+        composeRule.onNodeWithTag("children").assertTextEquals("f 3")
+        composeRule.onNodeWithTag("member").assertTextEquals("g 1")
+        composeRule.onNodeWithTag("many").assertTextEquals("127")
+    }
+
+    private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagText(tag: String, texts: List<String>) {
+        val nodes = onAllNodes(androidx.compose.ui.test.hasTestTag(tag)).fetchSemanticsNodes()
+        assertEquals(texts, nodes.map { node -> node.config[androidx.compose.ui.semantics.SemanticsProperties.Text].joinToString { it.text } })
+    }
+
+    @Test
+    fun bits() {
+        assertEquals(9, handWritten(1, 2, true, false))
+        assertEquals(8, handWritten(1, 2, false, false))
+        assertEquals(12, handWritten(4, 3, false, true))
+        assertEquals(13, handWritten(0, 3, false, true))
+        assertEquals(7, handWritten(3, 1, false, true))
+        assertEquals(6, handWritten(2, 1, true, false))
+    }
+}

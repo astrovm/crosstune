@@ -47,6 +47,13 @@ internal object Growth {
      */
     val COUNTING = steps != null
 
+    /**
+     * Each reading's answer, kept where the compiler can't see it go unused, so it can't leave out the work that makes it.
+     * A field written counts no step.
+     */
+    @Volatile
+    var kept: Any? = null
+
     /** How many times shorter than the shorter length each text is when its work isn't counted. */
     const val UNCOUNTED_SHORTER = 10
 
@@ -85,12 +92,12 @@ internal object Growth {
      */
     fun <T : CharSequence> outOfStep(texts: (Int) -> List<T>, length: Int, name: (T) -> String, counting: Boolean, read: (T) -> Any?): List<String> {
         if (!counting) {
-            texts(length / UNCOUNTED_SHORTER).forEach { read(it) }
+            texts(length / UNCOUNTED_SHORTER).forEach { kept = read(it) }
             return emptyList()
         }
         // Once first, at another length, so the classes it loads and sets up don't count, and no text is read twice, as
         // a reader that keeps what it read would read it the second time for nothing.
-        texts(length / 2).forEach { read(it) }
+        texts(length / 2).forEach { kept = read(it) }
         // And each class it loaded while another was written, which the JDK skips, is written now.
         agent("ready")
         val (short, long) = made(texts, length)
@@ -112,7 +119,7 @@ internal object Growth {
     /** How many steps reading [text] with [read] takes, as the work-count agent counts them. */
     fun <T> stepsOf(text: T, read: (T) -> Any?): Long {
         val counter = checkNotNull(steps) { "The work-count agent counts steps: run the growthTests task" }
-        return counter.invoke(Runnable { read(text) }) as Long
+        return counter.invoke(Runnable { kept = read(text) }) as Long
     }
 
     /** One reading's steps, and the processor time the threads beside it took, in nanoseconds. */

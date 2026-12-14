@@ -2,14 +2,18 @@ package com.astrovm.crosstune
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.util.Base64
+import java.util.HexFormat
 import java.util.zip.CRC32
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.sin
 
 /** The fingerprint Shazam reads: its peaks, and the bytes they're sent in. */
@@ -139,6 +143,71 @@ class ShazamSignatureTest {
     }
 
     @Test
+    fun eachBandIncludesBothOfItsLimits() {
+        val limits = listOf(250..519, 520..1449, 1450..3499, 3500..5500)
+        limits.forEachIndexed { band, range ->
+            for (limit in listOf(range.first, range.last)) {
+                // The fractional part keeps interpolation from rounding into the band next door.
+                val (found, peak) = loudest(ShazamSignature.peaks(beeps(limit + 0.25, 1.5)))
+                assertEquals("$limit Hz", band, found)
+                assertEquals(limit, hz(peak).toInt())
+            }
+        }
+    }
+
+    @Test
+    fun theQuietestUsablePeakPassesUnlessTheSpreadHasAStrongerOneAtItsPitch() {
+        val pass = FirstPeakPass()
+        val minimumPower = 1.0 / 64
+        pass.spectrum[ONE_KHZ_BIN] = Math.nextDown(minimumPower)
+        pass.earliestSpread[ONE_KHZ_BIN - 1] = pass.spectrum[ONE_KHZ_BIN]
+        assertTrue(pass.peaks().isEmpty())
+
+        pass.spectrum[ONE_KHZ_BIN] = minimumPower
+        pass.earliestSpread[ONE_KHZ_BIN - 1] = minimumPower
+        val peak = pass.peaks().getValue(1).single()
+        assertEquals(0, peak.pass)
+        assertEquals(1000.0, hz(peak), 0.0)
+
+        pass.earliestSpread[ONE_KHZ_BIN - 1] = 2 * minimumPower
+        assertTrue(pass.peaks().isEmpty())
+
+        pass.earliestSpread[ONE_KHZ_BIN - 1] = minimumPower
+        pass.earliestSpread[ONE_KHZ_BIN + 1] = minimumPower
+        assertTrue(pass.peaks().isEmpty())
+    }
+
+    @Test
+    fun aRoundedFlatPeakStaysInItsFrequencyBin() {
+        val pass = FirstPeakPass()
+        // The center and upper power have the same magnitude. The lower magnitude is one step smaller.
+        // Their curvature rounds to zero, even though the difference between the neighbors does not.
+        val center = Double.fromBits(4_616_189_701_403_423_858L)
+        val upper = Double.fromBits(4_616_189_701_403_423_854L)
+        val lower = Double.fromBits(4_616_189_701_403_423_853L)
+        pass.spectrum[ONE_KHZ_BIN - 1] = lower
+        pass.spectrum[ONE_KHZ_BIN] = center
+        pass.spectrum[ONE_KHZ_BIN + 1] = upper
+        pass.earliestSpread[ONE_KHZ_BIN - 3] = lower
+        for (index in ONE_KHZ_BIN - 2..ONE_KHZ_BIN) pass.earliestSpread[index] = center
+        pass.earliestSpread[ONE_KHZ_BIN + 1] = upper
+
+        assertEquals(1000.0, hz(pass.peaks().getValue(1).single()), 0.0)
+    }
+
+    private class FirstPeakPass {
+        private val spectra = Array(256) { DoubleArray(1025) }
+        private val spread = Array(256) { DoubleArray(1025) }
+        val spectrum get() = spectra[0]
+        val earliestSpread get() = spread[253]
+
+        fun peaks() = sortedMapOf<Int, MutableList<SignaturePeak>>().apply {
+            ShazamSignature.pickPeaks(spectra, spread, position = 46, pass = 0, bands = this)
+        }
+    }
+
+
+    @Test
     fun silenceHasNoPeaks() {
         assertEquals(emptyMap<Int, List<SignaturePeak>>(), ShazamSignature.peaks(ShortArray(48_000)))
         // Nor does anything shorter than the delay before the first check.
@@ -161,10 +230,88 @@ class ShazamSignatureTest {
     }
 
     @Test
+    fun theRecordingCutoffKeepsTheSameBytesAtAndPastTwelveSeconds() {
+        val recording = beeps(440.0, 12.0)
+        val full = ShazamSignature.create(recording)
+
+        assertArrayEquals(full, ShazamSignature.create(recording, recording.size))
+        assertArrayEquals(full, ShazamSignature.create(recording, recording.size + 1))
+        assertArrayEquals(ShazamSignature.create(ShortArray(0)), ShazamSignature.create(recording, 0))
+        assertThrows(IndexOutOfBoundsException::class.java) { ShazamSignature.create(recording, -1) }
+    }
+
+    @Test
+    fun unevenNotesKeepTheirWireFingerprintAcrossSpectrumWraps() {
+        // These notes fall between FFT bins and span each band. They start off a sample-block boundary.
+        val notes = doubleArrayOf(443.5, 515.25, 1423.75, 2011.25, 3480.75, 4510.5, 1001.25, 5499.25)
+        val samples = ShortArray(60_513) { i ->
+            val at = i % 8_000
+            if (at !in 101..2_802) 0 else {
+                val fade = StrictMath.sin(PI * (at - 101) / 2701)
+                val note = StrictMath.sin(2 * PI * notes[i / 8_000] * i / 16_000)
+                (23_000 * fade * fade * note).toInt().toShort()
+            }
+        }
+        val signature = ShazamSignature.create(samples)
+        assertEquals(196, signature.size)
+        val digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(signature))
+        assertEquals("83cc55d769b51ee562a0c22d6f6dc77c373bb349741a21ec5e9c35cc71f2371a", digest)
+    }
+
+    @Test(timeout = 3_000)
+    fun aDelayedImpulseGivesEveryFrequencyItsCorrectPhase() {
+        val size = 2_048
+        val signal = DoubleArray(size).apply { this[1] = 1.0 }
+        val re = DoubleArray(size) { 4.0 }
+        val im = DoubleArray(size) { 4.0 }
+        Fft(size).transform(signal, re, im)
+        // One sample later, every bin keeps unit amplitude but its phase turns by one cycle across the spectrum.
+        for (bin in signal.indices) {
+            val phase = -2 * PI * bin / size
+            assertEquals("real bin $bin", cos(phase), re[bin], 1e-10)
+            assertEquals("imaginary bin $bin", sin(phase), im[bin], 1e-10)
+        }
+    }
+
+    @Test(timeout = 3_000)
+    fun eachShortTransformMatchesTheDirectSpectrumAndDoesNotKeepOldSamples() {
+        for (size in listOf(1, 2, 4, 8, 16, 64)) {
+            val fft = Fft(size)
+            val real = DoubleArray(size) { 1.0 }
+            val imaginary = DoubleArray(size) { -1.0 }
+            val input = DoubleArray(size) { if (it % 3 == 0) -(it + 1) / 3.0 else it * 0.25 }
+            fft.transform(input, real, imaginary)
+            for (bin in input.indices) {
+                fun phase(i: Int) = -2 * PI * bin * i / size
+                assertEquals("$size samples, bin $bin real", input.indices.sumOf { input[it] * cos(phase(it)) }, real[bin], 1e-8)
+                assertEquals("$size samples, bin $bin imaginary", input.indices.sumOf { input[it] * sin(phase(it)) }, imaginary[bin], 1e-8)
+            }
+            fft.transform(DoubleArray(size), real, imaginary)
+            assertTrue(real.all { it == 0.0 } && imaginary.all { it == 0.0 })
+        }
+    }
+
+    @Test
+    fun anEmptyTransformLeavesItsOutputAlone() {
+        val real = doubleArrayOf(2.0)
+        val imaginary = doubleArrayOf(-3.0)
+
+        Fft(0).transform(DoubleArray(0), real, imaginary)
+
+        assertArrayEquals(doubleArrayOf(2.0), real, 0.0)
+        assertArrayEquals(doubleArrayOf(-3.0), imaginary, 0.0)
+        assertThrows(NegativeArraySizeException::class.java) { Fft(-1) }
+    }
+
+    @Test
     fun theUriCarriesTheBytesInBase64() {
         val samples = beeps(1000.0, 3.0)
         val uri = ShazamSignature.uri(samples)
         assertTrue(uri.startsWith("data:audio/vnd.shazam.sig;base64,"))
         assertArrayEquals(ShazamSignature.create(samples), Base64.getDecoder().decode(uri.substringAfter(",")))
+    }
+
+    private companion object {
+        const val ONE_KHZ_BIN = 128
     }
 }

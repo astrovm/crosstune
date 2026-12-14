@@ -1,4 +1,6 @@
 import java.lang.management.ManagementFactory
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.zip.ZipFile
 import kotlinx.kover.gradle.plugin.dsl.CoverageUnit
 import org.gradle.api.artifacts.FileCollectionDependency
@@ -35,8 +37,8 @@ android {
         minSdk = 26
         targetSdk = 37
         // For X.Y.Z use X*1000000 + Y*10000 + Z*100. Update both values for each release.
-        versionCode = 2290000
-        versionName = "2.29.0"
+        versionCode = 2300000
+        versionName = "2.30.0"
 
         testInstrumentationRunner = providers.gradleProperty("crosstuneTestRunner").orElse("androidx.test.runner.AndroidJUnitRunner").get()
 
@@ -142,12 +144,6 @@ android {
         }
     }
 
-    androidResources {
-        // Lists the languages under res/values-* in the app's locale config, so each shows up in
-        // Android 13+'s per-app language setting without another file to keep in sync.
-        generateLocaleConfig = true
-    }
-
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -194,12 +190,12 @@ kover {
         filters {
             excludes {
                 // The MilkDrop visuals' native library and GL thread need a GPU, which unit tests
-                // don't have; they're checked on a phone. What they're told to do is tested.
+                // don't have; they're checked on a phone. What they're told to do is tested, and that the
+                // GL thread stops them however it ends, under Robolectric's stand-in for EGL.
                 classes("com.astrovm.crosstune.NativeMilkdrop*", "com.astrovm.crosstune.GlThread", "com.astrovm.crosstune.MilkdropView*", "com.astrovm.crosstune.MilkdropBehind*")
-                // Shizuku runs on a phone, where it's checked; what it's told to run is tested.
+                // Shizuku runs on a phone, where it's checked; what it's told to run is tested, and that
+                // each command's output is read to its end, through a fake process.
                 classes("com.astrovm.crosstune.ShizukuShell*")
-                // Root runs su, which only a rooted phone has, and none at hand is; what it's told to run is tested.
-                classes("com.astrovm.crosstune.RootShell*")
                 // Waking another music app binds to it, which needs a phone, where it's checked.
                 classes("com.astrovm.crosstune.MediaBrowserWaker*")
                 // A music app's shuffle and repeat are told through its own session, which needs a phone, where it's checked.
@@ -233,7 +229,7 @@ kover {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     testImplementation(composeBom)
     androidTestImplementation(composeBom)
@@ -282,7 +278,11 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core:1.7.0")
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    // Compose's tests already run on it; ComposeIdleLimit sets how long they wait for the screen to settle.
+    testImplementation("androidx.test.espresso:espresso-core:3.7.0")
     testImplementation("androidx.glance:glance-appwidget-testing:1.2.0")
+    // Glance draws a placed widget through WorkManager, so a test that places one starts it, as Glance's version of it.
+    testImplementation("androidx.work:work-testing:2.12.0")
 
     // Casting, in the play flavor only: the phone's side, and a TV's, Crosstune being a Cast Connect receiver.
     "playImplementation"("com.google.android.gms:play-services-cast-framework:23.0.0")
@@ -303,6 +303,7 @@ tasks.register("ci") {
     dependsOn(
         "testPlayDebugUnitTest",
         "testFossDebugUnitTest",
+        "checkTestForks",
         "growthTests",
         "notices",
         ":pitest-changed-lines:test",
@@ -352,14 +353,16 @@ tasks.register<JavaExec>("detekt") {
 }
 
 // No null assertion in the app's code or its tests. NoUnsafeCallsTest reads every source folder as text, so it
-// needs no types resolved to find one, as detekt's rule for it did.
+// needs no types resolved to find one, as detekt's rule for it did. Nor a media session read but through
+// SessionReads: SessionReadsOnlyTest reads the compiled app, where the compiler resolved each call's type.
 val noUnsafeCalls = tasks.register<Test>("noUnsafeCalls") {
     group = "verification"
-    description = "Checks source for null assertions even where detekt cannot resolve the type."
+    description = "Checks source for null assertions, and the app for media sessions read outside SessionReads, where detekt cannot resolve the type."
     val unitTests = tasks.named<Test>("testPlayDebugUnitTest").get()
     testClassesDirs = unitTests.testClassesDirs
     classpath = unitTests.classpath
     filter.includeTestsMatching("com.astrovm.crosstune.NoUnsafeCallsTest")
+    filter.includeTestsMatching("com.astrovm.crosstune.SessionReadsOnlyTest")
     inputs.files(fileTree("src") { include("**/*.kt", "**/*.java") }).withPathSensitivity(PathSensitivity.RELATIVE)
 }
 tasks.named("detekt") { dependsOn(noUnsafeCalls) }
@@ -380,16 +383,109 @@ val shots = tasks.register<Test>("shots") {
 
 // The app's lookups on the songs people play most, against the real services, a report per song.
 // scripts/songcheck/songcheck.py runs it, with the songs and their previews fetched ahead.
+val songcheckTest = providers.gradleProperty("songcheckTest").orElse("com.astrovm.crosstune.songcheck.SongCheck")
 val songCheck = tasks.register<Test>("songCheck") {
     group = "verification"
     description = "Checks lyrics, timing, chords, readings and translations on the top songs. Run scripts/songcheck/songcheck.py instead."
     val unitTests = tasks.named<Test>("testPlayDebugUnitTest").get()
     testClassesDirs = unitTests.testClassesDirs
     classpath = unitTests.classpath
-    filter.includeTestsMatching(providers.gradleProperty("songcheckTest").getOrElse("com.astrovm.crosstune.songcheck.SongCheck"))
+    filter.includeTestsMatching(songcheckTest.get())
     systemProperty("songcheck.dir", providers.gradleProperty("songcheckDir").getOrElse(rootProject.file("build/songcheck").path))
+    // Where ReadingsAudit writes the readings: scripts/readingsaudit/readingsaudit.py names a new folder for each run.
+    providers.gradleProperty("readingsauditOut").orNull?.let { systemProperty("readingsaudit.out", it) }
+    providers.gradleProperty("liveDryRun").orNull?.let { systemProperty("live.dryRun", it) }
     testLogging.showStandardStreams = true
     outputs.upToDateWhen { false }
+}
+
+// The census of the app's mutants (ExcludedLinesTest, in tools/pitest-changed-lines) reads the classes the Kotlin compiler
+// leaves. They're the app's code only if the compile ran on what it reads now and nothing changed them since. So the compile
+// itself notes a hash of all it read, each file by its path and bytes and the settings that change what it writes (the
+// compiler's flags, its plugins' options, the JDK's version), and a hash of the classes it wrote. kotlinInputsNow hashes
+// what it would read now, without compiling. A compile left out (-x), or taken as up to date when it wasn't, leaves an
+// older note, which the census then fails on. The compile makes each of its outputs a folder before it runs, so its note
+// is a file in one. What runs as the tasks run holds only files, file lists and lazy values, and the hashing lives in an
+// object, so the configuration cache can store them.
+object CompileNote {
+    fun inputs(files: Set<File>, root: File, settings: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        // Files in the checkout by their path in it, so a copy of the checkout reads the same; the rest, as the Gradle
+        // cache's jars, by name, as their path there differs from one machine to another.
+        files.flatMap { if (it.isDirectory) it.walk().filter(File::isFile).toList() else listOf(it) }.filter(File::isFile)
+            .map { (if (it.startsWith(root)) it.relativeTo(root).invariantSeparatorsPath else it.name) to it }
+            .sortedWith(compareBy({ it.first }, { it.second.path })).forEach { (name, file) -> add(digest, name, file) }
+        digest.update(settings.toByteArray())
+        return HexFormat.of().formatHex(digest.digest())
+    }
+
+    // Each file under [dir] by its path in it and its bytes, as ExcludedLinesTest.treeHash reads them again.
+    fun tree(dir: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        dir.walk().filter(File::isFile).map { it.relativeTo(dir).invariantSeparatorsPath to it }.sortedBy { it.first }
+            .forEach { (name, file) -> add(digest, name, file) }
+        return HexFormat.of().formatHex(digest.digest())
+    }
+
+    private fun add(digest: MessageDigest, name: String, file: File) {
+        digest.update(name.toByteArray())
+        digest.update(0)
+        digest.update(file.readBytes())
+        digest.update(0)
+    }
+
+    // The compile's settings that change the classes it writes, one a line, an unset one empty.
+    fun settings(task: org.jetbrains.kotlin.gradle.tasks.KotlinCompile): Provider<String> {
+        val options = task.compilerOptions
+        val parts: List<Provider<String>> = listOf(
+            options.freeCompilerArgs.map { "freeCompilerArgs=$it" },
+            options.optIn.map { "optIn=$it" },
+            options.jvmTarget.map { "jvmTarget=$it" },
+            options.jvmDefault.map { "jvmDefault=$it" },
+            options.languageVersion.map { "languageVersion=$it" },
+            options.apiVersion.map { "apiVersion=$it" },
+            options.javaParameters.map { "javaParameters=$it" },
+            options.progressiveMode.map { "progressiveMode=$it" },
+            options.moduleName.map { "moduleName=$it" },
+            task.kotlinJavaToolchain.javaVersion.map { "jdk=$it" },
+            task.pluginOptions.map { configs ->
+                "plugins=" + configs.flatMap { config -> config.allOptions().flatMap { (plugin, options) -> options.map { "$plugin:${it.key}=${it.value}" } } }.sorted()
+            },
+        )
+        return parts.map { it.orElse("") }.reduce { all, part -> all.zip(part) { a, b -> "$a\n$b" } }
+    }
+}
+
+val kotlinCompiled = layout.buildDirectory.dir("crosstune/kotlin-compiled")
+val kotlinInputsNowFile = layout.buildDirectory.file("crosstune/kotlin-inputs-now.txt")
+
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().matching { it.name == "compileDebugKotlin" }.configureEach {
+    outputs.dir(kotlinCompiled).withPropertyName("crosstuneCompiled")
+    val note = kotlinCompiled.get().file("note.txt").asFile
+    val classes = destinationDirectory
+    val read = inputs.files
+    val settings = CompileNote.settings(this)
+    val checkout = rootDir
+    doLast {
+        note.parentFile.mkdirs()
+        note.writeText("inputs ${CompileNote.inputs(read.files, checkout, settings.get())}\nclasses ${CompileNote.tree(classes.get().asFile)}\n")
+    }
+}
+
+tasks.register("kotlinInputsNow") {
+    val compile = tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().getByName("compileDebugKotlin")
+    // What makes the files the compile reads, as resources' R classes, runs first; the compile itself doesn't.
+    val read = compile.inputs.files
+    inputs.files(read).withPropertyName("read")
+    val settings = CompileNote.settings(compile)
+    val checkout = rootDir
+    val now = kotlinInputsNowFile.get().asFile
+    outputs.file(now)
+    outputs.upToDateWhen { false }
+    doLast {
+        now.parentFile.mkdirs()
+        now.writeText(CompileNote.inputs(read.files, checkout, settings.get()) + "\n")
+    }
 }
 
 // Robolectric's Android runtimes, one for each SDK level the tests run on, fetched by Gradle and kept
@@ -514,8 +610,6 @@ val askedTests: Map<String, List<String>> = buildMap<String, MutableList<String>
         }
     }
 }
-/** Whether this build runs the whole check, which builds and checks everything else in the same Gradle beside the tests. */
-val wholeCheck = gradle.startParameter.taskNames.any { it.substringAfterLast(':') == "ci" }
 tasks.register<Test>("growthTests") {
     group = "verification"
     description = "The tests that judge how reading grows, by the work the work-count agent counts."
@@ -552,32 +646,61 @@ tasks.matching { it.name == "testFossDebugUnitTest" }.configureEach {
     (this as Test).filter.includeTestsMatching("com.astrovm.crosstune.Foss*")
 }
 
+object TestForks {
+    // With Kotlin in process, the daemon still held 6.5 GB after :app:ci. The next two test JVMs
+    // needed another 4.9 and 2.7 GB. Leave room for native allocations and the file cache too.
+    fun count(name: String, memory: Long, processors: Int): Int = when {
+        name == "growthTests" || processors < 4 -> 1
+        memory >= (18L shl 30) -> 3
+        memory >= (15L shl 30) -> 2
+        else -> 1
+    }
+}
+
+// The same checkout can run in a smaller box next time. Gradle checks the value again before
+// reusing the configuration cache, even when the task and command line stayed the same.
+abstract class TestForkLimit : ValueSource<Int, TestForkLimit.Parameters> {
+    interface Parameters : ValueSourceParameters {
+        val taskName: Property<String>
+    }
+
+    override fun obtain(): Int {
+        val memory = (ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
+        return TestForks.count(parameters.taskName.get(), memory, Runtime.getRuntime().availableProcessors())
+    }
+}
+
+tasks.register("checkTestForks") {
+    group = "verification"
+    description = "Check how many Android test processes fit alongside Gradle on small machines and CI."
+    doLast {
+        val gib = 1L shl 30
+        fun forks(bytes: Long, cpus: Int = 4) = TestForks.count("testPlayDebugUnitTest", bytes, cpus)
+        check(forks(13_674L shl 20) == 1) // The cloud session in Issue #1460.
+        check(forks(15 * gib - 1) == 1)
+        check(forks(15 * gib) == 2)
+        check(forks(16 * gib) == 2)
+        check(forks(18 * gib - 1) == 2)
+        check(forks(18 * gib) == 3)
+        check(forks(24 * gib) == 3)
+        check(forks(18 * gib, cpus = 3) == 1)
+        check(TestForks.count("growthTests", 18 * gib, 4) == 1)
+    }
+}
+
 tasks.withType<Test>().configureEach {
     System.getProperty("user.timezone")?.let { systemProperty("user.timezone", it) }
     if (name != "shots") filter.excludeTestsMatching("com.astrovm.crosstune.shots.*")
     if (name != "songCheck") filter.excludeTestsMatching("com.astrovm.crosstune.songcheck.*")
     if (name != "notices") filter.excludeTestsMatching("com.astrovm.crosstune.notices.*")
-    // The notices check runs no app code, so it needs no Android runtime.
-    if (name != "notices") dependsOn(robolectricDeps)
+    // Notices runs no app code. The JMdict table uses only the Japanese reader, which needs no Android APIs.
+    val jmdict = name == songCheck.name && songcheckTest.get() == "com.astrovm.crosstune.songcheck.JmdictReadings"
+    if (name != "notices" && !jmdict) dependsOn(robolectricDeps)
     systemProperty("robolectric-deps.properties", layout.buildDirectory.file("robolectric-deps.properties").get().asFile.path)
     // Robolectric loads a full Android runtime per SDK level the tests use.
     maxHeapSize = "3g"
-    // Test processes side by side, each with that heap, where there's room for them. Gradle hands the test classes to them
-    // in turn by name before any runs, not to whichever is free. So a class added or taken away moves each after it to
-    // another process: with two, PracticeCardsTest, ListeningTest and MainActivityTest, which mostly wait, ended up in the
-    // same one, and it ran 4 minutes past the other on CI's runner. Three, as CI's runner has room for, leave each less to
-    // do whichever classes share one; they mostly wait, so the processor has room for the third. :app:ci holds about
-    // 13 GiB with two, as lint, detekt and the APKs leave their memory in Gradle, and a third holds over 2 more (2.3 GiB
-    // over 8 of the heaviest classes, in gradle-box): in a 16 GiB box, as gradle-box gives it, that's too near the limit.
-    val memory = (ManagementFactory.getOperatingSystemMXBean() as com.sun.management.OperatingSystemMXBean).totalMemorySize
-    val processors = Runtime.getRuntime().availableProcessors()
-    val forThree = if (wholeCheck) 18L shl 30 else 14L shl 30
-    maxParallelForks = when {
-        name == "growthTests" || processors < 4 -> 1
-        memory >= forThree -> 3
-        memory >= (12L shl 30) -> 2
-        else -> 1
-    }
+    val testTask = name
+    maxParallelForks = providers.of(TestForkLimit::class) { parameters.taskName.set(testTask) }.get()
     // GrowthTest checks the counting itself, so it runs only where the work is counted.
     if (name != "growthTests") filter.excludeTestsMatching("com.astrovm.crosstune.GrowthTest")
     // A counted test asked for with --tests here passes without its growth judged: say where it is judged. Which ran is
@@ -627,7 +750,10 @@ pitest {
     pitestVersion.set(providers.gradleProperty("pitest.version"))
     targetClasses.set(providers.gradleProperty("mutateClasses").map { it.split(",") }.orElse(listOf("com.astrovm.crosstune.*")))
     providers.gradleProperty("mutateTests").orNull?.let { targetTests.set(it.split(",")) }
-    providers.gradleProperty("mutateLines").orNull?.let { features.set(listOf("+CHANGED(file[$it])")) }
+    // The plugin adds each kept mutant's Compose shape to labels[...], which scripts/mutants-part/mutants_part.py
+    // reads to say what would kill the ones that live.
+    val shapes = layout.buildDirectory.file("mutants/shapes.tsv").get().asFile.path
+    providers.gradleProperty("mutateLines").orNull?.let { features.set(listOf("+CHANGED(file[$it] labels[$shapes])")) }
     // The store's screenshots aren't tests of what the app does, and take long to draw; the song check asks real services;
     // the notices check reads the build, not the app. The counted tests run as in the unit tests: each text read once,
     // shorter, and nothing judged, as only the work-count agent counts. LongTitlesTest reads thousands
@@ -642,6 +768,9 @@ pitest {
     outputFormats.set(listOf("XML", "HTML"))
     timestampedReports.set(false)
     verbose.set(providers.gradleProperty("mutateVerbose").map { it.toBoolean() }.orElse(false))
+    // The process collecting coverage indexes the Android classpath and keeps the coverage of
+    // the whole suite, even when only one part is mutated. Its heap is separate from the test JVMs.
+    mainProcessJvmArgs.set(listOf("-Xmx5g"))
     // Each mutant's tests run on Robolectric, with the Android runtimes the test task is told of.
     // Each mutant's classes are loaded again, and their adapters and stubs fill the JIT's small code
     // heap for them long before the Java heap fills, which PIT reports as a MEMORY_ERROR. One code
@@ -657,6 +786,11 @@ afterEvaluate {
     tasks.withType<pl.droidsonroids.gradle.pitest.PitestTask>().configureEach {
         providers.gradleProperty("mutateLines").orNull?.let {
             inputs.file(it).withPathSensitivity(PathSensitivity.NONE)
+            // The Compose shapes are part of what a run gives: a run the build cache gives back brings them too.
+            // The plugin adds to the file, so each run starts it empty.
+            val shapes = layout.buildDirectory.file("mutants/shapes.tsv")
+            outputs.file(shapes).withPropertyName("composeShapes")
+            doFirst { shapes.get().asFile.delete() }
         }
         dependsOn(robolectricDeps)
         // What the unit tests run with, like the app's resources, which Robolectric reads. The app's own

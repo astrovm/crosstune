@@ -135,6 +135,17 @@ class SleepTimerTest {
     }
 
     @Test
+    fun afterSoManyMinutesAnAdIsPausedInItsApp() {
+        // Spotify's free plan plays an ad between songs: no song to pause by name, so its app is paused.
+        phone.playsAd = "com.spotify.music"
+        timer.after(15)
+        passes(15 * 60_000)
+        assertEquals(listOf("com.spotify.music"), phone.pausedApps)
+        assertTrue(phone.plays.isEmpty())
+        assertNull(timer.set.value)
+    }
+
+    @Test
     fun afterSoManyMinutesAStationIsPausedInItsApp() {
         val station = stationPlays()
         timer.after(15)

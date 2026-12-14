@@ -13,5 +13,8 @@
   "lyricsOffline": { "message": "Você está off-line" },
   "lyricsUnavailable": { "message": "Não foi possível acessar os sites de letras" },
   "lyricsRetry": { "message": "Tentar de novo" },
-  "lyricsSettings": { "message": "Configurações" }
+  "lyricsSettings": { "message": "Configurações" },
+  "lyricsTranslation": { "message": "Tradução" },
+  "lyricsTranslationFailed": { "message": "Não foi possível traduzir agora." },
+  "lyricsLatin": { "message": "Em letras latinas" }
 }

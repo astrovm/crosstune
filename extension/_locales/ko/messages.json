@@ -13,5 +13,8 @@
   "lyricsOffline": { "message": "오프라인 상태입니다" },
   "lyricsUnavailable": { "message": "가사 사이트에 연결할 수 없습니다" },
   "lyricsRetry": { "message": "다시 시도" },
-  "lyricsSettings": { "message": "설정" }
+  "lyricsSettings": { "message": "설정" },
+  "lyricsTranslation": { "message": "번역" },
+  "lyricsTranslationFailed": { "message": "지금은 번역할 수 없습니다." },
+  "lyricsLatin": { "message": "라틴 문자로" }
 }

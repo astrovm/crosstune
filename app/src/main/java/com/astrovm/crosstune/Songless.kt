@@ -53,6 +53,12 @@ internal data class Unnamed(
 internal sealed interface WhatPlays {
     data class Named(val song: Heard.Song) : WhatPlays
     data class Nameless(val playing: Unnamed) : WhatPlays
+
+    /**
+     * An ad [app], by package, plays between songs, as it marks one: no song, nor one to name by ear, so the bar shows
+     * nothing of it and practice has nothing to go back to. A sleep timer still pauses it, as it's what plays.
+     */
+    data class Ad(val app: String) : WhatPlays
 }
 
 /** Whether what a player says it plays names no song, so the song is named by listening instead. */

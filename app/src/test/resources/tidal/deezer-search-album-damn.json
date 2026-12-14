@@ -1,0 +1,70 @@
+{
+  "data": [
+    {
+      "id": 39949511,
+      "title": "DAMN.",
+      "link": "https://www.deezer.com/album/39949511",
+      "record_type": "album",
+      "explicit_lyrics": true,
+      "nb_tracks": 14,
+      "artist": {
+        "name": "Kendrick Lamar"
+      }
+    },
+    {
+      "id": 39941941,
+      "title": "DAMN.",
+      "link": "https://www.deezer.com/album/39941941",
+      "record_type": "album",
+      "explicit_lyrics": false,
+      "nb_tracks": 14,
+      "artist": {
+        "name": "Kendrick Lamar"
+      }
+    },
+    {
+      "id": 1155965641,
+      "title": "The Divine Feminine Live",
+      "link": "https://www.deezer.com/album/1155965641",
+      "record_type": "album",
+      "explicit_lyrics": true,
+      "nb_tracks": 10,
+      "artist": {
+        "name": "Mac Miller"
+      }
+    },
+    {
+      "id": 13954126,
+      "title": "The Divine Feminine",
+      "link": "https://www.deezer.com/album/13954126",
+      "record_type": "album",
+      "explicit_lyrics": true,
+      "nb_tracks": 10,
+      "artist": {
+        "name": "Mac Miller"
+      }
+    },
+    {
+      "id": 1057643582,
+      "title": "The Divine Feminine (10th Anniversary)",
+      "link": "https://www.deezer.com/album/1057643582",
+      "record_type": "album",
+      "explicit_lyrics": true,
+      "nb_tracks": 13,
+      "artist": {
+        "name": "Mac Miller"
+      }
+    },
+    {
+      "id": 52733012,
+      "title": "Damn. Medley: Kendrick Lamar",
+      "link": "https://www.deezer.com/album/52733012",
+      "record_type": "single",
+      "explicit_lyrics": false,
+      "nb_tracks": 1,
+      "artist": {
+        "name": "Jessica Domingo"
+      }
+    }
+  ]
+}

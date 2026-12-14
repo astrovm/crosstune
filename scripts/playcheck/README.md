@@ -25,3 +25,21 @@ The runner tests Android's session APIs. It does not prove how each music app fi
 ## Radio titles
 
 `radio_fixtures.py OUT` makes four invented local songs whose titles end with each separator a radio puts after a title (`-`, `–`, `—`, `- Live`), and a playlist, `OUT/radio.m3u`, to open in VLC at media volume zero. Crosstune must show Radio Fixture for the first three and Radio Fixture - Live for the fourth. It needs ffmpeg.
+
+## What an app's session says
+
+`SessionLogCheck` logs every key one app's media session says, each time it changes: its metadata, its state, its actions, its own buttons and its extras. It only reads, so it makes no sound and presses nothing. Use it to see what an app publishes that the tests can't know. It showed that Spotify's free plan marks each ad with `android.media.metadata.ADVERTISEMENT` (Issue #1323).
+
+1. Hold the device lock, and set every stream's volume to 0.
+2. Build both APKs with `scripts/device-check-build.sh SessionLogCheck sessionlog`, verify their hashes, and install them. The dev app needs notification access.
+3. Start the log, then the run, here for ten minutes of Spotify:
+
+   ```bash
+   "$HOME/Android/Sdk/platform-tools/adb" logcat -s SessionLog:I > session.log &
+   "$HOME/Android/Sdk/platform-tools/adb" shell am instrument -w -e app com.spotify.music -e seconds 600 \
+     com.astrovm.crosstune.dev.test/com.astrovm.crosstune.SessionLogCheck
+   ```
+
+4. Each line is JSON. A line longer than logcat takes comes in numbered parts, `1/2 …` and `2/2 …`: join them. The position isn't logged again as it moves on, only when the app says something new.
+
+What a session says can be a person's own listening: keep the log in the agent cache, out of the repo.

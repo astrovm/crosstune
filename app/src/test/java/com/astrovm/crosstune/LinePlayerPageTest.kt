@@ -27,6 +27,15 @@ class LinePlayerPageTest {
     }
 
     @Test
+    fun aVideoSomeSecondsLongerThanTheCardsSongIsStillTheSong() {
+        // Kept from a Deezer link, the song is 208.94 s; the video found for it on YouTube is 213 s.
+        val off = 213_000L - 208_940L
+        assertTrue(off <= LinePlayerPage.SAME_LENGTH_MS)
+        assertEquals(ExactMatcher.SAME_LENGTH_MS, LinePlayerPage.SAME_LENGTH_MS)
+        assertTrue(LinePlayerPage.html("abc", "").contains("> ${ExactMatcher.SAME_LENGTH_MS}) {"))
+    }
+
+    @Test
     fun anIdWithAnythingButLettersDigitsAndDashesIsCleanedSoItCantBreakOutOfThePage() {
         val html = LinePlayerPage.html("a');alert(1);//", "")
         assertFalse(html.contains("alert(1);//"))

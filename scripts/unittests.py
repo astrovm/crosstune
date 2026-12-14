@@ -3,6 +3,7 @@
 
   python3 scripts/unittests.py                          # every folder with a test_*.py in it
   python3 scripts/unittests.py scripts/perf scripts/lib # only these
+  python3 scripts/unittests.py matchcheck               # a folder under scripts/, by its name
 
 Each folder runs in a process of its own, as `python3 -m unittest discover -s FOLDER -p "test_*.py"` from the
 checkout, so its tests import the folder's own modules, and two folders' modules of the same name never meet. Every
@@ -20,9 +21,16 @@ def folders() -> list[Path]:
     return sorted({test.parent.relative_to(ROOT) for test in (ROOT / "scripts").rglob("test_*.py")})
 
 
+def named_folder(name: str) -> Path:
+    """The folder [name] says: a path, or else a folder under scripts/ by its name, as "matchcheck"."""
+    path = Path(name).resolve()
+    under_scripts = ROOT / "scripts" / name
+    return under_scripts if not path.is_dir() and under_scripts.is_dir() else path
+
+
 def main(named: list[str]) -> int:
     failed = []
-    for folder in [Path(name).resolve() for name in named] or folders():
+    for folder in [named_folder(name) for name in named] or folders():
         print(f"== {folder}", flush=True)
         command = [sys.executable, "-m", "unittest", "discover", "-s", str(folder), "-p", "test_*.py"]
         if subprocess.run(command, cwd=ROOT, check=False).returncode:

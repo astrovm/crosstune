@@ -1,27 +1,48 @@
 package com.astrovm.crosstune
 
+import android.Manifest
 import android.app.AppOpsManager
 import android.app.Application
+import android.app.KeyguardManager
+import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSession
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.KeyEvent
+import android.view.MotionEvent
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import android.view.View
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import android.view.WindowManager
+import android.widget.ImageView
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
@@ -29,6 +50,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.onRoot
@@ -38,11 +60,14 @@ import androidx.compose.ui.test.requestFocus
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.awaitCancellation
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -56,6 +81,7 @@ import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowSettings
+import org.robolectric.shadows.ShadowToast
 import org.robolectric.shadows.ShadowWindowManagerImpl
 
 /** Played on a TV, the song's app is covered by Crosstune rather than left: brought in front of it, YouTube stops. */
@@ -84,10 +110,16 @@ class TvPlayTest {
 
     /** Put back after, so other tests still tell the phone as the app does. */
     private val realPhone = MainActivity.phoneFactory
+    private val realTieBack = FloatingLyricsService.tieBack
 
     @Before
     fun setUp() {
-        MainActivity.httpClientFactory = { fake.client() }
+        FakeDomainVerification.absent(app)
+        // Answered at once on the thread that asks, and asked and matched in step with the screen, so the song and its
+        // words are in before a test looks: no thread of their own that a busy machine can hold past a wait.
+        MainActivity.httpClientFactory = { fake.inlineClient() }
+        MainActivity.networkDispatcher = Dispatchers.Unconfined
+        MainActivity.lyricsMatchingDispatcher = Dispatchers.Unconfined
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
         MainActivity.phoneFactory = { phone }
@@ -111,15 +143,18 @@ class TvPlayTest {
     fun tearDown() {
         controller?.destroyAndSettle()
         MainActivity.httpClientFactory = ::httpClient
+        MainActivity.networkDispatcher = Dispatchers.IO
+        MainActivity.lyricsMatchingDispatcher = null
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
         MainActivity.phoneFactory = realPhone
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.hearingFactory = null
         FloatingLyricsService.host = null
         FloatingLyricsService.covering = false
+        FloatingLyricsService.tieBack = realTieBack
         ShadowSettings.setCanDrawOverlays(false)
     }
 
@@ -134,6 +169,10 @@ class TvPlayTest {
     // Told of changes outside the screen, as a phone tells it each frame, so what watches them, like the cover, sees them.
     private fun waitUntil(condition: () -> Boolean) =
         composeRule.waitUntil(TIMEOUT_MS) { Snapshot.sendApplyNotifications(); shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
+
+    /** What a Back does, which is at once: a bound short enough that a Back not taken fails the test, not hangs it. */
+    private fun afterBack(condition: () -> Boolean) =
+        composeRule.waitUntil(BACK_MS) { Snapshot.sendApplyNotifications(); shadowOf(android.os.Looper.getMainLooper()).idle(); condition() }
 
     private fun shown(text: String) = composeRule.onAllNodes(hasText(text) or hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty()
 
@@ -154,9 +193,14 @@ class TvPlayTest {
         waitUntil { composeRule.onAllNodes((hasContentDescription(action) or hasText(action)) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
     }
 
+    /** YouTube plays the song, on long enough to be taken for it, see [SONG_HELD_MS]. */
     private fun playing() {
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube", canSeek = true, appPackage = MusicService.YOUTUBE_TV)
+        playsOn()
     }
+
+    /** Lets an app's song play on long enough to be taken for it, see [SONG_HELD_MS]. */
+    private fun playsOn() = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(SONG_HELD_MS))
 
     private class Listening : SongHearing {
         val started = CompletableDeferred<Unit>()
@@ -176,8 +220,8 @@ class TvPlayTest {
     private var watchersBehindTheCover = 0
 
     /** Play pressed: YouTube opens on the song, Crosstune goes behind it, and the cover Crosstune started goes over it. */
-    private fun playCovered(canDraw: Boolean = true): ServiceController<FloatingLyricsService> {
-        click(play)
+    private fun playCovered(canDraw: Boolean = true, action: String = play): ServiceController<FloatingLyricsService> {
+        click(action)
         waitUntil { shadowOf(app).peekNextStartedService() != null }
         val started = shadowOf(app).nextStartedService
         assertEquals(FloatingLyricsService::class.java.name, checkNotNull(started.component) { "Expected started.component to be non-null" }.className)
@@ -186,7 +230,7 @@ class TvPlayTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         watchersBehindTheCover = playback.nowPlayingWatchers
         ShadowSettings.setCanDrawOverlays(canDraw)
-        return Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1).also { composeRule.waitForIdle() }
+        return Robolectric.buildService(FloatingLyricsService::class.java, started).create().startSettled().also { composeRule.waitForIdle() }
     }
 
     private fun overlays(service: FloatingLyricsService): List<View> =
@@ -219,6 +263,9 @@ class TvPlayTest {
         assertEquals(0, params(floating.get()).flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         // Nothing of YouTube's video shows through it, as it would through the visuals on a TV.
         assertEquals(PixelFormat.OPAQUE, params(floating.get()).format)
+        // The keyboard is left to the screen, as in the app's own window, rather than counted twice (Issue #1530):
+        // left to choose, Android slides a window up for it unless something in it is said to scroll.
+        assertTrue(overlays(floating.get()).single().isScrollContainer)
 
         // Once it plays there, its words show over it, and Crosstune stays behind.
         playing()
@@ -227,18 +274,200 @@ class TvPlayTest {
 
         // Back goes back in Crosstune, from the words to the player and on to the main screen, still over YouTube.
         pressBack(floating.get())
-        waitUntil { composeRule.onAllNodes(hasTestTag(PLAYER_COVER_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        afterBack { composeRule.onAllNodes(hasTestTag(PLAYER_COVER_TAG)).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(onPlayer())
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
         pressBack(floating.get())
-        waitUntil { !onPlayer() }
+        afterBack { !onPlayer() }
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
         // From there, Back leaves Crosstune, to YouTube, which plays on.
         pressBack(floating.get())
-        waitUntil { shadowOf(floating.get()).isStoppedBySelf }
+        afterBack { shadowOf(floating.get()).isStoppedBySelf }
         checkNotNull(controller) { "Expected controller to be non-null" }.start().resume()
         composeRule.waitForIdle()
         assertFalse(shown("Demo one"))
+    }
+
+    @Test
+    fun homeOrTheAppsUsedLatelyTakeTheCoverAwayWithTheAppItCovers() {
+        launch()
+        val floating = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        fun closes(reason: String) {
+            app.sendBroadcast(Intent(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS).putExtra(FloatingLyricsService.CLOSE_REASON, reason))
+            shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        // Android closes what shows over apps for more than leaving the app, e.g. the power menu: the cover stays then.
+        closes("globalactions")
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+        assertTrue(model().uiState.coveringApp)
+        // Home leaves the app for the launcher, and the cover goes with the app, as Back from the main screen would.
+        closes("homekey")
+        assertTrue(shadowOf(floating.get()).isStoppedBySelf)
+        assertFalse(model().uiState.coveringApp)
+    }
+
+    @Test
+    fun theAppsUsedLatelyTakeTheCoverAwayToo() {
+        launch()
+        val floating = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        fun listening() = shadowOf(app).registeredReceivers.any { it.intentFilter.hasAction(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS) }
+        assertTrue(listening())
+        app.sendBroadcast(Intent(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS).putExtra(FloatingLyricsService.CLOSE_REASON, "recentapps"))
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(shadowOf(floating.get()).isStoppedBySelf)
+        assertFalse(model().uiState.coveringApp)
+        // Gone, the cover stops listening for where the user went.
+        floating.destroy()
+        assertFalse(listening())
+    }
+
+    /** What Compose in the cover asks of its Back owner, as it does of an activity, lives as long as the cover does, and no longer. */
+    @Test
+    fun theCoversBackOwnerIsInSightForAsLongAsTheCoverIsAndGoneWithIt() {
+        launch()
+        val floating = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        val view = overlays(floating.get()).single()
+        val owner = requireNotNull(view.findViewTreeOnBackPressedDispatcherOwner())
+        assertEquals(Lifecycle.State.RESUMED, owner.lifecycle.currentState)
+        floating.destroy()
+        assertEquals(Lifecycle.State.DESTROYED, owner.lifecycle.currentState)
+        assertEquals(emptyList<View>(), overlays(floating.get()))
+    }
+
+    @Test
+    fun backThatTheKeyboardTookLeavesTheCoverAsItIs() {
+        launch()
+        val floating = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        val view = overlays(floating.get()).single()
+        // The keyboard took the press to hide, and only its end comes here, as measured on a Samsung.
+        assertTrue(view.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0, 0, 0, 0, KeyEvent.FLAG_CANCELED)))
+        composeRule.waitForIdle()
+        assertTrue(shown("Demo one"))
+        // A whole press with its end marked canceled was pulled back, or given to the window's callback first, which is
+        // how Android 16 marks every Back's end that comes on to a window like this one (Issue #1297).
+        assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
+        assertTrue(view.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0, 0, 0, 0, KeyEvent.FLAG_CANCELED)))
+        composeRule.waitForIdle()
+        assertTrue(shown("Demo one"))
+        // A whole press let go goes back, to the player.
+        pressBack(floating.get())
+        afterBack { onPlayer() }
+        // And that press is spent: an end alone after it goes nowhere.
+        assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
+        composeRule.waitForIdle()
+        assertTrue(onPlayer())
+        // Nor does a press that began here and ended in another window count for an end that comes later.
+        assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
+        view.isPressed = true
+        view.dispatchWindowFocusChanged(false)
+        // The view still does what any view does when its window loses focus, such as letting go of a touch.
+        assertFalse(view.isPressed)
+        view.dispatchWindowFocusChanged(true)
+        assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
+        composeRule.waitForIdle()
+        assertTrue(onPlayer())
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
+    /** Android's side of the cover's window's Back, from Android 13 on, where it's told of a Back gesture as it goes. */
+    private class BackWindow : OnBackInvokedDispatcher {
+        private val callbacks = mutableListOf<Pair<Int, OnBackInvokedCallback>>()
+
+        override fun registerOnBackInvokedCallback(priority: Int, callback: OnBackInvokedCallback) {
+            callbacks += priority to callback
+        }
+
+        override fun unregisterOnBackInvokedCallback(callback: OnBackInvokedCallback) {
+            callbacks.removeAll { it.second === callback }
+        }
+
+        /** What Android tells of a Back: the last of the highest priority, which from Android 14 on follows the gesture. */
+        private val top get() = callbacks.sortedBy { it.first }.last().second
+
+        /** What another window's part, like the keyboard's, adds after the cover's, at the cover's priority. */
+        fun add(callback: OnBackInvokedCallback) = registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+
+        /** A Back gesture from the screen's edge, half way across, then [letGo], or pulled back. */
+        fun gesture(letGo: Boolean) {
+            val callback = top
+            if (callback is OnBackAnimationCallback) {
+                callback.onBackStarted(BackEvent(0f, EDGE_Y, 0f, BackEvent.EDGE_LEFT))
+                callback.onBackProgressed(BackEvent(HALF_X, EDGE_Y, 0.5f, BackEvent.EDGE_LEFT))
+                if (letGo) callback.onBackInvoked() else callback.onBackCancelled()
+            } else if (letGo) {
+                callback.onBackInvoked()
+            }
+        }
+
+        private companion object {
+            const val EDGE_Y = 500f
+            const val HALF_X = 300f
+        }
+    }
+
+    /** The cover's window tied to [BackWindow] for its Back, as Android 16 ties it, for Crosstune aims at 36 and up. */
+    private fun backWindow() = BackWindow().also { window -> FloatingLyricsService.tieBack = { _, back -> back.setOnBackInvokedDispatcher(window) } }
+
+    /** Issue #1297: a Back gesture started and pulled back leaves the cover as it was; let go, it goes back once. */
+    @Test
+    fun aBackGesturePulledBackLeavesTheCoverWhereItWas() {
+        val window = backWindow()
+        launch()
+        val floating = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        window.gesture(letGo = false)
+        composeRule.waitForIdle()
+        assertTrue(shown("Demo one"))
+        assertFalse(onPlayer())
+        // Let go, it goes back, from the words to the player.
+        window.gesture(letGo = true)
+        waitUntil { onPlayer() }
+        // Android 16 sends the key on after the callback took it, its end marked canceled, which goes back no further.
+        val view = overlays(floating.get()).single()
+        assertTrue(view.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
+        assertTrue(view.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0, 0, 0, 0, KeyEvent.FLAG_CANCELED)))
+        composeRule.waitForIdle()
+        assertTrue(onPlayer())
+        // From the main screen, a gesture pulled back keeps the cover, and one let go closes it, leaving YouTube.
+        window.gesture(letGo = true)
+        waitUntil { !onPlayer() }
+        window.gesture(letGo = false)
+        composeRule.waitForIdle()
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+        window.gesture(letGo = true)
+        waitUntil { shadowOf(floating.get()).isStoppedBySelf }
+    }
+
+    /** What Android 16 does with a Back while the keyboard is up: the last callback of the same priority takes it, the keyboard's. */
+    @Test
+    fun aBackGestureTheKeyboardTakesHidesOnlyTheKeyboardAndTheCoverStaysWhereItIs() {
+        val window = backWindow()
+        launch()
+        playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        var hid = 0
+        val keyboard = OnBackInvokedCallback { hid++ }
+        window.add(keyboard)
+        window.gesture(letGo = true)
+        composeRule.waitForIdle()
+        assertEquals(1, hid)
+        assertTrue(shown("Demo one"))
+        assertFalse(onPlayer())
+        // The keyboard hidden, its callback is gone, and the next Back is the cover's: back to the player.
+        window.unregisterOnBackInvokedCallback(keyboard)
+        window.gesture(letGo = true)
+        afterBack { onPlayer() }
+        assertEquals(1, hid)
     }
 
     @Test
@@ -251,14 +480,35 @@ class TvPlayTest {
         waitUntil { shown("Demo one") }
         // Back from the words, the remote is on the player's main button, rather than nowhere.
         pressBack(floating.get())
-        waitUntil { onPlayer() }
+        afterBack { onPlayer() }
         composeRule.waitForIdle()
         composeRule.onNode(hasContentDescription(string(R.string.lyrics_pause)) and hasClickAction()).assertIsFocused()
         // Back from the player, it's on the card's Play, the way the user came.
         pressBack(floating.get())
-        waitUntil { !onPlayer() }
+        afterBack { !onPlayer() }
         composeRule.waitForIdle()
         composeRule.onNode(hasContentDescription(play) and hasClickAction()).assertIsFocused()
+        // The remote's other keys are the cover's, and one it has no use for, as play, goes on to Android, for the app playing.
+        val cover = overlays(floating.get()).single()
+        assertTrue(cover.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER)))
+        assertFalse(cover.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)))
+    }
+
+    @Test
+    fun onATvTheWordsGoToThePlayerOnceTheAppGoesOnToWhatNamesNoSongAndTheRemoteLandsOnPause() {
+        launch()
+        playCovered()
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        playing()
+        waitUntil { shown("Demo one") }
+        // YouTube goes on to a video by its title alone, with no artist, which names no song (Issue #1353).
+        val video = "Tum Hi Ho (Aashiqui 2) Full HD Video Song | Arijit Singh | AdityaRoy Kapur,Shraddha Kapoor RE-UPLOAD"
+        playback.unnamed.value = Unnamed(MusicService.YOUTUBE_TV, "YouTube", video, said = false)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.NAMELESS_NEXT_MS))
+        waitUntil { onPlayer() && !shown("Demo one") }
+        assertTrue(shown(video))
+        composeRule.waitForIdle()
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_pause)) and hasClickAction()).assertIsFocused()
     }
 
     @Test
@@ -385,7 +635,7 @@ class TvPlayTest {
         click(string(R.string.practice_song))
         waitUntil { !shown("Demo two") }
         pressBack(floating.get())
-        waitUntil { shown("Demo two") }
+        afterBack { shown("Demo two") }
         composeRule.waitForIdle()
         // Practice is drawn in the words' place, the same screen, so nothing closes: the remote goes back to Study, which
         // opened it, not the bar's first button (Issue #1137).
@@ -401,10 +651,10 @@ class TvPlayTest {
         assertEquals(1, composeRule.onAllNodes(hasText(string(R.string.target_youtube))).fetchSemanticsNodes().size)
         composeRule.onAllNodes(hasText(string(R.string.target_youtube)))[0].performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
-        // Picked, the menu closes: YouTube is only the chip's name now, not a row too.
-        assertEquals(1, composeRule.onAllNodes(hasText(string(R.string.target_youtube))).fetchSemanticsNodes().size)
+        // Picked, the menu closes: YouTube is no row now, only what the button's app end is called.
+        assertEquals(0, composeRule.onAllNodes(hasText(string(R.string.target_youtube))).fetchSemanticsNodes().size)
         // Picked, the song opens in that TV app.
-        composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assert(hasText(string(R.string.target_youtube)))
+        composeRule.onNodeWithTag(DEFAULT_MENU_TAG).assert(hasContentDescription(string(R.string.target_youtube)))
     }
 
     @Test
@@ -418,9 +668,9 @@ class TvPlayTest {
         // The bar has a pause button too, so the player is told by its cover.
         fun onPlayer() = composeRule.onAllNodes(hasTestTag(PLAYER_COVER_TAG)).fetchSemanticsNodes().isNotEmpty()
         pressBack(floating.get())
-        waitUntil { onPlayer() }
+        afterBack { onPlayer() }
         pressBack(floating.get())
-        waitUntil { !onPlayer() }
+        afterBack { !onPlayer() }
         waitUntil { composeRule.onAllNodes(hasTestTag(NOW_PLAYING_TAG)).fetchSemanticsNodes().isNotEmpty() }
         assertTrue(shown("Demo"))
         // Selected with the remote, it opens the player again, still over YouTube.
@@ -430,9 +680,9 @@ class TvPlayTest {
         assertTrue(playback.nowPlayingWatchers > 0)
         // Back to the main screen and out to YouTube: with nothing of Crosstune left on the TV, it stops watching.
         pressBack(floating.get())
-        waitUntil { !onPlayer() }
+        afterBack { !onPlayer() }
         pressBack(floating.get())
-        waitUntil { shadowOf(floating.get()).isStoppedBySelf }
+        afterBack { shadowOf(floating.get()).isStoppedBySelf }
         waitUntil { playback.nowPlayingWatchers == 0 }
         // Android hasn't destroyed the service yet. The activity must not stop it a second time.
         assertTrue(FloatingLyricsService.covering)
@@ -448,9 +698,9 @@ class TvPlayTest {
         playing()
         waitUntil { shown("Demo one") }
         pressBack(floating.get())
-        waitUntil { onPlayer() }
+        afterBack { onPlayer() }
         pressBack(floating.get())
-        waitUntil { !onPlayer() && composeRule.onAllNodes(hasTestTag(NOW_PLAYING_TAG)).fetchSemanticsNodes().isNotEmpty() }
+        afterBack { !onPlayer() && composeRule.onAllNodes(hasTestTag(NOW_PLAYING_TAG)).fetchSemanticsNodes().isNotEmpty() }
         composeRule.waitForIdle()
         // Back from the player the card's Play opened, the remote is on Play, with the bar under it.
         composeRule.onNode(hasContentDescription(play) and hasClickAction()).assertIsFocused()
@@ -460,7 +710,7 @@ class TvPlayTest {
         bar.performKeyInput { pressKey(Key.DirectionCenter) }
         waitUntil { onPlayer() }
         pressBack(floating.get())
-        waitUntil { !onPlayer() }
+        afterBack { !onPlayer() }
         composeRule.waitForIdle()
         bar.assertIsFocused()
     }
@@ -471,10 +721,10 @@ class TvPlayTest {
         val floating = playCovered()
         // Not playing yet, Back goes back from the player to the main screen, and from there to YouTube.
         pressBack(floating.get())
-        waitUntil { !onPlayer() }
+        afterBack { !onPlayer() }
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
         pressBack(floating.get())
-        waitUntil { shadowOf(floating.get()).isStoppedBySelf }
+        afterBack { shadowOf(floating.get()).isStoppedBySelf }
     }
 
     @Test
@@ -524,7 +774,7 @@ class TvPlayTest {
         playCovered()
         assertFalse(listening.stopped.isCompleted)
         // Signed out, it shows that instead of playing: Crosstune lets go of it, behind it as it is.
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 1_000))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(START_SONG_MS + 1_000))
         composeRule.waitForIdle()
         assertEquals(FloatingLyricsService::class.java.name, checkNotNull(shadowOf(app).nextStoppedService.component) { "Expected a stopped service" }.className)
         assertFalse(model().uiState.coveringApp)
@@ -544,12 +794,12 @@ class TvPlayTest {
         shadowOf(android.os.Looper.getMainLooper()).idle()
         ShadowSettings.setCanDrawOverlays(true)
         // The words float already, so the service keeps them rather than cover the app.
-        val floating = Robolectric.buildService(FloatingLyricsService::class.java, Intent(app, FloatingLyricsService::class.java)).create().startCommand(0, 1)
+        val floating = Robolectric.buildService(FloatingLyricsService::class.java, Intent(app, FloatingLyricsService::class.java)).create().startSettled()
         floating.get().onStartCommand(cover, 0, 2)
         composeRule.waitForIdle()
         assertFalse(FloatingLyricsService.covering)
         // The app plays nothing, and Crosstune lets go of it, but the words it never covered stay.
-        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.LOAD_SONG_MS + 1_000))
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(START_SONG_MS + 1_000))
         composeRule.waitForIdle()
         assertFalse(model().uiState.coveringApp)
         assertNull(shadowOf(app).nextStoppedService)
@@ -557,13 +807,38 @@ class TvPlayTest {
     }
 
     @Test
-    fun downFromTheAppChipLandsOnPlay() {
+    fun aToolPickedBehindMoreLeavesTheRemoteOnMore() {
         launch()
+        val more = composeRule.onNode(hasContentDescription(string(R.string.more_button)))
+        more.requestFocus()
+        more.performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText(string(R.string.copy_link_button))).performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        // The menu is gone, and the remote is where it was, not lost.
+        assertEquals(0, composeRule.onAllNodes(hasText(string(R.string.copy_link_button))).fetchSemanticsNodes().size)
+        more.assertIsFocused()
+    }
+
+    @Test
+    fun theAppAtPlaysEndIsOneStepFromPlayAndBack() {
+        launch()
+        val button = composeRule.onAllNodes(hasContentDescription(play))[0]
         val chip = composeRule.onNode(hasTestTag(DEFAULT_MENU_TAG))
+        button.requestFocus()
+        button.performKeyInput { pressKey(Key.DirectionRight) }
+        composeRule.waitForIdle()
+        chip.assertIsFocused()
+        chip.performKeyInput { pressKey(Key.DirectionLeft) }
+        composeRule.waitForIdle()
+        button.assertIsFocused()
+        // Down from either end are the tools under the button.
         chip.requestFocus()
         chip.performKeyInput { pressKey(Key.DirectionDown) }
         composeRule.waitForIdle()
-        composeRule.onAllNodes(hasContentDescription(play))[0].assertIsFocused()
+        chip.assertIsNotFocused()
+        button.assertIsNotFocused()
+        assertTrue(composeRule.onNodeWithTag(CARD_TOOLS_TAG).fetchSemanticsNode().children.any { it.config.getOrNull(SemanticsProperties.Focused) == true })
     }
 
     @Test
@@ -645,14 +920,15 @@ class TvPlayTest {
     }
 
     @Test
-    fun theCoverBeingClosedBeforeYouTubePlaysBringsCrosstuneBackLikeOnAPhone() {
+    fun theCoverClosedBeforeYouTubePlaysLeavesYouTubeInFrontLikeOnAPhone() {
         launch()
         val floating = playCovered()
         backOut(floating)
         assertEquals(0, playback.cameBack)
-        // Nothing is over YouTube to show the words, so Crosstune comes in front of it.
+        // Backed out through the player, which closes it, Crosstune was left: it doesn't come in front once YouTube plays.
         playing()
-        waitUntil { playback.cameBack == 1 }
+        composeRule.waitForIdle()
+        assertEquals(0, playback.cameBack)
     }
 
     @Test
@@ -694,12 +970,50 @@ class TvPlayTest {
         val floating = playCovered()
         playing()
         waitUntil { shown("Demo one") }
-        floating.get().onStartCommand(Intent(app, FloatingLyricsService::class.java), 0, 2)
+        floating.startSettled(Intent(app, FloatingLyricsService::class.java), 2)
         composeRule.waitForIdle()
         // A window of their own, which lets the remote's keys go on to YouTube.
         assertTrue(params(floating.get()).flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
         // The cover gone, closing the words closes nothing else.
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
+    @Test
+    fun bringingCrosstuneForwardEndsItsCoverOfTheMusicApp() {
+        launch()
+        val cover = playCovered()
+        try {
+            assertTrue(model().uiState.coveringApp)
+            checkNotNull(controller).restart().resume()
+
+            assertFalse(model().uiState.coveringApp)
+            assertNull(FloatingLyricsService.host)
+        } finally {
+            cover.destroy()
+        }
+    }
+
+    @Test
+    fun theFloatButtonLeavesOnlyTheLyricsOverTheMusicApp() {
+        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        launch()
+        val cover = playCovered()
+        try {
+            playing()
+            waitUntil { shown("Demo one") }
+            assertTrue(model().uiState.coveringApp)
+
+            click(string(R.string.floating_float))
+
+            assertFalse(model().uiState.coveringApp)
+            val started = checkNotNull(shadowOf(app).nextStartedService)
+            assertFalse(started.getBooleanExtra(FloatingLyricsService.EXTRA_COVER, false))
+            cover.startSettled(started, 2)
+            composeRule.waitForIdle()
+            assertTrue(params(cover.get()).flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE != 0)
+        } finally {
+            cover.destroy()
+        }
     }
 
     @Test
@@ -805,6 +1119,7 @@ class TvPlayTest {
         waitUntil { playback.opened.size == 1 }
         // The phone's own app plays it, as it's installed.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         playback.playing.value = null
         composeRule.waitForIdle()
@@ -841,6 +1156,7 @@ class TvPlayTest {
         assertEquals(WindowManager.LayoutParams.MATCH_PARENT, params(floating.get()).height)
         // Once it plays there, its words show over it, and Crosstune stays behind.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { shown("Demo one") }
         assertEquals(0, playback.cameBack)
         // Back goes back through Crosstune, then leaves it to the app, which plays on.
@@ -863,6 +1179,7 @@ class TvPlayTest {
         composeRule.waitForIdle()
         waitUntil { playback.opened.size == 1 }
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         composeRule.waitForIdle()
         shadowOf(android.os.Looper.getMainLooper()).idle()
         assertNull(shadowOf(app).peekNextStartedService())
@@ -916,6 +1233,7 @@ class TvPlayTest {
         assertEquals(0, playback.cameBack)
         assertNull(shadowOf(app).peekNextStartedService())
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         // On to an ad under the song's name, it plays on, if not the song: nothing to bring back.
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = false), "YouTube Music", canSeek = true, appPackage = morpheMusic, ad = true)
@@ -929,8 +1247,8 @@ class TvPlayTest {
         assertTrue(shadowOf(app).nextStartedService.getBooleanExtra(FloatingLyricsService.EXTRA_COVER, false))
     }
 
-    @Test
-    fun onAPhoneAnAppThatLetsGoOfTheSongOnceLeftIsBroughtBackCoveredToo() {
+    /** YouTube Music, opened on the song, plays it, then loads a moment, not playing, as Crosstune comes back over it. */
+    private fun cameBackOverItLoading(session: Int = 0) {
         phone = Phone.OTHER
         shadowOf(app.packageManager).installPackage(installedApp(morpheMusic, "YouTube Music"))
         playback.running = emptySet()
@@ -938,13 +1256,232 @@ class TvPlayTest {
         launch()
         click(play)
         waitUntil { playback.opened.size == 1 }
-        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playback.playing.value = ytMusicAt(0, playing = true).copy(session = session)
+        idleFor(800)
+        // The app is loading, not paused by the user, so it's still watched.
+        playback.playing.value = ytMusicAt(800, playing = false).copy(session = session, loading = true)
+        idleFor(SONG_HELD_MS - 800)
         waitUntil { playback.cameBack == 1 }
-        // Left, YouTube without Premium stops altogether, with nothing paused to follow.
-        playback.playing.value = null
+    }
+
+    private fun ytMusicAt(positionMs: Long, playing: Boolean) =
+        Following(PlaybackClock(positionMs, SystemClock.elapsedRealtime(), playing = playing), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+
+    private fun idleFor(ms: Long) = shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(ms))
+
+    @Test
+    fun onAPhoneAnAppStillLoadingAsCrosstuneComesBackIsWatchedFromWhenItPlays() {
+        cameBackOverItLoading()
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        assertTrue(playback.broughtToFront.isEmpty())
+        // Left, it stops, as it only plays in front: it's brought back there, covered, to play on.
+        playback.playing.value = ytMusicAt(1_500, playing = false)
         waitUntil { playback.broughtToFront.size == 1 }
-        waitUntil { shadowOf(app).peekNextStartedService() != null }
-        assertTrue(shadowOf(app).nextStartedService.getBooleanExtra(FloatingLyricsService.EXTRA_COVER, false))
+        assertEquals(listOf(morpheMusic), playback.playedApps)
+        assertEquals(listOf(0), playback.playedSessions)
+    }
+
+    @Test
+    fun onAPhoneAnAppThatLosesTheSongWhileLoadingIsLeftAlone() {
+        cameBackOverItLoading()
+        // Left, the music app may let go of the song before it plays on.
+        playback.playing.value = null
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneAnAppThatStopsAfterThePhoneLocksIsLeftAlone() {
+        cameBackOverItLoading()
+        playback.unlocked = false
+        idleFor(2_800)
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        idleFor(400)
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneAutomaticPlayIsNotSentIfThePhoneLocksWhileTheAppComesForward() {
+        assertEquals(0L, foregroundPlayAfterLock(automatic = true))
+    }
+
+    @Test
+    fun onAPhoneTheUsersPlayIsStillSentIfThePhoneLocksWhileTheAppComesForward() {
+        assertEquals(PlaybackState.ACTION_PLAY, foregroundPlayAfterLock(automatic = false))
+    }
+
+    @Test
+    fun onAPhoneAutomaticPlayIsNotSentIfThePhoneLocksAndUnlocksWhileTheAppComesForward() {
+        assertEquals(0L, foregroundPlayAfterLock(automatic = true, unlockAgain = true))
+    }
+
+    @Test
+    fun onAPhoneTheUsersPlayStillWorksAfterALockAndUnlockWhileTheAppComesForward() {
+        assertEquals(PlaybackState.ACTION_PLAY, foregroundPlayAfterLock(automatic = false, unlockAgain = true))
+    }
+
+    private fun foregroundPlayAfterLock(automatic: Boolean, unlockAgain: Boolean = false): Long {
+        val media = MediaSessionPlayback(app)
+        MainActivity.playbackFactory = {
+            object : PlaybackSource by playback {
+                override fun unlocked() = media.unlocked()
+                override fun lockCount() = media.lockCount()
+
+                override suspend fun bringToFront(song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean) =
+                    media.bringToFront(song, app, session, mayPlay)
+            }
+        }
+        cameBackOverItLoading()
+        val icon = ComponentName(morpheMusic, "$morpheMusic.MusicActivity")
+        shadowOf(app.packageManager).addActivityIfNotPresent(icon)
+        shadowOf(app.packageManager).addIntentFilterForActivity(icon, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        val receiver = MediaSession(app, "foreground-play")
+        val music = MediaController(app, receiver.sessionToken)
+        val paused = PlaybackState.Builder().setState(PlaybackState.STATE_PAUSED, 1_200, 0f).build()
+        shadowOf(music).setPackageName(morpheMusic)
+        shadowOf(music).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Demo")
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Band").build())
+        shadowOf(music).setPlaybackState(paused)
+        val sessions = shadowOf(app.getSystemService(MediaSessionManager::class.java))
+        sessions.addController(music)
+        val lock = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        try {
+            assertEquals(0, media.matching(MusicMetadata("Demo", "Band")).single().session)
+            if (automatic) {
+                playback.playing.value = ytMusicAt(800, playing = true)
+                composeRule.waitForIdle()
+                playback.playing.value = ytMusicAt(1_200, playing = false)
+            } else {
+                click(string(R.string.lyrics_play))
+            }
+            waitUntil { shadowOf(music).getCallbacks().isNotEmpty() }
+            assertEquals(icon, shadowOf(app).nextStartedActivity.component)
+            assertEquals(1, playback.resumeAttempts)
+            val controls = shadowOf(music.transportControls)
+            assertEquals(0L, controls.lastPerformedAction)
+            lock.setKeyguardLocked(true)
+            if (unlockAgain) {
+                app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+                idleFor(0)
+                lock.setKeyguardLocked(false)
+                app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+                idleFor(0)
+            }
+            // The app reports its paused song once it comes to the front.
+            shadowOf(music).executeOnPlaybackStateChanged(paused)
+            waitUntil { shadowOf(music).getCallbacks().isEmpty() }
+            return controls.lastPerformedAction
+        } finally {
+            lock.setKeyguardLocked(false)
+            sessions.clearControllers()
+            receiver.release()
+        }
+    }
+
+    @Test
+    fun onAPhoneAnAppIsNotBroughtForwardIfThePhoneLocksDuringResume() {
+        cameBackOverItLoading()
+        playback.onPlay = { _, playing -> if (playing) playback.unlocked = false }
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(1, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneTheWatchForAnAppsStopDoesNotPlayAfterALockAndUnlock() {
+        cameBackOverItLoading()
+        playback.unlocked = false
+        playback.unlocked = true
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+    }
+
+    @Test
+    fun onAPhoneAnAppThatSkipsDoesNotResumeAnotherAppWithTheSameSong() {
+        val music = MutableStateFlow<Following?>(null)
+        playback.appPlaying[morpheMusic] = music
+        cameBackOverItLoading()
+        music.value = playback.playing.value
+        idleFor(4_000)
+        music.value = ytMusicAt(800, playing = true)
+        playback.playing.value = music.value
+        composeRule.waitForIdle()
+        // YouTube Music skips. An unqualified follow falls back to Spotify's paused copy of the song.
+        music.value = null
+        playback.playing.value = Following(PlaybackClock(15_000, SystemClock.elapsedRealtime(), playing = false),
+            "Spotify", canSeek = true, appPackage = MusicService.SPOTIFY.packageName, session = 2)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(emptyList<Boolean>(), playback.plays)
+        assertTrue(playback.broughtToFront.isEmpty())
+    }
+
+    @Test
+    fun onAPhoneAnAppThatLoadsLongerThanCrosstuneWaitsToStopIsWatchedFromWhenItPlays() {
+        cameBackOverItLoading()
+        idleFor(2_800)
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        assertTrue(playback.broughtToFront.isEmpty())
+        idleFor(400)
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        waitUntil { playback.broughtToFront.size == 1 }
+    }
+
+    @Test
+    fun onAPhoneAnAppThatNeverPlaysAfterCrosstuneComesBackIsWatchedNoLonger() {
+        cameBackOverItLoading()
+        composeRule.waitForIdle()
+        val watching = playback.playing.subscriptionCount.value
+        // Not playing for as long as an app is given to start a song, it's taken for paused, and left to the user.
+        idleFor(MainViewModel.LOAD_SONG_MS)
+        playback.playing.value = null
+        composeRule.waitForIdle()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(playback.broughtToFront.isEmpty())
+        // And it's no longer followed for it.
+        assertEquals(watching - 1, playback.playing.subscriptionCount.value)
+    }
+
+    @Test
+    fun onAPhoneAnAppThatLosesTheSongWhilePlayingIsNotBroughtBack() {
+        cameBackOverItLoading()
+        playback.playing.value = ytMusicAt(800, playing = true)
+        composeRule.waitForIdle()
+        playback.playing.value = null
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
+        assertNull(shadowOf(app).peekNextStartedService())
+    }
+
+    @Test
+    fun onAPhoneAnAppThatReplacesItsSessionDoesNotResumeTheNewSession() {
+        cameBackOverItLoading(session = 9)
+        playback.playing.value = ytMusicAt(800, playing = true).copy(session = 9)
+        composeRule.waitForIdle()
+        playback.playing.value = ytMusicAt(1_200, playing = false)
+        composeRule.waitForIdle()
+        idleFor(0)
+        assertEquals(0, playback.resumeAttempts)
+        assertTrue(playback.broughtToFront.isEmpty())
     }
 
     @Test
@@ -956,6 +1493,7 @@ class TvPlayTest {
         click(play)
         waitUntil { playback.opened.size == 1 }
         playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
         waitUntil { playback.cameBack == 1 }
         // Paused from Crosstune, it isn't taken for one that stopped once left.
         click(string(R.string.lyrics_pause))
@@ -1063,6 +1601,35 @@ class TvPlayTest {
         assertTrue(playButton.left > microphone.right)
     }
 
+    /**
+     * Issue #1288: on a phone, YouTube Music without Premium is covered by Crosstune's screen in a service's window,
+     * from which a sheet's window of its own crashed Crosstune, with "token null is not valid".
+     */
+    @Test
+    fun onAPhoneASheetOverTheCoverIsDrawnInItRatherThanInAWindowItCantOpen() {
+        val floating = coveredInFront()
+        // Any window beside the cover would be one with no token, which Android refuses.
+        val windows = { Shadow.extract<ShadowWindowManagerImpl>(floating.get().getSystemService(WindowManager::class.java)).views.size }
+        val before = windows()
+
+        click(string(R.string.lyrics_about_song))
+        val report = hasContentDescription(string(R.string.report_problem)) and hasAnyAncestor(isDialog())
+        waitUntil { composeRule.onAllNodes(report).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals(before, windows())
+        // A dialog over the sheet, the report, stays in the cover too.
+        composeRule.onNode(report).performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { shown(string(R.string.report_send)) }
+        assertEquals(before, windows())
+
+        // Back puts each away, as it does a window's.
+        pressBack(floating.get())
+        afterBack { !shown(string(R.string.report_send)) }
+        pressBack(floating.get())
+        afterBack { composeRule.onAllNodes(report).fetchSemanticsNodes().isEmpty() }
+        assertTrue(shown("Demo one"))
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
     /** Whether the remote is on something in a dialog or a sheet. */
     private fun inDialog() = composeRule.onAllNodes(hasAnyAncestor(isDialog())).fetchSemanticsNodes().any { it.config.getOrElseNullable(SemanticsProperties.Focused) { null } == true }
 
@@ -1098,17 +1665,365 @@ class TvPlayTest {
 
         // Back puts away the one on top, and the remote goes back to what opened it, one then the other.
         pressBack(floating.get())
-        waitUntil { !shown(string(R.string.report_send)) }
+        afterBack { !shown(string(R.string.report_send)) }
         assertTrue(shown(string(R.string.lyrics_songs_like)) || composeRule.onAllNodes(report).fetchSemanticsNodes().isNotEmpty())
         composeRule.onNode(report).assertIsFocused()
         pressBack(floating.get())
-        waitUntil { composeRule.onAllNodes(report).fetchSemanticsNodes().isEmpty() }
+        afterBack { composeRule.onAllNodes(report).fetchSemanticsNodes().isEmpty() }
         assertTrue(shown("Demo one"))
         info.assertIsFocused()
         assertFalse(shadowOf(floating.get()).isStoppedBySelf)
     }
 
+    @Test
+    @Config(sdk = [26], qualifiers = "w960dp-h540dp")
+    fun belowAndroid13PickingALanguageInsideTheCoverUpdatesTheCoverToThatLanguage() {
+        // Android 8-12 grants the app's own AndroidX receiver permission on install; Robolectric doesn't.
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        launch()
+        val floating = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        // Back to the main screen, still covering YouTube, then open Settings inside the cover.
+        pressBack(floating.get())
+        waitUntil { onPlayer() }
+        pressBack(floating.get())
+        waitUntil { !onPlayer() }
+
+        fun coverView() = overlays(floating.get()).single()
+        fun coverLanguage() = coverView().context.resources.configuration.locales[0].language
+        fun deliverCover(startId: Int) {
+            waitUntil { shadowOf(app).peekNextStartedService() != null }
+            var id = startId
+            while (shadowOf(app).peekNextStartedService() != null) {
+                val started = shadowOf(app).nextStartedService
+                assertEquals(FloatingLyricsService::class.java.name, checkNotNull(started.component).className)
+                assertTrue(started.getBooleanExtra(FloatingLyricsService.EXTRA_COVER, false))
+                floating.get().onStartCommand(started, 0, id++)
+                composeRule.waitForIdle()
+            }
+        }
+
+        assertEquals("en", coverLanguage())
+        click(string(R.string.settings_button))
+        waitUntil { shown(string(R.string.setting_language)) }
+        click(string(R.string.setting_language))
+        waitUntil { shown("Deutsch") }
+        click("Deutsch")
+
+        // The cover is drawn again in German, and its ongoing notification speaks German too.
+        deliverCover(2)
+        assertEquals("de", coverLanguage())
+        waitUntil { shown("Einstellungen") }
+        val manager = app.getSystemService(NotificationManager::class.java)
+        val notices = shadowOf(manager)
+        assertEquals("Songtext schwebt über deinen Apps", shadowOf(notices.allNotifications.last()).contentTitle)
+        assertEquals("Schwebender Songtext", manager.getNotificationChannel("floating_lyrics").name)
+
+        // A second cover start with the same screen and language keeps the cover window as it is.
+        val coverIntent = Intent(app, FloatingLyricsService::class.java).putExtra(FloatingLyricsService.EXTRA_COVER, true)
+        val beforeSame = coverView()
+        floating.get().onStartCommand(coverIntent, 0, 3)
+        composeRule.waitForIdle()
+        assertSame(beforeSame, coverView())
+
+        // A recreated screen brings a new FloatingHost, so the cover redraws against the live host.
+        val originalHost = checkNotNull(FloatingLyricsService.host)
+        val replacementHost = object : FloatingHost by originalHost {}
+        FloatingLyricsService.host = replacementHost
+        floating.get().onStartCommand(coverIntent, 0, 4)
+        composeRule.waitForIdle()
+        assertNotSame(beforeSame, coverView())
+        assertEquals("de", coverLanguage())
+
+        // Switching back to system default inside the cover returns it to English instead of keeping German.
+        // Theme also shows "Systemstandard" above Language, so pick the menu choice (the last match).
+        click("Einstellungen")
+        waitUntil { shown("Sprache") }
+        click("Sprache")
+        waitUntil { composeRule.onAllNodes(hasText("Systemstandard")).fetchSemanticsNodes().size > 1 }
+        val systemDefault = composeRule.onAllNodes(hasText("Systemstandard"))
+        systemDefault[systemDefault.fetchSemanticsNodes().lastIndex].performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        deliverCover(5)
+        assertEquals("en", coverLanguage())
+        assertEquals(string(R.string.floating_notification), shadowOf(notices.allNotifications.last()).contentTitle)
+        assertFalse(shown("Einstellungen"))
+
+        // Returning to Crosstune after picking a language inside the cover recreates the main screen in that language too.
+        val settings = composeRule.onAllNodes(hasContentDescription(string(R.string.settings_button)))
+        settings[settings.fetchSemanticsNodes().lastIndex].performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        val language = composeRule.onAllNodes(hasText(string(R.string.setting_language)))
+        waitUntil { language.fetchSemanticsNodes().isNotEmpty() }
+        language[language.fetchSemanticsNodes().lastIndex].performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        waitUntil { shown("Deutsch") }
+        val deutsch = composeRule.onAllNodes(hasText("Deutsch"))
+        deutsch[deutsch.fetchSemanticsNodes().lastIndex].performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        deliverCover(6)
+        assertTrue(model().uiState.coveringApp)
+        assertTrue(FloatingLyricsService.covering)
+        val main = checkNotNull(controller)
+        val beforeReturn = main.get()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertFalse(beforeReturn.isDestroyed)
+        main.start()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue(beforeReturn.isDestroyed)
+    }
+
+    @Test
+    @Config(sdk = [26], qualifiers = "w960dp-h540dp")
+    fun belowAndroid13FloatingLyricsStartedFromACoverFollowLanguageChangesAndSystemDefault() {
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        launch()
+        val firstCover = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+
+        fun assertFloatedIn(
+            serviceController: ServiceController<FloatingLyricsService>,
+            expectedLanguage: String,
+            expectedClose: String,
+            expectedUnlock: String
+        ) {
+            val service = serviceController.get()
+            val floatIntent = Intent(app, FloatingLyricsService::class.java)
+            service.onStartCommand(floatIntent, 0, 2)
+            composeRule.waitForIdle()
+            assertFalse(FloatingLyricsService.covering)
+
+            val overlay = overlays(service).single { it !is ImageView }
+            assertEquals(expectedLanguage, overlay.context.resources.configuration.locales[0].language)
+
+            // Tapping the floating words opens their controls in the current picked language.
+            composeRule.onNodeWithTag(FLOATING_LYRICS_TAG).performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.waitForIdle()
+            assertTrue(composeRule.onAllNodes(hasContentDescription(expectedClose)).fetchSemanticsNodes().isNotEmpty())
+            composeRule.onNodeWithTag(FLOATING_LYRICS_TAG).performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.waitForIdle()
+
+            // Locking shows the unlock button in the current picked language.
+            val host = checkNotNull(FloatingLyricsService.host)
+            host.update(host.state.floating.copy(locked = true))
+            composeRule.waitForIdle()
+            val unlock = overlays(service).filterIsInstance<ImageView>().single()
+            assertEquals(expectedUnlock, unlock.contentDescription)
+
+            // Unlocking and dragging shows the close target in the current picked language.
+            host.update(host.state.floating.copy(locked = false))
+            composeRule.waitForIdle()
+            assertTrue(overlays(service).filterIsInstance<ImageView>().isEmpty())
+            fun touch(action: Int, y: Float) = MotionEvent.obtain(0, 0, action, 100f, y, 0).also { overlay.dispatchTouchEvent(it) }.recycle()
+            touch(MotionEvent.ACTION_DOWN, 20f)
+            touch(MotionEvent.ACTION_MOVE, 320f)
+            val closeTarget = overlays(service).filterIsInstance<ImageView>().single()
+            assertEquals(expectedClose, closeTarget.contentDescription)
+            touch(MotionEvent.ACTION_CANCEL, 320f)
+
+            serviceController.destroy()
+        }
+
+        // Cover started in English, then German is picked, then floating lyrics launch on the same service instance.
+        assertEquals("en", firstCover.get().resources.configuration.locales[0].language)
+        AppLanguage.set(checkNotNull(controller).get(), "de", recreate = false)
+        assertFloatedIn(firstCover, expectedLanguage = "de", expectedClose = "Schließen", expectedUnlock = "Entsperren")
+
+        // Cover started in German, then system default is picked, then floating lyrics launch on the same service instance.
+        val coverIntent = Intent(app, FloatingLyricsService::class.java).putExtra(FloatingLyricsService.EXTRA_COVER, true)
+        val secondCover = Robolectric.buildService(FloatingLyricsService::class.java, coverIntent).create().startCommand(0, 1)
+        composeRule.waitForIdle()
+        assertEquals("de", secondCover.get().resources.configuration.locales[0].language)
+        AppLanguage.set(checkNotNull(controller).get(), null, recreate = false)
+        assertFloatedIn(secondCover, expectedLanguage = "en", expectedClose = string(R.string.floating_close), expectedUnlock = string(R.string.floating_unlock))
+    }
+
+    @Test
+    @Config(sdk = [26], qualifiers = "w960dp-h540dp")
+    fun belowAndroid13CopyToastAndShareChooserFromACoverFollowPickedLanguage() {
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        launch()
+        val firstCover = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+
+        val englishActivity = checkNotNull(controller).get()
+        assertEquals("en", englishActivity.resources.configuration.locales[0].language)
+        AppLanguage.set(englishActivity, "de", recreate = false)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertFalse(englishActivity.isDestroyed)
+
+        val firstHost = checkNotNull(FloatingLyricsService.host)
+        firstHost.actions.onCopySearch()
+        assertEquals("Suchtext kopiert", ShadowToast.getTextOfLatestToast())
+        firstHost.actions.onCopyLink()
+        assertEquals("Link kopiert", ShadowToast.getTextOfLatestToast())
+        firstHost.actions.onShareSearch()
+        val germanChooser = checkNotNull(shadowOf(app).nextStartedActivity)
+        assertEquals(Intent.ACTION_CHOOSER, germanChooser.action)
+        assertEquals("Such-Link teilen", germanChooser.getCharSequenceExtra(Intent.EXTRA_TITLE)?.toString())
+
+        firstCover.destroy()
+    }
+
+    @Test
+    @Config(sdk = [26], qualifiers = "w960dp-h540dp")
+    fun belowAndroid13CopyToastAndShareChooserFromACoverFollowSystemDefault() {
+        shadowOf(app).grantPermissions("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")
+        prefs().edit().putString(AppLanguage.KEY, "de").commit()
+        val germanPlay = AppLanguage.words(app).getString(R.string.play_in_background, "YouTube Music")
+        launch(action = germanPlay)
+        val cover = playCovered(action = germanPlay)
+        playing()
+        waitUntil { shown("Demo one") }
+
+        val germanActivity = checkNotNull(controller).get()
+        assertEquals("de", germanActivity.resources.configuration.locales[0].language)
+        AppLanguage.set(germanActivity, null, recreate = false)
+        shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertFalse(germanActivity.isDestroyed)
+
+        val host = checkNotNull(FloatingLyricsService.host)
+        host.actions.onCopySearch()
+        assertEquals(string(R.string.search_copied_to_clipboard), ShadowToast.getTextOfLatestToast())
+        host.actions.onCopyLink()
+        assertEquals(string(R.string.link_copied_to_clipboard), ShadowToast.getTextOfLatestToast())
+        host.actions.onShareSearch()
+        val englishChooser = checkNotNull(shadowOf(app).nextStartedActivity)
+        assertEquals(Intent.ACTION_CHOOSER, englishChooser.action)
+        assertEquals(string(R.string.share_search_link), englishChooser.getCharSequenceExtra(Intent.EXTRA_TITLE)?.toString())
+
+        cover.destroy()
+    }
+
+    /** The sheet in the cover has a label for TalkBack to read and an action to put it away, which nothing else on the screen has. */
+    private fun closeSheet() = hasContentDescription(string(R.string.close_sheet))
+
+    /** On a phone, an app that only plays in front covered, playing, with the song's words over it. */
+    private fun coveredInFront(): ServiceController<FloatingLyricsService> {
+        playInFront()
+        waitUntil { shadowOf(app).peekNextStartedService() != null }
+        val started = shadowOf(app).nextStartedService
+        checkNotNull(controller) { "Expected controller to be non-null" }.pause().stop()
+        val floating = Robolectric.buildService(FloatingLyricsService::class.java, started).create().startCommand(0, 1)
+        composeRule.waitForIdle()
+        playback.playing.value = Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = true), "YouTube Music", canSeek = true, appPackage = morpheMusic)
+        playsOn()
+        waitUntil { shown("Demo one") }
+        return floating
+    }
+
+    @Test
+    fun onAPhoneTheSheetOverTheCoverCanBePutAwayFromItsCloseLabel() {
+        coveredInFront()
+        assertTrue(composeRule.onAllNodes(closeSheet()).fetchSemanticsNodes().isEmpty())
+
+        click(string(R.string.lyrics_about_song))
+        waitUntil { composeRule.onAllNodes(closeSheet()).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNode(closeSheet()).performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { composeRule.onAllNodes(closeSheet()).fetchSemanticsNodes().isEmpty() }
+        assertTrue(shown("Demo one"))
+    }
+
+    @Test
+    fun onATvTheSheetOverTheCoverCanBePutAwayFromItsCloseLabelWithoutTheRemoteStoppingOnIt() {
+        launch()
+        playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        val info = composeRule.onNode(hasContentDescription(string(R.string.lyrics_about_song)))
+        // The remote's, as a TV is: Robolectric starts as a touch screen, where rows take no focus.
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        info.requestFocus()
+        info.performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { composeRule.onAllNodes(closeSheet()).fetchSemanticsNodes().isNotEmpty() }
+        // The remote has Back for it, so the label is for TalkBack alone.
+        composeRule.onNode(closeSheet()).assert(isNotFocusable())
+        composeRule.onNode(closeSheet()).performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { composeRule.onAllNodes(closeSheet()).fetchSemanticsNodes().isEmpty() }
+        assertTrue(shown("Demo one"))
+    }
+
+    /** Issue #1297: a sheet in the cover on a phone has the handle Material's has in Crosstune, and goes swiped down by it. */
+    @Test
+    fun onAPhoneASheetOverTheCoverHasAHandleAndGoesSwipedDown() {
+        val floating = coveredInFront()
+        click(string(R.string.lyrics_about_song))
+        waitUntil { shown(DRAG_HANDLE) }
+        composeRule.onNode(hasContentDescription(DRAG_HANDLE)).performTouchInput { swipeDown(startY = centerY, endY = centerY + SWIPE_PX, durationMillis = SWIPE_MS) }
+        waitUntil { !shown(DRAG_HANDLE) }
+        assertTrue(shown("Demo one"))
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
+    /** A TV has no finger to drag a sheet with, so it has no handle. */
+    @Test
+    fun onATvASheetOverTheCoverHasNoHandle() {
+        launch()
+        playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        click(string(R.string.lyrics_about_song))
+        waitUntil { composeRule.onAllNodes(hasContentDescription(string(R.string.report_problem)) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        assertFalse(shown(DRAG_HANDLE))
+    }
+
+    /** With the cover's Back tied to its window, as on Android 16, a sheet put away gives the remote back to what opened it. */
+    @Test
+    fun onATvASheetOverTheCoverPutAwayByBackThroughItsWindowGivesTheRemoteBack() {
+        val window = backWindow()
+        launch()
+        val floating = playCovered()
+        playing()
+        waitUntil { shown("Demo one") }
+        val info = composeRule.onNode(hasContentDescription(string(R.string.lyrics_about_song)))
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        info.requestFocus()
+        info.performKeyInput { pressKey(Key.DirectionCenter) }
+        waitUntil { inDialog() }
+        // Pulled back, the sheet stays, the remote in it.
+        window.gesture(letGo = false)
+        composeRule.waitForIdle()
+        assertTrue(inDialog())
+        window.gesture(letGo = true)
+        waitUntil { !inDialog() && composeRule.onAllNodes(hasContentDescription(string(R.string.report_problem)) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isEmpty() }
+        composeRule.waitForIdle()
+        info.assertIsFocused()
+        assertTrue(shown("Demo one"))
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
+    /**
+     * Issue #1297, case 3: the player's menu over the cover is a popup, a window of its own, which takes the Back pressed
+     * on it and closes, leaving the player and the cover as they were.
+     */
+    @Test
+    fun onAPhoneBackOnThePlayersMenuOverTheCoverClosesOnlyTheMenu() {
+        val floating = coveredInFront()
+        pressBack(floating.get())
+        afterBack { onPlayer() }
+        val windows = { Shadow.extract<ShadowWindowManagerImpl>(floating.get().getSystemService(WindowManager::class.java)).views }
+        val before = windows().size
+        composeRule.onNode(hasContentDescription(string(R.string.more_button))).performSemanticsAction(SemanticsActions.OnClick)
+        waitUntil { shown(string(R.string.copy_link_button)) }
+        val menu = windows().last()
+        assertEquals(before + 1, windows().size)
+        assertEquals(WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL, (menu.layoutParams as WindowManager.LayoutParams).type)
+        assertTrue(menu.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK)))
+        assertTrue(menu.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK)))
+        waitUntil { !shown(string(R.string.copy_link_button)) }
+        assertTrue(onPlayer())
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+    }
+
     private companion object {
         const val TIMEOUT_MS = 10_000L
+        const val BACK_MS = 3_000L
+        /** Material's own words for its sheet's handle. */
+        const val DRAG_HANDLE = "Drag handle"
+        const val SWIPE_PX = 900f
+        const val SWIPE_MS = 200L
     }
 }

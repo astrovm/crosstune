@@ -14,23 +14,25 @@ import com.atilika.kuromoji.unidic.Tokenizer
 import com.atilika.kuromoji.util.ResourceResolver
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.util.TreeMap
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
 /**
  * UniDic, a Japanese dictionary that knows far more than the IPADIC shipped in the app: the rare
  * kanji lyrics love, 溢 or 踠, and words IPADIC breaks up, 微笑み. Too big to ship, it's fetched
- * the first time Japanese words show, only while [mayFetch], e.g. on Wi-Fi, as it's about 46 MB,
+ * the first time Japanese words show, only while [mayFetch] (on an unmetered network), as it's about 46 MB,
  * and kept in [dir]. Unpacked it's 150 MB, so it's read from its files where they are rather than
  * copied into memory.
  */
@@ -42,7 +44,9 @@ internal class UniDic(
     private val url: String = URL,
     private val sha256: String = SHA256,
     /** The room it needs on the phone: the jar and its files unpacked, with some to spare. */
-    private val room: Long = 250L * 1024 * 1024
+    private val room: Long = 250L * 1024 * 1024,
+    private val availableSpace: (File) -> Long = File::getUsableSpace,
+    private val openArchive: (File) -> ZipFile = ::ZipFile
 ) {
     private val files get() = File(dir, "files")
 
@@ -53,44 +57,77 @@ internal class UniDic(
 
     /** The dictionary when it's on the phone, fetched first when [fetch] and it may be; null when it isn't here. */
     suspend fun tokenizer(fetch: Boolean): Tokenizer? = withContext(ioDispatcher) {
-        fetching.withLock {
-            loaded ?: if (files.isDirectory || (fetch && mayFetch() && fetched())) MappedUniDic(files).build().also { loaded = it } else null
-        }
+        fetching.withLock { loaded ?: loadOrFetch(fetch) }
+    }
+
+    private suspend fun loadOrFetch(fetch: Boolean): Tokenizer? {
+        sweepStale(dir, url, sha256)
+        val ready = files.isDirectory || (fetch && mayFetch() && fetched())
+        return if (ready) MappedUniDic(files).build().also { loaded = it } else null
     }
 
     /** Fetches the jar Maven Central has UniDic in, and unpacks its files, when there's room for them. */
-    private fun fetched(): Boolean {
-        if (dir.apply { mkdirs() }.usableSpace < room) return false
-        val jar = File(dir, "unidic.jar")
-        val unpacking = File(dir, "files.part")
-        try {
-            if (!client.fetchChecked(url, sha256, jar)) return false
-            unpacking.mkdirs()
-            ZipFile(jar).use { zip ->
-                // Only the dictionary's own files, by the names known here, so nothing in the jar picks where one lands.
-                for (name in NAMES) {
-                    // A jar without all of them is no use.
-                    val entry = zip.getEntry(FILES_IN_JAR + name) ?: return false
-                    zip.getInputStream(entry).use { input -> File(unpacking, name).outputStream().use { input.copyTo(it) } }
-                }
-            }
-            return unpacking.renameTo(files)
-        } catch (_: IOException) {
-            return false
+    private suspend fun fetched(): Boolean = fetched { createTempDirTracked("files.", it) }
+
+    internal suspend fun fetched(makeUnpackDir: (File) -> File): Boolean = client.fetchChecked(
+        url, sha256, File(dir, LEGACY_JAR), SIZE, keepGoing = mayFetch,
+        hasRoom = { saved -> availableSpace(dir) >= room - saved },
+        installed = files::isDirectory, resumeOnCancel = true,
+        publish = { jar -> extract(jar, makeUnpackDir) }
+    )
+
+    private suspend fun extract(jar: File, makeUnpackDir: (File) -> File): Boolean {
+        var unpacking: File? = null
+        return try {
+            unpacking = makeUnpackDir(dir)
+            unpack(jar, unpacking) && (unpacking.renameTo(files) || files.isDirectory)
         } finally {
-            jar.delete()
-            unpacking.deleteRecursively()
+            unpacking?.let(::deleteTrackedTemp)
+        }
+    }
+
+    private suspend fun unpack(jar: File, unpacking: File): Boolean = openArchive(jar).use { zip ->
+        // Only the dictionary's own files, by the names known here, so nothing in the jar picks where one lands.
+        NAMES.all { name ->
+            currentCoroutineContext().ensureActive()
+            // A jar without all of them is no use.
+            val entry = zip.getEntry(FILES_IN_JAR + name) ?: return@all false
+            copyEntry(zip, entry, File(unpacking, name))
+            true
+        }
+    }
+
+    private fun copyEntry(zip: ZipFile, entry: ZipEntry, target: File) {
+        zip.getInputStream(entry).use { input ->
+            target.outputStream().use { out ->
+                input.copyTo(out)
+                out.fd.sync()
+            }
         }
     }
 
     companion object {
         const val URL = "https://repo1.maven.org/maven2/com/atilika/kuromoji/kuromoji-unidic/0.9.0/kuromoji-unidic-0.9.0.jar"
         const val SHA256 = "f4ed14657ac41752e658cef40f98cfd1ac46772df7d037d4ed698f066930871b"
+        const val SIZE = 46_293_021L
+        private const val LEGACY_JAR = "unidic.jar"
         private const val FILES_IN_JAR = "com/atilika/kuromoji/unidic/"
         private val NAMES = listOf(
             "characterDefinitions.bin", "connectionCosts.bin", "doubleArrayTrie.bin", "tokenInfoDictionary.bin",
             "tokenInfoFeaturesMap.bin", "tokenInfoPartOfSpeechMap.bin", "tokenInfoTargetMap.bin", "unknownDictionary.bin"
         )
+
+        /** Deletes leftover UniDic temp jars, part files, and unpack directories in [dir]. */
+        fun sweepStale(dir: File, url: String = URL, sha256: String = SHA256) {
+            sweepStaleTemps(dir, ::isTempName)
+            DownloadParts(dir, url, sha256, SIZE).sweep(published = File(dir, "files").isDirectory)
+        }
+
+        private fun isTempName(name: String): Boolean =
+            isFetchPartName(name, LEGACY_JAR) || isJarTempName(name) || name.startsWith("files.")
+
+        private fun isJarTempName(name: String): Boolean =
+            name.startsWith("unidic.") && name.endsWith(".jar")
     }
 }
 
@@ -140,7 +177,7 @@ private class MappedWords(dir: File) : TokenInfoDictionary() {
  * Each word's costs, parts of speech and features, in entries of one size after a header of five
  * numbers, which the base class is given alone to read how big each entry is.
  */
-private class MappedEntries(private val buffer: ByteBuffer) : TokenInfoBuffer(ByteArrayInputStream(ByteArray(4 + HEADER).also { buffer.duplicate().get(it, 4, HEADER); it[3] = HEADER.toByte() })) {
+internal class MappedEntries(private val buffer: ByteBuffer) : TokenInfoBuffer(ByteArrayInputStream(ByteArray(4 + HEADER).also { buffer.duplicate().get(it, 4, HEADER); it[3] = HEADER.toByte() })) {
     private val costCount = buffer.getInt(8)
     private val partCount = buffer.getInt(12)
     private val featureCount = buffer.getInt(16)
@@ -191,7 +228,7 @@ private class MappedWordIds(private val buffer: ByteBuffer) : WordIdMap(ByteArra
  * The trie the dictionary's words are found in: a flag, its size and its tail's, then its base,
  * check and tail arrays. UniDic's is a compact one, the only kind read here.
  */
-private class MappedTrie(buffer: ByteBuffer) : DoubleArrayTrie(true) {
+internal class MappedTrie(buffer: ByteBuffer) : DoubleArrayTrie(true) {
     private val size = buffer.getInt(1)
     private val base = buffer.from(9).asIntBuffer()
     private val check = buffer.from(9 + size * 4).asIntBuffer()

@@ -1,0 +1,85 @@
+package com.astrovm.crosstune
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+
+// Each shape of what Compose writes into a composable, for the mutation filter in tools/pitest-changed-lines.
+
+/** Default arguments: Compose's $default mask picks which to fill in. */
+@Composable
+fun Defaults(text: String, count: Int = 2, loud: Boolean = false) {
+    Text(if (loud) "$text $count".uppercase() else "$text $count", modifier = Modifier.testTag("defaults"))
+}
+
+/** A remember with two keys, then one with three. */
+@Composable
+fun Keyed(text: String, count: Int, loud: Boolean) {
+    val two = remember(text, count) { "$text $count" }
+    val three = remember(text, count, loud) { if (loud) two.uppercase() else two }
+    Text(three, modifier = Modifier.testTag("keyed"))
+}
+
+/** Passes its $changed bits on to Text, and Column's on to AnimatedVisibility. */
+@Composable
+fun PassesBits(text: String, shown: Boolean) {
+    Column {
+        Text(text, modifier = Modifier.testTag("passes"))
+        AnimatedVisibility(shown) {
+            Text(text, modifier = Modifier.testTag("shown"))
+        }
+    }
+}
+
+/** Reads a state, so Compose keeps a way to compose it again on its own: the restart at its closing brace. */
+@Composable
+fun ReadsState(ticks: State<Int>) {
+    Text("${ticks.value}", modifier = Modifier.testTag("reads"))
+}
+
+/** The app's own bit math and conditions, which the filter must leave in. */
+fun handWritten(a: Int, b: Int, c: Boolean, d: Boolean): Int {
+    val mixed = (a and 3) or (b shl 2)
+    val either = (a > b) or (a == 3)
+    return if (c || d && either) mixed else mixed xor 1
+}
+
+/** A remember with one key. */
+@Composable
+fun OneKey(text: String, count: Int) {
+    val one = remember(text) { "$text!" }
+    Text("$one $count", modifier = Modifier.testTag("one"))
+}
+
+/** A remember in a content lambda Compose doesn't inline: its keys are what the lambda captured. */
+@Composable
+fun KeyedChildren(text: String, count: Int) {
+    Wrap {
+        Text(remember(text, count) { "$text $count" }, modifier = Modifier.testTag("children"))
+    }
+}
+
+@Composable
+fun Wrap(content: @Composable () -> Unit) {
+    Box { content() }
+}
+
+/** A member composable: Compose gives this its $changed bits after the arguments. */
+class ShapesHolder(private val name: String) {
+    @Composable
+    fun Member(count: Int = 1, loud: Boolean = false) {
+        Text(if (loud) "$name $count".uppercase() else "$name $count", modifier = Modifier.testTag("member"))
+    }
+}
+
+/** 34 arguments, the last three with defaults: their bits are in a second $default mask. */
+@Composable
+fun Many(p0: Int, p1: Int, p2: Int, p3: Int, p4: Int, p5: Int, p6: Int, p7: Int, p8: Int, p9: Int, p10: Int, p11: Int, p12: Int, p13: Int, p14: Int, p15: Int, p16: Int, p17: Int, p18: Int, p19: Int, p20: Int, p21: Int, p22: Int, p23: Int, p24: Int, p25: Int, p26: Int, p27: Int, p28: Int, p29: Int, p30: Int, p31: Int = 31, p32: Int = 32, p33: Int = 33) {
+    Text("${p0 + p1 + p2 + p3 + p4 + p5 + p6 + p7 + p8 + p9 + p10 + p11 + p12 + p13 + p14 + p15 + p16 + p17 + p18 + p19 + p20 + p21 + p22 + p23 + p24 + p25 + p26 + p27 + p28 + p29 + p30 + p31 + p32 + p33}", modifier = Modifier.testTag("many"))
+}

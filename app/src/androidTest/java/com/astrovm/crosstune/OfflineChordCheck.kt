@@ -7,7 +7,6 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.lifecycle.ViewModelProvider
-import kotlinx.coroutines.Job
 import android.content.Context
 import android.content.ComponentName
 import android.content.Intent
@@ -222,11 +221,10 @@ class OfflineChordCheck : Instrumentation() {
 
     private fun observeOfflineFetch() = runOnMainSync {
         model?.let { current ->
-            offlineRound = current.keptOfflineRounds
+            offlineRound = current.offlineKeeping.rounds
             if (current.uiState.keptOffline.isEmpty()) emptyRound = offlineRound
             offlinePending = current.uiState.keptOffline.singleOrNull()?.done == false
-            val field = MainViewModel::class.java.getDeclaredField("keepingOffline").apply { isAccessible = true }
-            offlineIdle = (field.get(current) as? Job)?.isCompleted == true
+            offlineIdle = current.offlineKeeping.keeping?.isCompleted == true
             failedFetchComplete = offlinePending && offlineRound > emptyRound && offlineIdle
         }
     }

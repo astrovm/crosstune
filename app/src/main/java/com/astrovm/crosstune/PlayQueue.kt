@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -11,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
@@ -36,8 +39,10 @@ internal class PlayQueue(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     /** Whether an app is installed; see [sameApp]. */
     private val installed: (String) -> Boolean = { false },
-    /** Whether the screen's turned on for Spotify to play the next song, as set in Advanced. */
-    private val wakes: () -> Boolean = { false }
+    /** Whether the screen's turned on for Spotify to play the next song, as set in Settings. */
+    private val wakes: () -> Boolean = { false },
+    /** The time, for how long a song's played across the waits for it, see [HeldPlay]. */
+    private val now: () -> Long = SystemClock::elapsedRealtime
 ) {
     private var playing: Playing? = null
         set(value) {
@@ -62,8 +67,14 @@ internal class PlayQueue(
     /** The song that ends the part, as the app names it, while it plays and more of the list comes after it. */
     private val onLast = MutableStateFlow<MusicMetadata?>(null)
 
+    /** A skip during a save must let the listener finish marking the old song before changing parts. */
+    private val hearing = Mutex()
+
     /** Going on to the next part, which skipping and the app moving on may both ask for at once. */
-    private var moving = false
+    private var moving: Job? = null
+
+    /** Active while a single-song lookup waits, so stale updates for the previous song don't mark the next copy heard. */
+    private var looking: Job? = null
 
     /**
      * Plays on through [tracks], the list called [name], in [app], after the [part] of them it was
@@ -71,7 +82,10 @@ internal class PlayQueue(
      */
     suspend fun play(tracks: List<MusicMetadata>, service: MusicService, app: String, to: Int, part: List<MusicMetadata>, name: String? = null) {
         stop()
-        before = playback.plays(app).first()
+        // TIDAL can already be playing the requested song by the time its command returns.
+        before = playback.plays(app).first()?.takeUnless { now ->
+            service == MusicService.TIDAL && now.playing && part.any { sameEntry(it, now.song) }
+        }
         // An app numbering songs by what they are, as TIDAL does, numbers nothing in order.
         floor = before?.queueId?.takeUnless { service.playsSongBySong }
         start(Playing(tracks, service, app, minOf(to, tracks.size), part, name = name))
@@ -86,29 +100,58 @@ internal class PlayQueue(
     fun skipping(playback: PlaybackSource): PlaybackSource = object : PlaybackSource by playback {
         override fun follow(song: MusicMetadata, app: String?, session: Int?): Flow<Following?> = combine(playback.follow(song, app, session), onLast, shown) { following, last, list ->
             if (following == null) return@combine null
-            val skips = if (last != null && sameEntry(last, song)) following.copy(canSkipNext = true) else following
+            val canAdvance = if (list?.service == MusicService.SPOTIFY) {
+                list.app == following.appPackage && list.moreAfter(song)
+            } else last != null && sameEntry(last, song)
+            val skips = if (canAdvance) following.copy(canSkipNext = true) else following
             // In the app it's played through, not another that happens to play one of its songs.
             list?.takeIf { sameApp(it.app, following.appPackage, installed) && it.tracks.any { track -> sameEntry(track, song) } }?.let { skips.playedFrom(it) } ?: skips
         }
 
-        /** Whether [session] still has [song], in [app] when one is named. */
-        private fun PlaybackSource.holds(song: MusicMetadata, app: String?, session: Int) =
-            matching(song).any { it.session == session && (app == null || it.app == app) }
+        private fun PlaybackSource.holding(song: MusicMetadata, app: String?, session: Int?) =
+            matching(song)
+                .filter { session == null || it.session == session }
+                .filter { app == null || it.app == app }
+                .maxByOrNull { if (it.playing) 1 else 0 }
 
         override fun skip(song: MusicMetadata, next: Boolean, app: String?, session: Int?) {
+            val list = playing
+            if (next && !song.unnamed && list?.service == MusicService.SPOTIFY) {
+                return skipSpotify(list, song, app, session)
+            }
             val last = onLast.value
             if (!next || last == null || !sameEntry(last, song)) return playback.skip(song, next, app, session)
-            if (session != null && !playback.holds(song, app, session)) return
+            if (session != null && playback.holding(song, app, session) == null) return
             onLast.value = null
-            scope.launch { playNext() }
+            startNext()
+        }
+
+        // The player or lyrics can skip before the queue hears Spotify or finishes saving its song number.
+        // The live session already tells us whether it's on the one song we opened.
+        private fun skipSpotify(list: Playing, song: MusicMetadata, app: String?, session: Int?) {
+            val current = playback.holding(song, app, session) ?: return
+            if (current.app != list.app) return playback.skip(song, true, app, session)
+            if (moving?.isActive == true) return
+            if (!list.moreAfter(song)) return playback.skip(song, true, app, session)
+            scope.launch {
+                hearing.withLock {
+                    if (playing?.part !== list.part) return@withLock
+                    startNext()
+                }
+            }
         }
     }
+
+    private fun Playing.moreAfter(song: MusicMetadata) = to < tracks.size && part.any { sameEntry(it, song) }
 
     /** Stops playing through the playlist; the app plays on as it would. */
     fun stop() {
         onLast.value = null
+        back?.cancel()
         job?.cancel()
         job = null
+        moving?.cancel()
+        moving = null
         forgetNext()
         playing = null
         file.delete()
@@ -130,8 +173,10 @@ internal class PlayQueue(
         val queue = playing ?: return
         if (index !in 0 until queue.tracks.size - queue.to) return
         forgetNext()
-        save(queue.copy(to = queue.to + index))
-        playNext()
+        val selected = queue.copy(to = queue.to + index)
+        if (queue.service == MusicService.TIDAL) return startNext(selected)
+        save(selected)
+        startNext()
     }
 
     private fun forgetNext() {
@@ -151,15 +196,18 @@ internal class PlayQueue(
     private suspend fun start(queue: Playing) {
         at = -1
         save(queue)
-        scope.launchKept({ job = it }) { playback.plays(queue.app).collect { now -> now?.let { heard(it) } } }
+        scope.launchKept({ job = it }) {
+            playback.plays(queue.app).collect { now -> if (now != null) hearing.withLock { heard(now) } }
+        }
     }
 
     private suspend fun heard(now: AppPlays) {
+        if (looking?.isActive == true) return
         val queue = playing ?: return
         onLast.value = null
         if (now == before) return
         before = null
-        if (floor.let { it != null && now.queueId != null && now.queueId <= it }) return
+        if (isBeforeFloor(now)) return
         val part = queue.part
         val named = part.indexOfFirst { sameEntry(it, now.song) }
         // Once one of the part's songs is seen with the app's number for it, the app's numbers say
@@ -167,41 +215,66 @@ internal class PlayQueue(
         // The song it was on, by another number, was numbered anew, as YouTube Music may as it fills a
         // list it had stopped on with another, first saying the song by its old one, and Spotify does
         // as it loads a song opened, first saying it by the number of the one before: they count from there.
-        val kept = queue.first?.takeUnless { now.queueId != null && named >= 0 && named == at && now.queueId - named != it }
-        val first = kept ?: now.queueId?.takeIf { named >= 0 }?.let { it - named }?.also { save(queue.copy(first = it)) }
+        val first = firstQueueId(queue, now, named)
         val numbered = first != null && now.queueId != null
-        val index = if (numbered && !queue.bySong) (now.queueId - first).toInt() else named
+        val byNumber = numbered && !queue.bySong
+        val index = if (byNumber) (now.queueId - first).toInt() else named
         // Named as another of the part's songs than its number says, the numbers are another queue's: the app
         // started over, as YouTube Music numbers from 1 again once it was stopped, and plays something else.
-        if (numbered && !queue.bySong && named >= 0 && index in part.indices && !sameEntry(part[index], now.song)) return stop()
+        if (byNumber && wrongNumberedSong(part, index, named, now.song)) return stop()
         when {
             // The part's last song played to its end, and the app stopped there, as YouTube does.
-            index == part.lastIndex && now.ended -> playNext()
-            index in part.indices -> {
-                at = index
-                val was = checkNotNull(playing)
-                if (index !in was.heard) save(was.copy(heard = was.heard + index))
-                // The last of the part played in order, or, shuffled, the last of its songs to play.
-                val ends = checkNotNull(playing).heard.size == part.size && (index == part.lastIndex || index !in was.heard)
-                if (ends && was.to < was.tracks.size) onLast.value = now.song
-                if (next == null && !queue.bySong) lookAhead()
-            }
-            // Still what played before the part.
-            at < 0 -> Unit
-            // On from the part's last song, or shuffled, from all of them, to what the app plays after it;
-            // one by one, what comes right after the song in the app's queue, as its radio does, or, as
-            // Spotify keeps nothing before the song in its queue, what it numbers next, as its album.
-            (at == part.lastIndex || queue.heard.size == part.size) && when {
-                numbered && queue.bySong -> now.previousId == first || now.queueId == first + 1
-                numbered -> index == part.size
-                else -> index < 0
-            } -> playNext()
+            index == part.lastIndex && now.ended -> startNext()
+            index in part.indices -> markHeardInPart(queue, index, now.song)
+            // Still what played before the part when at < 0.
+            at >= 0 -> movedPastPart(queue, now, first, index, numbered)
+        }
+    }
+
+    private fun wrongNumberedSong(part: List<MusicMetadata>, index: Int, named: Int, song: MusicMetadata) =
+        named >= 0 && part.getOrNull(index)?.let { !sameEntry(it, song) } == true
+
+    private fun isBeforeFloor(now: AppPlays): Boolean =
+        floor.let { it != null && now.queueId != null && now.queueId <= it }
+
+    private suspend fun firstQueueId(queue: Playing, now: AppPlays, named: Int): Long? {
+        val id = now.queueId ?: return queue.first
+        val kept = queue.first?.takeUnless { named >= 0 && named == at && id - named != it }
+        return kept ?: (id - named).takeIf { named >= 0 }?.also { save(queue.copy(first = it)) }
+    }
+
+    private suspend fun markHeardInPart(queue: Playing, index: Int, song: MusicMetadata) {
+        at = index
+        val was = checkNotNull(playing)
+        if (index !in was.heard) save(was.copy(heard = was.heard + index))
+        // The last of the part played in order, or, shuffled, the last of its songs to play.
+        val ends = checkNotNull(playing).heard.size == queue.part.size && (index == queue.part.lastIndex || index !in was.heard)
+        if (ends && was.to < was.tracks.size) onLast.value = song
+        if (next == null && !queue.bySong) lookAhead()
+    }
+
+    /**
+     * On from the part's last song, or shuffled, from all of them, to what the app plays after it;
+     * one by one, what comes right after the song in the app's queue, as its radio does, or, as
+     * Spotify keeps nothing before the song in its queue, what it numbers next, as its album.
+     */
+    private fun movedPastPart(queue: Playing, now: AppPlays, first: Long?, index: Int, numbered: Boolean) {
+        val reachedEnd = at == queue.part.lastIndex || queue.heard.size == queue.part.size
+        when {
+            reachedEnd && nextAfterPart(queue, now, first, index) -> startNext()
             // Nothing before it in the app's queue yet: TIDAL goes on to its radio a moment before it
             // puts it there, after the song.
             numbered && queue.bySong && now.previousId == null -> Unit
             // Something else was picked to play; without numbers, it may only be the app's own name for one of the part's songs.
             numbered -> stop()
         }
+    }
+
+    private fun nextAfterPart(queue: Playing, now: AppPlays, first: Long?, index: Int): Boolean = when {
+        // Without a number, any song found by name already went through the in-part branch above.
+        first == null || now.queueId == null -> true
+        queue.bySong -> now.previousId == first || now.queueId == first + 1
+        else -> index == queue.part.size
     }
 
     /**
@@ -225,36 +298,74 @@ internal class PlayQueue(
         return scope.async { if (rest.isEmpty()) null else queueOf(queue.service, rest) }.also { next = it }
     }
 
-    private suspend fun playNext() {
-        if (moving) return
-        moving = true
-        try {
-            val queue = checkNotNull(playing)
-            if (queue.bySong) return playSong(queue)
-            val list = (next ?: lookAhead()).await() ?: return stop()
+    private fun startNext(selected: Playing? = null) {
+        // An explicit selection supersedes a skip, even when its command is waiting for delivery.
+        if (moving?.isActive == true && selected == null) return
+        val queue = selected ?: checkNotNull(playing)
+        moving?.cancel()
+        scope.launchKept({ moving = it }) {
+            if (queue.bySong) return@launchKept playSong(queue)
+            val list = (next ?: lookAhead()).await() ?: return@launchKept stop()
             next = null
             at = -1
             save(queue.copy(to = minOf(queue.to + MainViewModel.MAX_QUEUE, queue.tracks.size), part = list.songs, first = null, heard = emptySet()))
             if (!playback.playList(queue.app, list.url)) stop()
-        } finally {
-            moving = false
         }
     }
 
     /**
-     * The next of [queue]'s songs, asked of its app by name, as it takes no list, or opened there on
-     * its own link where it plays none asked for; one that isn't found there is left out.
+     * Ask for the next recording by its link, falling back to a name search in TIDAL. Open Spotify on
+     * its own link, skipping songs that aren't found there.
      */
     private suspend fun playSong(queue: Playing) {
-        val song = queue.tracks.getOrNull(queue.to) ?: return stop()
-        at = -1
-        save(queue.copy(to = queue.to + 1, part = listOf(song), first = null, heard = emptySet()))
-        if (queue.service.playsAskedSongs) {
-            if (!playback.playSong(song, queue.app)) stop()
-            return
+        back?.cancel()
+        val from = playback.plays(queue.app).first()
+        looking = moving
+        var current = queue
+        while (true) {
+            val song = current.tracks.getOrNull(current.to) ?: return stop()
+            at = -1
+            val part = listOf(song)
+            save(current.copy(to = current.to + 1, part = part, first = null, heard = emptySet()))
+            val link = linkOf(current.service, song)
+            // Keep any reordering, but leave a replacement list or a different session alone.
+            val latest = playing ?: return
+            if (latest.part !== part) return
+            if (overridden(latest, from)) return stop()
+            if (current.service.playsAskedSongs) {
+                looking = null
+                if (!playback.playSong(song, current.app, link)) stop()
+                return
+            }
+            if (link != null) return openSong(latest, song, link)
+            current = latest
         }
-        val link = linkOf(queue.service, song) ?: return playSong(checkNotNull(playing))
-        openSong(queue, song, link)
+    }
+
+    private suspend fun overridden(queue: Playing, from: AppPlays?): Boolean {
+        if (from == null) return false
+        val now = playback.plays(queue.app).first()
+        if (now == null && playback.adUpdates(queue.app).first()) return false
+        return from.overriddenBy(now)
+    }
+
+    /** Don't restart a paused player or displace a choice made in the music app during the lookup. */
+    private fun AppPlays.overriddenBy(now: AppPlays?): Boolean {
+        if (now == null || now.session != session) return true
+        if (!paused && now.paused) return true
+        // TIDAL and Spotify can reach their own next song while we are still looking up ours.
+        val fromId = queueId
+        val nowId = now.queueId
+        if (fromId != null && nowId != null && nowId != fromId) {
+            return now.previousId != fromId && nowId != fromId + 1
+        }
+        return song.title != now.song.title || song.artist != now.song.artist || song.changedEdition(now.song)
+    }
+
+    private fun MusicMetadata.changedEdition(now: MusicMetadata): Boolean {
+        val before = RecordingKey.tidalRecording(recordingId) ?: return false
+        val after = RecordingKey.tidalRecording(now.recordingId) ?: return false
+        return before != after
     }
 
     /**
@@ -264,15 +375,43 @@ internal class PlayQueue(
      * paused, so the list waits.
      */
     private suspend fun openSong(queue: Playing, song: MusicMetadata, link: String) {
-        val inUse = playback.unlocked()
+        val mayComeBack = playback.unlockGuard()
+        val inUse = mayComeBack()
         val woken = !inUse && wakes() && playback.lockless()
         if (woken) playback.wakeScreen()
         if (!inUse && !woken) playback.plays(queue.app).first()?.let { playback.playPause(it.song, play = false) }
+        looking = null
         if (!playback.openSong(queue.app, link)) return stop()
         // Nobody's looking, so Crosstune doesn't come back over it.
         if (!inUse) return
-        // Back over the app once it plays the song, as the words are Crosstune's.
-        if (withTimeoutOrNull(MainViewModel.LOAD_SONG_MS) { playback.plays(queue.app).first { it != null && sameEntry(song, it.song) } } != null) playback.comesBack()
+        // Back over the app once it plays the song, as the words are Crosstune's, after any ads it plays first, as Spotify's
+        // free plan does. Waited for apart, so the list still goes on meanwhile, as to a song picked from it.
+        // Played, not only named: Spotify names the song as it loads it, before the ads it plays first. Then on it for a moment,
+        // paused or not: Spotify says an ad's playing state under the song's name a moment before it marks the ad.
+        scope.launchKept({ back = it }) {
+            val play = HeldPlay<AppPlays?>(now)
+            val plays = seenAfterAnyAds(playback.adUpdates(queue.app), play) { withinMs ->
+                withTimeoutOrNull(withinMs) {
+                    playback.plays(queue.app).firstHeld(
+                        SONG_HELD_MS, keeps = { it != null && sameEntry(song, it.song) }, starts = { it?.playing == true },
+                        playBeforePauseMs = queue.service.playBeforePauseMs(), play = play
+                    )
+                }
+            }
+            // Locked meanwhile, nobody's looking any more.
+            if (plays != null && mayComeBack()) playback.comesBack()
+        }
+    }
+
+    /**
+     * Waiting for the song last opened to play, to come back over its app then: none once another's opened, the list
+     * stops, or the player's closed, see [leaveBe].
+     */
+    private var back: Job? = null
+
+    /** Doesn't come back over the app for the song last opened, as the user's left the player: the list plays on. */
+    fun leaveBe() {
+        back?.cancel()
     }
 
     private suspend fun save(queue: Playing) {
@@ -280,10 +419,7 @@ internal class PlayQueue(
         val json = queue.json()
         withContext(ioDispatcher) {
             try {
-                // Written aside first, so one cut short never leaves a broken file.
-                val temporary = File(file.path + ".tmp")
-                temporary.writeText(json)
-                temporary.renameTo(file)
+                file.writeWhole(json)
             } catch (_: IOException) {
                 // Not kept, it only won't carry on after Crosstune is stopped.
             }
@@ -336,13 +472,13 @@ internal class PlayQueue(
 
             /** Each song as its name, its artist's, its link, as Recent keeps a playlist's, and its cover's, to show up next. */
             private fun songs(songs: List<MusicMetadata>) = JSONArray().apply {
-                songs.forEach { put(JSONArray().put(it.title).put(it.artist).put(it.url.orEmpty()).put(it.artworkUrl.orEmpty())) }
+                songs.forEach { put(JSONArray().put(it.title).put(it.artist).put(it.url.orEmpty()).put(it.artworkUrl.orEmpty()).withRecording(it)) }
             }
 
             private fun songs(json: JSONArray) = (0 until json.length()).map { index ->
                 val song = json.getJSONArray(index)
                 // Kept before covers were, a song has none.
-                MusicMetadata(song.getString(0), song.getString(1), artworkUrl = song.optString(3).ifEmpty { null }, url = song.getString(2).ifEmpty { null })
+                song.listedSong(song.getString(0), song.getString(1), song.optString(3), song.getString(2))
             }
         }
     }

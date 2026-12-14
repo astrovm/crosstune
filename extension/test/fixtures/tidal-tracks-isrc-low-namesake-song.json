@@ -1,0 +1,36 @@
+{
+  "limit": 100,
+  "offset": 0,
+  "totalNumberOfItems": 1,
+  "items": [
+    {
+      "id": 584090492,
+      "title": "OJALÁ QUITEN LA Ñ DEL ABECEDARIO",
+      "version": null,
+      "duration": 156,
+      "popularity": 34,
+      "isrc": "USANG2638828",
+      "artists": [
+        {
+          "id": 40977172,
+          "name": "Low",
+          "type": "MAIN"
+        },
+        {
+          "id": 7574054,
+          "name": "La Receta",
+          "type": "MAIN"
+        },
+        {
+          "id": 60128470,
+          "name": "Marvin Vega",
+          "type": "MAIN"
+        }
+      ],
+      "album": {
+        "id": 584090490,
+        "title": "Ojalá Quiten la Ñ del abecedario"
+      }
+    }
+  ]
+}

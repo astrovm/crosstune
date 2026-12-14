@@ -8,11 +8,11 @@ av==19.0.2
     # via faster-whisper
 click==8.5.1
     # via huggingface-hub
-ctranslate2==4.9.1
+ctranslate2==4.9.2
     # via faster-whisper
 faster-whisper==1.2.1
     # via -r /tmp/crosstune-smart/requirements.txt
-filelock==4.3.0
+filelock==4.4.2
     # via huggingface-hub
 flatbuffers==25.12.19
     # via onnxruntime
@@ -20,17 +20,17 @@ fsspec==2026.9.0
     # via huggingface-hub
 h11==0.16.0
     # via httpcore2
-hf-xet==1.8.0
+hf-xet==1.8.2
     # via huggingface-hub
-httpcore2==2.16.2
+httpcore2==2.18.1
     # via httpx2
-httpx2==2.16.2
+httpx2==2.18.1
     # via huggingface-hub
-huggingface-hub==2.4.0
+huggingface-hub==2.6.0
     # via
     #   faster-whisper
     #   tokenizers
-idna==3.20
+idna==3.21
     # via
     #   anyio
     #   httpx2
@@ -40,11 +40,11 @@ numpy==2.5.5
     #   onnxruntime
 onnxruntime==1.32.0
     # via faster-whisper
-packaging==26.3
+packaging==26.4
     # via
     #   huggingface-hub
     #   onnxruntime
-protobuf==7.36.2
+protobuf==7.37.0
     # via onnxruntime
 pyyaml==6.0.4
     # via

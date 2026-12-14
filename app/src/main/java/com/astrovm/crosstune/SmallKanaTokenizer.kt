@@ -101,6 +101,21 @@ internal class SmallKanaTokenizer(private val words: () -> Readings.OldKana) : T
         .filter { it.surface == text && tokenInfoDictionary.getAllFeatures(it.wordId) == word.allFeatures }
         .minOfOrNull { tokenInfoDictionary.getWordCost(it.wordId) }
 
+    /**
+     * How [base], a word's dictionary form, reads as IPADIC lists it for a word of [kind] conjugated as [conjugation], in
+     * hiragana: 来る くる for 来 in 来た, a カ変 verb, not the 五段 きたる. Listed more ways, 開く あく and ひらく, the one that
+     * starts as the word was [read] the furthest, あく for あい; null when two do as far, or none is listed.
+     */
+    fun dictionaryReading(base: String, kind: String, conjugation: String, read: String): String? =
+        startingAt(base, 0, unknown = false).asSequence()
+            .filter { it.surface == base }
+            .map { tokenInfoDictionary.getAllFeatures(it.wordId).split(',') }
+            .filter { it[0] == kind && it[CONJUGATION] == conjugation }
+            .mapNotNull { features -> features.getOrNull(READING)?.takeIf { it != "*" }?.let(Readings::hiragana) }
+            .distinct()
+            .groupBy { it.commonPrefixWith(read).length }
+            .let { byStart -> byStart.keys.maxOrNull()?.let(byStart::getValue) }?.singleOrNull()
+
     /** A noun IPADIC knows as one word, read as written. */
     fun isNoun(text: String): Boolean = knownWord(text)?.let {
         it.partOfSpeechLevel1 == "名詞" && Readings.hiragana(it.reading) == Readings.hiragana(text)
@@ -344,6 +359,9 @@ internal class SmallKanaTokenizer(private val words: () -> Readings.OldKana) : T
         Token(wordId, surface, ViterbiNode.Type.KNOWN, position, dictionary)
 
     internal companion object {
+        /** Where IPADIC's features say how a word conjugates, and how its dictionary form reads. */
+        private const val CONJUGATION = 4
+        private const val READING = 7
         private const val SMALL_KANA = "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ"
         private const val SMALL_VOWELS = "ぁぃぅぇぉァィゥェォ"
         private val KEPT_TSU_WORDS = setOf("って", "っぽい", "っす")

@@ -6,11 +6,13 @@ import android.net.Uri
 import android.webkit.WebView
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 
 /** The small YouTube player in its WebView: set up to play on its own, loaded once per video, and telling how a line went. */
 @RunWith(RobolectricTestRunner::class)
@@ -166,6 +168,7 @@ class YouTubeLinePlayerTest {
     }
 
     @Test
+    @Config(shadows = [StopCountingWebView::class])
     fun releasingRemovesAndDestroysTheViewAndDropsPendingWork() {
         val parent = android.widget.FrameLayout(web.context)
         parent.addView(web)
@@ -176,7 +179,10 @@ class YouTubeLinePlayerTest {
         shadowOf(android.os.Looper.getMainLooper()).idleFor(6, java.util.concurrent.TimeUnit.SECONDS)
         assertTrue(ends.isEmpty())
         assertEquals(0, parent.childCount)
-        assertTrue(shadowOf(web).wasDestroyCalled())
+        val stopped = shadowOf(web) as StopCountingWebView
+        assertTrue(stopped.stopped)
+        assertNull(stopped.getJavascriptInterface("Line"))
+        assertTrue(stopped.wasDestroyCalled())
         player.pause()
         player.show("abc", 0, 1_000, null, play = true) { ends += it }
         assertEquals(listOf(LineEnd.FAILED), ends)

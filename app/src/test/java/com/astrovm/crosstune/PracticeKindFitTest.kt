@@ -31,7 +31,7 @@ class PracticeKindFitTest {
 
     private fun SemanticsNodeInteraction.assertWordsWhole(name: String) {
         val layouts = mutableListOf<TextLayoutResult>()
-        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         val drawn = layouts.single()
         assertFalse("$name is ellipsized", (0 until drawn.lineCount).any { drawn.isLineEllipsized(it) })
         for (index in name.indices.filterNot { name[it].isWhitespace() }) {

@@ -90,18 +90,12 @@ internal class LinkResolver(
     }
 
     private suspend fun resolveLink(link: MusicLink): Resolution = guarded(link) {
-        if (link.service == MusicService.YOUTUBE_MUSIC && (link.type == ItemType.ALBUM || link.type == ItemType.ARTIST)) {
+        if (link.isYouTubeMusicBrowse()) {
             return@guarded youTubeMusicPage(link)?.let { Resolution.Resolved(link, it) } ?: Resolution.Failed(AppError.METADATA_UNAVAILABLE, link)
         }
         val (response, body) = fetch(metadataUrl(link))
-        // A video its owner keeps from being embedded elsewhere, as many labels' are, has no oEmbed,
-        // but YouTube Music still says what it is.
-        if ((response.code == 401 || response.code == 403) && link.isYouTubeVideo()) {
-            youTubeMusicVideo(link.id)?.let { return@guarded Resolution.Resolved(link, it) }
-        }
-        // The same goes for a SoundCloud upload whose owner keeps it on SoundCloud: its API still names it.
-        if ((response.code == 401 || response.code == 403) && link.service == MusicService.SOUNDCLOUD && link.type == ItemType.TRACK) {
-            soundCloudTrack(link.url)?.let { return@guarded Resolution.Resolved(link, it) }
+        if (response.code == 401 || response.code == 403) {
+            refusedFallback(link)?.let { return@guarded Resolution.Resolved(link, it) }
         }
         httpError(response, privateWhenRefused = link.isOEmbed())?.let { return@guarded Resolution.Failed(it, link) }
         // Deezer reports errors, such as a missing item or its rate limit, inside a successful response.
@@ -123,12 +117,23 @@ internal class LinkResolver(
      */
     private suspend fun withTracks(link: MusicLink, metadata: MusicMetadata, page: String): MusicMetadata {
         if (link.type != ItemType.PLAYLIST && link.type != ItemType.ALBUM) return metadata
+        // A Spotify album's edition, which only its songs say: unread until its embed page is.
+        var explicit: Boolean? = null
+        var editionUnread = false
         val tracks = answeredOr(emptyList()) {
             when (link.service) {
                 MusicService.SPOTIFY -> {
+                    editionUnread = link.type == ItemType.ALBUM
                     val (response, body) = fetch("https://open.spotify.com/embed/${link.type.name.lowercase()}/${link.id}")
                     val covers = if (link.type == ItemType.PLAYLIST) MetadataParsers.spotifyCovers(page) else emptyMap()
-                    if (response.isSuccessful) MetadataParsers.spotifyEmbedTracks(body).map { track -> covers[track.url]?.let { track.copy(artworkUrl = it) } ?: track } else emptyList()
+                    if (response.isSuccessful) {
+                        // Against how many songs its page says it has, as a cut list of only clean ones isn't a clean album.
+                        if (link.type == ItemType.ALBUM) explicit = MetadataParsers.spotifyEmbedExplicit(body, MetadataParsers.spotifyAlbumSongs(page))
+                        editionUnread = false
+                        MetadataParsers.spotifyEmbedTracks(body).map { track -> covers[track.url]?.let { track.copy(artworkUrl = it) } ?: track }
+                    } else {
+                        emptyList()
+                    }
                 }
                 MusicService.TIDAL -> apis.tidalTracks(link.type, link.id)
                 MusicService.SOUNDCLOUD -> apis.soundCloudTracks(link.url)
@@ -137,8 +142,13 @@ internal class LinkResolver(
                 else -> return metadata
             }
         }
-        return metadata.copy(tracks = tracks, trackCount = metadata.trackCount?.takeIf { it > tracks.size })
+        return metadata.copy(
+            tracks = tracks, trackCount = metadata.trackCount?.takeIf { it > tracks.size }, explicit = explicit, editionUnread = editionUnread
+        )
     }
+
+    private fun MusicLink.isYouTubeMusicBrowse() =
+        service == MusicService.YOUTUBE_MUSIC && (type == ItemType.ALBUM || type == ItemType.ARTIST)
 
     /** The iTunes Lookup API reports missing items as an empty result inside a successful response. */
     private fun isApiNotFound(link: MusicLink) =
@@ -153,21 +163,20 @@ internal class LinkResolver(
         }
         MusicService.SOUNDCLOUD -> oEmbed("https://soundcloud.com/oembed", link)
         MusicService.AUDIOMACK -> oEmbed("https://audiomack.com/oembed", link)
-        MusicService.APPLE_MUSIC -> if (link.type == ItemType.PLAYLIST) {
-            link.url
-        } else {
-            "https://itunes.apple.com/lookup".toHttpUrl().newBuilder()
-                .addQueryParameter("id", link.id)
-                .addQueryParameter("country", link.region ?: "us")
-                // An album's songs come with it.
-                .apply { if (link.type == ItemType.ALBUM) addQueryParameter("entity", "song") }
-                .build().toString()
-        }
+        MusicService.APPLE_MUSIC -> if (link.type == ItemType.PLAYLIST) link.url else iTunesLookupUrl(link)
         MusicService.DEEZER -> "https://api.deezer.com/${link.url.toHttpUrl().pathSegments.first()}/${link.id}"
         // Its website asks a browser to prove it's one; the API behind its app doesn't.
         MusicService.PRESTO_MUSIC -> "${Presto.API}/album/${link.id}"
         else -> link.url
     }
+
+    private fun iTunesLookupUrl(link: MusicLink): String =
+        "https://itunes.apple.com/lookup".toHttpUrl().newBuilder()
+            .addQueryParameter("id", link.id)
+            .addQueryParameter("country", link.region ?: "us")
+            // An album's songs come with it.
+            .apply { if (link.type == ItemType.ALBUM) addQueryParameter("entity", "song") }
+            .build().toString()
 
     private fun oEmbed(endpoint: String, link: MusicLink): String =
         endpoint.toHttpUrl().newBuilder()
@@ -196,12 +205,22 @@ internal class LinkResolver(
         else -> MetadataParsers.bandcamp(body, link.type)
     }
 
-    private inline fun guarded(link: MusicLink?, block: () -> Resolution): Resolution = try {
+    private suspend fun guarded(link: MusicLink?, block: suspend () -> Resolution): Resolution = try {
         block()
     } catch (_: IOException) {
         Resolution.Failed(AppError.NETWORK, link)
     } catch (_: JSONException) {
         Resolution.Failed(AppError.METADATA_UNAVAILABLE, link)
+    }
+
+    /**
+     * A video or upload its owner keeps from being embedded elsewhere, as many labels' are, has no oEmbed,
+     * but YouTube Music's and SoundCloud's own APIs still say what it is.
+     */
+    private suspend fun refusedFallback(link: MusicLink): MusicMetadata? = when {
+        link.isYouTubeVideo() -> youTubeMusicVideo(link.id)
+        link.service == MusicService.SOUNDCLOUD && link.type == ItemType.TRACK -> soundCloudTrack(link.url)
+        else -> null
     }
 
     /** Cancelling the calling coroutine cancels the HTTP call. */
@@ -257,8 +276,5 @@ internal class LinkResolver(
         response.code == 429 -> AppError.RATE_LIMITED
         response.code >= 500 -> AppError.SERVICE_UNAVAILABLE
         else -> AppError.METADATA_UNAVAILABLE
-    }
-
-    private companion object {
     }
 }

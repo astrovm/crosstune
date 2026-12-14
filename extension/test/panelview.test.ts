@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeLine, fitsLength, follows, viewOf, type ViewInput } from "../src/panelview.ts";
+import { activeLine, fitsLength, follows, translates, viewOf, type ViewInput } from "../src/panelview.ts";
 import type { Lyrics } from "../src/lyrics.ts";
 
 const words: Lyrics = { kind: "found", words: "One\nTwo", lines: [], source: "letras" };
@@ -49,4 +49,15 @@ test("lengths within three seconds are one recording, or there's no telling they
   assert.equal(fitsLength(100_000, 103_001), false);
   assert.equal(fitsLength(undefined, 103_001), true);
   assert.equal(fitsLength(100_000, undefined), true);
+});
+
+test("words are translated unless they're in the language they'd go into, once that's known", () => {
+  assert.equal(translates(undefined, "es-AR"), false);
+  assert.equal(translates("es", "es-AR"), false);
+  assert.equal(translates("en", "es-AR"), true);
+  // The browser wasn't sure: someone who turned translation on gets it.
+  assert.equal(translates(null, "es-AR"), true);
+  // Chinese by how it's written: simplified words are translated for someone reading traditional.
+  assert.equal(translates("zh-CN", "zh-TW"), true);
+  assert.equal(translates("zh-TW", "zh-TW"), false);
 });

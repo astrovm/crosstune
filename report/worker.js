@@ -77,6 +77,15 @@ const NETWORK_A_DAY = { user: 10, found: 70, kept: 200 };
 const SHARE_A_DAY = { user: 500, found: 2500, kept: 3000 };
 
 /**
+ * The last places of a kind's day kept for a network's first report of it that day: past the rest, a network that
+ * sent one already waits for the next day. A person's own report turned away is lost unless they send it again, so
+ * half of theirs is kept so. A flood then needs 25 networks for the first half and 250 more for the rest, not 50 in
+ * all (Issue #958). Honest use meets it only on a day with 250 of them, over 80 times the real peak of 3. A problem
+ * found and a timing kept from before wait on the phone when turned away, so theirs keep none.
+ */
+const FOR_FIRSTS = { user: SHARE_A_DAY.user / 2 };
+
+/**
  * The most bytes of reports of each kind the table holds, as limits.sql counts them, so one kind's flood can't fill it
  * for the others. Real reports count about 200 bytes, so a kind's day share kept every day for the 180 days a report
  * is kept takes 19, 77 and 96 MB: honest use never meets these. A flood of the biggest reports the Worker takes fills
@@ -112,26 +121,34 @@ const sentOf = (key) => `coalesce((SELECT n FROM network_days WHERE key = ?${key
 /** Whether the table has the report with the id bound at [id]: never for one without, as NULL equals nothing. */
 const storedOf = (id) => `EXISTS (SELECT 1 FROM reports WHERE report_id = ?${id})`;
 
+/** How many of a kind's day any network may take, before only its first of the day is kept: see [FOR_FIRSTS]. */
+const openOf = (kind) => SHARE_A_DAY[kind] - (FOR_FIRSTS[kind] ?? 0);
+
 /**
  * Why a report of each kind is turned away, if it is: 'kept_full' or 'day_full' for its kind's share, 'network' when
- * its network sent its day's, else null; or 'stored' when the table has it already, which is answered as kept, as
- * it was. Bound to the day, the network's key, its number for the kind and the report's id. Read once
- * before anything is written, so a report turned away costs a refusal's write at most, and no count; and again in the
- * batch that keeps a report, to say why it wasn't kept.
+ * its network sent its day's, 'day_full' too when only the places kept for a network's first are left and its network
+ * sent one, else null; or 'stored' when the table has it already, which is answered as kept, as it was. Bound to the
+ * day, the network's key, its number for the kind and the report's id. Read once before anything is written, so a
+ * report turned away costs a refusal's write at most, and no count; and again in the batch that keeps a report, to
+ * say why it wasn't kept.
  */
 const CHECK = Object.fromEntries(KINDS.map((kind) => [kind,
   `SELECT CASE WHEN ${storedOf(4)} THEN 'stored' WHEN ${heldOf(kind)} >= ${SHARE_BYTES[kind]} THEN 'kept_full' WHEN ${dayOf(kind, 1)} >= ${SHARE_A_DAY[kind]} THEN 'day_full' ` +
-  `WHEN ${sentOf(2)} >= ?3 THEN 'network' END AS why`,
+  `WHEN ${sentOf(2)} >= ?3 THEN 'network' ` +
+  (kind in FOR_FIRSTS ? `WHEN ${dayOf(kind, 1)} >= ${openOf(kind)} AND ${sentOf(2)} > 0 THEN 'day_full' ` : "") +
+  "END AS why",
 ]));
 
 /**
  * A report of each kind put in the table, with when it came in, unless the table has it already (its id is the last
- * value), or that would take its kind past its share of the table or the day, or its network past its day's. It
- * leaves out exactly what CHECK names, so a report not kept always has a reason.
+ * value), or that would take its kind past its share of the table or the day, or its network past its day's, or into
+ * the places kept for a network's first when its network sent one. It leaves out exactly what CHECK names, so a report
+ * not kept always has a reason.
  */
 const INSERT = Object.fromEntries(KINDS.map((kind) => [kind,
   `INSERT INTO reports (at, ${COLUMNS}) SELECT ${Array.from({ length: VALUES }, (_, i) => `?${i + 1}`).join(", ")} ` +
-  `WHERE NOT ${storedOf(VALUES)} AND ${heldOf(kind)} < ${SHARE_BYTES[kind]} AND ${dayOf(kind, VALUES + 1)} < ${SHARE_A_DAY[kind]} AND ${sentOf(VALUES + 2)} < ?${VALUES + 3}`,
+  `WHERE NOT ${storedOf(VALUES)} AND ${heldOf(kind)} < ${SHARE_BYTES[kind]} AND ${dayOf(kind, VALUES + 1)} < ${SHARE_A_DAY[kind]} AND ${sentOf(VALUES + 2)} < ?${VALUES + 3}` +
+  (kind in FOR_FIRSTS ? ` AND (${dayOf(kind, VALUES + 1)} < ${openOf(kind)} OR ${sentOf(VALUES + 2)} = 0)` : ""),
 ]));
 
 /**

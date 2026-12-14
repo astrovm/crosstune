@@ -43,6 +43,67 @@ class PageTextTest(unittest.TestCase):
             notices.page_text(page, "utf-8", "https://www.edrdg.org/wiki/").decode(),
         )
 
+    def test_bold_numbered_heading_opening_a_paragraph_stays_its_own_block(self):
+        page = (
+            b'<html><body>'
+            b'<P ALIGN="JUSTIFY">\n<B>5. Warranty and Liability</B>\n'
+            b'While every effort has been made.</P>'
+            b'<P ALIGN="JUSTIFY">\n<B>JMDICT</B>\n- Japanese-Multilingual Dictionary File</P>'
+            b'<P>See <B>5. Warranty and Liability</B> below and do <B>NOT</B> copy.</P>'
+            b'<P><B>1.</B> First item.</P>'
+            b'<P><B>6. Copyright</B></P><P>Held by the Group.</P>'
+            b'</body></html>'
+        )
+        self.assertEqual(
+            "5. Warranty and Liability\n\n"
+            "While every effort has been made.\n\n"
+            "JMDICT - Japanese-Multilingual Dictionary File\n\n"
+            "See 5. Warranty and Liability below and do NOT copy.\n\n"
+            "1. First item.\n\n"
+            "6. Copyright\n\n"
+            "Held by the Group.\n",
+            notices.page_text(page, "utf-8", "https://www.edrdg.org/edrdg/licence.html").decode(),
+        )
+
+    def test_a_bold_numbered_lead_in_of_its_paragraph_stays_in_it(self):
+        page = (
+            b'<html><body>'
+            b'<p><a href="https://x.org/a"><b>1. Intro</b></a> Text of it.</p>'
+            b'<p><strong><a name="d">2. Grant of Copyright License</a></strong>. Subject to the terms.</p>'
+            b'<p><b>3. Note:</b> The files are free.</p>'
+            b'<p><b>4. Scope</b> covers the files.</p>'
+            b'<p><b>6. Terms</b> <i>These</i> apply.</p>'
+            b'</body></html>'
+        )
+        self.assertEqual(
+            "1. Intro <https://x.org/a> Text of it.\n\n"
+            "2. Grant of Copyright License. Subject to the terms.\n\n"
+            "3. Note: The files are free.\n\n"
+            "4. Scope covers the files.\n\n"
+            "6. Terms\n\n"
+            "These apply.\n",
+            notices.page_text(page, "utf-8", "https://www.edrdg.org/edrdg/licence.html").decode(),
+        )
+
+    def test_a_heading_before_an_anchor_or_another_heading_stays_its_own_block(self):
+        page = (
+            b'<html><body>'
+            b'<p><b>5. Title</b> <b>6. Next heading</b> Body of six.</p>'
+            b"<p><b>7. Scope</b> <a name='s'></a>The files.</p>"
+            b'<p><b>8. Use</b> <a href="https://x.org/u">The rules</a> apply.</p>'
+            b'</body></html>'
+        )
+        self.assertEqual(
+            "5. Title\n\n"
+            "6. Next heading\n\n"
+            "Body of six.\n\n"
+            "7. Scope\n\n"
+            "The files.\n\n"
+            "8. Use\n\n"
+            "The rules <https://x.org/u> apply.\n",
+            notices.page_text(page, "utf-8", "https://www.edrdg.org/edrdg/licence.html").decode(),
+        )
+
 
 class DownloadsTest(unittest.TestCase):
     def test_a_transient_timeout_retries_the_same_source(self):

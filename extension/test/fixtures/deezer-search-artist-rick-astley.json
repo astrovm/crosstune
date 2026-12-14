@@ -1,0 +1,55 @@
+{
+  "data": [
+    {
+      "id": 6160,
+      "name": "Rick Astley",
+      "nb_fan": 228980
+    },
+    {
+      "id": 1755,
+      "name": "Roxette",
+      "nb_fan": 1186554
+    },
+    {
+      "id": 986,
+      "name": "Pet Shop Boys",
+      "nb_fan": 1062296
+    },
+    {
+      "id": 13658,
+      "name": "Bananarama",
+      "nb_fan": 68824
+    },
+    {
+      "id": 657,
+      "name": "New Kids on the Block",
+      "nb_fan": 115538
+    },
+    {
+      "id": 3947,
+      "name": "Paula Abdul",
+      "nb_fan": 43295
+    },
+    {
+      "id": 143616,
+      "name": "Milli Vanilli",
+      "nb_fan": 40734
+    },
+    {
+      "id": 5646,
+      "name": "Wet Wet Wet",
+      "nb_fan": 36514
+    },
+    {
+      "id": 6771,
+      "name": "Taylor Dayne",
+      "nb_fan": 17587
+    },
+    {
+      "id": 3946,
+      "name": "Sheena Easton",
+      "nb_fan": 26042
+    }
+  ],
+  "total": 25
+}

@@ -52,6 +52,21 @@ class ArtistBeforeTest {
     }
 
     @Test
+    fun aSeparatorWithAMarkOnItIsNoSeparatorHereEither() {
+        // A mark on a separator makes it no separator, as artistNames splits a credit: read along the title, the same. The app
+        // reads a title narrow first, so a wide or styled separator never comes here.
+        val names = listOf("İ ft.\u0301B - x" to "A & B", "A &\u0301 B - x" to "B", "A ,\u0301 B - x" to "B", "C, B - x" to "B")
+        val seen = names.map { (name, by) ->
+            val before = SongNames.ArtistBefore(name, by)
+            val dash = DASH.matchesIn(name).first().range.first
+            val theirs = SongNames.sameArtist(name.substring(0, dash), by)
+            assertEquals("${name.escaped()} by $by", theirs, before.isTheirs(dash))
+            theirs
+        }
+        assertEquals(listOf(false, false, false, true), seen)
+    }
+
+    @Test
     fun aNameAConjunctionJoinsIsTheirsAtThatDashAndEachAfterIt() {
         assertEquals(listOf(true, true), dashes("A and B - x - y", "A"))
         assertEquals(listOf(true, true), dashes("C, A and B - x - y", "A"))
@@ -91,6 +106,15 @@ class ArtistBeforeTest {
         assertFalse(SongNames.saysInstrumental("Band & B - Instrumental", "BandVEVO"))
         assertTrue(SongNames.saysInstrumental("Band - Instrumental - Instrumental", "Band"))
         assertTrue(SongNames.saysInstrumental("Song - Instrumental", "Band"))
+        // The title is read as the artist's name is: a sign NFKC writes in letters is a space on both sides.
+        assertFalse(SongNames.saysInstrumental("℃-ute - Instrumental", "℃-ute"))
+        assertFalse(SongNames.saysInstrumental("AB™ - Instrumental", "AB™"))
+        assertTrue(SongNames.saysInstrumental("Song™ - Instrumental", "AB™"))
+        assertTrue(SongNames.saysInstrumental("Song™ （Ｉｎｓｔ）", "AB"))
+        // A letter in a circle or a box is no sign: it says the tag as the plain letter does.
+        assertTrue(SongNames.saysInstrumental("Song (ⓘⓝⓢⓣⓡⓤⓜⓔⓝⓣⓐⓛ)", "AB"))
+        assertTrue(SongNames.saysInstrumental("Song (🄸🄽🅂🅃)", "AB"))
+        assertTrue(SongNames.saysInstrumental("Song (Ⓘnst.)", "AB"))
         // A singer named where a tag starts, though a name before it ended there: "feat [" is one, "[x Instrumental" another.
         assertFalse(SongNames.saysInstrumental("Song feat [x Instrumental]", ""))
         assertTrue(SongNames.saysInstrumental("Song feat. A [Instrumental]", ""))

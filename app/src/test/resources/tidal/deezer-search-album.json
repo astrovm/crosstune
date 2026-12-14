@@ -1,0 +1,105 @@
+{
+  "data": [
+    {
+      "id": 302127,
+      "title": "Discovery",
+      "link": "https://www.deezer.com/album/302127",
+      "record_type": "album",
+      "nb_tracks": 14,
+      "artist": {
+        "name": "Daft Punk"
+      }
+    },
+    {
+      "id": 6575789,
+      "title": "Random Access Memories",
+      "link": "https://www.deezer.com/album/6575789",
+      "record_type": "album",
+      "nb_tracks": 13,
+      "artist": {
+        "name": "Daft Punk"
+      }
+    },
+    {
+      "id": 301775,
+      "title": "Homework",
+      "link": "https://www.deezer.com/album/301775",
+      "record_type": "album",
+      "nb_tracks": 16,
+      "artist": {
+        "name": "Daft Punk"
+      }
+    },
+    {
+      "id": 192529232,
+      "title": "TRON: Legacy - The Complete Edition (Original Motion Picture Soundtrack)",
+      "link": "https://www.deezer.com/album/192529232",
+      "record_type": "album",
+      "nb_tracks": 31,
+      "artist": {
+        "name": "Daft Punk"
+      }
+    },
+    {
+      "id": 304193,
+      "title": "Alive 2007",
+      "link": "https://www.deezer.com/album/304193",
+      "record_type": "album",
+      "nb_tracks": 13,
+      "artist": {
+        "name": "Daft Punk"
+      }
+    },
+    {
+      "id": 494309801,
+      "title": "Random Access Memories (Drumless Edition)",
+      "link": "https://www.deezer.com/album/494309801",
+      "record_type": "album",
+      "nb_tracks": 13,
+      "artist": {
+        "name": "Daft Punk"
+      }
+    },
+    {
+      "id": 74901252,
+      "title": "Discovery",
+      "link": "https://www.deezer.com/album/74901252",
+      "record_type": "album",
+      "nb_tracks": 16,
+      "artist": {
+        "name": "Data Punk"
+      }
+    },
+    {
+      "id": 438167857,
+      "title": "Random Access Memories (10th Anniversary Edition)",
+      "link": "https://www.deezer.com/album/438167857",
+      "record_type": "album",
+      "nb_tracks": 22,
+      "artist": {
+        "name": "Daft Punk"
+      }
+    },
+    {
+      "id": 1453848,
+      "title": "Human After All",
+      "link": "https://www.deezer.com/album/1453848",
+      "record_type": "album",
+      "nb_tracks": 10,
+      "artist": {
+        "name": "Daft Punk"
+      }
+    },
+    {
+      "id": 1343199,
+      "title": "Musique, Vol. 1",
+      "link": "https://www.deezer.com/album/1343199",
+      "record_type": "album",
+      "nb_tracks": 15,
+      "artist": {
+        "name": "Daft Punk"
+      }
+    }
+  ],
+  "total": 35
+}

@@ -14,7 +14,10 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.Context
 import android.content.pm.PackageInfo
+import android.content.pm.InstallSourceInfo
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.content.pm.SigningInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.media.AudioManager
@@ -26,11 +29,22 @@ import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
+import android.os.RemoteException
 import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.media3.common.FlagSet
+import androidx.media3.common.ForwardingPlayer
+import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -58,9 +72,14 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import java.time.Duration
+import java.util.concurrent.ConcurrentHashMap
 import org.junit.Test
 import org.json.JSONObject
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowApplicationPackageManager
 import org.robolectric.shadows.ShadowLog
+import org.robolectric.shadows.ShadowMediaController
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -68,6 +87,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
+import org.robolectric.annotation.RealObject
+import org.robolectric.util.reflector.Direct
+import org.robolectric.util.reflector.ForType
+import org.robolectric.util.reflector.Reflector.reflector
 import org.robolectric.shadows.PlaybackInfoBuilder
 import org.robolectric.shadows.ShadowMediaSessionManager
 import org.robolectric.shadows.ShadowSettings
@@ -89,16 +112,30 @@ class PlaybackTest {
         queueOf = { queues[it.packageName] }, clockLog = PracticeClockLog(true), radioNotices = radioNotices)
     private val song = MusicMetadata("Blinding Lights", "The Weeknd")
     private val collecting = mutableListOf<Job>()
+    private val closing = mutableListOf<AutoCloseable>()
+
+    private fun <T : AutoCloseable> T.closeAfterTest(): T = also(closing::add)
+
+    private fun sessionModes(connect: (MediaSession.Token, (Player) -> Unit) -> Unit) =
+        SessionModes(app, connect).closeAfterTest()
 
     @Before
     fun nothingAskedYet() {
         AppAsked.calls.clear()
+        // The phone's clock starts over: one left later by a test before would answer for times it never got to.
+        AnsweredByNow.phone = 0
     }
 
     @After
     fun tearDown() {
         collecting.forEach(Job::cancel)
-        ShadowMediaSessionManager.reset()
+        if (closing.isNotEmpty()) {
+            closing.forEach(AutoCloseable::close)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        // The counted shadow also keeps the Android list listeners it has seen.
+        CountedReads.Sessions.reset()
+        OddControllers.odd.clear()
         // AndroidX keeps the allowed listeners until the setting changes, which a cleared one doesn't
         // count as, so the access would carry over into the tests after.
         Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
@@ -112,7 +149,7 @@ class PlaybackTest {
         Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", ComponentName(app, NowPlayingListener::class.java).flattenToString())
     }
 
-    private fun player(packageName: String, label: String, title: String, artist: String?, state: Int = PlaybackState.STATE_PLAYING, actions: Long = PlaybackState.ACTION_SEEK_TO, art: Map<String, String> = emptyMap(), at: Long = PLAYED_AT, album: String? = null, position: Long = 42_000, duration: Long? = null): MediaController {
+    private fun player(packageName: String, label: String, title: String, artist: String?, state: Int = PlaybackState.STATE_PLAYING, actions: Long = PlaybackState.ACTION_SEEK_TO or MODES, art: Map<String, String> = emptyMap(), at: Long = PLAYED_AT, album: String? = null, position: Long = 42_000, duration: Long? = null): MediaController {
         shadowOf(app.packageManager).installPackage(
             PackageInfo().apply {
                 this.packageName = packageName
@@ -132,9 +169,12 @@ class PlaybackTest {
         return controller
     }
 
-    private fun followed(song: MusicMetadata = this.song): MutableList<Following?> {
+    /** Each follower's own callbacks for [controller]'s session, as Android tells them through the app's one watch of it. */
+    private fun followers(controller: MediaController) = SharedSessions.of(app).listening(controller)
+
+    private fun followed(song: MusicMetadata = this.song, from: MediaSessionPlayback = playback): MutableList<Following?> {
         val seen = mutableListOf<Following?>()
-        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { from.follow(song).collect { seen += it } }
         shadowOf(Looper.getMainLooper()).idle()
         return seen
     }
@@ -144,6 +184,279 @@ class PlaybackTest {
         collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.nowPlayingUpdates().collect { seen += it } }
         shadowOf(Looper.getMainLooper()).idle()
         return seen
+    }
+
+    private val sponsor = "Limited ads, thanks to Some Brand"
+
+    private fun sponsoredPlayback(
+        title: String = "Song • Ana, Bea",
+        artist: String = sponsor,
+        packageName: String = "com.spotify.music"
+    ) {
+        allow()
+        sounding()
+        val music = player(packageName, "Music App", title, artist, album = "An Album", duration = 180_000,
+            art = mapOf(MediaMetadata.METADATA_KEY_ART_URI to "https://example.com/cover.jpg"))
+        shadowOf(sessions).addController(music)
+    }
+
+    private fun withSponsoredModel(check: (MainViewModel, FakeSpotify) -> Unit) {
+        sponsoredPlayback()
+        val fake = FakeSpotify()
+        fake.handler = { request ->
+            FakeSpotify.html(request, if (request.url.host == "lrclib.net") "[]" else "{}")
+        }
+        val client = fake.inlineClient()
+        val model = MainViewModel(
+            LinkResolver(client, Dispatchers.Unconfined), ExactMatcher(client, ioDispatcher = Dispatchers.Unconfined),
+            lyricsFinder = LyricsFinder(client, "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined),
+            playback = playback, preferences = app.getSharedPreferences("sponsored-playback-test", Context.MODE_PRIVATE),
+            interception = LinkInterception(app), artwork = ArtworkLoader(client, Dispatchers.Unconfined),
+            listener = SongHearing { Heard.Nothing }, systemDispatcher = Dispatchers.Unconfined,
+            translationLanguage = { "en" }, mayCalibrate = { false }, mayCapture = { false },
+            newLinePlayer = { error("No practice audio while following a song") }, phone = Phone.OTHER
+        )
+        try {
+            model.viewModelScope.launch { model.watchPlayingNow() }
+            shadowOf(Looper.getMainLooper()).idle()
+            check(model, fake)
+        } finally {
+            model.viewModelScope.cancel()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    @Test
+    fun theBarShowsTheSongAndAllArtistsInASponsoredSession() = withSponsoredModel { model, _ ->
+        val playing = checkNotNull(model.uiState.playingNow).song
+        assertEquals("Song" to "Ana, Bea", playing.title to playing.artist)
+    }
+
+    @Test
+    fun recentKeepsTheSongAndAllArtistsInASponsoredSession() = withSponsoredModel { model, _ ->
+        model.openPlayingNow()
+        shadowOf(Looper.getMainLooper()).idle()
+        val kept = HistoryStore(app.getSharedPreferences("sponsored-playback-test", Context.MODE_PRIVATE)).load().single().metadata
+        assertEquals("Song" to "Ana, Bea", kept.title to kept.artist)
+    }
+
+    @Test
+    fun theLyricsFinderLooksUpTheSongAndAllArtistsInASponsoredSession() = withSponsoredModel { model, fake ->
+        model.peekPlayingNow()
+        model.playerLyrics()
+        shadowOf(Looper.getMainLooper()).idle()
+        val asked = fake.requestedUrls.map { it.toHttpUrl() }.first { it.host == "lrclib.net" && it.queryParameter("track_name") != null }
+        assertEquals("Song" to "Ana, Bea", asked.queryParameter("track_name") to asked.queryParameter("artist_name"))
+    }
+
+    @Test
+    fun theMatcherLooksUpTheSongAndAllArtistsInASponsoredSession() = withSponsoredModel { model, fake ->
+        model.selectDefault(Destination.Service(MusicService.YOUTUBE_MUSIC))
+        shadowOf(Looper.getMainLooper()).idle()
+        model.openPlayingNow()
+        shadowOf(Looper.getMainLooper()).idle()
+        val asked = fake.requestedUrls.indexOfFirst { it.toHttpUrl().encodedPath == "/youtubei/v1/search" }
+        assertTrue("No catalog search was sent", asked >= 0)
+        assertEquals("Song Ana, Bea", JSONObject(fake.requestBodies[asked]).getString("query"))
+    }
+
+    @Test
+    fun aSponsoredSongKeepsTheSeparatorInItsTitle() {
+        sponsoredPlayback(title = "Song • Reprise • Ana")
+        val named = checkNotNull(playback.songForRecognition()).metadata
+        assertEquals("Song • Reprise" to "Ana", named.title to named.artist)
+        assertNotNull(followed(MusicMetadata("Song • Reprise", "Ana")).last())
+    }
+
+    @Test
+    fun spotifysSongTitleWithASeparatorStaysWholeWithARealArtist() {
+        sponsoredPlayback(title = "Song • Reprise", artist = "Ana")
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song • Reprise" to "Ana", named.title to named.artist)
+    }
+
+    @Test
+    fun spotifyRequiresTheSponsorWordingAtTheStartOfTheArtistField() {
+        sponsoredPlayback(artist = "Ana, $sponsor")
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song • Ana, Bea" to "Ana, $sponsor", named.title to named.artist)
+    }
+
+    @Test
+    fun spotifyKeepsBothFieldsWhenTheSponsoredTitleHasNoSeparator() {
+        sponsoredPlayback(title = "Song")
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song" to sponsor, named.title to named.artist)
+    }
+
+    @Test
+    fun spotifyKeepsTheSongWhenTheSponsorLineHasNoCredit() {
+        sponsoredPlayback(title = "Song •  ")
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song •" to sponsor, named.title.trim() to named.artist)
+    }
+
+    @Test
+    fun spotifyKeepsTheCreditWhenThereIsNoTitleBeforeIt() {
+        sponsoredPlayback(title = "  • Ana")
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("• Ana" to sponsor, named.title.trim() to named.artist)
+    }
+
+    @Test
+    fun anotherAppWithTheSameWordingKeepsBothFields() {
+        sponsoredPlayback(packageName = "com.example.player")
+        val named = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals("Song • Ana, Bea" to sponsor, named.title to named.artist)
+    }
+
+    /**
+     * Spotify 9.2.2, free, on the Samsung (Issue #1341): a song it picked by itself after an album ended, as its
+     * session said it. [recommended] is what its playback state's extras said, null for no extras.
+     */
+    private fun spotifyRecommends(artist: String, albumArtist: String?, recommended: Boolean? = true): MediaController {
+        val music = player("com.spotify.music", "Spotify", "Technologic", artist, album = "Human After All", duration = 284_000)
+        says(music, artist, albumArtist, recommended)
+        shadowOf(sessions).addController(music)
+        return music
+    }
+
+    /** [music] says [artist] and [albumArtist] for the same song, and [recommended] in its extras. */
+    private fun says(music: MediaController, artist: String, albumArtist: String?, recommended: Boolean? = true) {
+        shadowOf(music).setMetadata(MediaMetadata.Builder(music.metadata).putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST, albumArtist).build())
+        val extras = recommended?.let { android.os.Bundle().apply { putBoolean("com.spotify.music.extra.IS_RECOMMENDATION", it) } }
+        shadowOf(music).setPlaybackState(PlaybackState.Builder(music.playbackState).setExtras(extras).build())
+    }
+
+    @Test
+    fun aSongSpotifyRecommendsIsByItsArtistAlone() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val heard = (playback.whatPlays() as WhatPlays.Named).song.named
+        assertEquals("Technologic" to "Daft Punk", heard.title to heard.artist)
+        assertEquals("Daft Punk", playback.nowPlaying()?.named?.artist)
+        assertEquals("Daft Punk", runBlocking { playback.plays("com.spotify.music").first() }?.song?.artist)
+        // What's saved and looked up is the song Crosstune follows, by its artist alone.
+        assertNotNull(followed(MusicMetadata("Technologic", "Daft Punk")).last())
+        // Spotify's own words are kept, for Recent to take them off songs saved with them (Issue #1415). After one
+        // artist only, they could be a name's second half, from a mark left on from the song before (Issue #1410).
+        assertEquals(setOf("Recommended for you"), heardWords())
+        assertEquals(emptySet<String>(), recommendedWords().known())
+        // After a second artist, they're Spotify's.
+        says(music, "Justice • Recommended for you", "Justice")
+        assertEquals("Justice", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        assertEquals(setOf("Recommended for you"), recommendedWords().known())
+    }
+
+    @Test
+    fun aMarkLeftOnFromTheSongBeforeTeachesNoName() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        (playback.whatPlays() as WhatPlays.Named).song.named
+        says(music, "Justice • Recommended for you", "Justice")
+        (playback.whatPlays() as WhatPlays.Named).song.named
+        // Spotify goes on to a song it wasn't asked to pick by an artist with a "•" in the name, and says the new song
+        // before it takes the mark off (Issue #1410): the name's second half is cut once, but never believed.
+        says(music, "Kira • Lumen", "Kira")
+        assertEquals("Kira", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        assertEquals(setOf("Recommended for you"), recommendedWords().known())
+        assertEquals(setOf("Lumen"), heardWords())
+    }
+
+    private fun recommendedWords() = RecommendedWords(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+
+    /** The words Spotify said after one artist only, as kept. */
+    private fun heardWords(): Set<String> = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        .getString(RecommendedWords.KEY, null)?.let { org.json.JSONObject(it).getJSONObject("heard").keys().asSequence().toSet() }.orEmpty()
+
+    @Test
+    fun aSongSpotifyRecommendsKeepsAllItsArtists() {
+        allow()
+        sounding()
+        // Measured with one artist only (Issue #1341); a song whose first artist is the album artist keeps all of them.
+        // One whose first artist isn't keeps the words (Issue #1405).
+        spotifyRecommends("Daft Punk, Pharrell Williams • Te recomendamos esto", "Daft Punk")
+        assertEquals("Daft Punk, Pharrell Williams", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        assertEquals(setOf("Te recomendamos esto"), heardWords())
+    }
+
+    @Test
+    fun anArtistWithADotInTheNameStaysWhole() {
+        allow()
+        sounding()
+        // Not marked as recommended: what Spotify says is the artist.
+        val music = spotifyRecommends("Kira • Lumen", "Kira", recommended = false)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        // Marked, but nothing follows the album artist: there are no words to cut.
+        says(music, "Kira • Lumen", "Kira • Lumen")
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        // Marked, with no album artist to tell who sings it alone, or no extras at all.
+        says(music, "Kira • Lumen", null)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        says(music, "Kira • Lumen", "Kira", recommended = null)
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        // Nothing was cut, so there are no words of Spotify's to keep.
+        assertEquals(emptySet<String>(), heardWords())
+    }
+
+    @Test
+    fun aRecommendedArtistWithADotInTheNameLosesOnlyTheWords() {
+        allow()
+        sounding()
+        spotifyRecommends("Kira • Lumen • Recommended for you", "Kira")
+        assertEquals("Kira • Lumen", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        assertEquals(setOf("Recommended for you"), heardWords())
+    }
+
+    @Test
+    fun anotherAppsSongWithSpotifysMarkKeepsItsArtist() {
+        allow()
+        sounding()
+        // Only Spotify's mark is Spotify's: another app saying the same is taken as it says it.
+        val music = player("com.example.player", "Player", "Technologic", "Daft Punk • Recommended for you", album = "Human After All")
+        says(music, "Daft Punk • Recommended for you", "Daft Punk")
+        shadowOf(sessions).addController(music)
+        assertEquals("Daft Punk • Recommended for you", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun extrasThatCantBeReadLeaveTheArtistWhole() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        // Spotify's extras with one of its own things in them, read where its class isn't, as Crosstune reads them.
+        val parcel = android.os.Parcel.obtain()
+        parcel.writeBundle(android.os.Bundle().apply {
+            putBoolean("com.spotify.music.extra.IS_RECOMMENDATION", true)
+            putParcelable("thing", SpotifysOwn())
+        })
+        parcel.setDataPosition(0)
+        val unreadable = parcel.readBundle(object : ClassLoader(null) {})
+        parcel.recycle()
+        // Before Android 13 the first read unparcels them all, and throws.
+        org.junit.Assert.assertThrows(android.os.BadParcelableException::class.java) {
+            android.os.Bundle(unreadable).getBoolean("com.spotify.music.extra.IS_RECOMMENDATION")
+        }
+        shadowOf(music).setPlaybackState(PlaybackState.Builder(music.playbackState).setExtras(unreadable).build())
+        assertEquals("Daft Punk • Recommended for you", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+    }
+
+    /** A thing of Spotify's own in its extras, of a class Crosstune doesn't have. */
+    class SpotifysOwn : android.os.Parcelable {
+        override fun describeContents() = 0
+        override fun writeToParcel(dest: android.os.Parcel, flags: Int) = dest.writeInt(1)
+
+        companion object {
+            @JvmField
+            val CREATOR = object : android.os.Parcelable.Creator<SpotifysOwn> {
+                override fun createFromParcel(source: android.os.Parcel) = SpotifysOwn().also { source.readInt() }
+                override fun newArray(size: Int) = arrayOfNulls<SpotifysOwn>(size)
+            }
+        }
     }
 
     @Test
@@ -296,6 +609,15 @@ class PlaybackTest {
         assertEquals(142_000L, seen.last()?.clock?.positionAt(NOW))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
         assertEquals(20_000L, seen.last()?.clock?.positionMs)
+    }
+
+    @Test
+    fun ofTwoAppsWithTheSongTheOnePlayingItSaysSo() {
+        allow()
+        shadowOf(sessions).addController(player("com.example.music", "Other", song.title, song.artist, state = PlaybackState.STATE_PAUSED))
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist))
+        // Practice plays a line in the app playing the song, of those that can move in it.
+        assertEquals(mapOf("com.example.music" to false, "com.spotify.music" to true), playback.matching(song).associate { it.app to it.playing })
     }
 
     @Test
@@ -513,10 +835,9 @@ class PlaybackTest {
     }
 
     @Test
-    fun closingHomeRemovesARefreshPostedForCoverChanges() {
+    fun closingHomeStopsHearingOfSavedCovers() {
         allow()
         val source = MediaSessionPlayback(app, now = { NOW }, modes = modes, radioNotices = radioNotices)
-        val handler = MediaSessionPlayback::class.java.getDeclaredField("handler").apply { isAccessible = true }.get(source) as android.os.Handler
         val covers = MediaSessionPlayback::class.java.getDeclaredField("covers").apply { isAccessible = true }.get(source)
         val changed = covers.javaClass.getDeclaredField("changed").apply { isAccessible = true }.get(covers)
         val subscribers = changed.javaClass.getMethod("getSubscriptionCount").apply { isAccessible = true }.invoke(changed) as kotlinx.coroutines.flow.StateFlow<*>
@@ -525,21 +846,42 @@ class PlaybackTest {
         collecting += home
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(before + 1, subscribers.value)
-        val current = changed.javaClass.getMethod("getValue").apply { isAccessible = true }.invoke(changed) as Long
-        changed.javaClass.getMethod("setValue", Any::class.java).apply { isAccessible = true }.invoke(changed, current + 1)
-        val queue = Looper.getMainLooper().queue
-        val head = android.os.MessageQueue::class.java.getDeclaredField("mMessages").apply { isAccessible = true }
-        val next = android.os.Message::class.java.getDeclaredField("next").apply { isAccessible = true }
-        val pending = mutableListOf<Runnable>()
-        var message = head.get(queue) as? android.os.Message
-        while (message != null) {
-            if (message.target == handler) message.callback?.let(pending::add)
-            message = next.get(message) as? android.os.Message
-        }
-        assertTrue(pending.isNotEmpty())
         home.cancel()
-        assertTrue(pending.none(handler::hasCallbacks))
         assertEquals(before, subscribers.value)
+    }
+
+    @Test
+    @Config(shadows = [CountedSessions::class])
+    fun coversSavedTogetherReadWhatPlaysOnce() {
+        allow()
+        shadowOf(sessions).addController(player("com.example.player", "Player", "First Song", "Fake Artist"))
+        // Covers are saved off the screen thread; this is the count they share with the screen.
+        val saved = PlaybackCovers::class.java.getDeclaredField("changed").apply { isAccessible = true }.get(PlaybackCovers.shared(app))
+        val save = MutableStateFlow::class.java.getMethod("setValue", Any::class.java)
+        offered()
+        // How many times the sessions are read once [count] covers are saved before the screen thread gets to them.
+        fun readsFor(count: Int): Int {
+            val before = CountedSessions.reads
+            repeat(count) { save.invoke(saved, PlaybackCovers.shared(app).updates.value + 1) }
+            shadowOf(Looper.getMainLooper()).idle()
+            return CountedSessions.reads - before
+        }
+        val one = readsFor(1)
+        assertTrue(one > 0)
+        assertEquals(one, readsFor(2))
+    }
+
+    @Implements(MediaSessionManager::class)
+    class CountedSessions : ShadowMediaSessionManager() {
+        @Implementation
+        override fun getActiveSessions(notificationListener: ComponentName?): List<MediaController> {
+            reads++
+            return super.getActiveSessions(notificationListener)
+        }
+
+        companion object {
+            var reads = 0
+        }
     }
 
     @Test
@@ -771,7 +1113,7 @@ class PlaybackTest {
         val next = MediaMetadata.Builder(music.metadata).putString(MediaMetadata.METADATA_KEY_TITLE, "Next Song").build()
         shadowOf(music).executeOnMetadataChanged(next)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals("Next Song", seen.last()?.named?.title)
         assertEquals(0L, seen.last()?.offsetMs)
     }
 
@@ -809,7 +1151,7 @@ class PlaybackTest {
         shadowOf(Looper.getMainLooper()).idle()
         shadowOf(music).executeOnPlaybackStateChanged(state(26, PlaybackState.STATE_PLAYING))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
-        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals("Next Song", seen.last()?.named?.title)
         assertEquals(0L, seen.last()?.offsetMs)
     }
 
@@ -827,7 +1169,7 @@ class PlaybackTest {
         shadowOf(Looper.getMainLooper()).idle()
         shadowOf(music).executeOnPlaybackStateChanged(state(4, PlaybackState.STATE_PLAYING))
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
-        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals("Next Song", seen.last()?.named?.title)
         assertEquals(0L, seen.last()?.offsetMs)
     }
 
@@ -853,8 +1195,27 @@ class PlaybackTest {
         shadowOf(music).setMetadata(next)
         shadowOf(music).executeOnMetadataChanged(next)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals("Next Song", seen.last()?.named?.title)
         assertEquals(0L, seen.last()?.offsetMs)
+    }
+
+    @Test
+    fun aLateQueueCallbackDoesNotGiveTheNextItemItsClock() {
+        allow()
+        sounding()
+        val music = player("com.spotify.music", "Spotify", song.title, song.artist, position = 42_000)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW - 100, 26, 42_000))
+        shadowOf(sessions).addController(music)
+        val seen = offered()
+        val next = MediaMetadata.Builder(music.metadata).putString(MediaMetadata.METADATA_KEY_TITLE, "Next Song").build()
+        shadowOf(music).executeOnMetadataChanged(next)
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 28, 0))
+        val late = recorded(PlaybackState.STATE_PLAYING, NOW, 27, 0)
+        shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(late) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Next Song", seen.last()?.named?.title)
+        assertEquals(42_100L, seen.last()?.offsetMs)
     }
 
     @Test
@@ -874,7 +1235,7 @@ class PlaybackTest {
         shadowOf(music).setPlaybackState(state(26))
         shadowOf(music).executeOnPlaybackStateChanged(music.playbackState)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals("Next Song", seen.last()?.named?.title)
         assertEquals(0L, seen.last()?.offsetMs)
     }
 
@@ -893,7 +1254,7 @@ class PlaybackTest {
         shadowOf(Looper.getMainLooper()).idle()
         shadowOf(music).executeOnPlaybackStateChanged(state(26))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("Other Artist", seen.last()?.metadata?.artist)
+        assertEquals("Other Artist", seen.last()?.named?.artist)
         assertEquals(0L, seen.last()?.offsetMs)
     }
 
@@ -1103,7 +1464,7 @@ class PlaybackTest {
         val first = player("com.example.first", "First", fixture.title, fixture.artist)
         shadowOf(sessions).addController(first)
         val seen = followed(fixture)
-        val oldCallbacks = shadowOf(first).callbacks.toList()
+        val oldCallbacks = followers(first)
         val next = player("com.example.next", "Next", fixture.title, fixture.artist)
         shadowOf(sessions).clearControllers()
         shadowOf(sessions).addController(next)
@@ -1209,6 +1570,47 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(sdk = [26, 36])
+    fun aScreenOffEventInvalidatesAWaitAcrossPlaybackSourcesButNotTheNextWait() {
+        val mayPlay = playback.unlockGuard()
+        val other = MediaSessionPlayback(app)
+        assertTrue(mayPlay())
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1L, other.lockCount())
+        assertFalse(mayPlay())
+        assertTrue(other.unlockGuard()())
+    }
+
+    @Test
+    fun dismissingTheLockScreenInvalidatesAnEarlierWaitEvenWithoutAScreenOffEvent() {
+        val mayPlay = playback.unlockGuard()
+        val lock = shadowOf(app.getSystemService(KeyguardManager::class.java))
+        lock.setKeyguardLocked(true)
+        val startedLocked = playback.unlockGuard()
+        assertFalse(mayPlay())
+        lock.setKeyguardLocked(false)
+        assertFalse(startedLocked())
+        app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1L, playback.lockCount())
+        assertFalse(mayPlay())
+        assertTrue(playback.unlockGuard()())
+    }
+
+    @Test
+    fun aTvStillChecksWhetherItIsInteractiveButDoesNotRecordLockEvents() {
+        shadowOf(app.packageManager).setSystemFeature(PackageManager.FEATURE_LEANBACK, true)
+        val mayPlay = playback.unlockGuard()
+        app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
+        app.sendBroadcast(Intent(Intent.ACTION_USER_PRESENT))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(mayPlay())
+        shadowOf(app.getSystemService(PowerManager::class.java)).turnScreenOn(false)
+        assertFalse(mayPlay())
+    }
+
+    @Test
     fun thePhoneIsLocklessWithNoPinPatternOrPasswordAndItsScreenIsWokenAndHeldASecond() {
         assertTrue(playback.lockless())
         shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceSecure(true)
@@ -1245,6 +1647,7 @@ class PlaybackTest {
         assertNull(checkNotNull(playback.nowPlaying()) { "Expected playback.nowPlaying() to be non-null" }.offsetMs)
         assertTrue(checkNotNull(playback.nowPlaying()) { "Expected playback.nowPlaying() to be non-null" }.ad)
         assertEquals("com.google.android.apps.youtube.music:duration:325474", playback.recording(raining)?.recordingId)
+        assertEquals("com.google.android.apps.youtube.music:duration:325474", seen.last()?.recording)
         assertEquals(listOf(325_474L), lengths.known("It's Raining Men", "The Weather Girls"))
         // Then the song itself starts over from 0, and plays.
         val song = MediaMetadata.Builder(music.metadata).putLong(MediaMetadata.METADATA_KEY_DURATION, 325_474).build()
@@ -1271,6 +1674,92 @@ class PlaybackTest {
     }
 
     @Test
+    fun aShortVersionAskedForIsntTakenForAnAdThoughALongerOnePlayedBefore() {
+        allow()
+        // The album version played before, 4:13 long.
+        SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).of("Song 2", "Blur", 253_000)
+        val music = player("com.google.android.apps.youtube.music", "YouTube Music", "Song 2", "Blur", album = "Blur", position = 5_000, duration = 90_000)
+        shadowOf(sessions).addController(music)
+        // Asked for its 1:31 radio edit, by a link that says how long it is: YouTube Music's 1:30 is that edit, playing, not an ad.
+        val edit = MusicMetadata("Song 2", "Blur", lengthMs = 91_000)
+        val seen = followed(edit)
+        assertEquals(PlaybackClock(5_000, PLAYED_AT), checkNotNull(seen.last()).clock)
+        assertFalse(checkNotNull(seen.last()).ad)
+        assertEquals(90_000L, checkNotNull(seen.last()).durationMs)
+        // A link's length may be off by as much as any two recordings of the song are.
+        assertFalse(checkNotNull(followed(edit.copy(lengthMs = 90_000 + ExactMatcher.SAME_LENGTH_MS)).last()).ad)
+        // Not when nothing's asked: a short version heard without a link still waits for "its ad" to end (Issue #1222).
+        assertTrue(checkNotNull(followed(edit.copy(lengthMs = null)).last()).ad)
+    }
+
+    @Test
+    fun theAppsReportStillMarksAnAdUnderTheSongsNameWhenPaused() {
+        allow()
+        val music = MusicService.YOUTUBE_MUSIC.packageName
+        val title = "Cross My Heart"
+        val artist = "Jody Watley"
+        SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).of(title, artist, 210_674)
+        val player = player(music, "YouTube Music", title, artist, state = PlaybackState.STATE_PAUSED, album = "Larger Than Life",
+            position = 5_000, duration = 17_066)
+        shadowOf(sessions).addController(player)
+        val ad = checkNotNull(runBlocking { playback.plays(music).first() })
+        assertTrue(ad.ad)
+        player.says(title, artist, 210_674)
+        val song = checkNotNull(runBlocking { playback.plays(music).first() })
+        assertFalse(song.ad)
+        assertEquals(checkNotNull(ad.session), song.session)
+    }
+
+    @Test
+    fun youTubesAdsBeforeAVideoAreWaitedOutWhenTheSongIsKnownLonger() {
+        allow()
+        sounding()
+        // Recorded on a Samsung (Issue #1257): Play in YouTube of a song YouTube Music said is 5:59 long. Two ads came
+        // first, under the video's name, each with its own length, and neither could be moved in.
+        val video = player(MusicService.YOUTUBE.packageName, "YouTube", "Bohemian Rhapsody", "Queen", actions = YOUTUBE_AD, position = 2_382, duration = 13_000)
+        shadowOf(sessions).addController(video)
+        val seen = followed(MusicMetadata("Bohemian Rhapsody", "Queen", lengthMs = 359_491))
+        // So the song waits at its start through them, as long as it is.
+        assertTrue(seen.now().ad)
+        assertEquals(PlaybackClock(0, PLAYED_AT, playing = false), seen.now().clock)
+        assertEquals(359_491L, seen.now().durationMs)
+        video.playsVideo(10_000, 420, PLAYED_AT + 16_414, YOUTUBE_AD)
+        assertTrue(seen.now().ad)
+        assertEquals(PlaybackClock(0, PLAYED_AT + 16_414, playing = false), seen.now().clock)
+        // Then the video, which can be moved in: the song, from where YouTube says it is.
+        video.playsVideo(359_000, 85, PLAYED_AT + 31_470, YOUTUBE_VIDEO)
+        assertFalse(seen.now().ad)
+        assertEquals(PlaybackClock(85, PLAYED_AT + 31_470), seen.now().clock)
+        assertEquals(359_000L, seen.now().durationMs)
+    }
+
+    @Test
+    fun aYouTubeVideoThatCanBeMovedInOrIsAsLongAsAskedIsntTakenForAnAd() {
+        allow()
+        fun video(actions: Long) = player(MusicService.YOUTUBE.packageName, "YouTube", "Song 2", "Blur", actions = actions, position = 5_000, duration = 120_000)
+            .also { ShadowMediaSessionManager.reset(); shadowOf(sessions).addController(it) }
+        // A short video, though the song is known longer: one that can be moved in is the video.
+        video(YOUTUBE_VIDEO)
+        val long = MusicMetadata("Song 2", "Blur", lengthMs = 253_000)
+        assertFalse(checkNotNull(followed(long).last()).ad)
+        // One that can't, as long as the song asked for, is the song.
+        video(YOUTUBE_AD)
+        val short = followed(long.copy(lengthMs = 121_000))
+        assertFalse(checkNotNull(short.last()).ad)
+        assertEquals(PlaybackClock(5_000, PLAYED_AT), checkNotNull(short.last()).clock)
+        // With no length known for it, e.g. from a YouTube link, an ad is still taken for the video, as Issue #1221 says for YouTube Music.
+        assertFalse(checkNotNull(followed(long.copy(lengthMs = null)).last()).ad)
+    }
+
+    /** Heard to play something else under the same name, as long as [lengthMs]. */
+    private fun MediaController.playsVideo(lengthMs: Long, position: Long, updated: Long, actions: Long) {
+        shadowOf(this).executeOnMetadataChanged(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, metadata?.getString(MediaMetadata.METADATA_KEY_TITLE))
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)).putLong(MediaMetadata.METADATA_KEY_DURATION, lengthMs).build())
+        shadowOf(this).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, position, 1f, updated).setActions(actions).build())
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
     fun anAdIsShorterThanTheLongestAdForASongNoShorterThanIt() {
         allow()
         val asked = MusicMetadata("Cross My Heart", "Jody Watley", lengthMs = 210_674)
@@ -1279,12 +1768,18 @@ class PlaybackTest {
         // Just before each song, YouTube Music says it's 0 long for a moment: the song, where it says.
         said(0)
         assertEquals(PlaybackClock(1_000, PLAYED_AT), checkNotNull(followed(asked).last()) { "Expected followed(asked).last() to be non-null" }.clock)
+        // Once it says a length, however short, that's the ad's, and the song is as long as asked.
+        said(1)
+        assertEquals(210_674L, playback.recording(asked)?.lengthMs)
         // As long as the longest ad, it's a version of the song, though a longer one played before.
         SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).of("Cross My Heart", "Jody Watley", 210_674)
         said(LONGEST_AD_MS)
         assertEquals(LONGEST_AD_MS, playback.recording(asked.copy(lengthMs = null))?.lengthMs)
         // And a song as long as the longest ad is longer than any.
         said(17_066)
+        assertEquals(LONGEST_AD_MS, playback.recording(asked.copy(lengthMs = LONGEST_AD_MS))?.lengthMs)
+        // However short it says it is, it's an ad.
+        said(1)
         assertEquals(LONGEST_AD_MS, playback.recording(asked.copy(lengthMs = LONGEST_AD_MS))?.lengthMs)
     }
 
@@ -1304,6 +1799,1676 @@ class PlaybackTest {
         val other = player("com.spotify.music", "Spotify", "Bizarre Love Triangle", "New Order", album = "Substance", duration = 120_000)
         shadowOf(sessions).addController(other)
         assertEquals(120_000L, playback.recording(MusicMetadata("Bizarre Love Triangle", "New Order"))?.lengthMs)
+    }
+
+    /**
+     * Spotify's session on a free plan, as the Samsung logged it with SessionLogCheck (Spotify 9.2.2, 2026-11-30): each song
+     * says it's no ad. A song can't be moved in or gone back from there.
+     */
+    private fun spotify(title: String, artist: String, album: String?, lengthMs: Long, ad: Boolean = false, position: Long = 0, at: Long = PLAYED_AT,
+        actions: Long = SPOTIFY_FREE_ACTIONS, id: String = "spotify:track:0000000000000000000000"): MediaController =
+        player("com.spotify.music", "Spotify", title, artist, actions = actions, at = at, album = album, position = position, duration = lengthMs).also {
+            shadowOf(it).setMetadata(MediaMetadata.Builder(it.metadata).putLong(ADVERTISEMENT, if (ad) 1 else 0)
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_ID, id).build())
+        }
+
+    /**
+     * An ad, as it said of one between two songs: it's one, by the advertiser, here made up, with the artist in the phone's
+     * language, no album, an ad's id, and nothing to do but pause it. Reports 119, 146, 154, 155 and 156 were such ads.
+     */
+    private fun spotifyAd(at: Long = PLAYED_AT) = spotify("Fake Brand", "Advertisement • 1 of 1", "", 25_056, ad = true, position = 105, at = at,
+        actions = SPOTIFY_AD_ACTIONS, id = "spotify:ad:00000000000000000000000000000000")
+
+    /** [controller] goes on to what [next] says, as Spotify does from a song to an ad and on. */
+    private fun MediaController.goesOnTo(next: MediaController) {
+        shadowOf(this).setMetadata(next.metadata)
+        shadowOf(this).setPlaybackState(next.playbackState)
+        shadowOf(this).executeOnMetadataChanged(next.metadata)
+        shadowOf(this).executeOnPlaybackStateChanged(next.playbackState)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun anAdSpotifyPlaysIsNoSong() {
+        allow()
+        sounding()
+        val ad = spotifyAd()
+        shadowOf(sessions).addController(ad)
+        // An app asked to play a song waits it out, as it's on its way there; another app plays no ad.
+        assertTrue(runBlocking { playback.adUpdates("com.spotify.music").first() })
+        assertFalse(runBlocking { playback.adUpdates("com.example.player").first() })
+        // Not shown, not looked up, not heard for a song, nor asked of the app as one.
+        assertNull(playback.nowPlaying())
+        assertEquals(WhatPlays.Ad("com.spotify.music"), playback.whatPlays())
+        assertNull(playback.playingUnnamed())
+        assertNull(playback.songForRecognition())
+        assertFalse(playback.playsHereWithoutSong())
+        assertNull(runBlocking { playback.plays("com.spotify.music").first() })
+        // Nor is it the song an earlier Crosstune took it for.
+        val named = MusicMetadata("Fake Brand", "Advertisement • 1 of 1")
+        assertNull(followed(named).last())
+        assertNull(playback.recording(named))
+        // Paused, it isn't on its way anywhere.
+        shadowOf(ad).setPlaybackState(PlaybackState.Builder(ad.playbackState).setState(PlaybackState.STATE_PAUSED, 105, 0f, PLAYED_AT).build())
+        assertFalse(runBlocking { playback.adUpdates("com.spotify.music").first() })
+    }
+
+    @Test
+    fun theSongAfterASpotifyAdIsFollowedFromItsStart() {
+        allow()
+        sounding()
+        val music = spotify("Harder, Better, Faster, Stronger", "Daft Punk", "Discovery", 224_000, position = 200_000)
+        shadowOf(sessions).addController(music)
+        val seen = offered()
+        val before = MusicMetadata("Harder, Better, Faster, Stronger", "Daft Punk")
+        val following = followed(before)
+        val ads = java.util.concurrent.CopyOnWriteArrayList<Boolean>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.adUpdates("com.spotify.music").collect { ads += it } }
+        assertEquals("Harder, Better, Faster, Stronger", seen.last()?.metadata?.title)
+        // The ad: nothing's offered, and the song before isn't followed into it.
+        music.goesOnTo(spotifyAd(at = PLAYED_AT + 24_000))
+        assertNull(seen.last())
+        assertNull(following.last())
+        assertEquals(listOf(false, true), ads)
+        // The song after it, from its start.
+        music.goesOnTo(spotify("Short Song", "Fake Band", "Fake Album", 31_000, position = 101, at = PLAYED_AT + 54_000))
+        val after = checkNotNull(seen.last()) { "Expected the song after the ad to be offered" }
+        assertEquals(MusicMetadata("Short Song", "Fake Band"), after.metadata.let { MusicMetadata(it.title, it.artist) })
+        assertEquals(101L, after.offsetMs)
+        assertEquals(PLAYED_AT + 54_000, after.startedAtMs)
+        assertEquals(PlaybackClock(101, PLAYED_AT + 54_000), checkNotNull(followed(MusicMetadata("Short Song", "Fake Band")).last()) { "Expected the song to be followed" }.clock)
+        assertEquals(listOf(false, true, false), ads)
+    }
+
+    /** [next]'s metadata alone, said by this session, as Spotify may say it a moment before its state. */
+    private fun MediaController.saysMetadataOf(next: MediaController) {
+        shadowOf(this).setMetadata(next.metadata)
+        shadowOf(this).executeOnMetadataChanged(next.metadata)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** [next]'s state alone, said by this session, as Spotify may say it a moment before its metadata. */
+    private fun MediaController.saysStateOf(next: MediaController) {
+        shadowOf(this).setPlaybackState(next.playbackState)
+        shadowOf(this).executeOnPlaybackStateChanged(next.playbackState)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** [controller] buffering where it is, [position], as Spotify's session says at the end of each song and ad. */
+    private fun MediaController.buffering(position: Long, at: Long): MediaController = also {
+        shadowOf(it).setPlaybackState(PlaybackState.Builder(it.playbackState).setState(PlaybackState.STATE_BUFFERING, position, 0f, at).build())
+    }
+
+    /**
+     * Spotify says an ad's metadata and its state apart, either first. The Samsung's log, read four times a second, saw
+     * each song and ad end buffering for about a second, then what came next say both within a quarter second; once,
+     * a state that plays came a quarter second before the ad's metadata. Whichever comes first, the ad is no song.
+     */
+    @Test
+    fun anAdsMetadataSaidBeforeItsStateIsNoSongAndTheSongAfterStartsAtItsOwn() {
+        allow()
+        sounding()
+        val before = MusicMetadata("Harder, Better, Faster, Stronger", "Daft Punk")
+        val after = MusicMetadata("Short Song", "Fake Band")
+        val music = spotify(before.title, before.artist, "Discovery", 224_000).buffering(223_000, PLAYED_AT + 23_000)
+        shadowOf(sessions).addController(music)
+        val seen = offered()
+        val following = followed(before)
+        // The ad's name, with the song's state: no song, and the song before isn't followed into it.
+        val ad = spotifyAd(at = PLAYED_AT + 24_000)
+        music.saysMetadataOf(ad)
+        assertNull(seen.last())
+        assertNull(following.last())
+        music.saysStateOf(ad)
+        assertNull(seen.last())
+        assertNull(following.last())
+        // The next song's name, with the ad's state at its end: not shown till it plays. Followed meanwhile, it's where
+        // the ad stopped, paused, as any song is where the one before stopped till its own state comes.
+        music.saysStateOf(spotifyAd().buffering(24_059, PLAYED_AT + 48_000))
+        val followingAfter = followed(after)
+        val next = spotify(after.title, after.artist, "Fake Album", 31_000, position = 101, at = PLAYED_AT + 54_000)
+        music.saysMetadataOf(next)
+        assertNull(seen.last())
+        assertEquals(PlaybackClock(24_059, PLAYED_AT + 48_000, playing = false), followingAfter.last()?.clock)
+        music.saysStateOf(next)
+        assertEquals(101L, seen.last()?.offsetMs)
+        assertEquals(PlaybackClock(101, PLAYED_AT + 54_000), followingAfter.last()?.clock)
+    }
+
+    @Test
+    fun anAdsStateSaidBeforeItsMetadataIsNoSongAndTheSongAfterStartsAtItsOwn() {
+        allow()
+        sounding()
+        val before = MusicMetadata("Harder, Better, Faster, Stronger", "Daft Punk")
+        val after = MusicMetadata("Short Song", "Fake Band")
+        val music = spotify(before.title, before.artist, "Discovery", 224_000).buffering(223_000, PLAYED_AT + 23_000)
+        shadowOf(sessions).addController(music)
+        val seen = offered()
+        val following = followed(before)
+        // The ad's state, with the song's name: still the song, where the ad is, as any song is when the next one's
+        // state comes first. Then the ad's name: no song.
+        val ad = spotifyAd(at = PLAYED_AT + 24_000)
+        music.saysStateOf(ad)
+        assertEquals(before.title, seen.last()?.metadata?.title)
+        assertEquals(PlaybackClock(105, PLAYED_AT + 24_000), following.last()?.clock)
+        music.saysMetadataOf(ad)
+        assertNull(seen.last())
+        assertNull(following.last())
+        // The next song's state, with the ad's name: no song yet. Then its name: the song, from its start.
+        music.saysStateOf(spotifyAd().buffering(24_059, PLAYED_AT + 48_000))
+        val followingAfter = followed(after)
+        val next = spotify(after.title, after.artist, "Fake Album", 31_000, position = 101, at = PLAYED_AT + 54_000)
+        music.saysStateOf(next)
+        assertNull(seen.last())
+        assertNull(followingAfter.last())
+        music.saysMetadataOf(next)
+        assertEquals(101L, seen.last()?.offsetMs)
+        assertEquals(PlaybackClock(101, PLAYED_AT + 54_000), followingAfter.last()?.clock)
+    }
+
+    @Test
+    fun aMarkIsNotBelievedFromTheYouTubeApps() {
+        allow()
+        sounding()
+        val lengths = SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+        lengths.of("It's Raining Men", "The Weather Girls", 325_474)
+        // Should YouTube Music mark its ad, played under the next song's name, the song is still what plays, under an ad.
+        val music = player("com.google.android.apps.youtube.music", "YouTube Music", "It's Raining Men", "The Weather Girls", album = "Success",
+            position = 5_000, duration = 15_069)
+        shadowOf(music).setMetadata(MediaMetadata.Builder(music.metadata).putLong(ADVERTISEMENT, 1).build())
+        shadowOf(sessions).addController(music)
+        val raining = MusicMetadata("It's Raining Men", "The Weather Girls")
+        val seen = checkNotNull(followed(raining).last()) { "Expected the song to be followed under the ad" }
+        assertTrue(seen.ad)
+        assertEquals(325_474L, seen.durationMs)
+        assertTrue(checkNotNull(playback.nowPlaying()) { "Expected the song to be shown under the ad" }.ad)
+        assertTrue(playback.whatPlays() is WhatPlays.Named)
+        // Nor from YouTube, whose video is what plays.
+        ShadowMediaSessionManager.reset()
+        val video = player("com.google.android.youtube", "YouTube", "Fake Song", "Fake Band", album = "Fake Album", duration = 200_000)
+        shadowOf(video).setMetadata(MediaMetadata.Builder(video.metadata).putLong(ADVERTISEMENT, 1).build())
+        shadowOf(sessions).addController(video)
+        assertEquals("Fake Song", playback.nowPlaying()?.metadata?.title)
+        assertEquals("Fake Song", runBlocking { playback.plays("com.google.android.youtube").first() }?.song?.title)
+    }
+
+    @Test
+    fun noSongIsTakenForAnAdButOneMarkedSo() {
+        allow()
+        sounding()
+        fun said(controller: MediaController): WhatPlays? {
+            ShadowMediaSessionManager.reset()
+            shadowOf(sessions).addController(controller)
+            return playback.whatPlays()
+        }
+        // A song as short as an ad, said by Spotify as no ad, or by an app that doesn't say.
+        assertTrue(said(spotify("Short Song", "Fake Band", "Fake Album", 25_056)) is WhatPlays.Named)
+        assertTrue(said(player("com.example.player", "Fake Player", "Short Song", "Fake Band", album = "Fake Album", duration = 25_056)) is WhatPlays.Named)
+        // A podcast's episode, with no album, and a song with no artist, which is named by ear.
+        assertTrue(said(spotify("Episode 12", "Fake Show", "", 3_600_000, id = "spotify:episode:0000000000000000000000")) is WhatPlays.Named)
+        assertTrue(said(spotify("Fake Song", "", "", 200_000)) is WhatPlays.Nameless)
+        // A song in another app plays before an ad.
+        ShadowMediaSessionManager.reset()
+        shadowOf(sessions).addController(spotifyAd(at = PLAYED_AT + 5))
+        shadowOf(sessions).addController(player("com.example.player", "Fake Player", "Short Song", "Fake Band", album = "Fake Album", duration = 25_056))
+        assertEquals("Short Song", (playback.whatPlays() as? WhatPlays.Named)?.song?.metadata?.title)
+    }
+
+    /**
+     * Free YouTube Music's session as a phone recorded it (the Samsung, 2026-11-26): what it [says] and where it [isAt],
+     * each with the phone's own numbers, in the order and at the pace they came.
+     */
+    private fun youTubeMusic(title: String, artist: String, lengthMs: Long, updated: Long, item: Long, state: Int = PlaybackState.STATE_PLAYING): MediaController =
+        player(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music", title, artist, album = "", duration = lengthMs).also {
+            shadowOf(it).setPlaybackState(recorded(state, updated, item, 0))
+            shadowOf(sessions).addController(it)
+        }
+
+    private fun recorded(state: Int, updated: Long, item: Long, position: Long) =
+        PlaybackState.Builder().setState(state, position, 1f, updated).setActions(2_600_887).setActiveQueueItemId(item).build()
+
+    private fun MediaController.says(title: String, artist: String, lengthMs: Long, afterMs: Long = 0) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(afterMs))
+        shadowOf(this).executeOnMetadataChanged(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, artist).putString(MediaMetadata.METADATA_KEY_ALBUM, "")
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, lengthMs).build())
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** Heard to say where it is. */
+    private fun MediaController.isAt(state: Int, updated: Long, item: Long, position: Long = 0, afterMs: Long = 0) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(afterMs))
+        shadowOf(this).executeOnPlaybackStateChanged(recorded(state, updated, item, position))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun MutableList<Following?>.now(): Following = checkNotNull(last()) { "Expected the song to be followed" }
+
+    /** When what plays on this clock was at its start. */
+    private fun PlaybackClock.startedAt(): Long = atMs - positionMs
+
+    /** The lengths kept for a song, read again from where they're kept. */
+    private fun keptLengths(title: String, artist: String) =
+        SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).known(title, artist)
+
+    /**
+     * A phone's Android, asked where a session is. For one that plays, it answers with where that's got to by then, as
+     * if said just then, and never with what the app said. Each time it's asked is a moment after the last. Robolectric's
+     * own answers with what the app said, which no phone does.
+     */
+    @Implements(MediaController::class)
+    class AnsweredByNow : ShadowMediaController() {
+        @Implementation
+        override fun getPlaybackState(): PlaybackState? {
+            val said = super.getPlaybackState()
+            if (said == null || said.state != PlaybackState.STATE_PLAYING) return said
+            phone = maxOf(phone, said.lastPositionUpdateTime) + 1
+            return PlaybackState.Builder(said).setState(said.state, said.position + phone - said.lastPositionUpdateTime, said.playbackSpeed, phone).build()
+        }
+
+        companion object {
+            /** The phone's clock when it was last asked, as its sessions count it. */
+            var phone = 0L
+        }
+    }
+
+    @Test
+    fun whenAnAdEndsTheSongStartsOverFromWhereYouTubeMusicSaysItPlays() {
+        allow()
+        // Played before, so its ads are known by its length. Two play before it now, 22.8 and 10.1 s long.
+        SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).of("Waka Waka", "Shakira", 210_721)
+        val music = youTubeMusic("Waka Waka", "Shakira", 22_762, updated = 1_613_530_296, item = 26)
+        val seen = followed(MusicMetadata("Waka Waka", "Shakira"))
+        assertEquals(PlaybackClock(0, 1_613_530_296, playing = false), seen.now().clock)
+        assertTrue(seen.now().ad)
+        // The first ad ends: it says it's at the start, how long the next ad is, then stops to load it and plays.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_553_078, 26, afterMs = 21_782)
+        music.says("Waka Waka", "Shakira", 10_077, afterMs = 57)
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_613_553_339, 26, afterMs = 205)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_553_340, 26, afterMs = 3)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_553_340, 26, afterMs = 1)
+        music.says("Waka Waka", "Shakira", 10_077, afterMs = 35)
+        assertTrue(seen.now().ad)
+        // The second ends the same way, into the song. It's said to play still, so it plays: one that only had its
+        // length put right would say the same.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_563_599, 26, afterMs = 10_222)
+        music.says("Waka Waka", "Shakira", 210_721, afterMs = 87)
+        assertEquals(PlaybackClock(0, 1_613_563_599), seen.now().clock)
+        assertFalse(seen.now().ad)
+        // Then it stops to load the song. That's no stop of the song's: it waits at its start, as under the ad.
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_613_563_857, 26, afterMs = 169)
+        assertEquals(PlaybackClock(0, 1_613_563_857, playing = false), seen.now().clock)
+        assertTrue(seen.now().ad)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_563_859, 26, afterMs = 1)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_563_859, 26)
+        music.says("Waka Waka", "Shakira", 210_721, afterMs = 93)
+        // The song's clock starts where YouTube Music says it plays, not a quarter of a second before, where the ad left off.
+        assertEquals(PlaybackClock(0, 1_613_563_859), seen.now().clock)
+        assertFalse(seen.now().ad)
+        assertEquals(210_721L, seen.now().durationMs)
+        // It never stopped other than under an ad or to load: a stop of its own is what YouTube Music is brought back for.
+        assertTrue(seen.filterNotNull().none { it.ad == it.clock.playing })
+        assertEquals(listOf(210_721L), keptLengths("Waka Waka", "Shakira"))
+        // Long after, the song's still where that clock has it.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        assertEquals(PlaybackClock(0, 1_613_563_859), seen.now().clock)
+    }
+
+    @Test
+    fun anAdsLengthIsDroppedOnceItEndsWithOnlyTheHomeScreenOpen() {
+        allow()
+        sounding()
+        // The second ad of the Samsung's recording in anAdsEndIsSeenThoughNoScreenHeardWhoSingsTheSong, with no lyrics open: only the bar
+        // at the bottom shows what plays. YouTube Music says the song's length, then where it is, and nothing after.
+        val title = "Mr. Brightside (Official Music Video)"
+        val music = youTubeMusic(title, "The Killers", 13_049, updated = 1_643_574_237, item = 26)
+        offered()
+        music.isAt(PlaybackState.STATE_PLAYING, 1_643_587_435, 26, afterMs = 13_198)
+        music.says(title, "The Killers", 227_601, afterMs = 60)
+        repeat(3) { music.isAt(PlaybackState.STATE_PLAYING, 1_643_588_234, 26, afterMs = if (it == 0) 739 else 1) }
+        // Where it says it is shows the ad's over, so its length isn't kept as one of the song's.
+        assertEquals(listOf(227_601L), keptLengths(title, "The Killers"))
+    }
+
+    @Test
+    fun anAdOnASongsFirstPlayIsDroppedOnceItEnds() {
+        allow()
+        sounding()
+        // A link opened for the first time: nothing says how long the song is, and an ad starts just as a song does.
+        val music = youTubeMusic("Bohemian Rhapsody (Digital Remaster)", "Queen", 15_061, updated = 1_613_334_471, item = -1)
+        val rhapsody = MusicMetadata("Bohemian Rhapsody (Digital Remaster)", "Queen")
+        val seen = followed(rhapsody)
+        val shown = offered()
+        // So the first ad, 15 s long, is taken for the song while it plays.
+        assertEquals(PlaybackClock(0, 1_613_334_471), seen.now().clock)
+        assertFalse(seen.now().ad)
+        assertEquals(15_061L, seen.now().durationMs)
+        assertEquals(listOf(15_061L), keptLengths("Bohemian Rhapsody (Digital Remaster)", "Queen"))
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_334_571, 76, afterMs = 1_100)
+        // The length changes first. Until the second start is confirmed, the first length is still kept.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_349_656, 76, afterMs = 14_085)
+        music.says("Bohemian Rhapsody (Digital Remaster)", "Queen", 20_131, afterMs = 69)
+        assertEquals(PlaybackClock(0, 1_613_349_656), seen.now().clock)
+        assertFalse(seen.now().ad)
+        assertEquals(listOf(15_061L, 20_131L), keptLengths("Bohemian Rhapsody (Digital Remaster)", "Queen"))
+        assertFalse(checkNotNull(shown.last()) { "Expected what plays to be shown" }.ad)
+        // What follows stops to load, which is followed as an ad's wait, not as a song stopped.
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_613_349_924, 76, afterMs = 202)
+        assertEquals(PlaybackClock(0, 1_613_349_924, playing = false), seen.now().clock)
+        assertTrue(seen.now().ad)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_349_926, 76, afterMs = 3)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_349_926, 76, afterMs = 4)
+        music.says("Bohemian Rhapsody (Digital Remaster)", "Queen", 20_131, afterMs = 11)
+        // Nothing tells the second ad from a song either, so it's followed from its own start.
+        assertEquals(PlaybackClock(0, 1_613_349_926), seen.now().clock)
+        assertFalse(seen.now().ad)
+        assertFalse(checkNotNull(shown.last()) { "Expected what plays to be shown" }.ad)
+        // Then the song, 5:59 long: it starts over from where YouTube Music says it plays, as long as it is.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_370_251, 76, afterMs = 20_308)
+        music.says("Bohemian Rhapsody (Digital Remaster)", "Queen", 359_491, afterMs = 59)
+        assertFalse(seen.now().ad)
+        assertEquals(359_491L, seen.now().durationMs)
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_613_370_525, 76, afterMs = 215)
+        assertEquals(PlaybackClock(0, 1_613_370_525, playing = false), seen.now().clock)
+        assertTrue(seen.now().ad)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_370_527, 76, afterMs = 4)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_370_527, 76, afterMs = 2)
+        music.says("Bohemian Rhapsody (Digital Remaster)", "Queen", 359_491, afterMs = 57)
+        assertEquals(PlaybackClock(0, 1_613_370_527), seen.now().clock)
+        assertFalse(seen.now().ad)
+        assertEquals(359_491L, seen.now().durationMs)
+        assertFalse(checkNotNull(shown.last()) { "Expected what plays to be shown" }.ad)
+        // Neither ad's length is kept as one of the song's, and no stop was seen that wasn't an ad's.
+        assertEquals(listOf(359_491L), keptLengths("Bohemian Rhapsody (Digital Remaster)", "Queen"))
+        assertTrue(seen.filterNotNull().none { it.ad == it.clock.playing })
+    }
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aSongStartsOverAfterItsAdsOnAPhoneThatAnswersWhereItIsByNow() {
+        allow()
+        // A first play on the Samsung, 2026-11-26: two ads, 23.3 and 26.7 s long, then the song, 4:04 long.
+        AnsweredByNow.phone = 1_640_857_608
+        val music = youTubeMusic("Take On Me", "a-ha", 23_266, updated = 1_640_856_189, item = 1)
+        val seen = followed(MusicMetadata("Take On Me", "a-ha"))
+        assertEquals(1_640_856_189, seen.now().clock.startedAt())
+        // The first ad ends into the second. Asked where it is as its new length comes, 0.15 s on, the phone answers as
+        // of then, and again a moment later as of that: no answer is the app's own word, so none tells what's new.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_640_879_556, 1, afterMs = 21_948)
+        AnsweredByNow.phone = 1_640_879_707
+        music.says("Take On Me", "a-ha", 26_730, afterMs = 101)
+        assertEquals(1_640_879_556, seen.now().clock.startedAt())
+        assertTrue(seen.now().clock.playing)
+        // One that loads is answered as it said so itself, and that's the wait of an ad that ends.
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_640_880_148, 1, afterMs = 441)
+        assertEquals(PlaybackClock(0, 1_640_880_148, playing = false), seen.now().clock)
+        assertTrue(seen.now().ad)
+        // Then it says it plays, twice, and the second ad is followed from there.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_640_880_149, 1, afterMs = 1)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_640_880_149, 1, afterMs = 1)
+        music.says("Take On Me", "a-ha", 26_730, afterMs = 50)
+        assertEquals(1_640_880_149, seen.now().clock.startedAt())
+        assertFalse(seen.now().ad)
+        // The second ad ends into the song the same way.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_640_907_009, 1, afterMs = 26_860)
+        AnsweredByNow.phone = 1_640_907_157
+        music.says("Take On Me", "a-ha", 244_018, afterMs = 68)
+        assertEquals(1_640_907_009, seen.now().clock.startedAt())
+        assertTrue(seen.now().clock.playing)
+        assertEquals(244_018L, seen.now().durationMs)
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_640_907_323, 1, afterMs = 249)
+        assertEquals(PlaybackClock(0, 1_640_907_323, playing = false), seen.now().clock)
+        assertTrue(seen.now().ad)
+        // The song's clock is its own: it started where YouTube Music said it plays, 0.3 s after the ad's last word.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_640_907_324, 1, afterMs = 1)
+        assertEquals(1_640_907_324, seen.now().clock.startedAt())
+        assertFalse(seen.now().ad)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_640_907_326, 1, afterMs = 1)
+        music.says("Take On Me", "a-ha", 244_018, afterMs = 44)
+        // Once PLAYING closes the window, the ordinary steady clock keeps the start 2 ms earlier.
+        assertEquals(1_640_907_324, seen.now().clock.startedAt())
+        assertFalse(seen.now().ad)
+        assertEquals(244_018L, seen.now().durationMs)
+        // It never stopped other than to load after an ad, and neither ad's length is kept as one of the song's.
+        assertTrue(seen.filterNotNull().none { it.ad == it.clock.playing })
+        assertEquals(listOf(244_018L), keptLengths("Take On Me", "a-ha"))
+    }
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aSongsClockIsItsOwnAfterItsAdThoughNoScreenHearsItSayItPlays() {
+        allow()
+        // On the Samsung, 2026-11-26: a 30 s ad before a song that came up next, with no stop to load the song.
+        val music = youTubeMusic("Charmless Man", "Blur", 30_069, updated = 1_641_909_859, item = 27)
+        val seen = followed(MusicMetadata("Charmless Man", "Blur"))
+        music.isAt(PlaybackState.STATE_PLAYING, 1_641_939_993, 27, afterMs = 30_134)
+        AnsweredByNow.phone = 1_641_940_028
+        music.says("Charmless Man", "Blur", 214_064, afterMs = 106)
+        assertEquals(1_641_939_993, seen.now().clock.startedAt())
+        assertEquals(214_064L, seen.now().durationMs)
+        // Half a second on, YouTube Music says the song plays from its start. No screen heard it there: each started
+        // to watch again as the length changed, and what's said meanwhile is lost. Only asking tells, when the time
+        // the song has to start is up.
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, 1_641_940_586, 27, 0))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS - 1))
+        assertEquals(1_641_939_993, seen.now().clock.startedAt())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals(1_641_940_586, seen.now().clock.startedAt())
+        // It played all along, and was never shown as an ad.
+        assertTrue(seen.filterNotNull().all { it.clock.playing && !it.ad })
+        assertEquals(listOf(214_064L), keptLengths("Charmless Man", "Blur"))
+        // From then on its clock is kept steady as any song's: said again a moment behind, it's where it was.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_641_941_086, 27, afterMs = 5_000)
+        assertEquals(1_641_940_586, seen.now().clock.startedAt())
+    }
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowerOpenedDuringAnAdEndDoesNotTeachALateClock() {
+        allow()
+        val music = youTubeMusic("Charmless Man", "Blur", 30_069, updated = 1_641_909_859, item = 27)
+        val song = MusicMetadata("Charmless Man", "Blur")
+        followed(song)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_641_939_993, 27, afterMs = 30_134)
+        AnsweredByNow.phone = 1_641_940_028
+        music.says("Charmless Man", "Blur", 214_064, afterMs = 106)
+        val second = followed(song)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, 1_641_940_586, 27, 0))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        val third = followed(song)
+        assertEquals(1_641_940_586, second.now().clock.startedAt())
+        assertEquals(1_641_940_586, third.now().clock.startedAt())
+    }
+
+    @Test
+    fun aPositionReadDuringAnAdEndDoesNotTeachTheAdsClock() {
+        allow()
+        val music = youTubeMusic("Charmless Man", "Blur", 30_069, updated = NOW - 30_069, item = 27)
+        val song = MusicMetadata("Charmless Man", "Blur")
+        followed(song)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27)
+        music.says("Charmless Man", "Blur", 214_064)
+        val second = followed(song)
+        collecting.first().cancel()
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW + 500, 27, 0))
+        shadowOf(music).callbacks.toList().forEach { it.onQueueChanged(mutableListOf()) }
+        assertEquals(NOW, second.now().clock.startedAt())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        val third = followed(song)
+        assertEquals(NOW + 500, third.now().clock.startedAt())
+    }
+
+    @Test
+    fun anEarlyPositionReadDoesNotHideTheLostRestartAtWindowEnd() {
+        allow()
+        val music = youTubeMusic("Charmless Man", "Blur", 30_069, updated = NOW - 30_069, item = 27)
+        val seen = followed(MusicMetadata("Charmless Man", "Blur"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27)
+        music.says("Charmless Man", "Blur", 214_064)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW + 500, 27, 0))
+        shadowOf(music).callbacks.toList().forEach { it.onQueueChanged(mutableListOf()) }
+        assertEquals(NOW, seen.now().clock.startedAt())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        assertEquals(NOW + 500, seen.now().clock.startedAt())
+    }
+
+    @Test
+    fun aFollowerOpenedInTheWindowRetakesTheClockWhenTheWindowEnds() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val song = MusicMetadata("Faded", "Alan Walker")
+        followed(song)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says("Faded", "Alan Walker", 40_000)
+        val second = followed(song)
+        collecting.first().cancel()
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW + 500, 26, 100))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        assertEquals(100L, second.now().clock.positionAt(NOW + 500))
+    }
+
+    @Test
+    fun anUnchangedStartDoesNotRetakeAnotherSessionsClockCorrection() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val first = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says("Faded", "Alan Walker", 40_000)
+        val other = youTubeMusic("Alone", "Alan Walker", 60_000, updated = NOW - 500, item = 27)
+        val second = followed(MusicMetadata("Alone", "Alan Walker"))
+        other.isAt(PlaybackState.STATE_PLAYING, NOW, 27)
+        assertEquals(500L, second.now().clock.positionAt(NOW))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        assertEquals(0L, first.now().clock.positionAt(NOW))
+    }
+
+    @Test
+    fun aFollowerOpenedDuringAnAdEndLearnsALaterLateClock() {
+        allow()
+        val music = youTubeMusic("Charmless Man", "Blur", 30_069, updated = NOW - 30_069, item = 27)
+        val song = MusicMetadata("Charmless Man", "Blur")
+        followed(song)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27)
+        music.says("Charmless Man", "Blur", 214_064)
+        val second = followed(song)
+        collecting.first().cancel()
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW + 593, 27, 0))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        assertEquals(NOW + 593, second.now().clock.startedAt())
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 1_093, 27)
+        assertEquals(NOW + 593, second.now().clock.startedAt())
+        val third = followed(song)
+        assertEquals(NOW + 593, third.now().clock.startedAt())
+    }
+
+    @Test
+    fun aFollowerThatHeardNeitherAdEndStillTakesTheSongsOwnStart() {
+        allow()
+        // Issue #1291: paused just in, it's followed here; another screen alone hears two ads end before the song.
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26, state = PlaybackState.STATE_PAUSED)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PAUSED, NOW, 26, 300))
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        assertEquals(PlaybackClock(300, NOW, playing = false), seen.now().clock)
+        val here = followers(music)
+        followed(MusicMetadata("Alone", "Alan Walker"))
+        val elsewhere = followers(music).filter { it !in here }
+        fun heardElsewhere(at: Long, position: Long = 0) {
+            val state = recorded(PlaybackState.STATE_PLAYING, at, 26, position)
+            shadowOf(music).setPlaybackState(state)
+            elsewhere.forEach { it.onPlaybackStateChanged(state) }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        fun saidElsewhere(lengthMs: Long) {
+            val metadata = MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Faded")
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, "Alan Walker").putString(MediaMetadata.METADATA_KEY_ALBUM, "")
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, lengthMs).build()
+            shadowOf(music).setMetadata(metadata)
+            elsewhere.forEach { it.onMetadataChanged(metadata) }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        heardElsewhere(NOW + 1_000, position = 300)
+        // The first ad ends: at its start again, the next one's length, then its own start half a second on.
+        heardElsewhere(NOW + 20_700)
+        saidElsewhere(40_000)
+        heardElsewhere(NOW + 21_200)
+        // The second ends into the song the same way.
+        heardElsewhere(NOW + 61_200)
+        saidElsewhere(200_000)
+        heardElsewhere(NOW + 61_700)
+        assertTrue(seen.now().clock == PlaybackClock(300, NOW, playing = false))
+        // Then this screen hears it play: from the song's start, not from where it was paused, as it would if two ends
+        // looked like none.
+        here.forEach { it.onPlaybackStateChanged(music.playbackState) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PlaybackClock(0, NOW + 61_700), seen.now().clock)
+    }
+
+    @Test
+    fun anotherSessionsAdEndIsTakenOnlyOnceItsOwnWaitIsOver() {
+        allow()
+        // Issue #1291: two sessions' ads end half a second apart, so each waits till its own time is up.
+        val faded = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val alone = youTubeMusic("Alone", "Alan Walker", 20_000, updated = NOW - 19_500, item = 27)
+        val seen = followed(MusicMetadata("Alone", "Alan Walker"))
+        faded.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        faded.says("Faded", "Alan Walker", 40_000)
+        alone.isAt(PlaybackState.STATE_PLAYING, NOW + 500, 27, afterMs = 500)
+        alone.says("Alone", "Alan Walker", 40_000)
+        assertEquals(NOW + 500, seen.now().clock.startedAt())
+        // The song's own start, half a second on, that only asking tells.
+        shadowOf(alone).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 27, 0))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS - 500))
+        assertEquals(NOW + 500, seen.now().clock.startedAt())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertEquals(NOW + 1_000, seen.now().clock.startedAt())
+    }
+
+    @Test
+    fun makingRoomForASongKeepsTheOthersLengthsForgettable() {
+        // Issue #1291: the oldest song goes to make room; a length YouTube Music alone said of another can still turn out an ad's.
+        val lengths = SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+        repeat(501) { lengths.of("Song $it", "Band", 200_000, "music") }
+        assertTrue(lengths.known("Song 0", "Band").isEmpty())
+        lengths.forget("Song 1", "Band", 200_000, "music")
+        assertTrue(lengths.known("Song 1", "Band").isEmpty())
+    }
+
+    @Test
+    fun anAdThatEndsWithNoStopToLoadIsFollowedFromWhereYouTubeMusicSaysNext() {
+        allow()
+        // On the Samsung, 2026-11-26: a 10 s ad into a 13 s one, with no stop to load between them.
+        val music = youTubeMusic("Together Forever (2022 Remaster)", "Rick Astley", 10_077, updated = 1_641_478_893, item = 3)
+        val seen = followed(MusicMetadata("Together Forever (2022 Remaster)", "Rick Astley"))
+        music.isAt(PlaybackState.STATE_PLAYING, 1_641_489_105, 3, afterMs = 9_312)
+        music.says("Together Forever (2022 Remaster)", "Rick Astley", 13_056, afterMs = 58)
+        repeat(3) { music.isAt(PlaybackState.STATE_PLAYING, 1_641_489_639, 3, afterMs = if (it == 0) 476 else 4) }
+        music.says("Together Forever (2022 Remaster)", "Rick Astley", 13_056, afterMs = 15)
+        // Half a second behind the first ad's last word, that's where the second started.
+        assertEquals(PlaybackClock(0, 1_641_489_639), seen.now().clock)
+        assertEquals(13_056L, seen.now().durationMs)
+        assertTrue(seen.filterNotNull().all { it.clock.playing && !it.ad })
+        // No clock of YouTube Music's fell behind there: a song picked up later is where it says.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        assertEquals(PlaybackClock(0, 1_641_489_639), followed(MusicMetadata("Together Forever (2022 Remaster)", "Rick Astley")).now().clock)
+    }
+
+    @Test
+    fun anAdsEndIsSeenThoughNoScreenHeardWhoSingsTheSong() {
+        allow()
+        // On the Samsung, 2026-11-26: a song's first play, with a 23 s ad and a 13 s one before it. YouTube Music
+        // names the song with nobody singing it, then says where in its queue it is.
+        val title = "Mr. Brightside (Official Music Video)"
+        val music = youTubeMusic(title, "", 23_219, updated = 1_643_550_344, item = -1)
+        followed(MusicMetadata(title, "The Killers"))
+        music.isAt(PlaybackState.STATE_PLAYING, 1_643_550_716, 26, position = 193, afterMs = 372)
+        // A tenth of a second on it says who sings it. No screen heard that: each started to watch again as the
+        // app's sessions changed, and what's said meanwhile is lost. One that watches again asks.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(105))
+        shadowOf(music).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "The Killers").putString(MediaMetadata.METADATA_KEY_ALBUM, "")
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, 23_219).build())
+        val seen = followed(MusicMetadata(title, "The Killers"))
+        // The first ad ends into the second, with no stop to load it, which starts half a second behind.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_643_573_716, 26, afterMs = 22_895)
+        music.says(title, "The Killers", 13_049, afterMs = 67)
+        repeat(3) { music.isAt(PlaybackState.STATE_PLAYING, 1_643_574_237, 26, afterMs = if (it == 0) 460 else 1) }
+        music.says(title, "The Killers", 13_049, afterMs = 35)
+        assertEquals(PlaybackClock(0, 1_643_574_237), seen.now().clock)
+        assertEquals(listOf(13_049L), keptLengths(title, "The Killers"))
+        // The second ends into the song the same way, most of a second behind.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_643_587_435, 26, afterMs = 13_198)
+        music.says(title, "The Killers", 227_601, afterMs = 60)
+        repeat(3) { music.isAt(PlaybackState.STATE_PLAYING, 1_643_588_234, 26, afterMs = if (it == 0) 739 else 1) }
+        assertEquals(PlaybackClock(0, 1_643_588_234), seen.now().clock)
+        assertEquals(227_601L, seen.now().durationMs)
+        assertEquals(listOf(227_601L), keptLengths(title, "The Killers"))
+        // No clock of YouTube Music's fell behind at either end: a screen that follows later is where it says.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        assertEquals(PlaybackClock(0, 1_643_588_234), followed(MusicMetadata(title, "The Killers")).now().clock)
+    }
+
+    @Test
+    fun aSeekAReplayAndTheNextSongAreNoAdsEnd() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 212_532, updated = 1_613_451_644, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        // Moved to 1:46, it says so three times.
+        repeat(3) { music.isAt(PlaybackState.STATE_PLAYING, 1_613_465_902, 26, position = 106_266, afterMs = if (it == 0) 13_259 else 2) }
+        assertEquals(PlaybackClock(106_266, 1_613_465_902), seen.now().clock)
+        // Played again from the start: at 0 on the same item, with nothing said of the song and no stop to load it.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_470_073, 26, afterMs = 4_326)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_470_236, 26, afterMs = 1)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_470_237, 26, afterMs = 1)
+        assertEquals(PlaybackClock(0, 1_613_470_073), seen.now().clock)
+        // The next song is another item, 0 long for a moment, then as long as it is.
+        val next = followed(MusicMetadata("Tokyo Drift x Satisfaction", "Aviral kapasia"))
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_474_459, 27, afterMs = 4_232)
+        music.isAt(PlaybackState.STATE_PAUSED, 1_613_474_460, 27, afterMs = 5)
+        music.says("Tokyo Drift x Satisfaction (Official Video)", "Aviral kapasia", 0, afterMs = 70)
+        music.says("Tokyo Drift x Satisfaction (Official Video)", "Aviral kapasia", 151_208, afterMs = 119)
+        music.says("Tokyo Drift x Satisfaction (Official Video)", "Aviral kapasia", 151_208, afterMs = 87)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_474_738, 27, afterMs = 711)
+        assertEquals(PlaybackClock(0, 1_613_474_738), next.now().clock)
+        assertEquals(151_208L, next.now().durationMs)
+        assertTrue((seen + next).filterNotNull().none { it.ad })
+        assertEquals(listOf(212_532L), keptLengths("Faded", "Alan Walker"))
+        assertEquals(listOf(151_208L), keptLengths("Tokyo Drift x Satisfaction (Official Video)", "Aviral kapasia"))
+    }
+
+    @Test
+    fun aSongSaidNoLengthForAMomentIsNoAdsEnd() {
+        allow()
+        // Opened again on the song it was left on, YouTube Music says it's 0 long, then as long as it was.
+        val music = youTubeMusic("Perfect", "Ed Sheeran", 281_890, updated = 1_613_420_402, item = -1, state = PlaybackState.STATE_PAUSED)
+        val seen = followed(MusicMetadata("Perfect", "Ed Sheeran"))
+        music.says("Perfect", "Ed Sheeran", 0, afterMs = 45)
+        music.says("Perfect", "Ed Sheeran", 281_890, afterMs = 200)
+        assertFalse(seen.now().ad)
+        assertEquals(listOf(281_890L), keptLengths("Perfect", "Ed Sheeran"))
+    }
+
+    @Test
+    fun onlyAnotherLengthForTheSameItemOfYouTubeMusicIsAnAdsEnd() {
+        allow()
+        // An ad's end shows in a stop to load right after it: an ad's wait then, and a stop of the song's own otherwise.
+        // A second longer or shorter, it's the same song still.
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = 1_613_451_644, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_471_644, 26)
+        music.says("Faded", "Alan Walker", 20_000 + SteadyLengths.SAME_MS)
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_613_471_700, 26)
+        assertFalse(seen.now().clock.playing)
+        assertFalse(seen.now().ad)
+        // At the next end, the larger length change and restart are an ad transition.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_471_750, 26)
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_613_493_250, 26)
+        music.says("Faded", "Alan Walker", 20_001 + 2 * SteadyLengths.SAME_MS)
+        assertTrue(seen.now().ad)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_493_250, 26)
+        assertFalse(seen.now().ad)
+        // Another item by the same name, as another take of the song queued after it, is the next song.
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_613_493_300, 27, afterMs = AD_END_MS)
+        music.says("Faded", "Alan Walker", 212_532)
+        assertFalse(seen.now().ad)
+        // And said by another singer, or by another name, it's another song.
+        val sung = followed(MusicMetadata("Faded", "Alan Walker & Iselin Solheim"))
+        music.says("Faded", "Alan Walker & Iselin Solheim", 180_000)
+        assertFalse(sung.now().ad)
+        val alone = followed(MusicMetadata("Alone", "Alan Walker & Iselin Solheim"))
+        music.says("Alone", "Alan Walker & Iselin Solheim", 160_000)
+        assertFalse(alone.now().ad)
+        // A change while the new item's still loading isn't an ad.
+        music.says("Alone", "Alan Walker & Iselin Solheim", 200_000)
+        assertFalse(alone.now().ad)
+        // Another app's ads never play under a song's name: a new length there is the song's own.
+        val other = player("com.spotify.music", "Spotify", "Bizarre Love Triangle", "New Order", album = "Substance", duration = 120_000)
+        shadowOf(other).setPlaybackState(recorded(PlaybackState.STATE_BUFFERING, 1_613_451_900, 7, 0))
+        shadowOf(sessions).addController(other)
+        val triangle = followed(MusicMetadata("Bizarre Love Triangle", "New Order"))
+        shadowOf(other).executeOnMetadataChanged(MediaMetadata.Builder(other.metadata).putLong(MediaMetadata.METADATA_KEY_DURATION, 262_000).build())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertFalse(triangle.now().ad)
+        assertEquals(listOf(120_000L, 262_000L), keptLengths("Bizarre Love Triangle", "New Order"))
+    }
+
+    @Test
+    fun anotherLengthSaidPartwayThroughASongIsNoAdsEnd() {
+        allow()
+        // Not from a recording: a song that goes on as another take of itself where it was, as its video, which is longer.
+        // An ad's end is said back at its start, under 0.1 s into what plays next.
+        val music = youTubeMusic("Faded", "Alan Walker", 212_532, updated = NOW - AD_END_MS, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.says("Faded", "Alan Walker", 233_000)
+        assertEquals(PlaybackClock(0, NOW - AD_END_MS), seen.now().clock)
+        // So neither length is taken for an ad's, and a stop to load is the song's own, where it is.
+        assertEquals(listOf(212_532L, 233_000L), keptLengths("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_BUFFERING, NOW, 26, position = AD_END_MS)
+        assertEquals(PlaybackClock(AD_END_MS, NOW, playing = false), seen.now().clock)
+        assertFalse(seen.now().ad)
+        // Paused, it's where it said it is, however long ago.
+        music.isAt(PlaybackState.STATE_PAUSED, NOW - 60_000, 26, position = AD_END_MS)
+        music.says("Faded", "Alan Walker", 212_532)
+        assertEquals(PlaybackClock(AD_END_MS, NOW - 60_000, playing = false), seen.now().clock)
+        assertFalse(seen.now().ad)
+        // Nor can an end be told with nothing said of where it is.
+        shadowOf(music).setPlaybackState(null)
+        music.says("Faded", "Alan Walker", 233_000)
+        assertEquals(listOf(212_532L, 233_000L), keptLengths("Faded", "Alan Walker"))
+        // Even nearer the start, a paused song is still paused where it says.
+        music.isAt(PlaybackState.STATE_PAUSED, NOW - 60_000, 26, position = AD_END_MS - 1)
+        music.says("Faded", "Alan Walker", 212_532)
+        assertEquals(PlaybackClock(AD_END_MS - 1, NOW - 60_000, playing = false), seen.now().clock)
+        assertFalse(seen.now().ad)
+        assertEquals(listOf(212_532L, 233_000L), keptLengths("Faded", "Alan Walker"))
+    }
+
+    @Test
+    fun uptownFunkStarts224MsAfterItsAdsLastWord() {
+        allow()
+        val music = youTubeMusic("Uptown Funk", "Mark Ronson", 27_093, updated = 1_649_556_524, item = 201)
+        val seen = followed(MusicMetadata("Uptown Funk", "Mark Ronson"))
+        music.isAt(PlaybackState.STATE_PLAYING, 1_649_583_843, 201)
+        music.says("Uptown Funk", "Mark Ronson", 270_442, afterMs = 84)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_649_584_067, 201, afterMs = 140)
+        assertEquals(1_649_584_067, seen.now().clock.startedAt())
+    }
+
+    @Test
+    fun helloStarts202MsAfterItsAdsLastWord() {
+        allow()
+        val music = youTubeMusic("Hello", "Adele", 111_316, updated = 1_649_923_391, item = 226)
+        val seen = followed(MusicMetadata("Hello", "Adele"))
+        music.isAt(PlaybackState.STATE_PLAYING, 1_650_034_899, 226)
+        music.says("Hello", "Adele", 366_898, afterMs = 66)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_650_035_101, 226, afterMs = 136)
+        assertEquals(1_650_035_101, seen.now().clock.startedAt())
+    }
+
+    @Test
+    fun anEpisodeGoesOnFromWhereItWasAfterAnAdInItsMiddle() {
+        allow()
+        // Recorded on the Samsung (Issue #1289): free YouTube Music names a podcast's episode with no artist, and plays an ad
+        // 104,160 ms into it, under its name. How the ad ends wasn't recorded: here it ends as a song's ad does, and the
+        // episode goes on from where it was.
+        val episode = "GTA 6, Crime, Jewel Heists, Prison, Corrupt Cops, Mafia, Miami & Money | Lex Fridman Podcast #505"
+        val music = youTubeMusic(episode, "", 12_074_051, updated = PLAYED_AT, item = 451)
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch {
+            playback.follow(MusicMetadata(episode, "", unnamed = true), MusicService.YOUTUBE_MUSIC.packageName).collect { seen += it }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(12_074_051L, seen.now().durationMs)
+        val paused = PLAYED_AT + 104_160
+        music.isAt(PlaybackState.STATE_PAUSED, paused, 451, position = 104_160, afterMs = 100)
+        music.says(episode, "", 12_074_000)
+        music.isAt(PlaybackState.STATE_PAUSED, paused + 50, 451)
+        music.says(episode, "", 28_501)
+        music.isAt(PlaybackState.STATE_PLAYING, paused + 100, 451)
+        assertTrue(seen.now().ad)
+        assertEquals(12_074_051L, seen.now().durationMs)
+        music.says(episode, "", 12_074_000, afterMs = 28_501)
+        music.isAt(PlaybackState.STATE_PLAYING, paused + 28_700, 451, position = 104_160, afterMs = 100)
+        assertFalse(seen.now().ad)
+        assertEquals(PlaybackClock(104_160, paused + 28_700), seen.now().clock)
+        // The ad's length is never kept as the episode's.
+        assertEquals(listOf(12_074_051L), keptLengths(episode, ""))
+    }
+
+    @Test
+    fun aFirstKnownLengthDoesNotTurnBufferingIntoAnAd() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 0, updated = NOW, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.says("Faded", "Alan Walker", 212_532)
+        music.isAt(PlaybackState.STATE_BUFFERING, NOW + 100, 26, position = 123, afterMs = 100)
+        assertFalse(seen.now().ad)
+        assertEquals(123L, seen.now().clock.positionMs)
+    }
+
+    @Test
+    fun aMissingLengthDoesNotTurnBufferingIntoAnAd() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.says("Faded", "Alan Walker", 0)
+        music.isAt(PlaybackState.STATE_BUFFERING, NOW + 100, 26, position = 123, afterMs = 100)
+        assertFalse(seen.now().ad)
+        assertEquals(123L, seen.now().clock.positionMs)
+    }
+
+    @Test
+    fun aLengthExactlyAtTheSameLengthBoundaryIsNotAnAdEnd() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says("Faded", "Alan Walker", 20_000 + SteadyLengths.SAME_MS)
+        music.isAt(PlaybackState.STATE_BUFFERING, NOW + 100, 26, position = 123, afterMs = 100)
+        assertFalse(seen.now().ad)
+        assertEquals(123L, seen.now().clock.positionMs)
+    }
+
+    // Two ad ends on an emulator (Issue #1477), as each follow heard them: the song's start, then its length, then a screen
+    // that starts to follow again. Asked where it is, the phone answers by that start.
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowStartedAgainAsALongAdEndsStartsWhereItsSongDid() =
+        assertEquals(668_185L, adEndFollowedAgain(93_158, 668_185, 668_188, 668_369, 264_591, 668_737).clock.startedAt())
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowStartedAgainAsAShortAdEndsStartsWhereItsSongDid() =
+        assertEquals(370_296L, adEndFollowedAgain(10_054, 370_296, 370_308, 370_464, 30_080, 370_688).clock.startedAt())
+
+    // The same, if YouTube Music says its song starts again as no follow listens, as the Samsung heard after each ad end.
+    // Each first clock says where the emulator's follow had it, to the millisecond, when it read it.
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowStartedAgainAsALongAdEndsStartsWhereTheAppSaysThoughNoFollowHeardIt() =
+        assertEquals(86L, adEndFollowedAgain(93_158, 668_185, 668_188, 668_369, 264_591, 668_737, unheard = 668_652).clock.positionAt(668_738))
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowStartedAgainAsAShortAdEndsStartsWhereTheAppSaysThoughNoFollowHeardIt() =
+        assertEquals(179L, adEndFollowedAgain(10_054, 370_296, 370_308, 370_464, 30_080, 370_688, unheard = 370_510).clock.positionAt(370_689))
+
+    // An emulator's sound after each ad end came nearer its second start than its first, in 8 of 8 (Issue #1477), as the
+    // Samsung's did. A follow that hears both, the second 84 to 751 ms after the first, starts where the second says.
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowThatHearsBothStartsAsAnAdEndsTakesTheSecond() =
+        assertEquals(668_652L, adEndHeardThrough(93_158, 668_185, 668_188, 668_369, 264_591, second = 668_652).clock.startedAt())
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aFollowThatHearsASecondStartSoonAfterTheFirstTakesIt() =
+        assertEquals(370_380L, adEndHeardThrough(10_054, 370_296, 370_300, 370_310, 30_080, second = 370_380).clock.startedAt())
+
+    @Test
+    fun aStateHeardLongAfterItWasSaidStartsWhereItSays() {
+        allow()
+        // Asked where it is, this phone answers with what the app said, its time and all, as Robolectric's does. Its
+        // clock reads 359879: said at 359407, 1 s in, the state is heard 472 ms later.
+        val music = youTubeMusic("Faded", "Alan Walker", 212_532, updated = 300_000, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"), playbackOn { 359_879 })
+        music.isAt(PlaybackState.STATE_PLAYING, 359_407, 26, position = 1_000)
+        assertEquals(359_407L - 1_000, seen.now().clock.startedAt())
+    }
+
+    /** Media sessions read as [playback] reads them, on a phone whose clock reads [now]. */
+    private fun playbackOn(now: () -> Long) = MediaSessionPlayback(app, now = now, waker = { woken += it; wakes }, startMs = 200, playsOnMs = 200,
+        modes = modes, queueOf = { queues[it.packageName] }, clockLog = PracticeClockLog(true), radioNotices = radioNotices)
+
+    /**
+     * Free YouTube Music's [ad] ending into its song on an emulator, all on its clock, with a follow that hears it all:
+     * the song's start at [start], heard at [heard]; its [length] at [lengthAt]; and its start again at [second].
+     */
+    private fun adEndHeardThrough(ad: Long, start: Long, heard: Long, lengthAt: Long, length: Long, second: Long): Following {
+        allow()
+        AnsweredByNow.phone = start - ad
+        val music = youTubeMusic("Faded", "Alan Walker", ad, updated = start - ad, item = 58)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"), playbackOn { AnsweredByNow.phone })
+        AnsweredByNow.phone = heard - 1
+        music.isAt(PlaybackState.STATE_PLAYING, start, 58, afterMs = ad)
+        AnsweredByNow.phone = lengthAt - 1
+        music.says("Faded", "Alan Walker", length, afterMs = lengthAt - heard)
+        assertEquals(start, seen.now().clock.startedAt())
+        AnsweredByNow.phone = second
+        music.isAt(PlaybackState.STATE_PLAYING, second, 58, afterMs = second - lengthAt)
+        return seen.now()
+    }
+
+    /**
+     * Free YouTube Music's [ad] ending into its song, which it says starts at [start], heard at [heard], with the
+     * song's [length] heard at [lengthAt], and on an emulator, all on its clock. Every follow ends as the length
+     * changes; one starts again, asked where the song is at [askedAt]. [unheard] is a start it says meanwhile that
+     * no follow hears.
+     */
+    private fun adEndFollowedAgain(ad: Long, start: Long, heard: Long, lengthAt: Long, length: Long, askedAt: Long, unheard: Long? = null): Following {
+        allow()
+        AnsweredByNow.phone = start - ad
+        val music = youTubeMusic("Faded", "Alan Walker", ad, updated = start - ad, item = 58)
+        val song = MusicMetadata("Faded", "Alan Walker")
+        followed(song)
+        AnsweredByNow.phone = heard - 1
+        music.isAt(PlaybackState.STATE_PLAYING, start, 58, afterMs = ad)
+        AnsweredByNow.phone = lengthAt - 1
+        music.says("Faded", "Alan Walker", length, afterMs = lengthAt - heard)
+        collecting.forEach { it.cancel() }
+        collecting.clear()
+        if (unheard != null) shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, unheard, 58, 0))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(askedAt - lengthAt))
+        AnsweredByNow.phone = askedAt
+        return followed(song).now()
+    }
+
+    @Test
+    fun threeAdEndsEachRestartTheFollowedClock() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        var at = NOW
+        repeat(3) { index ->
+            at += 20_000L + index * 20_000L
+            music.isAt(PlaybackState.STATE_PLAYING, at, 26)
+            music.says("Faded", "Alan Walker", 40_000L + index * 20_000L)
+            music.isAt(PlaybackState.STATE_PLAYING, at + 500, 26)
+            assertEquals(at + 500, seen.now().clock.startedAt())
+            at += 500
+        }
+    }
+
+    @Test
+    fun threeAdEndsEachToldAllAtOnceRestartTheFollowedClock() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        fun isAt(updated: Long, item: Long) {
+            val state = recorded(PlaybackState.STATE_PLAYING, updated, item, 0)
+            shadowOf(music).setPlaybackState(state)
+            shadowOf(music).executeOnPlaybackStateChanged(state)
+        }
+        var at = NOW
+        repeat(3) { index ->
+            at += 20_000L + index * 20_000L
+            // As the ad ends, YouTube Music says where it is, the song's length, where it is in no item of its queue,
+            // then where it is in the song's item, all at once: told in one turn of the main thread, they're read on
+            // the next, so what's queued is set before the length is read, not after, as when each was read as told.
+            isAt(at, 26)
+            val next = MediaMetadata.Builder(music.metadata).putLong(MediaMetadata.METADATA_KEY_DURATION, 40_000L + index * 20_000L).build()
+            shadowOf(music).setMetadata(next)
+            shadowOf(music).executeOnMetadataChanged(next)
+            isAt(at + 250, MediaSession.QueueItem.UNKNOWN_ID.toLong())
+            isAt(at + 500, 26)
+            shadowOf(Looper.getMainLooper()).idle()
+            // The song starts again where its last word puts it, as when each is told apart with no unknown item between.
+            assertEquals(at + 500, seen.now().clock.startedAt())
+            at += 500
+        }
+    }
+
+    @Test
+    fun threeAdEndsRetimingAFollowerThatMissesEachLength() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
+        val song = MusicMetadata("Faded", "Alan Walker")
+        val first = followed(song)
+        val firstCallbacks = shadowOf(music).callbacks.toSet()
+        followed(song)
+        val secondCallbacks = shadowOf(music).callbacks.filterNot { it in firstCallbacks }
+        var at = NOW
+        repeat(3) { index ->
+            at += 20_000L + index * 20_000L
+            val before = recorded(PlaybackState.STATE_PLAYING, at, 26, 0)
+            shadowOf(music).setPlaybackState(before)
+            shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(before) }
+            shadowOf(Looper.getMainLooper()).idle()
+            val next = MediaMetadata.Builder(music.metadata).putLong(MediaMetadata.METADATA_KEY_DURATION, 40_000L + index * 20_000L).build()
+            shadowOf(music).setMetadata(next)
+            secondCallbacks.forEach { it.onMetadataChanged(next) }
+            shadowOf(Looper.getMainLooper()).idle()
+            val playing = recorded(PlaybackState.STATE_PLAYING, at + 500, 26, 0)
+            shadowOf(music).setPlaybackState(playing)
+            shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(playing) }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(at + 500, first.now().clock.startedAt())
+            at += 500
+        }
+    }
+
+    @Test
+    fun twoAdEndsRetimingAFollowerThatMissesTheFirstRestart() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
+        val song = MusicMetadata("Faded", "Alan Walker")
+        val first = followed(song)
+        val firstCallbacks = followers(music).toSet()
+        followed(song)
+        val secondCallbacks = followers(music).filterNot { it in firstCallbacks }
+        var at = NOW
+        repeat(2) { index ->
+            at += 20_000L + index * 20_000L
+            val provisional = recorded(PlaybackState.STATE_PLAYING, at, 26, 0)
+            shadowOf(music).setPlaybackState(provisional)
+            // The first follower misses the first transition entirely, then hears the second for the same title.
+            secondCallbacks.forEach { it.onPlaybackStateChanged(provisional) }
+            shadowOf(Looper.getMainLooper()).idle()
+            val next = MediaMetadata.Builder(music.metadata).putLong(MediaMetadata.METADATA_KEY_DURATION, 40_000L + index * 20_000L).build()
+            shadowOf(music).setMetadata(next)
+            secondCallbacks.forEach { it.onMetadataChanged(next) }
+            shadowOf(Looper.getMainLooper()).idle()
+            if (index == 1) firstCallbacks.forEach { it.onQueueChanged(mutableListOf()) }
+            shadowOf(Looper.getMainLooper()).idle()
+            at += 250
+            val playing = recorded(PlaybackState.STATE_PLAYING, at, 26, 0)
+            shadowOf(music).setPlaybackState(playing)
+            val callbacks = if (index == 0) secondCallbacks else followers(music)
+            callbacks.forEach { it.onPlaybackStateChanged(playing) }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertEquals(at, first.now().clock.startedAt())
+    }
+
+    @Test
+    fun anAdsLostRestartIsRetimedAtTheReportedSpeed() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
+        val initial = PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW, 26, 100))
+            .setState(PlaybackState.STATE_PLAYING, 0, 2f, NOW - 10_000).build()
+        shadowOf(music).setPlaybackState(initial)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        val first = PlaybackState.Builder(initial).setState(PlaybackState.STATE_PLAYING, 100, 2f, NOW).build()
+        shadowOf(music).executeOnPlaybackStateChanged(first)
+        shadowOf(Looper.getMainLooper()).idle()
+        music.says("Faded", "Alan Walker", 40_000)
+        shadowOf(music).setPlaybackState(PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 26, 1_000))
+            .setState(PlaybackState.STATE_PLAYING, 1_000, 2f, NOW + 1_000).build())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        assertEquals(1_000L, seen.now().clock.positionAt(NOW + 1_000))
+    }
+
+    /** A 10 s ad of Faded's, played at [speed] up to its end, then the song's length, [untimed] and its start, as the getter says it. */
+    private fun anAdEndsInto(speed: Float = 1f, untimed: PlaybackState? = null, start: PlaybackState): MutableList<Following?> {
+        val music = youTubeMusic("Faded", "Alan Walker", 10_000, updated = NOW, item = 26)
+        shadowOf(music).setPlaybackState(PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW - 10_000, 26, 0))
+            .setState(PlaybackState.STATE_PLAYING, 0, speed, NOW - 10_000).build())
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        shadowOf(music).executeOnPlaybackStateChanged(PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW, 26, 100))
+            .setState(PlaybackState.STATE_PLAYING, 100, speed, NOW).build())
+        shadowOf(Looper.getMainLooper()).idle()
+        music.says("Faded", "Alan Walker", 40_000)
+        untimed?.let {
+            shadowOf(music).executeOnPlaybackStateChanged(it)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        shadowOf(music).setPlaybackState(start)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        return seen
+    }
+
+    @Test
+    fun anAdSaidToPlayAtNoSpeedPlaysAtItsOwn() {
+        allow()
+        val start = PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 26, 1_000))
+            .setState(PlaybackState.STATE_PLAYING, 1_000, 0f, NOW + 1_000).build()
+        assertEquals(1_000L, anAdEndsInto(speed = 0f, start = start).now().clock.positionAt(NOW + 1_000))
+    }
+
+    @Test
+    fun theStartOfAnotherQueueItemOfTheSameNameIsNoAdsEnd() {
+        allow()
+        // The same song next in the queue: what played before may well have been the song, so its length is kept.
+        anAdEndsInto(start = recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 27, 1_000))
+        assertEquals(listOf(10_000L, 40_000L), keptLengths("Faded", "Alan Walker"))
+    }
+
+    @Test
+    fun aStateSaidWithNoTimeCannotShowAnAdEnded() {
+        allow()
+        // With no time said, where it is can't be told, so the start that comes next proves nothing either.
+        val untimed = PlaybackState.Builder(recorded(PlaybackState.STATE_PLAYING, NOW, 26, 0)).setState(PlaybackState.STATE_PLAYING, 0, 1f, 0).build()
+        anAdEndsInto(untimed = untimed, start = recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 26, 1_000))
+        assertEquals(listOf(10_000L, 40_000L), keptLengths("Faded", "Alan Walker"))
+    }
+
+    @Test
+    fun theSongsStartAfterItsAdForgetsTheAdsLength() {
+        allow()
+        anAdEndsInto(start = recorded(PlaybackState.STATE_PLAYING, NOW + 1_000, 26, 1_000))
+        assertEquals(listOf(40_000L), keptLengths("Faded", "Alan Walker"))
+    }
+
+    @Test
+    fun aRestartAfterAnAdDoesNotUseTheAdsLastPosition() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 21_000, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26, position = 1_000)
+        music.says("Faded", "Alan Walker", 40_000)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW + 500, 26, 0))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        assertEquals(0L, seen.now().clock.positionAt(NOW + 500))
+    }
+
+    @Test
+    fun aLateCallbackStillReadsTheCurrentPause() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 212_532, updated = NOW, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 1_000, 26, position = 42_000)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PAUSED, NOW + 1_400, 26, 42_400))
+        val old = recorded(PlaybackState.STATE_PLAYING, NOW + 700, 26, 41_700)
+        shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(old) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PlaybackClock(42_400, NOW + 1_400, playing = false), seen.now().clock)
+    }
+
+    @Test
+    fun switchingSessionsDropsTheOldAdClock() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val spotify = player("com.spotify.music", "Spotify", "Faded", "Alan Walker", state = PlaybackState.STATE_PAUSED,
+            position = 42_000, at = NOW)
+        shadowOf(sessions).addController(spotify)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says("Faded", "Alan Walker", 212_532)
+        music.isAt(PlaybackState.STATE_BUFFERING, NOW + 160, 26, afterMs = 160)
+        shadowOf(spotify).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 42_000, 1f, NOW + 200).build())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("com.spotify.music", seen.now().appPackage)
+        assertEquals(PlaybackClock(42_000, NOW + 200), seen.now().clock)
+    }
+
+    @Test
+    fun playingClosesTheWindowEvenWithTheBufferingTimestamp() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says("Faded", "Alan Walker", 212_532)
+        music.isAt(PlaybackState.STATE_BUFFERING, NOW + 160, 26, afterMs = 160)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 160, 26)
+        music.isAt(PlaybackState.STATE_PAUSED, NOW + 560, 26, position = 400, afterMs = 400)
+        assertFalse(seen.now().ad)
+        assertEquals(PlaybackClock(400, NOW + 560, playing = false), seen.now().clock)
+    }
+
+    @Test
+    fun aPauseAfterTheSongStartsIsNotAnAdWait() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says("Faded", "Alan Walker", 212_532)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 160, 26, afterMs = 160)
+        music.isAt(PlaybackState.STATE_PAUSED, NOW + 560, 26, position = 400, afterMs = 400)
+        assertFalse(seen.now().ad)
+        assertEquals(PlaybackClock(400, NOW + 560, playing = false), seen.now().clock)
+    }
+
+    @Test
+    fun anAdsLengthDoesNotEraseAnotherAppsLengthFromThisRun() {
+        allow()
+        val spotify = player("com.spotify.music", "Spotify", "Faded", "Alan Walker", album = "", duration = 212_532)
+        shadowOf(sessions).addController(spotify)
+        followed(MusicMetadata("Faded", "Alan Walker"))
+        shadowOf(sessions).clearControllers()
+        shadowOf(Looper.getMainLooper()).idle()
+        val music = youTubeMusic("Faded", "Alan Walker", 212_532, updated = NOW, item = 26)
+        followed(MusicMetadata("Faded", "Alan Walker"))
+        music.says("Faded", "Alan Walker", 233_000)
+        assertEquals(listOf(212_532L, 233_000L), keptLengths("Faded", "Alan Walker"))
+    }
+
+    @Test
+    fun anOlderPlaybackReportCannotResetARealLengthFix() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 212_532, updated = NOW - 1_200, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW - 1_200, 26, position = 0)
+        music.says("Faded", "Alan Walker", 233_000)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(300))
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW + 300, 26, 1_500))
+        val old = recorded(PlaybackState.STATE_PLAYING, NOW - 1_500, 26, 0)
+        shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(old) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1_500, seen.now().clock.positionAt(NOW + 300))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS))
+        assertEquals(1_500, seen.now().clock.positionAt(NOW + 300))
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW + 1_800, 26, 0))
+        shadowOf(music).callbacks.toList().forEach { it.onQueueChanged(mutableListOf()) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PlaybackClock(0, NOW + 1_800), seen.now().clock)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 2_000, 26, afterMs = 200)
+        assertEquals(PlaybackClock(0, NOW + 1_800), seen.now().clock)
+    }
+
+    @Test
+    fun anOldMetadataCallbackCannotRenewAnAdsEnd() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val song = MusicMetadata("Faded", "Alan Walker")
+        followed(song)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        val oldMetadata = music.metadata
+        val callbacks = shadowOf(music).callbacks.toList()
+        shadowOf(music).setMetadata(MediaMetadata.Builder(oldMetadata).putLong(MediaMetadata.METADATA_KEY_DURATION, 233_000).build())
+        val seen = followed(song)
+        music.isAt(PlaybackState.STATE_BUFFERING, NOW + 1, 26)
+        assertTrue(seen.now().ad)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(400))
+        callbacks.forEach { it.onMetadataChanged(oldMetadata) }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_100))
+        assertFalse(seen.now().ad)
+    }
+
+    @Test
+    fun aNewSongsMetadataDropsTheOldWindowBeforeItsQueueIdChanges() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        followed(MusicMetadata("Faded", "Alan Walker"))
+        val next = followed(MusicMetadata("Alone", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says("Faded", "Alan Walker", 212_532)
+        val metadata = MediaMetadata.Builder(music.metadata).putString(MediaMetadata.METADATA_KEY_TITLE, "Alone")
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, 160_000).build()
+        shadowOf(music).setMetadata(metadata)
+        music.isAt(PlaybackState.STATE_PAUSED, NOW + 300, 26, position = 42_000, afterMs = 300)
+        assertFalse(next.now().ad)
+        assertEquals(PlaybackClock(42_000, NOW + 300, playing = false), next.now().clock)
+    }
+
+    @Test
+    fun aThirdLengthNearTheFirstKeepsTheRecordingKey() {
+        allow()
+        val song = MusicMetadata("Faded", "Alan Walker")
+        val music = youTubeMusic(song.title, song.artist, 212_532, updated = NOW, item = 26)
+        followed(song)
+        val pinned = checkNotNull(playback.recording(song))
+        val first = pinned.recordingId
+        val pinnedFollower = followed(pinned)
+        music.says(song.title, song.artist, 233_000)
+        music.says(song.title, song.artist, 213_000)
+        assertEquals(first, checkNotNull(playback.recording(song)).recordingId)
+        assertNotNull(pinnedFollower.last())
+        val lengths = SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+        assertEquals(212_532L, lengths.of(song.title, song.artist, 213_000))
+    }
+
+    @Test
+    fun anEarlyLengthCorrectionKeepsTheRealPauseAndBothLengths() {
+        allow()
+        val song = MusicMetadata("Faded", "Alan Walker")
+        val music = youTubeMusic(song.title, song.artist, 212_532, updated = NOW - 250, item = 26)
+        val seen = followed(song)
+        music.says(song.title, song.artist, 233_000)
+        music.isAt(PlaybackState.STATE_PAUSED, NOW + 250, 26, position = 500, afterMs = 250)
+        assertEquals(PlaybackClock(500, NOW + 250, playing = false), seen.now().clock)
+        assertFalse(seen.now().ad)
+        assertEquals(listOf(212_532L, 233_000L), keptLengths(song.title, song.artist))
+    }
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aDuplicatePlayingAfterALengthCorrectionDoesNotMoveTheClockBack() {
+        allow()
+        val song = MusicMetadata("Faded", "Alan Walker")
+        AnsweredByNow.phone = NOW - 500
+        val music = youTubeMusic(song.title, song.artist, 212_532, updated = NOW - 500, item = 26)
+        val seen = followed(song)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW - 250, 26, afterMs = 250)
+        music.says(song.title, song.artist, 233_000, afterMs = 250)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW - 250, 26, afterMs = 100)
+        assertEquals(600L, seen.now().clock.positionAt(NOW + 100))
+    }
+
+    @Test
+    @Config(shadows = [AnsweredByNow::class])
+    fun aDuplicateAdOriginDoesNotEndTheWaitBeforeBuffering() {
+        allow()
+        val song = MusicMetadata("Hello (Official Music Video)", "Adele")
+        val adAt = 1_676_092_865L
+        val endAt = 1_676_123_117L
+        val songAt = 1_676_123_353L
+        AnsweredByNow.phone = adAt
+        val music = youTubeMusic(song.title, song.artist, 30_069, updated = adAt, item = 502)
+        val seen = followed(song)
+        music.isAt(PlaybackState.STATE_PLAYING, endAt, 502, afterMs = endAt - adAt)
+        music.says(song.title, song.artist, 366_898, afterMs = 29)
+        // Replay the recorded end with a duplicate of its first origin and a load before the real start.
+        music.isAt(PlaybackState.STATE_PLAYING, endAt, 502, afterMs = 50)
+        music.isAt(PlaybackState.STATE_BUFFERING, songAt - 1, 502, afterMs = 156)
+        assertTrue(seen.now().ad)
+        music.isAt(PlaybackState.STATE_PLAYING, songAt, 502, afterMs = 1)
+        assertEquals(songAt, seen.now().clock.startedAt())
+        assertEquals(listOf(366_898L), keptLengths(song.title, song.artist))
+    }
+
+    @Test
+    fun anActualPauseAtZeroIsNotABufferingAd() {
+        allow()
+        val song = MusicMetadata("Faded", "Alan Walker")
+        val music = youTubeMusic(song.title, song.artist, 20_000, updated = NOW - 20_000, item = 26)
+        val seen = followed(song)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says(song.title, song.artist, 212_532)
+        music.isAt(PlaybackState.STATE_PAUSED, NOW, 26)
+        assertEquals(PlaybackClock(0, NOW, playing = false), seen.now().clock)
+        assertFalse(seen.now().ad)
+        assertEquals(listOf(20_000L, 212_532L), keptLengths(song.title, song.artist))
+    }
+
+    @Test
+    fun aSongAlreadyPlayingWhenItsLengthChangesCanPause() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says("Faded", "Alan Walker", 212_532)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26, afterMs = 100)
+        music.isAt(PlaybackState.STATE_PAUSED, NOW + 500, 26, position = 500, afterMs = 400)
+        assertFalse(seen.now().ad)
+        assertEquals(PlaybackClock(500, NOW + 500, playing = false), seen.now().clock)
+    }
+
+    @Test
+    fun aSongPlayingAtTheBufferingTimestampCanPauseAfterTheLengthChanges() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_BUFFERING, NOW + 160, 26, afterMs = 160)
+        music.says("Faded", "Alan Walker", 212_532)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 160, 26)
+        music.isAt(PlaybackState.STATE_PAUSED, NOW + 560, 26, position = 400, afterMs = 400)
+        assertFalse(seen.now().ad)
+        // This was an early correction. The usual steady clock keeps its lead across the load and pause.
+        assertEquals(PlaybackClock(560, NOW + 560, playing = false), seen.now().clock)
+    }
+
+    @Test
+    fun aLateAdCallbackStillRetimesTheSongAlreadyPlayingInTheGetter() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_000, updated = NOW - 20_000, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says("Faded", "Alan Walker", 212_532)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW + 500, 26, 0))
+        val old = recorded(PlaybackState.STATE_PLAYING, NOW, 26, 0)
+        shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(old) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(NOW + 500, seen.now().clock.startedAt())
+    }
+
+    @Test
+    fun lateAdMetadataDoesNotLeaveAFollowerOnTheProvisionalOrigin() {
+        allow()
+        val song = MusicMetadata("Charmless Man", "Blur")
+        val music = youTubeMusic(song.title, song.artist, 30_069, updated = NOW - 30_069, item = 27)
+        val first = followed(song)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 593, 27, afterMs = 593)
+        assertEquals(NOW, first.now().clock.startedAt())
+        music.says(song.title, song.artist, 214_064)
+        assertEquals(NOW + 593, first.now().clock.startedAt())
+        assertEquals(NOW + 593, followed(song).now().clock.startedAt())
+        assertEquals(listOf(214_064L), keptLengths(song.title, song.artist))
+    }
+
+    @Test
+    fun aSongWhoseLengthIsPutRightAsItStartsPlaysOn() {
+        allow()
+        // Not from a recording: 1.2 s into a song, YouTube Music says another length for it, with no stop to load.
+        // No previous playback reached the old length. The clock is steadied as for any song.
+        val music = youTubeMusic("Faded", "Alan Walker", 212_532, updated = NOW - 1_200, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        music.says("Faded", "Alan Walker", 233_000)
+        assertEquals(PlaybackClock(0, NOW - 1_200), seen.now().clock)
+        assertFalse(seen.now().ad)
+        assertEquals(233_000L, seen.now().durationMs)
+        // So does a show or a stream that grows as it plays.
+        music.says("Faded", "Alan Walker", 250_000, afterMs = 100)
+        assertEquals(PlaybackClock(0, NOW - 1_200), seen.now().clock)
+        assertFalse(seen.now().ad)
+        // It says it started a moment later. The ordinary steady clock keeps following the earlier report.
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 300, 26, afterMs = 200)
+        assertEquals(PlaybackClock(0, NOW - 1_200), seen.now().clock)
+        assertTrue(seen.filterNotNull().all { it.clock.playing && !it.ad })
+    }
+
+    @Test
+    fun aSongSkippedAsItsAdEndsDoesntKeepTheNextOneWaiting() {
+        allow()
+        val music = youTubeMusic("Faded", "Alan Walker", 20_131, updated = 1_613_431_513, item = 26)
+        val seen = followed(MusicMetadata("Faded", "Alan Walker"))
+        val next = followed(MusicMetadata("Tokyo Drift x Satisfaction", "Aviral kapasia"))
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_451_644, 26)
+        music.says("Faded", "Alan Walker", 212_532)
+        // Skipped 0.3 s on: the next item of the queue, paused at 0:42 where it was left, then its name and length.
+        music.isAt(PlaybackState.STATE_PAUSED, 1_613_451_944, 27, position = 42_000, afterMs = 300)
+        assertFalse(seen.now().ad)
+        music.says("Tokyo Drift x Satisfaction (Official Video)", "Aviral kapasia", 151_208, afterMs = 70)
+        assertEquals(PlaybackClock(42_000, 1_613_451_944, playing = false), next.now().clock)
+        assertFalse(next.now().ad)
+        // Back on the song before, whose ad ends again, and on to the next: this time its name comes first, with
+        // the queue still said to be on the song before, stopped to load.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_460_000, 26, afterMs = 8_000)
+        music.says("Faded", "Alan Walker", 20_131)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_480_131, 26, afterMs = 20_131)
+        music.says("Faded", "Alan Walker", 212_532)
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_613_480_231, 26, afterMs = 100)
+        assertTrue(seen.now().ad)
+        music.says("Tokyo Drift x Satisfaction (Official Video)", "Aviral kapasia", 151_208, afterMs = 100)
+        assertEquals(PlaybackClock(0, 1_613_480_231, playing = false), next.now().clock)
+        assertFalse(next.now().ad)
+    }
+
+    @Test
+    fun aLengthKeptFromBeforeIsntForgottenForAnAdsNearIt() {
+        allow()
+        // Kept from another day: a 10.5 s take of the song, as another app or link had it, and the song itself.
+        val before = SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+        before.of("Waka Waka", "Shakira", 10_500)
+        // A 10.1 s ad under the song's name is as long as that take, give or take what the same length is said by.
+        val music = youTubeMusic("Waka Waka", "Shakira", 10_077, updated = 1_613_553_340, item = 26)
+        val seen = followed(MusicMetadata("Waka Waka", "Shakira"))
+        assertEquals(10_500L, seen.now().durationMs)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_563_599, 26, afterMs = 10_222)
+        music.says("Waka Waka", "Shakira", 210_721, afterMs = 87)
+        assertEquals(210_721L, seen.now().durationMs)
+        // The ad's end forgets only what the ad itself added, which is nothing here.
+        assertEquals(listOf(10_500L, 210_721L), keptLengths("Waka Waka", "Shakira"))
+    }
+
+    @Test
+    fun aSongThatStopsToLoadAfterItsAdWaitsNoLongerThanItsAppHasToStartIt() {
+        allow()
+        val music = youTubeMusic("Waka Waka", "Shakira", 10_077, updated = 1_613_553_340, item = 26)
+        val waka = MusicMetadata("Waka Waka", "Shakira")
+        val seen = followed(waka)
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_563_599, 26, afterMs = 10_222)
+        music.says("Waka Waka", "Shakira", 210_721, afterMs = 87)
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_613_563_857, 26, afterMs = 169)
+        assertTrue(seen.now().ad)
+        // A screen that starts following meanwhile waits with it.
+        val later = followed(waka)
+        assertEquals(PlaybackClock(0, 1_613_563_857, playing = false), later.now().clock)
+        assertTrue(later.now().ad)
+        // Just short of the time YouTube Music has to start the song, it still waits.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS - 170))
+        assertTrue(seen.now().ad)
+        assertTrue(later.now().ad)
+        // Then it's taken at its word: stopped, as any song that loads.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals(PlaybackClock(0, 1_613_563_857, playing = false), seen.now().clock)
+        assertFalse(seen.now().ad)
+        assertFalse(later.now().ad)
+    }
+
+    @Test
+    fun aSongWaitsOutItsOwnTimeAfterItsAdWhenAnotherAppsWaitEndsFirst() {
+        allow()
+        val waka = MusicMetadata("Waka Waka", "Shakira")
+        val music = youTubeMusic("Waka Waka", "Shakira", 10_077, updated = 1_613_553_340, item = 26)
+        // Another app has the song too, paused, and goes on to another place in its queue without saying what's there.
+        val other = player("com.spotify.music", "Spotify", "Waka Waka", "Shakira", state = PlaybackState.STATE_PAUSED)
+        fun paused(id: Long) = PlaybackState.Builder().setState(PlaybackState.STATE_PAUSED, 42_000, 1f, PLAYED_AT).setActiveQueueItemId(id).build()
+        shadowOf(other).setPlaybackState(paused(7))
+        shadowOf(sessions).addController(other)
+        val seen = followed(waka)
+        assertEquals(2, playback.matching(waka).size)
+        shadowOf(other).setPlaybackState(paused(8))
+        assertEquals(2, playback.matching(waka).size)
+        // A second into that app's wait, YouTube Music's ad ends, and it stops to load the song.
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_563_599, 26, afterMs = 913)
+        music.says("Waka Waka", "Shakira", 210_721, afterMs = 87)
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_613_563_857, 26)
+        assertEquals(MusicService.YOUTUBE_MUSIC.packageName, seen.now().appPackage)
+        assertTrue(seen.now().ad)
+        // The other app's wait is over half a second on, which is looked at for both: the song has a second left to wait.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertTrue(seen.now().ad)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS - 501))
+        assertTrue(seen.now().ad)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals(MusicService.YOUTUBE_MUSIC.packageName, seen.now().appPackage)
+        assertFalse(seen.now().ad)
+    }
+
+    @Test
+    fun aSongsWaitAfterItsAdEndsOnTimeForWhatOnlyWatchesWhatPlays() {
+        allow()
+        val music = youTubeMusic("Waka Waka", "Shakira", 10_077, updated = 1_613_553_340, item = 26)
+        val waka = MusicMetadata("Waka Waka", "Shakira")
+        val seen = mutableListOf<Following?>()
+        val following = CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(waka).collect { seen += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_563_599, 26, afterMs = 10_222)
+        music.says("Waka Waka", "Shakira", 210_721, afterMs = 87)
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_613_563_857, 26, afterMs = 169)
+        assertTrue(seen.now().ad)
+        // As the song loads, the bar starts to watch what plays, and the screen that followed the song closes.
+        offered()
+        following.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        fun waits() = playback.matching(waka).single().following?.ad
+        assertEquals(true, waits())
+        // YouTube Music says no more, so nothing but the time YouTube Music had ends the wait: just short of it, the
+        // song still waits, and then it's taken at its word.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(AD_END_MS - 170))
+        assertEquals(true, waits())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals(false, waits())
+    }
+
+    @Test
+    fun aSongIsntKeptWaitingOnceNoScreenWatchesItsAdEnd() {
+        allow()
+        val music = youTubeMusic("Waka Waka", "Shakira", 10_077, updated = 1_613_553_340, item = 26)
+        val waka = MusicMetadata("Waka Waka", "Shakira")
+        val seen = mutableListOf<Following?>()
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(waka).collect { seen += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        music.isAt(PlaybackState.STATE_PLAYING, 1_613_563_599, 26, afterMs = 10_222)
+        music.says("Waka Waka", "Shakira", 210_721, afterMs = 87)
+        music.isAt(PlaybackState.STATE_BUFFERING, 1_613_563_857, 26, afterMs = 169)
+        assertTrue(seen.now().ad)
+        // No screen watches any more, so none would see the wait's time run out: one that watches next takes the
+        // song as it says it is.
+        watching.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        val next = followed(waka)
+        assertEquals(PlaybackClock(0, 1_613_563_857, playing = false), next.now().clock)
+        assertFalse(next.now().ad)
+    }
+
+    @Test
+    fun anAdThatEndsWhileNoScreenWatchesIsntTakenToEndLater() {
+        allow()
+        val music = youTubeMusic("Waka Waka", "Shakira", 10_077, updated = 1_613_553_340, item = 26)
+        val waka = MusicMetadata("Waka Waka", "Shakira")
+        val watching = CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(waka).collect { } }
+        shadowOf(Looper.getMainLooper()).idle()
+        watching.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        // The ad ends into the song with no screen watching.
+        shadowOf(music).setMetadata(MediaMetadata.Builder(music.metadata).putLong(MediaMetadata.METADATA_KEY_DURATION, 210_721).build())
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_BUFFERING, 1_613_563_859, 26, 0))
+        // A screen that watches from then on takes the song for what it is, as YouTube Music says how long it is once more.
+        val seen = followed(waka)
+        music.says("Waka Waka", "Shakira", 210_721, afterMs = 93)
+        assertEquals(PlaybackClock(0, 1_613_563_859, playing = false), seen.now().clock)
+        assertFalse(seen.now().ad)
+        assertEquals(listOf(10_077L, 210_721L), keptLengths("Waka Waka", "Shakira"))
+    }
+
+    @Test
+    fun reopeningDuringARealLengthCorrectionKeepsTheSteadyClock() {
+        allow()
+        val track = MusicMetadata("Song", "Artist")
+        val music = youTubeMusic(track.title, track.artist, 20_000, updated = NOW - 20_000, item = 26)
+        val first = followed(track)
+        music.says(track.title, track.artist, 40_000)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 500, 26, position = 20_000, afterMs = 500)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
+        assertEquals(21_500L, first.now().clock.positionAt(NOW + 1_500))
+        assertEquals(21_500L, followed(track).now().clock.positionAt(NOW + 1_500))
+    }
+
+    @Test
+    fun anAdRestartLeavesAnotherSessionsMatchingClockCorrectionAlone() {
+        allow()
+        val ad = MusicMetadata("Faded", "Alan Walker")
+        val music = youTubeMusic(ad.title, ad.artist, 20_000, updated = NOW - 20_000, item = 26)
+        followed(ad)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 26)
+        music.says(ad.title, ad.artist, 40_000)
+        val track = MusicMetadata("Alone", "Alan Walker")
+        val other = youTubeMusic(track.title, track.artist, 60_000, updated = NOW, item = 27)
+        val first = followed(track)
+        other.isAt(PlaybackState.STATE_PLAYING, NOW + 500, 27)
+        assertEquals(500L, first.now().clock.positionAt(NOW + 500))
+        // Once this screen closes, it cannot relearn its correction from the other session's callbacks.
+        collecting.last().cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        music.isAt(PlaybackState.STATE_PLAYING, NOW + 500, 26)
+        assertEquals(listOf(40_000L), keptLengths(ad.title, ad.artist))
+        assertEquals(500L, followed(track).now().clock.positionAt(NOW + 500))
+    }
+
+    @Test
+    fun forgettingAnEvictedLengthCannotEvictAnotherRecordingIdentity() {
+        val lengths = SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
+        lengths.of("Evicted", "Artist", 20_000, "player")
+        repeat(500) { index ->
+            val title = "Track $index"
+            lengths.of(title, "Artist", 20_000, "player")
+            lengths.of(title, "Artist", 40_000, "player")
+            lengths.forget(title, "Artist", 20_000, "player")
+        }
+        assertTrue(lengths.known("Evicted", "Artist").isEmpty())
+        lengths.forget("Evicted", "Artist", 20_000, "player")
+        assertEquals(20_000L, lengths.of("Track 0", "Artist", 20_500))
     }
 
     @Test
@@ -1331,6 +3496,19 @@ class PlaybackTest {
     }
 
     @Test
+    fun aSongFoundForALinkIsFollowedThoughItsAppHasItSomeSecondsLonger() {
+        allow()
+        // Deezer's remaster is 3:28. YouTube Music, sent to the song found for it, plays it as 3:32.9, by another name.
+        val there = player("com.google.android.apps.youtube.music", "YouTube Music", "愛が止まらない ～TURN IT INTO LOVE～", "Wink",
+            album = "愛が止まらない ～TURN IT INTO LOVE～", state = PlaybackState.STATE_PLAYING, duration = 212_903)
+        shadowOf(sessions).addController(there)
+        val linked = MusicMetadata("愛が止まらない ～Turn it into love～ (Original Remastered 2018)", "WINK", lengthMs = 208_000)
+        assertEquals(212_903L, playback.recording(linked)?.lengthMs)
+        assertEquals(true, followed(linked).last()?.clock?.playing)
+        assertEquals("com.google.android.apps.youtube.music:duration:212903", followed(linked).last()?.recording)
+    }
+
+    @Test
     fun anotherVersionOfASongPausedInItsAppIsntTheOneAskedFor() {
         allow()
         // The 4:22 album take paused in YouTube Music, which tells its versions apart by length alone.
@@ -1343,7 +3521,10 @@ class PlaybackTest {
         assertNull(followed(single).last())
         // The album take is, said a second longer elsewhere too, or as far off as one take's length is said to be, and so is a song of no known length.
         assertEquals(262_000L, playback.recording(single.copy(lengthMs = 263_000))?.lengthMs)
-        assertEquals(262_000L, playback.recording(single.copy(lengthMs = 262_000 + SAME_RECORDING_LENGTH_MS))?.lengthMs)
+        assertEquals(262_000L, playback.recording(single.copy(lengthMs = 262_000 + ExactMatcher.SAME_LENGTH_MS))?.lengthMs)
+        assertEquals(262_000L, playback.recording(single.copy(lengthMs = 262_000 - ExactMatcher.SAME_LENGTH_MS))?.lengthMs)
+        assertNull(playback.recording(single.copy(lengthMs = 262_000 + ExactMatcher.SAME_LENGTH_MS + 1)))
+        assertNull(playback.recording(single.copy(lengthMs = 262_000 - ExactMatcher.SAME_LENGTH_MS - 1)))
         assertEquals(262_000L, playback.recording(single.copy(lengthMs = null))?.lengthMs)
         // A video may open with more than its song, so its length tells nothing.
         val video = player("com.google.android.apps.youtube.music", "YouTube Music", "Bizarre Love Triangle", "New Order", state = PlaybackState.STATE_PAUSED, duration = 262_000)
@@ -1366,6 +3547,66 @@ class PlaybackTest {
         // Kept the wrong way, it starts over.
         prefs.edit().putString("song_lengths", "not json").commit()
         assertEquals(201_000L, SteadyLengths(prefs).of("Song 500", "Band", 201_000))
+    }
+
+    @Test
+    fun retiredRecordingLengthsStayOrderedButDoNotNameAds() {
+        val prefs = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val lengths = SteadyLengths(prefs)
+        lengths.of("Faded", "Alan Walker", 212_532, "music")
+        lengths.forget("Faded", "Alan Walker", 212_532, "music")
+        lengths.of("Faded", "Alan Walker", 233_000, "music")
+        val again = SteadyLengths(prefs)
+        assertEquals(212_532L, again.of("Faded", "Alan Walker", 213_000))
+        assertEquals(233_000L, again.of("Faded", "Alan Walker", 234_000))
+        assertEquals(listOf(233_000L, 212_532L), again.known("Faded", "Alan Walker"))
+    }
+
+    @Test
+    fun retiredRecordingLengthsAreBounded() {
+        val prefs = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        val lengths = SteadyLengths(prefs)
+        repeat(501) {
+            val title = "Ad $it"
+            lengths.of(title, "Band", 10_000, "music")
+            lengths.forget(title, "Band", 10_000, "music")
+        }
+        val again = SteadyLengths(prefs)
+        assertEquals(10_500L, again.of("Ad 0", "Band", 10_500))
+        assertEquals(10_000L, again.of("Ad 1", "Band", 10_500))
+        assertEquals(10_000L, again.of("Ad 500", "Band", 10_500))
+    }
+
+    @Test
+    fun aLengthThatWasAnAdsIsNoLongerOneOfTheSongs() {
+        val prefs = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+        // Kept from another day: a short take of the song, as some app played it.
+        SteadyLengths(prefs).of("Waka Waka", "Shakira", 10_500)
+        val lengths = SteadyLengths(prefs)
+        lengths.of("Waka Waka", "Shakira", 22_762)
+        lengths.of("Waka Waka", "Shakira", 210_721)
+        lengths.of("Roar", "Katy Perry", 22_762)
+        // Only a length first said since Crosstune started can turn out an ad's: one kept from before stays, and so
+        // does one an ad is merely as long as, give or take.
+        lengths.forget("Waka Waka", "Shakira", 10_500)
+        lengths.forget("Waka Waka", "Shakira", 10_077)
+        lengths.forget("Waka Waka", "Shakira", 22_763)
+        assertEquals(listOf(10_500L, 22_762L, 210_721L), SteadyLengths(prefs).known("Waka Waka", "Shakira"))
+        lengths.forget("Waka Waka", "Shakira", 22_762)
+        assertEquals(listOf(10_500L, 210_721L), lengths.known("Waka Waka", "Shakira"))
+        // Kept so, and only for that song.
+        assertEquals(listOf(10_500L, 210_721L), SteadyLengths(prefs).known("Waka Waka", "Shakira"))
+        assertEquals(listOf(22_762L), SteadyLengths(prefs).known("Roar", "Katy Perry"))
+        // Said again, it's one of the song's again, and an ad's again if an ad it was.
+        lengths.of("Waka Waka", "Shakira", 22_762)
+        assertEquals(listOf(10_500L, 210_721L, 22_762L), SteadyLengths(prefs).known("Waka Waka", "Shakira"))
+        lengths.forget("Waka Waka", "Shakira", 22_762)
+        assertEquals(listOf(10_500L, 210_721L), SteadyLengths(prefs).known("Waka Waka", "Shakira"))
+        // With its only length gone, a song has none, as one never played; one with none has none to forget.
+        lengths.forget("Roar", "Katy Perry", 22_762)
+        lengths.forget("Firework", "Katy Perry", 22_762)
+        assertEquals(emptyList<Long>(), SteadyLengths(prefs).known("Roar", "Katy Perry"))
+        assertFalse(checkNotNull(prefs.getString("song_lengths", null)) { "Expected the lengths to be kept" }.contains("roar", ignoreCase = true))
     }
 
     @Test
@@ -1405,7 +3646,7 @@ class PlaybackTest {
         val song = MusicMetadata("Fixture Song", "Fixture Artist")
         val playing = player("com.spotify.music", "Spotify", song.title, song.artist, album = "Fixture Album (Instrumentals)", duration = 200_000)
         shadowOf(sessions).addController(playing)
-        val heard = requireNotNull(playback.nowPlaying()).metadata
+        val heard = requireNotNull(playback.nowPlaying()).named
         val fake = FakeSpotify()
         fake.handler = { request ->
             val answer = if (request.url.host == "lrclib.net") """[
@@ -1430,7 +3671,7 @@ class PlaybackTest {
         val spotify = player("com.spotify.music", "Spotify", song.title, song.artist)
         shadowOf(sessions).addController(spotify)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(song, seen.last()?.metadata)
+        assertEquals(song, seen.last()?.named)
 
         // Repeated position updates and pause/resume sequences keep agreeing with Android.
         val random = kotlin.random.Random(42)
@@ -1438,13 +3679,13 @@ class PlaybackTest {
             val state = listOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_PAUSED, PlaybackState.STATE_STOPPED)[random.nextInt(3)]
             shadowOf(spotify).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(state, it * 1000L, 1f, NOW).build())
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals(if (state == PlaybackState.STATE_PLAYING) song else null, seen.last()?.metadata)
+            assertEquals(if (state == PlaybackState.STATE_PLAYING) song else null, seen.last()?.named)
         }
         shadowOf(spotify).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f, NOW).build())
         shadowOf(spotify).executeOnMetadataChanged(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Next Song")
             .putString(MediaMetadata.METADATA_KEY_ARTIST, "Next Artist").build())
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(MusicMetadata("Next Song", "Next Artist"), seen.last()?.metadata)
+        assertEquals(MusicMetadata("Next Song", "Next Artist"), seen.last()?.named)
         shadowOf(spotify).executeOnMetadataChanged(null)
         shadowOf(Looper.getMainLooper()).idle()
         assertNull(seen.last())
@@ -1464,7 +3705,7 @@ class PlaybackTest {
             shadowOf(Looper.getMainLooper()).idle()
         }
         audio(true)
-        assertEquals(song, seen.last()?.metadata)
+        assertEquals(song, seen.last()?.named)
         audio(false)
         assertNull(seen.last())
         audio(true)
@@ -1504,7 +3745,7 @@ class PlaybackTest {
         val spotify = player("com.spotify.music", "Spotify", song.title, song.artist)
         shadowOf(sessions).addController(spotify)
         val seen = offered()
-        assertEquals(song, seen.last()?.metadata)
+        assertEquals(song, seen.last()?.named)
         val oldCallbacks = shadowOf(spotify).callbacks.toList()
         Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
         oldCallbacks.forEach { it.onPlaybackStateChanged(null) }
@@ -1557,6 +3798,21 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(sdk = [33], shadows = [FromADownload::class])
+    fun fromAndroid13ItIsHeldBack() {
+        assertTrue(playback.restricted())
+    }
+
+    // Robolectric sets where an app came from with Android 14's constructor, which Android 13 hasn't, so this hands back Android 13's own.
+    @Implements(className = "android.app.ApplicationPackageManager", isInAndroidSdk = false)
+    class FromADownload : ShadowApplicationPackageManager() {
+        @Implementation
+        override fun getInstallSourceInfo(packageName: String): Any = InstallSourceInfo::class.java
+            .getConstructor(String::class.java, SigningInfo::class.java, String::class.java, String::class.java, Integer.TYPE)
+            .newInstance(null, null, null, null, PackageInstaller.PACKAGE_SOURCE_DOWNLOADED_FILE)
+    }
+
+    @Test
     @Config(sdk = [31])
     fun beforeAndroid13NothingIsHeldBack() {
         assertFalse(playback.restricted())
@@ -1585,10 +3841,12 @@ class PlaybackTest {
         assertEquals(PlaybackClock(50_000, NOW, 1f, false), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.clock)
         assertFalse(checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.canSeek)
 
-        // A video that won't play, e.g. in the background without an account, plays nothing to follow.
+        // A video that won't play, e.g. in the background without an account, errs: it's kept where it was, stopped,
+        // so the player's buttons still reach it.
+        val paused = seen.last()
         shadowOf(youtube).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_ERROR, 0, 1f, 0).build())
         shadowOf(Looper.getMainLooper()).idle()
-        assertNull(seen.last())
+        assertEquals(paused, seen.last())
         // Back to playing, then gone quiet with no state at all.
         shadowOf(youtube).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT).build())
         shadowOf(Looper.getMainLooper()).idle()
@@ -1660,8 +3918,8 @@ class PlaybackTest {
     @Test
     fun aClockSaidAMomentBehindWhileItPlaysOnIsStale() {
         allow()
-        // YouTube Music starts the song at PLAYED_AT, then says it's at the start again 700 ms later.
-        val music = player("com.google.android.apps.youtube.music", "YouTube Music", "Blinding Lights", "The Weeknd", position = 0)
+        // The player starts the song at PLAYED_AT, then says it's at the start again 700 ms later.
+        val music = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", position = 0)
         shadowOf(sessions).addController(music)
         val seen = followed()
         fun says(position: Long, at: Long, speed: Float = 1f) {
@@ -1851,7 +4109,7 @@ class PlaybackTest {
         )
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Presto Music", seen.last()?.app)
-        assertEquals(MusicMetadata("So What", "Miles Davis"), playback.nowPlaying()?.metadata?.let { MusicMetadata(it.title, it.artist) })
+        assertEquals(MusicMetadata("So What", "Miles Davis"), playback.nowPlaying()?.named?.let { MusicMetadata(it.title, it.artist) })
     }
 
     @Test
@@ -1862,7 +4120,7 @@ class PlaybackTest {
         shadowOf(sessions).addController(player("com.google.android.youtube", "YouTube", "アーティスト「曲名」 Official Music Video", "アーティスト"))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("YouTube", seen.last()?.app)
-        assertEquals(MusicMetadata("曲名", "アーティスト"), playback.nowPlaying()?.metadata)
+        assertEquals(MusicMetadata("曲名", "アーティスト"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -1903,19 +4161,21 @@ class PlaybackTest {
         val controller = player("com.google.android.apps.youtube.music", "YouTube Music", "Demo", "Band",
             art = mapOf(MediaMetadata.METADATA_KEY_MEDIA_ID to "video-one", MediaMetadata.METADATA_KEY_MEDIA_URI to link))
         shadowOf(sessions).addController(controller)
-        assertEquals("com.google.android.apps.youtube.music:video-one", playback.nowPlaying()?.metadata?.recordingId)
-        assertEquals(link, playback.nowPlaying()?.metadata?.url)
+        assertEquals("com.google.android.apps.youtube.music:video-one", playback.nowPlaying()?.named?.recordingId)
+        assertEquals(link, playback.nowPlaying()?.named?.url)
+        // Followed, it names the same recording, so how far it's ahead is kept for it, and another one is told apart.
+        assertEquals("com.google.android.apps.youtube.music:video-one", followed(checkNotNull(playback.nowPlaying()).metadata).last()?.recording)
         val other = checkNotNull(playback.nowPlaying()) { "Expected playback.nowPlaying() to be non-null" }.metadata.copy(recordingId = "com.google.android.apps.youtube.music:video-two")
         assertNull(followed(other).last())
         val uriId = player("com.spotify.music", "Spotify", "Demo", "Band", art = mapOf(MediaMetadata.METADATA_KEY_MEDIA_ID to "spotify:track:4Z8W4fKeB5YxbusRsdQVPb"))
         shadowOf(sessions).clearControllers()
         shadowOf(sessions).addController(uriId)
-        assertEquals("spotify:track:4Z8W4fKeB5YxbusRsdQVPb", playback.nowPlaying()?.metadata?.url)
+        assertEquals("spotify:track:4Z8W4fKeB5YxbusRsdQVPb", playback.nowPlaying()?.named?.url)
         // An id that isn't a link, or none, gives no link.
         for (art in listOf(mapOf(MediaMetadata.METADATA_KEY_MEDIA_ID to "video-one"), emptyMap())) {
             shadowOf(sessions).clearControllers()
             shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Demo", "Band", art = art))
-            assertNull(playback.nowPlaying()?.metadata?.url)
+            assertNull(playback.nowPlaying()?.named?.url)
         }
     }
 
@@ -1924,7 +4184,7 @@ class PlaybackTest {
         allow()
         sounding()
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", album = "After Hours", duration = 200_040))
-        assertEquals(200_040L, playback.nowPlaying()?.metadata?.lengthMs)
+        assertEquals(200_040L, playback.nowPlaying()?.named?.lengthMs)
     }
 
     @Test
@@ -1933,8 +4193,8 @@ class PlaybackTest {
         sounding()
         // A video's length is the video's, which may open with more than the song.
         shadowOf(sessions).addController(player("com.google.android.youtube", "YouTube", "The Weeknd - Blinding Lights (Official Video)", "TheWeekndVEVO", duration = 262_000))
-        assertEquals("Blinding Lights", playback.nowPlaying()?.metadata?.title)
-        assertNull(playback.nowPlaying()?.metadata?.lengthMs)
+        assertEquals("Blinding Lights", playback.nowPlaying()?.named?.title)
+        assertNull(playback.nowPlaying()?.named?.lengthMs)
     }
 
     @Test
@@ -2004,7 +4264,7 @@ class PlaybackTest {
 
         // An app that reports playing wins, as it always did.
         shadowOf(other).setPlaybackState(reported)
-        assertEquals(song.title, (playback.whatPlays() as WhatPlays.Named).song.metadata.title)
+        assertEquals(song.title, (playback.whatPlays() as WhatPlays.Named).song.named.title)
     }
 
     @Test
@@ -2089,6 +4349,17 @@ class PlaybackTest {
             service.onListenerDisconnected()
         }
         assertEquals(emptySet<MediaSession.Token>(), RadioNotice.tokens.value)
+    }
+
+    @Test
+    fun aSessionThatNamesNothingYetMatchesNoSong() {
+        allow()
+        // An app that says it plays, but not what.
+        val starting = player("com.spotify.music", "Spotify", song.title, song.artist)
+        shadowOf(starting).setMetadata(null)
+        shadowOf(sessions).addController(starting)
+        assertTrue(playback.matching(song).isEmpty())
+        assertNull(playback.recording(song))
     }
 
     @Test
@@ -2193,7 +4464,7 @@ class PlaybackTest {
         assertNull(playback.whatPlays())
 
         shadowOf(sessions).addController(player("com.example.music", "Music", song.title, song.artist, album = "Fixture Album"))
-        assertEquals(song.copy(album = "Fixture Album"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "Fixture Album"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -2222,9 +4493,20 @@ class PlaybackTest {
         // Said just now, it's still named, but with no place to follow.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.radio", "Radio", "Blinding Lights", "The Weeknd", album = "Live", at = NOW, position = -1))
-        assertEquals(song.copy(album = "Live"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "Live"), playback.nowPlaying()?.named)
         assertNull(playback.nowPlaying()?.clock)
         assertNull(followed().last())
+        // Silent for no longer than that, or saying it's at the very start, it's still named.
+        for ((at, position) in listOf(NOW - LEFT_BEHIND_MS to -1L, NOW - LEFT_BEHIND_MS - 1 to 0L)) {
+            ShadowMediaSessionManager.reset()
+            shadowOf(sessions).addController(player("com.radio", "Radio", "Blinding Lights", "The Weeknd", album = "Live", at = at, position = position))
+            assertEquals("$at $position", song.copy(album = "Live", playedBy = "com.radio"), playback.nowPlaying()?.metadata)
+        }
+        // As the phone's own clock counts it too, which the app keeps time by.
+        ShadowMediaSessionManager.reset()
+        shadowOf(sessions).addController(player("com.radio", "Radio", "Blinding Lights", "The Weeknd", album = "Live", at = android.os.SystemClock.elapsedRealtime(), position = -1))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(LEFT_BEHIND_MS + 1))
+        assertNull(MediaSessionPlayback(app).nowPlaying())
     }
 
     @Test
@@ -2237,7 +4519,7 @@ class PlaybackTest {
         shadowOf(sessions).addController(computer)
         assertNull(playback.nowPlaying())
         shadowOf(sessions).addController(player("com.music", "Music", "Blinding Lights", "The Weeknd", album = "After Hours", at = NOW - 60_000))
-        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -2259,7 +4541,7 @@ class PlaybackTest {
         // A music player on the computer, shown through KDE Connect (#609): the phone itself is quiet.
         val strawberry = computer("Blinding Lights", "The Weeknd", album = "After Hours")
         shadowOf(sessions).addController(strawberry)
-        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.named)
         assertEquals(42_000L, playback.nowPlaying()?.clock?.positionMs)
         assertEquals(song.title, playback.recording(song)?.title)
         // Followed, so its controls reach it.
@@ -2269,17 +4551,17 @@ class PlaybackTest {
         // What the phone itself plays comes first, though the computer said where it is later.
         sounding()
         shadowOf(sessions).addController(player("com.music", "Music", "Save Your Tears", "The Weeknd", album = "After Hours", at = NOW - 60_000))
-        assertEquals("Save Your Tears", playback.nowPlaying()?.metadata?.title)
+        assertEquals("Save Your Tears", playback.nowPlaying()?.named?.title)
 
         // A browser's music video on the computer, saying it's one, is its song, followed as a video.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(computer("The Weeknd - Blinding Lights (Official Video)", "TheWeekndVEVO"))
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, playback.nowPlaying()?.named)
         assertNull(playback.nowPlaying()?.clock)
         // Spotify's page in a browser names it by the page's title.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(computer("Blinding Lights - song and lyrics by The Weeknd | Spotify", "Spotify"))
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, playback.nowPlaying()?.named)
         // A computer's video that only puts a dash in its name isn't taken for a song.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(computer("Fake Talk Show - Episode 12", "Fake Channel"))
@@ -2295,16 +4577,16 @@ class PlaybackTest {
         // Cast, the phone itself plays nothing, and the computer's video shown through KDE Connect still isn't it.
         shadowOf(sessions).addController(remote(player("org.kde.kdeconnect_tp", "KDE Connect", "Fake Talk Show - Episode 12", "Fake Channel", at = NOW)))
         shadowOf(sessions).addController(remote(player("com.google.android.apps.youtube.music", "YouTube Music", "Blinding Lights", "The Weeknd", album = "After Hours", at = NOW - 60_000)))
-        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.named)
         assertEquals(song.title, playback.recording(song)?.title)
 
         // A song the phone itself plays comes first, though the cast one said where it is later.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(remote(player("com.spotify.music", "Spotify", "Save Your Tears", "The Weeknd", album = "After Hours", at = NOW)))
         shadowOf(sessions).addController(player("com.music", "Music", "Blinding Lights", "The Weeknd", album = "After Hours", at = NOW - 60_000))
-        assertEquals("Save Your Tears", playback.nowPlaying()?.metadata?.title)
+        assertEquals("Save Your Tears", playback.nowPlaying()?.named?.title)
         sounding()
-        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -2312,7 +4594,7 @@ class PlaybackTest {
         allow()
         sounding()
         shadowOf(sessions).addController(player("com.google.android.youtube", "YouTube", "The Weeknd - Blinding Lights (Official Video)", "TheWeekndVEVO"))
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, playback.nowPlaying()?.named)
         assertNull(playback.nowPlaying()?.clock)
         assertEquals(true, followed().last()?.video)
         // A music app's place is the song's.
@@ -2340,7 +4622,8 @@ class PlaybackTest {
         sounding()
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", album = "After Hours"))
-        assertEquals(Heard.Song(song.copy(album = "After Hours"), appleMusicId = null, offsetMs = 42_000, startedAtMs = PLAYED_AT, app = "com.spotify.music"), playback.nowPlaying())
+        assertEquals(Heard.Song(song.copy(album = "After Hours", playedBy = "com.spotify.music"), appleMusicId = null, offsetMs = 42_000, startedAtMs = PLAYED_AT,
+            app = "com.spotify.music", session = playback.matching(song).single().session), playback.nowPlaying())
     }
 
     @Test
@@ -2355,7 +4638,7 @@ class PlaybackTest {
         assertNull(playback.nowPlaying())
 
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", album = "After Hours"))
-        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -2375,7 +4658,7 @@ class PlaybackTest {
             val (packageName, title, artist) = input
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(player(packageName, "Player", title, artist))
-            assertEquals(title, expected, playback.nowPlaying()?.metadata)
+            assertEquals(title, expected, playback.nowPlaying()?.named)
             // Followed by what the app has where the artist goes, as the app has it, and shown by its title as a song's is read.
             val shown = mapOf("Unknown Artist - Fake Song.ogg" to "Fake Song", "AUD-20240101-WA0003.opus" to "AUD-20240101-WA0003")[title] ?: title
             assertEquals(title, if (expected == null) Unnamed(packageName, "Player", shown, artist = artist.orEmpty()) else null, playback.playingUnnamed().sessionless())
@@ -2383,7 +4666,7 @@ class PlaybackTest {
         // A title with a real artist is a song, even one shaped like a recording's name.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.example.player", "Player", "Demo 20230415", "Fake Artist", album = "Fake Album"))
-        assertEquals(MusicMetadata("Demo 20230415", "Fake Artist", album = "Fake Album"), playback.nowPlaying()?.metadata)
+        assertEquals(MusicMetadata("Demo 20230415", "Fake Artist", album = "Fake Album"), playback.nowPlaying()?.named)
         assertNull(playback.playingUnnamed())
     }
 
@@ -2395,7 +4678,7 @@ class PlaybackTest {
         for (dash in listOf("-", "–", "—")) {
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(player("com.example.radio", "Fake Radio", "Fake Song $dash ", "Fake Artist", album = "Fake Radio Stream"))
-            assertEquals(dash, expected, playback.nowPlaying()?.metadata)
+            assertEquals(dash, expected, playback.nowPlaying()?.named)
             assertEquals(dash, "com.example.radio", playback.appFor(expected)?.packageName)
             assertEquals(dash, "com.example.radio", followed(expected).last()?.appPackage)
         }
@@ -2411,7 +4694,7 @@ class PlaybackTest {
         sounding(false)
         assertNull(playback.nowPlaying())
         sounding()
-        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.metadata)
+        assertEquals(song.copy(album = "After Hours"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -2419,7 +4702,7 @@ class PlaybackTest {
         allow()
         sounding()
         shadowOf(sessions).addController(player("com.brave.browser", "Brave", "The Weeknd - Blinding Lights (Official Video)", "TheWeekndVEVO"))
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, playback.nowPlaying()?.named)
         // A title that's only what a video adds names nothing.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.brave.browser", "Brave", "(Official Video)", "Someone"))
@@ -2433,7 +4716,7 @@ class PlaybackTest {
         for ((title, artist) in listOf("The Weeknd - Blinding Lights" to "The Weeknd", "Blinding Lights (Video Oficial)" to "The Weeknd")) {
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(player("com.google.android.youtube", "YouTube", title, artist))
-            assertEquals(song, playback.nowPlaying()?.metadata)
+            assertEquals(song, playback.nowPlaying()?.named)
         }
     }
 
@@ -2450,7 +4733,7 @@ class PlaybackTest {
         allow()
         sounding()
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Here Comes The Sun - Remastered 2019", "The Beatles", album = "Abbey Road"))
-        assertEquals(MusicMetadata("Here Comes The Sun - Remastered 2019", "The Beatles", album = "Abbey Road"), playback.nowPlaying()?.metadata)
+        assertEquals(MusicMetadata("Here Comes The Sun - Remastered 2019", "The Beatles", album = "Abbey Road"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -2462,7 +4745,7 @@ class PlaybackTest {
             shadowOf(sessions).addController(player(service.packageName, service.name, "River - Road", "The Walkers", duration = 180_000))
             val song = MusicMetadata("River - Road", "The Walkers", lengthMs = 180_000, recordingId = "${service.packageName}:duration:180000")
             val heard = playback.nowPlaying()
-            assertEquals(service.name, song, heard?.metadata)
+            assertEquals(service.name, song, heard?.named)
             assertEquals(service.name, 42_000L, heard?.offsetMs)
             assertEquals(service.name, false, followed(song).last()?.video)
         }
@@ -2483,7 +4766,7 @@ class PlaybackTest {
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(player(music, "YouTube Music", title, artist, album = album, duration = 354_000))
             val now = playback.nowPlaying()
-            assertEquals(title, heard.copy(recordingId = "$music:duration:354000", album = album), now?.metadata)
+            assertEquals(title, heard.copy(recordingId = "$music:duration:354000", album = album), now?.named)
             // Where a video is isn't where its song is.
             assertEquals(title, if (album == null) null else 42_000L, now?.offsetMs)
             assertEquals(title, album == null, followed(heard).last()?.video)
@@ -2498,6 +4781,7 @@ class PlaybackTest {
         shadowOf(sessions).addController(player(patched, "YouTube Music", "Other", "Band"))
         assertTrue(runBlocking { playback.playSong(song, official, "https://music.youtube.com/watch?v=other000000") })
         assertTrue(woken.isEmpty())
+        assertEquals("Other", runBlocking { playback.plays(official).first() }?.song?.title)
         // Only the patched build installed, the song's opened there.
         shadowOf(app).checkActivities(true)
         val opens = ComponentName(patched, "$patched.UrlActivity")
@@ -2508,6 +4792,11 @@ class PlaybackTest {
         assertTrue(playback.openSong(official, "https://music.youtube.com/watch?v=other000000"))
         assertEquals(patched, shadowOf(app).nextStartedActivity.`package`)
         assertFalse(playback.openSong("com.example.gone", "https://music.youtube.com/watch?v=other000000"))
+        // Installed, YouTube Music is an app of its own, and not running: it's woken to be asked, and what the build plays isn't its.
+        shadowOf(app.packageManager).installPackage(PackageInfo().apply { packageName = official })
+        assertFalse(runBlocking { playback.playSong(song, official, "https://music.youtube.com/watch?v=other000000") })
+        assertEquals(listOf(MusicService.YOUTUBE_MUSIC.packageNames), woken)
+        assertNull(runBlocking { playback.plays(official).first() })
     }
 
     @Test
@@ -2860,7 +5149,7 @@ class PlaybackTest {
         sounding()
         // A browser names a page that says nothing of what it plays by its title, on its site (#590).
         shadowOf(sessions).addController(player("com.android.chrome", "Chrome", "new trick – música, letra e videoclipe de ROSÉ | Spotify", "open.spotify.com"))
-        assertEquals(MusicMetadata("new trick", "ROSÉ"), playback.nowPlaying()?.metadata)
+        assertEquals(MusicMetadata("new trick", "ROSÉ"), playback.nowPlaying()?.named)
     }
 
     @Test
@@ -2875,8 +5164,8 @@ class PlaybackTest {
         for (various in listOf("Various Artists", "Varios Artistas", "VA")) {
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(player("com.other.player", "Other", "Vanishing Point - Provision", various, album = "Metal Compilation"))
-            assertEquals(MusicMetadata("Provision", "Vanishing Point", album = "Metal Compilation"), playback.nowPlaying()?.metadata?.copy(lengthMs = null))
-            assertEquals(MusicMetadata("Provision", "Vanishing Point", album = "Metal Compilation"), playback.recording(MusicMetadata("Provision", "Vanishing Point"))?.copy(lengthMs = null, recordingId = null))
+            assertEquals(MusicMetadata("Provision", "Vanishing Point", album = "Metal Compilation"), playback.nowPlaying()?.named?.copy(lengthMs = null))
+            assertEquals(MusicMetadata("Provision", "Vanishing Point", album = "Metal Compilation", playedBy = "com.other.player"), playback.recording(MusicMetadata("Provision", "Vanishing Point"))?.copy(lengthMs = null, recordingId = null))
         }
         // With no artist in its title either, it plays, but there's nobody to name, so it's listened to.
         ShadowMediaSessionManager.reset()
@@ -2897,7 +5186,7 @@ class PlaybackTest {
         // An artist named as the app that plays them is a song, as "Trust Me" by Pandora in the Pandora app.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.pandora.android", "Pandora", "Trust Me", "Pandora", album = "Fake Album"))
-        assertEquals(MusicMetadata("Trust Me", "Pandora", album = "Fake Album"), playback.nowPlaying()?.metadata?.copy(lengthMs = null))
+        assertEquals(MusicMetadata("Trust Me", "Pandora", album = "Fake Album"), playback.nowPlaying()?.named?.copy(lengthMs = null))
         assertNull(playback.playingUnnamed())
         // As Radio Garden names one: the station, where it is as the artist, and no length, as a video has.
         ShadowMediaSessionManager.reset()
@@ -2907,8 +5196,325 @@ class PlaybackTest {
         // A station that sends what it plays, as ICY says it, names the song.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake Artist - Fake Song", "", album = "VRadio"))
-        assertEquals(MusicMetadata("Fake Song", "Fake Artist", album = "VRadio"), playback.nowPlaying()?.metadata?.copy(lengthMs = null))
+        assertEquals(MusicMetadata("Fake Song", "Fake Artist", album = "VRadio"), playback.nowPlaying()?.named?.copy(lengthMs = null))
         assertNull(playback.playingUnnamed())
+    }
+
+    /**
+     * As VRadio played a station on a TV (Issue #1581): no ID, and as the song's length, how long its stream has played and up
+     * to 3 minutes more, said longer each minute the song plays on, with the stream's place as the song's.
+     */
+    private fun MediaController.radioSays(
+        title: String,
+        lengthMs: Long,
+        position: Long,
+        at: Long,
+        album: String = "VRadio",
+        playing: Boolean = true,
+        artist: String = "Fake Artist",
+        mediaId: String? = null,
+        sendStateCallback: Boolean = true,
+    ) {
+        val mode = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        val state = PlaybackState.Builder().setState(mode, position, 1f, at).setActions(2_355).build()
+        shadowOf(this).setPlaybackState(state)
+        if (sendStateCallback) shadowOf(this).executeOnPlaybackStateChanged(state)
+        val meta = MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, artist).putString(MediaMetadata.METADATA_KEY_ALBUM, album)
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, lengthMs)
+            .apply { mediaId?.let { putString(MediaMetadata.METADATA_KEY_MEDIA_ID, it) } }
+            .build()
+        shadowOf(this).executeOnMetadataChanged(meta)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun aSongARadioSaysLongerEachMinuteItPlaysOnStaysOneRecordingTillTheNextSong() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song (1969)", "Fake Artist", album = "VRadio", at = NOW - 180_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        val first = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals(540_000L, first.lengthMs)
+        assertEquals("com.ilv.vradio:duration:540000", first.recordingId)
+        val offered = offered()
+        val seen = followed(first)
+        // Each minute it says a minute more, and where it played on to.
+        radio.radioSays("Fake Song (1969)", 600_000, position = 424_000, at = NOW - 120_000)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+        // Even when the playback state callback flushes (and duplicates identically) before metadata arrives, it stays one recording.
+        val splitState = PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 483_500, 1f, NOW - 60_000).setActions(2_355).build()
+        shadowOf(radio).setPlaybackState(splitState)
+        shadowOf(radio).executeOnPlaybackStateChanged(splitState)
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(radio).executeOnPlaybackStateChanged(splitState)
+        shadowOf(Looper.getMainLooper()).idle()
+        radio.radioSays("Fake Song (1969)", 660_000, position = 483_500, at = NOW - 60_000, sendStateCallback = false)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+        // A -8 s drift stays within SAME_LENGTH_MS and keeps 540 s.
+        radio.radioSays("Fake Song (1969)", 652_000, position = 483_500, at = NOW - 60_000, sendStateCallback = false)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+        radio.radioSays("Fake Song (1969)", 660_000, position = 483_500, at = NOW - 60_000, sendStateCallback = false)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+        assertEquals(listOf(first), offered.map { it?.metadata }.distinct())
+        assertEquals(first.recordingId, playback.recording(first)?.recordingId)
+        assertNotNull("the song stopped being followed", seen.last())
+        // Its clock still goes by how long it says it has played (Issue #998).
+        assertEquals(660_000L, seen.last()?.durationMs)
+        // Retained growing radio lengths are not stored as extra SteadyLengths (Issue #1644).
+        val steady = SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, android.content.Context.MODE_PRIVATE))
+        assertEquals(listOf(540_000L), steady.known("Fake Song (1969)", "Fake Artist"))
+
+        // The next song is another recording, of its own length as it said it first.
+        radio.radioSays("Other Song (1970)", 720_000, position = 544_000, at = NOW)
+        val next = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals(720_000L, next.lengthMs)
+        assertEquals("com.ilv.vradio:duration:720000", next.recordingId)
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun theSleepTimerRecognizesARadioSongTheScreenHasSeenGrow() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio", at = NOW - 120_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        offered()
+        radio.radioSays("Fake Song", 600_000, position = 424_000, at = NOW - 60_000)
+        val heard = checkNotNull(playback.nowPlaying())
+        assertEquals(540_000L, heard.metadata.lengthMs)
+
+        // The timer has its own playback source and keeps listening when the screen closes.
+        val source = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val timer = SleepTimer(source, scope) { NOW }
+        try {
+            timer.afterSong(heard.metadata, heard.app, heard.session)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(emptyList<String>(), asked())
+            assertNotNull(timer.set.value)
+            collecting.single().cancel()
+            radio.radioSays("Fake Song", 660_000, position = 484_000, at = NOW)
+            assertEquals(heard.metadata, source.nowPlaying()?.metadata)
+            assertNotNull(timer.set.value)
+            radio.radioSays("Other Song", 720_000, position = 544_000, at = NOW)
+            assertEquals(listOf("pause"), asked())
+            assertNull(timer.set.value)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aRadioSessionThatLeavesAndReturnsDoesNotInheritItsOldLength() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio", at = NOW - 60_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        assertEquals(540_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        shadowOf(sessions).clearControllers()
+        assertNull(playback.nowPlaying())
+
+        // The app can activate the same session again after a gap, even with the same title.
+        radio.radioSays("Fake Song", 600_000, position = 424_000, at = NOW)
+        shadowOf(sessions).addController(radio)
+        assertEquals(600_000L, playback.nowPlaying()?.metadata?.lengthMs)
+    }
+
+    @Test
+    fun aRadioClockReadTwiceBeforeTheLengthGrowsStillCountsAsProgress() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio", at = NOW - 60_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        val first = checkNotNull(playback.nowPlaying()).metadata
+        radio.radioSays("Fake Song", 540_000, position = 424_000, at = NOW)
+        repeat(2) { assertEquals(first, playback.nowPlaying()?.metadata) }
+        radio.radioSays("Fake Song", 600_000, position = 424_000, at = NOW)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+    }
+
+    @Test
+    fun aRadioWatchMeasuresProgressFromWhereTheListenerRejoined() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio", at = NOW - 120_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        val first = checkNotNull(playback.nowPlaying()).metadata
+        // A seek happened while nobody was listening. The first callback advances from the new position.
+        radio.radioSays("Fake Song", 540_000, position = 24_000, at = NOW - 60_000)
+        offered()
+        radio.radioSays("Fake Song", 600_000, position = 84_000, at = NOW)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+    }
+
+    @Test
+    fun aRadioClockCarriesAcrossReadersOnlyWhileSomeoneIsListening() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio", at = NOW - 120_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        offered()
+        val first = checkNotNull(playback.nowPlaying()).metadata
+        // The screen hears the clock. The timer joins before the longer duration arrives.
+        val state = PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 424_000, 1f, NOW - 60_000).build()
+        shadowOf(radio).executeOnPlaybackStateChanged(state)
+        shadowOf(Looper.getMainLooper()).idle()
+        val timer = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val seen = followed(first, timer)
+        collecting.first().cancel()
+        radio.radioSays("Fake Song", 600_000, position = 424_000, at = NOW - 60_000, sendStateCallback = false)
+        assertEquals(600_000L, seen.last()?.durationMs)
+        assertEquals(first, timer.nowPlaying()?.metadata)
+
+        // After a gap, a callback from the old watch and Android's projected clock are no evidence of progress.
+        val old = shadowOf(radio).callbacks.single()
+        collecting.last().cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        offered()
+        old.onPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 484_000, 1f, NOW).build())
+        radio.radioSays("Fake Song", 660_000, position = 484_000, at = NOW, sendStateCallback = false)
+        assertEquals(660_000L, playback.nowPlaying()?.metadata?.lengthMs)
+    }
+
+    @Test
+    fun filesWithTheSameTagsHaveTheirOwnLengthsWhenTheQueueItemOrUriChanges() {
+        allow()
+        sounding()
+        val player = player("com.example.player", "Player", "Fake Song", "Fake Artist", album = "Fake Album")
+        shadowOf(sessions).addController(player)
+        fun file(id: Long, path: Int, length: Long, position: Long): MusicMetadata {
+            shadowOf(player).setPlaybackState(PlaybackState.Builder().setActiveQueueItemId(id)
+                .setState(PlaybackState.STATE_PLAYING, position, 1f, NOW).build())
+            shadowOf(player).setMetadata(MediaMetadata.Builder(player.metadata)
+                .putString(MediaMetadata.METADATA_KEY_MEDIA_URI, "file:///music/$path.mp3")
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, length).build())
+            return checkNotNull(playback.nowPlaying()).metadata
+        }
+        assertEquals(180_000L, file(1, 1, 180_000, 10_000).lengthMs)
+        val second = file(2, 2, 240_000, 60_000)
+        assertEquals(240_000L, second.lengthMs)
+        assertEquals("com.example.player:duration:240000", second.recordingId)
+        assertEquals(300_000L, file(3, 2, 300_000, 90_000).lengthMs)
+        assertEquals(360_000L, file(3, 3, 360_000, 120_000).lengthMs)
+    }
+
+    @Test
+    fun aRadioSongPausedAndResumedStillKeepsItsFirstLength() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song (1969)", "Fake Artist", album = "VRadio", at = NOW - 240_000, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        val offered = offered()
+        val first = checkNotNull(playback.nowPlaying()).metadata
+        assertEquals(540_000L, first.lengthMs)
+        // Minute 1: retains 540 s when VRadio says 600 s.
+        radio.radioSays("Fake Song (1969)", 600_000, position = 424_000, at = NOW - 180_000)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+        // Pause for 60 s at 434 s, then resume at 434 s with duration still 600 s.
+        radio.radioSays("Fake Song (1969)", 600_000, position = 434_000, at = NOW - 120_000, playing = false)
+        radio.radioSays("Fake Song (1969)", 600_000, position = 434_000, at = NOW - 60_000, playing = true)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+        // Minute 2 (60 s after resume): 660 s still matches the resumed clock and keeps 540 s.
+        radio.radioSays("Fake Song (1969)", 660_000, position = 494_000, at = NOW, playing = true)
+        assertEquals(first, playback.nowPlaying()?.metadata)
+        assertEquals(listOf(first), offered.filterNotNull().map { it.metadata }.distinct())
+    }
+
+    @Test
+    fun aRadioSongSaidFromItsStartAndAsLateAsAnAppMayBeKeepsItsFirstLength() {
+        allow()
+        sounding()
+        // As VRadio said on a TV as a song began: from 0.
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song (1969)", "Fake Artist", album = "VRadio", at = NOW - 120_000, position = 0, duration = 120_000)
+        shadowOf(sessions).addController(radio)
+        assertEquals(120_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        radio.radioSays("Fake Song (1969)", 180_000, position = 60_000, at = NOW - 60_000)
+        assertEquals(120_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Two seconds behind where it was going, as late as an app may say so, it still played on.
+        radio.radioSays("Fake Song (1969)", 240_000, position = 118_000, at = NOW)
+        assertEquals(120_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // A late restart to 0 drops the retained length.
+        radio.radioSays("Fake Song (1969)", 240_000, position = 0, at = NOW)
+        assertEquals(240_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        ShadowMediaSessionManager.reset()
+        // Exactly 8 s longer is within SAME_LENGTH_MS (not retained), so it returns 188 s; +9 s longer while playing on keeps the first.
+        val other = player("com.ilv.vradio", "VRadio", "Other Song (1970)", "Fake Artist", album = "VRadio", at = NOW - 120_000, position = 10_000, duration = 180_000)
+        shadowOf(sessions).addController(other)
+        assertEquals(180_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        other.radioSays("Other Song (1970)", 188_000, position = 70_000, at = NOW - 60_000)
+        assertEquals(188_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        other.radioSays("Other Song (1970)", 196_000, position = 70_000, at = NOW - 60_000, playing = false)
+        assertEquals(196_000L, playback.recording(MusicMetadata("Other Song (1970)", "Fake Artist"))?.lengthMs)
+        // Playing on to +9 s longer keeps 196 s.
+        other.radioSays("Other Song (1970)", 196_000, position = 70_000, at = NOW - 60_000, playing = true)
+        assertEquals(196_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        other.radioSays("Other Song (1970)", 205_000, position = 130_000, at = NOW, playing = true)
+        assertEquals(196_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Shrinking duration takes the new shorter length.
+        other.radioSays("Other Song (1970)", 150_000, position = 130_000, at = NOW)
+        assertEquals(150_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Same title with a different artist starts a new recording length.
+        other.radioSays("Other Song (1970)", 220_000, position = 130_000, at = NOW, artist = "Another Artist")
+        assertEquals(220_000L, playback.nowPlaying()?.metadata?.lengthMs)
+    }
+
+    @Test
+    fun aSongSaidLongerWithNoWordItPlayedOnIsAsLongAsSaidThen() {
+        allow()
+        sounding()
+        // Android 16 projects getPlaybackState() forward even on a metadata-only duration correction with no state callback,
+        // including right after unwatched -> watched or background -> foreground watch restarts.
+        val early = player("com.example.early", "Early", "Fake Song", "Fake Artist", album = "Fake Album", at = NOW - 15_000, position = 1_000, duration = 180_000)
+        shadowOf(sessions).addController(early)
+        // Unwatched read first, then watch starts with Android 16's projected getter on unchanged duration, then metadata-only growth.
+        assertEquals(180_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        shadowOf(early).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 4_000, 1f, NOW - 12_000).setActions(2_355).build())
+        val job1 = CoroutineScope(Dispatchers.Unconfined).launch { playback.nowPlayingUpdates().collect {} }.also { collecting += it }
+        shadowOf(Looper.getMainLooper()).idle()
+        early.radioSays("Fake Song", 240_000, position = 6_000, at = NOW - 10_000, album = "Fake Album", sendStateCallback = false)
+        assertEquals(240_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Real callback advances heard state, then app backgrounds (cancels watcher) and foregrounds with projected getter + metadata-only growth.
+        early.radioSays("Fake Song", 240_000, position = 8_000, at = NOW - 8_000, album = "Fake Album")
+        job1.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(early).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 12_000, 1f, NOW - 4_000).setActions(2_355).build())
+        val job2 = CoroutineScope(Dispatchers.Unconfined).launch { playback.nowPlayingUpdates().collect {} }.also { collecting += it }
+        shadowOf(Looper.getMainLooper()).idle()
+        early.radioSays("Fake Song", 290_000, position = 14_000, at = NOW - 2_000, album = "Fake Album", sendStateCallback = false)
+        assertEquals(290_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Put right as it plays with the same position (not moving forward) also takes the new length.
+        early.radioSays("Fake Song", 340_000, position = 14_000, at = NOW, album = "Fake Album")
+        assertEquals(340_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        job2.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        // A player with a media ID keeps its recording ID anyway, so duration corrections always apply immediately.
+        val withId = player("com.example.id", "WithId", "Tagged Song", "Fake Artist", album = "Fake Album", art = mapOf(MediaMetadata.METADATA_KEY_MEDIA_ID to "track-1"), at = NOW - 5_000, position = 1_000, duration = 180_000)
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(withId)
+        assertEquals(180_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        withId.radioSays("Tagged Song", 240_000, position = 6_000, at = NOW, album = "Fake Album", mediaId = "track-1")
+        assertEquals(240_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        ShadowMediaSessionManager.reset()
+        // A preview, then the whole song under its name, from its start.
+        val music = player("com.example.player", "Player", "Fake Song", "Fake Artist", album = "Fake Album", at = NOW - 25_000, position = 4_000, duration = 30_000)
+        shadowOf(sessions).addController(music)
+        assertEquals(30_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Further on than it said, but well behind where it was going, as after a seek back: it didn't play on.
+        music.radioSays("Fake Song", 200_000, position = 20_000, at = NOW, album = "Fake Album")
+        assertEquals(200_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // From its start, it started over.
+        music.radioSays("Fake Song", 230_000, position = 0, at = NOW, album = "Fake Album")
+        assertEquals(230_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Paused further on, it isn't playing on either.
+        music.radioSays("Fake Song", 260_000, position = 5_000, at = NOW, album = "Fake Album", playing = false)
+        assertEquals(260_000L, playback.recording(MusicMetadata("Fake Song", "Fake Artist"))?.lengthMs)
+        // Said longer again where it doesn't say where it is, it can't be playing on, so that's its length too.
+        music.radioSays("Fake Song", 330_000, position = PlaybackState.PLAYBACK_POSITION_UNKNOWN, at = NOW, album = "Fake Album")
+        assertEquals(330_000L, playback.nowPlaying()?.metadata?.lengthMs)
+        // Nor, said where it is again, did it play on from anywhere it said.
+        music.radioSays("Fake Song", 400_000, position = 250_000, at = NOW, album = "Fake Album")
+        assertEquals(400_000L, playback.nowPlaying()?.metadata?.lengthMs)
     }
 
     @Test
@@ -3075,7 +5681,7 @@ class PlaybackTest {
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "RTP Antena 2", "", at = PLAYED_AT + 2))
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", at = PLAYED_AT + 3))
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, playback.nowPlaying()?.named)
         assertNull(playback.playingUnnamed())
     }
 
@@ -3181,7 +5787,7 @@ class PlaybackTest {
         for (app in listOf("org.kde.kdeconnect_tp", "com.example.desktop")) {
             ShadowMediaSessionManager.reset()
             shadowOf(sessions).addController(elsewhere(player(app, "Desktop player", "Fake Streamer - Twitch", null)))
-            assertEquals("Twitch", playback.nowPlaying()?.metadata?.title)
+            assertEquals("Twitch", playback.nowPlaying()?.named?.title)
             assertFalse(playback.playsHereWithoutSong())
             assertEquals(app, nearby, runBlocking { listener.listen() })
         }
@@ -3192,12 +5798,25 @@ class PlaybackTest {
         allow()
         sounding()
         shadowOf(sessions).addController(player("com.example.browser", "Browser", "Fake Show - Episode 12", "<unknown>"))
-        assertEquals("Episode 12", playback.nowPlaying()?.metadata?.title)
+        assertEquals("Episode 12", playback.nowPlaying()?.named?.title)
         assertTrue(playback.playsHereWithoutSong())
         val nearby = Heard.Song(MusicMetadata("Demo", "Fake Band"), null)
         val listener = PlayingFirst(playback, SongHearing { nearby }, SongHearing { Heard.Failed(AppError.MICROPHONE) })
         assertEquals(nearby, runBlocking { listener.listen() })
         assertEquals(nearby.copy(inRoom = true), runBlocking { listener.listenToPlaying() })
+    }
+
+    @Test
+    fun anUploadYouTubeMusicPlaysByItsTitleAloneNamesNoSongAndIsWhatItsAppPlays() {
+        allow()
+        sounding()
+        // As a public upload played on the Samsung, with no artist and no album (Issue #1353).
+        val title = "Tum Hi Ho (Aashiqui 2) Full HD Video Song | Arijit Singh | AdityaRoy Kapur,Shraddha Kapoor RE-UPLOAD"
+        shadowOf(sessions).addController(player(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music", title, null))
+        assertNull(playback.nowPlaying())
+        val unnamed = checkNotNull(playback.playingUnnamed())
+        assertEquals(MusicService.YOUTUBE_MUSIC.packageName, unnamed.app)
+        assertEquals(title, unnamed.name)
     }
 
     @Test
@@ -3253,13 +5872,13 @@ class PlaybackTest {
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.ilv.vradio", "VRadio", "Fake FM", ""))
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", at = PLAYED_AT + 5))
-        assertEquals(song, (playback.whatPlays() as WhatPlays.Named).song.metadata)
+        assertEquals(song, (playback.whatPlays() as WhatPlays.Named).song.named)
         // A song on the phone comes before a station cast.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(elsewhere(player("com.ilv.vradio", "VRadio", "Fake FM", "", at = PLAYED_AT + 5)))
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd"))
-        assertEquals(song, (playback.whatPlays() as WhatPlays.Named).song.metadata)
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, (playback.whatPlays() as WhatPlays.Named).song.named)
+        assertEquals(song, playback.nowPlaying()?.named)
         assertNull(playback.playingUnnamed())
         // Nothing plays.
         ShadowMediaSessionManager.reset()
@@ -3274,19 +5893,19 @@ class PlaybackTest {
         val vlog = { player("com.google.android.youtube", "YouTube", "Fake Vlog Day 3", "Fake Channel", at = PLAYED_AT + 5) }
         shadowOf(sessions).addController(vlog())
         shadowOf(sessions).addController(elsewhere(player("com.spotify.music", "Spotify", "Fake Song", "Fake Band", album = "Fake Album")))
-        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), playback.nowPlaying()?.metadata?.copy(lengthMs = null))
+        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), playback.nowPlaying()?.named?.copy(lengthMs = null))
         assertNull(playback.playingUnnamed())
-        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), (playback.whatPlays() as WhatPlays.Named).song.metadata.copy(lengthMs = null))
+        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), (playback.whatPlays() as WhatPlays.Named).song.named.copy(lengthMs = null))
         // And after a song on a computer.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(vlog())
         shadowOf(sessions).addController(elsewhere(player("org.kde.kdeconnect_tp", "KDE Connect", "Fake Song", "Fake Band", album = "Fake Album")))
-        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), playback.nowPlaying()?.metadata?.copy(lengthMs = null))
+        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), playback.nowPlaying()?.named?.copy(lengthMs = null))
         // A session with no title comes after a song, though it said where it is since.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Fake Song", "Fake Band", album = "Fake Album"))
         shadowOf(sessions).addController(player("com.example.player", "Player", "", null, at = PLAYED_AT + 5))
-        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), playback.nowPlaying()?.metadata?.copy(lengthMs = null))
+        assertEquals(MusicMetadata("Fake Song", "Fake Band", album = "Fake Album"), playback.nowPlaying()?.named?.copy(lengthMs = null))
         // With nothing else playing, it's what plays.
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(vlog())
@@ -3301,7 +5920,7 @@ class PlaybackTest {
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Fake Song", "Fake Band", album = "Fake Album"))
         val video = player("com.google.android.youtube", "YouTube", "Fake Show - Live", "", at = PLAYED_AT + 5)
         shadowOf(sessions).addController(video)
-        assertEquals("Fake Song", playback.nowPlaying()?.metadata?.title)
+        assertEquals("Fake Song", playback.nowPlaying()?.named?.title)
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(video)
         assertEquals(Unnamed("com.google.android.youtube", "YouTube", "Fake Show - Live", said = false), playback.playingUnnamed().sessionless())
@@ -3319,7 +5938,7 @@ class PlaybackTest {
         val musicApp = "com.google.android.apps.youtube.music"
         shadowOf(sessions).addController(player(musicApp, "YouTube Music", title, ""))
         val song = MusicMetadata("Live", "Fake Artist")
-        assertEquals(song, playback.nowPlaying()?.metadata)
+        assertEquals(song, playback.nowPlaying()?.named)
         assertNotNull(playback.appFor(song, app = musicApp))
         ShadowMediaSessionManager.reset()
         shadowOf(sessions).addController(video)
@@ -3756,10 +6375,10 @@ class PlaybackTest {
         // A song named with dots, by an artist named with one, is one.
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "will.i.am/remix", "will.i.am band", at = PLAYED_AT - 1))
         shadowOf(sessions).addController(player("com.other.player", "Other", "Mr. Brightside", "The Killers", at = PLAYED_AT - 2))
-        assertEquals("will.i.am/remix", playback.nowPlaying()?.metadata?.title)
+        assertEquals("will.i.am/remix", playback.nowPlaying()?.named?.title)
         // Nor is one whose title starts with an artist that's no site.
         shadowOf(sessions).addController(player("com.deezer.android.app", "Deezer", "Band/Remix", "Band", at = PLAYED_AT + 1))
-        assertEquals("Band/Remix", playback.nowPlaying()?.metadata?.title)
+        assertEquals("Band/Remix", playback.nowPlaying()?.named?.title)
     }
 
     @Test
@@ -3771,7 +6390,7 @@ class PlaybackTest {
         shadowOf(sessions).addController(
             player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", album = "After Hours", art = mapOf(MediaMetadata.METADATA_KEY_ART_URI to "content://com.spotify/cover", MediaMetadata.METADATA_KEY_ALBUM_ART_URI to cover))
         )
-        assertEquals(cover, playback.nowPlaying()?.metadata?.artworkUrl)
+        assertEquals(cover, playback.nowPlaying()?.named?.artworkUrl)
     }
 
     @Test
@@ -3780,7 +6399,7 @@ class PlaybackTest {
     fun aBitmapCoverNeverEncodesOnTheScreenThread() {
         val controller = aBitmapCover()
         shadowOf(sessions).addController(controller)
-        coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         assertEquals(0, CoverBitmap.mainEncodes.get())
     }
 
@@ -3790,7 +6409,7 @@ class PlaybackTest {
     fun repeatedPlaybackReadsEncodeABitmapOnlyOnce() {
         val controller = aBitmapCover()
         shadowOf(sessions).addController(controller)
-        coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         repeat(10) { playback.nowPlaying() }
         assertEquals(1, CoverBitmap.encodes.get())
     }
@@ -3801,13 +6420,13 @@ class PlaybackTest {
     fun parcelledBitmapCopiesReuseTheSessionsSavedCover() {
         val controller = aBitmapCover()
         shadowOf(sessions).addController(controller)
-        val first = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        val first = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         repeat(10) {
             val metadata = requireNotNull(controller.metadata)
             val bitmap = requireNotNull(metadata.getBitmap(MediaMetadata.METADATA_KEY_ART))
             val copy = requireNotNull(bitmap.copy(Bitmap.Config.ARGB_8888, false))
             shadowOf(controller).setMetadata(MediaMetadata.Builder(metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, copy).build())
-            assertEquals(first, playback.nowPlaying()?.metadata?.artworkUrl)
+            assertEquals(first, playback.nowPlaying()?.named?.artworkUrl)
         }
         assertEquals(1, CoverBitmap.encodes.get())
     }
@@ -3824,7 +6443,7 @@ class PlaybackTest {
         val failed = java.util.concurrent.CountDownLatch(1)
         CoverBitmap.before = Runnable { failed.countDown() }
         try {
-            assertNull(playback.nowPlaying()?.metadata?.artworkUrl)
+            assertNull(playback.nowPlaying()?.named?.artworkUrl)
             assertTrue(failed.await(5, java.util.concurrent.TimeUnit.SECONDS))
             // Wait for the writer to finish its failed attempt, not only enter compress().
             val writer = PlaybackCovers.shared(app)
@@ -3832,7 +6451,7 @@ class PlaybackTest {
                 .get(writer) as kotlinx.coroutines.sync.Mutex
             runBlocking { lock.lock(); lock.unlock() }
             assertTrue(directory.delete())
-            assertNotNull(coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl })
+            assertNotNull(coverWhenReady { playback.nowPlaying()?.named?.artworkUrl })
         } finally {
             CoverBitmap.before = Runnable { }
             if (directory.isFile) directory.delete()
@@ -3842,21 +6461,132 @@ class PlaybackTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(shadows = [CoverBitmap::class])
+    fun aStationSaidAgainKeepsItsCoverSoItStaysTheSameStation() {
+        allow()
+        sounding()
+        CoverBitmap.before = Runnable { }
+        // As VRadio has a station: its name alone, its logo as a picture, and all of it said again each half minute.
+        val controller = player("com.ilv.vradio", "VRadio", "Fake FM", "", album = "VRadio", duration = 60_000)
+        fun logo() = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
+        shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, logo()).build())
+        val seen = java.util.concurrent.CopyOnWriteArrayList<Unnamed?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.unnamedUpdates().collect { seen += it } }
+        shadowOf(sessions).addController(controller)
+        val cover = coverWhenReady { shadowOf(Looper.getMainLooper()).idle(); seen.lastOrNull()?.artworkUrl }
+        val station = seen.last()
+        seen.clear()
+        // Said again a minute on: the same logo, as another picture of it, and a longer length.
+        val again = MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, logo()).putLong(MediaMetadata.METADATA_KEY_DURATION, 120_000).build()
+        val saves = PlaybackCovers.shared(app).updates.value
+        shadowOf(controller).setMetadata(again)
+        shadowOf(controller).executeOnMetadataChanged(again)
+        shadowOf(Looper.getMainLooper()).idle()
+        // The logo is saved again, as it may be another, and is the same one.
+        runBlocking { withTimeout(5_000L) { PlaybackCovers.shared(app).updates.first { it > saves } } }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(cover, playback.playingUnnamed()?.artworkUrl)
+        // Never without it meanwhile, which made it another station, and dropped the song heard in it.
+        assertTrue("it was $seen", seen.all { it == station })
+        collecting.forEach(Job::cancel)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(shadows = [CoverBitmap::class])
+    fun aCoverKeptWhileItsSavedAgainIsOnlyForItsOwnSessionAndName() {
+        val controller = aBitmapCover()
+        val other = player("com.other.player", "Other", "Other Song", "Other Artist")
+        val writer = PlaybackCovers(File(app.cacheDir, "kept-cover"))
+        val song = listOf("Fake Song", "Fake Artist", "Fake Album", null, null)
+        val next = listOf("Next Song", "Fake Artist", "Fake Album", null, null)
+        fun picture(color: Int) = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        val red = coverWhenReady { writer.of(picture(Color.RED), controller.sessionToken, song) }
+        // Another song said: its cover is never the one before.
+        writer.forget(controller.sessionToken)
+        val blue = picture(Color.BLUE)
+        assertNull(writer.of(blue, controller.sessionToken, next))
+        val second = coverWhenReady { writer.of(blue, controller.sessionToken, next) }
+        assertNotEquals(red, second)
+        // The same song said again with a new picture: the one before stays till the new one is saved, then gives way.
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val finish = java.util.concurrent.CountDownLatch(1)
+        CoverBitmap.before = Runnable { entered.countDown(); finish.await() }
+        try {
+            writer.forget(controller.sessionToken)
+            val green = picture(Color.GREEN)
+            assertEquals(second, writer.of(green, controller.sessionToken, next))
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(second, writer.of(green, controller.sessionToken, next))
+            // Not for another app that shares the picture, which has none yet.
+            assertNull(writer.of(green, other.sessionToken, listOf("Other Song", "Other Artist", null, null, null)))
+            finish.countDown()
+            assertNotEquals(second, coverWhenReady { writer.of(green, controller.sessionToken, next)?.takeIf { it != second } })
+        } finally {
+            finish.countDown()
+            CoverBitmap.before = Runnable { }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(shadows = [CoverBitmap::class])
+    fun aNumberedCoverUsesThePreviousFileWhileSavingAndRebuildsAMissingFile() {
+        val token = MediaSession(app, "numbered-cover").sessionToken
+        val writer = PlaybackCovers(File(app.cacheDir, "numbered-cover"))
+        val name = listOf(song.title, song.artist)
+        fun picture(color: Int) = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        fun saved(times: Long) = runBlocking { withTimeout(5_000L) { writer.updates.first { it >= times } } }
+        val red = picture(Color.RED)
+        val blue = picture(Color.BLUE)
+        assertNull(writer.of(1L, token, name) { red })
+        saved(1L)
+        val redUrl = checkNotNull(writer.of(1L, token, name) { error("The saved red cover was read again") })
+
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val finish = java.util.concurrent.CountDownLatch(1)
+        CoverBitmap.before = Runnable {
+            entered.countDown()
+            check(finish.await(5, TimeUnit.SECONDS)) { "The test didn't let the blue cover finish saving" }
+        }
+        try {
+            assertEquals(redUrl, writer.of(2L, token, name) { blue })
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            assertEquals(redUrl, writer.of(2L, token, name) { error("The blue cover was read again while saving") })
+        } finally {
+            finish.countDown()
+            CoverBitmap.before = Runnable { }
+        }
+        saved(2L)
+        val blueUrl = checkNotNull(writer.of(2L, token, name) { error("The saved blue cover was read again") })
+        assertNotEquals(redUrl, blueUrl)
+
+        // Android can clear a cached file while the same song and metadata are still current.
+        val cached = File(URI(blueUrl))
+        assertTrue(cached.delete())
+        assertNull(writer.of(2L, token, name) { blue })
+        saved(3L)
+        assertTrue(cached.isFile)
+        assertEquals(blueUrl, writer.of(2L, token, name) { error("The rebuilt blue cover was read again") })
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(shadows = [CoverBitmap::class])
     fun newArtForTheSameSessionAndSongReplacesTheSavedCover() {
         val controller = aBitmapCover()
         val seen = offered()
         shadowOf(sessions).addController(controller)
-        val first = coverWhenReady { shadowOf(Looper.getMainLooper()).idle(); seen.lastOrNull()?.metadata?.artworkUrl }
+        val first = coverWhenReady { shadowOf(Looper.getMainLooper()).idle(); seen.lastOrNull()?.named?.artworkUrl }
         val blue = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
         val metadata = MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, blue).build()
         shadowOf(controller).setMetadata(metadata)
         shadowOf(controller).executeOnMetadataChanged(metadata)
         val second = coverWhenReady {
             shadowOf(Looper.getMainLooper()).idle()
-            seen.lastOrNull()?.metadata?.artworkUrl?.takeIf { it != first }
+            seen.lastOrNull()?.named?.artworkUrl?.takeIf { it != first }
         }
         assertNotEquals(first, second)
-        assertEquals(second, playback.nowPlaying()?.metadata?.artworkUrl)
+        assertEquals(second, playback.nowPlaying()?.named?.artworkUrl)
         collecting.forEach(Job::cancel)
         shadowOf(Looper.getMainLooper()).idle()
         val green = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GREEN) }
@@ -3864,7 +6594,7 @@ class PlaybackTest {
         val reopened = offered()
         assertNotEquals(second, coverWhenReady {
             shadowOf(Looper.getMainLooper()).idle()
-            reopened.lastOrNull()?.metadata?.artworkUrl?.takeIf { it != second }
+            reopened.lastOrNull()?.named?.artworkUrl?.takeIf { it != second }
         })
     }
 
@@ -3983,9 +6713,9 @@ class PlaybackTest {
         shadowOf(sessions).addController(controller)
         val cover = coverWhenReady {
             shadowOf(Looper.getMainLooper()).idle()
-            seen.lastOrNull()?.metadata?.artworkUrl
+            seen.lastOrNull()?.named?.artworkUrl
         }
-        assertEquals(cover, playback.nowPlaying()?.metadata?.artworkUrl)
+        assertEquals(cover, playback.nowPlaying()?.named?.artworkUrl)
         assertEquals(1, CoverBitmap.encodes.get())
         assertEquals(0, CoverBitmap.mainEncodes.get())
     }
@@ -3995,12 +6725,12 @@ class PlaybackTest {
     @Config(shadows = [CoverBitmap::class])
     fun playbackReadersShareTheSameSavedBitmapAndRecreateAnEvictedFile() {
         shadowOf(sessions).addController(aBitmapCover())
-        val cover = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
-        val other = MediaSessionPlayback(app)
-        assertEquals(cover, other.nowPlaying()?.metadata?.artworkUrl)
+        val cover = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
+        val other = MediaSessionPlayback(app).closeAfterTest()
+        assertEquals(cover, other.nowPlaying()?.named?.artworkUrl)
         assertEquals(1, CoverBitmap.encodes.get())
         assertTrue(File(URI(cover)).delete())
-        assertEquals(cover, coverWhenReady { other.nowPlaying()?.metadata?.artworkUrl })
+        assertEquals(cover, coverWhenReady { other.nowPlaying()?.named?.artworkUrl })
         assertEquals(2, CoverBitmap.encodes.get())
     }
 
@@ -4010,10 +6740,10 @@ class PlaybackTest {
     fun changingABitmapGivesItANewFileWithoutChangingItsOldOne() {
         val controller = aBitmapCover()
         shadowOf(sessions).addController(controller)
-        val first = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        val first = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         val bytes = File(URI(first)).readBytes()
         requireNotNull(requireNotNull(controller.metadata).getBitmap(MediaMetadata.METADATA_KEY_ART)).eraseColor(Color.BLUE)
-        val second = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        val second = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         assertNotEquals(first, second)
         org.junit.Assert.assertArrayEquals(bytes, File(URI(first)).readBytes())
         assertEquals(2, CoverBitmap.encodes.get())
@@ -4036,16 +6766,16 @@ class PlaybackTest {
             val blue = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
             shadowOf(second).setMetadata(MediaMetadata.Builder(second.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, blue).build())
             shadowOf(sessions).addController(second)
-            assertEquals("Next Song", playback.nowPlaying()?.metadata?.title)
+            assertEquals("Next Song", playback.nowPlaying()?.named?.title)
             finish.countDown()
             val cover = coverWhenReady {
                 shadowOf(Looper.getMainLooper()).idle()
                 seen.lastOrNull()?.takeIf { it.metadata.title == "Next Song" }?.metadata?.artworkUrl
             }
-            assertEquals(cover, playback.nowPlaying()?.metadata?.artworkUrl)
+            assertEquals(cover, playback.nowPlaying()?.named?.artworkUrl)
             val old = coverWhenReady { PlaybackCovers.shared(app).of(requireNotNull(requireNotNull(first.metadata).getBitmap(MediaMetadata.METADATA_KEY_ART))) }
             assertNotEquals(old, cover)
-            assertTrue(seen.filter { it?.metadata?.title == "Next Song" }.none { it?.metadata?.artworkUrl == old })
+            assertTrue(seen.filter { it?.named?.title == "Next Song" }.none { it?.named?.artworkUrl == old })
         } finally {
             finish.countDown()
             CoverBitmap.before = Runnable { }
@@ -4053,33 +6783,31 @@ class PlaybackTest {
     }
 
     @Test
-    fun aCoverRefreshPostedAfterClosingCannotReadPlaybackAgain() {
+    fun aReadAskedForBeforeClosingCannotReadPlaybackAgain() {
         allow()
         sounding()
         val reads = java.util.concurrent.atomic.AtomicInteger()
         val source = MediaSessionPlayback(app, readSong = { title, artist, _ ->
             reads.incrementAndGet()
             MusicMetadata(title, artist)
-        })
-        val callbacks = java.util.concurrent.LinkedBlockingQueue<Runnable>()
-        val held = object : android.os.Handler(Looper.getMainLooper()) {
-            override fun sendMessageAtTime(message: android.os.Message, uptimeMillis: Long): Boolean {
-                message.callback?.let { callbacks.add(it); return true }
-                return super.sendMessageAtTime(message, uptimeMillis)
-            }
-        }
-        MediaSessionPlayback::class.java.getDeclaredField("handler").apply { isAccessible = true }.set(source, held)
+        }).closeAfterTest()
         val controller = player("com.example.player", "Player", "First Song", "Fake Artist", album = "Fake Album")
         shadowOf(sessions).addController(controller)
         val job = CoroutineScope(Dispatchers.Unconfined).launch { source.nowPlayingUpdates().collect {} }
         collecting += job
         shadowOf(Looper.getMainLooper()).idle()
-        val late = requireNotNull(callbacks.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        // Open, what the app says is read on the main thread's next turn.
+        val open = reads.get()
+        shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putString(MediaMetadata.METADATA_KEY_TITLE, "Second Song").build())
+        shadowOf(controller).callbacks.toList().forEach { it.onQueueChanged(null) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("Not read while open: $open, then ${reads.get()}", reads.get() > open)
+        val before = reads.get()
+        // The app says something again, and the screen closes before it's read.
+        shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putString(MediaMetadata.METADATA_KEY_TITLE, "Next Song").build())
+        shadowOf(controller).callbacks.toList().forEach { it.onQueueChanged(null) }
         job.cancel()
         shadowOf(Looper.getMainLooper()).idle()
-        val before = reads.get()
-        shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putString(MediaMetadata.METADATA_KEY_TITLE, "Next Song").build())
-        late.run()
         assertEquals(before, reads.get())
     }
 
@@ -4089,7 +6817,7 @@ class PlaybackTest {
             read()?.let { return it }
             Thread.sleep(5)
         }
-        error("The bitmap cover was not saved: encodes=${CoverBitmap.encodes.get()}, result=${CoverBitmap.result}, named=${playback.nowPlaying()?.metadata}, unnamed=${playback.playingUnnamed()}, artDir=${File(app.cacheDir, ARTWORK_DIR).let { it.toString() + ":file=" + it.isFile + ":dir=" + it.isDirectory }}")
+        error("The bitmap cover was not saved: encodes=${CoverBitmap.encodes.get()}, result=${CoverBitmap.result}, named=${playback.nowPlaying()?.named}, unnamed=${playback.playingUnnamed()}, artDir=${File(app.cacheDir, ARTWORK_DIR).let { it.toString() + ":file=" + it.isFile + ":dir=" + it.isDirectory }}")
     }
 
     private fun aBitmapCover(): MediaController {
@@ -4113,15 +6841,15 @@ class PlaybackTest {
         val shown = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, shown).build())
         shadowOf(sessions).addController(controller)
-        val cover = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        val cover = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         // Kept with the covers, the same each time it's asked for.
         assertEquals(File(app.cacheDir, ARTWORK_DIR).canonicalFile, File(URI(cover)).canonicalFile.parentFile)
-        assertEquals(cover, playback.nowPlaying()?.metadata?.artworkUrl)
+        assertEquals(cover, playback.nowPlaying()?.named?.artworkUrl)
         val loaded = runBlocking { ArtworkLoader(FakeSpotify().client(), Dispatchers.Unconfined, File(app.cacheDir, ARTWORK_DIR)).load(cover) }
         assertEquals(8, loaded?.width)
         // With none at all, there's none.
         shadowOf(sessions).addController(player("com.google.android.apps.youtube.music", "YouTube Music", "Other Song", "Some Singer", album = "Best Of", at = PLAYED_AT + 1))
-        assertNull(playback.nowPlaying()?.metadata?.artworkUrl)
+        assertNull(playback.nowPlaying()?.named?.artworkUrl)
     }
 
     @Test
@@ -4157,11 +6885,11 @@ class PlaybackTest {
         val gone = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { recycle() }
         shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, gone).build())
         shadowOf(sessions).addController(controller)
-        assertNull(playback.nowPlaying()?.metadata?.artworkUrl)
+        assertNull(playback.nowPlaying()?.named?.artworkUrl)
         // Given whole the next time, it's kept whole.
         val shown = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, shown).build())
-        val cover = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        val cover = coverWhenReady { playback.nowPlaying()?.named?.artworkUrl }
         val loaded = runBlocking { ArtworkLoader(FakeSpotify().client(), Dispatchers.Unconfined, File(app.cacheDir, ARTWORK_DIR)).load(cover) }
         assertEquals(8, loaded?.width)
     }
@@ -4176,7 +6904,7 @@ class PlaybackTest {
         shadowOf(controller).setMetadata(MediaMetadata.Builder(controller.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, cover).build())
         shadowOf(sessions).addController(controller)
         File(app.cacheDir, ARTWORK_DIR).writeText("not a directory")
-        assertNull(playback.nowPlaying()?.metadata?.artworkUrl)
+        assertNull(playback.nowPlaying()?.named?.artworkUrl)
         // Named by nobody, it's shown with no cover too.
         assertEquals("Fake Song", playback.playingUnnamed()?.name)
         assertNull(playback.playingUnnamed()?.artworkUrl)
@@ -4185,8 +6913,8 @@ class PlaybackTest {
         val named = player("com.example.player", "Player", "Fake Song", "Fake Artist", album = "Fake Album")
         shadowOf(named).setMetadata(MediaMetadata.Builder(named.metadata).putBitmap(MediaMetadata.METADATA_KEY_ART, cover).build())
         shadowOf(sessions).addController(named)
-        assertEquals("Fake Song", playback.nowPlaying()?.metadata?.title)
-        assertNull(playback.nowPlaying()?.metadata?.artworkUrl)
+        assertEquals("Fake Song", playback.nowPlaying()?.named?.title)
+        assertNull(playback.nowPlaying()?.named?.artworkUrl)
     }
 
     @Test
@@ -4292,6 +7020,213 @@ class PlaybackTest {
         assertTrue(playback.matching(song).isEmpty())
     }
 
+    @Test
+    @Config(shadows = [DeniedMatchingSessions::class])
+    fun eachControlLeavesTheAppsAloneWhenAccessWasRevoked() {
+        playback.seekTo(song, 30_000)
+        playback.playPause(song, play = true)
+        playback.playPause(song, play = false)
+        playback.pauseApp("com.spotify.music")
+        playback.playApp("com.spotify.music")
+        playback.skip(song, next = true)
+        playback.playQueued(song, 7)
+        playback.shuffle(song, on = true)
+        playback.repeat(song, Repeat.ALL)
+        playback.like(song)
+        assertTrue(modes.told.isEmpty())
+        assertTrue(modes.toldRepeat.isEmpty())
+    }
+
+    /** Each control asked of the app playing [song], and of [session]'s own app. */
+    private fun everyControl(session: PlaybackSource, app: String) {
+        playback.seekTo(song, 30_000)
+        playback.playPause(song, play = true)
+        playback.playPause(song, play = false)
+        playback.pauseApp(app)
+        playback.playApp(app)
+        playback.skip(song, next = true)
+        playback.playQueued(song, 7)
+        playback.shuffle(song, on = true)
+        playback.repeat(song, Repeat.ALL)
+        playback.like(song)
+        session.pauseApp(app)
+    }
+
+    @Test
+    @Config(shadows = [FailingSessions::class])
+    fun eachControlLeavesTheAppsAloneOnceAndroidCantReachThem() {
+        allow()
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd")
+        shadowOf(sessions).addController(spotify)
+        val session = playback.matching(song).single().source
+        // Access taken back, and Android's own media sessions failing, as a phone's may.
+        for (failure in listOf(SecurityException("Notification access was revoked"), RuntimeException(RemoteException("Media session service died")))) {
+            FailingSessions.failure = failure
+            try {
+                everyControl(session, "com.spotify.music")
+            } finally {
+                FailingSessions.failure = null
+            }
+        }
+        assertTrue(modes.told.isEmpty())
+        assertEquals(PlaybackState.STATE_PLAYING, spotify.playbackState?.state)
+    }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun eachControlLeavesAnAppAloneWhoseSessionCantBeRead() {
+        allow()
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd")
+        shadowOf(sessions).addController(spotify)
+        val session = playback.matching(song).single().source
+        // A transaction to the media service that failed, as for a parcel too large, is said by throwing as it's asked how it plays.
+        OddControllers.odd[spotify] = Odd.STATE_FAILS
+        everyControl(session, "com.spotify.music")
+        assertTrue(modes.told.isEmpty())
+    }
+
+    /** A session for [song] as Android gives one it can't read, as [odd] says. */
+    private fun odd(odd: Odd, state: Int = PlaybackState.STATE_PLAYING, app: String = "com.example.${odd.name.lowercase()}") =
+        player(app, "Odd", "Blinding Lights", "The Weeknd", state = state).also { OddControllers.odd[it] = odd }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun sessionsThatCantBeReadAreLeftOutAndTheOthersStillShow() {
+        allow()
+        Odd.entries.forEach { shadowOf(sessions).addController(odd(it)) }
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd"))
+        val matches = playback.matching(song)
+        assertEquals(listOf("com.spotify.music"), matches.map { it.app })
+        everyControl(matches.single().source, "com.spotify.music")
+        assertEquals(listOf("com.spotify.music" to true), modes.told)
+    }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun aSongFollowedStaysFollowedAsSessionsThatCantBeReadCome() {
+        allow()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_PAUSED))
+        val seen = followed()
+        for (each in Odd.entries) {
+            // Each said by Android as the sessions change, playing where the one followed is paused.
+            shadowOf(sessions).addController(odd(each))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(each.name, "com.spotify.music", seen.last()?.appPackage)
+        }
+    }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun whatPlaysStaysShownAsSessionsThatCantBeReadCome() {
+        allow()
+        sounding()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd"))
+        val seen = offered()
+        for (each in Odd.entries) {
+            shadowOf(sessions).addController(odd(each))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(each.name, song.title, seen.last()?.metadata?.title)
+        }
+    }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun aSessionThatCantBeReadAnyMoreIsLeftOutAsItAndTheOthersSayTheyChanged() {
+        allow()
+        sounding()
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_PAUSED)
+        // YouTube Music, as Crosstune reads how it plays as soon as it says so, to see where its ads end.
+        val other = player(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music", "Blinding Lights", "The Weeknd")
+        shadowOf(sessions).addController(spotify)
+        shadowOf(sessions).addController(other)
+        val follows = followed()
+        val shown = offered()
+        assertEquals(MusicService.YOUTUBE_MUSIC.packageName, follows.last()?.appPackage)
+        val playing = PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT).setActions(PlaybackState.ACTION_SEEK_TO).build()
+        shadowOf(spotify).setPlaybackState(playing)
+        for (each in listOf(Odd.STATE_FAILS, Odd.METADATA_FAILS, Odd.PACKAGE_FAILS)) {
+            OddControllers.odd[other] = each
+            // What each says, as Android tells each callback it gave, on the screen's thread.
+            for (said in listOf(other, spotify)) shadowOf(said).callbacks.toList().forEach {
+                it.onMetadataChanged(spotify.metadata.takeIf { said == spotify })
+                it.onPlaybackStateChanged(playing)
+                it.onQueueChanged(null)
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(each.name, "com.spotify.music", follows.last()?.appPackage)
+            assertEquals(each.name, song.title, shown.last()?.metadata?.title)
+            OddControllers.odd.remove(other)
+        }
+    }
+
+    @Test
+    fun comingBackWhereThePhoneRefusesTheStartStillLeavesTheNotice() {
+        ShadowSettings.setCanDrawOverlays(false)
+        val refusing = object : ContextWrapper(app) {
+            override fun startActivity(intent: Intent) = throw SecurityException("Background activity start not allowed")
+        }
+        MediaSessionPlayback(refusing, now = { NOW }, modes = modes).comesBack()
+        val notice = app.getSystemService(NotificationManager::class.java).activeNotifications.single()
+        assertEquals(app.getString(R.string.return_title), notice.notification.extras.getString(Notification.EXTRA_TITLE))
+    }
+
+    /** Android's media sessions, failing as [failure] says while it's set. */
+    @Implements(MediaSessionManager::class)
+    class FailingSessions : ShadowMediaSessionManager() {
+        @Implementation
+        override fun getActiveSessions(component: ComponentName?): List<MediaController> = failure?.let { throw it } ?: super.getActiveSessions(component)
+
+        companion object {
+            @Volatile
+            var failure: RuntimeException? = null
+        }
+    }
+
+    /** How Android gives a session it can't read: Android 8 to 14 name no app, Android 16 throws as it's read. */
+    enum class Odd { UNNAMED, PACKAGE_FAILS, STATE_FAILS, METADATA_FAILS }
+
+    /**
+     * Controllers as Android gives them once a transaction to the system's media service fails, or the service itself
+     * does, each as [odd] says.
+     */
+    @Implements(MediaController::class)
+    class OddControllers : ShadowMediaController() {
+        @RealObject
+        private lateinit var real: MediaController
+
+        private fun failing(read: Odd) {
+            if (odd[real] == read) throw RuntimeException(RemoteException("Transaction to the media service failed"))
+        }
+
+        @Implementation
+        override fun getPlaybackState(): PlaybackState? {
+            failing(Odd.STATE_FAILS)
+            return super.getPlaybackState()
+        }
+
+        @Implementation
+        override fun getMetadata(): MediaMetadata? {
+            failing(Odd.METADATA_FAILS)
+            return super.getMetadata()
+        }
+
+        @Implementation
+        fun getPackageName(): String? {
+            failing(Odd.PACKAGE_FAILS)
+            return if (odd[real] == Odd.UNNAMED) null else reflector(Unshadowed::class.java, real).getPackageName()
+        }
+
+        @ForType(MediaController::class)
+        interface Unshadowed {
+            @Direct
+            fun getPackageName(): String?
+        }
+
+        companion object {
+            val odd: MutableMap<MediaController, Odd> = java.util.Collections.synchronizedMap(java.util.IdentityHashMap())
+        }
+    }
+
     @Implements(MediaSessionManager::class)
     class DeniedMatchingSessions : ShadowMediaSessionManager() {
         @Implementation
@@ -4308,6 +7243,40 @@ class PlaybackTest {
         val matches = playback.matching(song)
         assertEquals(setOf("com.example.stopped", "com.example.unknown"), matches.map { it.app }.toSet())
         assertTrue(matches.all { it.following == null })
+    }
+
+    @Test
+    fun aMatchSaysWhetherItsAppPlaysTheSongNow() {
+        allow()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd"))
+        shadowOf(sessions).addController(player("com.example.paused", "Paused", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_PAUSED))
+        assertEquals(mapOf("com.spotify.music" to true, "com.example.paused" to false), playback.matching(song).associate { it.app to it.playing })
+    }
+
+    @Test
+    fun theLastLookCanTellAPauseFromASessionGettingReadyToPlay() {
+        allow()
+        val original = player("com.example.player", "Player", song.title, song.artist)
+        shadowOf(sessions).addController(original)
+        val session = playback.matching(song).single().session
+        fun says(state: Int): PlaybackMatch {
+            shadowOf(original).setPlaybackState(PlaybackState.Builder().setState(state, 42_000, 1f).build())
+            return playback.matching(song).single().also { assertEquals(session, it.session) }
+        }
+        val playing = says(PlaybackState.STATE_PLAYING)
+        assertTrue(playing.playing)
+        assertFalse(playing.paused)
+        val paused = says(PlaybackState.STATE_PAUSED)
+        assertTrue(paused.paused)
+        assertFalse(paused.playing)
+        for (loading in listOf(PlaybackState.STATE_BUFFERING, PlaybackState.STATE_CONNECTING)) {
+            val match = says(loading)
+            assertFalse(match.paused)
+            assertTrue(checkNotNull(match.following).loading)
+        }
+        val stopped = says(PlaybackState.STATE_STOPPED)
+        assertFalse(stopped.paused)
+        assertNull(stopped.following)
     }
 
     @Test
@@ -4484,6 +7453,8 @@ class PlaybackTest {
         val icon = ComponentName(music, "$music.MusicActivity")
         shadowOf(app.packageManager).addActivityIfNotPresent(icon)
         shadowOf(app.packageManager).addIntentFilterForActivity(icon, IntentFilter(Intent.ACTION_MAIN).apply { addCategory(Intent.CATEGORY_LAUNCHER) })
+        assertFalse(playback.bringToFront(song, mayPlay = { false }))
+        assertNull(shadowOf(app).nextStartedActivity)
         // Asked to play once it says it's back, paused where it was.
         val brought = CoroutineScope(Dispatchers.Unconfined).async { playback.bringToFront(song) }
         val opened = shadowOf(app).nextStartedActivity
@@ -4659,30 +7630,806 @@ class PlaybackTest {
         assertEquals(listOf(radio to Repeat.ALL), modes.toldRepeat)
     }
 
-    /** A music app's shuffle and repeat as the app has them, what it's told, and who's watching them. */
+    /**
+     * A music app's shuffle and repeat as the app has them, what it's told, and who's watching them. As the real
+     * one, it reads them only while the app says it can be told to, and tells its watchers what the app said whatever.
+     */
     private class FakeModes : AppModes {
         var on: Boolean? = null
         val told = mutableListOf<Pair<String, Boolean>>()
         var repeats: Repeat? = null
         val toldRepeat = mutableListOf<Pair<String, Repeat>>()
-        val watching = mutableListOf<() -> Unit>()
+        val watching = mutableListOf<(Repeat?) -> Unit>()
 
-        override fun shuffles(app: MediaController) = on
+        private fun lets(app: MediaController, action: Long) = ((app.playbackStateNow?.actions ?: 0L) and action) != 0L
+
+        override fun shuffles(app: MediaController) = on.takeIf { lets(app, SET_SHUFFLE_MODE) }
 
         override fun shuffle(app: MediaController, on: Boolean) {
             told += app.packageName to on
         }
 
-        override fun repeats(app: MediaController) = repeats
+        override fun repeats(app: MediaController) = repeats.takeIf { lets(app, SET_REPEAT_MODE) }
 
         override fun repeat(app: MediaController, how: Repeat) {
             toldRepeat += app.packageName to how
         }
 
-        override fun watch(app: MediaController, handler: android.os.Handler, changed: () -> Unit): () -> Unit {
+        override fun watch(app: MediaController, handler: android.os.Handler, changed: (Repeat?) -> Unit): () -> Unit {
             watching += changed
             return { watching -= changed }
         }
+
+        override fun retain(active: Set<MediaSession.Token>) = Unit
+
+        // What it's told is told at once, so what comes after can go at once too.
+        override fun afterTold(act: () -> Unit) = act()
+
+        /** Each watcher is told how the app repeats now, as it says it. */
+        fun said() = watching.toList().forEach { it(repeats) }
+    }
+
+    @Test
+    @Config(shadows = [TakenAccess::class])
+    fun anAppThatStartsOnceNotificationAccessIsBackIsSeenByEachFollower() {
+        allow()
+        sounding()
+        val before = offered()
+        val access = Shadow.extract<TakenAccess>(sessions)
+        access.take()
+        access.give()
+        // A screen opened again starts following once access is back.
+        val again = java.util.concurrent.CopyOnWriteArrayList<Heard.Song?>()
+        val restarted = MediaSessionPlayback(app, now = { NOW }).closeAfterTest()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { restarted.nowPlayingUpdates().collect { again += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(song.title, again.last()?.metadata?.title)
+        // And the follower from before access was taken away, as it's still on screen.
+        assertEquals(song.title, before.last()?.metadata?.title)
+    }
+
+    /** Android connects the app's notification listener, as it does once notification access is given back. */
+    private fun listenerConnected() {
+        org.robolectric.Robolectric.buildService(NowPlayingListener::class.java).create().get().onListenerConnected()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    @Config(shadows = [TakenAccess::class])
+    fun anAppThatStartsOnceNotificationAccessIsBackIsSeenByTheFollowersRunningThoughNoneStarts() {
+        allow()
+        sounding()
+        val shown = offered()
+        val followed = java.util.concurrent.CopyOnWriteArrayList<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { followed += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        val access = Shadow.extract<TakenAccess>(sessions)
+        access.take()
+        Settings.Secure.putString(app.contentResolver, "enabled_notification_listeners", "")
+        shadowOf(Looper.getMainLooper()).idle()
+        // Given back with Crosstune still in front, as with lyrics floating over another app: no follower starts.
+        allow()
+        access.give()
+        listenerConnected()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(song.title, shown.last()?.metadata?.title)
+        assertNotNull(followed.last())
+    }
+
+    @Test
+    @Config(shadows = [TakenAccess::class])
+    fun aFollowerStartedWithoutNotificationAccessSeesWhatPlaysOnceItsBack() {
+        sounding()
+        val access = Shadow.extract<TakenAccess>(sessions)
+        access.take()
+        val shown = offered()
+        val followed = java.util.concurrent.CopyOnWriteArrayList<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { followed += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist))
+        // Connected while access is still away, it's asked again once it's back.
+        listenerConnected()
+        assertNull(shown.last())
+        assertNull(followed.last())
+        allow()
+        access.give()
+        listenerConnected()
+        assertEquals(song.title, shown.last()?.metadata?.title)
+        assertNotNull(followed.last())
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun theNotificationListenerConnectingWithNoFollowerGivesAndroidNoListener() {
+        allow()
+        listenerConnected()
+        assertEquals(emptySet<Any>(), CountedReads.Sessions.listening)
+        // One that started and stopped since leaves none either.
+        val job = CoroutineScope(Dispatchers.Unconfined).launch { playback.nowPlayingUpdates().collect {} }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, CountedReads.Sessions.listening.size)
+        job.cancel()
+        listenerConnected()
+        assertEquals(emptySet<Any>(), CountedReads.Sessions.listening)
+    }
+
+    @Test
+    fun anAppIsAskedHowItShufflesAndRepeatsOnlyWhereItSaysItCanBeToldTo() {
+        allow()
+        // Its player, as Media3 shows it once connected: it shuffles, and repeats its whole list.
+        val connected = OwnPlayer(shuffles = true)
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = sessionModes { _, give -> give(connected) })
+        // The support library's words for what an app can be told, which Android's own have none for.
+        val shuffles = 1L shl 21
+        val repeats = 1L shl 18
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or shuffles)
+        shadowOf(sessions).addController(spotify)
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        fun says(actions: Long) {
+            shadowOf(spotify).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 42_000, 1f, PLAYED_AT).setActions(actions).build())
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        // It says it can be told to shuffle, and nothing more: how it shuffles shows, and how it repeats doesn't.
+        assertEquals(true, seen.last()?.shuffle)
+        assertNull(seen.last()?.repeat)
+        says(PlaybackState.ACTION_SEEK_TO or repeats)
+        assertNull(seen.last()?.shuffle)
+        assertEquals(Repeat.ALL, seen.last()?.repeat)
+        // Saying neither, it shows neither, though it can be told other things.
+        says(PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_NEXT)
+        assertEquals(listOf(null, null), listOf(seen.last()?.shuffle, seen.last()?.repeat))
+        assertNotNull(seen.last())
+    }
+
+    @Test
+    fun howAnAppShufflesIsFollowedAsItChangesItOnceConnected() {
+        allow()
+        val own = OwnPlayer(shuffles = true)
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = sessionModes { _, give -> give(own) })
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or (1L shl 21)))
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(true, seen.last()?.shuffle)
+        // It stops shuffling, and says so to Crosstune's player of it, though its session's playback state stays the same.
+        own.shuffles = false
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(false, seen.last()?.shuffle)
+    }
+
+    @Test
+    fun shuffleAndRepeatCommandsReachTheMedia3Player() {
+        val looper = shadowOf(Looper.getMainLooper())
+        val own = OwnPlayer(shuffles = false)
+        val modes = sessionModes { _, give -> give(own) }
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = (1L shl 21) or (1L shl 18))
+        shadowOf(sessions).addController(spotify)
+        try {
+            assertFalse(own.shuffleModeEnabled)
+            assertEquals(Player.REPEAT_MODE_ALL, own.repeatMode)
+            playback.shuffle(song, on = true)
+            playback.repeat(song, Repeat.ONE)
+            looper.idle()
+            assertTrue(own.shuffleModeEnabled)
+            assertEquals(Player.REPEAT_MODE_ONE, own.repeatMode)
+
+            playback.shuffle(song, on = false)
+            playback.repeat(song, Repeat.OFF)
+            looper.idle()
+            assertFalse(own.shuffleModeEnabled)
+            assertEquals(Player.REPEAT_MODE_OFF, own.repeatMode)
+
+            playback.repeat(song, Repeat.ALL)
+            looper.idle()
+            assertEquals(Player.REPEAT_MODE_ALL, own.repeatMode)
+        } finally {
+            playback.close()
+            looper.idle()
+        }
+    }
+
+    @Test
+    fun closingModesStopsShuffleUpdatesBeforeTheControllerIsReleased() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val own = OwnPlayer(shuffles = true)
+        val modes = sessionModes { _, give -> give(own) }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist)
+        shadowOf(sessions).addController(spotify)
+        val heard = mutableListOf<Boolean>()
+        modes.watch(spotify, Handler(Looper.getMainLooper())) { heard += own.shuffleModeEnabled }
+        own.shuffles = false
+        looper.idle()
+        assertEquals(listOf(false), heard)
+
+        modes.close()
+        assertFalse(own.released)
+        // Media3 can still report a change before the posted release runs.
+        own.shuffles = true
+        looper.idle()
+        assertTrue(own.released)
+        assertEquals(listOf(false), heard)
+    }
+
+    @Test
+    fun aModesWatcherIsToldHowTheSessionRepeatsEvenWhileItSaysItCantBeTold() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val own = OwnPlayer(shuffles = false)
+        val modes = sessionModes { _, give -> give(own) }
+        // As Spotify's free plan, erring: it says nothing it can be told (Issue #1453).
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 0L)
+        shadowOf(sessions).addController(spotify)
+        val heard = mutableListOf<Repeat?>()
+        val stop = modes.watch(spotify, Handler(Looper.getMainLooper())) { heard += it }
+        own.repeats = Player.REPEAT_MODE_ONE
+        looper.idle()
+        assertNull(modes.repeats(spotify))
+        assertEquals(listOf<Repeat?>(Repeat.ONE), heard)
+        own.repeats = Player.REPEAT_MODE_OFF
+        looper.idle()
+        assertEquals(listOf(Repeat.ONE, Repeat.OFF), heard)
+        stop()
+    }
+
+    @Test
+    fun aModesWatcherIsToldTheLastWayASessionSaidItRepeatsInABurst() {
+        allow()
+        val own = OwnPlayer(shuffles = false)
+        var told: Player.Listener? = null
+        // Media3's own player tells its listeners once a turn: this one is told as Media3 would tell it twice in one.
+        val connected = object : ForwardingPlayer(own) {
+            override fun addListener(listener: Player.Listener) {
+                told = listener
+                super.addListener(listener)
+            }
+        }
+        val modes = sessionModes { _, give -> give(connected) }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist)
+        shadowOf(sessions).addController(spotify)
+        val heard = mutableListOf<Repeat?>()
+        val stop = modes.watch(spotify, Handler(Looper.getMainLooper())) { heard += it }
+        shadowOf(Looper.getMainLooper()).idle()
+        heard.clear()
+        val repeatChanged = Player.Events(FlagSet.Builder().add(Player.EVENT_REPEAT_MODE_CHANGED).build())
+        // Off, then all of its list, before the main thread's next turn: off is no longer how it repeats, so none is told it.
+        own.repeats = Player.REPEAT_MODE_OFF
+        checkNotNull(told).onEvents(connected, repeatChanged)
+        own.repeats = Player.REPEAT_MODE_ALL
+        checkNotNull(told).onEvents(connected, repeatChanged)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(heard.toString(), listOf<Repeat?>(Repeat.ALL), heard.distinct())
+        assertTrue(heard.toString(), heard.size >= 2)
+        stop()
+    }
+
+    @Test
+    fun releasingAModesSessionStopsItsPlayersFinalUpdate() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val own = OwnPlayer(shuffles = false) { it.shuffles = false }
+        val modes = sessionModes { _, give -> give(own) }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist)
+        shadowOf(sessions).addController(spotify)
+        val heard = mutableListOf<Boolean>()
+        val stopWatching = modes.watch(spotify, Handler(Looper.getMainLooper())) { heard += own.shuffleModeEnabled }
+        try {
+            own.shuffles = true
+            looper.idle()
+            assertEquals(listOf(true), heard)
+
+            // The session ends while it still has a watcher. A change during release must not reach that watcher.
+            shadowOf(spotify).executeOnSessionDestroyed()
+            looper.idle()
+            assertTrue(own.released)
+            assertFalse(own.shuffleModeEnabled)
+            assertEquals(listOf(true), heard)
+        } finally {
+            stopWatching()
+            modes.close()
+            looper.idle()
+        }
+    }
+
+    @Test
+    fun clearingTheViewModelReleasesItsConnectionsWhileSpotifyStillPlays() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        val youtube = player("com.google.android.apps.youtube.music", "YouTube Music", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        shadowOf(sessions).addController(youtube)
+        val connected = OwnPlayer(shuffles = true)
+        var answer: ((Player) -> Unit)? = null
+        val modes = sessionModes { token, give ->
+            if (token == spotify.sessionToken) give(connected) else answer = give
+        }
+        val source = MediaSessionPlayback(app, modes = modes)
+        val store = ViewModelStore()
+        val client = FakeSpotify().client()
+        ViewModelProvider.create(store, viewModelFactory {
+            initializer {
+                MainViewModel(
+                    LinkResolver(client), ExactMatcher(client),
+                    playback = object : PlaybackSource by source {},
+                    preferences = app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE),
+                    interception = LinkInterception(app),
+                    artwork = ArtworkLoader(client), listener = SongHearing { Heard.Nothing }, phone = Phone.OTHER,
+                    translationLanguage = { "en" }, mayCalibrate = { false }, mayCapture = { false },
+                    newLinePlayer = { error("Not used") },
+                )
+            }
+        })[MainViewModel::class]
+        assertEquals(true, modes.shuffles(spotify))
+        assertNull(modes.shuffles(youtube))
+        looper.idle()
+        assertEquals(listOf(1, 1), listOf(followers(spotify).size, followers(youtube).size))
+        assertEquals(2, modes.sessions())
+
+        store.clear()
+        looper.idle()
+        val late = OwnPlayer(shuffles = false)
+        checkNotNull(answer)(late)
+
+        assertEquals(listOf(true, true), listOf(connected.released, late.released))
+        assertEquals(listOf(0, 0), listOf(followers(spotify).size, followers(youtube).size))
+        assertNull(modes.shuffles(spotify))
+        modes.watch(spotify, Handler(Looper.getMainLooper())) { error("The cleared view model still watches Spotify") }
+        looper.idle()
+        assertEquals(0, modes.sessions())
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun anOlderListDoesNotStopAnotherFollowerHearingShuffle() = followsSpotifyAfterAnOlderList { spotify, seen, idle ->
+        assertEquals(true, seen.last()?.shuffle)
+        spotify.shuffles = false
+        idle()
+        assertEquals(false, seen.last()?.shuffle)
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun anOlderListDoesNotStopAnotherFollowerHearingRepeat() = followsSpotifyAfterAnOlderList { spotify, seen, idle ->
+        assertEquals(Repeat.ALL, seen.last()?.repeat)
+        spotify.repeats = Player.REPEAT_MODE_ONE
+        idle()
+        assertEquals(Repeat.ONE, seen.last()?.repeat)
+    }
+
+    private fun followsSpotifyAfterAnOlderList(check: (OwnPlayer, List<Following?>, () -> Unit) -> Unit) {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val players = mutableListOf<OwnPlayer>()
+        val modes = sessionModes { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist,
+            state = PlaybackState.STATE_PAUSED, actions = (1L shl 21) or (1L shl 18))
+        shadowOf(sessions).addController(spotify)
+        val first = CoroutineScope(Dispatchers.Unconfined).launch {
+            playback.follow(MusicMetadata("Another song", song.artist)).collect {}
+        }
+        looper.idle()
+        // An older list is told, but the next follower gets a fresh list before the first one acts on it.
+        CountedReads.Sessions.listening.single().onActiveSessionsChanged(emptyList())
+        val seen = mutableListOf<Following?>()
+        val second = CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        try {
+            looper.idle()
+            // No later session list, playback state, or metadata comes to make Spotify be read again.
+            check(players.single(), seen) { looper.idle() }
+            assertFalse(players.single().released)
+            // The old list cannot release the connection until the last follower there stops.
+            second.cancel()
+            looper.idle()
+            assertTrue(players.single().released)
+        } finally {
+            first.cancel()
+            second.cancel()
+            playback.close()
+            looper.idle()
+        }
+    }
+
+    @Test
+    fun aSessionThatIsListedAgainKeepsItsConnectionWhenItsLastFollowerStops() {
+        allow()
+        val handler = Handler(Looper.getMainLooper())
+        val looper = shadowOf(Looper.getMainLooper())
+        val own = OwnPlayer(shuffles = true)
+        val modes = sessionModes { _, give -> give(own) }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist)
+        shadowOf(sessions).addController(spotify)
+        try {
+            val stop = modes.watch(spotify, handler) {}
+            stop()
+            looper.idle()
+            assertFalse(own.released)
+
+            val first = modes.watch(spotify, handler) {}
+            val second = modes.watch(spotify, handler) {}
+            val third = modes.watch(spotify, handler) {}
+            modes.retain(emptySet())
+            first()
+            second()
+            looper.idle()
+            assertFalse(own.released)
+
+            modes.retain(setOf(spotify.sessionToken))
+            third()
+            looper.idle()
+            assertFalse(own.released)
+            assertEquals(1, modes.sessions())
+        } finally {
+            modes.close()
+            looper.idle()
+        }
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun aFollowerThatStoppedDoesntLetGoOfTheConnectionANewOneFollowsShuffleThrough() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val players = mutableListOf<OwnPlayer>()
+        val modes = sessionModes { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        val first = CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(MusicMetadata("Another song", song.artist)).collect {} }
+        looper.idle()
+        // An older list is told, and the follower it was told to stops before acting on it.
+        CountedReads.Sessions.listening.single().onActiveSessionsChanged(emptyList())
+        first.cancel()
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        looper.idle()
+        // The stopped follower's list lets go of nothing: the new follower still hears shuffle through its connection.
+        assertFalse(players.last().released)
+        players.last().shuffles = false
+        looper.idle()
+        assertEquals(false, seen.last()?.shuffle)
+    }
+
+    @Test
+    fun anAppThatStopsAndStartsAgainKeepsOneConnectionForItsShuffleAndLetsGoOfTheOld() {
+        allow()
+        val players = mutableListOf<OwnPlayer>()
+        val modes = sessionModes { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val shuffles = PlaybackState.ACTION_SEEK_TO or (1L shl 21)
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist, actions = shuffles))
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { MediaSessionPlayback(app, now = { NOW }, modes = modes).follow(song).collect { seen += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(true, seen.last()?.shuffle)
+        // Spotify stops, and starts again, with a new session.
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist, actions = shuffles))
+        shadowOf(Looper.getMainLooper()).idle()
+        // Shown as before, through one connection: the old one let go of.
+        assertEquals(true, seen.last()?.shuffle)
+        assertEquals(1, modes.sessions())
+        assertEquals(listOf(true, false), players.map(OwnPlayer::released))
+    }
+
+    @Test
+    fun anAppsSessionThatEndsHasItsConnectionForItsShuffleLetGoOf() {
+        allow()
+        val players = mutableListOf<OwnPlayer>()
+        val modes = sessionModes { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or (1L shl 21))
+        shadowOf(sessions).addController(spotify)
+        assertEquals(true, modes.shuffles(spotify))
+        shadowOf(Looper.getMainLooper()).idle()
+        // Ended as Spotify stops, though Android may still list it a moment.
+        shadowOf(spotify).executeOnSessionDestroyed()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, modes.sessions())
+        assertEquals(listOf(true), players.map(OwnPlayer::released))
+        assertEquals(emptyList<MediaController.Callback>(), SharedSessions.of(app).listening(spotify))
+    }
+
+    @Test
+    fun anAppsSessionNoLongerListedHasItsConnectionForItsShuffleLetGoOfAsSessionsAreRead() {
+        allow()
+        val players = mutableListOf<OwnPlayer>()
+        val modes = sessionModes { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or (1L shl 21))
+        shadowOf(sessions).addController(spotify)
+        assertEquals(true, modes.shuffles(spotify))
+        // Gone, with no follower to hear it: what plays, asked, reads the sessions there are.
+        shadowOf(sessions).clearControllers()
+        assertNull(playback.nowPlaying())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, modes.sessions())
+        assertEquals(listOf(true), players.map(OwnPlayer::released))
+    }
+
+    @Test
+    @Config(shadows = [TakenAccess::class])
+    fun anAppsSessionGoneWhileAndroidTellsTheModesNoListHasItsConnectionLetGoOfAsSessionsAreRead() {
+        allow()
+        val access = Shadow.extract<TakenAccess>(sessions)
+        val players = mutableListOf<OwnPlayer>()
+        val modes = sessionModes { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val youtube = player("com.google.android.apps.youtube.music", "YouTube Music", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(youtube)
+        val stop = modes.watch(youtube, Handler(Looper.getMainLooper())) {}
+        // Access taken and given back: Android dropped the modes' list listener, and nothing asked for one again.
+        access.take()
+        access.give()
+        shadowOf(Looper.getMainLooper()).idle()
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        assertEquals(true, modes.shuffles(spotify))
+        assertEquals(2, modes.sessions())
+        // Spotify's session goes, unheard: what plays, asked, reads the sessions there are.
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(youtube)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, modes.sessions())
+        playback.nowPlaying()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, modes.sessions())
+        assertEquals(listOf(false, true), players.map(OwnPlayer::released))
+        stop()
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun anAppsSessionUnlistedAfterTheLastFollowerStopsLetsGoOfItsConnectionWithoutAnotherRead() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val own = OwnPlayer(shuffles = true)
+        val modes = sessionModes { _, give -> give(own) }
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        val seen = mutableListOf<Following?>()
+        val follower = CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect { seen += it } }
+        try {
+            looper.idle()
+            assertEquals(true, seen.last()?.shuffle)
+
+            follower.cancel()
+            looper.idle()
+            assertFalse(own.released)
+            assertEquals(1, followers(spotify).size)
+
+            val reads = CountedReads.active.get()
+            shadowOf(sessions).clearControllers()
+            looper.idleFor(Duration.ofSeconds(5))
+            assertEquals(reads, CountedReads.active.get())
+            assertEquals(0, modes.sessions())
+            assertTrue(own.released)
+            assertTrue(followers(spotify).isEmpty())
+            assertTrue(CountedReads.Sessions.listening.isEmpty())
+        } finally {
+            follower.cancel()
+            playback.close()
+            looper.idle()
+        }
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun aSessionUnlistedBeforeItsModesListListenerStartsLetsGoOfItsConnection() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val own = OwnPlayer(shuffles = true)
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        val youtube = player("com.google.android.apps.youtube.music", "YouTube Music", "Another song", song.artist)
+        val modes = sessionModes { _, give ->
+            assertTrue(CountedReads.Sessions.listening.isEmpty())
+            // Matching already read the list, but Android unlists Spotify before the connection can watch it.
+            shadowOf(sessions).clearControllers()
+            shadowOf(sessions).addController(youtube)
+            give(own)
+        }
+        val playback = MediaSessionPlayback(app, now = { NOW }, modes = modes)
+        shadowOf(sessions).addController(spotify)
+        shadowOf(sessions).addController(youtube)
+        try {
+            val reads = CountedReads.active.get()
+            assertEquals(1, playback.matching(song).size)
+            looper.idle()
+            assertEquals(0, modes.sessions())
+            assertTrue(own.released)
+            assertTrue(followers(spotify).isEmpty())
+            assertTrue(CountedReads.Sessions.listening.isEmpty())
+            // One read found the match, and one after subscribing saw Spotify gone.
+            assertEquals(reads + 2, CountedReads.active.get())
+        } finally {
+            playback.close()
+            looper.idle()
+        }
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun aSessionUnlistedBeforeItsModesListListenerStartsKeepsItsConnectionWhileWatched() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val own = OwnPlayer(shuffles = true)
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        val modes = sessionModes { _, give ->
+            shadowOf(sessions).clearControllers()
+            give(own)
+        }
+        val heard = mutableListOf<Boolean>()
+        val stop = modes.watch(spotify, Handler(Looper.getMainLooper())) { heard += own.shuffleModeEnabled }
+        try {
+            own.shuffles = false
+            looper.idle()
+            assertEquals(listOf(false), heard)
+            assertFalse(own.released)
+        } finally {
+            stop()
+            looper.idle()
+        }
+        assertEquals(0, modes.sessions())
+        assertTrue(own.released)
+        assertTrue(followers(spotify).isEmpty())
+        assertTrue(CountedReads.Sessions.listening.isEmpty())
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Sessions::class])
+    fun theModesListWatchStaysUntilItsLastConnectionGoes() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val players = mutableListOf<OwnPlayer>()
+        val modes = sessionModes { _, give -> give(OwnPlayer(shuffles = true).also { players += it }) }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        val youtube = player("com.google.android.apps.youtube.music", "YouTube Music", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        shadowOf(sessions).addController(youtube)
+        try {
+            val reads = CountedReads.active.get()
+            assertEquals(true, modes.shuffles(spotify))
+            val listener = CountedReads.Sessions.listening.single()
+            assertEquals(true, modes.shuffles(youtube))
+            assertEquals(setOf(listener), CountedReads.Sessions.listening)
+            assertEquals(true, modes.shuffles(spotify))
+            assertEquals(reads + 2, CountedReads.active.get())
+            looper.idle()
+
+            listener.onActiveSessionsChanged(listOf(youtube))
+            looper.idle()
+            assertEquals(listOf(true, false), players.map(OwnPlayer::released))
+            assertEquals(setOf(listener), CountedReads.Sessions.listening)
+
+            shadowOf(sessions).clearControllers()
+            looper.idle()
+            assertEquals(listOf(true, true), players.map(OwnPlayer::released))
+            assertTrue(CountedReads.Sessions.listening.isEmpty())
+        } finally {
+            modes.close()
+            looper.idle()
+        }
+    }
+
+    @Test
+    @Config(shadows = [TakenAccess::class])
+    fun aModesConnectionHearsTheListWhenAccessComesBackWithoutAFollower() {
+        allow()
+        val looper = shadowOf(Looper.getMainLooper())
+        val access = Shadow.extract<TakenAccess>(sessions)
+        val own = OwnPlayer(shuffles = true)
+        val modes = sessionModes { _, give -> give(own) }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = 1L shl 21)
+        shadowOf(sessions).addController(spotify)
+        try {
+            access.take()
+            // A read already holding the controller can open its connection while Android refuses the list watch.
+            assertEquals(true, modes.shuffles(spotify))
+            looper.idle()
+            shadowOf(sessions).clearControllers()
+            assertFalse(own.released)
+
+            access.give()
+            listenerConnected()
+            assertTrue(own.released)
+            assertTrue(followers(spotify).isEmpty())
+        } finally {
+            modes.close()
+            looper.idle()
+        }
+    }
+
+    @Test
+    fun aConnectionForAnAppsShuffleThatAnswersOnceItsSessionWentIsLetGoOfAtOnce() {
+        allow()
+        var connected: ((Player) -> Unit)? = null
+        val modes = sessionModes { _, give -> connected = give }
+        val spotify = player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or (1L shl 21))
+        shadowOf(sessions).addController(spotify)
+        // Asked before it's connected, it doesn't say yet.
+        assertNull(modes.shuffles(spotify))
+        modes.retain(emptySet())
+        shadowOf(Looper.getMainLooper()).idle()
+        val late = OwnPlayer(shuffles = true)
+        checkNotNull(connected)(late)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(late.released)
+        assertEquals(0, modes.sessions())
+        assertEquals(emptyList<MediaController.Callback>(), SharedSessions.of(app).listening(spotify))
+    }
+
+    @Test
+    fun anAppThatCanBeToldToShuffleIsConnectedToThroughMedia3() {
+        allow()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", song.title, song.artist, actions = PlaybackState.ACTION_SEEK_TO or (1L shl 21)))
+        // The connection Crosstune makes, with the player it gives kept, to let it go once done; one that comes after the
+        // test is let go at once.
+        val media3 = throughMedia3(app)
+        val connected = mutableListOf<Player>()
+        var done = false
+        val modes = sessionModes { token, give -> media3(token) { if (done) it.release() else { connected += it; give(it) } } }
+        val seen = mutableListOf<Following?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { MediaSessionPlayback(app, now = { NOW }, modes = modes).follow(song).collect { seen += it } }
+        try {
+            // Media3 finds the app's session on a thread of its own, then connects on the main thread.
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (seen.lastOrNull()?.shuffle == null && System.nanoTime() < deadline) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
+            // Connected, it shows how the app shuffles: off, as a test's session says nothing through Media3, where
+            // unconnected it would show nothing.
+            assertEquals(false, seen.last()?.shuffle)
+        } finally {
+            done = true
+            modes.close()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        // Let go, so the tests after this one don't run with it still connected.
+        assertEquals(emptyList<Player>(), connected.filterIsInstance<androidx.media3.session.MediaController>().filter { it.isConnected })
+    }
+
+    @Test
+    fun anAppSayingNothingOfWhatItPlaysIsntTheOneThatHasTheSong() {
+        allow()
+        val silent = player("com.example.silent", "Silent", song.title, song.artist)
+        shadowOf(silent).setMetadata(null)
+        val paused = player("com.example.music", "Music", song.title, song.artist, state = PlaybackState.STATE_PAUSED)
+        shadowOf(sessions).addController(silent)
+        shadowOf(sessions).addController(paused)
+        // The one playing names nothing, so it's the paused one that's played, paused and followed.
+        assertEquals(paused, playback.appFor(song))
+    }
+
+    @Test
+    fun radioGardenNamesTheSongItsStationPlaysFromItsQueueWhenAskedStraightAway() {
+        allow()
+        sounding()
+        val station = "1LIVE"
+        shadowOf(sessions).addController(player(RadioGarden.PACKAGE, "Radio Garden", station, "Cologne", album = "Radio Garden"))
+        queues[RadioGarden.PACKAGE] = listOf(MediaSession.QueueItem(MediaDescription.Builder().setTitle(station).setSubtitle("The Kid LAROI - A PLACE TO GO").build(), 0))
+        // Asked outside any screen's watch, its queue is read as one is.
+        assertEquals(MusicMetadata("A PLACE TO GO", "The Kid LAROI"), checkNotNull(playback.playingUnnamed()).queueSong)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(shadows = [CoverBitmap::class])
+    fun aPictureChangedUnderTheSameNameIsReadAgainOnceItsAppSaysSoWhileItsFollowed() {
+        val controller = aBitmapCover()
+        shadowOf(sessions).addController(controller)
+        // Followed, its session is listened to, so its picture is read again only when it says new metadata.
+        followed(MusicMetadata("Fake Song", "Fake Artist"))
+        val first = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl }
+        requireNotNull(requireNotNull(controller.metadata).getBitmap(MediaMetadata.METADATA_KEY_ART)).eraseColor(Color.BLUE)
+        shadowOf(controller).executeOnMetadataChanged(controller.metadata)
+        shadowOf(Looper.getMainLooper()).idle()
+        val second = coverWhenReady { playback.nowPlaying()?.metadata?.artworkUrl?.takeIf { it != first } }
+        assertNotEquals(first, second)
     }
 
     @Test
@@ -4694,11 +8441,13 @@ class PlaybackTest {
         val seen = followed()
         assertNull(checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.shuffle)
         modes.on = false
-        modes.watching.single()()
+        modes.said()
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(false, checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.shuffle)
         // Turned on in the app, it shows at once, though nothing else changed.
         modes.on = true
-        modes.watching.single()()
+        modes.said()
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(true, checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.shuffle)
 
         playback.shuffle(song, on = false)
@@ -4729,7 +8478,8 @@ class PlaybackTest {
         assertNull(checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.repeat)
         // Changed in the app, it shows at once, though nothing else changed.
         modes.repeats = Repeat.ONE
-        modes.watching.single()()
+        modes.said()
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(Repeat.ONE, checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.repeat)
 
         playback.repeat(song, Repeat.ALL)
@@ -4748,13 +8498,773 @@ class PlaybackTest {
         assertEquals(listOf("sendCustomAction loop_mode_action"), asked())
     }
 
+    /** What an app says of how it plays, as Spotify does once its player errors. */
+    private fun MediaController.says(state: Int, actions: Long = PlaybackState.ACTION_SEEK_TO or MODES) {
+        shadowOf(this).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(state, 1_000, 1f, PLAYED_AT).setActions(actions).build())
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     @Test
+    @Config(shadows = [AppAsked::class])
+    fun aSessionInErrorKeepsItsLastStateStoppedAndItsButtonsReachIt() {
+        allow()
+        val controls = PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or MODES
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_PAUSED, actions = controls)
+        val like = PlaybackState.CustomAction.Builder("ADD_TO", "Add to collection", 6).build()
+        shadowOf(spotify).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PAUSED, 42_000, 1f, PLAYED_AT).setActions(controls).addCustomAction(like).build())
+        shadowOf(sessions).addController(spotify)
+        modes.repeats = Repeat.ALL
+        modes.on = false
+        val seen = followed()
+        val before = checkNotNull(seen.last()) { "Expected a song followed" }
+        assertEquals(AppAction("ADD_TO", "Add to collection", 6, liked = false), before.like)
+        // Spotify's free plan errs when told to repeat the song, and says nothing it can do (Issue #1453): the player
+        // keeps where it was, stopped, with Repeat, Shuffle and skip. Seeking and the like, which it would drop, go.
+        spotify.says(PlaybackState.STATE_ERROR, actions = 0)
+        val stalled = checkNotNull(seen.last()) { "Expected the player kept in an error" }
+        assertEquals(before.copy(clock = before.clock.copy(atMs = NOW, playing = false), canSeek = false, like = null), stalled)
+        // Saying it takes them again while it errs, they're back, and so are its own modes.
+        modes.repeats = Repeat.OFF
+        modes.on = true
+        shadowOf(spotify).executeOnPlaybackStateChanged(
+            PlaybackState.Builder().setState(PlaybackState.STATE_ERROR, 0, 1f, PLAYED_AT).setActions(controls).addCustomAction(like).build()
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(stalled.copy(canSeek = true, like = before.like, repeat = Repeat.OFF, shuffle = true), seen.last())
+        // Play asks that session to play, not for the song again.
+        playback.playPause(song, true, null, stalled.session)
+        assertEquals(listOf("play"), asked())
+        assertTrue(woken.isEmpty())
+        // Playing again, it's followed as it says.
+        spotify.says(PlaybackState.STATE_PLAYING, controls)
+        assertEquals(true, seen.last()?.clock?.playing)
+    }
+
+    @Test
+    fun aSessionFirstSeenInErrorOrAnotherSessionsErrorShowsNothing() {
+        allow()
+        val spotify = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd", state = PlaybackState.STATE_ERROR)
+        shadowOf(sessions).addController(spotify)
+        val seen = followed()
+        assertNull(seen.last())
+        // Followed in one session, then only in another that errs, nothing of the first is shown for it.
+        val other = player("com.spotify.music", "Spotify", "Blinding Lights", "The Weeknd")
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(other)
+        shadowOf(Looper.getMainLooper()).idle()
+        val playing = checkNotNull(seen.last()) { "Expected the other session followed" }
+        assertTrue(playing.clock.playing)
+        // Playing when it errs, it's stopped where it got to.
+        other.says(PlaybackState.STATE_ERROR)
+        assertEquals(PlaybackClock(playing.clock.positionAt(NOW), NOW, playing.clock.speed, playing = false), seen.last()?.clock)
+        other.says(PlaybackState.STATE_PLAYING)
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(spotify)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(seen.last())
+        // Stopped, rather than failing, it plays nothing to follow, as before.
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(other)
+        shadowOf(Looper.getMainLooper()).idle()
+        other.says(PlaybackState.STATE_STOPPED)
+        assertNull(seen.last())
+    }
+
+    /** A music app [app] with the song, as Spotify's free plan, which refuses repeating it (Issue #1453). */
+    private fun music(app: String, state: Int = PlaybackState.STATE_PLAYING): MediaController {
+        allow()
+        return player(app, app, song.title, song.artist, state = state).also { shadowOf(sessions).addController(it) }
+    }
+
+    /** What each app was told of repeating, in turn. */
+    private fun told(app: String, vararg how: Repeat) = how.map { app to it }
+
+    /** The app's way of repeating, as it says it, to each that watches it. */
+    private fun reportsRepeat(how: Repeat?) {
+        modes.repeats = how
+        modes.said()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    @Config(shadows = [OddControllers::class])
+    fun howTheAppRepeatsIsLetGoOnceItsSessionCantBeRead() {
+        val spotify = music("com.spotify.music")
+        val seen = followed()
+        reportsRepeat(Repeat.ALL)
+        assertEquals(Repeat.ALL, seen.last()?.repeat)
+        for (each in listOf(Odd.STATE_FAILS, Odd.METADATA_FAILS, Odd.PACKAGE_FAILS)) {
+            OddControllers.odd[spotify] = each
+            reportsRepeat(Repeat.OFF)
+            assertEquals(each.name, Repeat.ALL, seen.last()?.repeat)
+            OddControllers.odd.remove(spotify)
+        }
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class, OddControllers::class])
+    fun anAskToRepeatTheSongIsLetGoOnceItsSessionCantBeRead() {
+        for (each in listOf(Odd.STATE_FAILS, Odd.METADATA_FAILS, Odd.PACKAGE_FAILS)) {
+            // Its error, said once it can't be read, isn't taken as a refusal.
+            val app = "refusing.${each.name.lowercase()}"
+            val erring = music(app)
+            playback.repeat(song, Repeat.ONE, app)
+            OddControllers.odd[erring] = each
+            erring.says(PlaybackState.STATE_ERROR)
+            assertEquals(each.name, told(app, Repeat.ONE), modes.toldRepeat.filter { (told, _) -> told == app })
+            OddControllers.odd.remove(erring)
+            // Refused while it could be read, off reaching it once it can't isn't followed by play.
+            val refused = refusing("off.${each.name.lowercase()}")
+            OddControllers.odd[refused] = each
+            reportsRepeat(Repeat.OFF)
+            assertEquals(each.name, emptyList<String>(), asked())
+            OddControllers.odd.remove(refused)
+            // Let go, it isn't played though off is said again once it can be read.
+            reportsRepeat(Repeat.OFF)
+            assertEquals(each.name, emptyList<String>(), asked())
+        }
+    }
+
+    /** [app], told to repeat the song, refuses it with an error, and is told not to repeat. */
+    private fun refusing(app: String, state: Int = PlaybackState.STATE_PLAYING): MediaController = music(app, state).also {
+        playback.repeat(song, Repeat.ONE, app)
+        it.says(PlaybackState.STATE_ERROR)
+        assertEquals(told(app, Repeat.ONE, Repeat.OFF), modes.toldRepeat.filter { (told, _) -> told == app })
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun anAppThatRefusesRepeatingTheSongIsToldOffThenPlayedOnceOffReachedItAndNeverToldToAgain() {
+        val spotify = music("com.spotify.music")
+        val seen = followed()
+        reportsRepeat(Repeat.ALL)
+        playback.repeat(song, Repeat.ONE)
+        assertEquals(told("com.spotify.music", Repeat.ONE), modes.toldRepeat)
+        // Spotify's free plan answers with an error at once: it's told not to repeat, but not played before that reached it.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_999))
+        spotify.says(PlaybackState.STATE_ERROR, actions = 0)
+        assertEquals(told("com.spotify.music", Repeat.ONE, Repeat.OFF), modes.toldRepeat)
+        assertEquals(emptyList<String>(), asked())
+        // The player keeps the song where it was, stopped, with its repeat.
+        val stalled = checkNotNull(seen.last()) { "Expected the player kept in the error" }
+        assertFalse(stalled.clock.playing)
+        assertEquals(Repeat.ALL, stalled.repeat)
+        // Erring again, or another way said, is not off reaching it.
+        spotify.says(PlaybackState.STATE_ERROR, actions = 0)
+        reportsRepeat(Repeat.ALL)
+        assertEquals(emptyList<String>(), asked())
+        // Off reached it, so it's played again, once, as pressing play in Spotify brings it back.
+        reportsRepeat(Repeat.OFF)
+        assertEquals(listOf("play"), asked())
+        // The player shows the way it last read while the app says it can't be told to, until it says it can again.
+        assertEquals(Repeat.ALL, seen.last()?.repeat)
+        spotify.says(PlaybackState.STATE_PLAYING)
+        assertEquals(Repeat.OFF, seen.last()?.repeat)
+        reportsRepeat(Repeat.OFF)
+        spotify.says(PlaybackState.STATE_BUFFERING)
+        assertEquals(emptyList<String>(), asked())
+
+        // Asked again, from all of its list, it's told not to repeat, and nothing's watched.
+        spotify.says(PlaybackState.STATE_PLAYING)
+        playback.repeat(song, Repeat.ONE)
+        assertEquals(Repeat.OFF, modes.toldRepeat.last().second)
+        spotify.says(PlaybackState.STATE_ERROR)
+        reportsRepeat(Repeat.OFF)
+        assertEquals(3, modes.toldRepeat.size)
+        assertEquals(emptyList<String>(), asked())
+        // The other ways are told as asked.
+        playback.repeat(song, Repeat.ALL)
+        assertEquals("com.spotify.music" to Repeat.ALL, modes.toldRepeat.last())
+        // Seen repeating the song, which may only be Media3 saying what it was asked, it's still not asked to.
+        spotify.says(PlaybackState.STATE_PLAYING)
+        reportsRepeat(Repeat.ONE)
+        playback.repeat(song, Repeat.ONE)
+        assertEquals("com.spotify.music" to Repeat.OFF, modes.toldRepeat.last())
+        // Started over, Crosstune asks it again: it may have erred for another reason, or have another plan now.
+        MediaSessionPlayback(app, now = { NOW }, modes = modes, clockLog = PracticeClockLog(true)).repeat(song, Repeat.ONE)
+        assertEquals("com.spotify.music" to Repeat.ONE, modes.toldRepeat.last())
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun everyPlaybackSourceCrosstuneMakesKnowsWhatAnotherLearnedAppsRefuse() {
+        val screen = MainActivity.sessionPlayback(app)
+        val queue = MainActivity.sessionPlayback(app)
+        val spotify = music("refused.everywhere")
+        screen.repeat(song, Repeat.ONE, "refused.everywhere")
+        spotify.says(PlaybackState.STATE_ERROR)
+        spotify.says(PlaybackState.STATE_PLAYING)
+        assertEquals(emptyList<String>(), asked())
+        // Told not to repeat rather than to repeat the song, the queue's watches nothing: no error of it is played again.
+        queue.repeat(song, Repeat.ONE, "refused.everywhere")
+        spotify.says(PlaybackState.STATE_ERROR)
+        spotify.says(PlaybackState.STATE_BUFFERING)
+        assertEquals(emptyList<String>(), asked())
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun anAppThatRefusedIsPlayedAgainOnlyWhenItLeavesTheErrorSoonNeitherPlayingNorPaused() {
+        // Leaving the error, it's played again; already playing, or paused, it's left so.
+        refusing("left.error").says(PlaybackState.STATE_BUFFERING)
+        assertEquals(listOf("play"), asked())
+        // Once it's out of the error, it's no longer watched: buffering later on is not played over.
+        val playsAgain = refusing("plays.again")
+        playsAgain.says(PlaybackState.STATE_PLAYING)
+        playsAgain.says(PlaybackState.STATE_BUFFERING)
+        refusing("paused.after").says(PlaybackState.STATE_PAUSED)
+        assertEquals(emptyList<String>(), asked())
+        // Only soon after: off that never reaches it leaves Play to the user.
+        val late = refusing("just.in.time")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_999))
+        late.says(PlaybackState.STATE_BUFFERING)
+        assertEquals(listOf("play"), asked())
+        // Refused late in the time to answer, it has the whole time again for off to reach it.
+        val lateAnswer = music("late.answer")
+        playback.repeat(song, Repeat.ONE, "late.answer")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_999))
+        lateAnswer.says(PlaybackState.STATE_ERROR)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_999))
+        lateAnswer.says(PlaybackState.STATE_BUFFERING)
+        assertEquals(listOf("play"), asked())
+        val never = refusing("too.late")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3_000))
+        never.says(PlaybackState.STATE_BUFFERING)
+        reportsRepeat(Repeat.OFF)
+        assertEquals(emptyList<String>(), asked())
+        // Paused when asked, it's not played.
+        refusing("was.paused", PlaybackState.STATE_PAUSED).says(PlaybackState.STATE_BUFFERING)
+        // Paused in the app after it's asked, it's not played either.
+        val pausedThere = music("paused.there")
+        playback.repeat(song, Repeat.ONE, "paused.there")
+        pausedThere.says(PlaybackState.STATE_PAUSED)
+        pausedThere.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("paused.there", Repeat.ONE, Repeat.OFF), modes.toldRepeat.filter { it.first == "paused.there" })
+        pausedThere.says(PlaybackState.STATE_BUFFERING)
+        // Nor one played or paused from Crosstune meanwhile, or no longer among the sessions Android shows.
+        refusing("played.here")
+        playback.playPause(song, true, "played.here")
+        assertEquals(listOf("play"), asked())
+        reportsRepeat(Repeat.OFF)
+        val gone = refusing("gone")
+        shadowOf(sessions).clearControllers()
+        gone.says(PlaybackState.STATE_BUFFERING)
+        assertEquals(emptyList<String>(), asked())
+    }
+
+    @Test
+    fun anErrorCountsAsARefusalOnlySoonAfterTheLatestAskOnTheSameSongAndSession() {
+        // Too late, it's something else.
+        val slow = music("slow")
+        playback.repeat(song, Repeat.ONE, "slow")
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(3_000))
+        slow.says(PlaybackState.STATE_ERROR)
+        // Asked twice before it answers, it's told off once.
+        val twice = music("twice")
+        playback.repeat(song, Repeat.ONE, "twice")
+        playback.repeat(song, Repeat.ONE, "twice")
+        twice.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("twice", Repeat.ONE, Repeat.ONE, Repeat.OFF), modes.toldRepeat.filter { it.first == "twice" })
+        // Tapped again meanwhile, its error answers the newer ask, which wasn't to repeat the song.
+        val tapped = music("tapped")
+        playback.repeat(song, Repeat.ONE, "tapped")
+        playback.repeat(song, Repeat.OFF, "tapped")
+        tapped.says(PlaybackState.STATE_ERROR)
+        // On to another song, or another session, or with the player closed, or paused from Crosstune, it's no answer.
+        val movedOn = music("moved.on")
+        playback.repeat(song, Repeat.ONE, "moved.on")
+        movedOn.says("Another Song", song.artist, 200_000)
+        movedOn.says(PlaybackState.STATE_ERROR)
+        val ended = music("ended")
+        playback.repeat(song, Repeat.ONE, "ended")
+        shadowOf(ended).executeOnSessionDestroyed()
+        shadowOf(Looper.getMainLooper()).idle()
+        ended.says(PlaybackState.STATE_ERROR)
+        val closed = music("closed")
+        playback.repeat(song, Repeat.ONE, "closed")
+        playback.forgetAsks()
+        closed.says(PlaybackState.STATE_ERROR)
+        val pausedHere = music("paused.here")
+        playback.repeat(song, Repeat.ONE, "paused.here")
+        playback.playPause(song, false, "paused.here")
+        pausedHere.says(PlaybackState.STATE_ERROR)
+        // Already in an error when asked, the same error again is no answer.
+        val stale = music("stale", PlaybackState.STATE_ERROR)
+        playback.repeat(song, Repeat.ONE, "stale")
+        stale.says(PlaybackState.STATE_ERROR)
+        assertEquals(
+            told("slow", Repeat.ONE) + told("twice", Repeat.ONE, Repeat.ONE, Repeat.OFF) + told("tapped", Repeat.ONE, Repeat.OFF) +
+                told("moved.on", Repeat.ONE) + told("ended", Repeat.ONE) + told("closed", Repeat.ONE) + told("paused.here", Repeat.ONE) + told("stale", Repeat.ONE),
+            modes.toldRepeat
+        )
+        // None of them refused: asked again, each is told to repeat the song.
+        val apps = listOf("slow", "tapped", "ended", "closed", "paused.here")
+        apps.forEach { playback.repeat(song, Repeat.ONE, it) }
+        playback.forgetAsks()
+        assertEquals(apps.map { it to Repeat.ONE }, modes.toldRepeat.takeLast(5))
+        // Out of that error and into another after the ask, it's an answer.
+        stale.says(PlaybackState.STATE_BUFFERING)
+        playback.repeat(song, Repeat.ONE, "stale")
+        stale.says(PlaybackState.STATE_ERROR)
+        assertEquals("stale" to Repeat.OFF, modes.toldRepeat.last())
+    }
+
+    @Test
+    fun anErrorFromAnotherSessionOfTheSameAppIsNoAnswerAndAnErrorSentBeforeTheAskEndedIsIgnored() {
+        val asked = music("two.sessions")
+        val other = music("two.sessions", PlaybackState.STATE_PAUSED)
+        playback.repeat(song, Repeat.ONE, "two.sessions")
+        other.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("two.sessions", Repeat.ONE), modes.toldRepeat)
+        // Sent as the ask ended, it arrives after: no answer either.
+        shadowOf(asked).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_ERROR, 0, 1f, PLAYED_AT).build())
+        playback.forgetAsks()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(told("two.sessions", Repeat.ONE), modes.toldRepeat)
+        // So is a new song sent then.
+        asked.says(PlaybackState.STATE_PLAYING)
+        playback.repeat(song, Repeat.ONE, "two.sessions")
+        shadowOf(asked).executeOnMetadataChanged(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Another Song").build())
+        playback.forgetAsks()
+        shadowOf(Looper.getMainLooper()).idle()
+        // The same song said again is still the song asked of.
+        asked.says(song.title, song.artist, 200_000)
+        playback.repeat(song, Repeat.ONE, "two.sessions")
+        asked.says(song.title, song.artist, 200_000)
+        asked.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("two.sessions", Repeat.ONE, Repeat.ONE, Repeat.ONE, Repeat.OFF), modes.toldRepeat)
+    }
+
+    /** What [app] says it plays now, without telling it yet, as Android's getters may be ahead of its callbacks. */
+    private fun MediaController.nowSays(state: Int? = null, title: String? = null) {
+        if (state != null) shadowOf(this).setPlaybackState(PlaybackState.Builder().setState(state, 1_000, 1f, PLAYED_AT).setActions(MODES).build())
+        if (title != null) shadowOf(this).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title).putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist).build())
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun anAppThatRefusedIsPlayedAgainOnlyAsItIsNowNotAsItLastSaid() {
+        // Paused, or on another song, by the time off is said, it's left so, though it hasn't said so yet.
+        refusing("paused.meanwhile").nowSays(PlaybackState.STATE_PAUSED)
+        reportsRepeat(Repeat.OFF)
+        refusing("moved.on.meanwhile").nowSays(title = "Another Song")
+        reportsRepeat(Repeat.OFF)
+        assertEquals(emptyList<String>(), asked())
+        // Saying nothing of how it plays isn't leaving the error.
+        val silent = refusing("says.nothing")
+        shadowOf(silent).executeOnPlaybackStateChanged(null)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(emptyList<String>(), asked())
+        // Still in the error, it's played once off is said.
+        silent.nowSays(PlaybackState.STATE_ERROR)
+        reportsRepeat(Repeat.OFF)
+        assertEquals(listOf("play"), asked())
+        // On another song by the time its error comes, the error isn't its answer.
+        val other = music("other.song.erring")
+        playback.repeat(song, Repeat.ONE, "other.song.erring")
+        other.nowSays(title = "Another Song")
+        other.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("other.song.erring", Repeat.ONE), modes.toldRepeat.filter { it.first == "other.song.erring" })
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun anAppThatRefusedAndNowSaysNothingOfHowItPlaysIsNotPlayed() {
+        // Its error said, then no state at all by the time off is said: nothing's sent.
+        val gone = refusing("says.nothing.now")
+        shadowOf(gone).setPlaybackState(null)
+        reportsRepeat(Repeat.OFF)
+        assertEquals(emptyList<String>(), asked())
+        // That ended the ask: back in its error, off said again, it still isn't played.
+        gone.nowSays(PlaybackState.STATE_ERROR)
+        reportsRepeat(Repeat.OFF)
+        assertEquals(emptyList<String>(), asked())
+    }
+
+    @Test
+    fun anAskIsNoLongerWatchedOnceItsFollowEnds() {
+        // Crosstune closed right after it asked, the app's error later is no answer to it.
+        val left = music("closed.on")
+        val following = CoroutineScope(Dispatchers.Unconfined).launch { playback.follow(song).collect {} }
+        shadowOf(Looper.getMainLooper()).idle()
+        playback.repeat(song, Repeat.ONE, "closed.on")
+        following.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        left.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("closed.on", Repeat.ONE), modes.toldRepeat)
+    }
+
+    @Test
+    fun anAskStaysWatchedWhileAnotherFollowOfItsAppIsOn() {
+        // A brief look at what plays ends while the player still follows the app: the error after is still its answer.
+        val shared = music("followed.twice")
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val player = scope.launch { playback.follow(song).collect {} }
+        val brief = scope.launch { playback.follow(song).collect {} }
+        shadowOf(Looper.getMainLooper()).idle()
+        playback.repeat(song, Repeat.ONE, "followed.twice")
+        brief.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        shared.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("followed.twice", Repeat.ONE, Repeat.OFF), modes.toldRepeat)
+        player.cancel()
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun movingOnFromTheSongEndsAnAskToRepeatIt() {
+        // Skipped, or a song picked from its queue, before the app says it: its error after is no answer.
+        val skipped = music("skipped.on")
+        playback.repeat(song, Repeat.ONE, "skipped.on")
+        playback.skip(song, next = true, app = "skipped.on")
+        skipped.says(PlaybackState.STATE_ERROR)
+        val picked = music("picked.on")
+        playback.repeat(song, Repeat.ONE, "picked.on")
+        playback.playQueued(song, 3, "picked.on")
+        picked.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("skipped.on", Repeat.ONE) + told("picked.on", Repeat.ONE), modes.toldRepeat)
+        assertEquals(listOf("skipToNext", "skipToQueueItem 3"), asked())
+        // Refused, then moved on before off is said: off said is no cue to play.
+        refusing("refused.then.skipped")
+        playback.skip(song, next = true, app = "refused.then.skipped")
+        reportsRepeat(Repeat.OFF)
+        assertEquals(listOf("skipToNext", "play"), asked())
+        refusing("refused.then.picked")
+        playback.playQueued(song, 3, "refused.then.picked")
+        reportsRepeat(Repeat.OFF)
+        assertEquals(listOf("skipToQueueItem 3", "play"), asked())
+    }
+
+    /** A source told of modes as SessionModes tells an app, on the main thread, in turn: what it's told waits there a moment. */
+    private fun toldInTurn(): MediaSessionPlayback {
+        val main = android.os.Handler(Looper.getMainLooper())
+        val inTurn = object : AppModes by modes {
+            override fun repeat(app: MediaController, how: Repeat) {
+                main.post { AppAsked.calls += "repeat $how" }
+            }
+            override fun afterTold(act: () -> Unit) {
+                main.post(act)
+            }
+        }
+        return MediaSessionPlayback(app, now = { NOW }, modes = inTurn)
+    }
+
+    /** [app] asked by [source] to repeat the song, and its error, heard: off is told, and waits to go out. */
+    private fun refusedJustNow(source: MediaSessionPlayback, app: String) {
+        val refusing = music(app)
+        source.repeat(song, Repeat.ONE, app)
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(refusing).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_ERROR, 1_000, 1f, PLAYED_AT).setActions(MODES).build())
+        shadowOf(Looper.getMainLooper()).runOneTask()
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aSkipAfterARefusalGoesOutAfterTheOffItWasTold() {
+        // The user skips before off went out: the skip, and its play, go after it.
+        val source = toldInTurn()
+        refusedJustNow(source, "skipped.as.it.refused")
+        source.skip(song, next = true, app = "skipped.as.it.refused")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("repeat ONE", "repeat OFF", "skipToNext", "play"), asked())
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aPlayAfterARefusalGoesOutAfterTheOffItWasTold() {
+        // Played before off went out, it would err again, with nothing watching: play goes after it.
+        val source = toldInTurn()
+        refusedJustNow(source, "played.as.it.refused")
+        source.playPause(song, play = true, app = "played.as.it.refused")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("repeat ONE", "repeat OFF", "play"), asked())
+        // Played from the bar, by its app, the same.
+        refusedJustNow(source, "bar.played.as.it.refused")
+        source.playApp("bar.played.as.it.refused")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("repeat ONE", "repeat OFF", "play"), asked())
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aSongAskedForAfterARefusalGoesOutAfterTheOffItWasTold() = runBlocking {
+        // Another song tapped before off went out, as from Recent: it's asked for after off, or the app errs again.
+        val source = toldInTurn()
+        refusedJustNow(source, "asked.as.it.refused")
+        val sent = async(start = CoroutineStart.UNDISPATCHED) { source.playSong(song, "asked.as.it.refused", link = null, mustStart = false, orLastPlayed = false) }
+        assertFalse(sent.isCompleted)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(sent.await())
+        val asked = asked()
+        assertEquals(listOf("repeat ONE", "repeat OFF"), asked.take(2))
+        assertTrue(asked.toString(), asked.drop(2).single().startsWith("playFromSearch"))
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aListAskedForAfterARefusalGoesOutAfterTheOffItWasTold() = runBlocking {
+        val source = toldInTurn()
+        refusedJustNow(source, "list.asked.as.it.refused")
+        val sent = async(start = CoroutineStart.UNDISPATCHED) { source.playList("list.asked.as.it.refused", "https://open.spotify.com/playlist/1") }
+        assertFalse(sent.isCompleted)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(sent.await())
+        assertEquals(listOf("repeat ONE", "repeat OFF", "playFromUri https://open.spotify.com/playlist/1"), asked())
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aSkipEndsTheAskAsItsTappedThoughItGoesOutAfter() {
+        // Its error already waiting as the user skips: the skip ended the ask, so the error is no refusal.
+        val source = toldInTurn()
+        val skipped = music("skipped.before.its.error")
+        source.repeat(song, Repeat.ONE, "skipped.before.its.error")
+        shadowOf(Looper.getMainLooper()).idle()
+        shadowOf(skipped).executeOnPlaybackStateChanged(PlaybackState.Builder().setState(PlaybackState.STATE_ERROR, 1_000, 1f, PLAYED_AT).setActions(MODES).build())
+        source.skip(song, next = true, app = "skipped.before.its.error")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(listOf("repeat ONE", "skipToNext", "play"), asked())
+    }
+
+    @Test
+    fun anAppsModesDoWhatComesAfterOnceWhatItWasToldWentOut() {
+        // SessionModes tells apps on the main thread, in turn, so what comes after waits there too.
+        var done = false
+        SessionModes(app).afterTold { done = true }
+        assertFalse(done)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(done)
+    }
+
+    @Test
+    fun anAskMadeAsTheLastFollowOfItsAppLeavesStaysWatched() {
+        // The old follow leaves, and before it's done a new one comes and asks: the new ask is the new follow's.
+        val shared = music("asked.as.it.left")
+        var meanwhile: () -> Unit = {}
+        val followers = object : ConcurrentHashMap<MediaSession.Token, Int>() {
+            override fun computeIfPresent(key: MediaSession.Token, remappingFunction: java.util.function.BiFunction<in MediaSession.Token, in Int, out Int?>): Int? =
+                super.computeIfPresent(key, remappingFunction).also { meanwhile().also { meanwhile = {} } }
+        }
+        val source = MediaSessionPlayback(app, now = { NOW }, modes = modes, followers = followers)
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val old = scope.launch { source.follow(song).collect {} }
+        shadowOf(Looper.getMainLooper()).idle()
+        meanwhile = {
+            collecting += scope.launch { source.follow(song).collect {} }
+            source.repeat(song, Repeat.ONE, "asked.as.it.left")
+        }
+        old.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        shared.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("asked.as.it.left", Repeat.ONE, Repeat.OFF), modes.toldRepeat)
+    }
+
+    @Test
+    fun aSongOpenedInAnAppEndsAnAskToRepeatTheOneBefore() {
+        // The app loads the song opened in it: an error as it does is no answer to the ask before.
+        val spotify = music("com.spotify.music")
+        playback.repeat(song, Repeat.ONE, "com.spotify.music")
+        assertTrue(playback.openSong("com.spotify.music", "https://open.spotify.com/track/1"))
+        spotify.says(PlaybackState.STATE_ERROR)
+        // Nothing opened, the ask stays watched.
+        val kept = music("kept.on")
+        playback.repeat(song, Repeat.ONE, "kept.on")
+        shadowOf(app).checkActivities(true)
+        assertFalse(playback.openSong("com.example.gone", "https://music.youtube.com/watch?v=other000000"))
+        kept.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("com.spotify.music", Repeat.ONE) + told("kept.on", Repeat.ONE, Repeat.OFF), modes.toldRepeat)
+    }
+
+    @Test
+    fun anAskEndsWithItsSongThoughTheAppComesBackToIt() {
+        // Moved on to another song, then back, an error on the song asked of is no answer: the ask ended with it.
+        val away = music("away.and.back")
+        playback.repeat(song, Repeat.ONE, "away.and.back")
+        away.says("Another Song", song.artist, 0)
+        away.says(song.title, song.artist, 0)
+        away.says(PlaybackState.STATE_ERROR)
+        // On another song when its error came, then back on the one asked of, a new error is no answer either.
+        val back = music("back.before.its.error")
+        playback.repeat(song, Repeat.ONE, "back.before.its.error")
+        back.nowSays(title = "Another Song")
+        back.says(PlaybackState.STATE_ERROR)
+        back.nowSays(title = song.title)
+        back.says(PlaybackState.STATE_PLAYING)
+        back.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("away.and.back", Repeat.ONE) + told("back.before.its.error", Repeat.ONE), modes.toldRepeat)
+    }
+
+    @Test
+    fun anAskIsNoLongerWatchedOnceTheSongIsFollowedElsewhere() {
+        val left = music("left.behind")
+        followed()
+        playback.repeat(song, Repeat.ONE, "left.behind")
+        // Out of the list Android shows, without ending, it's no longer followed, nor watched.
+        shadowOf(sessions).clearControllers()
+        shadowOf(Looper.getMainLooper()).idle()
+        left.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("left.behind", Repeat.ONE), modes.toldRepeat)
+        // Followed still, it's watched.
+        shadowOf(sessions).addController(left)
+        shadowOf(Looper.getMainLooper()).idle()
+        left.says(PlaybackState.STATE_PLAYING)
+        playback.repeat(song, Repeat.ONE, "left.behind")
+        left.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("left.behind", Repeat.ONE, Repeat.ONE, Repeat.OFF), modes.toldRepeat)
+    }
+
+    @Test
+    fun anAskOfAnAppNotFollowedStaysWatchedAsTheFollowMovesBetweenOthers() {
+        val first = music("first.app")
+        val asked = music("asked.app", PlaybackState.STATE_PAUSED)
+        val seen = followed()
+        assertEquals("first.app", seen.last()?.appPackage)
+        playback.repeat(song, Repeat.ONE, "asked.app")
+        // The follow leaves the first app for a third: the ask of the paused one, never followed, is still watched.
+        shadowOf(sessions).clearControllers()
+        // The third goes in first, so the asked one is never the only one, nor followed.
+        music("third.app")
+        shadowOf(sessions).addController(asked)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("third.app", seen.last()?.appPackage)
+        first.says(PlaybackState.STATE_PAUSED)
+        asked.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("asked.app", Repeat.ONE, Repeat.OFF), modes.toldRepeat)
+    }
+
+    @Test
+    fun whatAnErringSessionShowsIsOnlyEverItsOwnAndOfTheItemItErrsOn() {
+        music("first.app")
+        val seen = followed()
+        val late = modes.watching.toList()
+        // Followed in another app now, the first's modes, posted before, change nothing shown.
+        val second = music("second.app")
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(second)
+        shadowOf(Looper.getMainLooper()).idle()
+        val followingSecond = checkNotNull(seen.last()) { "Expected the second app followed" }
+        assertEquals("second.app", followingSecond.appPackage)
+        late.forEach { it(Repeat.ALL) }
+        assertEquals(followingSecond, seen.last())
+        // Erring, it's its own state that's kept.
+        second.says(PlaybackState.STATE_ERROR)
+        assertEquals("second.app", seen.last()?.appPackage)
+        assertEquals(followingSecond.session, seen.last()?.session)
+        // Another item while it errs, even under the same name, keeps nothing of the one before.
+        shadowOf(second).executeOnMetadataChanged(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, song.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist).putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "another").build())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(seen.last())
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Controller::class])
+    fun aModeChangeIsReadOnceForEveryFollowerOfTheSession() {
+        music("com.spotify.music")
+        val first = followed()
+        val second = followed()
+        CountedReads.reset()
+        modes.repeats = Repeat.ONE
+        modes.said()
+        assertEquals(CountedReads.counts(), 0, CountedReads.states.get())
+        shadowOf(Looper.getMainLooper()).idle()
+        // Both followers show it, from one read of the session, together on the main thread's next turn.
+        assertEquals(listOf<Repeat?>(Repeat.ONE, Repeat.ONE), listOf(first.last()?.repeat, second.last()?.repeat))
+        assertEquals(CountedReads.counts(), 1, CountedReads.states.get())
+        assertTrue(CountedReads.counts(), CountedReads.metadata.get() <= 1)
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Controller::class])
+    fun aModeTheSessionBeforePostedReadsNothingOnceAnotherIsFollowed() {
+        music("first.app")
+        followed()
+        val late = modes.watching.toList()
+        val second = music("second.app")
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(second)
+        shadowOf(Looper.getMainLooper()).idle()
+        val current = modes.watching.toList()
+        CountedReads.reset()
+        late.forEach { it(Repeat.ALL) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(CountedReads.counts(), 0, CountedReads.states.get() + CountedReads.metadata.get())
+        // The followed session's own is read.
+        current.forEach { it(Repeat.ALL) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(CountedReads.counts(), CountedReads.states.get() > 0)
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aSeekKeepsTheAskWatchedAndAModeSaidAfterItEndedIsNoAnswer() {
+        val seeking = music("seeking")
+        playback.repeat(song, Repeat.ONE, "seeking")
+        playback.seekTo(song, 1_000, "seeking")
+        assertEquals(listOf("seekTo 1000"), asked())
+        seeking.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("seeking", Repeat.ONE, Repeat.OFF), modes.toldRepeat)
+        // Off, as the app posts it, arriving once the player closed, plays nothing.
+        val late = modes.watching.toList()
+        playback.forgetAsks()
+        late.forEach { it(Repeat.OFF) }
+        assertEquals(emptyList<String>(), asked())
+        // Another item under the same name, by its id, is another song.
+        val other = music("other.item")
+        shadowOf(other).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, song.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist).putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "one").build())
+        playback.repeat(song, Repeat.ONE, "other.item")
+        shadowOf(other).executeOnMetadataChanged(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, song.title)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist).putString(MediaMetadata.METADATA_KEY_MEDIA_ID, "two").build())
+        shadowOf(Looper.getMainLooper()).idle()
+        other.says(PlaybackState.STATE_ERROR)
+        assertEquals(told("other.item", Repeat.ONE), modes.toldRepeat.filter { it.first == "other.item" })
+    }
+
+    @Test
+    fun whatOneAppRefusedIsKnownToEveryPlaybackSourceAndNoOtherApp() {
+        val shared = RepeatOneRefusals()
+        val screen = MediaSessionPlayback(app, now = { NOW }, modes = modes, clockLog = PracticeClockLog(true), repeatOneRefusals = shared)
+        val queue = MediaSessionPlayback(app, now = { NOW }, modes = modes, clockLog = PracticeClockLog(true), repeatOneRefusals = shared)
+        val spotify = music("com.spotify.music")
+        music("other.app")
+        screen.repeat(song, Repeat.ONE, "com.spotify.music")
+        spotify.says(PlaybackState.STATE_ERROR)
+        queue.repeat(song, Repeat.ONE, "com.spotify.music")
+        queue.repeat(song, Repeat.ONE, "other.app")
+        // One with its own memory, as a test's, knows nothing of it.
+        playback.repeat(song, Repeat.ONE, "com.spotify.music")
+        assertEquals(
+            told("com.spotify.music", Repeat.ONE, Repeat.OFF, Repeat.OFF) + told("other.app", Repeat.ONE) + told("com.spotify.music", Repeat.ONE),
+            modes.toldRepeat
+        )
+    }
+
+    @Test
+    fun anAppsOwnRepeatButtonIsPressedForTheSongWithNothingWatched() {
+        val music = music(MusicService.YOUTUBE_MUSIC.packageName)
+        shadowOf(music).setPlaybackState(
+            PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT)
+                .addCustomAction(PlaybackState.CustomAction.Builder("loop_mode_action", "Repeat all", 1).build()).build()
+        )
+        playback.repeat(song, Repeat.ONE)
+        music.says(PlaybackState.STATE_ERROR)
+        assertTrue(modes.toldRepeat.isEmpty())
+    }
+
+    @Test
+    @Config(shadows = [FixtureResourceNames.Packages::class])
     fun whetherASongIsLikedIsToldByHowItsAppDrawsTheLikeInAnyLanguage() {
         allow()
         // As YouTube Music and TIDAL name their drawings.
-        val drawings = mapOf(1 to "yt_fill_experimental_thumb_up_vd_theme_24", 2 to "yt_outline_experimental_thumb_up_vd_theme_24", 3 to "ic_favorite_filled", 4 to "ic_favorite", 5 to "thumb_up_selected")
+        val drawings = mapOf(
+            R.drawable.ic_thumb_up to "yt_fill_experimental_thumb_up_vd_theme_24",
+            R.drawable.ic_heart to "yt_outline_experimental_thumb_up_vd_theme_24",
+            R.drawable.ic_bookmark_added to "ic_favorite_filled", R.drawable.ic_bookmark to "ic_favorite",
+            R.drawable.ic_playlist_add to "thumb_up_selected"
+        )
         val drawn = MediaSessionPlayback(app, now = { NOW }, modes = modes, drawingName = { _, id -> drawings[id] })
-        val music = player(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music", "Blinding Lights", "The Weeknd", album = "After Hours")
+        val music = player(FixtureResourceNames.MUSIC_PACKAGE, "Fixture", "Blinding Lights", "The Weeknd", album = "After Hours")
         fun liked(action: String, icon: Int): Boolean? {
             shadowOf(music).setPlaybackState(
                 PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT)
@@ -4767,19 +9277,19 @@ class PlaybackTest {
             return seen?.like?.liked
         }
         shadowOf(sessions).addController(music)
-        assertEquals(true, liked("thumbs_up_action", 1))
-        assertEquals(false, liked("thumbs_up_action", 2))
-        assertEquals(true, liked("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", 3))
-        assertEquals(false, liked("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", 4))
+        assertEquals(true, liked("thumbs_up_action", R.drawable.ic_thumb_up))
+        assertEquals(false, liked("thumbs_up_action", R.drawable.ic_heart))
+        assertEquals(true, liked("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", R.drawable.ic_bookmark_added))
+        assertEquals(false, liked("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", R.drawable.ic_bookmark))
         // A drawing it can't read, or none it can find, says nothing, so the like is never pressed blind.
-        assertNull(liked("waze.thumbUp", 5))
-        assertNull(liked("waze.thumbUp", 6))
-        // Without a drawing of its own to go by, an app that isn't on the phone says nothing either.
+        assertNull(liked("waze.thumbUp", R.drawable.ic_playlist_add))
+        assertNull(liked("waze.thumbUp", R.drawable.ic_shuffle))
+        // With a drawing whose name says nothing about the like state, the state is unknown.
         shadowOf(music).setPlaybackState(
             PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT)
-                .addCustomAction(PlaybackState.CustomAction.Builder("thumbs_up_action", "Like", 1).build()).build()
+                .addCustomAction(PlaybackState.CustomAction.Builder("thumbs_up_action", "Like", R.drawable.ic_thumb_up).build()).build()
         )
-        assertEquals(AppAction("thumbs_up_action", "Like", 1), followed().last()?.like)
+        assertEquals(AppAction("thumbs_up_action", "Like", R.drawable.ic_thumb_up), followed().last()?.like)
     }
 
     @Test
@@ -4798,47 +9308,48 @@ class PlaybackTest {
     }
 
     @Test
-    @Config(shadows = [AppAsked::class])
+    @Config(shadows = [AppAsked::class, FixtureResourceNames.Packages::class])
     fun theAppsOwnLikeIsFollowedAsItShowsIt() {
         allow()
         val like = { name: String, icon: Int -> PlaybackState.CustomAction.Builder("thumbs_up_action", name, icon).build() }
-        val music = player(MusicService.YOUTUBE_MUSIC.packageName, "YouTube Music", "Blinding Lights", "The Weeknd", album = "After Hours")
+        val music = player(FixtureResourceNames.MUSIC_PACKAGE, "Fixture", "Blinding Lights", "The Weeknd", album = "After Hours")
         fun state(vararg actions: PlaybackState.CustomAction) =
             PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 1_000, 1f, PLAYED_AT).apply { actions.forEach(::addCustomAction) }.build()
-        shadowOf(music).setPlaybackState(state(PlaybackState.CustomAction.Builder("shuffle_action", "Shuffle off", 3).build()))
+        val shuffle = PlaybackState.CustomAction.Builder("shuffle_action", "Shuffle off", R.drawable.ic_shuffle).build()
+        shadowOf(music).setPlaybackState(state(shuffle))
         shadowOf(sessions).addController(music)
         val seen = followed()
         // An app's other buttons aren't its like.
         assertNull(checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
         // As the app names and draws it, which changes once it's liked.
-        shadowOf(music).executeOnPlaybackStateChanged(state(like("Like", 1)))
+        shadowOf(music).executeOnPlaybackStateChanged(state(like("Like", R.drawable.ic_thumb_up)))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(AppAction("thumbs_up_action", "Like", 1), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
-        shadowOf(music).executeOnPlaybackStateChanged(state(like("Remove like", 2)))
+        assertEquals(AppAction("thumbs_up_action", "Like", R.drawable.ic_thumb_up), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
+        shadowOf(music).executeOnPlaybackStateChanged(state(like("Remove like", R.drawable.ic_heart)))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(AppAction("thumbs_up_action", "Remove like", 2), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
+        assertEquals(AppAction("thumbs_up_action", "Remove like", R.drawable.ic_heart), checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like)
         // TIDAL's and Amazon Music's are theirs.
-        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", "Add to My Collection", 4).build()))
+        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("com.aspiro.tidal.player.action.TOGGLE_FAVORITE", "Add to My Collection", R.drawable.ic_bookmark).build()))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Add to My Collection", checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like?.name)
-        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("waze.thumbUp", "Thumbs up on", 5).build()))
+        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("waze.thumbUp", "Thumbs up on", R.drawable.ic_playlist_add).build()))
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Thumbs up on", checkNotNull(seen.last()) { "Expected seen.last() to be non-null" }.like?.name)
 
         // Spotify's is one of two, the second once the song's in the user's collection.
-        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("ADD_TO", "Add to collection", 6).build()))
+        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("ADD_TO", "Add to collection", R.drawable.ic_bookmark).build()))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(AppAction("ADD_TO", "Add to collection", 6, liked = false), seen.last()?.like)
-        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("CHECK_FILL", "Remove from collection", 7).build()))
+        assertEquals(AppAction("ADD_TO", "Add to collection", R.drawable.ic_bookmark, liked = false), seen.last()?.like)
+        shadowOf(music).executeOnPlaybackStateChanged(state(PlaybackState.CustomAction.Builder("CHECK_FILL", "Remove from collection", R.drawable.ic_bookmark_added).build()))
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(AppAction("CHECK_FILL", "Remove from collection", 7, liked = true), seen.last()?.like)
+        assertEquals(AppAction("CHECK_FILL", "Remove from collection", R.drawable.ic_bookmark_added, liked = true), seen.last()?.like)
 
         // The like it shows now is the one pressed.
-        shadowOf(music).setPlaybackState(state(PlaybackState.CustomAction.Builder("shuffle_action", "Shuffle off", 3).build(), like("Like", 1)))
+        shadowOf(music).setPlaybackState(state(shuffle, like("Like", R.drawable.ic_thumb_up)))
         playback.like(song)
         assertEquals(listOf("sendCustomAction thumbs_up_action"), asked())
         // With none, or no app playing it, nothing is pressed, and no other button is.
-        shadowOf(music).setPlaybackState(state(PlaybackState.CustomAction.Builder("shuffle_action", "Shuffle off", 3).build()))
+        shadowOf(music).setPlaybackState(state(shuffle))
         playback.like(song)
         shadowOf(music).setPlaybackState(state())
         playback.like(song)
@@ -4939,6 +9450,11 @@ class PlaybackTest {
         }
 
         @Implementation
+        fun playFromMediaId(id: String?, extras: android.os.Bundle?) {
+            calls += "playFromMediaId $id"
+        }
+
+        @Implementation
         fun playFromSearch(query: String?, extras: android.os.Bundle?) {
             val of = { key: String -> extras?.getString(key) }
             calls += "playFromSearch $query | ${of(android.provider.MediaStore.EXTRA_MEDIA_TITLE)} | ${of(android.provider.MediaStore.EXTRA_MEDIA_ARTIST)} | ${of(android.provider.MediaStore.EXTRA_MEDIA_FOCUS)}"
@@ -4951,6 +9467,21 @@ class PlaybackTest {
 
     /** What the apps were asked since last looked, in order. */
     private fun asked() = AppAsked.calls.toList().also { AppAsked.calls.clear() }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun tidalPlaysTheLinkedRecordingAndSearchesOnlyWithoutATidalTrack() = runBlocking {
+        allow()
+        val tidal = MusicService.TIDAL.packageName
+        shadowOf(sessions).addController(player(tidal, "TIDAL", "Other", "Band"))
+        val live = MusicMetadata("Thunderstruck (Live - 1991)", "AC/DC")
+        assertTrue(playback.playSong(live, tidal, "https://tidal.com/browse/track/35986331"))
+        assertEquals(listOf("playFromMediaId TRACK::35986331"), asked())
+        for (link in listOf(null, "https://www.deezer.com/track/92720126", "https://tidal.com/album/123", "https://tidal.com/track/bad", "https://tidal.com/track/0")) {
+            assertTrue(playback.playSong(live, tidal, link))
+            assertTrue(asked().single().startsWith("playFromSearch "))
+        }
+    }
 
     @Test
     @Config(shadows = [AppAsked::class])
@@ -4984,6 +9515,69 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [AskThrows::class])
+    fun aPlayingAppThatThrowsDidNotStartTheSong() = runBlocking {
+        allow()
+        val tidal = MusicService.TIDAL.packageName
+        val playing = player(tidal, "TIDAL", "Other", "Band")
+        shadowOf(sessions).addController(playing)
+        // A rejected command needs no further callback, even when the old song keeps playing.
+        val direct = async(start = CoroutineStart.UNDISPATCHED) { playback.playSong(song, tidal, mustStart = true) }
+        assertTrue(direct.isCompleted)
+        assertFalse(direct.await())
+        val source = toldInTurn()
+        val sent = async(Dispatchers.Unconfined) { source.playSong(song, tidal, "https://tidal.com/browse/track/35986331", mustStart = true) }
+        assertFalse(sent.isCompleted)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(sent.isCompleted)
+        assertFalse(sent.await())
+        assertFalse(source.playsOnlyInFront(tidal))
+        assertTrue(shadowOf(playing).getCallbacks().isEmpty())
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aSongCancelledBeforeItsTurnIsNeverAskedFor() = runBlocking {
+        allow()
+        val playing = player("com.spotify.music", "Spotify", "Other", "Band")
+        shadowOf(sessions).addController(playing)
+        val source = toldInTurn()
+        val sent = async(start = CoroutineStart.UNDISPATCHED) { source.playSong(song, playing.packageName, mustStart = true) }
+        sent.cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        sent.join()
+        assertEquals(emptyList<String>(), asked())
+        assertTrue(sent.isCancelled)
+        assertTrue(shadowOf(playing).getCallbacks().isEmpty())
+    }
+
+    @Test
+    @Config(shadows = [AskThrows::class])
+    fun anAppThatThrowsWhenAskedIsNotTakenToPlay() = runBlocking {
+        allow()
+        shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Other", "Band", state = PlaybackState.STATE_PAUSED))
+        // The command itself failed, even when the caller doesn't need to wait for playback to start.
+        assertFalse(playback.playSong(song, "com.spotify.music"))
+        assertFalse(playback.playSong(song, "com.spotify.music", mustStart = true))
+        // An ask that throws before scheduling is not taken to have succeeded even when it need not start.
+        val broken = MediaSessionPlayback(app, now = { NOW }, waker = { null }, startMs = 200, playsOnMs = 200, modes = object : AppModes by modes {
+            override fun afterTold(act: () -> Unit): Unit = throw IllegalStateException("The app is gone")
+        })
+        assertFalse(broken.playSong(song, "com.spotify.music"))
+        assertFalse(broken.playSong(song, "com.spotify.music", mustStart = true))
+    }
+
+    /** An app's controls that throw at a search, as asking it for a song by name does. */
+    @Implements(MediaController.TransportControls::class)
+    class AskThrows {
+        @Implementation
+        fun playFromMediaId(id: String?, extras: android.os.Bundle?): Unit = throw IllegalStateException("The app is gone")
+
+        @Implementation
+        fun playFromSearch(query: String?, extras: android.os.Bundle?): Unit = throw IllegalStateException("The app is gone")
+    }
+
+    @Test
     fun withNoAppToAskTheOneThatPlayedLastIsAskedWhereverItIsListed() = runBlocking {
         allow()
         // The one that played last plays still, so it's started at once; one paused since earlier would never start.
@@ -4993,6 +9587,40 @@ class PlaybackTest {
             shadowOf(sessions).clearControllers()
             listed.forEach { shadowOf(sessions).addController(it()) }
             assertTrue(playback.playSong(song, null, mustStart = true))
+        }
+    }
+
+    @Test
+    fun aBufferingQueueIsNotAPause() = runBlocking {
+        allow()
+        val tidal = MusicService.TIDAL.packageName
+        val controller = player(tidal, "TIDAL", "Radio", "Band", state = PlaybackState.STATE_BUFFERING)
+        shadowOf(sessions).addController(controller)
+        assertFalse(checkNotNull(playback.plays(tidal).first()).paused)
+        shadowOf(controller).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PAUSED, 0, 0f, PLAYED_AT).build())
+        assertTrue(checkNotNull(playback.plays(tidal).first()).paused)
+    }
+
+    @Test
+    @Config(shadows = [QueueShown::class])
+    fun theQueueIsTheOneTheAppsSessionShows() = runBlocking {
+        allow()
+        val music = MusicService.YOUTUBE_MUSIC.packageName
+        val youTubeMusic = player(music, "YouTube Music", "Blinding Lights", "The Weeknd", album = "After Hours")
+        shadowOf(youTubeMusic).setPlaybackState(PlaybackState.Builder().setState(PlaybackState.STATE_PLAYING, 0, 1f, PLAYED_AT).setActiveQueueItemId(108).build())
+        shadowOf(sessions).addController(youTubeMusic)
+        QueueShown.queue = listOf(155L, 108L).map { MediaSession.QueueItem(MediaDescription.Builder().setMediaId("TRACK::$it").build(), it) }
+        assertEquals(155L, MediaSessionPlayback(app).plays(music).first()?.previousId)
+    }
+
+    /** An app's queue, as its session shows it, which Robolectric's sessions never do. */
+    @Implements(MediaController::class)
+    class QueueShown : ShadowMediaController() {
+        @Implementation
+        fun getQueue(): List<MediaSession.QueueItem>? = queue
+
+        companion object {
+            var queue: List<MediaSession.QueueItem>? = null
         }
     }
 
@@ -5010,6 +9638,7 @@ class PlaybackTest {
         shadowOf(youTubeMusic).setPlaybackState(queued(PlaybackState.STATE_PLAYING, 107))
         shadowOf(sessions).addController(player("com.spotify.music", "Spotify", "Other", "Band", album = "Album"))
         shadowOf(sessions).addController(youTubeMusic)
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Blinding Lights" to 107L, seen.last()?.let { it.song.title to it.queueId })
         assertEquals(true, seen.last()?.playing)
         // Paused it still plays it, though not now; stopped, it plays nothing.
@@ -5026,6 +9655,7 @@ class PlaybackTest {
         queues[music] = listOf(item(155), item(108), item(143))
         // Seen again as the queue changes, as TIDAL puts a song there after it starts playing it.
         shadowOf(youTubeMusic).getCallbacks().forEach { it.onQueueChanged(queues[music]) }
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(155L, seen.last()?.previousId)
         shadowOf(youTubeMusic).setPlaybackState(queued(PlaybackState.STATE_PLAYING, 155))
         assertNull(runBlocking { playback.plays(music).first() }?.previousId)
@@ -5046,7 +9676,8 @@ class PlaybackTest {
             shadowOf(atEnd).setPlaybackState(PlaybackState.Builder().setState(state, position, 1f, PLAYED_AT).build())
             runBlocking { playback.plays(youTube).first() }?.ended
         }
-        assertEquals(AppPlays(MusicMetadata("Self Control", "Laura Branigan"), null, ended = true, playing = false), runBlocking { playback.plays(youTube).first() })
+        assertEquals(AppPlays(MusicMetadata("Self Control", "Laura Branigan"), null, ended = true, playing = false),
+            runBlocking { playback.plays(youTube).first() }?.copy(session = null))
         assertEquals(true, ended(PlaybackState.STATE_PAUSED, 244_000))
         // Short of it, paused it's still playing it, and stopped it plays nothing.
         assertEquals(false, ended(PlaybackState.STATE_PAUSED, 243_999))
@@ -5063,6 +9694,27 @@ class PlaybackTest {
         shadowOf(atEnd).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, "Self Control").putString(MediaMetadata.METADATA_KEY_ARTIST, "Laura Branigan").putLong(MediaMetadata.METADATA_KEY_DURATION, 246_000).build())
         shadowOf(atEnd).setPlaybackState(null)
         assertNull(runBlocking { playback.plays(youTube).first() })
+    }
+
+    @Test
+    fun theSessionThatNamedThePlayingSongIsStillIdentifiableAfterItPauses() {
+        allow()
+        sounding()
+        val appPackage = MusicService.YOUTUBE_MUSIC.packageName
+        val original = player(appPackage, "YouTube Music", song.title, song.artist)
+        shadowOf(sessions).addController(original)
+        val heard = checkNotNull(playback.nowPlaying())
+        val session = checkNotNull(heard.session)
+        val paused = PlaybackState.Builder().setState(PlaybackState.STATE_PAUSED, 42_000, 0f).build()
+        shadowOf(original).setPlaybackState(paused)
+        assertNull(playback.nowPlaying())
+        assertEquals(session, runBlocking { playback.plays(appPackage).first() }?.session)
+
+        shadowOf(sessions).clearControllers()
+        shadowOf(sessions).addController(player(appPackage, "YouTube Music", song.title, song.artist, state = PlaybackState.STATE_PAUSED))
+        val replacement = checkNotNull(runBlocking { playback.plays(appPackage).first() })
+        assertEquals(heard.metadata.title, replacement.song.title)
+        assertNotEquals(session, replacement.session)
     }
 
     @Test
@@ -5281,7 +9933,69 @@ class PlaybackTest {
     private fun WhatPlays?.sessionless() = if (this is WhatPlays.Nameless) WhatPlays.Nameless(playing.copy(session = null)) else this
 
     private companion object {
+        /** Where an app marks an ad, 1 for one, as AndroidX's media library has it. */
+        const val ADVERTISEMENT = "android.media.metadata.ADVERTISEMENT"
+        /** What free Spotify lets be done while it plays a song: play, pause, stop and skip, but no seek or going back. */
+        const val SPOTIFY_FREE_ACTIONS = 404_131L
+        /** And while it plays an ad: pause, play or stop it, and no skip. */
+        const val SPOTIFY_AD_ACTIONS = 141_827L
         const val NOW = 500_000L
         const val PLAYED_AT = 400_000L
+        // The support library's words for what an app may be told, as SessionModes reads them.
+        const val SET_REPEAT_MODE = 1L shl 18
+        const val SET_SHUFFLE_MODE = 1L shl 21
+        /** An app that says it can be told to shuffle and repeat. */
+        const val MODES = SET_REPEAT_MODE or SET_SHUFFLE_MODE
+
+        /** What YouTube said it can do, recorded on a Samsung: under an ad before a video, all but move in it. */
+        const val YOUTUBE_AD = 8_359L
+        const val YOUTUBE_VIDEO = YOUTUBE_AD or PlaybackState.ACTION_SEEK_TO
+    }
+}
+
+/**
+ * What the app named, once it's checked that the song says which app played it, as [Heard.Song.app] does: Recent knows the
+ * app from the song alone. The rest is compared as the app named it.
+ */
+private val Heard.Song.named: MusicMetadata
+    get() = metadata.also { assertEquals("the app on ${it.title}", app, it.playedBy) }.copy(playedBy = null)
+
+/** An app's player, as Media3 shows it once connected. */
+private class OwnPlayer(shuffles: Boolean, private val asItReleases: (OwnPlayer) -> Unit = {}) : SimpleBasePlayer(Looper.getMainLooper()) {
+    var shuffles = shuffles
+        set(value) {
+            field = value
+            invalidateState()
+        }
+
+    var repeats = Player.REPEAT_MODE_ALL
+        set(value) {
+            field = value
+            invalidateState()
+        }
+
+    /** Whether Crosstune let go of it, as of an app's session gone. */
+    var released = false
+        private set
+
+    override fun getState(): State = State.Builder()
+        .setAvailableCommands(Player.Commands.Builder().addAll(Player.COMMAND_GET_TIMELINE, Player.COMMAND_SET_SHUFFLE_MODE, Player.COMMAND_SET_REPEAT_MODE, Player.COMMAND_RELEASE).build())
+        .setPlaylist(listOf(MediaItemData.Builder("song").build()))
+        .setShuffleModeEnabled(shuffles).setRepeatMode(repeats).build()
+
+    override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): com.google.common.util.concurrent.ListenableFuture<*> {
+        shuffles = shuffleModeEnabled
+        return com.google.common.util.concurrent.Futures.immediateVoidFuture()
+    }
+
+    override fun handleSetRepeatMode(repeatMode: Int): com.google.common.util.concurrent.ListenableFuture<*> {
+        repeats = repeatMode
+        return com.google.common.util.concurrent.Futures.immediateVoidFuture()
+    }
+
+    override fun handleRelease(): com.google.common.util.concurrent.ListenableFuture<*> {
+        asItReleases(this)
+        released = true
+        return com.google.common.util.concurrent.Futures.immediateVoidFuture()
     }
 }

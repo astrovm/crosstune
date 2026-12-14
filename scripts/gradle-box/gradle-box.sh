@@ -19,13 +19,11 @@
 # refresh it after many new dependencies: delete seed/ with no build running, and the next build that
 # succeeds makes it again.
 #
-# GRADLE_BOX_MEMORY is each build's limit in GiB, 16 by default: :app:ci holds about 13 at its peak,
-# between Gradle, the Kotlin compiler and, from 12 GiB, two test processes side by side, and at 8 or 12
-# one of them gets killed. A few test classes (--tests) hold up to 6, so 7 is enough for them. Builds
-# run side by side while what they ask for, added up, fits in three quarters of the RAM, and one
-# always runs: three that ask for 7 run beside each other where one that asks for 16 runs alone. Each
-# gets the share of the CPUs that its memory is of that. GRADLE_BOX_SLOTS can lower how many run at
-# once, never raise it: every checkout shares the machine, so more than fit would run it out of memory.
+# All builds in this queue share half the host's RAM. GRADLE_BOX_MEMORY asks for whole GiB per
+# build (default 16). A request over budget runs alone at the cap. :app:ci holds about
+# 13 GiB at its peak. Below 15 GiB only one test process runs at a time. A few test classes
+# (--tests) hold up to 6 GiB, so 7 is enough. On a 32 GiB host two such builds fit together.
+# Each gets its share of the CPUs. GRADLE_BOX_SLOTS can lower how many run at once.
 #
 # A machine out of memory stalls a build so long that a test times out and looks broken (Issue #852).
 # So a build waits to start while every task on the machine waited on memory for more than
@@ -37,10 +35,8 @@
 # GiB, slows a build down once it holds that much, as the kernel takes pages back. Both show how a test
 # does on a busy machine, without making the machine busy. Neither changes the slots.
 #
-# On a Mac the box runs in podman's machine, which has to be on (`podman machine start`), so the memory
-# and the CPUs it can have are that machine's, not the Mac's (`podman machine set --memory` gives it more).
-# A box asking for more than is there gets what is there, and is told. Nothing here needs GNU's tools or a
-# newer bash than the Mac's own: locks are taken through python3, which is needed anyway.
+# On a Mac start the VM first (`podman machine start`). Builds share its CPUs and the smaller of
+# its memory and half the Mac's RAM. The Mac's own bash works. Locks use python3.
 #
 # On Apple Silicon the box builds and runs a Linux amd64 image, for Robolectric. Point GRADLE_BOX_ANDROID_HOME
 # at an Android SDK of its own with Linux tools: fill it with sdkmanager and REPO_OS_OVERRIDE=linux. With it
@@ -48,6 +44,14 @@
 # SDK and its default NDK and CMake paths; Android Studio still reads the checkout's own local.properties.
 # Emulated, the box runs several times slower, a full :app:ci for hours, so the growth tests (Growth.kt)
 # measure how much slower the JVM runs and give the threads beside a reading that much more processor time.
+# Rosetta runs it about 4 times faster than qemu (Issue #936), and the box says when it runs through qemu. Podman 6
+# makes a libkrun machine by default, which has no Rosetta: make one with `podman machine init --provider applehv NAME`,
+# and set `rosetta = true` under `[machine]` in containers.conf, which podman reads each time the machine starts.
+# A machine made beside another is the one the box uses with CONTAINER_CONNECTION=NAME. Below 12 GiB on
+# Apple Silicon, ask for :app:ci alone (optionally with --max-workers=2). The box builds its heaviest
+# prerequisites in fresh Gradle processes with bounded JVM, JIT code-cache and malloc settings before it
+# runs :app:ci, all in the same slot; an 8 GiB Mac needs a 4 GiB applehv Rosetta VM with GRADLE_BOX_MEMORY=3
+# (Issue #936).
 # GRADLE_BOX_KEYSTORE names a debug key to mount instead of ~/.android/debug.keystore. Set it empty to
 # leave the host key alone and let the box make its own.
 #
@@ -160,31 +164,192 @@ ensure_box_image() {
 }
 ensure_box_image
 
+# A shared Podman store can see PIDs from different hosts and PID namespaces. Only this queue, user
+# and process view can tell whether one of its owners is gone. A hostname does not identify that view.
+read -r scope nonce < <(python3 -c 'import hashlib, os, subprocess, sys, uuid
+from pathlib import Path
+view = ""
+if sys.argv[1] == "Linux":
+    try:
+        # NSpid starts in the namespace that mounted procfs. More than one entry
+        # means /proc/<pid> and kill <pid> use different views, even if the numbers match.
+        status = Path("/proc/self/status").read_text()
+        pids = next((line.split()[1:] for line in status.splitlines() if line.startswith("NSpid:")), [])
+        if pids == [str(os.getpid())]:
+            boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+            namespace = os.readlink("/proc/self/ns/pid")
+            view = f"{boot}:{namespace}"
+    except OSError:
+        pass
+else:
+    view = subprocess.check_output(["sysctl", "-n", "kern.bootsessionuuid"], text=True).strip()
+key = f"{view}:{os.getuid()}:{os.path.realpath(sys.argv[2])}"
+print(hashlib.sha256(key.encode()).hexdigest() if view else "unverified", uuid.uuid4().hex)' "$host" "$state")
+
+process_start() {
+    local pid=$1 info life
+    local -a fields
+    if [[ $host == Linux ]]; then
+        # Read to EOF, since the parenthesized command name can contain spaces, parentheses and newlines.
+        { IFS= read -r -d '' info || [[ -n ${info:-} ]]; } 2>/dev/null < "/proc/$pid/stat" || return 1
+        read -r -a fields <<< "${info##*) }"
+        # Fields after the command name start at 3. The start time is field 22, in ticks since boot.
+        [[ ${fields[19]:-} =~ ^[0-9]+$ ]] || return 1
+        life=${fields[0]}
+        info=${fields[19]}
+    else
+        info=$(TZ=UTC0 LC_ALL=C PATH=/usr/bin:/bin ps -o state= -o lstart= -p "$pid" 2>/dev/null) || return 1
+        read -r life info <<< "$info"
+        info=${info//[[:space:]]/}
+        [[ -n $info ]] || return 1
+    fi
+    # A zombie has closed its lock. It still has a start time and passes kill -0,
+    # so report no matching start time until its parent collects it.
+    [[ $life != Z* ]] || return 0
+    printf '%s\n' "${info//:/_}"
+}
+
+owner_gone() {
+    local pid=$1 expected=$2 actual
+    if actual=$(process_start "$pid"); then
+        [[ $actual != "$expected" ]]
+    else
+        # If the process still exists but we could not read its start time, leave its box alone.
+        if kill -0 "$pid" 2>/dev/null; then
+            return 1
+        fi
+        return 0
+    fi
+}
+
+if [[ $scope == unverified ]]; then
+    started_at=unknown
+elif ! started_at=$(process_start "$$"); then
+    # A waiter needs a real start time to tell a reused PID from a live Mac launcher.
+    echo "gradle-box: cannot read the launcher's start time. No build was submitted. Try again." >&2
+    return 1
+fi
+box_prefix=gradle-box-v2-$scope-
+box_label=io.github.astrovm.crosstune.gradle-box.scope=$scope
+owners=$state/owners/$scope
+# Each run gets its own random suffix, even if two clients share a PID and start time. Podman refuses
+# a duplicate name instead of replacing a live box. Reapers use the exact name, never just its PID.
+box_name=$box_prefix$$-$started_at-$nonce
+
+box_owner_gone() {
+    local name=$1
+    [[ $name == "$box_prefix"* && ${name#"$box_prefix"} =~ ^([1-9][0-9]*)-([a-zA-Z0-9_]+)-[0-9a-f]{32}$ ]] || return 1
+    [[ $# == 1 || ${BASH_REMATCH[1]} == "$2" ]] || return 1
+    owner_gone "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+}
+
+# A closed terminal can reject the write. A log reader that has exited can even
+# kill the writer with SIGPIPE. Neither should stop cleanup or change the exit code.
+cleanup_warning() {
+    (echo "gradle-box: $1" >&2) || true
+}
+
+remove_orphaned_box() {
+    if ! podman rm --force --time 0 --ignore "$1" >/dev/null; then
+        cleanup_warning "cannot remove the orphaned box $1"
+        return 1
+    fi
+}
+
+# A SIGKILL skips the exit trap and the box goes on building (Issue #1408). Keep ownership apart
+# from the ticket, which an older waiter may delete. Check this small directory on every wait.
+reap_owned_boxes() {
+    [[ $scope != unverified ]] || return 0
+    local owned entry name pid current
+    for owned in "$owners"/*; do
+        IFS= read -r name 2>/dev/null < "$owned" || continue
+        entry=${owned##*/}
+        pid=${entry##*.}
+        box_owner_gone "$name" "$pid" || continue
+        remove_orphaned_box "$name" || return 1
+        # Another reaper may have finished first. Do not remove a new ticket or start marker that
+        # has since taken its place, even if the clock moved back and the PID was reused.
+        exec 7>"$state/queue.lock"
+        lock 7
+        if IFS= read -r current 2>/dev/null < "$owned" && [[ $current == "$name" ]]; then
+            rm -f "$state/queue/$entry" "$state/checkouts/$entry" "$owned"
+            kill -0 "$pid" 2>/dev/null || rm -f "$state/started/$pid"
+        fi
+        exec 7>&-
+    done
+}
+
+list_boxes() {
+    # macOS has no timeout(1), and not every Linux timeout kills helpers that keep the pipe open.
+    python3 -c 'import contextlib, os, signal, subprocess, sys
+listing = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True)
+try:
+    names, _ = listing.communicate(timeout=2)
+except subprocess.TimeoutExpired:
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(listing.pid, signal.SIGKILL)
+    sys.exit(1)
+if listing.returncode:
+    sys.exit(1)
+sys.stdout.buffer.write(names)' "$@"
+}
+
+warned_late_sweep=
+reap_late_boxes() {
+    [[ $scope != unverified ]] || return 0
+    local names name
+    # Podman can create a box after we tried to remove it and cleared its record. The label
+    # travels with the box, so the next attempt to take a slot can find it without that record.
+    # Only ask Podman when the queue lets this waiter through. Do it even under memory pressure,
+    # since the late box may be the reason the machine is under pressure.
+    if ! names=$(list_boxes podman ps --all --filter "label=$box_label" --filter "name=^$box_prefix" --format '{{.Names}}' 2>/dev/null); then
+        if [[ -z $warned_late_sweep ]]; then
+            echo "gradle-box: skipping the late box sweep, Podman listing failed or timed out" >&2
+            warned_late_sweep=1
+        fi
+        return 0
+    fi
+    while IFS= read -r name; do
+        box_owner_gone "$name" || continue
+        remove_orphaned_box "$name" || return 1
+    done <<< "$names"
+}
+
 memory=${GRADLE_BOX_MEMORY:-16}
-limit=${memory}g
+if [[ ! $memory =~ ^[1-9][0-9]{0,8}$ ]]; then
+    echo "gradle-box: GRADLE_BOX_MEMORY must be a positive whole number of GiB (up to 9 digits)" >&2
+    exit 1
+fi
+# Round down only after halving the host RAM. A Podman VM may already be smaller than that.
 if [[ -z $machine ]]; then
-    ram=$(awk '/^MemTotal/ { print int($2 / 1048576 + 0.5) }' "$meminfo")
+    available=$(awk '$1 == "MemTotal:" { print int($2 / 2048) }' "$meminfo")
     cores=$(nproc)
 else
-    # In MiB and rounded down, as a box asking for a byte more than the machine has isn't started.
+    host_bytes=$(sysctl -n hw.memsize)
+    available=$((host_bytes / 2097152))
     there=$((${machine% *} / 1048576))
-    ram=$((there / 1024))
     cores=${machine#* }
-    # All of a small machine goes to the one build: it is there for nothing else.
-    if ((memory * 1024 > there)); then
-        echo "gradle-box: podman's machine has $(awk -v mib="$there" 'BEGIN { printf "%.1f", mib / 1024 }') GiB, so the build gets that, not $memory. A full build needs more: podman machine set --memory" >&2
-        limit=${there}m
-        memory=$ram
-        ((memory >= 1)) || memory=1
-    fi
+    ((available <= there)) || available=$there
 fi
-# What every build together may ask for. One that asks for more than that still runs, alone.
-budget=$((ram * 3 / 4))
-((budget >= memory)) || budget=$memory
+if [[ ! $available =~ ^[1-9][0-9]*$ ]]; then
+    echo "gradle-box: cannot determine a positive memory budget in MiB" >&2
+    exit 1
+fi
+# Tickets use whole GiB across checkouts. A capped build takes the entire queue, even below 1 GiB.
+budget=$((available / 1024))
+((budget >= 1)) || budget=1
 # No more builds than fit at 1 GiB each, however small they ask.
 slots=${GRADLE_BOX_SLOTS:-$budget}
 ((slots <= budget)) || slots=$budget
 ((slots >= 1)) || slots=1
+limit=${memory}g
+if ((memory * 1024 > available)); then
+    echo "gradle-box: limiting the build to $available MiB (requested $memory GiB)" >&2
+    limit=${available}m
+    memory=$budget
+    # A waiter may have a larger VM or an older budget. The ticket alone rounds down fractional GiB.
+    slots=1
+fi
 cpus=$((cores * memory / budget))
 # With the builds at once held to fewer than fit, each has the room of those that don't run.
 ((cpus >= cores / slots)) || cpus=$((cores / slots))
@@ -196,13 +361,13 @@ fi
 
 # A ticket's name sorts by when it asked and ends in who asked, so one left by a killed build can go.
 # Keep the memory ticket readable by older checkouts. Store checkout paths beside it.
-mkdir -p "$state/queue" "$state/checkouts" "$state/started"
+mkdir -p "$state/queue" "$state/checkouts" "$state/started" "$owners"
 # Name and publish in one turn. A later build must not overtake an unpublished earlier ticket.
 exec 7>"$state/queue.lock"
 lock 7
 stamp=$(date +%s%N)
 # A clock step or an equal timestamp must not put a new build before one already published.
-for queued in "$state"/queue/*; do
+for queued in "$state"/queue/* "$owners"/*; do
     [[ -f $queued ]] || continue
     order=${queued##*/}
     order=${order%.*}
@@ -212,6 +377,7 @@ done
 ticket=$state/queue/$stamp.$$
 checkout_ticket=$state/checkouts/${ticket##*/}
 started_ticket=$state/started/${ticket##*.}
+owner_ticket=$owners/${ticket##*/}
 rm -f "$started_ticket"
 for recorded in "$state"/checkouts/*; do
     [[ -f $recorded ]] || continue
@@ -220,18 +386,23 @@ done
 printf '%s\n' "${checkouts[@]}" > "$state/checkouts.$$"
 mv "$state/checkouts.$$" "$checkout_ticket"
 echo "$memory" > "$state/ticket.$$"
+if [[ $scope != unverified ]]; then
+    printf '%s\n' "$box_name" > "$state/owner.$$"
+    mv "$state/owner.$$" "$owner_ticket"
+fi
 mv "$state/ticket.$$" "$ticket"
 exec 7>&-
 sdk_properties=
-trap 'rm -f "$ticket" "$checkout_ticket" "$started_ticket" "$state/started.$$.tmp"; if [[ -n $sdk_properties ]]; then rm -f "$sdk_properties"; fi' EXIT
+trap 'rm -f "$ticket" "$checkout_ticket" "$started_ticket" "$owner_ticket" "$state/started.$$.tmp"; if [[ -n $sdk_properties ]]; then rm -f "$sdk_properties"; fi' EXIT
 
 # How many asked before this build and aren't done, and the memory they asked for, added up. A ticket
 # with nothing in it is from a checkout whose script doesn't write it: that one asked for 16 or less.
 ahead_of_me() {
-    local other asked checkout line recorded started limit count=0 sum=0 overlap=0 waiting=0 cap=$slots
+    local other asked checkout line recorded started limit owned entry count=0 sum=0 overlap=0 waiting=0 cap=$slots
     for other in "$state"/queue/*; do
         [[ $other == "$ticket" || $other > "$ticket" ]] && continue
-        if kill -0 "${other##*.}" 2>/dev/null; then
+        # If a newer owner dies after the sweep, keep its place until the next sweep removes its box.
+        if [[ -f $owners/${other##*/} ]] || kill -0 "${other##*.}" 2>/dev/null; then
             asked=$(head -n 1 "$other" 2>/dev/null) || continue
             [[ $asked =~ ^[0-9]+$ ]] || asked=16
             count=$((count + 1))
@@ -256,6 +427,14 @@ ahead_of_me() {
             done < <(cat "$recorded" 2>/dev/null)
         else
             rm -f "$other" "$state/checkouts/${other##*/}" "$state/started/${other##*.}"
+        fi
+    done
+    # An older waiter may have dropped a ticket since the sweep. A box the line can no longer
+    # count must finish or be reaped before this build starts.
+    for owned in "$owners"/*; do
+        entry=${owned##*/}
+        if [[ -f $owned && $entry < ${ticket##*/} && ! -f $state/queue/$entry ]]; then
+            waiting=1
         fi
     done
     echo "$count $sum $overlap $waiting $cap"
@@ -288,12 +467,16 @@ take_a_slot() {
 
 said=
 while :; do
+    reap_owned_boxes
     read -r ahead asked_ahead overlap waiting cap < <(ahead_of_me)
     lately=$(stalled avg10)
     # The first in line always fits, as nothing is ahead of it.
     fits=$((!overlap && !waiting && ahead < cap && (ahead == 0 || asked_ahead + memory <= budget)))
-    if ((fits && lately <= stall_limit)) && take_a_slot; then
-        break
+    if ((fits)); then
+        reap_late_boxes
+        if ((lately <= stall_limit)) && take_a_slot; then
+            break
+        fi
     fi
     if ((overlap)); then
         why="a checkout is already in use, $ahead ahead of you"
@@ -309,6 +492,10 @@ while :; do
     said=$why
     sleep 1
 done
+
+# The previous owner can die while we list boxes. Check again with the slot locked
+# before touching the Gradle home it may have been using.
+reap_owned_boxes
 
 echo "$slots" > "$state/started.$$.tmp"
 mv "$state/started.$$.tmp" "$started_ticket"
@@ -334,9 +521,19 @@ bytes() {
 if [[ -d $seed/wrapper && ! -d $home/wrapper ]]; then
     copy "$seed/wrapper" "$home/wrapper"
 fi
-box=(--rm "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
+box=(--rm --name "$box_name" "${platform[@]+"${platform[@]}"}" --cpus "$cpus" --memory "$limit" --memory-swap "$limit"
     -v "$root:$root" -v "$sdk:$sdk:ro" -v "$home:$home"
     -w "$root" -e "ANDROID_HOME=$sdk" -e "GRADLE_USER_HOME=$home")
+if [[ $scope != unverified ]]; then
+    box+=(--label "$box_label")
+fi
+# So the box can tell how the machine runs amd64 (in-box.sh). Under Rosetta each Java process's threads also take
+# malloc arenas of their own, which Gradle on an M1 filled with 1.4 GiB. With two arenas alone, glibc still grew
+# its dynamic mmap threshold up to 32 MiB and kept ~889 MiB in the main brk heap of a -Xmx768m Gradle daemon.
+# Pinning mmap and trim thresholds to 128 KiB cut that daemon from 1968 MiB to 576 MiB, cut testDebugUnitTest
+# anonymous memory from 3018 MiB (OOM) to 2306 MiB, and let compile, lint and R8 fit in a 3 GiB container
+# (Issue #936). Measured under Rosetta only: through qemu the box gets them too, unmeasured.
+((${#platform[@]} == 0)) || box+=(-e GRADLE_BOX_AMD64_ON_ARM=1 -e MALLOC_ARENA_MAX=2 -e MALLOC_MMAP_THRESHOLD_=131072 -e MALLOC_TRIM_THRESHOLD_=131072)
 if [[ -n ${GRADLE_BOX_MEMORY_HIGH:-} ]]; then
     box+=(--cgroup-conf "memory.high=$(awk -v gib="$GRADLE_BOX_MEMORY_HIGH" 'BEGIN { printf "%d", gib * 1073741824 }')")
 fi
@@ -353,7 +550,7 @@ if [[ -n ${SONGCHECK_DIR:-} ]]; then
 fi
 # So are the matcher's, as they're what the services answered (scripts/matchcheck/replay.py).
 if [[ -n ${MATCHCHECK_DIR:-} ]]; then
-    box+=(-v "$MATCHCHECK_DIR:$MATCHCHECK_DIR" -e "MATCHCHECK_DIR=$MATCHCHECK_DIR" -e "MATCHCHECK_LABEL=${MATCHCHECK_LABEL:-head}")
+    box+=(-v "$MATCHCHECK_DIR:$MATCHCHECK_DIR" -e "MATCHCHECK_DIR=$MATCHCHECK_DIR" -e "MATCHCHECK_LABEL=${MATCHCHECK_LABEL:-head}" -e "MATCHCHECK_APPLE_DOWN=${MATCHCHECK_APPLE_DOWN:-0}" -e "MATCHCHECK_BOTH=${MATCHCHECK_BOTH:-0}" -e "MATCHCHECK_REQUIRE_PROOFS=${MATCHCHECK_REQUIRE_PROOFS:-0}" -e "MATCHCHECK_PROBE=${MATCHCHECK_PROBE:-0}")
 fi
 # A worktree keeps its Git data in the main checkout, which may be somewhere else.
 [[ $common == "$root"/* ]] || box+=(-v "$common:$common:ro")
@@ -396,21 +593,97 @@ keep_downloads() {
 }
 
 stalled_before=$(stalled total)
+# Split only a single :app:ci with options safe to repeat. Leave other tasks, task options,
+# exclusions and commands such as --dry-run and --continue to a single Gradle invocation.
+small_mac_ci() {
+    ((${#platform[@]} && memory < 12)) || return 1
+    local ci=0
+    while (($#)); do
+        case "$1" in
+            :app:ci) ci=$((ci + 1));;
+            --max-workers) shift; [[ ${1:-} =~ ^[1-9][0-9]*$ ]] || return 1;;
+            --max-workers=*) [[ ${1#*=} =~ ^[1-9][0-9]*$ ]] || return 1;;
+            --stacktrace|--info|--offline|--no-daemon|--build-cache|--no-build-cache|--console=plain) ;;
+            *) return 1;;
+        esac
+        shift
+    done
+    ((ci == 1))
+}
+split=0
+if small_mac_ci "$@"; then
+    split=1
+    box+=(-e GRADLE_BOX_SPLIT_CI=1 -e "GRADLE_BOX_TEST_INIT=$root/scripts/gradle-box/small-mac-tests.init.gradle")
+fi
 # A child rather than exec, so the ticket goes when it ends, and stopping this stops the build.
-if ((${#also[@]})); then
+if ((split || ${#also[@]})); then
     # Each checkout in turn, all of them whatever fails: the first failure is the exit code.
-    run=(bash "$root/scripts/gradle-box/each-checkout.sh" "${#also[@]}" "${also[@]}" "$@")
+    run=(bash "$root/scripts/gradle-box/each-checkout.sh" "${#also[@]}" "${also[@]+"${also[@]}"}" "$@")
 else
     run=(./gradlew --no-daemon "$@")
 fi
 # The box's own memory, which the machine's pressure above doesn't show, is told from inside it.
-run=(bash "$root/scripts/gradle-box/in-box.sh" "${run[@]}")
+run=("$root/scripts/gradle-box/in-box.sh" "${run[@]}")
 child=
 stopped=
-trap 'stopped=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' INT TERM
-nice -n 10 podman run "${box[@]}" "$image" "${run[@]}" &
+trap 'stopped=1; [[ -z $child ]] || kill -TERM "$child" 2>/dev/null || true' HUP INT TERM
+launch=(nice -n 10)
+if [[ $host == Linux ]]; then
+    # The Podman client must not create a box after a killed shell's owner record is reaped.
+    # Check the parent after arming PR_SET_PDEATHSIG, in case it already died before prctl.
+    # Exec keeps the same PID, so the shell still forwards a stop directly to Podman.
+    # If prctl is refused, the box still waits for the launcher below. BASHPID names
+    # the parent even inside a subshell, where $$ can name another shell.
+    launch+=(python3 -c 'import ctypes, os, signal, sys
+PR_SET_PDEATHSIG = 1
+libc = ctypes.CDLL(None, use_errno=True)
+if libc.prctl(PR_SET_PDEATHSIG, ctypes.c_ulong(signal.SIGKILL), 0, 0, 0) != 0:
+    print(f"gradle-box: Podman runs without a parent-death signal: {os.strerror(ctypes.get_errno())}", file=sys.stderr)
+if os.getppid() != int(sys.argv[1]):
+    sys.exit(128 + signal.SIGKILL)
+os.execvp(sys.argv[2], sys.argv[2:])' "$BASHPID")
+fi
+# A remote Podman can accept a request after the launcher dies, even after an older
+# checkout has reused the slot (Issue #1442). The box asks this launcher to let it run.
+# Send the check with the request so switching checkouts cannot change it. The Gradle
+# home is already shared with the box. Each request has its own random name there.
+# A forced stop can leave one of these files behind. Only this launcher owns the slot now.
+rm -f "$home"/.gradle-box-*.request "$home"/.gradle-box-*.request.go
+request=$home/.gradle-box-$nonce.request
+guard=$(cat <<'BASH'
+# As PID 1 the shell needs a handler to honor a stop before it hands over to in-box.sh.
+trap 'exit 143' HUP INT TERM
+request=$1
+shift
+: > "$request" || exit 125
+for ((n=0; n<100; n++)); do
+    if [[ -f $request.go ]]; then
+        rm -f "$request.go"
+        # Keep the stop handler until in-box.sh installs its own. An exec
+        # would reset it, and PID 1 ignores an unhandled TERM.
+        source "$@"
+        exit
+    fi
+    sleep 0.05
+done
+rm -f "$request"
+echo "gradle-box: no answer from the launcher. No build was started." >&2
+exit 125
+BASH
+)
+"${launch[@]}" podman run "${box[@]}" "$image" bash -c "$guard" gradle-box "$request" "${run[@]}" &
 child=$!
 [[ -z $stopped ]] || kill -TERM "$child" 2>/dev/null || true
+while [[ -z $stopped ]] && kill -0 "$child" 2>/dev/null; do
+    if [[ -f $request ]]; then
+        # A timed-out box may already have removed its request.
+        mv "$request" "$request.go" 2>/dev/null || true
+        break
+    fi
+    # A signal to the process group interrupts sleep too. Still wait for the
+    # client and clean up its container before giving up the slot.
+    sleep 0.05 || break
+done
 # A stop ends the wait early, with 128 and the signal: while the build still runs, wait again for its own code.
 while :; do
     status=0
@@ -419,10 +692,18 @@ while :; do
         break
     fi
 done
-((status != 0)) || keep_downloads
+# A later user of this slot retries removal before submitting its request.
+rm -f "$request" "$request.go" || cleanup_warning "could not remove the request files in $home"
+if ((status == 0)) && [[ -z $stopped ]]; then
+    keep_downloads
+else
+    # A failed client can leave a box running. If removal fails, keep the owner
+    # for another waiter to retry and report the original exit code.
+    remove_orphaned_box "$box_name" || owner_ticket=
+fi
 lost=$((($(stalled total) - stalled_before) / 1000000))
 if ((lost >= 5)); then
-    echo "gradle-box: the machine was out of memory for $lost s of this build. A test that timed out may have waited on that, not on the app (Issue #852)." >&2
+    cleanup_warning "the machine was out of memory for $lost s of this build. A test that timed out may have waited on that, not on the app (Issue #852)."
 fi
 touch "$home"
 return "$status"

@@ -1,6 +1,14 @@
 package com.astrovm.crosstune
 
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.annotation.DrawableRes
+import androidx.annotation.VisibleForTesting
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -22,11 +30,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.foundation.focusable
-import androidx.compose.ui.draw.rotate
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,7 +43,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import android.os.Build
 import android.icu.util.Measure
 import android.icu.util.MeasureUnit
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -61,7 +69,6 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -71,20 +78,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.NonSkippableComposable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -106,10 +112,12 @@ import androidx.compose.ui.semantics.stateDescription
 import kotlin.math.roundToInt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -119,6 +127,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.em
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import androidx.compose.runtime.NonRestartableComposable
 
 @Composable
 internal fun SettingsScreen(
@@ -133,40 +142,67 @@ internal fun SettingsScreen(
     val sources = sourceSettings(state, actions)
     // Kept out here, so a list is where it was on coming back from a page.
     val listScroll = rememberScrollState()
+    val aboutScroll = rememberScrollState()
     val sourcesScroll = rememberScrollState()
-    val page = openSource?.takeIf { key -> key in PAGES || sources.any { it.key == key } }
-    // The page just left for the list, so the row that opened it has the remote again.
+    val page = openSource?.takeIf { key -> key in PARENTS || sources.any { it.key == key } }
+    // The page just left for the one it opened from, so the row that opened it has the remote again.
     val previous = remember { arrayOfNulls<String>(1) }
-    val backFrom = remember(page) { previous[0].takeIf { page == null } }
+    val backFrom = remember(page) { previous[0]?.takeIf { parent(it) == page } }
     SideEffect { previous[0] = page }
-    // Back from a page: the list, or the sources' from a source's own.
-    val up = SOURCES_PAGE.takeIf { depth(page) == 2 }
+    // Back from a page: the one it opened from, or the list.
+    val up = page?.let(::parent)
     SwipedBackPages(page, back = up, label = "source", forward = { from, to -> depth(to) > depth(from) }, onBack = { onOpenSource(up) }) { key ->
         val item = sources.firstOrNull { it.key == key }
-        if (key == VISUALS_PAGE) {
-            VisualsPage(state.visualsSettings, actions, onBack = { onOpenSource(null) })
-        } else if (key == ADVANCED_PAGE) {
-            AdvancedPage(state, actions, onBack = { onOpenSource(null) })
+        val back = { onOpenSource(key?.let(::parent)) }
+        if (key == CHATGPT_PAGE) {
+            ChatGptPage(state, actions, onBack = back)
+        } else if (key == ABOUT_PAGE) {
+            AboutPage(aboutScroll, onBack = back, onOpen = onOpenSource, backFrom)
+        } else if (key == VISUALS_PAGE) {
+            VisualsPage(state.visualsSettings, actions, onBack = back)
+        } else if (key == OFFLINE_PAGE) {
+            OfflinePage(state, actions, onBack = back)
         } else if (key == LICENSES_PAGE) {
-            LicensesPage(licenseCache, onBack = { onOpenSource(null) })
+            LicensesPage(licenseCache, onBack = back)
         } else if (key == SOURCES_PAGE) {
-            SourcesPage(state, actions, sources, sourcesScroll, onOpen = onOpenSource, onBack = { onOpenSource(null) })
+            SourcesPage(state, actions, sources, sourcesScroll, onOpen = onOpenSource, onBack = back)
         } else if (item != null) {
-            SourcePage(item, state.destinations, state.installed, state.claimingAppsBySource.orEmpty(), state.onlyMusicVideos, actions, fixingLinks = state.fixingInOneTap == OneTapFix.LINKS, onBack = { onOpenSource(SOURCES_PAGE) })
+            SourcePage(item, state.destinations, state.installed, state.claimingAppsBySource.orEmpty(), state.onlyMusicVideos, actions, fixingLinks = state.fixingInOneTap == OneTapFix.LINKS, onBack = back)
         } else {
             SettingsList(state, actions, sources, listScroll, onBack, onOpenSource, backFrom)
         }
     }
+    // Over whichever page is open, as the sign-in comes back to any of them.
+    if (state.chatGpt.welcome) ChatGptWelcome(onDismiss = actions.onDismissChatGptWelcome)
 }
 
-/** The pages the list opens, each from a row of its own. */
-private val PAGES = setOf(VISUALS_PAGE, ADVANCED_PAGE, SOURCES_PAGE, LICENSES_PAGE)
+/** The pages the list opens, besides the sources' and the visuals'. */
+private const val CHATGPT_PAGE = "chatgpt"
+private const val ABOUT_PAGE = "about"
 
-/** How deep a page is: the list, a page it opens, or a source's own page, opened from the sources'. */
-private fun depth(key: String?) = when (key) {
-    null -> 0
-    in PAGES -> 1
-    else -> 2
+/** Each page with the page its row is on: none for the list's own. A source's own page, not here, opens from the sources'. */
+private val PARENTS = mapOf(
+    SOURCES_PAGE to null,
+    CHATGPT_PAGE to null,
+    VISUALS_PAGE to null,
+    OFFLINE_PAGE to null,
+    ABOUT_PAGE to null,
+    LICENSES_PAGE to ABOUT_PAGE
+)
+
+/** The page [key]'s row is on, which Back returns to; none for the list. */
+private fun parent(key: String): String? = if (key in PARENTS) PARENTS[key] else SOURCES_PAGE
+
+/** How many pages down from the list [key] is, which says the way a page slides in. */
+@VisibleForTesting
+internal fun depth(key: String?): Int = if (key == null) 0 else 1 + depth(parent(key))
+
+/** A modifier for each row that opens one of [pages]; the row of the page gone [backFrom] has the remote again. */
+@Composable
+private fun pageOpeners(pages: List<String>, backFrom: String?): (String) -> Modifier {
+    val openers = remember { pages.associateWith { FocusRequester() } }
+    LaunchedEffect(backFrom) { openers[backFrom.orEmpty()]?.requestFocus() }
+    return { page -> Modifier.focusRequester(openers.getValue(page)) }
 }
 
 /** Once there's been a session to take the time from; the time is set from the bell on the practice list. */
@@ -222,83 +258,137 @@ private fun ExactReminderRow(state: UiState, onClick: () -> Unit) {
     }
 }
 
+/**
+ * Every setting on one list, in the order they're met: where songs open and what a link does, the
+ * words' language, how the app looks, what's playing, and the app itself. What's set where it's used,
+ * like who translates or when a line lights, is on the lyrics, not here.
+ */
 @Composable
-private fun SettingsList(
-    state: UiState,
-    actions: ScreenActions,
-    sources: List<SourceSettings>,
-    scroll: ScrollState,
-    onBack: () -> Unit,
-    onOpenSource: (String?) -> Unit,
-    backFrom: String?
-) {
-    val openWebPage = rememberWebOpener()
-    // Each page's row, which has the remote again when its page goes back to the list.
-    val openers = remember { PAGES.associateWith { FocusRequester() } }
-    LaunchedEffect(backFrom) { backFrom?.let { openers.getValue(it).requestFocus() } }
-    fun opener(page: String) = Modifier.focusRequester(openers.getValue(page))
-    val githubUrl = stringResource(R.string.github_repo_url)
-    val privacyUrl = stringResource(R.string.privacy_policy_url)
-
-    Page(
-        title = stringResource(R.string.settings_title),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
-        scrollState = scroll
-    ) {
-
-        // How songs come in and go out: the app they open in, what a link does with it, and whose links Crosstune opens.
-        SectionHeader(stringResource(R.string.settings_links_section))
-        Group {
+private fun SettingsList(state: UiState, actions: ScreenActions, sources: List<SourceSettings>, scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
+    val opener = pageOpeners(listOf(SOURCES_PAGE, VISUALS_PAGE, OFFLINE_PAGE, CHATGPT_PAGE, ABOUT_PAGE), backFrom)
+    Page(title = stringResource(R.string.settings_title), navigationIcon = { BackButton(onBack) }, scrollState = scroll) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             DefaultDestinationRow(state, actions.onTargetChange)
-            SettingSwitch(
-                label = stringResource(R.string.setting_show_in_crosstune_first),
-                description = null,
-                checked = state.linksInCrosstune,
-                onCheckedChange = actions.onShowInCrosstuneFirstChange
-            )
-            // Opened straight in the app, the song itself plays there; switched off, a search opens, so nothing starts.
-            SettingSwitch(
-                label = stringResource(R.string.setting_play_right_away),
-                description = if (state.linksInCrosstune) null else stringResource(R.string.setting_play_right_away_search),
-                checked = state.playRightAway,
-                onCheckedChange = actions.onPlayRightAwayChange
-            )
-            // A TV has nowhere to allow links in, so they can't open here.
-            if (state.phone != Phone.TV) {
-                SourcesRow(sources, opener(SOURCES_PAGE), onOpen = { onOpenSource(SOURCES_PAGE) })
+            LinkOpensRow(state, actions)
+            // Always here: the main card asks with no tick to keep the answer, so this is where it's kept from there.
+            NotFoundRow(state.notFoundAction, actions.onNotFoundActionChange)
+            // A TV has nowhere to allow links in, so they can't open here: its page has only the apps and sites added by hand.
+            if (state.phone == Phone.TV) {
+                PageRow(stringResource(R.string.settings_custom_title), opener(SOURCES_PAGE), onOpen = { onOpen(SOURCES_PAGE) })
+            } else {
+                SourcesRow(sources, opener(SOURCES_PAGE), onOpen = { onOpen(SOURCES_PAGE) })
             }
-        }
-
-        // What the words are translated into, and whether they follow the music app.
-        SectionHeader(stringResource(R.string.lyrics_button))
-        Group {
-            TranslateIntoRow(state.learning.into, actions.onTranslateIntoChange)
-            UntranslatedRow(state.learning.untranslated, actions.onUntranslatedChange)
-            // Signed in with ChatGPT, it or Google Translate; without, Google Translate is all there is.
-            if (state.chatGpt.email != null) {
-                TranslationSourceRow(state.learning.chatGptTranslation, actions.onChatGptTranslationChange)
-            }
-            // On, or off, in Android's settings: switching it opens them, with the steps where there are some.
-            // What it needs is said only while it's missing, never once it's allowed.
-            SettingSwitch(
-                label = stringResource(R.string.setting_lyrics_follow),
-                description = if (state.canFollowApps) null else stringResource(R.string.setting_lyrics_follow_description),
-                checked = state.canFollowApps,
-                onCheckedChange = { on -> if (on) actions.onAllowFollowing() else actions.onOpenFollowAccess() }
-            )
-            LinesEarlyRow(state.linesEarlyMs, actions.onLinesEarlyChange)
-            NextLineAheadRow(state.nextLineAheadMs, actions.onNextLineAheadChange)
         }
 
         ReminderSetting(state, actions)
 
-        // The AI features run on the user's ChatGPT plan, once signed in.
-        SectionHeader(stringResource(R.string.settings_chatgpt_title))
+        Spacer(Modifier.height(16.dp))
         Group {
+            ThemeRow(state.theme, state.pureBlack, actions)
+            PaletteRow(state.palette, actions.onPaletteChange)
+            LanguageRow(actions.onLanguageChange)
+            VisualsListRow(state.visualsSettings, opener(VISUALS_PAGE), onOpen = { onOpen(VISUALS_PAGE) })
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Group {
+            SettingSwitch(
+                label = stringResource(R.string.setting_playing_bar),
+                description = null,
+                checked = state.playingBar,
+                onCheckedChange = actions.onPlayingBarChange
+            )
+            // With a PIN, pattern or password, the screen turned on shows the lock, and Spotify still waits.
+            if (state.lockless) {
+                SettingSwitch(
+                    label = stringResource(R.string.setting_wakes_for_next_song),
+                    description = stringResource(R.string.setting_wakes_for_next_song_description),
+                    checked = state.wakesForNextSong,
+                    onCheckedChange = actions.onWakesForNextSongChange
+                )
+            }
+            // Nothing kept, there's nothing to say: the row is its name alone.
+            PageRow(stringResource(R.string.offline), opener(OFFLINE_PAGE), value = offlineUsed(state.offlineUsedBytes).takeIf { state.offlineUsedBytes > 0 }, onOpen = { onOpen(OFFLINE_PAGE) })
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Group {
+            // Signed in, the account says so.
+            PageRow(stringResource(R.string.settings_chatgpt_title), opener(CHATGPT_PAGE), value = state.chatGpt.email, onOpen = { onOpen(CHATGPT_PAGE) })
+            ReportRow()
+            // Beside the report made by hand, the ones made without asking.
+            SettingSwitch(
+                label = stringResource(R.string.setting_auto_report),
+                // Turned on, it also sends what was put in time by hand before, which waited on the phone.
+                description = stringResource(R.string.setting_auto_report_hint),
+                checked = state.autoReports == true,
+                onCheckedChange = actions.onAllowAutoReports
+            )
+            PageRow(stringResource(R.string.settings_about_title), opener(ABOUT_PAGE), onOpen = { onOpen(ABOUT_PAGE) })
+        }
+    }
+}
+
+/** What a link that comes in does. Searching the app, set before it was one of these, shows only while it's still set. */
+private enum class LinkOpens { PLAYS, SHOWS, SHOWS_AND_PLAYS, SEARCHES }
+
+/**
+ * "When I open a link": the song plays in the music app, by its name; or shows in Crosstune first,
+ * to play from there or right away.
+ */
+@Composable
+private fun LinkOpensRow(state: UiState, actions: ScreenActions) {
+    val app = state.defaultDestination.label()
+    val now = when {
+        state.linksInCrosstune && state.playRightAway -> LinkOpens.SHOWS_AND_PLAYS
+        state.linksInCrosstune -> LinkOpens.SHOWS
+        state.playRightAway -> LinkOpens.PLAYS
+        else -> LinkOpens.SEARCHES
+    }
+    ChoiceRow(
+        label = stringResource(R.string.setting_link_opens),
+        choices = listOfNotNull(
+            LinkOpens.PLAYS to stringResource(R.string.link_plays_in, app),
+            LinkOpens.SHOWS to stringResource(R.string.link_shows),
+            LinkOpens.SHOWS_AND_PLAYS to stringResource(R.string.link_shows_and_plays),
+            (LinkOpens.SEARCHES to stringResource(R.string.search_in_destination, app)).takeIf { now == LinkOpens.SEARCHES }
+        ),
+        selected = now,
+        onSelect = { picked ->
+            val shows = picked == LinkOpens.SHOWS || picked == LinkOpens.SHOWS_AND_PLAYS
+            if (shows != state.linksInCrosstune) actions.onShowInCrosstuneFirstChange(shows)
+            // The search, picked again where it's set, stays a search.
+            val plays = picked == LinkOpens.PLAYS || picked == LinkOpens.SHOWS_AND_PLAYS
+            if (plays != state.playRightAway) actions.onPlayRightAwayChange(plays)
+        }
+    )
+}
+
+/** Opens the form to say what went wrong; closed, its row has the remote again. */
+@Composable
+private fun ReportRow() {
+    var reporting by rememberSaveable { mutableStateOf(false) }
+    val reportRow = remember { FocusRequester() }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(reportRow)
+            .clickable { reporting = true }
+            .padding(horizontal = 20.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        LabelText(stringResource(R.string.report_problem), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        AppIcon(R.drawable.ic_feedback, contentDescription = null, modifier = Modifier.size(20.dp))
+    }
+    if (reporting) ReportDialog(Report(appVersion()), onDismiss = { reporting = false }, opener = reportRow)
+}
+
+/** The AI features run on the user's ChatGPT plan, once signed in. */
+@Composable
+private fun ChatGptPage(state: UiState, actions: ScreenActions, onBack: () -> Unit) {
+    val openWebPage = rememberWebOpener()
+    Page(title = stringResource(R.string.settings_chatgpt_title), navigationIcon = { BackButton(onBack) }, scrollState = rememberScrollState()) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             ChatGptRow(state.chatGpt, actions)
             if (state.chatGpt.email != null) {
                 ManageUsageRow(onClick = { openWebPage(ChatGpt.USAGE_URL) })
@@ -314,40 +404,18 @@ private fun SettingsList(
                 )
             }
         }
-        if (state.chatGpt.welcome) ChatGptWelcome(onDismiss = actions.onDismissChatGptWelcome)
+    }
+}
 
-        // Which visuals move behind the words, and how long each shows; how dark they are is set over them.
-        SectionHeader(stringResource(R.string.settings_visuals_title))
-        Group {
-            VisualsListRow(state.visualsSettings, opener(VISUALS_PAGE), onOpen = { onOpenSource(VISUALS_PAGE) })
-            VisualsChangeRow(state.visualsSettings.changeMs, actions.onVisualsChangeEveryChange)
-        }
-
-        SectionHeader(stringResource(R.string.settings_appearance_title))
-        Group {
-            ThemeRow(state.theme, actions.onThemeChange)
-            PaletteRow(state.palette, actions.onPaletteChange)
-            SettingSwitch(
-                label = stringResource(R.string.setting_pure_black),
-                description = null,
-                checked = state.pureBlack,
-                onCheckedChange = actions.onPureBlackChange
-            )
-            SettingSwitch(
-                label = stringResource(R.string.setting_playing_bar),
-                description = null,
-                checked = state.playingBar,
-                onCheckedChange = actions.onPlayingBarChange
-            )
-            LanguageRow(actions.onLanguageChange)
-        }
-
-        // What few change, out of the way.
-        Spacer(Modifier.height(16.dp))
-        Group { PageRow(stringResource(R.string.settings_advanced_title), opener(ADVANCED_PAGE), onOpen = { onOpenSource(ADVANCED_PAGE) }) }
-
-        SectionHeader(stringResource(R.string.settings_about_title))
-        Group {
+/** The version, the privacy policy, the licences, and where the code is. */
+@Composable
+private fun AboutPage(scroll: ScrollState, onBack: () -> Unit, onOpen: (String?) -> Unit, backFrom: String?) {
+    val openWebPage = rememberWebOpener()
+    val opener = pageOpeners(listOf(LICENSES_PAGE), backFrom)
+    val githubUrl = stringResource(R.string.github_repo_url)
+    val privacyUrl = stringResource(R.string.privacy_policy_url)
+    Page(title = stringResource(R.string.settings_about_title), navigationIcon = { BackButton(onBack) }, scrollState = scroll) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -358,27 +426,6 @@ private fun SettingsList(
                     Text(text = appVersion(), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            var reporting by rememberSaveable { mutableStateOf(false) }
-            val reportRow = remember { FocusRequester() }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(reportRow)
-                    .clickable { reporting = true }
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                LabelText(stringResource(R.string.report_problem), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                AppIcon(R.drawable.ic_feedback, contentDescription = null, modifier = Modifier.size(20.dp))
-            }
-            if (reporting) ReportDialog(Report(appVersion()), onDismiss = { reporting = false }, opener = reportRow)
-            SettingSwitch(
-                label = stringResource(R.string.setting_auto_report),
-                // Turned on, it also sends what was put in time by hand before, which waited on the phone.
-                description = stringResource(R.string.setting_auto_report_hint),
-                checked = state.autoReports == true,
-                onCheckedChange = actions.onAllowAutoReports
-            )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -389,7 +436,7 @@ private fun SettingsList(
                 LabelText(stringResource(R.string.privacy_policy), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                 AppIcon(R.drawable.ic_open_in_new, contentDescription = null, modifier = Modifier.size(20.dp))
             }
-            PageRow(stringResource(R.string.settings_licenses), opener(LICENSES_PAGE), onOpen = { onOpenSource(LICENSES_PAGE) })
+            PageRow(stringResource(R.string.settings_licenses), opener(LICENSES_PAGE), onOpen = { onOpen(LICENSES_PAGE) })
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -449,34 +496,35 @@ private fun FrontendSiteRow(web: Destination.Alternative, onChange: (String) -> 
     }
     var address by rememberSaveable { mutableStateOf(web.instance.orEmpty()) }
     var invalid by rememberSaveable { mutableStateOf(false) }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
-        OutlinedTextField(
+    Form {
+        LabeledTextField(
             value = address,
             onValueChange = { address = it; invalid = false },
-            label = { Text(stringResource(R.string.frontend_address_title, web.frontend.label)) },
-            supportingText = { if (invalid) Text(stringResource(R.string.frontend_address_invalid)) },
+            label = stringResource(R.string.frontend_address_title, web.frontend.label),
+            supportingText = { if (invalid) Text(stringResource(R.string.frontend_address_invalid), modifier = Modifier.problem(0)) },
             isError = invalid,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().field(0)
         )
-        Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = { editing = false }) { Text(stringResource(R.string.cancel_button)) }
-            TextButton(onClick = { if (onChange(address)) editing = false else invalid = true }) {
-                Text(stringResource(R.string.save_button))
-            }
-        }
+        FormButtons(
+            icon = R.drawable.ic_check,
+            label = stringResource(R.string.save_button),
+            onClick = { if (onChange(address)) editing = false else invalid = true },
+            onCancel = { editing = false }
+        )
     }
 }
 
 /** Where lyrics are translated, signed in with ChatGPT: by ChatGPT, or by Google Translate. */
 @Composable
-private fun TranslationSourceRow(chatGpt: Boolean, onSelect: (Boolean) -> Unit) = ChoiceRow(
+internal fun TranslationSourceRow(chatGpt: Boolean, onSelect: (Boolean) -> Unit) = ChoiceRow(
     label = stringResource(R.string.setting_translation_server),
     choices = listOf(true to CHATGPT, false to GOOGLE_TRANSLATE),
     selected = chatGpt,
     onSelect = onSelect,
+    inset = 0.dp,
     mark = { chatGpt, inList ->
         AppIcon(if (chatGpt) R.drawable.ic_translator_chatgpt else R.drawable.ic_translator_google, contentDescription = null, modifier = Modifier.size(if (inList) 20.dp else 18.dp))
     }
@@ -544,7 +592,7 @@ internal fun ContinueWithChatGpt(chatGpt: ChatGptState, actions: ScreenActions, 
             ) {
                 // OpenAI's logo starts its button, or goes over its words where a word wouldn't fit beside it.
                 LeadAndWords(lead = { AppIcon(R.drawable.ic_translator_chatgpt, contentDescription = null, modifier = Modifier.size(20.dp)) }, gap = 10.dp) {
-                    Text(stringResource(R.string.chatgpt_continue))
+                    Text(stringResource(R.string.chatgpt_continue), autoSize = wholeWords(MaterialTheme.typography.labelLarge.fontSize))
                 }
             }
         }
@@ -589,14 +637,10 @@ private const val VISUALS_PAGE = "visuals"
 private fun VisualsListRow(settings: VisualsSettings, modifier: Modifier, onOpen: () -> Unit) {
     val names = presetNames()
     LabelAndValue(
-        label = { LabelText(stringResource(R.string.setting_visuals_list), style = MaterialTheme.typography.bodyLarge) },
+        label = { LabelText(stringResource(R.string.settings_visuals_title), style = MaterialTheme.typography.bodyLarge) },
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
-        Text(
-            stringResource(R.string.visuals_list_summary, names.count(settings::shows), names.size),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
+        SummaryValue(stringResource(R.string.visuals_list_summary, names.count(settings::shows), names.size), mark = null)
     }
 }
 
@@ -628,17 +672,9 @@ internal fun VisualsChangeRow(changeMs: Long, onChange: (Long) -> Unit, modifier
  * before, with what it's set to beside it.
  */
 @Composable
-private fun LinesEarlyRow(earlyMs: Long, onChange: (Long) -> Unit) {
+internal fun LinesEarlyRow(earlyMs: Long, onChange: (Long) -> Unit, modifier: Modifier) {
     val format = android.icu.text.MeasureFormat.getInstance(LocalConfiguration.current.locales[0], android.icu.text.MeasureFormat.FormatWidth.SHORT)
-    StepsRow(stringResource(R.string.setting_lines_early), format.format(Measure(earlyMs / 1000.0, MeasureUnit.SECOND)), LINES_EARLY_STEPS, earlyMs, onChange)
-}
-
-/** How long before it's lit the line coming next brightens, on a slider from off to three seconds, with what it's set to beside it. */
-@Composable
-private fun NextLineAheadRow(aheadMs: Long, onChange: (Long) -> Unit) {
-    val format = android.icu.text.MeasureFormat.getInstance(LocalConfiguration.current.locales[0], android.icu.text.MeasureFormat.FormatWidth.SHORT)
-    val shown = if (aheadMs == 0L) stringResource(R.string.setting_off) else format.format(Measure(aheadMs / 1000.0, MeasureUnit.SECOND))
-    StepsRow(stringResource(R.string.setting_next_line_first), shown, NEXT_LINE_AHEAD_STEPS, aheadMs, onChange)
+    StepsRow(stringResource(R.string.setting_lines_early), format.format(Measure(earlyMs / 1000.0, MeasureUnit.SECOND)), LINES_EARLY_STEPS, earlyMs, onChange, modifier, inset = 0.dp)
 }
 
 /** A setting picked from [steps] on a slider, labeled, with what it's set to, [shown], beside it. */
@@ -673,14 +709,27 @@ private fun StepsRow(
     }
 }
 
-/** A row that opens a page of its own. */
+/** A row that opens a page of its own, with what that page is set to as [value], when it's worth a glance. */
 @Composable
-private fun PageRow(label: String, modifier: Modifier, onOpen: () -> Unit) {
+private fun PageRow(label: String, modifier: Modifier, value: String? = null, onOpen: () -> Unit) {
     Row(
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+        // The name takes the room it needs; with a value, that takes the rest, at the row's end.
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = if (value == null) Modifier.weight(1f) else Modifier)
+        if (value != null) {
+            // An account's address can be long: it gives way, never the row's name.
+            Text(
+                value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f).padding(start = 12.dp, end = 4.dp)
+            )
+        }
         AppIcon(R.drawable.ic_chevron_right, contentDescription = null, modifier = Modifier.size(20.dp))
     }
 }
@@ -690,26 +739,33 @@ private const val SOURCES_PAGE = "sources"
 
 /** How many sources' links Crosstune opens, opening the list of them; marked when one's links can't reach it yet. */
 @Composable
-private fun SourcesRow(sources: List<SourceSettings>, modifier: Modifier, onOpen: () -> Unit) {
+@VisibleForTesting
+internal fun SourcesRow(sources: List<SourceSettings>, modifier: Modifier, onOpen: () -> Unit) {
     val trouble = sources.firstNotNullOfOrNull { it.trouble() }
     LabelAndValue(
         label = { LabelText(stringResource(R.string.settings_links_title), style = MaterialTheme.typography.bodyLarge) },
         modifier = modifier.fillMaxWidth().clickable(onClick = onOpen).padding(horizontal = 20.dp, vertical = 16.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (trouble != null) {
-                AppIcon(
-                    R.drawable.ic_error, contentDescription = trouble,
-                    tint = MaterialTheme.colorScheme.error, modifier = Modifier.padding(end = 8.dp).size(18.dp)
-                )
+        SummaryValue(
+            // Web frontends' sites have no switch, so they're not counted as off.
+            sources.filter { it.onToggle != null }.let { switches -> stringResource(R.string.visuals_list_summary, switches.count { it.on }, switches.size) },
+            mark = trouble?.let { problem ->
+                { AppIcon(R.drawable.ic_error, contentDescription = problem, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) }
             }
-            Text(
-                // Web frontends' sites have no switch, so they're not counted as off.
-                sources.filter { it.onToggle != null }.let { switches -> stringResource(R.string.visuals_list_summary, switches.count { it.on }, switches.size) },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.primary
-            )
-        }
+        )
+    }
+}
+
+/**
+ * A row value without a chevron, such as a count or the name of the picked color. It fits its words as [MenuRow] does.
+ */
+@Composable
+private fun SummaryValue(shown: String, mark: (@Composable () -> Unit)?) {
+    val usual = MaterialTheme.typography.bodyMedium
+    val widthOf = rememberTextWidth()
+    val oneLine = remember(widthOf, shown, usual) { widthOf(shown, usual) }
+    MarkedValue(oneLine = oneLine, mark = mark?.let { mark -> { ValueMark(mark) } }, chevron = { Spacer(Modifier) }) { room ->
+        FittedValueText(shown, usual, room)
     }
 }
 
@@ -720,19 +776,18 @@ private fun SourcesRow(sources: List<SourceSettings>, modifier: Modifier, onOpen
 @Composable
 private fun SourcesPage(state: UiState, actions: ScreenActions, sources: List<SourceSettings>, scroll: ScrollState, onOpen: (String) -> Unit, onBack: () -> Unit) {
     Page(
-        title = stringResource(R.string.settings_links_title),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
+        title = stringResource(if (state.phone == Phone.TV) R.string.settings_custom_title else R.string.settings_links_title),
+        navigationIcon = { BackButton(onBack) },
         scrollState = scroll
     ) {
-        Group(modifier = Modifier.padding(top = 4.dp)) {
-            sources.forEachIndexed { index, item ->
-                SourceSummaryRow(item, state.installed, onOpen = { onOpen(item.key) })
+        // A TV has nowhere to allow links in, so no source's links can open here.
+        if (state.phone != Phone.TV) {
+            Group(modifier = Modifier.padding(top = 4.dp)) {
+                sources.forEach { item -> SourceSummaryRow(item, state.installed, onOpen = { onOpen(item.key) }) }
             }
+            SectionHeader(stringResource(R.string.settings_custom_title))
         }
+        CustomDestinations(state.destinations, state.installed, actions, tv = state.phone == Phone.TV)
     }
 }
 
@@ -786,15 +841,11 @@ private fun LicensesPage(cache: LicenseCache?, onBack: () -> Unit) {
         val next = open - closing
         open = next
         focusedKey = "work:$closing"
-        scope.launch { returnToLicenceRow(closing, next, cache, listState, requesters) }
+        scope.launch { returnToLicenceRow(closing, next, units, listState, requesters) }
     }
     LazyPage(
         title = stringResource(R.string.settings_licenses),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
+        navigationIcon = { BackButton(onBack) },
         listState = pageListState
     ) {
         if (shown != null) {
@@ -835,17 +886,16 @@ private fun licenseWords(cache: LicenseCache?): Map<String, NoticeWords>? {
     return words
 }
 
-/** Scrolls to [name]'s row, once the licence under it has gone, and puts the remote there. */
+/** Scrolls to [name]'s row, once the licence under it has gone, and puts the remote there; [units] are the open licences' pieces. */
 private suspend fun returnToLicenceRow(
     name: String,
     open: List<String>,
-    cache: LicenseCache?,
+    units: Map<String, List<LicenseUnit>>,
     listState: LazyListState,
     requesters: Map<String, FocusRequester>
 ) {
     // The list still has the pieces until the next frame. The row's place is the one after they go.
     withFrameNanos { }
-    val units = open.associateWith { cache?.pieces(it).orEmpty() }
     listState.scrollToItem(licenseWorkIndex(name, open, units))
     val key = "work:$name"
     snapshotFlow { listState.layoutInfo.visibleItemsInfo.any { it.key == key } }.first { it }
@@ -854,7 +904,7 @@ private suspend fun returnToLicenceRow(
 }
 
 /** How the licences' group looks: its color, its hairlines' and its rounded corners. */
-private class LicenseLook(val color: Color, val hairline: Color, val corner: CornerBasedShape) {
+private class LicenseLook(private val color: Color, val hairline: Color, val corner: CornerBasedShape) {
     private val square = CornerSize(0)
 
     /** The group's rounded box, drawn a row at a time, as only the rows on screen are drawn. */
@@ -928,8 +978,7 @@ private fun NoticeRow(notice: NoticeWords, open: Boolean, modifier: Modifier, on
                 )
             }
         }
-        val turn by animateFloatAsState(if (open) 180f else 0f, label = "license")
-        AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(20.dp).rotate(turn))
+        AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 12.dp).size(20.dp).flipWhen(open))
     }
 }
 
@@ -1044,57 +1093,18 @@ internal fun licenseParagraphs(text: String): List<String> =
 /** A line that starts an item of a list: "* Name", "- Name", "1. Definitions", "(a) You must". */
 private val LIST_ITEM = phoneRegex("^([*•-]|\\(?([0-9]{1,3}|[a-z])[.)])\\s")
 
-/** The page of advanced settings. */
-private const val ADVANCED_PAGE = "advanced"
+/** The page of what's kept offline: how much room it may take, and whether its app keeps it too. */
+private const val OFFLINE_PAGE = "offline"
 
-/**
- * What few change: whether a link opens the exact match, and what's done when there's none; tracking
- * dropped from links; the music apps in the share sheet; other apps and sites to open songs in; and,
- * on a phone with nothing to unlock, the screen turned on for Spotify's next song.
- */
+/** How much room what's kept offline takes now, as "12 MB used". */
 @Composable
-private fun AdvancedPage(state: UiState, actions: ScreenActions, onBack: () -> Unit) {
-    Page(
-        title = stringResource(R.string.settings_advanced_title),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
-        scrollState = rememberScrollState()
-    ) {
-        SectionHeader(stringResource(R.string.settings_links_section))
-        Group {
-            NotFoundRow(state.notFoundAction, actions.onNotFoundActionChange)
-            SettingSwitch(
-                label = stringResource(R.string.setting_clean_links),
-                description = stringResource(R.string.setting_clean_links_description),
-                checked = state.cleanLinks,
-                onCheckedChange = actions.onCleanLinksChange
-            )
-            SettingSwitch(
-                label = stringResource(R.string.setting_share_sheet_apps),
-                description = stringResource(R.string.setting_share_sheet_apps_description),
-                checked = state.shareSheetApps,
-                onCheckedChange = actions.onShareSheetAppsChange
-            )
-        }
-        SectionHeader(stringResource(R.string.settings_custom_title))
-        CustomDestinations(state.destinations, state.installed, actions)
-        // With a PIN, pattern or password, the screen turned on shows the lock, and Spotify still waits.
-        if (state.lockless) {
-            SectionHeader(stringResource(R.string.settings_playing_section))
-            Group {
-                SettingSwitch(
-                    label = stringResource(R.string.setting_wakes_for_next_song),
-                    description = stringResource(R.string.setting_wakes_for_next_song_description),
-                    checked = state.wakesForNextSong,
-                    onCheckedChange = actions.onWakesForNextSongChange
-                )
-            }
-        }
-        SectionHeader(stringResource(R.string.offline))
-        Group {
+private fun offlineUsed(bytes: Long): String =
+    stringResource(R.string.setting_offline_space_used, android.text.format.Formatter.formatShortFileSize(LocalContext.current, bytes))
+
+@Composable
+private fun OfflinePage(state: UiState, actions: ScreenActions, onBack: () -> Unit) {
+    Page(title = stringResource(R.string.offline), navigationIcon = { BackButton(onBack) }, scrollState = rememberScrollState()) {
+        Group(modifier = Modifier.padding(top = 8.dp)) {
             OfflineSpaceRow(state, actions.onOfflineSpaceChange)
             SettingSwitch(
                 label = stringResource(R.string.setting_offline_likes),
@@ -1118,12 +1128,15 @@ private fun OfflineSpaceRow(state: UiState, onChange: (Int) -> Unit) = Column {
         state.offlineSpaceMb.toLong(),
         { onChange(it.toInt()) }
     )
-    Text(
-        stringResource(R.string.setting_offline_space_used, size(state.offlineUsedBytes)),
-        style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
-    )
+    // Nothing kept, there's nothing to say.
+    if (state.offlineUsedBytes > 0) {
+        Text(
+            offlineUsed(state.offlineUsedBytes),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)
+        )
+    }
 }
 
 /** From a few dozen songs' worth to a couple of thousand, in megabytes. */
@@ -1131,43 +1144,66 @@ private val OFFLINE_SPACE_STEPS = listOf(50L, 100L, 200L, 500L, 1000L, 2000L)
 
 /** Apps and sites added by hand, each opened by a search link, with a way to add another. */
 @Composable
-private fun CustomDestinations(destinations: List<Destination>, installed: Set<MusicService>, actions: ScreenActions) {
+private fun CustomDestinations(destinations: List<Destination>, installed: Set<MusicService>, actions: ScreenActions, tv: Boolean) {
     var addingCustom by rememberSaveable { mutableStateOf(false) }
+    // On a TV the remote goes with the form, into its first field as it opens and back to the button as it
+    // closes, rather than up to Back, where it fell as the button or the form it was on went.
+    var opened by remember { mutableStateOf(false) }
     Group {
-        destinations.filterIsInstance<Destination.Custom>().forEach { custom ->
-            Row(
-                modifier = Modifier.padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // Like every other app and site, it's shown with its icon: its first letter.
-                DestinationIcon(custom, installed)
-                Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
-                    Text(custom.name, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        custom.template,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                IconButton(onClick = { actions.onRemoveCustom(custom) }) {
-                    AppIcon(R.drawable.ic_delete, contentDescription = stringResource(R.string.remove_button))
+        val customs = destinations.filterIsInstance<Destination.Custom>()
+        val focus = LocalFocusManager.current
+        // Keyed, so the remote stays on the row it was moved to as the one above it goes.
+        customs.forEach { custom ->
+            key(custom.id) {
+                var removeFocused by remember { mutableStateOf(false) }
+                Row(
+                    modifier = Modifier.padding(start = 20.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Like every other app and site, it's shown with its icon: its first letter.
+                    DestinationIcon(custom, installed)
+                    Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
+                        Text(custom.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            custom.template,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    IconButton(
+                        onClick = {
+                            // The remote goes to the row that takes this one's place, or to the one before it when
+                            // this was the last, or down to adding one when none is left, rather than up to Back.
+                            val lastOfSeveral = custom == customs.last() && customs.size > 1
+                            if (removeFocused) focus.moveFocus(if (lastOfSeveral) FocusDirection.Up else FocusDirection.Down)
+                            actions.onRemoveCustom(custom)
+                        },
+                        modifier = Modifier.onFocusChanged { removeFocused = it.isFocused }
+                    ) {
+                        AppIcon(R.drawable.ic_delete, contentDescription = stringResource(R.string.remove_button))
+                    }
                 }
             }
         }
         AnimatedContent(targetState = addingCustom, transitionSpec = { swap() }, label = "add") { adding ->
+            val remote = remember { FocusRequester() }
+            // Keyed on where it's going, as the form opened again while it fades out is the same one, kept.
+            if (tv && opened) LaunchedEffect(addingCustom) { if (adding == addingCustom) remote.requestFocus() }
             if (adding) {
                 AddCustomDestinationForm(
                     onAdd = { name, template ->
                         actions.onAddCustom(name, template).also { added -> if (added) addingCustom = false }
                     },
-                    onCancel = { addingCustom = false }
+                    onCancel = { addingCustom = false },
+                    first = remote,
+                    tv = tv
                 )
             } else {
                 TextButton(
-                    onClick = { addingCustom = true },
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                    onClick = { addingCustom = true; opened = true },
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp).focusRequester(remote)
                 ) {
                     AppIcon(R.drawable.ic_add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Text(stringResource(R.string.add_custom_destination_button), modifier = Modifier.padding(start = 8.dp))
@@ -1210,12 +1246,8 @@ private fun VisualsList(
 ) {
     val names = kinds.flatMap { it.second }
     Page(
-        title = stringResource(R.string.setting_visuals_list),
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        },
+        title = stringResource(R.string.settings_visuals_title),
+        navigationIcon = { BackButton(onBack) },
         scrollState = scroll
     ) {
         Group(modifier = Modifier.padding(top = 8.dp)) {
@@ -1225,6 +1257,7 @@ private fun VisualsList(
                 checked = settings.skipHeavy,
                 onCheckedChange = actions.onSkipHeavyVisualsChange
             )
+            VisualsChangeRow(settings.changeMs, actions.onVisualsChangeEveryChange)
         }
         kinds.forEach { (kind, inKind) ->
             SectionHeader(
@@ -1232,7 +1265,7 @@ private fun VisualsList(
                 description = stringResource(R.string.visuals_list_summary, inKind.count(settings::shows), inKind.size)
             )
             Group {
-                inKind.forEachIndexed { index, name ->
+                inKind.forEach { name ->
                     VisualRow(name, settings, canTurnOff(name), actions, onSee = { onSee(names.indexOf(name)) })
                 }
             }
@@ -1317,11 +1350,7 @@ internal fun VisualsPager(
                         Text(stringResource(kindName(kind)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-                    }
-                },
+                navigationIcon = { BackButton(onBack) },
                 actions = {
                     Text(
                         stringResource(R.string.visuals_position, pager.currentPage + 1, names.size),
@@ -1349,7 +1378,6 @@ internal fun VisualsPager(
             state = pager,
             contentPadding = PaddingValues(horizontal = 16.dp),
             pageSpacing = 8.dp,
-            key = { names[it] },
             modifier = Modifier.padding(padding).fillMaxSize()
         ) { page ->
             Box(Modifier.fillMaxSize().clip(MaterialTheme.shapes.large).background(Color.Black)) {
@@ -1417,18 +1445,30 @@ private fun NotFoundRow(action: NotFoundAction, onSelect: (NotFoundAction) -> Un
     onSelect
 )
 
-/** Picks light or dark, or the phone's with "System default". */
+/** Picks light, dark or pure black, which is dark with nothing lit behind the words, or the phone's with "System default". */
 @Composable
-private fun ThemeRow(theme: ThemeMode, onSelect: (ThemeMode) -> Unit) = ChoiceRow(
-    stringResource(R.string.setting_theme),
-    listOf(
-        ThemeMode.SYSTEM to stringResource(R.string.language_system_default),
-        ThemeMode.LIGHT to stringResource(R.string.theme_light),
-        ThemeMode.DARK to stringResource(R.string.theme_dark)
-    ),
-    theme,
-    onSelect
-)
+private fun ThemeRow(theme: ThemeMode, pureBlack: Boolean, actions: ScreenActions) {
+    // Black is a kind of dark: set before with another look, it's that look that shows as picked.
+    val shown = theme to (pureBlack && theme == ThemeMode.DARK)
+    ChoiceRow(
+        stringResource(R.string.setting_theme),
+        listOf(
+            (ThemeMode.SYSTEM to false) to stringResource(R.string.language_system_default),
+            (ThemeMode.LIGHT to false) to stringResource(R.string.theme_light),
+            (ThemeMode.DARK to false) to stringResource(R.string.theme_dark),
+            (ThemeMode.DARK to true) to stringResource(R.string.setting_pure_black)
+        ),
+        shown,
+        { picked ->
+            // The one showing picked again changes nothing, so the phone's look keeps a black set before.
+            if (picked != shown) {
+                val (look, black) = picked
+                if (black != pureBlack) actions.onPureBlackChange(black)
+                if (look != theme) actions.onThemeChange(look)
+            }
+        }
+    )
+}
 
 /**
  * A setting picked from a short list, with the one picked shown beside its name as [shown]. [mark], when there's
@@ -1443,8 +1483,9 @@ private fun <T> ChoiceRow(
     selected: T,
     onSelect: (T) -> Unit,
     shown: String = choices.first { it.first == selected }.second,
+    inset: Dp = 20.dp,
     mark: (@Composable (choice: T, inList: Boolean) -> Unit)? = null
-) = MenuRow(label, shown, shownMark = mark?.let { { it(selected, false) } }) { close ->
+) = MenuRow(label, shown, inset = inset, shownMark = mark?.let { { it(selected, false) } }) { close ->
     choices.forEach { (choice, name) ->
         PickedChoice(name, choice == selected, onClick = { close(); onSelect(choice) }, icon = mark?.let { { it(choice, true) } })
     }
@@ -1477,32 +1518,55 @@ private fun MenuRow(
     label: String,
     shown: String,
     modifier: Modifier = Modifier,
+    inset: Dp = 20.dp,
     shownMark: (@Composable () -> Unit)? = null,
     menu: @Composable (close: () -> Unit) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-    LabelAndValue(
-        label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button) { expanded = true }
-            .then(modifier)
-            .padding(horizontal = 20.dp, vertical = 16.dp)
-    ) {
-        Box {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                shownMark?.let { Box(Modifier.padding(end = 6.dp)) { it() } }
-                Text(
-                    text = shown,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 2.dp).size(16.dp).flipWhen(expanded))
+    val usual = MaterialTheme.typography.bodyMedium
+    val widthOf = rememberTextWidth()
+    val oneLine = remember(widthOf, shown, usual) { widthOf(shown, usual) }
+    // Where the row's content starts closer to its edge than its focus ring reaches, the row reaches out by the rest, as the card around it allows.
+    val room = (FOCUS_RING_ROOM - inset).coerceAtLeast(0.dp)
+    Box(Modifier.fillMaxWidth().ringRoom(room) { clickable(role = Role.Button) { expanded = true }.then(modifier) }) {
+        LabelAndValue(
+            label = { LabelText(label, style = MaterialTheme.typography.bodyLarge) },
+            modifier = Modifier.padding(horizontal = inset, vertical = 16.dp)
+        ) {
+            Box {
+                MarkedValue(
+                    oneLine = oneLine,
+                    mark = shownMark?.let { mark -> { ValueMark(mark) } },
+                    chevron = { ValueChevron(expanded) }
+                ) { room ->
+                    // At the row's width, under the name, where the value is longest; beside it, it fits in one line.
+                    // A word is never broken, but at a hyphen it has: in a size where the longest of them fits, its lines as close as that size has them.
+                    // Android hyphenates a word of its own only where not even the smallest size fits it, which is better than a letter cut off.
+                    FittedValueText(shown, usual, room)
+                }
+                DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
             }
-            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
         }
     }
 }
+
+/** A value's mark, with the gap before its words. It reads only what it's handed, so it's never recomposed alone. */
+@NonRestartableComposable
+@Composable
+private fun ValueMark(mark: @Composable () -> Unit) = Box(Modifier.padding(end = VALUE_MARK_GAP)) { mark() }
+
+/** A value's chevron, with the room before it. It reads only what it's handed, so it's never recomposed alone. */
+@NonRestartableComposable
+@Composable
+private fun ValueChevron(expanded: Boolean) =
+    AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = VALUE_CHEVRON_GAP).size(VALUE_CHEVRON).flipWhen(expanded))
+
+/** A value's chevron, and the room before it. */
+private val VALUE_CHEVRON = 16.dp
+private val VALUE_CHEVRON_GAP = 2.dp
+
+/** Between a value's mark and its words. */
+private val VALUE_MARK_GAP = 6.dp
 
 /**
  * The app's color, picked from swatches in the look it has now, dark or light. The wallpaper's is
@@ -1516,7 +1580,7 @@ private fun PaletteRow(selected: Palette, onSelect: (Palette) -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp)) {
         // The picked one by name, as the other rows say theirs, since a swatch alone doesn't say it.
         LabelAndValue(label = { LabelText(stringResource(R.string.setting_color), style = MaterialTheme.typography.bodyLarge) }) {
-            Text(text = stringResource(selected.labelRes), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            SummaryValue(stringResource(selected.labelRes), mark = null)
         }
         // All in sight, spread across the row, onto another only on a screen too narrow for them.
         FlowRow(
@@ -1576,7 +1640,7 @@ private val Palette.labelRes: Int
 
 /** Picks the language lyrics are translated into, or the app's own. */
 @Composable
-private fun TranslateIntoRow(into: String?, onSelect: (String?) -> Unit) {
+internal fun TranslateIntoRow(into: String?, onSelect: (String?) -> Unit) {
     val appLanguage = stringResource(R.string.translate_into_app_language)
     ChoiceRow(
         label = stringResource(R.string.setting_translate_into),
@@ -1584,20 +1648,20 @@ private fun TranslateIntoRow(into: String?, onSelect: (String?) -> Unit) {
         selected = into,
         onSelect = onSelect,
         shown = into?.let(AppLanguage::displayName) ?: appLanguage,
+        inset = 0.dp,
         mark = { tag, _ -> LanguageMark(tag) }
     )
 }
 
 /** Picks the languages the user reads, whose songs aren't translated: as many as they like, so the list stays open. */
 @Composable
-private fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) -> Unit) {
+internal fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     LabelAndValue(
         label = { LabelText(stringResource(R.string.setting_untranslated), style = MaterialTheme.typography.bodyLarge) },
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Button) { expanded = true }
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .ringRoom { clickable(role = Role.Button) { expanded = true }.padding(vertical = 16.dp) }
     ) {
         val none = stringResource(R.string.untranslated_none)
         Box {
@@ -1611,7 +1675,7 @@ private fun UntranslatedRow(untranslated: Set<String>, onChange: (Set<String>) -
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                AppIcon(R.drawable.ic_expand_more, contentDescription = null, modifier = Modifier.padding(start = 2.dp).size(16.dp).flipWhen(expanded))
+                ValueChevron(expanded)
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                 AppLanguage.untranslatedTags.forEach { tag ->
@@ -1647,7 +1711,7 @@ internal fun appVersion(): String {
 }
 
 /** Everything Settings offers for one source of links: a service, or a web frontend's sites. */
-private class SourceSettings(
+internal class SourceSettings(
     val key: String,
     /** Whose icon it shows. */
     val icon: Destination,
@@ -1668,8 +1732,7 @@ private class SourceSettings(
     /** YouTube and its frontends, which are mostly videos that aren't music. */
     val video: Boolean = false,
     /** For web frontends, the site they open videos on when picked as where to open things. */
-    val site: Destination.Alternative? = null,
-    val onSite: (String) -> Boolean = { false }
+    val site: Destination.Alternative? = null
 )
 
 @Composable
@@ -1720,8 +1783,7 @@ private fun sourceSettings(state: UiState, actions: ScreenActions): List<SourceS
             onToggle = null,
             onRule = { actions.onFrontendRuleChange(frontend, it) },
             video = true,
-            site = state.destinations.filterIsInstance<Destination.Alternative>().firstOrNull { it.frontend == frontend },
-            onSite = { actions.onFrontendInstanceChange(frontend, it) }
+            site = state.destinations.filterIsInstance<Destination.Alternative>().firstOrNull { it.frontend == frontend }
         )
     }
     return services + frontends
@@ -1743,6 +1805,11 @@ private fun SourceSettings.trouble(): String? = when {
  * One source in the list: its name, what needs attention or where its links go, and its switch.
  * Tapping the name opens the rest of its options.
  */
+private val SourceSettings.showsRule: Boolean get() {
+    if (notAllowed || locked) return false
+    return on || onToggle == null
+}
+
 @Composable
 private fun SourceSummaryRow(item: SourceSettings, installed: Set<MusicService>, onOpen: () -> Unit) {
     Row(
@@ -1762,10 +1829,10 @@ private fun SourceSummaryRow(item: SourceSettings, installed: Set<MusicService>,
             DestinationIcon(item.icon, installed)
             Column(modifier = Modifier.weight(1f, fill = false).padding(start = 16.dp)) {
             Text(item.label, style = MaterialTheme.typography.bodyLarge)
-            if ((item.on || item.onToggle == null) && item.rule != null && !item.notAllowed && !item.locked) {
+            item.rule?.takeIf { item.showsRule }?.let { rule ->
                 // Only when it differs from the default, so the list stays quiet.
                 Text(
-                    stringResource(R.string.rule_opens_in, item.rule.label()),
+                    stringResource(R.string.rule_opens_in, rule.label()),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1814,11 +1881,7 @@ private fun SourcePage(
 ) {
     Page(
         title = item.label,
-        navigationIcon = {
-            IconButton(onClick = onBack) {
-                AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
-            }
-        }
+        navigationIcon = { BackButton(onBack) }
     ) {
         Group(modifier = Modifier.padding(top = 8.dp)) {
             val onToggle = item.onToggle
@@ -1846,7 +1909,7 @@ private fun SourcePage(
             }
             RuleMenu(item.rule, item.fallback, destinations, installed, item.onRule)
             item.site?.let { site ->
-                FrontendSiteRow(site, item.onSite)
+                FrontendSiteRow(site) { actions.onFrontendInstanceChange(site.frontend, it) }
             }
         }
         // Kept here even once they let Crosstune open the links, so the choice can be undone.
@@ -1858,7 +1921,7 @@ private fun SourcePage(
                 description = stringResource(R.string.settings_link_owners_description)
             )
             Group {
-                owners.entries.forEachIndexed { index, (app, opensThem) ->
+                owners.entries.forEach { (app, opensThem) ->
                     LinkOwnerRow(app, opensThem = opensThem, onClick = { actions.onOpenAppLinkSettings(app) })
                 }
             }
@@ -1878,15 +1941,20 @@ private fun NotAllowedRow(fixing: Boolean, actions: ScreenActions) {
     }
 }
 
+/** The arrow on the menu of where a source's links open. */
+internal const val RULE_MENU_ARROW_TAG = "rule-menu-arrow"
+
 @Composable
 private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: List<Destination>, installed: Set<MusicService>, onChange: (Destination?) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val defaultLabel = stringResource(R.string.rule_default, fallback.label())
     Box(modifier = Modifier.padding(start = 8.dp)) {
         TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            // The words give way to the arrow, onto more lines, so a long name can't squeeze it out.
             Text(
                 stringResource(R.string.rule_opens_in, rule?.label() ?: defaultLabel),
-                style = MaterialTheme.typography.bodyMedium
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f, fill = false)
             )
             AppIcon(
                 R.drawable.ic_expand_more,
@@ -1895,6 +1963,7 @@ private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: Li
                     .padding(start = 2.dp)
                     .size(16.dp)
                     .flipWhen(expanded)
+                    .testTag(RULE_MENU_ARROW_TAG)
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -1913,25 +1982,38 @@ private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: Li
 }
 
 @Composable
-private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCancel: () -> Unit) {
+private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCancel: () -> Unit, first: FocusRequester, tv: Boolean) {
     var name by rememberSaveable { mutableStateOf("") }
     var template by rememberSaveable { mutableStateOf("https://") }
     var invalid by rememberSaveable { mutableStateOf(false) }
-    Column(modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 8.dp)) {
-        OutlinedTextField(
+    val remote = LocalFocusManager.current.takeIf { tv }
+    var typedIn by remember { mutableStateOf(false) }
+    // How tall the Search URL field is with its hint, as last laid out with it.
+    var tall by remember { mutableIntStateOf(0) }
+    // Two lines long, the hint steps aside while it's typed in where it would leave the field no room to show whole over
+    // the keyboard, as in a window wide and short; the field says what it's for, and a problem still shows (Issue #1554).
+    val hint = invalid || !typedIn || !keyboardLeavesLessThan(tall)
+    Form {
+        LabeledTextField(
             value = name,
             onValueChange = { name = it; invalid = false },
-            label = { Text(stringResource(R.string.custom_name_label)) },
+            label = stringResource(R.string.custom_name_label),
             singleLine = true,
+            keyboardOptions = KeyboardOptions.Default,
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().focusRequester(first).upAndDownLeave(remote).field(0)
         )
-        OutlinedTextField(
+        LabeledTextField(
             value = template,
             onValueChange = { template = it; invalid = false },
-            label = { Text(stringResource(R.string.custom_template_label)) },
-            supportingText = {
-                Text(stringResource(if (invalid) R.string.custom_template_invalid else R.string.custom_template_hint))
+            label = stringResource(R.string.custom_template_label),
+            supportingText = if (hint) {
+                {
+                    if (invalid) Text(stringResource(R.string.custom_template_invalid), modifier = Modifier.problem(1))
+                    else Text(stringResource(R.string.custom_template_hint))
+                }
+            } else {
+                null
             },
             isError = invalid,
             singleLine = true,
@@ -1940,12 +2022,25 @@ private fun AddCustomDestinationForm(onAdd: (String, String) -> Boolean, onCance
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp)
+                .upAndDownLeave(remote)
+                .field(1)
+                .onFocusChanged { typedIn = it.isFocused }
+                .onSizeChanged { if (hint) tall = it.height }
         )
-        Row(modifier = Modifier.align(Alignment.End), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = onCancel) { Text(stringResource(R.string.cancel_button)) }
-            TextButton(onClick = { invalid = !onAdd(name, template) }) { Text(stringResource(R.string.add_button)) }
-        }
+        FormButtons(
+            icon = R.drawable.ic_add,
+            label = stringResource(R.string.add_button),
+            onClick = { invalid = !onAdd(name, template) },
+            onCancel = onCancel
+        )
     }
+}
+
+/** Whether the keyboard, if up, leaves less room under the status bar than [tall] pixels: something that tall can't show whole over it. */
+@Composable
+private fun keyboardLeavesLessThan(tall: Int): Boolean {
+    val density = LocalDensity.current
+    return LocalWindowInfo.current.containerSize.height - WindowInsets.ime.getBottom(density) - WindowInsets.statusBars.getTop(density) < tall
 }
 
 @Preview(showBackground = true)

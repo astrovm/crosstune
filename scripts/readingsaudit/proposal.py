@@ -22,6 +22,9 @@ BUILD_INPUTS = (
 )
 GENERATOR_INPUTS = (
     *READING_SOURCES,
+    # The same remake writes these. They don't change the dictionary readings locked by the digest.
+    "app/src/main/resources/com/astrovm/crosstune/ambiguous-readings.txt",
+    "app/src/main/resources/com/astrovm/crosstune/jmdict-meanings.txt",
     *BUILD_INPUTS,
     ".gitattributes",
     ".github/workflows/jmdict.yml",

@@ -181,9 +181,14 @@ class DestinationStoreTest {
         store.setRule(MusicService.YOUTUBE, invidious)
         store.setRule(Frontend.PIPED, invidious)
         assertEquals(invidious, store.rule(Frontend.PIPED))
+        store.setRule(Frontend.INVIDIOUS, deezer)
         store.setRule(MusicService.SPOTIFY, deezer)
         assertEquals(invidious, store.defaultDestination())
         assertEquals(invidious, store.rule(MusicService.YOUTUBE))
+
+        val notChosen = store.addCustom("Unused", "https://example.test/search?q={query}")
+        store.removeCustom(notChosen)
+        assertEquals(invidious, store.defaultDestination())
 
         store.removeCustom(invidious)
         assertTrue(store.customDestinations().isEmpty())
@@ -191,6 +196,7 @@ class DestinationStoreTest {
         assertNull(store.rule(MusicService.YOUTUBE))
         assertEquals(deezer, store.rule(MusicService.SPOTIFY))
         assertNull(store.rule(Frontend.PIPED))
+        assertEquals(deezer, store.rule(Frontend.INVIDIOUS))
         store.setRule(Frontend.PIPED, deezer)
         store.setRule(Frontend.PIPED, null)
         assertNull(store.rule(Frontend.PIPED))

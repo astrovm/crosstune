@@ -1,16 +1,23 @@
 package com.astrovm.crosstune
 
 import android.os.SystemClock
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -27,9 +34,13 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.text.Normalizer
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 /** A queue in YouTube or YouTube Music: its [url], and the [songs] it plays, as asked for, those found there. */
@@ -54,8 +65,71 @@ internal data class YouTubeQueue(val url: String, val songs: List<MusicMetadata>
  * Version 14 needs evidence from the link before opening a row that names a disco version.
  * Version 15 keeps disco requests separate from plain requests in the cache.
  * Version 16 can prove a parenthesized catalog alias from both credited video titles.
+ * Version 17 checks the recording and artist across Apple Music, Deezer and MusicBrainz.
+ * Version 18 opens an explicit or a clean edition by Apple's badge, or the first, and a radio edit's album take.
+ * Version 24 reads a credit as one name where a service credits all of it, so an AC/DC song or album isn't a DC one
+ * (Issue #1474). It skips 19 to 22 because albums are kept at 20 already, TIDAL's at 21 and TIDAL's artists at 22:
+ * below 23, an AC/DC album or TIDAL artist kept at one of those would stay. It skips 23 too, another fix's number, so
+ * the two never merge into one version and leave what the first kept at it unlooked-up by the second.
+ * Version 25 takes no guest's name, nor a later name joined by "with", "vs." or "con", as proof of an artist whose name
+ * holds it, in Deezer's and Apple's names too (Issues #1388 and #1390).
+ * Version 26 reads an album named for an unplugged concert, "(MTV Unplugged)" or "MTV Unplugged in New York", as the live
+ * take's, so a studio link no longer keeps that concert's row, nor a live link the studio's (Issue #1582, Issue #1609).
+ * Version 27 reads a credit's guests and separators written in wide or styled letters, "ｆｅａｔ．" or "＆", and an "x" or
+ * a sign that starts a credit as part of its first name, "X JAPAN" or "&TEAM".
+ * Version 28 looks up songs found by the YouTube Music search again, so a live album cannot keep an old karaoke answer:
+ * YouTube Music's, and YouTube's, which the same search finds and alternative apps such as Metrolist and NewPipe open.
+ * It also replaces TIDAL album answers kept at an older version.
+ * Version 29 reads a version tag in full-width brackets, 【】, 〔〕 or after an em dash, as in plain ones (Issue #1575), so
+ * "Song（Live）" is searched as "Song" and its version checked: what was kept for such a title, found or not, is looked up again.
+ * Version 30 lets in only the take an album or a title says, on YouTube Music and YouTube songs: a remix isn't the song
+ * Apple has on a karaoke album (Issue #1552).
+ * Version 31 takes a Deezer song's own recording and edition on TIDAL, and keeps the first rank of a repeated album barcode.
  */
-internal const val MATCH_VERSION = 16
+// A fix that changes what a lookup finds must go past every kind's own version, as FIRST_LINK_ALBUM_MATCH_VERSION and
+// FIRST_TIDAL_EDITION_MATCH_VERSION in HistoryStore and FIRST_TIDAL_ARTIST_MATCH_VERSION here, or the answers Recent kept
+// at those stay: it keeps each kind's at the higher of this and its own.
+internal const val MATCH_VERSION = 31
+internal const val YOUTUBE_SEARCH_MATCH_VERSION = 30
+/** The latest version that applies to every kind of answer: 29, when wide-bracket and em-dash version tags were read. */
+internal const val BASE_MATCH_VERSION = 29
+
+/** A song on [service] is found by the YouTube Music search, as ExactMatcher looks for both: YouTube Music's and YouTube's. */
+internal fun isYouTubeSearchSong(service: MusicService?, type: ItemType): Boolean =
+    (service == MusicService.YOUTUBE_MUSIC || service == MusicService.YOUTUBE) && type == ItemType.TRACK
+
+internal fun isTidalSong(service: MusicService?, type: ItemType): Boolean =
+    service == MusicService.TIDAL && type == ItemType.TRACK
+
+internal fun isTidalAlbum(service: MusicService?, type: ItemType): Boolean =
+    service == MusicService.TIDAL && type == ItemType.ALBUM
+
+internal fun isTidalArtist(service: MusicService?, type: ItemType): Boolean =
+    service == MusicService.TIDAL && type == ItemType.ARTIST
+
+/**
+ * TIDAL's artists from 22, when the fans rule ran on Deezer's song search too: before, a less known artist's song first
+ * there could open them for a famous one of the name, as another Low for the band (Issue #1381). It is independent of
+ * the version for a TIDAL album or for a song the YouTube Music search finds.
+ */
+internal const val FIRST_TIDAL_ARTIST_MATCH_VERSION = 22
+
+/** The latest rule that applies to what was found for an item of [type] on [service]. */
+internal fun matchVersion(service: MusicService?, type: ItemType): Int {
+    val scoped = when {
+        isYouTubeSearchSong(service, type) -> YOUTUBE_SEARCH_MATCH_VERSION
+        isTidalSong(service, type) || isTidalAlbum(service, type) -> MATCH_VERSION
+        isTidalArtist(service, type) -> FIRST_TIDAL_ARTIST_MATCH_VERSION
+        else -> BASE_MATCH_VERSION
+    }
+    return maxOf(BASE_MATCH_VERSION, scoped)
+}
+
+/**
+ * TIDAL finds a song's or album's edition, so with the link's unread, as when its service failed, it isn't looked for yet. Nor is
+ * an older matcher's answer opened then: it was found before editions counted, so it may be the other edition (Issue #1368).
+ */
+internal fun waitsForEdition(target: MusicService?, metadata: MusicMetadata): Boolean = target == MusicService.TIDAL && metadata.editionUnread
 
 /**
  * Finds a direct link to the same item using services' key-less search APIs: Apple's iTunes
@@ -87,8 +161,18 @@ internal class ExactMatcher(
     private val pickTimeoutMs: Long = PICK_TIMEOUT_MS,
     /** A Spotify artist's id by their name, see [MusicBrainz.spotifyArtist]; none by default. */
     private val spotifyArtist: suspend (String) -> String? = { null },
+    /** Independent names of an artist, or none when they cannot be established. */
+    private val artistAliases: suspend (String) -> Set<String>? = { null },
+    /**
+     * ISRCs of the artist whose page elsewhere a link is, when their name is one the given check takes, see
+     * [MusicBrainz.linkedArtistIsrcs]; none by default.
+     */
+    private val linkedArtistIsrcs: suspend (MusicLink, (String) -> Boolean) -> List<String>? = { _, _ -> emptyList() },
     private val wallNow: () -> Long = { System.currentTimeMillis() },
-    private val lookupTime: TimeSource = TimeSource.Monotonic
+    private val lookupTime: TimeSource = TimeSource.Monotonic,
+    private val artistAliasTimeoutMs: Long = ARTIST_ALIAS_WAIT_MS,
+    private val appleProofWaitMs: Long = APPLE_PROOF_WAIT_MS,
+    private val explicitWaitMs: Long = EXPLICIT_WAIT_MS
 ) {
 
     /** What looking for something came to: found, not there, or no answer, e.g. offline, which says neither. */
@@ -174,19 +258,34 @@ internal class ExactMatcher(
     /** What [target] has for [metadata], telling a song that isn't there from one that couldn't be looked for. */
     suspend fun lookFor(target: MusicService, metadata: MusicMetadata): Match = lookup(target, metadata).match
 
-    /** Recent can supply the retry and its provisional URL if the cache was cleared. */
+    /** Recent can supply the retry and its provisional URL if the cache was cleared. [link] is what was opened, when it was a link. */
     suspend fun lookup(
-        target: MusicService, metadata: MusicMetadata, retry: Retry? = null, provisionalUrl: String? = null
-    ): Lookup = match(target, metadata, retry?.let { SavedAnswer(provisionalUrl, it) }).also { cache?.save() }
+        target: MusicService, metadata: MusicMetadata, retry: Retry? = null, provisionalUrl: String? = null, link: MusicLink? = null
+    ): Lookup = match(target, withArtistLink(target, metadata, link), retry?.let { SavedAnswer(provisionalUrl, it) }, link).also { cache?.save() }
 
-    private suspend fun match(target: MusicService, metadata: MusicMetadata, previous: SavedAnswer? = null): Lookup {
+    /**
+     * An artist's link kept with the artist on its way to TIDAL, which finds a Deezer artist by the link's own songs, and
+     * another service's artist through MusicBrainz when Deezer doesn't settle who: Deezer has other artists of most names,
+     * as the band Low's. Only there: a song or an album has its own code, and other apps look for the name. Its answer is
+     * remembered by the link, as every link's is, see [cacheKey].
+     */
+    private fun withArtistLink(target: MusicService, metadata: MusicMetadata, link: MusicLink?): MusicMetadata =
+        if (target == MusicService.TIDAL && link?.type == ItemType.ARTIST) metadata.copy(url = link.url) else metadata
+
+    private fun isDeezerArtist(link: MusicLink) = link.service == MusicService.DEEZER && link.type == ItemType.ARTIST
+
+    /** [link] is what was opened, when it was a link, which the answer is remembered by. */
+    private suspend fun match(target: MusicService, metadata: MusicMetadata, previous: SavedAnswer? = null, link: MusicLink? = null): Lookup {
         // A playlist whose songs aren't known may be an album put up as one, e.g. a SoundCloud set,
         // so it's found as that album, by the same artist, or not at all. Presto only looks up album links.
         val maybeAlbum = target != MusicService.PRESTO_MUSIC && metadata.type == ItemType.PLAYLIST && metadata.tracks.isEmpty()
         val item = if (maybeAlbum) metadata.copy(type = ItemType.ALBUM) else metadata
         // Other apps need an account to search, so there's nothing to look up or remember.
         if (!canMatchExactly(target, item.type)) return Lookup(Match.Missing)
-        return remembered("find", target.name, item, previous) { lookUp(target, item) }
+        if (waitsForEdition(target, item)) return Lookup(Match.Failed)
+        // A playlist may be looked for as an album, but it keeps its own match version.
+        val key = cacheKey("find", target, item, link, versionType = metadata.type)
+        return remembered(key, previous) { lookUp(target, item) }
     }
 
     /**
@@ -200,9 +299,9 @@ internal class ExactMatcher(
             return (match(target, metadata).match as? Match.Found)?.url
         }
         metadata.url?.let(MusicLinks::linkFor)?.youtubeVideoOn(target)?.let { return it }
-        val single = savedAnswer(cacheKey("find", target.name, metadata))
+        val single = savedAnswer(cacheKey("find", target, metadata))
         single?.confirmedUrl?.let { return it }
-        val queued = remembered("queue", target.name, metadata, single) { lookUp(target, metadata, loosely = true, retrying = true) }
+        val queued = remembered(cacheKey("queue", target, metadata), single) { lookUp(target, metadata, loosely = true, retrying = true) }
         return (queued.match as? Match.Found)?.url
     }
 
@@ -216,7 +315,10 @@ internal class ExactMatcher(
         val localizedUrl: (suspend () -> String?)? = null
     )
 
-    private class ToPick(val metadata: MusicMetadata, val songs: List<Row>, val videos: List<Row>, val watchUrl: String, val lengthsMs: List<Long>)
+    private class ToPick(
+        val metadata: MusicMetadata, val songs: List<Row>, val videos: List<Row>, val watchUrl: String,
+        val names: Names, val songIds: Set<String>, val conflictingLengths: List<Long>, val requiresNamedVideo: Boolean
+    )
 
     /**
      * What [lookUp] came to, and whether it's only for now, as a store that could have named the song failed: [unsure].
@@ -237,22 +339,36 @@ internal class ExactMatcher(
      * and not asked again at once, as the store that failed is likely still down.
      */
     private suspend fun lookUp(target: MusicService, metadata: MusicMetadata, loosely: Boolean = false, retrying: Boolean = false): Looked {
-        repeat(if (retrying) 2 else 1) {
-            val start = lookupTime.markNow()
-            val answer = withTimeoutOrNull(timeoutMs) {
-                answeredOr(null) { findOn(target, metadata, loosely) }
-            }
-            if (answer != null) {
-                // A stalled localized search spends only what's left of the search time and doesn't lose the picker.
-                val url = answer.url ?: answer.localizedUrl?.let { localize ->
-                    withTimeoutOrNull(timeoutMs - start.elapsedNow().inWholeMilliseconds) { localize() }
-                }
-                val match = url?.let { Match.Found(it, answer.lasting) } ?: answer.toPick?.let { picked(it, answer.lasting) } ?: Match.Missing
-                return if (match == Match.Missing && !answer.final) Looked(Match.Failed, unsure = true)
-                else Looked(match, unsure = !answer.lasting, waitForNames = answer.waitForNames, artistVideo = answer.artistVideo)
-            }
+        val tryMs = tryMs(target, metadata)
+        return lookUpOnce(target, metadata, loosely, tryMs)
+            ?: (if (retrying) lookUpOnce(target, metadata, loosely, tryMs) else null)
+            ?: Looked(Match.Failed)
+    }
+
+    /** One search of [lookUp], given [tryMs]: null when it failed or timed out, which is no answer. */
+    private suspend fun lookUpOnce(target: MusicService, metadata: MusicMetadata, loosely: Boolean, tryMs: Long): Looked? {
+        val start = lookupTime.markNow()
+        val answer = withTimeoutOrNull(tryMs) {
+            answeredOr(null) { findOn(target, metadata, loosely) }
+        } ?: return null
+        // A stalled localized search spends only what's left of the search time and doesn't lose the picker.
+        val url = answer.url ?: answer.localizedUrl?.let { localize ->
+            withTimeoutOrNull(tryMs - start.elapsedNow().inWholeMilliseconds) { localize() }
         }
-        return Looked(Match.Failed)
+        val match = url?.let { Match.Found(it, answer.lasting) } ?: answer.toPick?.let { picked(it, answer.lasting) } ?: Match.Missing
+        return if (match == Match.Missing && !answer.final) Looked(Match.Failed, unsure = true)
+        else Looked(match, unsure = !answer.lasting, waitForNames = answer.waitForNames, artistVideo = answer.artistVideo)
+    }
+
+    /**
+     * How long a try of [lookUp] has: [timeoutMs], or [LINKED_ARTIST_PARTS] fifths of it for an artist on TIDAL whose link
+     * MusicBrainz may be asked about, as a busy MusicBrainz is asked again after up to 7.7 s of waits. Its link still
+     * says first only within [LINK_FIRST_PARTS] fifths, see [findArtistOnTidal].
+     */
+    private fun tryMs(target: MusicService, metadata: MusicMetadata): Long {
+        val linked = target == MusicService.TIDAL && metadata.type == ItemType.ARTIST &&
+            metadata.url?.let(MusicLinks::linkFor)?.let { MusicBrainz.artistPages(it) }.orEmpty().isNotEmpty()
+        return if (linked) timeoutMs * LINKED_ARTIST_PARTS / LOOKUP_PARTS else timeoutMs
     }
 
     private suspend fun findOn(target: MusicService, metadata: MusicMetadata, loosely: Boolean): Answer = when (target) {
@@ -273,23 +389,49 @@ internal class ExactMatcher(
     /** The song ChatGPT picks among the songs, then the videos; no answer in time is no answer. */
     private suspend fun picked(toPick: ToPick, lasting: Boolean): Match {
         val url = withTimeoutOrNull(pickTimeoutMs) {
-            Answer(
-                pickedFrom(toPick.metadata, toPick.songs, toPick.watchUrl, videos = false, toPick.lengthsMs)
-                    ?: pickedFrom(toPick.metadata, toPick.videos, toPick.watchUrl, videos = true, toPick.lengthsMs)
-            )
+            Answer(pickedFrom(toPick, videos = false) ?: pickedFrom(toPick, videos = true))
         } ?: return Match.Failed
         return url.url?.let { Match.Found(it, lasting) } ?: Match.Missing
     }
 
-    /** By the song's length too, when it's known, as an edit of a song is often named just like it; and by how songs are matched, so what was found before is looked for again. */
-    private fun cacheKey(kind: String, target: String, metadata: MusicMetadata): String {
+    /**
+     * The [link] separates items named alike. The length and YouTube's album separate recordings as they're learned.
+     * TIDAL's [tidalAlbumEdition] separates albums whose editions and barcodes differ.
+     */
+    private fun cacheKey(
+        kind: String, target: MusicService?, metadata: MusicMetadata, link: MusicLink? = null, versionType: ItemType = metadata.type
+    ): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
-        return (listOf("$kind@$MATCH_VERSION$edition", target, metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
-            listOfNotNull(metadata.lengthMs)).joinToString("|")
+        val version = matchVersion(target, versionType)
+        val album = metadata.album?.takeIf { target == MusicService.YOUTUBE_MUSIC || target == MusicService.YOUTUBE }
+            // A disco request already says so above, so each way of writing the album's disco note shares one answer.
+            ?.let { "album=${if (edition.isEmpty()) SongNames.normalize(it) else Takes.withoutDiscoNote(it)}" }
+        return (listOf("$kind@$version$edition", target?.name.orEmpty(), metadata.type.name, metadata.title, metadata.artist, metadata.url.orEmpty()) +
+            listOfNotNull(metadata.linkLengthMs, link?.let(::linkKey), album) + tidalEdition(target, metadata)).joinToString("|")
     }
 
     /**
-     * What was found for [metadata] before, or [lookUp]'s answer, which is kept when it found
+     * A link's own item, by its service, kind and ID: what's read from a link doesn't always tell two of its items apart, as
+     * a standard and a deluxe album Apple names alike, whose lookup gives no address for either, so each is remembered by
+     * its link. Answers kept before, by the name alone, aren't a link's, so the link is looked up again once. None for a
+     * song known by name rather than by a service's link: it's remembered by the name.
+     */
+    private fun linkKey(link: MusicLink): String? = link.service?.let { "from=${it.name}/${link.type.name}/${link.id}" }
+
+    /**
+     * A song's or album's explicit and clean editions go by one name, and TIDAL finds each apart, so each is remembered apart there.
+     * Always said for a TIDAL album, even when the link doesn't say, so what was found before editions counted is looked for again.
+     * So is its kind of release, when it says, as an album and its single of one name are found apart, see [tidalCandidates].
+     * Elsewhere the edition isn't looked at, so it isn't remembered apart.
+     */
+    private fun tidalEdition(target: MusicService?, metadata: MusicMetadata): List<String> = when {
+        isTidalSong(target, metadata.type) -> listOf("edition", metadata.explicit.toString(), metadata.isrc.orEmpty())
+        isTidalAlbum(target, metadata.type) -> listOfNotNull("edition", metadata.explicit.toString(), metadata.upc.orEmpty(), metadata.releaseType?.let { "kind=$it" })
+        else -> emptyList()
+    }
+
+    /**
+     * What was found under [key] before, or [lookUp]'s answer, which is kept when it found
      * something; when it found nothing, that's kept for [missingForMs]. One reached while a store that
      * could have named the song failed is held for a while, at most as long, and then asked again: what
      * it found may be a fan's video where that store's name finds the song. Held, asking again at once,
@@ -298,10 +440,7 @@ internal class ExactMatcher(
      * After that, open the saved provisional URL if the next lookup still fails. Each open asks again after the
      * short in-memory pause, so the artist's video can replace the upload once the store answers.
      */
-    private suspend fun remembered(
-        kind: String, target: String, metadata: MusicMetadata, previous: SavedAnswer? = null, lookUp: suspend () -> Looked
-    ): Lookup {
-        val key = cacheKey(kind, target, metadata)
+    private suspend fun remembered(key: String, previous: SavedAnswer? = null, lookUp: suspend () -> Looked): Lookup {
         val changes = CacheChanges()
         try {
             return changes.findAnswer(key, previous, lookUp).also(changes::keepRetry)
@@ -482,10 +621,12 @@ internal class ExactMatcher(
             .apply { if (country.length == 2) addQueryParameter("country", country) }
             .build()
         val results = fetchJson(url.toString()).optJSONArray("results") ?: return null
-        val named = results.objects().filter { result ->
+        val named = byWholeCredit(metadata, results.objects().filter { result ->
             // Apple marks some albums in their name, e.g. "Name - Single", which the source doesn't.
             val name = result.optString(nameKey).removeSuffix(" - Single").removeSuffix(" - EP")
             matches(metadata, name, result.optString("artistName"), radio = radio)
+        }, opens = { asLong(metadata, it) { song -> song.optLong("trackTimeMillis") } && it.optString(urlKey).linkTo(MusicService.APPLE_MUSIC) != null }) {
+            it.optString("artistName")
         }
         val result = asLongAs(metadata, named) { it.optLong("trackTimeMillis") } ?: return null
         val link = result.optString(urlKey).linkTo(MusicService.APPLE_MUSIC) ?: return null
@@ -494,12 +635,11 @@ internal class ExactMatcher(
     }
 
     private suspend fun findOnDeezer(metadata: MusicMetadata): String? {
-        val named = searchDeezer(metadata).filter { result ->
-            val name = result.optString("title").ifEmpty { result.optString("name") }
-            val artist = result.optJSONObject("artist")?.optString("name") ?: name
-            matches(metadata, name, artist)
-        }
-        return asLongAs(metadata, named) { it.optLong("duration") * 1000 }?.let { it.optString("link").linkTo(MusicService.DEEZER) }
+        fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name") ?: result.optString("title").ifEmpty { result.optString("name") }
+        val named = byWholeCredit(metadata, searchDeezer(metadata).filter { result ->
+            matches(metadata, result.optString("title").ifEmpty { result.optString("name") }, artist(result))
+        }, opens = { asLong(metadata, it, ::durationMs) && it.optString("link").linkTo(MusicService.DEEZER) != null }, artist = ::artist)
+        return asLongAs(metadata, named, ::durationMs)?.let { it.optString("link").linkTo(MusicService.DEEZER) }
     }
 
     /** An album link must name the same edition and lead artist, and one release must fit those credits. */
@@ -526,9 +666,18 @@ internal class ExactMatcher(
      * when its length is known, as the same name is often on an edit or another mix of it; or else
      * the first.
      */
-    private fun <T> asLongAs(metadata: MusicMetadata, named: List<T>, lengthMs: (T) -> Long?): T? {
-        val wanted = metadata.lengthMs ?: return named.firstOrNull()
-        return named.firstOrNull { found -> lengthMs(found)?.let { kotlin.math.abs(it - wanted) <= SAME_LENGTH_MS } == true } ?: named.firstOrNull()
+    private fun <T> asLongAs(metadata: MusicMetadata, named: List<T>, lengthMs: (T) -> Long?): T? = asLongFirst(metadata, named, lengthMs).firstOrNull()
+
+    /** [named] with those as long as the song first, when its length is known, each in the order found. */
+    private fun <T> asLongFirst(metadata: MusicMetadata, named: List<T>, lengthMs: (T) -> Long?): List<T> {
+        val (asLong, others) = named.partition { asLong(metadata, it, lengthMs) }
+        return asLong + others
+    }
+
+    /** Whether [found] is as long as the song, when its length is known; any is, when it isn't. */
+    private fun <T> asLong(metadata: MusicMetadata, found: T, lengthMs: (T) -> Long?): Boolean {
+        val wanted = metadata.linkLengthMs ?: return true
+        return lengthMs(found)?.let { kotlin.math.abs(it - wanted) <= SAME_LENGTH_MS } == true
     }
 
     private suspend fun searchDeezer(metadata: MusicMetadata): List<JSONObject> {
@@ -537,14 +686,28 @@ internal class ExactMatcher(
             ItemType.ALBUM -> "search/album"
             else -> "search/artist"
         }
+        return searchDeezer(path, searchQuery(metadata))
+    }
+
+    private suspend fun searchDeezer(path: String, query: String): List<JSONObject> =
+        deezer(path, mapOf("q" to query, "limit" to "10")).optJSONArray("data")?.objects().orEmpty()
+
+    /** What Deezer's API answers at [path]. */
+    private suspend fun deezer(path: String, params: Map<String, String> = emptyMap()): JSONObject {
         val url = "https://api.deezer.com/$path".toHttpUrl().newBuilder()
-            .addQueryParameter("q", searchQuery(metadata))
-            .addQueryParameter("limit", "10")
+            .apply { params.forEach { (name, value) -> addQueryParameter(name, value) } }
             .build()
         val answer = fetchJson(url.toString())
-        // Deezer says it's busy, e.g. over its quota, with an error, not with no results.
-        if (answer.has("error")) throw IOException("Deezer answered ${answer.optJSONObject("error")?.optInt("code")}")
-        return answer.optJSONArray("data")?.objects().orEmpty()
+        // Deezer answers trouble with an error, not with no results. A search's error fails the lookup. For one of a few
+        // albums or songs, see [firstFound]: over its quota or busy (4, 700) fails the lookup, no such thing (800), as an
+        // album taken down, is none for that one, and any other, as a bad request (500), passes that one over.
+        if (answer.has("error")) throw DeezerError(answer.optJSONObject("error")?.optInt("code"))
+        return answer
+    }
+
+    /** Deezer answered its error [code] instead: busy, as over its quota (4, 700), no such thing (800), as an album taken down, or another. */
+    private class DeezerError(val code: Int?) : IOException("Deezer answered $code") {
+        val busy get() = code in DEEZER_BUSY
     }
 
     /**
@@ -573,7 +736,7 @@ internal class ExactMatcher(
         }
     }
 
-    private suspend fun coverOf(metadata: MusicMetadata, timeoutMs: Long): String? = (remembered("cover", "", metadata) {
+    private suspend fun coverOf(metadata: MusicMetadata, timeoutMs: Long): String? = (remembered(cacheKey("cover", null, metadata)) {
         withTimeoutOrNull(timeoutMs) {
             answeredOr(null) {
                 // A Spotify song's own cover is known by its link, with no guessing by name. When Spotify
@@ -629,22 +792,422 @@ internal class ExactMatcher(
         }?.optJSONObject("album")?.let { it.optString("cover_big").ifBlank { null } }
     }
 
-    /** TIDAL's catalogue is the labels' own, so a match by name and artist is the item itself. */
-    private suspend fun findOnTidal(metadata: MusicMetadata): String? {
-        val (kind, path) = when (metadata.type) {
-            ItemType.TRACK -> "tracks" to "track"
-            ItemType.ALBUM -> "albums" to "album"
-            else -> "artists" to "artist"
-        }
-        val named = apis.tidalSearch(kind, searchQuery(metadata)).filter { result ->
-            when (metadata.type) {
-                ItemType.TRACK -> ServiceApis.tidalTrack(result)?.let { matches(metadata, it.title, it.artist) } == true
-                ItemType.ALBUM -> matches(metadata, result.optString("title"), result.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") })
-                else -> matches(metadata, result.optString("name"), "")
+    /**
+     * TIDAL's search answers only a signed-in user, but anyone can look up a recording there by its ISRC
+     * and an album by its barcode, which Deezer's search gives. TIDAL's catalogue is the labels' own, so
+     * what it has under them is the item itself. Not on Deezer, or under another code, it may still be on
+     * TIDAL, so none found is searched for there, see [partlyKnown].
+     */
+    private suspend fun findOnTidal(metadata: MusicMetadata): String? = when (metadata.type) {
+        ItemType.TRACK -> findSongOnTidal(metadata)
+        ItemType.ALBUM -> findAlbumOnTidal(metadata)
+        else -> findArtistOnTidal(metadata)
+    }
+
+    /** A Deezer track names its own recording and artist. Only a missing copy needs a search for other releases. */
+    private suspend fun findSongOnTidal(metadata: MusicMetadata): String? {
+        val lastCall = lookupTime.markNow() + (timeoutMs - timeoutMs / LAST_CALL_PARTS).milliseconds
+        val lead = metadata.isrc?.let { SongNames.withoutGuests(metadata.artist) }
+        val own = metadata.isrc?.let { isrc ->
+            tried {
+                val direct = byWholeCredit(copiesOnTidal(metadata, isrc), lead, ::tidalSongArtist)
+                mostPlayed(direct).firstOrNull { asLong(metadata, it, ::durationMs) }
             }
         }
-        return asLongAs(metadata, named) { it.optLong("duration") * 1000 }?.let { "https://tidal.com/browse/$path/${it.optLong("id")}" }
+        val found = own?.getOrNull() ?: tidalSongByName(metadata, lead, lastCall, own?.exceptionOrNull())
+        return found?.let { "https://tidal.com/browse/track/${it.optLong("id")}" }
     }
+
+    private fun tidalSongArtist(copy: JSONObject) = ServiceApis.tidalTrack(copy)?.artist.orEmpty()
+
+    /**
+     * The most played copy of the song's edition as long as the link. A song is on its own album and on compilations,
+     * each perhaps under a code of its own. Deezer may list a compilation first, as it does for some songs asked from
+     * Argentina, so the codes from the search are asked at once. See [copiesUnder] for how long each is waited for.
+     */
+    private suspend fun tidalSongByName(metadata: MusicMetadata, lead: String?, lastCall: TimeMark, failed: Throwable?): JSONObject? {
+        fun asLong(copy: JSONObject) = asLong(metadata, copy, ::durationMs)
+        val deezer = deezerByName(metadata, lead) { asLong(it) && it.code("isrc") != null }
+        fun codes(found: List<JSONObject>) = asLongFirst(metadata, found, ::durationMs).mapNotNull { it.code("isrc") }
+            .filterNot { it == metadata.isrc }.distinct().take(TIDAL_CODES)
+        // Deezer's evidence that the credit is one name holds on TIDAL too. Else a copy by all of it under one code rules out
+        // one by a part of it under another.
+        fun kept(answers: List<Result<List<JSONObject>?>>) = answers.flatMap { it.getOrNull().orEmpty() }.let { copies ->
+            byWholeCredit(copies, deezer.whole ?: wholeCredit(metadata, copies.filter(::asLong).map(::tidalSongArtist)), ::tidalSongArtist)
+        }
+        val codes = codes(deezer.named)
+        val first = copiesUnder(codes, lastCall) { isrc -> copiesOnTidal(metadata, isrc) }
+        // TIDAL may have no copy as long as the link under the codes of those by all of the credit, and the song under
+        // another's, as Deezer credits a copy to a part of it: those are asked then, and the pick is from both.
+        val answers = if (kept(first).any(::asLong)) first
+        else first + copiesUnder(codes(deezer.others) - codes.toSet(), lastCall) { isrc -> copiesOnTidal(metadata, isrc) }
+        val copies = kept(answers).filter { metadata.isrc == null || asLong(it) }
+        // None found after one failed is no answer, not "not there", as the one that failed may have been it.
+        if (copies.isEmpty()) (failed ?: answers.firstNotNullOfOrNull { it.exceptionOrNull() })?.let { throw it }
+        return asLongAs(metadata, mostPlayed(copies), ::durationMs)
+    }
+
+    /**
+     * What TIDAL has under each of [codes], all asked at once. Until one finds a copy, all are waited for, so only the
+     * lookup's own time limit cuts a slow one off, as on a slow network, where a queue waits longer. Once one has found a
+     * copy, the rest have half the lookup's time to find a more played one, but never past the lookup's [lastCall], so what
+     * was found opens before the lookup gives up. Then they're cut off and count as failed.
+     */
+    private suspend fun copiesUnder(
+        codes: List<String>, lastCall: TimeMark, find: suspend (String) -> List<JSONObject>
+    ): List<Result<List<JSONObject>?>> =
+        coroutineScope {
+            val firstFound = CompletableDeferred<Unit>()
+            val asks = codes.associateWith { code ->
+                async { tried { find(code) }.also { if (!it.getOrNull().isNullOrEmpty()) firstFound.complete(Unit) } }
+            }
+            val cutOff = launch {
+                firstFound.await()
+                delay(minOf((timeoutMs / 2).milliseconds, -lastCall.elapsedNow()))
+                asks.values.forEach { it.cancel() }
+            }
+            asks.map { (code, ask) ->
+                // Joining doesn't throw for an ask that was cut off, only when the whole lookup is.
+                ask.join()
+                if (ask.isCancelled) Result.failure(InterruptedIOException("TIDAL was late for $code")) else ask.await()
+            }.also { cutOff.cancel() }
+        }
+
+    /** TIDAL's copies of the recording [isrc] that are the song by its name and artist. */
+    private suspend fun copiesOnTidal(metadata: MusicMetadata, isrc: String): List<JSONObject> =
+        apis.tidalTracksByIsrc(isrc).filter { item ->
+            // Only the requested recording can inherit the edition Deezer gave for that code.
+            val checkCode = metadata.isrc != null || metadata.explicit != null
+            val sameCode = !checkCode || (item.code("isrc") ?: isrc).equals(isrc, ignoreCase = true)
+            sameCode && editionRank(metadata, item) < RANK_IF_NONE_FAILED && ServiceApis.tidalTrack(item)?.let { matches(metadata, it.title, it.artist) } == true
+        }
+
+    /**
+     * Deezer's songs or albums by the link's name and artist: [named], as [byWholeCredit] has them, with the evidence of
+     * those that open; [others], those it ruled out; and [whole], the credit as one name, where Deezer says it is.
+     */
+    private class DeezerFound(val named: List<JSONObject>, val others: List<JSONObject>, val whole: String?)
+
+    private suspend fun deezerByName(metadata: MusicMetadata, lead: String? = null, opens: (JSONObject) -> Boolean): DeezerFound {
+        fun artist(result: JSONObject) = result.optJSONObject("artist")?.optString("name").orEmpty()
+        val found = searchDeezer(metadata).filter {
+            val explicit = it.opt("explicit_lyrics") as? Boolean
+            val otherEdition = metadata.type == ItemType.TRACK && explicit != null && metadata.explicit != null && explicit != metadata.explicit
+            !otherEdition && matches(metadata, it.optString("title"), artist(it))
+        }
+        val whole = lead ?: wholeCredit(metadata, found.filter(opens).map(::artist))
+        val named = byWholeCredit(found, whole, opens, ::artist)
+        return DeezerFound(named, found.filterNot(named::contains), whole)
+    }
+
+    /**
+     * The album by the link's own barcode, as a Deezer album's, which is the edition itself, with no search. Else, or when
+     * TIDAL has nothing, fails or has only the other edition under it, by the name, see [tidalAlbumByName]: a reissue
+     * may still be there. The other edition under the link's own barcode opens over the name's; the link's barcode
+     * failing counts as one more lookup that failed, so the name's other edition doesn't open after it.
+     */
+    private suspend fun findAlbumOnTidal(metadata: MusicMetadata): String? {
+        val own = metadata.upc?.let { upc -> tried { ofEdition(metadata, albumsOnTidal(metadata, upc)) } }
+        val ownFound = own?.getOrNull()
+        val found = ownFound?.takeIf { editionRank(metadata, it) < RANK_IF_NONE_FAILED }
+            ?: tidalAlbumByName(metadata, own?.exceptionOrNull())?.takeIf { ownFound == null || editionRank(metadata, it) < RANK_IF_NONE_FAILED }
+            ?: ownFound
+        return found?.let { "https://tidal.com/browse/album/${it.optLong("id")}" }
+    }
+
+    /**
+     * The album by the barcode of the first of Deezer's albums by the name that TIDAL has, see [tidalCandidates]: an
+     * explicit and a clean edition go by one name, and Deezer lists DAMN.'s explicit one first, which opened for its
+     * clean link. TIDAL says which edition it has too, see [editionRank], but only among albums of one shape next to each
+     * other: a single of the album's name, or its deluxe edition, is another release, even of the link's edition.
+     * [failed] is a lookup that failed before, as of the link's own barcode.
+     *
+     * Deezer's albums by all of the credit come first, when Deezer credits all of it as one name, and that evidence holds
+     * for TIDAL's albums too; else TIDAL's own do, see [byWholeCredit]. TIDAL may have nothing under the barcodes of those,
+     * and the album under another's, as Deezer credits an album to a part of it: those are asked then. Two of Deezer's
+     * albums may have one barcode: TIDAL is asked for it once.
+     */
+    private suspend fun tidalAlbumByName(metadata: MusicMetadata, failed: Throwable?): JSONObject? {
+        val deezer = deezerByName(metadata) { true }
+        // The last album can answer first. Share its lookup, so the first album still competes at its own rank.
+        val asked = ConcurrentHashMap<String, Deferred<JSONObject?>>()
+        suspend fun edition(upc: String): JSONObject? {
+            val found = albumsOnTidal(metadata, upc)
+            val whole = deezer.whole ?: wholeCredit(metadata, found.map(::tidalArtists))
+            return ofEdition(metadata, byWholeCredit(found, whole, ::tidalArtists))
+        }
+        // firstFound handles each failure. Start the request outside the map's lock, with its candidate's lifetime.
+        suspend fun under(upc: String) = supervisorScope {
+            asked.computeIfAbsent(upc) { async(start = CoroutineStart.LAZY) { edition(upc) } }.await()
+        }
+        suspend fun onTidal(albums: List<JSONObject>) = firstFound(tidalCandidates(albums, metadata), ::albumShape, { editionRank(metadata, it) }, failed) { album ->
+            deezer("album/${album.optLong("id")}").code("upc")?.let { under(it) }
+        }
+        return onTidal(deezer.named) ?: onTidal(deezer.others)
+    }
+
+    /**
+     * Which of Deezer's [albums] by the name are looked up on TIDAL, the likeliest first: Deezer's order, but those of the
+     * link's kind first when it says it's a single or an EP; then the link's edition first among albums of one shape, when
+     * it says which, see [editionFirst]. Services count and name one release apart, as Apple says DAMN. has 15 songs where
+     * Deezer's has 14, and calls an EP without " - EP" in its name an album, so neither moves an album ahead.
+     */
+    private fun tidalCandidates(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
+        val kind = metadata.releaseType?.takeUnless(::albumLike)
+        val ofKind = if (kind == null) albums else albums.sortedBy { it.optString("record_type") != kind }
+        return editionFirst(ofKind, metadata.explicit).take(TIDAL_CODES)
+    }
+
+    /**
+     * Whether a kind of release, as Deezer names them, is an album's: an album, a compilation, or one it doesn't name. Apple
+     * calls its compilations albums, so only a single and an EP stand apart.
+     */
+    private fun albumLike(type: String): Boolean = type != "single" && type != "ep"
+
+    /** TIDAL's albums under the barcode [upc] that are the album by its name and artist, the most played first. */
+    private suspend fun albumsOnTidal(metadata: MusicMetadata, upc: String): List<JSONObject> =
+        mostPlayed(apis.tidalAlbumsByUpc(upc)).filter { matches(metadata, it.optString("title"), tidalArtists(it)) }
+
+    /** Of TIDAL's [albums], the one of the link's edition first, then the most played. */
+    private fun ofEdition(metadata: MusicMetadata, albums: List<JSONObject>): JSONObject? = albums.minByOrNull { editionRank(metadata, it) }
+
+    /** Whom TIDAL credits [item] to, its artists in one credit. */
+    private fun tidalArtists(item: JSONObject): String = item.optJSONArray("artists").objects().joinToString(", ") { it.optString("name") }
+
+    /**
+     * How sure TIDAL's [album] is the link's edition: 0 when TIDAL says it is, or the link doesn't say; 1 when TIDAL doesn't
+     * say; 2 when TIDAL says it's the other one, which opens only when nothing better is found.
+     */
+    private fun editionRank(metadata: MusicMetadata, album: JSONObject): Int {
+        val explicit = album.opt("explicit") as? Boolean
+        return when {
+            metadata.explicit == null || explicit == metadata.explicit -> 0
+            explicit == null -> 1
+            else -> RANK_IF_NONE_FAILED
+        }
+    }
+
+    /**
+     * Deezer's [albums] of the link's edition first, when it says which, explicit or clean, else as they are. Only among
+     * albums of one shape, see [albumShape], listed next to each other, as an album's two editions are, so no other
+     * release moves: a two-song single of the name that says it's the link's edition isn't the album, nor is a deluxe
+     * edition listed after the album.
+     */
+    private fun editionFirst(albums: List<JSONObject>, explicit: Boolean?): List<JSONObject> {
+        if (explicit == null) return albums
+        val runs = mutableListOf<MutableList<JSONObject>>()
+        for (album in albums) {
+            val run = runs.lastOrNull()
+            if (run != null && albumShape(run.last()) == albumShape(album)) run += album else runs += mutableListOf(album)
+        }
+        return runs.flatMap { run -> run.sortedBy { (it.opt("explicit_lyrics") as? Boolean) != explicit } }
+    }
+
+    /** A Deezer album's shape: the kind of release, as album or single, and how many songs, which two editions of one album share. */
+    private fun albumShape(album: JSONObject): Pair<String, Int> = album.optString("record_type") to album.optInt("nb_tracks")
+
+    /** How long Deezer or TIDAL says a song or album is: both give it in seconds. */
+    private fun durationMs(item: JSONObject): Long = item.optLong("duration") * 1000
+
+    /** The ISRC or barcode Deezer gives at [key], without the spaces around it, as TIDAL finds none with them. */
+    private fun JSONObject.code(key: String): String? = nonBlankString(key)?.trim()
+
+    /**
+     * An artist by their songs on TIDAL. Deezer's searches say who first, see [deezerArtistIsrcs], and the first artist of
+     * the name TIDAL credits on its most played copy of their song is them. With none found that way, as for an artist
+     * Deezer doesn't list or one whose songs TIDAL credits to no one of the name, the link may still say who, see
+     * [linkedArtistOnTidal]. When Deezer's artist search can't back its song search, failing or finding no one, the link
+     * and the songs are asked at once, and the link says first when it names someone within [LINK_FIRST_PARTS] fifths
+     * of the lookup's time; else the songs say, with TIDAL already asked, and the link only when they name no one. Deezer
+     * failing is no answer only when the link doesn't settle it either. This is the first thing a try of [lookUp] does
+     * for an artist on TIDAL, so the link's fifths count from the try's start, not from Deezer's answer: a slow Deezer
+     * leaves the songs the rest of the lookup's time to say, not a window that outlasts it.
+     */
+    private suspend fun findArtistOnTidal(metadata: MusicMetadata): String? = coroutineScope {
+        val linkFirstUntil = lookupTime.markNow() + (timeoutMs * LINK_FIRST_PARTS / LOOKUP_PARTS).milliseconds
+        val link = metadata.url?.let(MusicLinks::linkFor)
+        val deezer = tried { deezerArtistIsrcs(metadata, link) }
+        val linked = async(start = CoroutineStart.LAZY) { tried { linkedArtistOnTidal(metadata, link) } }
+        // One artist's songs: all of one shape and ranked alike, so the likeliest named on TIDAL wins.
+        val sung = async(start = CoroutineStart.LAZY) {
+            tried {
+                firstFound(deezer.getOrThrow()?.isrcs.orEmpty().take(TIDAL_CODES), { Unit }, { 0 }, null) { isrc -> namedOnTidal(metadata, isrc).firstOrNull() }
+            }
+        }
+        if (deezer.getOrNull()?.backed == false) {
+            sung.start()
+            withTimeoutOrNull(-linkFirstUntil.elapsedNow()) { linked.await() }?.getOrNull()?.let {
+                sung.cancel()
+                return@coroutineScope "https://tidal.com/browse/artist/$it"
+            }
+        }
+        val onDeezer = sung.await()
+        onDeezer.getOrNull()?.let { linked.cancel() }
+        val found = onDeezer.getOrNull() ?: linked.await().getOrThrow() ?: onDeezer.exceptionOrNull()?.let { throw it }
+        found?.let { "https://tidal.com/browse/artist/$it" }
+    }
+
+    /** Codes of an artist's songs, [backed] when more than Deezer's song search alone says whose they are. */
+    private class ArtistCodes(val isrcs: List<String>, val backed: Boolean)
+
+    /**
+     * Some of the artist's songs' ISRCs, by Deezer. A Deezer artist's link gives one by the link's own artist, with no
+     * search by the name. Else Deezer's artist of the name is the one [likeliestArtist] takes, of those its artist search
+     * lists, and the code is that artist's first song among those Deezer finds by the name, or else, as a name like "Can"
+     * finds others' songs, their most played. The first song found of the name may be a far less known artist's, so it
+     * alone doesn't say who. A song by one of the name the artist search doesn't list leaves that one's fans untold, so
+     * neither search says who, and the link may, see [linkedArtistOnTidal]. With the artist search failing or finding no
+     * one, the songs say who, as long as they're all by the same one, but not [ArtistCodes.backed]; with it failing and
+     * them not all by one, it's no answer. None when Deezer names no one: whether it was backed then doesn't matter, as
+     * there are no songs to race the link.
+     */
+    private suspend fun deezerArtistIsrcs(metadata: MusicMetadata, link: MusicLink?): ArtistCodes? {
+        var backed = true
+        val artistId = link?.takeIf(::isDeezerArtist)?.id ?: run {
+            val (songs, listed) = coroutineScope {
+                val listed = async { tried { searchDeezer(metadata).filter { matches(metadata, it.optString("name"), "") } } }
+                searchDeezer("search/track", searchQuery(metadata)) to listed.await()
+            }
+            val sungBy = songArtists(metadata, songs)
+            val artists = listed.getOrNull()
+            backed = !artists.isNullOrEmpty()
+            val candidates = when {
+                artists.isNullOrEmpty() -> sungBy
+                sungBy.all { sung -> artists.any { it.optLong("id") == sung.optLong("id") } } -> artists
+                else -> emptyList()
+            }
+            val id = likeliestArtist(candidates, sungBy.firstOrNull()?.optLong("id"))?.optLong("id") ?: run {
+                listed.exceptionOrNull()?.let { throw it }
+                return null
+            }
+            songs.firstNotNullOfOrNull { song -> song.code("isrc")?.takeIf { song.optJSONObject("artist")?.optLong("id") == id } }
+                ?.let { return ArtistCodes(listOf(it), backed) }
+            id.toString()
+        }
+        val top = deezer("artist/$artistId/top", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0)
+        return ArtistCodes(listOfNotNull(if (top == null) albumSongIsrc(artistId) else deezer("track/${top.optLong("id")}").code("isrc")), backed)
+    }
+
+    /**
+     * The TIDAL artist whose page elsewhere [link] is, as MusicBrainz knows them, for one Deezer doesn't settle, as Love,
+     * Arthur Lee's band, whom Deezer's search never lists: the one artist of the name TIDAL credits on each of the first
+     * recordings MusicBrainz credits to them alone that TIDAL has. Two of the name on them all, as on a song by two
+     * Loves, is none, so TIDAL's search opens. None without a link; MusicBrainz or TIDAL not answering is no answer, so
+     * the artist is looked for again next time.
+     */
+    private suspend fun linkedArtistOnTidal(metadata: MusicMetadata, link: MusicLink?): Long? {
+        link ?: return null
+        val isrcs = linkedArtistIsrcs(link) { matches(metadata, it, "") } ?: throw IOException("MusicBrainz didn't answer")
+        val answers = coroutineScope { isrcs.take(TIDAL_CODES).map { isrc -> async { tried { namedOnTidal(metadata, isrc) } } }.awaitAll() }
+        val named = answers.mapNotNull { answer -> answer.getOrNull()?.takeIf { it.isNotEmpty() }?.toSet() }
+        if (named.isEmpty()) answers.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+        return named.reduceOrNull { both, next -> both intersect next }?.singleOrNull()
+    }
+
+    /** The ids of the artists of [metadata]'s name TIDAL credits on its copies of the recording [isrc], the most played copy's first. */
+    private suspend fun namedOnTidal(metadata: MusicMetadata, isrc: String): List<Long> =
+        mostPlayed(apis.tidalTracksByIsrc(isrc)).flatMap { item -> item.optJSONArray("artists").objects() }
+            .filter { matches(metadata, it.optString("name"), "") }.map { it.optLong("id") }.distinct()
+
+    /**
+     * The first song of the first album Deezer lists for the artist, for one it lists no most played songs of, as the band Low
+     * asked from Argentina (2026-11-30), though their albums were all there. An album's songs come with their ISRC.
+     */
+    private suspend fun albumSongIsrc(artistId: String): String? {
+        val album = deezer("artist/$artistId/albums", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0) ?: return null
+        return deezer("album/${album.optLong("id")}/tracks", mapOf("limit" to "1")).optJSONArray("data")?.optJSONObject(0)?.code("isrc")
+    }
+
+    /**
+     * The artists of [metadata]'s name credited on Deezer's [songs], each once, in the order found. Their fans are untold
+     * there, so [likeliestArtist] takes one of them only when they're all the same artist.
+     */
+    private fun songArtists(metadata: MusicMetadata, songs: List<JSONObject>): List<JSONObject> =
+        songs.mapNotNull { it.optJSONObject("artist") }.filter { matches(metadata, it.optString("name"), "") }.distinctBy { it.optLong("id") }
+
+    /**
+     * The one of Deezer's [artists] of a name to take: the only one, or the one with at least [FANS_AHEAD] times the fans
+     * of each other, as Deezer doesn't list the likeliest first, as two Lows. A link to the far less known one is far
+     * rarer, though it then opens the famous one. Closer, it's the one with the most fans only when the first song of the
+     * name Deezer finds is theirs too, by the artist [sung]: two signs agreeing, as for Live, who had 52 times the fans
+     * of Liv.E, whose name reads the same, on 2026-12-06. Else, or with anyone's fans untold, it's none. The fans are
+     * read as a Double, as the extension reads them, so a count Deezer might send as 1.5 isn't cut to 1 here.
+     */
+    private fun likeliestArtist(artists: List<JSONObject>, sung: Long?): JSONObject? {
+        if (artists.size < 2) return artists.firstOrNull()
+        val ranked = artists.map { artist -> artist to ((artist.opt("nb_fan") as? Number)?.toDouble() ?: return null) }.sortedByDescending { it.second }
+        val (most, next) = ranked
+        val ahead = most.second >= FANS_AHEAD * next.second || most.first.optLong("id") == sung
+        return most.first.takeIf { most.second > next.second && ahead }
+    }
+
+    /**
+     * What [find] finds for the first of [candidates] it finds anything for, the likeliest first. They're all asked
+     * at once, so the lookup takes as long as the slowest, not as all of them, but the likeliest found still wins
+     * over one that answered sooner. One that fails, as TIDAL failing for one code, is passed over for the next;
+     * but then none found is no answer, as the one that failed may have been it. Deezer without the thing asked,
+     * as an album taken down, is none for that one; Deezer busy fails the rest, as it would fail them too.
+     * The first one found sets the [shape] looked at: a later one of that shape, wherever it's listed, wins over it when
+     * [rank] puts it lower, as the link's edition over the other one; of those it puts alike, the likeliest. One of another
+     * shape after it isn't waited for. One at [RANK_IF_NONE_FAILED] is taken only when none waited for failed, nor
+     * [failed] before them all, as that may have been the better one.
+     */
+    private suspend fun <T, R : Any> firstFound(
+        candidates: List<T>, shape: (T) -> Any, rank: (R) -> Int, failed: Throwable?, find: suspend (T) -> R?
+    ): R? = coroutineScope {
+        val tries = candidates.map { candidate -> async { tried { find(candidate) } } }
+        val finds = Finds(candidates.map(shape), rank).apply { failure = failed }
+        try {
+            for ((index, tried) in tries.withIndex()) {
+                if (finds.passesOver(index)) continue
+                val answer = tried.await()
+                val error = answer.exceptionOrNull()
+                if (error is DeezerError && error.busy) throw error
+                finds.add(index, answer)
+                finds.settled(index + 1)?.let { return@coroutineScope it }
+            }
+            finds.failure?.let { throw it }
+            null
+        } finally {
+            // What's still asked is no longer needed.
+            tries.forEach { it.cancel() }
+        }
+    }
+
+    /** What [firstFound] has so far: the first failure, and the best found, of the [shapes] of the first found, by its [rank]. */
+    private class Finds<R : Any>(private val shapes: List<Any>, private val rank: (R) -> Int) {
+        var failure: Throwable? = null
+        private var best: IndexedValue<R>? = null
+
+        /** Whether the one at [index] is of another shape than the one found, so it isn't waited for. */
+        fun passesOver(index: Int): Boolean = best?.let { shapes[it.index] != shapes[index] } == true
+
+        fun add(index: Int, answer: Result<R?>) {
+            failure = failure ?: answer.exceptionOrNull()
+            val found = answer.getOrNull()?.let { IndexedValue(index, it) } ?: return
+            if (best?.let { rank(found.value) < rank(it.value) } != false) best = found
+        }
+
+        /** The best, once it's what [rank] puts first or none of its shape is left from [next] on; else none yet. It fails when one that failed may have been better. */
+        fun settled(next: Int): R? {
+            val chosen = best ?: return null
+            if (rank(chosen.value) > 0 && shapes[chosen.index] in shapes.drop(next)) return null
+            failure?.takeIf { rank(chosen.value) >= RANK_IF_NONE_FAILED }?.let { throw it }
+            return chosen.value
+        }
+    }
+
+    /** What [find] found, or none when Deezer hasn't got what it asked, or what failed it. */
+    private suspend fun <R> tried(find: suspend () -> R?): Result<R?> = try {
+        Result.success(find())
+    } catch (e: IOException) {
+        if (e is DeezerError && e.code == DEEZER_NO_DATA) Result.success(null) else Result.failure(e)
+    } catch (e: JSONException) {
+        Result.failure(e)
+    }
+
+    /** [items] with TIDAL's most played first: a song is on its own album and on compilations, and its album's is played most. */
+    private fun mostPlayed(items: List<JSONObject>): List<JSONObject> = items.sortedByDescending { it.optInt("popularity") }
 
     /**
      * Spotify's search needs an account, but ListenBrainz knows which Spotify songs go by a name, and
@@ -654,9 +1217,10 @@ internal class ExactMatcher(
     private suspend fun findOnSpotify(metadata: MusicMetadata): String? {
         val ids = apis.spotifyIds(metadata.title, metadata.artist).take(SPOTIFY_PAGES)
         val songs = coroutineScope { ids.map { id -> async { apis.spotifySong(id) } }.awaitAll() }.filterNotNull()
-        val named = songs.filter { matches(metadata, it.title, it.artist) }
+        fun named(found: List<MusicMetadata>) =
+            byWholeCredit(metadata, found.filter { matches(metadata, it.title, it.artist) }, opens = { asLong(metadata, it) { song -> song.lengthMs } && it.url != null }) { it.artist }
         // ListenBrainz learns of a song a while after it's out; a new one is among its artist's most played.
-        val found = named.ifEmpty { artistsSongs(metadata).filter { matches(metadata, it.title, it.artist) } }
+        val found = named(songs).ifEmpty { named(artistsSongs(metadata)) }
         return asLongAs(metadata, found) { it.lengthMs }?.url
     }
 
@@ -818,8 +1382,8 @@ internal class ExactMatcher(
             .put("full_page", false)
         val results = fetchJson(BANDCAMP_SEARCH_URL, body).optJSONObject("auto")?.optJSONArray("results") ?: return null
         return results.objects().firstOrNull { result ->
-            matches(metadata, result.optString("name"), result.optString("band_name").ifEmpty { result.optString("name") }) &&
-                isOnArtistsOwnPage(metadata, result.optString("item_url_root"))
+            val credit = result.optString("band_name").ifEmpty { result.optString("name") }
+            matches(metadata, result.optString("name"), credit) && isOnArtistsOwnPage(metadata, credit, result.optString("item_url_root"))
         }?.let { it.optString("item_url_path").linkTo(MusicService.BANDCAMP) }
     }
 
@@ -829,11 +1393,14 @@ internal class ExactMatcher(
      * usual suffix, like catpowermusic. A whole name is required: "sia" must not pass on asia.bandcamp.com.
      * Anything else, e.g. a label's page, is left to the search fallback.
      */
-    private fun isOnArtistsOwnPage(metadata: MusicMetadata, pageUrl: String): Boolean {
+    private fun isOnArtistsOwnPage(metadata: MusicMetadata, credit: String, pageUrl: String): Boolean {
         val host = SongNames.normalize(pageUrl.toHttpUrlOrNull()?.host?.removeSuffix(".bandcamp.com").orEmpty())
         if (host.isEmpty()) return false
-        // Without an artist there is nothing to check the page against, so leave it to the search.
-        return SongNames.artistNames(metadata.artist).any { name ->
+        // Without an artist there is nothing to check the page against, so leave it to the search. The whole credit counts
+        // too, as [SongNames.artists] has it: "Lena&Linus" and "AC/DC" are on pages named for all of it. The name must be the
+        // song's own [credit]'s too: a "DC"'s song is on no "AC/DC" page.
+        val theirs = SongNames.artists(credit)
+        return (SongNames.artistNames(metadata.artist) + metadata.artist).filter { SongNames.wholeArtist(it) in theirs }.any { name ->
             // "The" only counts as an article when it is a word of its own: not in "Thelonious".
             listOf(name, SongNames.withoutArticle(name)).map(SongNames::normalize).any { candidate ->
                 candidate.isNotEmpty() && pageSuffixes.any { suffix -> host == candidate + suffix }
@@ -867,8 +1434,9 @@ internal class ExactMatcher(
             val artist = if (isSong) details.firstOrNull().orEmpty() else details.getOrNull(1).orEmpty()
             // A song's album may say what version it is, "Song" on "… Remix".
             val album = if (isSong) details.getOrNull(1).orEmpty() else ""
-            if (isSong && !keepsRequestedRecording(recording, name, album)) return null
-            val named = if (isSong && metadata.lengthMs != null) keepNotesAfterGuests(name) else name
+            if (isSong && !keepsRequestedRecording(recording, name, album, artist)) return null
+            if (isSong && addsVersionToLiveLink(name, metadata)) return null
+            val named = if (isSong && metadata.linkLengthMs != null) keepNotesAfterGuests(name) else name
             val same = if (loose) looselyMatches(metadata, named, artist) else matches(metadata, named, artist.ifEmpty { named }, album)
             if (!same) return null
             return when (metadata.type) {
@@ -879,43 +1447,285 @@ internal class ExactMatcher(
             }
         }
         // An exact match anywhere in the results beats a close one at the top.
-        fun firstFound(loose: Boolean) = asLongAs(metadata, items.mapNotNull { item ->
-            val url = found(item, loose) ?: return@mapNotNull null
-            val row = row(item)
-            (url to row.lengthMs).takeIf { !isSong || disco.allows(row) }
-        }) { it.second }
-        firstFound(loose = false)?.let { (url, length) ->
-            val edition = if (isSong) namedLinkedEdition(metadata, items, length) else null
-            return Answer(edition?.takeIf { disco.allows(it) }?.let { watchUrl + it.id } ?: url)
-        }
-        if (loosely) firstFound(loose = true)?.let { return Answer(it.first) }
-        if (!isSong) return Answer(null)
+        fun creditOf(row: Row) = if (isSong) row.details.first() else row.details.getOrNull(1).orEmpty()
+        val matched = items.mapNotNull { item -> found(item, false)?.let { it to row(item) } }
+        // A row that could open, credited to all of the link's artist, says it's one name: then a row by a part of it is another's.
+        fun wholeIn(rows: List<Pair<String, Row>>) =
+            wholeCredit(metadata, rows.filter { fitsReleaseLength(it.second, metadata.linkLengthMs) && disco.allows(it.second) }.map { creditOf(it.second) })
+        val whole = wholeIn(matched)
+        fun named(loose: Boolean) =
+            (if (loose) items.mapNotNull { item -> found(item, true)?.let { it to row(item) } } else matched).let { rows ->
+                byWholeCredit(rows, whole ?: wholeIn(rows)) { creditOf(it.second) }
+            }
+        val exact = named(false)
+        // Only a song is looked for loosely, for a queue.
+        if (!isSong) return Answer(asLongAs(metadata, exact) { it.second.lengthMs }?.first)
+        val direct = chooseDirectSong(exact, metadata, disco)
+        // Unsure of the row, the link's length is held to the one main opened: the first as long as the link.
+        val nearest = direct ?: asLongAs(metadata, exact.filter { disco.allows(it.second) }) { it.second.lengthMs }
+        val edition = namedLinkedEdition(metadata, items, nearest?.second?.lengthMs)
+        if (edition != null && disco.allows(edition)) return Answer(watchUrl + edition.id)
+        if (direct != null) return Answer(direct.first)
+        if (loosely) chooseDirectSong(named(true), metadata, disco)?.let { return Answer(it.first) }
         // Not there by its name, it may be by another, e.g. in Japanese, or only as a video, e.g. one
         // never released, or only put up by others, as The Blue Hearts' are.
         val (videos, names) = coroutineScope {
             val videos = async { searchVideosOnYouTubeMusic(metadata) }
-            val names = async { namesOf(metadata) }
+            val names = async { namesOf(metadata, whole) }
             videos.await() to names.await()
         }
         val rows = items.map(::row)
-        val videoRows = videos.map(::row)
-        val named = rows.firstOrNull { isTheSong(it, names) && keepsRequestedRecording(recording, it) && !isAnotherTake(it, names) && disco.allows(it) }
-        val abroad = rows.filter { isTheSongInAnotherScript(it, names) && keepsRerecording(recording, it.name, it.details.getOrNull(1).orEmpty()) }
-        // A row the song's name names, but that says it's a take, is the song's, not its studio recording: no row only known by its
-        // artist and length takes its place, as the song may be written otherwise, and this one is the song by name.
-        val takeNamed = named == null && rows.any { isTheSong(it, names) && keepsRequestedRecording(recording, it) }
-        val song = named?.let { linkedEditionInAnotherScript(it, abroad, names.linkedEdition)?.takeIf { row -> disco.allows(row) } ?: it }
-            ?: (videoNamesSong(metadata, abroad, videoRows, names)
-                ?: anotherScriptRecording(abroad.takeUnless { takeNamed }.orEmpty(), recording, names))?.takeIf { disco.allows(it) }
-        song?.let { return Answer(watchUrl + it.id, lasting = names.everyStore) }
-        matchingVideo(rows, videoRows, names, recording, watchUrl, disco)?.let { return it }
-        val localize = if (names.complete) null else suspend { localizedSong(metadata, items, names, recording, disco)?.let { watchUrl + it } }
+        val sourceLength = metadata.linkLengthMs
+        val ambiguous = indistinguishableCandidates(rows, sourceLength)
+        val plausible = rows.filter { row -> knownArtist(row.details.first(), names) &&
+            (names.lengthsMs.isEmpty() || row.lengthMs == null || names.lengthsMs.any { sameRecordingLength(row.lengthMs, it) }) }
+        val videoAmbiguous = indistinguishableCandidates(plausible, sourceLength)
+        val conflictingLengths = conflictingLengths(rows, names, sourceLength)
+        val listedVideos = videos.map(::row)
+        val rejectedFrontVideo = listedVideos.firstOrNull()?.let { namesVideoSource(it, names) && videoNamesDifferentRecording(it, names) } == true
+        val linkedVideoLength = sourceLength ?: names.primaryEdition?.lengthMs ?: names.lengthsMs.firstOrNull()
+        val videoRows = listedVideos.filter { video ->
+            val fitsLength = conflictingLengths.isEmpty() || knownVideoFitsSource(video, names, sourceLength, conflictingLengths)
+            val fitsAmbiguity = videoAmbiguous.isEmpty() || safeVideoBesideAmbiguousSongs(video, metadata, names)
+            val fitsRecording = !tooShortToBeTheSong(video, names) && (!rejectedFrontVideo || fitsReleaseLength(video, linkedVideoLength))
+            fitsLength && fitsAmbiguity && fitsRecording
+        }
+        val appleSong = appleSongRow(rows, names, metadata, recording, disco)
+        val initialSong = songRow(metadata, rows, videoRows, names, recording, appleSong, disco)
+        if (names.appleFound) {
+            appleSong?.let { return Answer(watchUrl + it.id, lasting = names.everyStore) }
+            if (initialSong == null) {
+                fun eligibleVideo(row: Row) = isTheSongsVideo(row, names) && (names.complete || isOwnVideo(row, names)) &&
+                    keepsRequestedRecording(recording, row, video = true) && disco.allows(row, video = true)
+                val first = videoRows.firstOrNull(::eligibleVideo)
+                videoRows.firstOrNull {
+                    (!names.everyStore || !appleNamedArtist(metadata, names)) && eligibleVideo(it) && isOwnVideo(it, names) &&
+                        (it === first || first != null && sameVideoRecording(first, it, metadata, names))
+                }?.let { return Answer(watchUrl + it.id, lasting = names.everyStore) }
+            }
+        }
+        val resolved = resolveNamesAndCandidate(metadata, rows, videoRows, names, recording, watchUrl, disco)
+        resolved.first?.let { return it }
+        val available = resolved.second
+        val song = if (available.lengthsMs == names.lengthsMs && available.deezerNames.isEmpty() && available.rejectedCandidates.isEmpty()) {
+            initialSong
+        } else {
+            songRow(metadata, rows, videoRows, available, recording, appleSong, disco)
+        }
+        song?.let { return Answer(watchUrl + it.id, lasting = available.everyStore) }
+        // A song row nothing told apart from its like still comes before a video.
+        plainRecording(metadata, exact.map { it.second }, rows, available, recording, disco)
+            ?.let { return Answer(watchUrl + it.id, lasting = available.everyStore) }
+        matchingVideo(metadata, rows, videoRows, available, recording, watchUrl, disco)?.let { return it }
+        namedFallback(exact, rows, listedVideos, available, metadata, disco)?.let { return Answer(it.first, lasting = available.everyStore) }
+        val localize = if (available.complete) null else suspend {
+            localizedSong(metadata, items, available, recording, disco)?.let { watchUrl + it }
+        }
         // Last, the songs, then the videos, are picked from, each asked about apart.
-        return Answer(
-            null, ToPick(metadata, playable(items).take(PICK_FROM), playable(videos).take(PICK_FROM), watchUrl, names.lengthsMs),
-            final = names.complete, lasting = names.everyStore, localizedUrl = localize
-        )
+        val videoNamesAnotherRecording = listedVideos.any { namesVideoSource(it, available) && videoNamesDifferentRecording(it, available) }
+        val otherTakes = rows.filter { pickerNamesDifferentSongTake(it, available) }.toSet()
+        val pickableSongs = rows.mapNotNull { row ->
+            row.id?.takeIf { id -> id !in available.rejectedCandidates && fitsReleaseLength(row, sourceLength) &&
+                pickerMayKnowSong(row, metadata, available, candidateName(row) in ambiguous) &&
+                row !in otherTakes &&
+                (!videoNamesAnotherRecording || namedPickerSong(row, available)) &&
+                (conflictingLengths.isEmpty() || namesTitleInRow(row, available)) }
+        }.toSet()
+        val namedVideos = listedVideos.filter { ambiguous.isNotEmpty() && videoTitleMatches(it.name, available) }
+        return Answer(null, ToPick(metadata, rows.filter { it.id != null }.take(PICK_FROM),
+            namedVideos.ifEmpty { listedVideos }.filter { it.id != null }.take(PICK_FROM), watchUrl, available, pickableSongs, conflictingLengths,
+            videoNamesAnotherRecording),
+            final = available.complete, lasting = available.everyStore, localizedUrl = localize)
     }
+
+    /**
+     * The song's rows that nothing told apart, e.g. the album's and a collection's: one still opens, as the first did
+     * before. A take the link doesn't say is left out, by its title or its album. Then the row on the link's album, or
+     * on a store's, that's as long as the link picks, then the link's album alone, then the link's length, then the order.
+     */
+    private fun plainRecording(
+        metadata: MusicMetadata, exact: List<Row>, rows: List<Row>, names: Names, recording: RequestedRecording, disco: DiscoRequest
+    ): Row? {
+        val sourceLength = metadata.linkLengthMs
+        // A row known only by a store's name for the song has no title of the link's to go by, so its length is held closer.
+        val known = rows.filter { isTheSong(it, names) && keepsRequestedRecording(recording, it) && !isAnotherTake(it, names) && fitsSource(it, sourceLength) }
+        val named = exact.ifEmpty { known }
+        val fitting = named.filter { it.id != null && it.id !in names.rejectedCandidates && fitsReleaseLength(it, sourceLength) && disco.allows(it) }
+        val group = fitting.groupBy(::candidateName).values.firstOrNull() ?: return null
+        val plain = withoutOtherTakes(group, metadata, names)
+        // Names a store didn't finish prove no row by its place in the list: there, only an album picks.
+        val listed = plain.takeIf { exact.isNotEmpty() || names.complete }.orEmpty()
+        val first = pickedByAlbum(plain, metadata, names) ?: nearest(listed, sourceLength, saysLive(metadata.title)) ?: return null
+        return sourceEdition(plain.filter { it.name == first.name && it.details == first.details }, names.sourceExplicit)
+    }
+
+    /** [group] without the takes the link doesn't say: the live rows of a studio link, the studio rows of a live one. */
+    private fun withoutOtherTakes(group: List<Row>, metadata: MusicMetadata, names: Names): List<Row> {
+        val live = saysLive(metadata.title) || names.linkedEdition?.live == true || liveRelease(metadata.album.orEmpty(), metadata.title, metadata.artist)
+        fun another(row: Row) = if (live) anotherVersionThanLiveLink(row.name, metadata) else pickerNamesDifferentSongTake(row, names)
+        return group.filter { rowIsLive(it) == live && !another(it) }
+    }
+
+    /** A live link's rows are live: only a version the link doesn't say itself, "Song (Live Remix)", is another. */
+    private fun anotherVersionThanLiveLink(name: String, metadata: MusicMetadata): Boolean =
+        !Takes.saysAnotherVersionThanLive(metadata.title) && Takes.saysAnotherVersionThanLive(name)
+
+    /** [name] is another version than the live take a live link names, so no row of the link's live take. */
+    private fun addsVersionToLiveLink(name: String, metadata: MusicMetadata): Boolean =
+        saysLive(metadata.title) && anotherVersionThanLiveLink(name, metadata)
+
+    private fun asLongAsLink(row: Row, sourceLength: Long?) = sourceLength == null || sameRecordingLength(row.lengthMs, sourceLength)
+
+    private fun nearest(rows: List<Row>, sourceLength: Long?, live: Boolean): Row? {
+        val fitting = rows.filter { asLongAsLink(it, sourceLength) }.ifEmpty { rows }
+        // A live title identifies a take, not which of two equally plausible live releases has it.
+        if (live && fitting.map(Row::id).distinct().size > 1 &&
+            fitting.map { SongNames.normalize(it.details.getOrNull(1).orEmpty()) }.distinct().size > 1
+        ) return null
+        return fitting.firstOrNull()
+    }
+
+    /**
+     * The row on the link's album, or on a store's, as it's named and then without its "(2019 Remaster)". A store's album
+     * only picks a row as long as the link; the link's own picks one a few seconds off too.
+     */
+    private fun pickedByAlbum(plain: List<Row>, metadata: MusicMetadata, names: Names): Row? {
+        val linkAlbums = listOfNotNull(metadata.album).filter(String::isNotBlank)
+        fun onAlbum(albums: List<String>, anyLength: Boolean) = listOf<(String) -> String>({ it }, SongNames::withoutEditionTag).firstNotNullOfOrNull { named ->
+            albums.firstNotNullOfOrNull { album -> plain.firstOrNull { row ->
+                (anyLength || asLongAsLink(row, metadata.linkLengthMs)) &&
+                    sameAlbum(named(row.details.getOrNull(1).orEmpty()), named(album))
+            } }
+        }
+        return onAlbum(linkAlbums + listOfNotNull(names.corroboratingAlbum, names.editionAlbum), false) ?: onAlbum(linkAlbums, true)
+    }
+
+    /**
+     * The first row of the song's exact name when none is as long as the link, as main opened: a radio edit's link
+     * finds only the album's take. A duration is no edition name, but a live recording is another: not when the link
+     * or the catalog's edition as long as it says live and the row doesn't, or the other way round; nor when the
+     * artist's live take of the song is as long as the link, and so is the link's take. Nor a row whose own video, the
+     * same ID, says it's a disco take, as YouTube Music can leave the note off the song's row.
+     */
+    private fun namedFallback(
+        exact: List<Pair<String, Row>>, rows: List<Row>, videos: List<Row>, names: Names, metadata: MusicMetadata, disco: DiscoRequest
+    ): Pair<String, Row>? {
+        val sourceLength = metadata.linkLengthMs ?: return null
+        if (exact.any { fitsReleaseLength(it.second, sourceLength) }) return null
+        val catalog = names.linkedEdition ?: names.primaryEdition?.takeIf { sameRecordingLength(sourceLength, it.lengthMs) }
+        val live = saysLive(metadata.title) || catalog?.live == true
+        val artists = exact.map { it.second.details.first() }.toSet()
+        if (rows.any { row -> row.details.first() in artists && otherTakeFits(row, live, sourceLength, metadata.title) }) return null
+        return exact.firstOrNull { disco.allows(it.second) && !disco.markedAsVideo(it.second, videos) && rowIsLive(it.second) == live }
+    }
+
+    /** The song's other take, live where the link's isn't or the other way round, as long as the link. */
+    private fun otherTakeFits(row: Row, live: Boolean, sourceLength: Long, title: String) =
+        rowIsLive(row) != live && fitsReleaseLength(row, sourceLength) && onlyLiveTakeOf(row, title)
+
+    /** The song's name with a live note and nothing else: no remix, no re-recording, as "Song - Live" is. */
+    private fun onlyLiveTakeOf(row: Row, title: String): Boolean {
+        val album = row.details.getOrNull(1).orEmpty()
+        val bare = SongNames.bareTitle(row.name)
+        val notes = SongNames.normalize(row.name + album)
+        // A live remaster on an unmarked album does not rule out the named fallback. Its length also belongs to another edition.
+        val remasteredLiveEdition = rowIsLive(row) && !liveAlbum(album, row.name, row.details.first()) && SongNames.words(row.name.removePrefix(bare)).any { it in remasterLabels }
+        return SongNames.same(bare, title) && !remasteredLiveEdition && !Takes.saysAnotherVersionBesidesLive(row.name) &&
+            rerecordingLabels.none { it in notes }
+    }
+
+    private fun pickerMayKnowSong(row: Row, metadata: MusicMetadata, names: Names, ambiguous: Boolean): Boolean {
+        val artist = row.details.first()
+        val mightNameArtist = knownArtist(artist, names) || namedInAnotherScript(artist) || namedInAnotherScript(metadata.artist)
+        if (!mightNameArtist && !(saysLive(metadata.title) && rowIsLive(row))) return false
+        if (requestedRecording(metadata.title).part == null && numberedPartBeforeNotes(row.name) != null) return false
+        if (names.linkedEdition?.let { it.live != rowIsLive(row) } == true) return false
+        return !ambiguous || namesTitleInRow(row, names) && !rowIsLive(row)
+    }
+
+    private fun pickerNamesDifferentSongTake(row: Row, names: Names): Boolean {
+        val album = row.details.getOrNull(1).orEmpty()
+        if (videoNamesDifferentEdition(row.name, names) || unexpectedPart(listOf(row.name), names)) return true
+        if (karaokeAlbum(album) && names.titles.none { karaokeAlbum(it) }) return true
+        val takes = pickedVideoTakes(row.name, names) + setOfNotNull(Takes.Take.LIVE.takeIf { liveAlbum(album, row.name, row.details.first()) })
+        return takes.any { take ->
+            // "Quiet Rooms (Unplugged)" names a live take too: Takes reads "Unplugged" as another take, and as how a live one was played.
+            val catalogNamesThisTake = (Takes.Take.LIVE in names.takesOnAlbum || Takes.saysLiveOnAlbum(album)) &&
+                names.corroboratingAlbum == SongNames.normalize(album)
+            names.titles.none { namesTake(it, take) } && (take != Takes.Take.LIVE || names.linkedEdition?.live != true && !catalogNamesThisTake)
+        }
+    }
+
+    private fun namedPickerSong(row: Row, names: Names): Boolean {
+        if (namesTitleInRow(row, names) || isTheSong(row, names)) return true
+        if (!knownArtist(row.details.first(), names)) return false
+        val title = SongNames.bareTitle(row.name).inHiragana(true)
+        return names.titles.any { SongNames.same(it.inHiragana(true), title) }
+    }
+
+    private fun karaokeAlbum(title: String): Boolean = "karaoke" in SongNames.words(title)
+
+    private fun unexpectedPart(titles: List<String>, names: Names): Boolean =
+        titles.any { numberedPartBeforeNotes(it) != null } && names.titles.none { numberedPartBeforeNotes(it) != null }
+
+    private fun conflictingLengths(rows: List<Row>, names: Names, sourceLength: Long?): List<Long> =
+        rows.filter { row -> disprovesSongLength(row, names, sourceLength) ||
+            anotherScriptSong(row, names) && !fitsSource(row, sourceLength) }.mapNotNull(Row::lengthMs)
+
+    private fun disprovesSongLength(row: Row, names: Names, sourceLength: Long?): Boolean =
+        row.id != null && !fitsReleaseLength(row, sourceLength) && knownArtist(row.details.first(), names) &&
+            names.titles.any { SongNames.same(it, row.name) || SongNames.same(it, SongNames.bareTitle(row.name)) }
+
+    private fun knownVideoFitsSource(row: Row, names: Names, sourceLength: Long?, rejectedLengths: List<Long>): Boolean {
+        val length = row.lengthMs ?: return false
+        if (videoNamesDifferentEdition(row.name, names)) return false
+        if (names.lengthsMs.isNotEmpty() && !sameLength(row, names)) return false
+        val own = isOwnVideo(row, names)
+        if (own && names.appleFound && videoRecordingTitle(row.name, names) == SongNames.normalize(names.requestedTitle)) return true
+        if (sourceLength == null || kotlin.math.abs(length - sourceLength) > SAME_LENGTH_MS) return false
+        val named = videoTitleMatches(row.name, names, allowAlias = true) || own && explicitlyNamedVideo(row, names)
+        return named && (own || rejectedLengths.none { sameRecordingLength(length, it) })
+    }
+
+    /**
+     * The first title and credit that fits decides, as main's first row did. A later credit, as a collaboration's
+     * version, is another recording: an unclear first one goes on to the catalogs, never to it.
+     */
+    private suspend fun chooseDirectSong(named: List<Pair<String, Row>>, metadata: MusicMetadata, disco: DiscoRequest): Pair<String, Row>? {
+        val sourceLength = metadata.linkLengthMs
+        val fitting = named.filter { (_, row) -> fitsReleaseLength(row, sourceLength) && disco.allows(row) }
+        val group = fitting.groupBy { candidateName(it.second) }.values.firstOrNull() ?: return null
+        val rows = group.map { it.second }
+        fun chosen(explicit: Boolean?) = chooseNamedRecording(rows, metadata.album, metadata.title, disco, explicit)
+        val first = chosen(null) ?: return null
+        // Apple is asked only when the badge alone tells the explicit and the clean edition apart.
+        val row = if (chosen(true) === chosen(false)) first else chosen(sourceExplicitness(metadata))
+        return group.first { it.second === row }
+    }
+
+    /**
+     * Whether the link's edition is explicit, by Apple's editions of the song as long as the link: null when Apple has
+     * both, can't say or doesn't answer in time, and then YouTube Music's first row opens, as on main.
+     */
+    private suspend fun sourceExplicitness(metadata: MusicMetadata): Boolean? {
+        val found = withTimeoutOrNull(explicitWaitMs) { appleSong(metadata, Asked(), mutableMapOf(), wholeCredit = null) } ?: return null
+        return explicitness(metadata, found.editions)
+    }
+
+    private fun explicitness(metadata: MusicMetadata, editions: List<JSONObject>): Boolean? {
+        val length = metadata.linkLengthMs
+        return editions.filter { edition ->
+            matches(metadata, edition.optString("trackName"), edition.optString("artistName")) &&
+                (length == null || sameRecordingLength(edition.optLong("trackTimeMillis"), length))
+        }.mapNotNull { EXPLICITNESS[it.optString("trackExplicitness")] }.distinct().singleOrNull()
+    }
+
+    /** A displayed second is rounded, unlike the source duration. An untimed row remains possible. */
+    private fun fitsSource(row: Row, sourceLength: Long?): Boolean =
+        sourceLength == null || row.lengthMs == null || sameRecordingLength(row.lengthMs, ((sourceLength + 500) / 1000) * 1000)
+
+    private fun fitsReleaseLength(row: Row, sourceLength: Long?): Boolean =
+        sourceLength == null || row.lengthMs == null || kotlin.math.abs(row.lengthMs - sourceLength) <= SAME_LENGTH_MS
 
     /**
      * When a store couldn't name the artist, ask YouTube Music how it credits its own song. The same song ID
@@ -947,7 +1757,7 @@ internal class ExactMatcher(
     }
 
     private fun fitsLocalizedSong(row: Row, metadata: MusicMetadata, names: Names, recording: RequestedRecording): Boolean {
-        val length = metadata.lengthMs?.takeIf { it > 0 }
+        val length = metadata.linkLengthMs
         val fitsLength = length?.let { sameRecordingLength(row.lengthMs, it) } ?: sameLength(row, names)
         if (!fitsLength) return false
         val album = row.details.getOrNull(1).orEmpty()
@@ -981,13 +1791,375 @@ internal class ExactMatcher(
         return credit in listOf("$english ($native)", "$native ($english)", "$english $native", "$native $english")
     }
 
-    private fun matchingVideo(songs: List<Row>, videos: List<Row>, names: Names, recording: RequestedRecording, watchUrl: String, disco: DiscoRequest): Answer? {
+    private fun safeVideoBesideAmbiguousSongs(video: Row, metadata: MusicMetadata, names: Names): Boolean {
+        val lengths = listOfNotNull(metadata.linkLengthMs).ifEmpty { names.lengthsMs }
+        val length = video.lengthMs ?: return false
+        val title = videoRecordingTitle(video.name, names)
+        return names.titles.any { SongNames.normalize(it) == title } && !isAnotherVideoVersion(video.name, names) &&
+            lengths.any { sameRecordingLength(length, it) }
+    }
+
+    private suspend fun resolveNamesAndCandidate(
+        metadata: MusicMetadata, rows: List<Row>, videos: List<Row>, names: Names, recording: RequestedRecording, watchUrl: String, disco: DiscoRequest
+    ): Pair<Answer?, Names> = coroutineScope {
+        val deezerNames = names.copyForDeezer()
+        val apple = async { appleProvedCandidate(metadata, rows, names, recording, disco) }
+        val deezer = async { deezerNames.also {
+            val ambiguous = indistinguishableCandidates(rows, metadata.linkLengthMs).isNotEmpty()
+            addDeezerNames(metadata, it, rows.any { row -> row.id != null && row.lengthMs != null }, ambiguous)
+        } }
+        select {
+            apple.onAwait { proved ->
+                if (proved != null) {
+                    deezer.cancel()
+                    Answer(watchUrl + proved.id, lasting = names.everyStore) to names
+                } else {
+                    val available = deezer.await()
+                    mergeAppleEvidence(names, available)
+                    null to available
+                }
+            }
+            deezer.onAwait { available ->
+                val named = deezerSongRow(metadata, rows, available, recording, disco)
+                val fallback = named?.let { Answer(watchUrl + it.id) } ?: matchingVideo(metadata, rows, videos, available, recording, watchUrl, disco)
+                if (fallback?.url != null && !apple.isCompleted) {
+                    waitForAppleOrFallback(apple, fallback, names, available, watchUrl)
+                } else {
+                    val proved = apple.await()
+                    mergeAppleEvidence(names, available)
+                    proved?.let { Answer(watchUrl + it.id, lasting = names.everyStore) } to available
+                }
+            }
+        }
+    }
+
+    private suspend fun waitForAppleOrFallback(
+        apple: Deferred<Row?>, fallback: Answer, names: Names, available: Names, watchUrl: String
+    ): Pair<Answer?, Names> {
+        // Give an in-flight Apple proof a short chance to outrank this provisional answer.
+        val proved = withTimeoutOrNull(appleProofWaitMs) { apple.await() }
+        if (proved != null) return Answer(watchUrl + proved.id, lasting = names.everyStore) to names
+        if (apple.isCompleted) {
+            mergeAppleEvidence(names, available)
+            return null to available
+        }
+        apple.cancel()
+        return Answer(fallback.url, lasting = false, waitForNames = fallback.waitForNames, artistVideo = fallback.artistVideo) to available
+    }
+
+    private fun mergeAppleEvidence(names: Names, available: Names) {
+        if (!names.complete) available.complete = false
+        available.rejectedCandidates.addAll(names.rejectedCandidates)
+    }
+
+    private fun sameVideoRecording(first: Row, candidate: Row, metadata: MusicMetadata, names: Names): Boolean {
+        val firstTitle = videoRecordingTitle(first.name, names)
+        val candidateTitle = videoRecordingTitle(candidate.name, names)
+        val knownTitles = names.titles.map(SongNames::normalize).toSet()
+        val wanted = metadata.linkLengthMs?.let(::listOf) ?: names.lengthsMs
+        return sameVideoEvidence(firstTitle, candidateTitle, knownTitles, first.lengthMs, candidate.lengthMs, wanted)
+    }
+
+    /** Strip only a whole known artist's prefix; keep recording and language labels in the title. */
+    private fun videoRecordingTitle(title: String, names: Names): String {
+        val known = names.artists.map(SongNames::normalize).filter(String::isNotEmpty).toSet()
+        fun artistBefore(at: Int) = SongNames.normalize(title.substring(0, at)) in known
+        title.indexOfFirst { it == '「' || it == '『' }.takeIf { it != -1 }?.takeIf(::artistBefore)?.let { open ->
+            val close = title.indexOf(if (title[open] == '「') '」' else '』', open + 1)
+            if (close != -1) {
+                val after = title.substring(close + 1)
+                val suffix = after.takeUnless { presentationVideoSuffix(it) }.orEmpty()
+                return SongNames.normalize(title.substring(open + 1, close) + suffix)
+            }
+        }
+        val dash = title.indices.firstOrNull { title[it] in "-–—" && artistBefore(it) }
+        if (dash != null) return SongNames.normalize(title.substring(dash + 1))
+        title.indexOf(" MV ", ignoreCase = true).takeIf { it != -1 }?.takeIf(::artistBefore)?.let { mv ->
+            return SongNames.normalize(title.substring(mv + 4))
+        }
+        return SongNames.normalize(title)
+    }
+
+    private fun presentationVideoSuffix(after: String): Boolean {
+        val normalized = SongNames.normalize(after)
+        return normalized in PRESENTATION_VIDEO_SUFFIXES
+    }
+
+    private fun appleSongRow(rows: List<Row>, names: Names, metadata: MusicMetadata, recording: RequestedRecording, disco: DiscoRequest): Row? {
+        val matching = rows.filter { appleSongCandidate(it, names, metadata, recording) }
+        val first = matching.firstOrNull() ?: return null
+        val sourceLength = metadata.linkLengthMs
+        val sameName = matching.filter { candidateName(it) == candidateName(first) && disco.allows(it) &&
+            fitsNamedSong(it, metadata, names, sourceLength) }
+        val abroad = rows.filter { isTheSongInAnotherScript(it, names) && keepsRerecording(recording, it.name, it.details.getOrNull(1).orEmpty()) }
+        val base = sameName.firstOrNull() ?: first
+        val edition = linkedEditionInAnotherScript(base, abroad, names.linkedEdition)?.takeIf { disco.allows(it) }
+        val named = chooseNamedRecording(sameName, metadata.album ?: names.corroboratingAlbum, metadata.title, disco, names.sourceExplicit)
+            .takeUnless { anotherIsAsLong(it, sameName, metadata) }
+        return edition ?: named
+            ?: equivalentAlbumReleases(sameName, names, recording.live).singleOrNull()
+    }
+
+    /** A row of the song Apple names, of the recording the link asks for, and no other take or version of it. */
+    private fun appleSongCandidate(row: Row, names: Names, metadata: MusicMetadata, recording: RequestedRecording): Boolean =
+        isTheSong(row, names) && keepsRequestedRecording(recording, row) && !isAnotherTake(row, names) && !addsVersionToLiveLink(row.name, metadata)
+
+    /** A store's album, not the link's own, picks no row seconds off the link while another row is as long as it. */
+    private fun anotherIsAsLong(row: Row?, rows: List<Row>, metadata: MusicMetadata): Boolean {
+        val sourceLength = metadata.linkLengthMs?.takeIf { metadata.album == null } ?: return false
+        return !sameRecordingLength(row?.lengthMs, sourceLength) && rows.any { sameRecordingLength(it.lengthMs, sourceLength) }
+    }
+
+    private fun fitsNamedSong(row: Row, metadata: MusicMetadata, names: Names, sourceLength: Long?): Boolean {
+        names.linkedEdition?.let { return fitsLinkedEdition(row, it) }
+        return fitsReleaseLength(row, sourceLength) || appleNamedArtist(metadata, names) && SongNames.same(metadata.title, row.name)
+    }
+
+    private fun fitsLinkedEdition(row: Row, edition: LinkedEdition): Boolean {
+        val length = row.lengthMs ?: return !rowIsLive(row) || edition.live
+        return rowIsLive(row) == edition.live && sameRecordingLength(length, edition.lengthMs)
+    }
+
+    private fun chooseNamedRecording(rows: List<Row>, album: String?, requestedTitle: String, disco: DiscoRequest, explicit: Boolean?): Row? {
+        val first = rows.firstOrNull() ?: return null
+        if (rows.any { disco.marked(it) }) {
+            return if (disco.named) rows.first { disco.marked(it) } else disco.unmarkedAsLong(rows) ?: first
+        }
+        val edition = sourceEdition(rows, explicit)
+        if (sameDisplayedRows(rows)) return edition
+        val namedAlbum = album?.takeIf(String::isNotBlank)?.let { name ->
+            rows.singleOrNull { sameAlbum(it.details.getOrNull(1).orEmpty(), name) }
+        }
+        if (namedAlbum != null) return namedAlbum
+        if (saysLive(requestedTitle)) return rows.singleOrNull(::rowIsLive)
+        val length = first.lengthMs ?: return null
+        // A different release may carry the same studio recording. A version or time disagreement is evidence against that.
+        return edition.takeIf {
+            SongNames.same(requestedTitle, first.name) && rows.all { row ->
+                sameRecordingLength(row.lengthMs, length) && !rowIsLive(row) && !saysTake(row.name) && !saysTake(row.details.getOrNull(1).orEmpty())
+            }
+        }
+    }
+
+    /** A store can connect a row's own name to the song by the same recording ID. */
+    private suspend fun appleProvedCandidate(metadata: MusicMetadata, rows: List<Row>, names: Names, recording: RequestedRecording, disco: DiscoRequest): Row? {
+        if (names.appleIds.isEmpty()) return null
+        val candidates = rows.filter { offersAppleProof(it, metadata, names, recording) }.groupBy(::candidateName).values
+            .mapNotNull { group -> sourceEdition(group, names.sourceExplicit).takeIf { sameDisplayedRows(group) } }.take(2)
+        return coroutineScope {
+            val answers = Channel<Pair<Row?, Boolean>>(Channel.UNLIMITED)
+            val searches = candidates.map { candidate -> launch { answers.send(safeAppleCandidateProof(candidate, names)) } }
+            repeat(searches.size) {
+                val (proved, failed) = answers.receive()
+                if (failed) names.complete = false
+                if (proved != null && disco.allows(proved)) {
+                    searches.forEach { it.cancel() }
+                    return@coroutineScope proved
+                }
+            }
+            null
+        }
+    }
+
+    private fun offersAppleProof(row: Row, metadata: MusicMetadata, names: Names, recording: RequestedRecording): Boolean {
+        if (row.id == null || row.lengthMs == null || names.lengthsMs.none { sameRecordingLength(row.lengthMs, it) }) return false
+        if (!fitsSource(row, metadata.linkLengthMs) || !namedInAnotherScript(row.name) || isAnotherTake(row, names)) return false
+        return keepsRequestedRecording(recording, row) &&
+            !SongNames.saysAnotherVersion(row.name, metadata.title, metadata.artist) &&
+            !SongNames.saysAnotherVersion(row.details.getOrNull(1).orEmpty(), metadata.title, metadata.artist)
+    }
+
+    private suspend fun safeAppleCandidateProof(candidate: Row, names: Names): Pair<Row?, Boolean> = try {
+        appleCandidateProof(candidate, names)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        // A broken candidate response must not cancel evidence from another store.
+        null to true
+    }
+
+    private suspend fun appleCandidateProof(candidate: Row, names: Names): Pair<Row?, Boolean> {
+        val artist = candidate.details.first()
+        val wanted = MusicMetadata(candidate.name, artist, lengthMs = candidate.lengthMs)
+        val store = SongNames.homeStore(candidate.name + artist) ?: return null to false
+        val asked = Asked()
+        val answer = appleSong(wanted, store, asked, mutableMapOf())
+        val matching = answer?.editions.orEmpty().filter { edition ->
+            matches(wanted, edition.optString("trackName"), edition.optString("artistName")) &&
+                sameRecordingLength(candidate.lengthMs, edition.optLong("trackTimeMillis"))
+        }
+        val source = matching.any { it.optLong("trackId") in names.appleIds }
+        val conflictingTake = matching.any { edition ->
+            edition.optLong("trackId") !in names.appleIds &&
+                SongNames.saysAnotherVersion(edition.optString("collectionName"), wanted.title, wanted.artist)
+        }
+        if (conflictingTake) candidate.id?.let(names.rejectedCandidates::add)
+        val proved = candidate.takeIf { source && !conflictingTake }
+        return proved to asked.failed
+    }
+
+    private fun songRow(metadata: MusicMetadata, rows: List<Row>, videos: List<Row>, names: Names, recording: RequestedRecording, appleSong: Row?, disco: DiscoRequest): Row? {
+        // An Apple-proved row wins even when a Deezer-only row comes first.
+        appleSong?.let { return it }
+        val abroad = rowsBesideAnArtistVideo(rows, videos, names, recording, metadata)
+        val named = deezerSongRow(metadata, rows, names, recording, disco)
+        if (named != null) return named
+        abroad.singleOrNull { disco.allows(it) && catalogParenthesizedName(it, names) }?.let { return it }
+        abroad.singleOrNull { disco.allows(it) && repeatsSourceTitle(it.name, metadata.title) }?.let { return it }
+        val shorterList = abroad.takeUnless { hasNamedTake(rows, names, recording) }.orEmpty()
+        return (videoNamesSong(metadata, abroad, videos, names) ?: anotherScriptRecording(shorterList, recording, names))?.takeIf { disco.allows(it) }
+    }
+
+    private fun rowsBesideAnArtistVideo(
+        rows: List<Row>, videos: List<Row>, names: Names, recording: RequestedRecording, metadata: MusicMetadata
+    ): List<Row> {
+        val ownVideo = videos.any { isOwnVideo(it, names) && safeVideoBesideAmbiguousSongs(it, metadata, names) &&
+            keepsRequestedRecording(recording, it, video = true) }
+        val ambiguous = indistinguishableCandidates(rows, metadata.linkLengthMs)
+        return anotherScriptRows(rows, names, recording, metadata).filter { row ->
+            !ownVideo || namesTitleInRow(row, names) || candidateName(row) !in ambiguous
+        }
+    }
+
+    private fun hasNamedTake(rows: List<Row>, names: Names, recording: RequestedRecording): Boolean =
+        // A row the song's name names, but that says it's a take, is the song's, not its studio recording: no row only known by its
+        // artist and length takes its place, as the song may be written otherwise, and this one is the song by name.
+        rows.any { (isTheSong(it, names) || isDeezerSong(it, names)) && keepsRequestedRecording(recording, it) }
+
+    private fun candidateName(row: Row) = row.candidateName
+
+    private fun deezerSongRow(metadata: MusicMetadata, rows: List<Row>, names: Names, recording: RequestedRecording, disco: DiscoRequest): Row? {
+        val ambiguous = indistinguishableCandidates(rows, metadata.linkLengthMs)
+        val eligible = rows.filter { isDeezerSong(it, names) && keepsRequestedRecording(recording, it) && !isAnotherTake(it, names) &&
+            !SongNames.saysAnotherVersion(it.name, metadata.title, metadata.artist) &&
+            !SongNames.saysAnotherVersion(it.details.getOrNull(1).orEmpty(), metadata.title, metadata.artist) }
+        val byAlbum = eligible.filter { row -> names.deezerNames.any { name ->
+            name.album.isNotBlank() && SongNames.same(name.album, row.details.getOrNull(1).orEmpty())
+        } }.groupBy(::candidateName).mapNotNull { (name, group) -> group.singleOrNull()?.let { name to it.id } }.toMap()
+        // A row that credits someone more than the link does, "Artist, Rapper", is their version when another row doesn't.
+        val credited = maxOf(eligible.minOfOrNull { SongNames.artists(it.details.first()).size } ?: 0, SongNames.artists(metadata.artist).size)
+        return eligible.firstOrNull { disco.allows(it) && SongNames.artists(it.details.first()).size <= credited &&
+            (candidateName(it) !in ambiguous || byAlbum[candidateName(it)] == it.id) }
+    }
+
+    /** An explicit and a clean edition are one recording: the link's badge picks, or else the first. */
+    private fun sourceEdition(rows: List<Row>, explicit: Boolean?) = rows.firstOrNull { it.explicit == explicit } ?: rows.first()
+
+    /** The same name and second line. An explicit and a clean edition of one recording differ only by the badge. */
+    private fun sameDisplayedRows(rows: List<Row>) = rows.map { it.name to it.details }.distinct().size == 1
+
+    private fun anotherScriptRows(rows: List<Row>, names: Names, recording: RequestedRecording, metadata: MusicMetadata): List<Row> {
+        val sourceLength = metadata.linkLengthMs
+        val sameArtist = rows.filter { knownArtist(it.details.first(), names) }
+        val plausible = sameArtist.filter { plausibleInAnotherScript(it, names, recording) }
+        val wantsLive = saysLive(metadata.title)
+        val ambiguityRows = if (!wantsLive && names.takesOnAlbum.isEmpty() && names.corroboratingAlbum != null) {
+            sameArtist.filterNot { isAnotherTake(it, names) }
+        } else sameArtist
+        val ambiguous = indistinguishableCandidates(ambiguityRows, sourceLength)
+        val eligible = eligibleUntranslatedRows(plausible, rows, names, sourceLength)
+        val byRelease = equivalentAlbumReleases(eligible, names, wantsLive)
+        val byRequestedLive = if (wantsLive) uniqueLiveRows(eligible) else emptySet()
+        return eligible.filter { row ->
+            val name = candidateName(row)
+            name !in ambiguous || row in byRelease || row in byRequestedLive
+        }
+    }
+
+    private fun eligibleUntranslatedRows(plausible: List<Row>, rows: List<Row>, names: Names, sourceLength: Long?): List<Row> {
+        val markedAliases = rows.filter { isAnotherTake(it, names) && Takes.saysAnotherTake(it.name, names.artists) != null }
+            .map(::candidateName).toSet()
+        return plausible.filter {
+            fitsUntranslatedSong(it, names, sourceLength) && candidateName(it) !in markedAliases &&
+                !unprovedSubstitution(it, plausible, rows, names, sourceLength)
+        }
+    }
+
+    private fun plausibleInAnotherScript(row: Row, names: Names, recording: RequestedRecording): Boolean =
+        row.id != null && row.id !in names.rejectedCandidates && isTheSongInAnotherScript(row, names) &&
+            keepsRerecording(recording, row.name, row.details.getOrNull(1).orEmpty())
+
+    private fun fitsUntranslatedSong(row: Row, names: Names, sourceLength: Long?): Boolean {
+        if (unprovedParenthesizedName(row, names)) return false
+        if (names.ambiguousSourceEdition && !namesTitleInRow(row, names)) return false
+        val edition = names.linkedEdition
+        if (edition == null) return fitsSource(row, sourceLength)
+        return fitsLinkedEdition(row, edition)
+    }
+
+    private fun unprovedParenthesizedName(row: Row, names: Names): Boolean {
+        val alias = parenthesizedAlias(row.name) ?: return false
+        if (!namedInAnotherScript(alias.first) || !SongNames.same(names.requestedTitle, alias.second)) return false
+        return !catalogParenthesizedName(row, names)
+    }
+
+    private fun catalogParenthesizedName(row: Row, names: Names): Boolean {
+        val (base, alias) = parenthesizedAlias(row.name) ?: return false
+        if (!namedInAnotherScript(base) || !SongNames.same(names.requestedTitle, alias)) return false
+        return names.titles.any { SongNames.same(it, base) } ||
+            names.appleFound && SongNames.same(row.details.getOrNull(1).orEmpty(), names.requestedTitle)
+    }
+
+    private fun uniqueLiveRows(eligible: List<Row>): Set<Row> =
+        eligible.filter(::rowIsLive).groupBy(::candidateName).values.mapNotNull { it.singleOrNull() }.toSet()
+
+    /** Keep the usual release beside a compilation when both carry the same unmarked studio take. */
+    private fun equivalentAlbumReleases(rows: List<Row>, names: Names, live: Boolean): Set<Row> {
+        if (live || !names.appleFound) return emptySet()
+        return rows.groupBy(::candidateName).values.mapNotNull { group ->
+            val primary = names.primaryEdition
+            if (primary != null && group.size > 1) {
+                val atPrimary = group.filter { fitsLinkedEdition(it, primary) }
+                if (atPrimary.size == 1 && group.any { rowIsLive(it) != primary.live }) return@mapNotNull atPrimary.first()
+            }
+            val first = group.first()
+            val length = first.lengthMs ?: return@mapNotNull null
+            if (group.none { "best" in SongNames.words(it.details.getOrNull(1).orEmpty()) }) return@mapNotNull null
+            first.takeIf { group.size > 1 && group.all { !rowIsLive(it) && it.lengthMs == length } }
+        }.toSet()
+    }
+
+    private fun unprovedSubstitution(row: Row, plausible: List<Row>, rows: List<Row>, names: Names, sourceLength: Long?): Boolean {
+        if (sourceLength == null) return false
+        val first = plausible.takeWhile { it !== row }.firstOrNull { !fitsSource(it, sourceLength) }
+        // A live take's length says nothing of the studio recording's, nor the other way round.
+        val conflict = rows.any { disprovesSongLength(it, names, sourceLength) && rowIsLive(it) == rowIsLive(row) } ||
+            first != null && candidateName(first) != candidateName(row)
+        if (!conflict) return false
+        if (namesTitleInRow(row, names) || catalogParenthesizedName(row, names) || repeatsSourceTitle(row.name, names.requestedTitle)) return false
+        val edition = names.linkedEdition
+        return edition == null || rowIsLive(row) != edition.live ||
+            first == null || !SongNames.same(SongNames.bareTitle(first.name), SongNames.bareTitle(row.name))
+    }
+
+    private fun namesTitleInRow(row: Row, names: Names): Boolean = SongNames.titleNames(row.name).any { part ->
+        names.titles.any { SongNames.same(it, part) || SongNames.same(it, SongNames.bareTitle(part)) }
+    }
+
+    /** The same Latin name twice, once with the other script and once with its reading. */
+    private fun repeatsSourceTitle(row: String, title: String): Boolean {
+        val parts = row.split(" - ", limit = 3)
+        if (parts.size != 2) return false
+        val native = parenthesizedAlias(parts.first()) ?: return false
+        val reading = parenthesizedAlias(parts.last()) ?: return false
+        if (!SongNames.same(native.first, title) || !SongNames.same(reading.first, title)) return false
+        if (!namedInAnotherScript(native.second) || !reading.second.hasLatin()) return false
+        return SongNames.same(Readings.of(listOf(native.second), Script.JAPANESE).single().typed, reading.second)
+    }
+
+
+    private fun indistinguishableCandidates(rows: List<Row>, sourceLength: Long?): Set<Pair<String, String>> = rows.filter { row ->
+        row.id != null && fitsSource(row, sourceLength)
+    }.groupBy(::candidateName).filterValues { group -> group.map(Row::id).distinct().size > 1 && !sameDisplayedRows(group) }.keys
+
+    private fun matchingVideo(metadata: MusicMetadata, songs: List<Row>, videos: List<Row>, names: Names, recording: RequestedRecording, watchUrl: String, disco: DiscoRequest): Answer? {
         val known = videos.filter { isTheSongsVideo(it, names) && keepsRequestedRecording(recording, it, video = true) }
         val matching = if (known.any { disco.allows(it, video = true) }) known else {
             videos.filter { isTheSongsVideo(it, names, allowAlias = true) && keepsRequestedRecording(recording, it, video = true) }
         }
         val first = matching.firstOrNull { disco.allows(it, video = true) } ?: return null
-        val artist = matching.firstOrNull { isOwnVideo(it, names) && disco.allows(it, video = true) }?.id?.let { watchUrl + it }
+        val artist = matching.firstOrNull { isOwnVideo(it, names) && disco.allows(it, video = true) && (it === first || sameVideoRecording(first, it, metadata, names)) }
+            ?.id?.let { watchUrl + it }
         // A later lookup can use the artist's video to replace what an outage left it with.
         if (names.everyStore) return Answer(watchUrl + first.id, artistVideo = artist)
         if (artist != null) return Answer(artist, lasting = false)
@@ -1049,52 +2221,68 @@ internal class ExactMatcher(
 
     /** The link's length can tell which recording it plays when a plain title left its recording off. */
     private fun namedLinkedEdition(metadata: MusicMetadata, items: List<JSONObject>, firstLength: Long?): Row? {
-        val link = metadata.lengthMs ?: return null
+        val link = metadata.linkLengthMs ?: return null
         if (firstLength == null || kotlin.math.abs(firstLength - link) <= SAME_LENGTH_MS || !plainLinkedTitle(metadata)) return null
         val recording = requestedRecording(metadata.title)
         return playable(items).singleOrNull {
             keepsRerecording(recording, it.name, it.details.getOrNull(1).orEmpty()) && sameRecordingLength(it.lengthMs, link) &&
                 sameArtist(metadata, it.details.first()) && SongNames.same(metadata.title, SongNames.bareTitle(it.name)) &&
-                takeSaysLive(it.name) == true && liveAlbum(it.details.getOrNull(1).orEmpty())
+                takeSaysLive(it.name) == true && liveAlbum(it.details.getOrNull(1).orEmpty(), it.name, it.details.first())
         }
     }
 
-    private fun saysLive(text: String): Boolean {
-        val title = text.trim()
-        val base = SongNames.bareTitle(title)
-        val note = title.removePrefix(base).ifEmpty { title }.trim { !it.isLetterOrDigit() }.lowercase(Locale.ROOT)
-        val quoted = title.substringAfterLast('«', "").substringBefore('»', "").trim()
-        return quoted.equals("live", ignoreCase = true) || liveAtEnd(title) || liveAtEnd(base) || note in liveLabels
-    }
+    private fun saysLive(text: String): Boolean = Takes.saysLive(text)
 
-    private fun liveAlbum(text: String): Boolean {
+    /**
+     * [text], an album of [title] by [artist], says it's a live one: by a live note, "Live at ...", an unplugged concert's
+     * name, or a live word and nothing else, as "Live" and "En Vivo" are, which is almost always a live album. Not when
+     * that word is [title]'s own name too: "Live" on "Live" is a single named after its song, in wide letters, "ＬＩＶＥ",
+     * or with a sign, "Live™", too.
+     */
+    private fun liveAlbum(text: String, title: String, artist: String): Boolean {
         val album = text.trim().lowercase(Locale.ROOT)
-        return saysLive(album) || liveAlbumStarts.any(album::startsWith)
+        return saysLive(album) || liveAlbumStarts.any(album::startsWith) || Takes.namesUnpluggedShow(album, artist) ||
+            Takes.namesOnlyLive(album) && SongNames.normalize(SongNames.narrowName(album)) != SongNames.normalize(SongNames.narrowName(SongNames.bareTitle(title)))
     }
 
-    private val liveLabels = setOf(
-        "live", "live ver", "live version", "en vivo", "ao vivo", "ライブ", "ライヴ", "ライブバージョン", "ライヴバージョン",
-        "现场版", "現場版", "라이브", "라이브버전"
-    )
-    private val liveAlbumStarts = listOf("live at ", "live in ", "live from ")
+    /** A live album as a link names it, with its edition: "Hits (Live) (2019 Remaster)". */
+    private fun liveRelease(album: String, title: String, artist: String): Boolean =
+        liveAlbum(album, title, artist) || liveAlbum(SongNames.withoutEditionTag(album), title, artist)
 
-    private fun sameRecordingLength(time: Long?, wanted: Long): Boolean =
-        time != null && kotlin.math.abs(time - wanted) <= SAME_SONG_LENGTH_MS
+    private val liveAlbumStarts = listOf("live at ", "live in ", "live from ")
 
     private fun MusicMetadata.requestsDisco(): Boolean = Takes.requestsDisco(title) || Takes.requestsDisco(album.orEmpty())
 
     /** A disco note can rule out opening its row, not using it as evidence. */
     private inner class DiscoRequest(metadata: MusicMetadata) {
-        private val named = metadata.requestsDisco()
-        private val length = metadata.lengthMs?.takeIf { it > 0 }
+        val named = metadata.requestsDisco()
+        private val length = metadata.linkLengthMs
+
+        fun marked(row: Row, video: Boolean = false): Boolean =
+            Takes.namesDisco(row.name) || !video && Takes.namesDisco(row.details.getOrNull(1).orEmpty())
 
         fun allows(row: Row, video: Boolean = false): Boolean {
             if (named) return true
-            val album = if (video) "" else row.details.getOrNull(1).orEmpty()
-            if (!Takes.namesDisco(row.name) && !Takes.namesDisco(album)) return true
+            if (!marked(row, video)) return true
             val wanted = length ?: return false
             return sameRecordingLength(row.lengthMs?.takeIf { it > 0 }, wanted)
         }
+
+        /**
+         * For a link that names no disco take, the row without the note that's nearest the link, within 3 seconds of it,
+         * over a marked one listed first; not when a marked row is nearer. Only [allows]ed rows come here, and a marked
+         * row is allowed only by the link's length, so there's always one.
+         */
+        fun unmarkedAsLong(rows: List<Row>): Row? {
+            val unmarked = rows.filterNot(::marked)
+            val wanted = length ?: return null
+            fun away(row: Row) = row.lengthMs?.let { kotlin.math.abs(it - wanted) } ?: Long.MAX_VALUE
+            val nearest = unmarked.filter { sameRecordingLength(it.lengthMs, wanted) }.minByOrNull(::away) ?: return null
+            return nearest.takeIf { rows.filter(::marked).none { away(it) < away(nearest) } }
+        }
+
+        /** A song row whose own video, the same ID on the Videos tab, says it's a disco take the link isn't. */
+        fun markedAsVideo(row: Row, videos: List<Row>): Boolean = videos.any { it.id == row.id && !allows(it, video = true) }
     }
 
     private class RequestedRecording(val live: Boolean, val part: NumberedPart?, val title: String)
@@ -1131,28 +2319,16 @@ internal class ExactMatcher(
         return NumberedPart(before.trimEnd { it.isWhitespace() || it in TitleDelimiters.OPENS }, number)
     }
 
-    private fun liveAtEnd(title: String): Boolean {
-        if (title.substringAfterLast(':', "").trim().equals("live", ignoreCase = true)) return true
-        val quoted = title.substringAfterLast('«', "")
-        if (quoted.endsWith('»') && quoted.dropLast(1).trim().equals("live", ignoreCase = true)) return true
-        val word = title.takeLastWhile { !it.isWhitespace() }
-        return when (word.lowercase(Locale.ROOT)) {
-            "ver", "ver.", "version" ->
-                title.dropLast(word.length).trimEnd().takeLastWhile { !it.isWhitespace() }.equals("live", ignoreCase = true)
-            else -> false
-        }
-    }
-
     private fun requestedRecording(title: String): RequestedRecording {
         val text = title.trim()
-        return RequestedRecording(liveAtEnd(text), numberedPart(text), SongNames.normalize(text))
+        return RequestedRecording(Takes.liveAtEnd(text), numberedPart(text), SongNames.normalize(text))
     }
 
-    private fun keepsRequestedRecording(wanted: RequestedRecording, name: String, album: String, fullName: String = name): Boolean {
+    private fun keepsRequestedRecording(wanted: RequestedRecording, name: String, album: String, artist: String, fullName: String = name): Boolean {
         val part = wanted.part?.number
         val keepsPart = part == null || part == (numberedPartBeforeNotes(name) ?: partOnAlbum(name, album))?.number
         if (!keepsRerecording(wanted, fullName, album)) return false
-        return keepsPart && (!wanted.live || saysLive(name) || liveAlbum(album))
+        return keepsPart && (!wanted.live || saysLive(name) || liveAlbum(album, name, artist))
     }
 
     private fun keepsRerecording(wanted: RequestedRecording, name: String, album: String): Boolean {
@@ -1164,8 +2340,8 @@ internal class ExactMatcher(
         numberedPartBeforeNotes(album)?.takeIf { SongNames.same(it.title, SongNames.bareTitle(name)) }
 
     private fun keepsRequestedRecording(wanted: RequestedRecording, row: Row, video: Boolean = false): Boolean =
-        if (video) SongNames.titleNames(row.name).any { keepsRequestedRecording(wanted, it, "", fullName = row.name) }
-        else keepsRequestedRecording(wanted, row.name, row.details.getOrNull(1).orEmpty())
+        if (video) SongNames.titleNames(row.name).any { keepsRequestedRecording(wanted, it, "", row.details.first(), fullName = row.name) }
+        else keepsRequestedRecording(wanted, row.name, row.details.getOrNull(1).orEmpty(), row.details.first())
 
     private fun anotherScriptRecording(rows: List<Row>, recording: RequestedRecording, names: Names): Row? {
         // A numbered song needs a known name with that part. A candidate can add a recording note after its number.
@@ -1178,7 +2354,7 @@ internal class ExactMatcher(
             val base = SongNames.bareTitle(first.name)
             return rows.singleOrNull { keepsRequestedRecording(recording, it) && SongNames.bareTitle(it.name) == base }
         }
-        return linkedEditionInAnotherScript(first, rows, names.linkedEdition) ?: first
+        return sourceEdition(rows.filter { sameDisplayedRows(listOf(first, it)) }, names.sourceExplicit)
     }
 
     /** An artist's video can name a store recording both ways, when its album and length also match. */
@@ -1210,14 +2386,15 @@ internal class ExactMatcher(
         val other = rows.singleOrNull { it !== first && SongNames.same(SongNames.bareTitle(it.name), base) } ?: return null
         if (!sameRecordingLength(other.lengthMs, edition.lengthMs)) return null
         val titleSaysLive = takeSaysLive(other.name) ?: return null
-        if ((titleSaysLive || liveAlbum(other.details.getOrNull(1).orEmpty())) != edition.live) return null
+        if ((titleSaysLive || liveAlbum(other.details.getOrNull(1).orEmpty(), other.name, other.details.first())) != edition.live) return null
         val firstMarked = rowIsLive(first) || SongNames.saysAnotherVersion(SongNames.withoutFeaturing(first.name), base, "")
         return other.takeIf { firstMarked != edition.live }
     }
 
     /** Read each note on its own so a guest credit cannot hide a later recording label. */
     private fun takeSaysLive(name: String): Boolean? {
-        val title = name.trim()
+        // A line break at the end that trimming leaves, U+0085, would stay after the bare title and hide its notes.
+        val title = name.trim { it.isWhitespace() || it.isISOControl() }
         val base = SongNames.bareTitle(title)
         if (!title.startsWith(base)) return null
         var at = base.length
@@ -1232,8 +2409,8 @@ internal class ExactMatcher(
             val note = title.substring(at, end)
             val label = note.trim { !it.isLetterOrDigit() }.lowercase(Locale.ROOT)
             when {
-                label in liveLabels -> live = true
-                bracket >= 0 && SongNames.withGuests("", note).isNotBlank() && (at + 1 until end).none { takeDash(title, it) } -> Unit
+                Takes.isLiveTag(label) && Takes.saysAnotherTake("($label)") == Takes.Take.LIVE -> live = true
+                bracket >= 0 && SongNames.withGuests("", note).isNotBlank() && (at until end).none { takeDash(title, it) } -> Unit
                 neutralTakeNote(label) -> Unit
                 else -> return null
             }
@@ -1243,7 +2420,7 @@ internal class ExactMatcher(
     }
 
     private fun takeNoteEnd(title: String, at: Int, bracket: Int): Int? {
-        if (bracket >= 0) return title.indexOf(TitleDelimiters.CLOSES[bracket], at + 1).takeIf { it >= 0 }?.plus(1)
+        if (bracket >= 0) return title.indexOf(TitleDelimiters.CLOSES[bracket], at + 1).takeIf { it != -1 }?.plus(1)
         if (!takeDash(title, at)) return null
         return (at + 1 until title.length).firstOrNull { takeDash(title, it) || title[it] in TitleDelimiters.OPENS } ?: title.length
     }
@@ -1260,27 +2437,99 @@ internal class ExactMatcher(
     private val neutralTakeLabels = setOf("mono", "stereo", "original", "album version")
     private val remasterLabels = setOf("remaster", "remastered", "remasterizado", "remasterizada")
 
-    private fun rowIsLive(row: Row): Boolean = saysLive(row.name) || liveAlbum(row.details.getOrNull(1).orEmpty())
+    private fun rowIsLive(row: Row): Boolean = saysLive(row.name) || liveAlbum(row.details.getOrNull(1).orEmpty(), row.name, row.details.first())
 
     /**
      * The one among [rows] that [pick] says the song is, each shown as "title | details". Their titles
      * are anyone's, and may say anything, so one far from all of the song's [lengthsMs] isn't taken: a few
      * seconds for a song, more for a video, which may open with more.
      */
-    private suspend fun pickedFrom(metadata: MusicMetadata, rows: List<Row>, watchUrl: String, videos: Boolean, lengthsMs: List<Long>): String? {
+    private suspend fun pickedFrom(search: ToPick, videos: Boolean): String? {
+        val metadata = search.metadata
+        val rows = if (videos) search.videos else search.songs
         val recording = requestedRecording(metadata.title)
         val disco = DiscoRequest(metadata)
         val part = recording.part
         // Keep the row numbers while omitting any names that local evidence already rules out.
         val offered = rows.map { it.takeIf { row -> disco.allows(row, video = videos) && keepsRequestedRecording(recording, row, video = videos) &&
+            (if (videos) pickerMayKnowVideo(row, search) else row.id in search.songIds) &&
             (part == null || namesThePickedPart(part, row, videos)) } }
         if (offered.none { it != null }) return null
         val shown = offered.map { it?.let { row -> "${row.name} | ${row.details.joinToString(" • ")}" }.orEmpty() }
         val index = pick(metadata, shown, videos) ?: return null
         val row = offered.getOrNull(index) ?: return null
-        val off = row.lengthMs?.let { length -> lengthsMs.minOfOrNull { kotlin.math.abs(it - length) } } ?: 0L
-        return (watchUrl + row.id).takeIf { off <= if (videos) PICKED_VIDEO_LENGTH_MS else SAME_LENGTH_MS }
+        val off = row.lengthMs?.let { length -> search.names.lengthsMs.minOfOrNull { kotlin.math.abs(it - length) } } ?: 0L
+        return (search.watchUrl + row.id).takeIf { off <= if (videos) PICKED_VIDEO_LENGTH_MS else SAME_LENGTH_MS }
     }
+
+    private fun pickerMayKnowVideo(row: Row, search: ToPick): Boolean {
+        if (videoNamesDifferentRecording(row, search.names) ||
+            unexpectedPart(SongNames.titleNames(row.name), search.names)) return false
+        if (pickedVideoTakes(row.name, search.names).any { take -> search.names.titles.none { namesTake(it, take) } }) return false
+        if (search.conflictingLengths.isNotEmpty()) {
+            return knownVideoFitsSource(row, search.names, search.metadata.linkLengthMs, search.conflictingLengths)
+        }
+        if (requestedRerecordingVideo(row, search.metadata)) return true
+        return videoTitleMatches(row.name, search.names, allowAlias = true) || explicitlyNamedVideo(row, search.names) ||
+            !search.requiresNamedVideo && namedInAnotherScript(SongNames.bareTitle(row.name)) &&
+            search.names.titles.none { namedInAnotherScript(SongNames.bareTitle(it)) }
+    }
+
+    private fun videoNamesDifferentRecording(row: Row, names: Names): Boolean =
+        videoNamesDifferentEdition(row.name, names) || tooShortToBeTheSong(row, names)
+
+    /** A video can give the artist, title and recording label in three different dash-delimited fields. */
+    private fun namesVideoSource(row: Row, names: Names): Boolean = namesTitleInRow(row, names) ||
+        row.name.split(" - ").any { field -> names.titles.any { SongNames.same(it, field) } }
+
+    /** With a catalog recording to compare to, a video less than half as long cannot be the whole song. */
+    private fun tooShortToBeTheSong(row: Row, names: Names): Boolean {
+        val length = row.lengthMs ?: return false
+        val recorded = names.lengthsMs.minOrNull() ?: return false
+        return length < recorded / 2 && names.titles.none(::saysTake)
+    }
+
+    /** A dash can introduce the title, not a take. "Artist - Short Hair" is not a short version. */
+    private fun pickedVideoTakes(name: String, names: Names): Set<Takes.Take> {
+        val parts = name.split(" - ", limit = 3)
+        val title = parts.getOrNull(1)?.takeIf { right ->
+            parts.size == 2 && names.titles.any { SongNames.same(SongNames.bareTitle(it), SongNames.bareTitle(right)) }
+        }
+        return Takes.takesInTags(title ?: name, names.artists, includeUnclearLive = false)
+    }
+
+    private fun requestedRerecordingVideo(row: Row, metadata: MusicMetadata): Boolean {
+        val requested = SongNames.normalize(metadata.title)
+        val candidate = SongNames.normalize(row.name)
+        return rerecordingLabels.any { it in requested && it in candidate }
+    }
+
+    private fun namesTake(title: String, take: Takes.Take): Boolean = take in Takes.takesInTags(title) || take == Takes.Take.LIVE && saysLive(title)
+
+    private fun explicitlyNamedVideo(row: Row, names: Names): Boolean = SongNames.titleNames(withoutShowCredit(row.name)).any { title ->
+        val beforeCaption = withoutLyricsCaption(SongNames.bareTitle(title))
+        val base = SongNames.bareTitle(beforeCaption).substringBefore('～')
+        names.titles.any { known ->
+            SongNames.sameVersion(known, title) || SongNames.same(known, base) ||
+                samePart(numberedPartBeforeNotes(known), numberedPartBeforeNotes(title))
+        }.let { it || sameLatinSpelling(base, names) || videoReadingMatches(base, names) } && !videoNamesDifferentEdition(title, names)
+    }
+
+    /** Read from the end so a long run of spaces before the caption is only read once. */
+    private fun withoutLyricsCaption(title: String): String {
+        val beforeVideo = title.beforeTrailingWord("video") ?: title
+        return beforeVideo.beforeTrailingWord("lyrics") ?: title
+    }
+
+    private fun String.beforeTrailingWord(word: String): String? {
+        val start = length - word.length
+        if (start < 1 || !isPatternSpace(this[start - 1]) || !endsWith(word, ignoreCase = true)) return null
+        return substring(0, start).trimEnd(::isPatternSpace)
+    }
+
+    private fun videoReadingMatches(title: String, names: Names): Boolean =
+        title.isNotEmpty() && title.all { Character.UnicodeBlock.of(it) in KANA } &&
+            names.romanizedJapanese?.let { SongNames.same(it, Readings.of(listOf(title), Script.JAPANESE).single().typed) } == true
 
     private fun namesThePickedPart(part: NumberedPart, row: Row, video: Boolean): Boolean {
         val names = if (video) SongNames.titleNames(row.name) else listOf(row.name)
@@ -1300,15 +2549,20 @@ internal class ExactMatcher(
     }
 
     /** A YouTube Music search result: its video, its name, its second line split up, and its length when it says. */
-    private class Row(val id: String?, val name: String, val details: List<String>, val lengthMs: Long?)
+    private class Row(val id: String?, val name: String, val details: List<String>, val lengthMs: Long?, val explicit: Boolean) {
+        val candidateName by lazy { SongNames.normalize(name) to SongNames.normalize(details.first()) }
+    }
 
     private fun row(item: JSONObject): Row {
         val columns = item.optJSONArray("flexColumns")?.objects()
             ?.map { it.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.text().orEmpty() }.orEmpty()
         val details = columns.getOrNull(1).orEmpty().split(" • ")
+        val explicit = item.optJSONArray("badges")?.objects().orEmpty().any {
+            it.optJSONObject("musicInlineBadgeRenderer")?.optJSONObject("icon")?.optString("iconType") == "MUSIC_EXPLICIT_BADGE"
+        }
         return Row(
             item.optJSONObject("playlistItemData")?.let { it.optString("videoId").ifBlank { null } },
-            columns.firstOrNull().orEmpty(), details, lengthMs(details.last())
+            columns.firstOrNull().orEmpty(), details, lengthMs(details.last()), explicit
         )
     }
 
@@ -1322,32 +2576,53 @@ internal class ExactMatcher(
     /**
      * What a song goes by and how long it is. Apple Music names it in each store as it's written
      * there, so its Japanese, Korean and Chinese stores give 終わらない歌 for Owaranai Uta, 봄날 for
-     * Spring Day and 松原みき for Miki Matsubara. Deezer gives its length when Apple doesn't have it.
+     * Spring Day and 松原みき for Miki Matsubara. Deezer can name a song row when its title and length match.
      */
     private class Names(
-        val titles: Set<String>, val artists: Set<String>, val lengthsMs: List<Long>, japaneseTitle: String?,
+        val titles: Set<String>, val artists: Set<String>, var lengthsMs: List<Long>, private val japaneseTitle: String?,
         val requestedTitle: String, val requestedArtist: String,
-        val linkedEdition: LinkedEdition?, val corroboratingAlbum: String?,
-        /** An album Apple has the song on, or a name it has for it, says it's a live, karaoke or other take. */
-        val takeOnAlbum: Boolean,
-        /** A failed Apple or Deezer search could have supplied a length. */
+        val linkedEdition: LinkedEdition?, val corroboratingAlbum: String?, var deezerNames: List<DeezerName>, val appleFound: Boolean,
+        val appleIds: Set<Long>, val ambiguousSourceEdition: Boolean, val primaryEdition: LinkedEdition?,
+        /** Whether Apple's editions as long as the link are all explicit, or all clean; null when not one or the other. */
+        val sourceExplicit: Boolean?,
+        /**
+         * The takes an album Apple has the song on, or the link's own album, says it is: live, karaoke, a remix...
+         * Each album says only its own take (Issue #1447, Issue #1552).
+         */
+        val takesOnAlbum: Set<Takes.Take>,
+        /** A failed Apple search could have supplied a length. */
         val searchFailed: Boolean,
         /**
          * No store that could prove a row failed to answer: when one did, a name or a length that would have proved
          * the artist's own row may be missing. See [namesOf].
          */
-        val complete: Boolean,
-        val failedLookups: Set<String>
+        var complete: Boolean,
+        private val failedLookups: Set<String>,
+        /** The one album Apple has the song on, among its editions as long as the link, whoever it credits. */
+        val editionAlbum: String?,
+        /** The link's credit before its guests, when a row is credited to all of it, as one name: see [wholeCredit]. */
+        val wholeCredit: String?
     ) {
+        val rejectedCandidates: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+        fun copyForDeezer() = withTitles(titles)
+
+        fun withTitles(titles: Set<String>) = Names(titles, artists, lengthsMs, japaneseTitle, requestedTitle, requestedArtist, linkedEdition, corroboratingAlbum, deezerNames,
+            appleFound, appleIds, ambiguousSourceEdition, primaryEdition, sourceExplicit, takesOnAlbum, searchFailed, complete, failedLookups, editionAlbum,
+            wholeCredit)
+
         // A failed lookup can leave a name missing even where the names are complete, as for Lemon (Music Box).
-        val everyStore = complete && failedLookups.isEmpty()
+        val everyStore get() = complete && failedLookups.isEmpty()
 
         fun lookupCouldName(text: String): Boolean =
             SongNames.storesWriting(text).any(failedLookups::contains) ||
                 ("US" in failedLookups && SongNames.words(text).any { word -> word.any(Char::isLetter) })
 
         /** Apple, or Deezer, knows recordings of the song that differ in length: a live take may be one. */
-        val severalRecordings = lengthsMs.any { one -> lengthsMs.any { other -> one - other > SAME_SONG_LENGTH_MS } }
+        val severalRecordings get() = lengthsMs.any { one -> lengthsMs.any { other -> one - other > SAME_RECORDING_LENGTH_MS } }
+
+        val artistKeys by lazy { artists.flatMap { SongNames.artists(it, wholeCredit) }.toSet() }
+
+        val leadKeys by lazy { artists.flatMap(::leadArtists).toSet() }
 
         val romanizedJapanese by lazy {
             japaneseTitle?.let { Readings.of(listOf(it), Script.JAPANESE).single().typed }
@@ -1356,25 +2631,28 @@ internal class ExactMatcher(
 
     private class LinkedEdition(val lengthMs: Long, val live: Boolean)
 
+    private class DeezerName(val title: String, val artist: String, val lengthMs: Long, val album: String)
+
     /**
      * The song's [Names]. They're [Names.complete] unless a store that could still name it failed: a search, when no
      * store found the song; a lookup in the US store, which writes names in Latin letters, or in the store of the
-     * country the song's names are written in, as YouTube Music writes its rows either way; or Deezer, asked for the
-     * length. Japan's lookup of a Korean song failing loses no name a row would have.
+     * country the song's names are written in, as YouTube Music writes its rows either way; or Deezer, when the length
+     * isn't known elsewhere. Japan's lookup of a Korean song failing loses no name a row would have.
      */
-    private suspend fun namesOf(metadata: MusicMetadata): Names {
+    private suspend fun namesOf(metadata: MusicMetadata, wholeCredit: String?): Names {
         val titles = mutableSetOf(metadata.title)
         val artists = mutableSetOf(metadata.artist)
         var japaneseTitle: String? = null
         val searching = Asked()
         val searched = java.util.concurrent.ConcurrentHashMap<String, List<JSONObject>>()
-        val found = appleSong(metadata, searching, searched)
+        val found = appleSong(metadata, searching, searched, wholeCredit)
         val song = found?.song
+        var linkedArtist = false
         // Every edition it has, as the album's take of a song is often a minute longer than the single's, and a
         // music app may have only the single's.
         val lengthsMs = found?.editions.orEmpty().mapNotNull { it.optLong("trackTimeMillis").takeIf { length -> length > 0 } }.toMutableList()
         var unanswered = emptySet<String>()
-        song?.optLong("trackId")?.takeIf { it > 0 }?.let { id ->
+        song?.positiveLong("trackId")?.let { id ->
             // And by the US store's name, in Latin letters as YouTube Music writes it, when another store found it under a
             // name in another script: Japan's finds Lemon by 米津玄師, which only the US store names Kenshi Yonezu, as YouTube
             // Music does. One found in Latin letters, as Argentina's Owaranai Uta, has that name already. A store whose
@@ -1383,6 +2661,7 @@ internal class ExactMatcher(
             val written = song.optString("trackName") + song.optString("artistName")
             val stores = NAMING_STORES + listOfNotNull("US".takeIf { SongNames.storesWriting(written).isNotEmpty() })
             val elsewhere = namesIn(stores, id, searched)
+            linkedArtist = namedByLinksArtist(elsewhere.mapNotNull { it.first }, metadata.artist)
             japaneseTitle = elsewhere[NAMING_STORES.indexOf("JP")].first?.optString("trackName")?.takeIf(String::isNotBlank)
             (listOf(song) + elsewhere.mapNotNull { it.first }).forEach {
                 titles += it.optString("trackName").ifBlank { null } ?: return@forEach
@@ -1391,22 +2670,59 @@ internal class ExactMatcher(
             unanswered = stores.zip(elsewhere).filter { it.second.second }.map { it.first }.toSet()
         }
         val homes = SongNames.storesWriting((titles + artists).joinToString(""))
-        val asked = Asked()
-        if (lengthsMs.isEmpty()) asked.answer { deezerLength(metadata) }?.let(lengthsMs::add)
         val album = found?.editions?.singleOrNull()?.takeIf {
-            matches(metadata, it.optString("trackName"), it.optString("artistName")) &&
-                metadata.lengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false
+            (matches(metadata, it.optString("trackName"), it.optString("artistName")) ||
+                linkedArtist && SongNames.sameVersion(metadata.title, it.optString("trackName"), "")) &&
+                metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false
         }?.optString("collectionName")?.let(SongNames::normalize)?.takeIf(String::isNotEmpty)
-        val takeOnAlbum = found?.editions.orEmpty().any {
-            val collection = it.optString("collectionName")
-            liveAlbum(collection) || Takes.saysAnotherTake(collection) != null
-        }
-        val searchFailed = (found == null && searching.failed) || asked.failed
+        // The link's own album says so too: a song on "Live at Budokan (Deluxe Edition)" is the live take.
+        val linkAlbum = metadata.album.orEmpty()
+        val albums = found?.editions.orEmpty().map { Triple(it.optString("collectionName"), it.optString("trackName"), it.optString("artistName")) } +
+            Triple(linkAlbum, metadata.title, metadata.artist)
+        val takesOnAlbum = albums.flatMap { (collection, title, artist) -> takesOf(collection, title, artist) }.toSet() +
+            setOfNotNull(Takes.Take.LIVE.takeIf { liveRelease(linkAlbum, metadata.title, metadata.artist) })
+        val searchFailed = found == null && searching.failed
         val complete = !searchFailed && unanswered.none { it == "US" || it in homes }
+        val ids = appleRecordingIds(metadata, found)
         return Names(
-            titles, artists, lengthsMs, japaneseTitle, metadata.title, metadata.artist, linkedAppleEdition(metadata, found?.editions.orEmpty()), album, takeOnAlbum,
-            searchFailed, complete, unanswered
+            titles, artists, lengthsMs, japaneseTitle, metadata.title, metadata.artist, linkedAppleEdition(metadata, found?.editions.orEmpty()), album,
+            emptyList(), found != null, ids, hasAmbiguousSourceEdition(metadata, found), primaryEdition(metadata, found),
+            explicitness(metadata, found?.editions.orEmpty()), takesOnAlbum, searchFailed, complete, unanswered, editionAlbum(metadata, found), wholeCredit
         )
+    }
+
+    /**
+     * The takes [album] says its songs are: live, by its name or a tag, or karaoke, a remix or another, by a tag. An
+     * unplugged concert is both live and acoustic, as its rows may be tagged "(Live)", "(Unplugged)" or "(アンプラグド)".
+     */
+    private fun takesOf(album: String, title: String, artist: String): Set<Takes.Take> = Takes.takesInTags(album) + setOfNotNull(
+        Takes.Take.LIVE.takeIf { liveAlbum(album, title, artist) },
+        Takes.Take.ACOUSTIC.takeIf { Takes.namesUnpluggedShow(album.trim(), artist) }
+    )
+
+    private fun primaryEdition(metadata: MusicMetadata, found: AppleSong?): LinkedEdition? {
+        val song = found?.song ?: return null
+        val title = song.optString("trackName")
+        if (!matches(metadata, title, song.optString("artistName"))) return null
+        val length = song.positiveLong("trackTimeMillis") ?: return null
+        return LinkedEdition(length, saysLive(title) || liveAlbum(song.optString("collectionName"), title, song.optString("artistName")))
+    }
+
+    private fun hasAmbiguousSourceEdition(metadata: MusicMetadata, found: AppleSong?): Boolean {
+        val length = metadata.linkLengthMs ?: return false
+        return found?.editions.orEmpty().filter { sameRecordingLength(it.optLong("trackTimeMillis"), length) }
+            .map { it.optLong("trackId") }.distinct().size > 1
+    }
+
+    private fun appleRecordingIds(metadata: MusicMetadata, found: AppleSong?): Set<Long> {
+        val proved = found?.song?.takeIf { matches(metadata, it.optString("trackName"), it.optString("artistName")) }
+        val provedLength = metadata.linkLengthMs ?: proved?.optLong("trackTimeMillis")
+        val sourceId = proved?.positiveLong("trackId")
+        return setOfNotNull(sourceId) + found?.editions.orEmpty().filter { edition ->
+            proved != null && provedLength != null && sameRecordingLength(edition.optLong("trackTimeMillis"), provedLength) &&
+                !SongNames.saysAnotherVersion(edition.optString("trackName"), metadata.title, metadata.artist) &&
+                !SongNames.saysAnotherVersion(edition.optString("collectionName"), metadata.title, metadata.artist)
+        }.mapNotNull { it.optLong("trackId").takeIf { id -> id > 0 } }.toSet()
     }
 
     /**
@@ -1423,10 +2739,87 @@ internal class ExactMatcher(
             }.awaitAll()
         }
 
+    private fun editionAlbum(metadata: MusicMetadata, found: AppleSong?): String? = found?.editions.orEmpty()
+        .filter { metadata.linkLengthMs?.let { length -> sameRecordingLength(it.optLong("trackTimeMillis"), length) } != false }
+        .map { SongNames.normalize(it.optString("collectionName")) }.distinct().singleOrNull()?.takeIf(String::isNotEmpty)
+
     /** How long Deezer says [metadata]'s song is, when its search has it. */
-    private suspend fun deezerLength(metadata: MusicMetadata): Long? =
-        searchDeezer(metadata).firstOrNull { matches(metadata, MetadataParsers.deezerTitle(it), it.optJSONObject("artist")?.optString("name").orEmpty()) }
-            ?.optLong("duration")?.takeIf { it > 0 }?.times(1000)
+    private fun deezerLength(metadata: MusicMetadata, results: List<JSONObject>): Long? =
+        results.firstOrNull { matches(metadata, MetadataParsers.deezerTitle(it), it.optJSONObject("artist")?.optString("name").orEmpty()) }
+            ?.positiveLong("duration")?.times(1000)
+
+    private fun addDeezerLength(metadata: MusicMetadata, results: List<JSONObject>, lengths: MutableList<Long>) {
+        if (lengths.isEmpty()) deezerLength(metadata, results)?.let(lengths::add)
+    }
+
+    private fun appleNamedArtist(metadata: MusicMetadata, names: Names): Boolean {
+        val wanted = SongNames.artists(metadata.artist)
+        return names.artists.any { artist -> SongNames.artists(artist).none(wanted::contains) }
+    }
+
+    /** Ask Deezer only after the names already known can't prove a row or the artist's own video. */
+    private suspend fun addDeezerNames(metadata: MusicMetadata, names: Names, hasSongs: Boolean, ambiguous: Boolean) {
+        val lengths = listOfNotNull(metadata.linkLengthMs) + names.lengthsMs
+        val needArtist = hasSongs && (!appleNamedArtist(metadata, names) || !names.complete || ambiguous) && metadata.artist.isNotBlank()
+        val needsLength = names.lengthsMs.isEmpty()
+        if (!needArtist && !needsLength) return
+        val trackSearch = Asked()
+        val artistSearch = Asked()
+        val (tracks, artists) = coroutineScope {
+            val tracks = async { trackSearch.answer { searchDeezer(metadata) }.orEmpty() }
+            val artists = async { if (needArtist) artistSearch.answer { searchDeezer("search/artist", metadata.artist) }.orEmpty() else emptyList() }
+            tracks.await() to artists.await()
+        }
+        val foundLengths = names.lengthsMs.toMutableList()
+        addDeezerLength(metadata, tracks, foundLengths)
+        // Without another length, deezerNames keeps only lengths belonging to the identified artist and title.
+        val knownLengths = (lengths + foundLengths).ifEmpty {
+            tracks.map { it.optLong("duration").coerceAtLeast(0) * 1000 }
+        }
+        val first = artists.firstOrNull()
+        val candidates = deezerNames(metadata, tracks, knownLengths, first)
+        val sameArtist = if (candidates.isNotEmpty()) deezerArtistMatches(metadata.artist, first?.optString("name").orEmpty()) {
+            withTimeoutOrNull(artistAliasTimeoutMs) { artistAliases(metadata.artist) }
+        } else false
+        if (sameArtist == null) names.complete = false
+        names.deezerNames = if (sameArtist == true) candidates else emptyList()
+        if (foundLengths.isEmpty()) foundLengths.addAll(names.deezerNames.map { it.lengthMs })
+        names.lengthsMs = foundLengths
+        if (trackSearch.failed || artistSearch.failed) names.complete = false
+    }
+
+    private fun deezerCollaboration(name: String): Boolean =
+        name.any { it in ",+&" } || SongNames.artistNames(name).let { it.size != 1 || it.first() != name.trim() }
+
+    private fun variousArtists(name: String) = "variousartists" in SongNames.artists(name)
+
+    /** Only the asked title and artist were searched, so an empty name cannot identify an alternate artist. */
+    private fun deezerNames(metadata: MusicMetadata, results: List<JSONObject>, lengths: List<Long>, first: JSONObject?): List<DeezerName> {
+        val artistId = deezerArtistId(first) ?: return emptyList()
+        return results.mapNotNull { result -> deezerName(metadata, result, lengths, artistId) }
+    }
+
+    private fun deezerArtistId(first: JSONObject?): Long? {
+        val name = first?.optString("name").orEmpty()
+        val artistId = first?.optLong("id") ?: 0
+        if (artistId <= 0 || name.isBlank()) return null
+        if (variousArtists(name) || deezerCollaboration(name)) return null
+        return artistId
+    }
+
+    private fun deezerName(metadata: MusicMetadata, result: JSONObject, lengths: List<Long>, artistId: Long): DeezerName? {
+        if (metadata.title.isBlank()) return null
+        val title = MetadataParsers.deezerTitle(result)
+        val credit = result.optJSONObject("artist")
+        val artist = credit?.optString("name").orEmpty()
+        val album = result.optJSONObject("album")?.optString("title").orEmpty()
+        val length = durationMs(result)
+        if (credit?.optLong("id") != artistId || variousArtists(artist)) return null
+        if (length <= 0) return null
+        if (SongNames.saysAnotherVersion(title, metadata.title, metadata.artist) || SongNames.saysAnotherVersion(album, metadata.title, metadata.artist)) return null
+        if (!SongNames.same(metadata.title, title) || lengths.none { sameRecordingLength(length, it) }) return null
+        return DeezerName(title, artist, length, album)
+    }
 
     /**
      * The song on Apple Music, by its name, or one of the same name and artist with a tag, as "(with
@@ -1435,27 +2828,39 @@ internal class ExactMatcher(
      * at once, for a song named in Chinese, Japanese or Korean, the stores that name it as its own
      * country does, as only Taiwan's credits 光年之外 to 鄧紫棋, where the rest say G.E.M.
      */
-    private suspend fun appleSong(metadata: MusicMetadata, asked: Asked, searched: MutableMap<String, List<JSONObject>>): AppleSong? {
+    private suspend fun appleSong(metadata: MusicMetadata, asked: Asked, searched: MutableMap<String, List<JSONObject>>, wholeCredit: String?): AppleSong? {
         val stores = listOf(country.takeIf { it.length == 2 }, "US").distinct()
-        stores.firstNotNullOfOrNull { appleSong(metadata, it, asked, searched) }?.let { return it }
+        stores.firstNotNullOfOrNull { appleSong(metadata, it, asked, searched, wholeCredit) }?.let { return it }
         if ((metadata.title + metadata.artist).none { Character.UnicodeScript.of(it.code) in EAST_ASIAN }) return null
-        return coroutineScope { (NAMING_STORES - stores.toSet()).map { store -> async { appleSong(metadata, store, asked, searched) } }.awaitAll() }.firstNotNullOfOrNull { it }
+        return coroutineScope {
+            (NAMING_STORES - stores.toSet()).map { store -> async { appleSong(metadata, store, asked, searched, wholeCredit) } }.awaitAll()
+        }.firstNotNullOfOrNull { it }
     }
 
     /** The [song] Apple has, and all its [editions] in the same store: its album's take, its single's, its remasters. */
     private class AppleSong(val song: JSONObject, val editions: List<JSONObject>)
 
     private fun linkedAppleEdition(metadata: MusicMetadata, editions: List<JSONObject>): LinkedEdition? {
-        val length = metadata.lengthMs ?: return null
-        if (editions.size < 2 || !plainLinkedTitle(metadata)) return null
-        val timed = editions.filter { it.optLong("trackTimeMillis") > 0 && matches(metadata, it.optString("trackName"), it.optString("artistName")) }
-        if (timed.size < 2) return null
-        val chosen = timed.singleOrNull { sameRecordingLength(it.optLong("trackTimeMillis"), length) } ?: return null
-        return LinkedEdition(chosen.optLong("trackTimeMillis"), saysLive(chosen.optString("trackName")) || liveAlbum(chosen.optString("collectionName")))
+        val length = metadata.linkLengthMs ?: return null
+        if (!plainLinkedTitle(metadata)) return null
+        val named = editions.filter { matches(metadata, it.optString("trackName"), it.optString("artistName")) }
+        if (named.size < 2) return null
+        // An edition Apple lists without a length, as a live album's may be, is still another edition: the link's length
+        // names the one that has it.
+        val chosen = named.singleOrNull { sameRecordingLength(it.optLong("trackTimeMillis"), length) } ?: return null
+        val title = chosen.optString("trackName")
+        val album = chosen.optString("collectionName")
+        if (!keepsRerecording(requestedRecording(metadata.title), title, album)) return null
+        return LinkedEdition(chosen.optLong("trackTimeMillis"), saysLive(title) || liveAlbum(album, title, chosen.optString("artistName")))
     }
 
-    /** The song in [store]'s search, whose results are kept in [searched], so its names there aren't looked up again. */
-    private suspend fun appleSong(metadata: MusicMetadata, store: String?, asked: Asked, searched: MutableMap<String, List<JSONObject>>): AppleSong? = asked.answer {
+    /**
+     * The song in [store]'s search, whose results are kept in [searched], so its names there aren't looked up again. Of
+     * those by its name, one by all of its credit, when a row or Apple has one, see [wholeCredit].
+     */
+    private suspend fun appleSong(
+        metadata: MusicMetadata, store: String?, asked: Asked, searched: MutableMap<String, List<JSONObject>>, wholeCredit: String? = null
+    ): AppleSong? = asked.answer {
         val url = "https://itunes.apple.com/search".toHttpUrl().newBuilder()
             .addQueryParameter("term", searchQuery(metadata))
             .addQueryParameter("entity", "song")
@@ -1464,25 +2869,33 @@ internal class ExactMatcher(
             .build()
         val results = appleJson(url.toString()).optJSONArray("results")?.objects().orEmpty()
         searched[store ?: "US"] = results
-        val song = results.firstOrNull { matches(metadata, it.optString("trackName"), it.optString("artistName")) }
-            ?: results.firstOrNull {
+        val matched = results.filter { matches(metadata, it.optString("trackName"), it.optString("artistName")) }
+        val whole = wholeCredit ?: wholeCredit(metadata, matched.filter { asLong(metadata, it) { song -> song.optLong("trackTimeMillis") } }.map { it.optString("artistName") })
+        val named = byWholeCredit(matched, whole) { it.optString("artistName") }
+        // With none named, any found by name were ruled out by all of the credit, and aren't taken back as loosely named:
+        // "DC" is no name of an "AC/DC" song's. Nor, with all of it known as one name, is any credited to a part of it.
+        val left = results.filterNot { it in matched || creditedToPartOf(metadata, it.optString("artistName"), whole) }
+        val song = named.firstOrNull()
+            ?: left.firstOrNull {
                 looselyMatches(metadata, it.optString("trackName"), it.optString("artistName")) &&
                     !SongNames.saysAnotherVersion(it.optString("trackName"), metadata.title, metadata.artist)
             }
-            ?: results.firstOrNull { inLatinLetters(metadata, it) }
-            ?: results.firstOrNull { song -> metadata.lengthMs?.let { kotlin.math.abs(song.optLong("trackTimeMillis") - it) <= SAME_RECORDING_LENGTH_MS } != false }
-                ?.takeIf { namedAtHome(metadata, it) }
-        song?.let { AppleSong(it, listOf(it) + results.filter { other -> other !== it && matches(metadata, other.optString("trackName"), other.optString("artistName")) }) }
+            ?: left.firstOrNull { inLatinLetters(metadata, it) }
+            ?: left.firstOrNull { song -> metadata.linkLengthMs?.let { kotlin.math.abs(song.optLong("trackTimeMillis") - it) <= SAME_RECORDING_LENGTH_MS } != false }
+                ?.takeIf { namedAtHome(metadata, it, searched) }
+        song?.let { AppleSong(it, listOf(it) + named.filter { other -> other !== it }) }
     }
 
     /**
      * Whether [song], under other names, is [metadata]'s: what the store of the country that writes
      * those names calls it, as Korea's calls ILLIT's You're Under Arrest 체포하겠어, by 아일릿.
      */
-    private suspend fun namedAtHome(metadata: MusicMetadata, song: JSONObject): Boolean {
+    private suspend fun namedAtHome(metadata: MusicMetadata, song: JSONObject, searched: Map<String, List<JSONObject>>): Boolean {
         val store = SongNames.homeStore(metadata.title + metadata.artist) ?: return false
-        val home = appleLookup(song.optLong("trackId"), store) ?: return false
-        return SongNames.same(home.optString("trackName"), metadata.title) && SongNames.sameArtist(home.optString("artistName"), metadata.artist)
+        val id = song.optLong("trackId")
+        val home = (searched[store]?.firstOrNull { it.optLong("trackId") == id } ?: appleLookup(id, store)) ?: return false
+        // As the rows go by, so "コルボランタン" is no lead of "偽バンド feat. コルボラン" (Issue #1388).
+        return SongNames.same(home.optString("trackName"), metadata.title) && SongNames.sameLead(home.optString("artistName"), metadata.artist)
     }
 
     /**
@@ -1490,7 +2903,7 @@ internal class ExactMatcher(
      * Korea's store names ILLIT 아일릿: the same title, by an artist the store writes otherwise, and as long.
      */
     private fun inLatinLetters(metadata: MusicMetadata, song: JSONObject): Boolean {
-        val lengthMs = metadata.lengthMs ?: return false
+        val lengthMs = metadata.linkLengthMs ?: return false
         return !metadata.artist.hasLatin() && SongNames.sameVersion(metadata.title, song.optString("trackName"), "") &&
             kotlin.math.abs(song.optLong("trackTimeMillis") - lengthMs) <= SAME_RECORDING_LENGTH_MS
     }
@@ -1547,10 +2960,17 @@ internal class ExactMatcher(
         return named && by && sameLength(row, names)
     }
 
+    /** Deezer's searched name proves only a song row of the same title, artist and recording length. */
+    private fun isDeezerSong(row: Row, names: Names): Boolean = row.id != null && names.deezerNames.any {
+        (SongNames.same(it.title, row.name) || it.album.isNotBlank() && SongNames.same(it.album, row.details.getOrNull(1).orEmpty()) &&
+            SongNames.titleNames(row.name).any { name -> SongNames.same(it.title, name) }) &&
+            SongNames.artists(row.details.first()).any(SongNames.artists(it.artist)::contains) &&
+            sameRecordingLength(row.lengthMs, it.lengthMs)
+    }
+
     /** A credit can put two known names together, as "G.E.M. 鄧紫棋"; both whole names must be known. */
     private fun knownArtist(credit: String, names: Names): Boolean {
-        val wanted = names.artists.flatMap(SongNames::artists).toSet()
-        fun known(name: String) = SongNames.artists(name).any(wanted::contains)
+        fun known(name: String) = sharesLead(name, names.wholeCredit, names.artistKeys, names.leadKeys)
         if (known(credit)) return true
         return credit.indices.filter { credit[it].isWhitespace() }.any { at ->
             known(credit.substring(0, at)) && known(credit.substring(at + 1))
@@ -1568,27 +2988,52 @@ internal class ExactMatcher(
      * Thesis" for "A Cruel Angel's Thesis"), or a Latin spelling of a known title. Its artist is the song's
      * and it is within three seconds of a known recording.
      */
-    private fun isTheSongInAnotherScript(row: Row, names: Names): Boolean {
+    private fun isTheSongInAnotherScript(row: Row, names: Names): Boolean =
+        anotherScriptSong(row, names) && !isAnotherTake(row, names)
+
+    /** [isTheSongInAnotherScript] before ruling out another take, so an off-length take still flags a conflicting length. */
+    private fun anotherScriptSong(row: Row, names: Names): Boolean {
         val length = row.lengthMs ?: return false
-        if (row.id == null || names.lengthsMs.none { kotlin.math.abs(length - it) <= SAME_SONG_LENGTH_MS }) return false
+        if (row.id == null || names.lengthsMs.none { kotlin.math.abs(length - it) <= SAME_RECORDING_LENGTH_MS }) return false
         if (row.name.none { it.isLetter() && it.code > 0x7f }) return false
         val anotherScript = namedInAnotherScript(row.name)
         if (!anotherScript && !sameLatinSpelling(row.name, names)) return false
-        if (isAnotherTake(row, names)) return false
         return knownArtist(row.details.first(), names)
     }
 
     /**
      * [row] says it's a live, karaoke or other take, by a tag or by the live album it's on, and nothing says the song is that
-     * take: not its names, nor the albums Apple has it on. A live take may be as long as the studio's, a karaoke one always is,
-     * so its length shows nothing; but where Apple knows recordings of different lengths, a live row may be one of them.
+     * take: not its names, nor the albums Apple has it on. An album or a name says only its own take: one of the karaoke
+     * lets no remix in, and a live album lets no karaoke in (Issue #1447, Issue #1552). A live take may be as long as the
+     * studio's, a karaoke one always is, so its length shows nothing; but where Apple knows recordings of different lengths,
+     * a live row may be one of them.
      */
     private fun isAnotherTake(row: Row, names: Names): Boolean {
         val album = row.details.getOrNull(1).orEmpty()
-        val take = Takes.saysAnotherTake(row.name, names.artists + row.details.first()) ?: Takes.Take.LIVE.takeIf { liveAlbum(album) } ?: return false
-        if (names.takeOnAlbum || names.titles.any(::saysTake)) return false
-        return take == Takes.Take.OTHER || !names.severalRecordings
+        val artist = row.details.first()
+        val albumLive = liveAlbum(album, row.name, artist)
+        val tags = Takes.takesInTags(row.name, names.artists + artist)
+        // Both parts of a live row must agree. Its album can still say karaoke or have a different take in a tag.
+        // An unplugged concert album's own "(Unplugged)" tag is the live take, not a conflicting take.
+        val albumTakes = if (albumLive || Takes.Take.LIVE in tags) {
+            setOfNotNull(Takes.Take.KARAOKE.takeIf { karaokeAlbum(album) }) +
+                if (Takes.namesUnpluggedShow(album, artist)) emptySet() else Takes.takesInTags(album) - Takes.Take.LIVE
+        } else {
+            emptySet()
+        }
+        val takes = tags + setOfNotNull(Takes.Take.LIVE.takeIf { albumLive }) + albumTakes
+        return takes.any { take ->
+            take !in names.takesOnAlbum && names.titles.none { excusesTake(it, take) } && (take != Takes.Take.LIVE || !names.severalRecordings)
+        }
     }
+
+    /**
+     * [title] says the song is [take]: by a tag of that take, by saying live, or, for a non-live take where no tag names
+     * which one, by a version word such as "Song Remix" or "Song (Acústico)".
+     */
+    private fun excusesTake(title: String, take: Takes.Take): Boolean =
+        namesTake(title, take) ||
+            take != Takes.Take.LIVE && (Takes.takesInTags(title) - Takes.Take.LIVE).isEmpty() && Takes.saysAnotherVersionBesidesLive(title)
 
     /** A title with a tag, or a word, that says it's a take of the song and not the song itself, in any script. */
     private fun saysTake(title: String): Boolean =
@@ -1602,7 +3047,8 @@ internal class ExactMatcher(
         val latin = title.lowercase(Locale.ROOT)
         val withO = latin.replace('ø', 'o')
         val writtenOut = latin.replace("ø", "oe").replace("ō", "ou").replace("ū", "uu").replace("ü", "ue")
-        val spellings = listOf(withO, writtenOut).filter { it != latin }.flatMap { listOf(it, withoutLatinCredit(it)) }.distinct()
+        // A row named only by its credit leaves a blank spelling, which is no title: it would match a blank one.
+        val spellings = listOf(withO, writtenOut).filter { it != latin }.flatMap { listOf(it, withoutLatinCredit(it)) }.filter(String::isNotBlank).distinct()
         if (names.titles.any { known -> spellings.any { SongNames.same(known, it) } }) return true
         val macron = 'ō' in latin || 'ū' in latin
         return macron && names.romanizedJapanese?.let { known -> spellings.any { SongNames.same(known, it) } } == true
@@ -1673,10 +3119,7 @@ internal class ExactMatcher(
 
     /** Ask the ordinary video check about each name alone, with the requested title still known. */
     private fun plainVideoNameMatches(name: String, names: Names): Boolean {
-        val plain = Names(
-            setOf(names.requestedTitle, name), names.artists, names.lengthsMs, null, names.requestedTitle, names.requestedArtist,
-            names.linkedEdition, names.corroboratingAlbum, names.takeOnAlbum, names.searchFailed, names.complete, names.failedLookups
-        )
+        val plain = names.withTitles(setOf(names.requestedTitle, name))
         return videoTitleMatches("${names.requestedArtist} - $name", plain)
     }
 
@@ -1731,8 +3174,19 @@ internal class ExactMatcher(
         return SongNames.withoutEditionTag(asTag) != asTag || Takes.saysAnotherTake(asTag) != null
     }
 
-    private fun isAnotherVideoVersion(name: String, names: Names): Boolean =
+    private fun isAnotherVideoVersion(name: String, names: Names): Boolean = videoNamesDifferentEdition(name, names) ||
         names.titles.all { title -> SongNames.saysAnotherVersion(name, title, names.artists.joinToString(" ")) }
+
+    private fun videoNamesDifferentEdition(name: String, names: Names): Boolean {
+        val notes = Takes.videoRecordingNotes(name)
+        if (notes.isEmpty()) return false
+        val namedRerecording = "thefirsttake" in notes && "fromthefirsttake" in SongNames.normalize(names.requestedTitle)
+        val unproved = if (namedRerecording) notes - "thefirsttake" else notes
+        return unproved.isNotEmpty() && names.titles.none { Takes.videoRecordingNotes(it).containsAll(unproved) }
+    }
+
+    /** A show called ライブ does not make its theme a live recording. Keep separate recording notes. */
+    private fun withoutShowCredit(title: String): String = SHOW_CREDIT.replace(title, " ").trim()
 
     private fun removeVideoNames(title: String, names: List<String>): String =
         names.filter(String::isNotEmpty).sortedByDescending(String::length)
@@ -1740,7 +3194,7 @@ internal class ExactMatcher(
 
     private fun isOwnVideo(row: Row, names: Names): Boolean {
         val uploader = SongNames.normalize(SongNames.withoutArticle(row.details.first()))
-        return names.artists.flatMap(SongNames::artists).any { it == uploader || uploader.startsWith(it) && uploader.removePrefix(it) in CHANNEL_SUFFIXES }
+        return names.artistKeys.any { it == uploader || uploader.startsWith(it) && uploader.removePrefix(it) in CHANNEL_SUFFIXES }
     }
 
     /**
@@ -1763,15 +3217,20 @@ internal class ExactMatcher(
     private fun artistIn(artist: String, name: String): Boolean =
         SongNames.artistNames(artist).any { titleIn(SongNames.withoutArticle(it), name) }
 
+    /**
+     * [one] and [other] name one album: by their letters and digits, or, where a name has none, as "÷", by its signs. So
+     * "÷" isn't "+", though neither has a letter. [SongNames.same] reads a song's name of marks the same way.
+     */
+    private fun sameAlbum(one: String, other: String): Boolean {
+        val letters = SongNames.normalize(one)
+        return letters == SongNames.normalize(other) && (letters.isNotEmpty() || signsOf(one) == signsOf(other))
+    }
+
+    private fun signsOf(name: String) = SongNames.narrow(name).filterNot(Char::isWhitespace)
+
     private fun JSONObject.text(): String = optJSONObject("text").runsText()
 
-    /** The result rows, which sit at varying depths in the response depending on how it is sectioned. */
-    private fun Any?.listItems(): List<JSONObject> = when (this) {
-        is JSONObject -> listOfNotNull(optJSONObject("musicResponsiveListItemRenderer")) +
-            keys().asSequence().flatMap { optJSONObject(it).listItems() + optJSONArray(it).listItems() }.toList()
-        is JSONArray -> (0 until length()).flatMap { optJSONObject(it).listItems() + optJSONArray(it).listItems() }
-        else -> emptyList()
-    }
+    private fun Any?.listItems(): List<JSONObject> = YouTubeMusicApi.rows(this)
 
     private suspend fun fetchJson(url: String, body: JSONObject? = null): JSONObject {
         val request = Request.Builder().url(url)
@@ -1794,18 +3253,119 @@ internal class ExactMatcher(
         if (metadata.type == ItemType.ARTIST) return true
         // With no artist to check, e.g. a Google link that only names the song, any song of that name
         // would do, so none is taken for it: it's searched for instead.
-        val wanted = SongNames.artists(metadata.artist)
-        return SongNames.artists(artist).any(wanted::contains)
+        return sharesLead(artist, null, SongNames.artists(metadata.artist), leadArtists(metadata.artist))
     }
 
+    /**
+     * [metadata]'s credit before its guests as one name, when one of [credits], of candidates found to be the song, is
+     * credited to all of it: a service crediting "AC/DC" whole says it's one band, not an "AC" and a "DC" (Issue #1474).
+     * None where no candidate credits all of it, as "X/Y" may credit two artists, and a row by either is theirs; nor for no
+     * artist, as an artist's own link has, whose rows may name none. A credit of one name is all of it already: nothing
+     * changes. Guests aren't part of it: a guest's song is often credited to its lead alone, "Band" for "Band feat. Guest",
+     * and that's the lead's, not a part's.
+     */
+    private fun wholeCredit(metadata: MusicMetadata, credits: List<String>): String? {
+        val lead = SongNames.withoutGuests(metadata.artist)
+        val whole = SongNames.wholeArtist(lead)
+        return lead.takeIf { whole.isNotEmpty() && credits.any { credit -> SongNames.wholeArtist(SongNames.withoutGuests(credit)) == whole } }
+    }
+
+    /**
+     * Of [found], candidates found to be the song, those whose [artist] holds all of its credit, when [wholeCredit] reads
+     * it as one name from those the service's pick [opens]: as long as the song, with what opens it. A song of another
+     * length isn't the link's, and one with no link can't open: neither can rule out the one that can. Those that open come
+     * first then, so the pick is one that does.
+     */
+    private fun <T> byWholeCredit(metadata: MusicMetadata, found: List<T>, opens: (T) -> Boolean, artist: (T) -> String): List<T> =
+        byWholeCredit(found, wholeCredit(metadata, found.filter(opens).map(artist)), opens, artist)
+
+    /** As above, with the credit as one name, [whole], known. */
+    private fun <T> byWholeCredit(found: List<T>, whole: String?, opens: (T) -> Boolean, artist: (T) -> String): List<T> {
+        whole ?: return found
+        // Those that open first: one by all of it with no link may come before the one that said so, which opens.
+        return byWholeCredit(found, whole, artist).sortedBy { !opens(it) }
+    }
+
+    /**
+     * Whether [credit] is to a part of [metadata]'s credit, with all of it known as one name, [whole]: it shares a name
+     * with it, without holding all of it, as "Bea" for "Ann/Bea". One in another script shares none.
+     */
+    private fun creditedToPartOf(metadata: MusicMetadata, credit: String, whole: String?): Boolean =
+        whole != null && SongNames.artists(credit).any(SongNames.artists(metadata.artist)::contains) &&
+            SongNames.wholeArtist(whole) !in SongNames.artists(credit, whole)
+
+    /**
+     * Of [found], those whose [artist] holds all of [whole], when it's one name. Then a "DC"'s song of the same name is no
+     * "AC/DC" song. One whose leads are in another script, "リード feat. Guest" for "Lead", may be all of it written another
+     * way, so it can't be told to be a part: it stays, as on main.
+     */
+    private fun <T> byWholeCredit(found: List<T>, whole: String?, artist: (T) -> String): List<T> {
+        val name = SongNames.wholeArtist(whole ?: return found)
+        return found.filter { name in SongNames.artists(artist(it), whole) || !leadsInOneScript(leadArtists(artist(it)), setOf(name)) }
+    }
+
+    /**
+     * The same words, and an artist of the song's, or a lead's name written inside a lead's: "Randy" for "Randy Nota
+     * Loca". A guest both credits feature still leads neither, if the leads are in one script.
+     */
     private fun looselyMatches(metadata: MusicMetadata, name: String, artist: String): Boolean =
-        SongNames.wordsMatch(name, metadata.title) && SongNames.artistInside(artist, metadata.artist)
+        SongNames.wordsMatch(name, metadata.title) && SongNames.leadInside(artist, metadata.artist) &&
+            (SongNames.leadInside(SongNames.withoutGuests(artist), metadata.artist) ||
+                SongNames.leadInside(artist, SongNames.withoutGuests(metadata.artist)) ||
+                !leadsInOneScript(leadArtists(artist), leadArtists(metadata.artist)))
 
     internal companion object {
+        private const val APPLE_PROOF_WAIT_MS = 500L
+        private const val EXPLICIT_WAIT_MS = 1_000L
+
+        /**
+         * How long MusicBrainz's own answer may take once it's the matcher's turn. Its turn can wait out the gap MusicBrainz
+         * asks between two requests, [MusicBrainz.ASK_GAP_MS], after another lookup of the app, so that's added.
+         */
+        private const val ARTIST_ALIAS_WAIT_MS = 1_000L + MusicBrainz.ASK_GAP_MS
+
+        /** Apple's trackExplicitness: an explicit edition, or a clean one, edited or never explicit. */
+        private val EXPLICITNESS = mapOf("explicit" to true, "cleaned" to false, "notExplicit" to false)
         const val TIMEOUT_MS = 5_000L
 
         /** How many of the Spotify songs ListenBrainz knows by a name are read to find the one. */
         const val SPOTIFY_PAGES = 6
+
+        /** How many of the recordings or albums Deezer finds by a name are looked up on TIDAL by their code, the likeliest first. */
+        const val TIDAL_CODES = 3
+
+        /** What [firstFound] takes only when none failed: TIDAL's album of the other edition, see [editionRank]. */
+        private const val RANK_IF_NONE_FAILED = 2
+
+        /** A lookup of TIDAL's codes makes its last call one of this many parts of the lookup's time before its limit. */
+        const val LAST_CALL_PARTS = 10
+
+        /**
+         * The lookup's time in fifths, of which MusicBrainz's answer for an artist link has [LINK_FIRST_PARTS] to come in
+         * first, over a song Deezer's artist search can't back: two requests a second apart, with the rest left for TIDAL.
+         */
+        private const val LOOKUP_PARTS = 5
+        private const val LINK_FIRST_PARTS = 3
+
+        /**
+         * The fifths of the lookup's time a try has for an artist on TIDAL whose link MusicBrainz may be asked about, 12 s of
+         * the 5: a busy MusicBrainz, asked again after up to 7.7 s of waits, answered a link in 8.3 s at the slowest, measured
+         * from a computer, and TIDAL is asked after it.
+         */
+        private const val LINKED_ARTIST_PARTS = 12
+
+        /**
+         * How many times the fans of each other artist of a name on Deezer the one taken for it must have. Measured live on
+         * 2026-11-30, the right one had at least 500 times each other's in Can, Yello, Ride and Lamb, and the band Low 345
+         * times the Low a reviewer saw listed first.
+         */
+        private const val FANS_AHEAD = 100L
+
+        /** Deezer's errors for over its quota and for busy: any other question fails too, so they fail the lookup. */
+        private val DEEZER_BUSY = setOf(4, 700)
+
+        /** Deezer's error for no such thing, as an album taken down that its search still lists. */
+        private const val DEEZER_NO_DATA = 800
 
         /** How long ChatGPT has to pick a song, after the searches it picks from; it takes a few seconds. */
         const val PICK_TIMEOUT_MS = 8_000L
@@ -1848,7 +3408,7 @@ internal class ExactMatcher(
         const val YOUTUBE_CLIENT_VERSION = "2.20240101.00.00"
 
         // Search filters as YouTube Music itself encodes them: the song, album and artist tabs.
-        const val YOUTUBE_MUSIC_SONGS = "EgWKAQIIAWoKEAoQAxAEEAkQBQ=="
+        const val YOUTUBE_MUSIC_SONGS = YouTubeMusicApi.SONGS
         const val YOUTUBE_MUSIC_ALBUMS = "EgWKAQIYAWoKEAoQAxAEEAkQBQ=="
         const val YOUTUBE_MUSIC_ARTISTS = "EgWKAQIgAWoKEAoQAxAEEAkQBQ=="
         const val YOUTUBE_MUSIC_VIDEOS = "EgWKAQIQAWoKEAoQAxAEEAkQBQ=="
@@ -1869,6 +3429,11 @@ internal class ExactMatcher(
 
         private const val ALIAS_BRACKETS = "()（）[]［］{}｛｝【】〔〕「」『』〈〉《》〘〙〚〛"
         private val NEUTRAL_ALIAS_WORDS = setOf("original", "remaster", "remastered", "mono", "stereo")
+        private val PRESENTATION_VIDEO_SUFFIXES = setOf("mv", "musicvideo", "officialmusicvideo", "musicvideo4kupgrade")
+        private val SHOW_CREDIT = phoneRegex(
+            """[-–—(（]?\s{0,3}+(?:(?:TV ?アニメ|アニメ|映画|ドラマ)[「『][^「」『』]*+[」』](?:オープニング(?:テーマ)?|エンディング(?:テーマ)?|主題歌|OP|ED)|(?:TV Anime "[^"]*+" (?:Opening|Ending) Theme|From "[^"]*+"))[)）]?""",
+            RegexOption.IGNORE_CASE
+        )
 
         /** A year, as a video's title may give the song's: "1984". */
         private val YEAR = phoneRegex("""(?:19|20)\d\d""")
@@ -1881,15 +3446,84 @@ internal class ExactMatcher(
         private val EAST_ASIAN = setOf(Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA, Character.UnicodeScript.HANGUL)
         private val NO_OTHER_SCRIPT = setOf(Character.UnicodeScript.LATIN, Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED, Character.UnicodeScript.UNKNOWN)
 
+        /** Kana, the long vowel mark ー too, which a title written as it reads is all of. */
+        private val KANA = setOf(Character.UnicodeBlock.HIRAGANA, Character.UnicodeBlock.KATAKANA)
+
         /** How far another release of a song, e.g. a remaster or a video's, may be from its length. */
         const val SAME_LENGTH_MS = 8_000L
-        const val SAME_SONG_LENGTH_MS = 3_000L
 
         /** How far a video ChatGPT picks may be from the song's length, as a video may open or end with more. */
         const val PICKED_VIDEO_LENGTH_MS = 45_000L
 
     }
 }
+
+/** How long the link says its song is, if it says: a length of 0 is a link that didn't. */
+private val MusicMetadata.linkLengthMs: Long? get() = lengthMs?.takeIf { it > 0 }
+
+private fun sameRecordingLength(time: Long?, wanted: Long): Boolean =
+    time != null && kotlin.math.abs(time - wanted) <= SAME_RECORDING_LENGTH_MS
+
+/** The artists of [credit] before its guests: "Band" of "Band feat. Guest", "112" of "112 feat. Guest". */
+private fun leadArtists(credit: String): Set<String> = SongNames.artists(SongNames.withoutGuests(credit))
+
+/**
+ * [credit] shares an artist with [wanted], one that leads either credit: a guest both feature, "Other Band feat. Guest"
+ * for "Band feat. Guest", is another band's song. Unless the leads share no script, as "米津玄師" and "Kenshi Yonezu":
+ * those may be one artist written two ways, so the guest is enough. [credit] holds [whole], where known, as one name.
+ */
+private fun sharesLead(credit: String, whole: String?, wanted: Set<String>, wantedLeads: Set<String>): Boolean {
+    val shared = SongNames.artists(credit, whole).filter(wanted::contains)
+    if (shared.isEmpty()) return false
+    val leads = wantedLeads + leadArtists(credit)
+    return shared.any(leads::contains) || !leadsInOneScript(leadArtists(credit), wantedLeads)
+}
+
+/**
+ * Some name of [one] and of [other] is in the same script, so the two can be told apart. A name with no letters of a
+ * script of its own, "112", is written as Latin credits write it: it isn't "Band" or "702", but it may be a name written
+ * in Han elsewhere. Leads that are all signs, "!!!", are told apart from any: another writing of them is rare.
+ */
+private fun leadsInOneScript(one: Set<String>, other: Set<String>): Boolean {
+    fun scripts(names: Set<String>) = names.flatMap { name ->
+        (name.filter(Char::isLetter).map { Character.UnicodeScript.of(it.code) }.toSet() - SHARED_SCRIPTS).ifEmpty { setOf(Character.UnicodeScript.LATIN) }
+    }.toSet()
+    val ours = scripts(one)
+    val theirs = scripts(other)
+    return ours.isEmpty() || theirs.isEmpty() || ours.any(theirs::contains)
+}
+
+/**
+ * The scripts Unicode gives a sign more than one script writes with, as the long vowel mark "ー" both kana write: the
+ * sign says nothing of which script a name is in.
+ */
+private val SHARED_SCRIPTS = setOf(Character.UnicodeScript.COMMON, Character.UnicodeScript.INHERITED)
+
+/** Compare already-normalized video titles and all known recording durations. */
+internal fun sameVideoEvidence(
+    firstTitle: String, candidateTitle: String, knownTitles: Set<String>, firstLength: Long?, candidateLength: Long?, wanted: List<Long>
+): Boolean {
+    if (firstTitle != candidateTitle && (firstTitle !in knownTitles || candidateTitle !in knownTitles)) return false
+    if (candidateLength == null) return firstLength == null && firstTitle == candidateTitle
+    if (firstLength?.let { !sameRecordingLength(candidateLength, it) } == true) return false
+    return wanted.isEmpty() || wanted.any { sameRecordingLength(candidateLength, it) }
+}
+
+/**
+ * Deezer's first artist for [artist] is theirs, by the rule the rows go by, [SongNames.sameLead]: "Corvo Lantern" is no
+ * lead of "Fake Band feat. Corvo" (Issue #1388). A missing alias answer is uncertain; an empty answer rules out the alias.
+ */
+internal suspend fun deezerArtistMatches(artist: String, deezerArtist: String, aliases: suspend () -> Set<String>?): Boolean? {
+    if (artist.isBlank() || deezerArtist.isBlank()) return false
+    if (SongNames.sameLead(artist, deezerArtist)) return true
+    return aliases()?.any { SongNames.sameLead(it, deezerArtist) }
+}
+
+/**
+ * Whether one of [names], Apple's lookups of a song in other stores, credits it to [artist], the link's own, by the rule the
+ * rows go by: "コルボランタン" holds a later name of "偽バンド＆コルボラン", which proves nothing (Issue #1388).
+ */
+internal fun namedByLinksArtist(names: List<JSONObject>, artist: String) = names.any { SongNames.sameLead(it.optString("artistName"), artist) }
 
 /** The apps whose search needs no account and can look up songs, albums and artists. */
 private val matchable = setOf(
@@ -1919,10 +3553,12 @@ internal fun canBeMissing(target: MusicService, item: MusicMetadata): Boolean =
 
 /**
  * The apps where a song not found may still be there: on Bandcamp, SoundCloud and Audiomack only its
- * artist's own page or a verified account counts, ListenBrainz doesn't know every Spotify song, and Presto Music
- * may find more than one edition of the same album.
+ * artist's own page or a verified account counts, ListenBrainz doesn't know every Spotify song, TIDAL is
+ * looked up by the codes Deezer gives, and Presto Music may find more than one edition of the same album.
  */
-private val partlyKnown = setOf(MusicService.BANDCAMP, MusicService.SOUNDCLOUD, MusicService.AUDIOMACK, MusicService.SPOTIFY, MusicService.PRESTO_MUSIC)
+private val partlyKnown = setOf(
+    MusicService.BANDCAMP, MusicService.SOUNDCLOUD, MusicService.AUDIOMACK, MusicService.SPOTIFY, MusicService.TIDAL, MusicService.PRESTO_MUSIC
+)
 
 /** [name] with what's in brackets put as a space, of any kind a title uses: "Song (An Endless Song (1987))" is "Song  ". */
 internal fun outsideBrackets(name: String) = replacingBracketTags(name, "([（【「『［", ")]）】」』］", " ")

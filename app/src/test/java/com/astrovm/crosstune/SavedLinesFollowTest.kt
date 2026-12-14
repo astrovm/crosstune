@@ -18,6 +18,11 @@ class SavedLinesFollowTest {
     }
 
     @Test
+    fun theFirstExactLineWinsEvenWhenItRepeatsAndAnotherLineHasItsTime() {
+        assertEquals(0, lineNow("Look at the sky", 5_000L, listOf("Look at the sky", "Look at the sky", "Another day"), listOf(0L, 1_000L, 5_000L)))
+    }
+
+    @Test
     fun aLineChangedALittleIsTheLineMuchTheSame() {
         assertEquals(1, lineNow("Stars shine bright", null, song, null))
         assertEquals(3, lineNow("Under the full moon", null, song, null))
@@ -34,6 +39,17 @@ class SavedLinesFollowTest {
     }
 
     @Test
+    fun aLineThatJustMeetsTheLikenessLimitCanBeFound() {
+        // Seven of their ten adjacent pairs are the same.
+        assertEquals(0, lineNow("abcdefghijk", null, listOf("abcdefghxyz"), null))
+        assertEquals(-1, lineNow("abcdefghijk", null, listOf("abcdefgxyzq"), null))
+        // A two-letter line matches itself, but its one shared pair is not enough for a longer line.
+        assertEquals(0, lineNow("hi", null, listOf("hi"), null))
+        assertEquals(-1, lineNow("hi", null, listOf("hid"), null))
+        assertEquals(-1, lineNow("hid", null, listOf("hi"), null))
+    }
+
+    @Test
     fun aTimedLineIsTheOneSungAtTheSameMomentWhateverItsWords() {
         val times = listOf(0L, 1_000L, 20_000L, 30_000L)
         // Romaji written in Japanese: nothing alike but when it's sung.
@@ -44,6 +60,29 @@ class SavedLinesFollowTest {
         assertEquals(-1, lineNow("hoshi ga hikaru", 1_000, listOf("夜に君は", "星が光る", "僕も"), listOf(0L, 1_000L, 1_300L)))
         // Untimed, its time says nothing.
         assertEquals(-1, lineNow("hoshi ga hikaru", 1_000, listOf("夜に君は", "星が光る"), null))
+        assertEquals(1, lineNow("hoshi ga hikaru", 1_500, listOf("夜に君は", "星が光る", "", "明日の歌"), times))
+        assertEquals(-1, lineNow("hoshi ga hikaru", 1_501, listOf("夜に君は", "星が光る", "", "明日の歌"), times))
+    }
+
+    @Test
+    fun freshAndSavedReadingsCanMeetWithoutReplacingEachOther() {
+        val saved = listOf(Ruby("朝", "あさ", Reader.SUNG), Ruby("昼", "ひる", Reader.SUNG), Ruby("夜", "よ", Reader.USER))
+        val fresh = listOf(Ruby("朝", "あした", Reader.CHATGPT), Ruby("昼", "ちゅう"), Ruby("夜", "よる"))
+        val kept = keeping(listOf(Readings.readAs(saved)), listOf(Readings.readAs(fresh)), setOf(Reader.SUNG)).single()
+        assertEquals(listOf(fresh[0], saved[1], fresh[2]), kept.parts)
+    }
+
+    @Test
+    fun aSingleLetterKeepsItsFirstUsableReading() {
+        val parts = listOf(
+            Ruby("夜"), Ruby("山"), Ruby("夜", "よ", Reader.USER),
+            Ruby("夜", "よる", Reader.SUNG), Ruby("山", "やま", Reader.USER), Ruby("夜夜", "よよ", Reader.USER)
+        )
+        for (first in parts) for (second in parts) for (letter in listOf("夜", "山")) {
+            val kept = listOf(first, second)
+            val reading = kept.firstOrNull { it.text == letter && it.by != null } ?: Ruby(letter)
+            assertEquals(listOf(reading), movedTo(kept, first.text + second.text, letter))
+        }
     }
 
     @Test

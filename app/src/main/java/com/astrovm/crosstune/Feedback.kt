@@ -10,11 +10,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -434,12 +435,14 @@ internal fun SongReportDialog(status: ReportStatus?, onSend: (String) -> Unit, o
     SendDialog(
         status, R.drawable.ic_feedback, stringResource(R.string.report_problem), R.string.report_what_goes, onSend = { onSend(comment) }, onDismiss = onDismiss, opener = opener
     ) { sending ->
-        OutlinedTextField(
+        LabeledTextField(
             value = comment,
             onValueChange = { comment = it },
-            label = { Text(stringResource(R.string.report_comment)) },
+            label = stringResource(R.string.report_comment),
             enabled = !sending,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions.Default,
+            shape = OutlinedTextFieldDefaults.shape
         )
     }
 }
@@ -460,13 +463,15 @@ internal fun WrongReadingDialog(word: Word, shown: List<String>, status: ReportS
             style = MaterialTheme.typography.titleMedium,
             modifier = Modifier.testTag(WRONG_READING_TAG)
         )
-        OutlinedTextField(
+        LabeledTextField(
             value = right,
             onValueChange = { right = it },
-            label = { Text(stringResource(R.string.reading_right)) },
+            label = stringResource(R.string.reading_right),
             singleLine = true,
             enabled = !sending,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions.Default,
+            shape = OutlinedTextFieldDefaults.shape
         )
     }
 }

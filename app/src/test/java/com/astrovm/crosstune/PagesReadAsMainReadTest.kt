@@ -193,10 +193,12 @@ class PagesReadAsMainReadTest {
 
     @Test
     fun aSheetsChordsAreReadAsMainReadThem() {
-        val ruby = main("""<span class="ruby"><span class="rb">(.*?)</span><span class="rt">(.*?)</span></span>""", DOT_MATCHES_ALL)
+        // The reading's tag as UtaTen writes it now, with attributes of its own.
+        val ruby = main("""<span class="ruby"><span class="rb">(.*?)</span><span class="rt"[^>]*>(.*?)</span></span>""", DOT_MATCHES_ALL)
         texts(
-            """<span class="ruby"><span class="rb">""", """</span><span class="rt">""", "</span></span>", "</span>", "a", "\n",
+            """<span class="ruby"><span class="rb">""", "</span><span class=\"rt\"", " data-nosnippet", ">", "</span></span>", "</span>", "a", "\n",
             """<span class="ruby"><span class="rb">字</span><span class="rt">じ</span></span>""",
+            """<span class="ruby"><span class="rb">字</span><span class="rt" data-nosnippet>じ</span></span>""",
         ).forEach { line ->
             assertEquals(line, ruby.findAll(line).map { Triple(it.range, it.groupValues[1], it.groupValues[2]) }.toList(), SungReadings.rubies(line).toList())
         }
@@ -256,7 +258,7 @@ class PagesReadAsMainReadTest {
         }
     }
 
-    @Test
+    @Test(timeout = 15_000)
     fun chatGptsSourcesAndLinksAreCutAsMainCutThem() {
         val source = main("""\s*\(\[[^\]]*]\([^)]*\)\)""")
         val link = main("""\[([^\]]+)]\(https?://[^)]*\)""")
@@ -270,6 +272,12 @@ class PagesReadAsMainReadTest {
             assertEquals(text, text.replace(source, ""), withoutSources(text))
             assertEquals(text, text.replace(link, "$1"), withoutLinks(text))
         }
+    }
+
+    @Test(timeout = 5_000)
+    fun anUnlinkedReferenceDoesNotHideTheNextSourceOrLink() {
+        assertEquals("([a note] kept) and a fact.", withoutSources("([a note] kept) and a fact. ([source](https://example.org))"))
+        assertEquals("[a note] and a fact.", withoutLinks("[a note] and a [fact](https://example.org)."))
     }
 
     @Test

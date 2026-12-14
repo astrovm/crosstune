@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.app.AppOpsManager
+import android.os.Build
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.annotation.Resetter
@@ -19,8 +20,10 @@ class PhoneAppOps : ShadowAppOpsManager() {
         if (op == PROJECT_MEDIA) projectMedia else super.checkOpNoThrow(op, uid, packageName)
 
     companion object {
-        /** The op's number, which Android keeps to itself. */
-        private val PROJECT_MEDIA = AppOpsManager::class.java.getMethod("strOpToOp", String::class.java).invoke(null, OneTapSetup.PROJECT_MEDIA_OP) as Int
+        /** The op's number, which Android keeps to itself; none before Android 10, which hasn't the op, so a test at Android 8 runs. */
+        private val PROJECT_MEDIA: Int? =
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) null
+            else AppOpsManager::class.java.getMethod("strOpToOp", String::class.java).invoke(null, OneTapSetup.PROJECT_MEDIA_OP) as Int
 
         /** What Shizuku or root set it to; a test that sets it gets it back as a phone has it, after. */
         var projectMedia = AppOpsManager.MODE_DEFAULT

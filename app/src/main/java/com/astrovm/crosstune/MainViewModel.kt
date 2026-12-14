@@ -12,7 +12,10 @@ import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.astrovm.crosstune.ui.theme.Palette
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,7 +30,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.collectLatest
@@ -41,8 +43,9 @@ import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -52,6 +55,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Mutex
+import java.text.Normalizer
 
 internal sealed interface Effect {
     sealed interface Launch : Effect {
@@ -126,7 +130,7 @@ internal class MainViewModel(
     /** Where a song's words are translated; nullable so tests need no translation service. */
     private val translator: Translator? = null,
     /** The language words are translated into: the app's. */
-    private val translationLanguage: () -> String = { Translator.languageOf(java.util.Locale.getDefault()) },
+    private val translationLanguage: () -> String,
     /** The ChatGPT account the AI features use; nullable so tests need none. */
     private val chatGpt: ChatGpt? = null,
     /** What the AI features ask ChatGPT, with that account. */
@@ -148,9 +152,11 @@ internal class MainViewModel(
     /** Where a newer Crosstune is looked for; null for a copy an app store updates. */
     private val updates: UpdateChecker? = null,
     /** Calibration may use the microphone only when its permission has already been granted. */
-    private val mayCalibrate: () -> Boolean = { false },
+    private val mayCalibrate: () -> Boolean,
     /** Whether Shizuku or root let Crosstune hear the phone's own sound cleanly, as playback capture. */
     private val mayCapture: () -> Boolean,
+    /** Keeps the phone's own sound to hear under a cover, see [hearUnderCover]; nullable so tests need none. */
+    private val coverSound: CoverSound? = null,
     /** Hears the words sung in what the phone plays, to line the timed words up to them; nullable so tests need none. */
     private val singing: SingingHearing? = null,
     /** Where reports on the words go, kept private; nullable so tests need none. */
@@ -165,6 +171,8 @@ internal class MainViewModel(
     private val keptOnDisk: LookupCache? = null,
     /** Where what was heard sung of songs whose words have no timing is kept, so they're timed from the start next time; nullable so tests need none. */
     private val heardUntimed: LookupCache? = null,
+    /** Where Japanese readings heard in this recording stay for the next time. */
+    private val heardReadings: HeardReadingStore? = null,
     /** Whether a song's lyrics are looked up as its card shows, see [lookAhead]. */
     private val lookAhead: Boolean = true,
     /** Plays a playlist longer than one queue through, see [playAll]. */
@@ -178,9 +186,11 @@ internal class MainViewModel(
     private val cast: CastSender = NoCast,
     /** The songs, albums and playlists kept for offline; nullable so tests need none. */
     private val offline: OfflineSongs? = null,
-    /** Makes the small YouTube player a card's line plays in when its music app can't move to it; nullable so tests need none. */
-    newLinePlayer: (() -> LinePlayer)? = null,
-    practiceClockLog: PracticeClockLog = PracticeClockLog(false)
+    /** Makes the small YouTube player a card's line plays in when its music app can't move to it; null when a test needs none. */
+    newLinePlayer: (() -> LinePlayer)?,
+    practiceClockLog: PracticeClockLog = PracticeClockLog(false),
+    /** Deletes leftover download temp files at app start, off the main thread; nullable so tests need none. */
+    private val sweepStaleDownloads: (() -> Unit)? = null
 ) : ViewModel() {
     private val phonePlayback = playback
 
@@ -211,12 +221,7 @@ internal class MainViewModel(
                 leftJob?.cancel()
                 resumeJob?.cancel()
                 if (!play) return source.playPause(song, false, app, session)
-                viewModelScope.launchKept({ resumeJob = it }) {
-                    if (source.resume(song, app, session)) return@launchKept
-                    ensureActive()
-                    if (uiState.canFloatOverApps) uiState = uiState.copy(coveringApp = true)
-                    if (!source.bringToFront(song, app, session)) uncover()
-                }
+                viewModelScope.launchKept({ resumeJob = it }) { playOn(source, song, app, session, mayPlay = { isActive }) }
             }
 
             // Already in front of it, the words of the song just played show there.
@@ -224,8 +229,18 @@ internal class MainViewModel(
         }
     }
 
+    private suspend fun playOn(source: PlaybackSource, song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean = { true }) {
+        if (!mayPlay() || source.resume(song, app, session) || !mayPlay()) return
+        if (uiState.canFloatOverApps) {
+            hearUnderCover()
+            uiState = uiState.copy(coveringApp = true)
+        }
+        if (!source.bringToFront(song, app, session, mayPlay)) uncover()
+    }
+
 
     private val historyStore = HistoryStore(preferences)
+    private val visualsStore = VisualsStore(preferences)
     private val savedLinesStore = SavedLinesStore(preferences)
     /** Keep a translation behind a pending move, so it finds the line under its new words. */
     private val savedLineUpdates = Mutex()
@@ -238,6 +253,9 @@ internal class MainViewModel(
     /** The timed words as found, before the lines put in time by hand, [syncPoints], move them. */
     private var foundLines: List<LyricLine> = emptyList()
     private var found: LyricsFinder.Lyrics.Found? = null
+
+    /** Whether [foundLines] are timed as the words' place has them, so timing set by hand holds for other spellings at those times. */
+    private val ownTimes get() = found?.timesItsOwn == true
 
     /** The words found in Latin letters, written in Japanese or Korean by ChatGPT, line by line, once they are. */
     private var restored: List<String>? = null
@@ -261,9 +279,7 @@ internal class MainViewModel(
     private val pace get() = if (leadSpeedTaken) 1.0 else wordsPace
 
     /** The words of the songs shown lately, by recording, the last one shown last. */
-    private val kept = object : LinkedHashMap<String, KeptWords>(KEPT_SONGS, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, KeptWords>) = size > KEPT_SONGS
-    }
+    private val kept = RecentMap<String, KeptWords>(KEPT_SONGS)
     private val destinationStore = DestinationStore(preferences, { linkState?.apps.orEmpty() }, interception::isInstalled)
 
     init {
@@ -341,53 +357,26 @@ internal class MainViewModel(
         UiState(
             linksInCrosstune = preferences.getBoolean(KEY_LINKS_IN_CROSSTUNE, false),
             playRightAway = preferences.getBoolean(KEY_PLAY_RIGHT_AWAY, true),
-            cleanLinks = preferences.getBoolean(KEY_CLEAN_LINKS, true),
-            offlineSpaceMb = preferences.getInt(KEY_OFFLINE_SPACE, OFFLINE_SPACE_MB),
-            offlineLikes = preferences.getBoolean(KEY_OFFLINE_LIKES, true),
-            shareSheetApps = preferences.getBoolean(KEY_SHARE_SHEET_APPS, true),
+            offlineSpaceMb = preferences.getInt(OfflineKeeping.KEY_OFFLINE_SPACE, OFFLINE_SPACE_MB),
+            offlineLikes = preferences.getBoolean(OfflineKeeping.KEY_OFFLINE_LIKES, true),
             wakesForNextSong = preferences.getBoolean(KEY_WAKES_FOR_NEXT_SONG, false),
             onlyMusicVideos = preferences.getBoolean(KEY_ONLY_MUSIC_VIDEOS, true),
-            theme = ThemeMode.entries.firstOrNull { it.name == preferences.getString(KEY_THEME, null) } ?: ThemeMode.SYSTEM,
+            theme = preferences.choice(KEY_THEME, ThemeMode.entries, ThemeMode.SYSTEM),
             palette = savedPalette(preferences.getString(KEY_PALETTE, null)),
             pureBlack = preferences.getBoolean(KEY_PURE_BLACK, false),
             playingBar = preferences.getBoolean(KEY_PLAYING_BAR, true),
             linesEarlyMs = preferences.getLong(KEY_LINES_EARLY, LINES_EARLY_MS),
-            nextLineAheadMs = preferences.getLong(KEY_NEXT_LINE_AHEAD, nextLineAheadBefore()),
             visuals = preferences.getBoolean(KEY_VISUALS, true),
             visualsShade = preferences.getFloat(KEY_VISUALS_SHADE, DEFAULT_VISUALS_SHADE),
-            visualsSettings = VisualsStore(preferences).load(),
+            visualsSettings = visualsStore.load(),
             canFollowApps = playback?.hasAccess() == true,
             followRestricted = playback?.restricted() == true,
-            notFoundAction = NotFoundAction.entries.firstOrNull { it.name == preferences.getString(KEY_NOT_FOUND, null) } ?: NotFoundAction.ASK,
+            notFoundAction = preferences.choice(KEY_NOT_FOUND, NotFoundAction.entries, NotFoundAction.ASK),
             chords = ChordsState(on = preferences.getBoolean(KEY_CHORDS, false)),
             autoReports = autoReports.allowed,
             cardTypes = loadCardTypes(preferences),
-            learning = Learning(
-                readings = preferences.getBoolean(KEY_READINGS, true),
-                romanized = preferences.getBoolean(KEY_ROMANIZED, false),
-                translation = preferences.getBoolean(KEY_TRANSLATION, false),
-                chatGptTranslation = preferences.getBoolean(KEY_TRANSLATION_CHATGPT, true),
-                into = preferences.getString(KEY_TRANSLATE_INTO, null)?.let(AppLanguage::translationTag),
-                untranslated = preferences.getStringSet(KEY_UNTRANSLATED, null).orEmpty().filter { it in AppLanguage.untranslatedTags }.toSet(),
-                readingScale = preferences.getFloat(KEY_READING_SCALE, READING_SCALE).coerceIn(MIN_READING_SCALE, MAX_READING_SCALE),
-                wordsScale = preferences.getFloat(KEY_WORDS_SCALE, 1f).coerceIn(MIN_WORDS_SCALE, MAX_WORDS_SCALE),
-                // Until it's set, it's as big as the words, as it was when they went together.
-                translationScale = preferences.getFloat(KEY_TRANSLATION_SCALE, preferences.getFloat(KEY_WORDS_SCALE, 1f)).coerceIn(MIN_WORDS_SCALE, MAX_WORDS_SCALE),
-                centered = if (preferences.contains(KEY_WORDS_CENTERED)) preferences.getBoolean(KEY_WORDS_CENTERED, false) else null,
-                wordsAs = WordsAs.entries.firstOrNull { it.name == preferences.getString(KEY_WORDS_AS, null) } ?: WordsAs.WRITTEN,
-                romajiTyped = preferences.getBoolean(KEY_ROMAJI_TYPED, false),
-                katakanaAsHiragana = preferences.getBoolean(KEY_KATAKANA_AS_HIRAGANA, false)
-            ),
-            floating = FloatingOptions(
-                background = preferences.getFloat(KEY_FLOATING_BACKGROUND, FloatingOptions().background),
-                scale = preferences.getFloat(KEY_FLOATING_SCALE, 1f),
-                previousLine = preferences.getBoolean(KEY_FLOATING_PREVIOUS_LINE, false),
-                nextLine = preferences.getBoolean(KEY_FLOATING_NEXT_LINE, true),
-                locked = preferences.getBoolean(KEY_FLOATING_LOCKED, false),
-                left = preferences.getInt(KEY_FLOATING_LEFT, -1),
-                top = preferences.getInt(KEY_FLOATING_TOP, -1),
-                visuals = preferences.getBoolean(KEY_FLOATING_VISUALS, false)
-            ),
+            learning = loadLearning(),
+            floating = preferences.floatingOptions(),
             showLinkSettingsHelper = !preferences.getBoolean(KEY_LINK_SETTINGS_HELPER_DISMISSED, false),
             dismissedNotices = preferences.getStringSet(KEY_DISMISSED_NOTICES, null).orEmpty().toSet(),
             history = historyStore.load(),
@@ -406,6 +395,8 @@ internal class MainViewModel(
         reminders?.arm()
         viewModelScope.launch { cast.around.collect { uiState = uiState.copy(castAround = it) } }
         viewModelScope.launch { cast.target.collect(::castTargetChanged) }
+        // Drop temp files left by a killed download or unpack, even if the user never opens that feature again.
+        sweepStaleDownloads?.let { sweep -> viewModelScope.launch(systemDispatcher) { sweep() } }
     }
 
     var uiState by screen
@@ -414,6 +405,15 @@ internal class MainViewModel(
     /** Kept lines practised as cards. */
     private val cards = PracticeCards(screen, viewModelScope, playback, matcher, savedLinesStore, AppTraitsStore(preferences, wallClock), wallClock, now, reminders, newPlayer = newLinePlayer, readDispatcher = systemDispatcher, clockLog = practiceClockLog)
 
+    /** Songs kept for offline, and what's fetched ahead for them. */
+    val offlineKeeping = OfflineKeeping(
+        screen, viewModelScope, offline, preferences, playback, lyricsFinder, artwork, translator, chordFinder, systemDispatcher,
+        ::translateInto, ::sameSong, { followedNow }, sings = sungReadings != null, ::sungReadingsOf, heardReadings
+    )
+
+    /** What's asked about the words, of ChatGPT or the translator. */
+    val tutoring = Tutoring(screen, viewModelScope, tutor, translator, savedLinesStore, ::translateInto, ::shown) { line, index -> line.timedAt(index) }
+
     /** Shizuku can start or stop at any time, which takes setting up in one tap with it. */
     private val stopWatchingOneTap = oneTap?.watch { uiState = uiState.withOneTap() }
 
@@ -421,18 +421,31 @@ internal class MainViewModel(
     private fun UiState.withOneTap(): UiState =
         copy(canSetUpInOneTap = oneTap?.available() == true, oneTapRoot = oneTap?.root() == true, shizukuStopped = oneTap?.shizukuStopped() == true)
 
-    private val visualsStore = VisualsStore(preferences)
-
     /** Visuals settings changed, here or by the visuals themselves, e.g. one found too slow, show at once. */
     private val visualsChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key in VisualsStore.KEYS) uiState = uiState.copy(visualsSettings = visualsStore.load())
     }.also(preferences::registerOnSharedPreferenceChangeListener)
 
+    /**
+     * Spotify's words for a song it picked, learned as one plays, come off the songs Recent saved with them at once,
+     * there and in the widget and the launcher (Issue #1415).
+     */
+    private val recommendedWordsLearned = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key != RecommendedWords.KEY) return@OnSharedPreferenceChangeListener
+        historyStore.tidy()
+        uiState = uiState.copy(history = historyStore.load())
+    }.also(preferences::registerOnSharedPreferenceChangeListener)
+
     override fun onCleared() {
         castReceiver?.stop()
         cards.release()
+        playback?.close()
+        coverSound?.letGo()
         stopWatchingOneTap?.invoke()
         preferences.unregisterOnSharedPreferenceChangeListener(visualsChanged)
+        preferences.unregisterOnSharedPreferenceChangeListener(recommendedWordsLearned)
+        // Gone, Crosstune no longer undoes what it asked of an app.
+        playback?.forgetAsks()
     }
 
     /**
@@ -500,8 +513,10 @@ internal class MainViewModel(
     ): Boolean {
         val worked = setup.setUp(apps = apps, links = links, follow = follow, microphone = microphone, floating = floating, exact = exact)
         // Android lets Crosstune follow music apps a moment after it's told to.
-        var waits = 0
-        while (worked && follow && playback?.hasAccess() != true && waits++ < FOLLOW_WAITS) delay(FOLLOW_WAIT_MS)
+        if (worked && follow) {
+            var waits = 0
+            while (playback?.hasAccess() != true && waits++ < FOLLOW_WAITS) delay(FOLLOW_WAIT_MS)
+        }
         return worked
     }
 
@@ -556,8 +571,9 @@ internal class MainViewModel(
             preferences.edit { putBoolean(KEY_SETUP_COMPLETE, true) }
             preselectSources()
         }
+        rememberLinksOffBefore()
         // What's kept for offline, and what's still to fetch for it.
-        if (offline != null) viewModelScope.launch { showKeptOffline() }
+        viewModelScope.launch { offlineKeeping.showKept() }
         // Read as the app starts, before anyone can open them, so they show at once as they were left.
         keptOnDisk?.let { disk ->
             viewModelScope.launch {
@@ -593,10 +609,50 @@ internal class MainViewModel(
             viewModelScope.launch {
                 // Read before the state is, which may change while the account's read.
                 val email = account.email() ?: return@launch
-                uiState = uiState.copy(chatGpt = uiState.chatGpt.copy(email = email))
+                updateChatGpt { copy(email = email) }
                 loadModels(account)
             }
         }
+    }
+
+    private fun loadLearning(): Learning {
+        val wordsScale = preferences.getFloat(KEY_WORDS_SCALE, 1f).coerceIn(MIN_WORDS_SCALE, MAX_WORDS_SCALE)
+        return Learning(
+            readings = preferences.getBoolean(KEY_READINGS, true),
+            romanized = preferences.getBoolean(KEY_ROMANIZED, false),
+            translation = preferences.getBoolean(KEY_TRANSLATION, false),
+            chatGptTranslation = preferences.getBoolean(KEY_TRANSLATION_CHATGPT, true),
+            into = preferences.getString(KEY_TRANSLATE_INTO, null)?.let(AppLanguage::translationTag),
+            untranslated = knownLanguages(preferences.getStringSet(KEY_UNTRANSLATED, null).orEmpty()),
+            readingScale = preferences.getFloat(KEY_READING_SCALE, READING_SCALE).coerceIn(MIN_READING_SCALE, MAX_READING_SCALE),
+            wordsScale = wordsScale,
+            // Until it's set, it's as big as the words, as it was when they went together.
+            translationScale = preferences.getFloat(KEY_TRANSLATION_SCALE, wordsScale).coerceIn(MIN_WORDS_SCALE, MAX_WORDS_SCALE),
+            centered = if (preferences.contains(KEY_WORDS_CENTERED)) preferences.getBoolean(KEY_WORDS_CENTERED, false) else null,
+            wordsAs = preferences.choice(KEY_WORDS_AS, WordsAs.entries, WordsAs.WRITTEN),
+            romajiTyped = preferences.getBoolean(KEY_ROMAJI_TYPED, false),
+            katakanaAsHiragana = preferences.getBoolean(KEY_KATAKANA_AS_HIRAGANA, false)
+        )
+    }
+
+    private fun knownLanguages(languages: Set<String>) = languages.filterTo(mutableSetOf()) { it in AppLanguage.untranslatedTags }
+
+    private fun updateLearning(change: Learning.() -> Learning) {
+        uiState = uiState.copy(learning = uiState.learning.change())
+    }
+
+    private fun updateChatGpt(change: ChatGptState.() -> ChatGptState) {
+        uiState = uiState.copy(chatGpt = uiState.chatGpt.change())
+    }
+
+    private fun putLearningBool(key: String, value: Boolean, change: Learning.() -> Learning) {
+        preferences.edit { putBoolean(key, value) }
+        updateLearning(change)
+    }
+
+    private fun putLearningFloat(key: String, value: Float, save: Boolean, change: Learning.() -> Learning) {
+        if (save) preferences.edit { putFloat(key, value) }
+        updateLearning(change)
     }
 
     private var chatGptJob: Job? = null
@@ -605,7 +661,7 @@ internal class MainViewModel(
     fun signInWithChatGpt(done: () -> Unit) {
         val account = chatGpt ?: return
         chatGptJob?.cancel()
-        uiState = uiState.copy(chatGpt = uiState.chatGpt.copy(signingIn = true, problem = null))
+        updateChatGpt { copy(signingIn = true, problem = null) }
         viewModelScope.launchKept({ chatGptJob = it }) {
             try {
                 val result = account.signIn(open = { url -> effectChannel.send(Effect.Open(url, packageName = null, finishAfterOpen = false)) })
@@ -625,51 +681,54 @@ internal class MainViewModel(
     /** Stops waiting for the browser, which won't be listened to anymore. */
     fun cancelChatGptSignIn() {
         chatGptJob?.cancel()
-        uiState = uiState.copy(chatGpt = uiState.chatGpt.copy(signingIn = false))
+        updateChatGpt { copy(signingIn = false) }
     }
 
     fun dismissChatGptWelcome() {
         preferences.edit { putBoolean(KEY_CHATGPT_WELCOMED, true) }
-        uiState = uiState.copy(chatGpt = uiState.chatGpt.copy(welcome = false))
+        updateChatGpt { copy(welcome = false) }
     }
 
     /** The models [account] offers to pick from in Settings, and the one asked. */
     private suspend fun loadModels(account: ChatGpt) {
         val models = account.models() ?: return
         val model = account.model()
-        uiState = uiState.copy(chatGpt = uiState.chatGpt.copy(models = models, model = model))
+        updateChatGpt { copy(models = models, model = model) }
     }
 
-    /** Asks [slug] from now on: the words are translated again, and lines explained again, by it. */
+    /** Asks [slug] from now on: the words are translated again, and lines, the song and its artist explained again, by it. */
     fun pickChatGptModel(slug: String) {
         val account = chatGpt ?: return
         preferences.edit { putString(KEY_CHATGPT_MODEL, slug) }
         account.picked = slug
-        explanationJob?.cancel()
-        songExplanationJob?.cancel()
-        uiState = uiState.copy(chatGpt = uiState.chatGpt.copy(model = slug))
-        translateAgain(uiState.learning.copy(explanation = null, songExplanation = null))
+        tutoring.stopExplaining()
+        updateChatGpt { copy(model = slug) }
+        translateAgain(uiState.learning.copy(explanation = null, songExplanation = null, artist = null))
     }
 
     fun signOutOfChatGpt() {
         val account = chatGpt ?: return
         chatGptJob?.cancel()
+        if (chatGptReadingsJob?.isActive == true) dismissLyrics()
         uiState = uiState.copy(chatGpt = ChatGptState())
         viewModelScope.launch { account.signOut() }
     }
 
     private var job: Job? = null
-
+    // Opening or playing the card can replace job, but it doesn't stop filling in the saved song.
+    private var recentDetailsJob: Job? = null
+    // The job that's opening or playing the result, past matching it. A search stops it, as it opens something else.
+    private var handingOver: Job? = null
     private var lastRequest: Request? = null
     private var pendingOpen = false
     /** A link opened in Crosstune plays as soon as it's found, once. */
     private var pendingPlay = false
 
     /** What was last looked up, and how, for Try again. */
+    private class Request(val input: LinkInput, val openWhenReady: Boolean, val destination: Destination?, val here: Boolean, val play: Boolean = false)
+
     /** Set for the next [resolve] alone: the song it finds plays whether or not that is set to be right away, as one cast to this TV does. */
     private var playOnArrival = false
-
-    private data class Request(val input: LinkInput, val openWhenReady: Boolean, val destination: Destination?, val here: Boolean, val play: Boolean = false)
 
     /**
      * The user's choices and which sources Crosstune opens, which are quick to read, so anything
@@ -892,7 +951,7 @@ internal class MainViewModel(
      * link had been pasted.
      */
     fun chooseSong(song: MusicMetadata) {
-        dismissSongSearch()
+        // Resolving it closes the search.
         // The field shows the link about to be resolved, so a chosen song reads like a pasted one.
         song.url?.let { MusicLinks.parse(it) }?.let { parsed ->
             uiState = uiState.copy(linkText = (parsed as? LinkInput.Link)?.link?.url ?: song.url)
@@ -917,9 +976,16 @@ internal class MainViewModel(
     private fun parse(text: String): LinkInput? {
         MusicLinks.parse(text)?.let { return it }
         val typed = text.trim()
-        (lastRequest?.input as? LinkInput.RecognizedSong)?.takeIf { it.text == typed }?.let { return it }
+        (lastRequest?.input as? LinkInput.RecognizedSong)?.takeIf { it.text == typed }?.let { asked ->
+            val saved = asked.saved ?: return asked
+            // Opened again from Recent, it's its entry as Recent has it now, all of it, as if opened from there again.
+            // Once gone from there, it's the name typed and nothing more.
+            return uiState.history.firstOrNull { it.link.url == saved.link.url }
+                ?.let { LinkInput.RecognizedSong(it.link.url, it.metadata, saved = it) }
+                ?: LinkInput.RecognizedSong(asked.url, MusicMetadata(asked.metadata.title, asked.metadata.artist))
+        }
         return uiState.history.asSequence().filter { it.link.service == null }
-            .map { LinkInput.RecognizedSong(it.link.url, it.metadata) }
+            .map { LinkInput.RecognizedSong(it.link.url, it.metadata, saved = it) }
             .firstOrNull { it.url == typed || it.text == typed }
     }
 
@@ -937,6 +1003,11 @@ internal class MainViewModel(
     /** A link only handed on, the words floating again: done with it, so the words show when Crosstune's opened, not the hand-off. */
     fun handedOn() {
         uiState = uiState.copy(handlingIncomingLink = false, handingOff = false)
+    }
+
+    /** A song opened in an app, which loads it: an error as it does is no answer to what Crosstune asked of an app before. */
+    fun songOpenedInApp() {
+        playback?.forgetAsks()
     }
 
     fun resolveIncoming(text: String?, destination: Destination? = null, show: Boolean = false, after: AfterLookup = AfterLookup.OPEN, keepWords: Boolean = false) {
@@ -1024,10 +1095,10 @@ internal class MainViewModel(
     }
 
     fun retry() {
-        val (input, openWhenReady, destination, here, play) = lastRequest ?: return
-        playOnArrival = play
+        val request = lastRequest ?: return
+        playOnArrival = request.play
         val fromAnotherApp = uiState.fromAnotherApp
-        resolve(input, openWhenReady, destination, here = here)
+        resolve(request.input, request.openWhenReady, request.destination, here = request.here)
         // Tried again, a link from another app still goes back there with Back.
         uiState = uiState.copy(fromAnotherApp = fromAnotherApp)
     }
@@ -1170,6 +1241,7 @@ internal class MainViewModel(
         followedNow = null
         liveUnnamed = null
         followedUnnamed = null
+        followSaid.value = null
         // The station may have paused out of sight. Keep expired text tied to its old deadline.
         if (lastConfirmedQueue?.isConfirmedAt(now()) == true) forgetRadioPlayback()
         if (shownUnnamed != null && shownUnnamed.playing.app == RadioGarden.PACKAGE) {
@@ -1203,7 +1275,7 @@ internal class MainViewModel(
                         source.follow(song).collect { following ->
                             followedNow = following?.let { song to it }
                             showPlayingNow()
-                            likeKeptOffline(song, following)
+                            offlineKeeping.likeKept(song, following)
                         }
                     }
             }
@@ -1212,18 +1284,19 @@ internal class MainViewModel(
         }
     }
 
-    private fun followResultSession(source: PlaybackSource, song: MusicMetadata, app: String): Flow<Following?> {
+    private fun followResultSession(source: PlaybackSource, song: MusicMetadata, app: String, link: String): Flow<Following?> {
         val installed = interception::isInstalled
         val packages = MusicService.ofOwnApp(app)?.appPackages.orEmpty()
             .filter { installed(it) && sameApp(app, it, installed) }.ifEmpty { listOf(app) }
         return combine(packages.map { source.follow(song, it) }) { sessions ->
-            sessions.filterNotNull().filter { it.canContinueIn(app) }.maxByOrNull { it.clock.playing }
+            sessions.filterNotNull().filter { it.canContinueIn(app, link) }.maxByOrNull { it.clock.playing }
         }
     }
 
     /** A song paused in its final second can be opened again from its link. */
-    private fun Following.canContinueIn(app: String?): Boolean =
+    private fun Following.canContinueIn(app: String?, link: String): Boolean =
         sameApp(app, appPackage, interception::isInstalled) &&
+            !RecordingKey.anotherTidalTrack(recording, link) &&
             (clock.playing || durationMs?.let { it <= 0 || clock.positionMs < it - RESUME_END_MARGIN_MS } != false)
 
     /**
@@ -1236,9 +1309,10 @@ internal class MainViewModel(
             // Paused, it isn't said to play; ask the last one's app whether it still has it.
             .onStart { previous?.let { emit(it) } }
             // The session too: the same app can start another for the same station, and the bar's buttons follow that one.
-            .distinctUntilChangedBy { station -> station?.let { listOf(it.app, it.played, it.reportsState, it.session) } }
+            .distinctUntilChangedBy { it?.followedBy }
             .collectLatest { unnamed ->
                 followedUnnamed = null
+                followSaid.value = null
                 showUnnamed()
                 // The notification identifies the station, but there is no clock or transport to follow by name.
                 if (unnamed?.reportsState != true) return@collectLatest
@@ -1246,8 +1320,25 @@ internal class MainViewModel(
                     followedUnnamed = following?.let { unnamed to it }
                     if (unnamed.app != RadioGarden.PACKAGE) checkHeard(following)
                     showUnnamed()
+                    followSaid.value = unnamed.followedBy
                 }
             }
+    }
+
+    /** What an app with no song named is followed by: its session too, see [followUnnamed]. */
+    private val Unnamed.followedBy get() = listOf(app, played, reportsState, session)
+
+    /** The [followedBy] of what its app has said how it plays, since it's watched. */
+    private val followSaid = MutableStateFlow<List<Any?>?>(null)
+
+    /**
+     * Waits a moment for the app with no song named to say how it plays, which a song heard in it is checked by.
+     * Watched anew, as when Crosstune is back in sight, its app says so a moment after it's known to play. Listened
+     * to before that, the song heard had nothing to be checked by and was dropped, and it took a second listen to name it.
+     */
+    private suspend fun untilFollowSaid() {
+        val station = liveUnnamed?.takeIf { it.reportsState && it.app != RadioGarden.PACKAGE } ?: return
+        withTimeoutOrNull(FOLLOW_SAID_MS) { followSaid.first { it == station.followedBy } }
     }
 
     /**
@@ -1555,6 +1646,8 @@ internal class MainViewModel(
         while (true) {
             val waiting = confirmedRadioQueue()
             if (waiting != null) waitForQueueCheck(waiting) else untilByEar()
+            // Before the others are waited for, so nothing comes between their end and this listen's start.
+            untilFollowSaid()
             // Listening along with the words, or hearing them sung, has the microphone and the phone's sound till it's done.
             listOfNotNull(alongJob, singingJob, voiceJob).forEach { it.join() }
             val ears = earsNow()
@@ -1606,7 +1699,8 @@ internal class MainViewModel(
     private suspend fun untilByEar() {
         while (now() < nextByEarAtMs) {
             val with = unheardWith ?: return delay(nextByEarAtMs - now())
-            delay(minOf(EARS_CHECK_MS, nextByEarAtMs - now()))
+            // Never a wait of nothing, which would check the ears again and again with no time gone by.
+            delay(minOf(EARS_CHECK_MS, nextByEarAtMs - now()).coerceAtLeast(1))
             if (with != earsNow()) {
                 quietByEar = 0
                 nextByEarAtMs = now()
@@ -1772,7 +1866,7 @@ internal class MainViewModel(
         // Once it's shown, as showing it forgets what was heard for whatever was shown before.
         heardSong = heard.metadata
         // Its words aren't found yet, so the gap for them moves it once they are.
-        hear(heard.clock, heard.matchId)
+        hear(heard.clock, heard.matchId, lengths = setOfNotNull(heard.metadata.lengthMs))
         heardAtMs = now()
         // Asked for its words, they open straight away, and keep listening along, song after song.
         if (lyrics) showLyricsFor(heard.metadata)
@@ -1829,7 +1923,8 @@ internal class MainViewModel(
             val lookup = async {
                 val entry = saved?.let { refreshSavedAlbum(it) }
                 val resolution = entry?.let { Resolution.Resolved(it.link, it.metadata) } ?: withCover(resolver.resolve(input))
-                resolution to entry
+                // A song opened again from Recent by its name is that entry still, as it was saved.
+                resolution to (entry ?: (input as? LinkInput.RecognizedSong)?.saved)
             }
             if (!lookupGoesOn(video, copied, lookup, ::showLoading)) return@launchKept
             val (resolution, entry) = lookup.await()
@@ -1867,10 +1962,12 @@ internal class MainViewModel(
 
     /** Checks the catalogue once after an upgrade. If it can't answer, keep the old entry for another try. */
     private suspend fun refreshSavedAlbum(entry: HistoryEntry): HistoryEntry {
-        if (entry.albumChecked || uiState.offline) return entry
+        if (!needsSavedAlbum(entry)) return entry
         val refreshed = resolver.resolve(LinkInput.Link(entry.link)) as? Resolution.Resolved ?: return entry
         return entry.afterAlbumLookup(refreshed.metadata)
     }
+
+    private fun needsSavedAlbum(entry: HistoryEntry) = !entry.albumChecked && !uiState.offline
 
     /** What a link's lookup found, or why it failed; [saved] is how Recent had it. */
     private suspend fun lookedUp(resolution: Resolution, saved: HistoryEntry?, checked: CheckedPlayerSong?) {
@@ -1914,7 +2011,10 @@ internal class MainViewModel(
             it.destination to preparedLink(it.destination, resolution.metadata, it.lookup)
         }
         val links = if (namedLink == null) prepared else prepared + (namedLink.first.key to namedLink.second)
-        val entry = HistoryEntry(resolution.link, resolution.metadata, links, albumChecked = saved?.albumChecked ?: true)
+        val entry = HistoryEntry(
+            resolution.link, resolution.metadata, links, albumChecked = (saved?.albumChecked ?: true) && !resolution.metadata.editionUnread,
+            spotifyWordsOff = saved?.spotifyWordsOff == true, playedByUnknown = saved?.playedByUnknown == true
+        )
         val history = historyStore.add(entry)
         // The box shows the clean link Crosstune works with, e.g. without "?si=" or a short link's redirect.
         uiState = uiState.copy(
@@ -1938,7 +2038,7 @@ internal class MainViewModel(
      * it in Recent, so it shows them all straight away next time.
      */
     private fun loadTrackCovers() {
-        coverJob?.cancel()
+        // No covers are being looked for here: what shows a link stopped the ones before first, in cancelContentWork.
         val link = uiState.link ?: return
         val result = uiState.result?.takeIf { it.type == ItemType.PLAYLIST } ?: return
         val missing = result.tracks.indices.filter { result.tracks[it].artworkUrl == null }.take(MAX_COVER_LOOKUPS)
@@ -1969,14 +2069,15 @@ internal class MainViewModel(
 
     /** A destination or exact-match preference change prepares the current result again. */
     private fun prepareResultDestination() {
+        // Stopping the track work also says nothing is being matched any more.
         cancelTrackWork()
         if (uiState.result == null || uiState.showDestinationPicker) return
         job?.cancel()
-        uiState = uiState.copy(isMatching = false)
         viewModelScope.launchKept({ job = it }) { prepareResult() }
     }
 
     private suspend fun prepareResult() {
+        recentDetailsJob?.join()
         // Where a link goes on its own may be a build only found by the links it opens, which Android says once asked.
         if (pendingOpen) snapshotFlow { uiState.systemStateKnown }.first { it }
         // A link shared from the app the user listens in would only open back in that app, so ask
@@ -1994,10 +2095,7 @@ internal class MainViewModel(
         }
         // A playlist can't open as one in another app, so its songs show here to pick from,
         // unless the user already picked where it goes.
-        val opensWhole = uiState.link?.youtubePlaylistOn(uiState.resultDestination.matchService) != null
-        if (pendingOpen && uiState.selectedDestination == null && !opensWhole &&
-            uiState.result?.type == ItemType.PLAYLIST && uiState.result?.tracks.orEmpty().isNotEmpty()
-        ) {
+        if (stopsForPlaylistCard()) {
             pendingOpen = false
             uiState = uiState.copy(handingOff = false)
         }
@@ -2009,19 +2107,36 @@ internal class MainViewModel(
             return
         }
         // Opened in Crosstune, it plays from here, when its app can be asked to; otherwise the card has the choices.
-        if (pendingPlay) {
-            pendingPlay = false
-            // Whether its app is on the phone is only known once Android says, which a song from Recent can beat.
-            snapshotFlow { uiState.systemStateKnown }.first { it }
-            currentCoroutineContext().ensureActive()
-            if (uiState.canPlayResult) return playResult()
-        }
+        if (handlePendingPlay()) return
         val destination = uiState.resultDestination
         val preparedUrl = prepareDestination(destination)
         if (!pendingOpen) return
         pendingOpen = false
         val target = uiState.resultDestination
         open(target, finishAfterOpen = true, preparedUrl = preparedUrl.takeIf { target == destination })
+    }
+
+    private fun stopsForPlaylistCard(): Boolean {
+        val opensWhole = uiState.link?.youtubePlaylistOn(uiState.resultDestination.matchService) != null
+        if (!pendingOpen || uiState.selectedDestination != null || opensWhole) return false
+        val result = uiState.result
+        return result?.type == ItemType.PLAYLIST && result.tracks.isNotEmpty()
+    }
+
+    private suspend fun handlePendingPlay(): Boolean {
+        if (!pendingPlay) return false
+        pendingPlay = false
+        // Whether its app is on the phone is only known once Android says, which a song from Recent can beat.
+        // Meanwhile it's a Play on its way, which a search stops.
+        handingOver = currentCoroutineContext()[Job]
+        snapshotFlow { uiState.systemStateKnown }.first { it }
+        currentCoroutineContext().ensureActive()
+        if (uiState.canPlayResult) {
+            playResult(tapped = false)
+            return true
+        }
+        handingOver = null
+        return false
     }
 
     private var trackJob: Job? = null
@@ -2069,14 +2184,16 @@ internal class MainViewModel(
         val app = destination.packageName ?: return
         val first = tracks.first()
         cancelTrackWork()
+        // The old list must not advance while the first song of its replacement is being found.
+        if (service.playsAskedSongs) playQueue?.stop()
         viewModelScope.launchKept({ trackJob = it }) {
+            uiState = uiState.copy(isMatching = true)
+            val link = try {
+                matcher.find(service, first)
+            } finally {
+                if (isActive) uiState = uiState.copy(isMatching = false)
+            }
             if (!service.playsAskedSongs) {
-                uiState = uiState.copy(isMatching = true)
-                val link = try {
-                    matcher.find(service, first)
-                } finally {
-                    if (isActive) uiState = uiState.copy(isMatching = false)
-                }
                 link ?: return@launchKept openTrack(first)
                 openPlayer(first, app, link)
                 // Before the app's opened, so what it played until then isn't taken for the list's start.
@@ -2087,14 +2204,26 @@ internal class MainViewModel(
                 }
                 return@launchKept
             }
-            openPlayer(first, app)
-            if (playback?.playSong(first, app, mustStart = true) == true) {
+            openPlayer(first, app, link)
+            if (playback?.startFirstTrack(first, app, link) == true) {
                 playQueue?.play(tracks, service, app, 1, listOf(first), name)
             } else {
                 closePlayer()
-                openTrack(first)
+                if (link == null) openTrack(first)
+                else effectChannel.send(opening(link, app, finishAfterOpen = false, song = first))
             }
         }
+    }
+
+    private suspend fun PlaybackSource.startFirstTrack(song: MusicMetadata, app: String, link: String?): Boolean {
+        if (!playSong(song, app, link, mustStart = true)) return false
+        val requested = RecordingKey.tidalMediaId(link) ?: return true
+        // TIDAL can still report the old edition as playing until it processes the command.
+        val sessions = plays(app)
+        if (!RecordingKey.anotherTidalTrack(sessions.first()?.song?.recordingId, link)) return true
+        return withTimeoutOrNull(LOAD_SONG_MS) {
+            sessions.first { it?.playing == true && it.song.recordingId == "$app:$requested" }
+        } != null
     }
 
     /** Plays the rest of [tracks], the list called [name], on in the app [destination] is, after [queue], their first [MAX_QUEUE]. */
@@ -2154,22 +2283,26 @@ internal class MainViewModel(
 
     /**
      * Has the song's app play it in the background, in Crosstune's player; opened on the song and left again
-     * when it can't be asked, as Spotify. With only a search for it, an app that can be asked is opened there,
-     * and Spotify, which would play nothing from one, isn't.
+     * when it can't be asked, as Spotify. A tap can open a search if that's the only link. Autoplay stays on the card
+     * when the app wouldn't play anything from the search.
      */
-    fun playResult() {
+    fun playResult() = playResult(tapped = true)
+
+    private fun playResult(tapped: Boolean) {
         qobuzNumbers?.off()
         val destination = uiState.resultDestination as? Destination.Service ?: return
         adoptDefault(destination)
-        val song = uiState.result ?: return
+        if (uiState.result == null) return
+        pendingPlay = false
         val request = lastRequest
         job?.cancel()
-        viewModelScope.launchKept({ job = it }) {
+        viewModelScope.launchKept({ job = it; handingOver = it }) {
             if (!prepareCoverForPlayback()) return@launchKept
             uiState = uiState.copy(playingResult = true)
             try {
                 val link = prepareDestination(destination) ?: return@launchKept
-                playPreparedSong(song, destination, link)
+                val song = uiState.result ?: return@launchKept
+                playPreparedSong(song, destination, link, tapped)
             } finally {
                 if (lastRequest === request) uiState = uiState.copy(playingResult = false)
             }
@@ -2188,11 +2321,11 @@ internal class MainViewModel(
         return uiState.canFloatOverApps
     }
 
-    private suspend fun playPreparedSong(song: MusicMetadata, destination: Destination.Service, link: String) {
+    private suspend fun playPreparedSong(song: MusicMetadata, destination: Destination.Service, link: String, tapped: Boolean) {
         val source = playback
         val app = destination.packageName
         // Already in that app, playing or paused, it carries on from where it is.
-        val there = source?.takeIf { it.hasAccess() }?.let { followResultSession(it, song, app).first() }
+        val there = source?.takeIf { it.hasAccess() }?.let { followResultSession(it, song, app, link).first() }
         currentCoroutineContext().ensureActive()
         if (there != null) {
             openPlayer(song, there.appPackage, link, session = there.session)
@@ -2201,8 +2334,11 @@ internal class MainViewModel(
         }
         val exact = uiState.destinationUrls[destination]?.exact != false
         val service = destination.service
-        // Spotify, which plays none asked for, has only a search for it, which it would play nothing from: the card says Search.
-        if (!service.playsAskedSongs && !exact) return
+        // Spotify can't play a search. Leave the Search button on the card unless the user already pressed Play.
+        if (!service.playsAskedSongs && !exact) {
+            if (tapped) effectChannel.send(opening(link, app, finishAfterOpen = false, song = song))
+            return
+        }
         openPlayer(song, app, link)
         // Other apps can be asked by name. YouTube Music needs its own exact link, and Spotify is opened on it.
         val asked = service.playsAskedSongs && (exact || service != MusicService.YOUTUBE_MUSIC) &&
@@ -2224,24 +2360,30 @@ internal class MainViewModel(
         val source = playback?.takeIf { it.hasAccess() }
         if (asked && (source == null || playsAsAsked(source, song, app, link, exact))) return true
         currentCoroutineContext().ensureActive()
-        val back = source?.takeIf { exact && app != null && openWatched(it, song, app, link) } ?: return false.also { closePlayer() }
-        val (seen, busy) = seenPlayingOrBusy(back, song, app, link)
+        if (source == null || !exact || app == null) return false.also { closePlayer() }
+        val mayComeBack = source.unlockGuard()
+        if (!openWatched(source, song, app, link)) return false.also { closePlayer() }
+        val holdStart = HoldStart(now)
+        // Kept as the wait after the ads is, so closing the player meanwhile, with Back or another link, ends this one too.
+        val (seen, busy) = coroutineScope { asyncKept({ adJob = it }) { seenPlayingOrBusy(source, song, app, link, holdStart) }.await() }
         currentCoroutineContext().ensureActive()
-        if (!busy) return true.also { leftOrNot(back, seen, song, list) }
+        if (!busy) return true.also { leftOrNot(source, seen, song, app, list, mayComeBack) }
         // Still on something else, as the ads YouTube without Premium plays first, it's left there, or covered, until the
         // song's on: left during an ad, it might stop, and that's no song to see stop and bring it back for.
-        viewModelScope.launchKept({ adJob = it }) { leftOrNot(back, seenPlaying(back, song, app, link, mustPlay = true, withinMs = ADS_MS), song, list) }
+        viewModelScope.launchKept({ adJob = it }) {
+            leftOrNot(source, seenPlaying(source, song, app, link, holdStart, withinMs = ADS_MS), song, app, list, mayComeBack)
+        }
         return true
     }
 
-    /** Waiting for the song an app plays ads before, to come back to it then. */
+    /** Waiting for the song an app was opened on, and any ads it plays first, to come back to it then. */
     private var adJob: Job? = null
 
     /**
      * Left once it plays [song], not once it shows it: YouTube Music, left before it starts, never does. Never [seen]
      * playing, as Apple Music signed out, it stays in front, where it says why, and the player and a [list] to play on go.
      */
-    private fun leftOrNot(back: PlaybackSource, seen: Seen?, song: MusicMetadata, list: Boolean) {
+    private fun leftOrNot(back: PlaybackSource, seen: Seen?, song: MusicMetadata, app: String, list: Boolean, mayComeBack: () -> Boolean) {
         if (seen == null) {
             // Out from under the cover, which would hide why.
             uncover()
@@ -2249,21 +2391,39 @@ internal class MainViewModel(
             if (list) playQueue?.stop()
             return
         }
+        // Locked meanwhile, nobody's looking any more, as for a list's later song.
+        if (!mayComeBack()) return
+        val following = seen.following
+        // The hold gives the state that started it. Read the app now, before our return can stop it.
+        val before = following?.let { lastLookIn(back, song, app, it.session) }
+        val hadStarted = before?.playing == true
+        if (!mayComeBack()) return
         back.comesBack()
-        watchLeft(song)
+        if (before?.paused != true) {
+            following?.let { watchLeft(song, it.appPackage, it.session, hadStarted, mayComeBack) }
+        }
     }
 
-    /** Whether [app], asked for [song], was seen to play it. Someone else's song it stopped when there's no [exact] link to take over. */
+    private fun lastLookIn(source: PlaybackSource, song: MusicMetadata, app: String, session: Int): PlaybackMatch? =
+        source.matching(song).firstOrNull {
+            it.session == session && sameApp(app, it.app, interception::isInstalled) && it.following?.ad == false
+        }
+
+    /**
+     * Whether [app], asked for [song], was seen to play it. Someone else's song it stopped when there's no [exact] link to take over.
+     * An ad under the song's name counts: the app has the song, and nothing leaves it.
+     */
     private suspend fun playsAsAsked(source: PlaybackSource, song: MusicMetadata, app: String?, link: String, exact: Boolean): Boolean {
         // Played in that app, not another that has it too.
-        val seen = seenPlaying(source, song, app, link, mustPlay = false) ?: return false
+        val seen = seenPlaying(source, song, app, link, holdStart = null) ?: return false
         val cover = coverIn(seen, song, app) ?: return true
         if (!exact) source.playPause(cover, false)
         return false
     }
 
     /** [app] opened on [song]'s [link], watched from before that if Qobuz's, as it can stay on a loading page there. */
-    private fun openWatched(source: PlaybackSource, song: MusicMetadata, app: String, link: String): Boolean {
+    private suspend fun openWatched(source: PlaybackSource, song: MusicMetadata, app: String, link: String): Boolean {
+        if (uiState.canFloatOverApps && (uiState.phone == Phone.TV || source.playsOnlyInFront(app))) hearUnderCover()
         val pending = if (MusicService.ofOwnApp(app) == MusicService.QOBUZ) qobuzNumbers?.prepare(song, app, link) else null
         return source.openSong(app, link).also { pending?.started(it) }
     }
@@ -2282,44 +2442,110 @@ internal class MainViewModel(
     /**
      * What [app], opened on [song], is seen to do with it, see [seenPlaying], and, not seen to play it, whether it played
      * anything else meanwhile. Playing an ad first, YouTube without Premium names it the ad's way, or nothing, and gets
-     * to the song once it's over, even with nothing to say for a moment in between. Paused, or still on the song it was
-     * on before, it isn't getting anywhere.
+     * to the song once it's over, even with nothing to say for a moment in between. Spotify's free plan marks its ad as one,
+     * and names nothing it plays meanwhile. Paused, or still on the song it was on before, it isn't getting anywhere.
      */
-    private suspend fun seenPlayingOrBusy(source: PlaybackSource, song: MusicMetadata, app: String?, link: String): Pair<Seen?, Boolean> = coroutineScope {
+    private suspend fun seenPlayingOrBusy(source: PlaybackSource, song: MusicMetadata, app: String?, link: String, holdStart: HoldStart): Pair<Seen?, Boolean> {
         val over = uiState.player?.over
-        val anything = async {
-            app != null && withTimeoutOrNull(LOAD_SONG_MS) {
-                combine(source.plays(app), source.unnamedUpdates()) { plays, unnamed ->
-                    plays?.takeIf { it.playing }?.song?.let { over == null || !sameSong(it, over) } == true ||
-                        unnamed != null && sameApp(app, unnamed.app, interception::isInstalled)
-                }.first { it }
-            } != null
+        val busy = app?.let {
+            combine(source.plays(it), source.unnamedUpdates(), source.adUpdates(it)) { plays, unnamed, ad ->
+                ad || plays?.takeIf { now -> now.playing }?.song?.let { played -> over == null || !sameSong(played, over) } == true ||
+                    unnamed != null && sameApp(it, unnamed.app, interception::isInstalled)
+            }
         }
-        val seen = seenPlaying(source, song, app, link, mustPlay = true)
-        (seen to (seen == null && anything.await())).also { anything.cancel() }
+        return seenOrBusy(busy, app?.let(source::adUpdates), holdStart.play) { seenPlaying(source, song, app, link, holdStart, withinMs = START_SONG_MS) }
     }
 
     /** What an app was seen doing with a song it was asked for: playing it as that song, or something it calls otherwise. */
-    private data class Seen(val following: Following?, val playing: Heard.Song?)
+    private data class Seen(val following: Following?, val playing: Heard.Song?, val canLearn: Boolean = true)
+
+    /** The first song seen playing after this open, shared by the wait before and the wait after any ads. */
+    private class HoldStart(now: () -> Long) {
+        lateinit var song: Watched
+
+        /** How long the song's played across both waits, and whether it was paused too early to count, see [HeldPlay]. */
+        val play = HeldPlay<Watched>(now)
+
+        fun remember(value: Watched) {
+            if (!::song.isInitialized) song = value
+        }
+    }
 
     /**
-     * What [app] is seen, [withinMs], to do: to have [song], [mustPlay] it or not, or, whatever the app names it,
-     * to have gone on to play something other than what it played when asked. Null if neither.
+     * What [app] is seen, [withinMs], to do: to have [song], or, whatever the app names it, to have gone on to play
+     * something other than what it played when asked. Null if neither. With a [holdStart], the song has to play, and either
+     * has to stay so for [SONG_HELD_MS], with no ad and no break: the song itself playing or paused, the other one
+     * playing, or paused with the app's own session still on it, see [stillIn]. Without one, being seen is enough.
      */
-    private suspend fun seenPlaying(source: PlaybackSource, song: MusicMetadata, app: String?, link: String, mustPlay: Boolean, withinMs: Long = LOAD_SONG_MS): Seen? {
+    private suspend fun seenPlaying(
+        source: PlaybackSource, song: MusicMetadata, app: String?, link: String, holdStart: HoldStart?, withinMs: Long = LOAD_SONG_MS
+    ): Seen? {
         val over = uiState.player?.over
-        val (following, playing) = withTimeoutOrNull(withinMs) {
-            combine(source.follow(song), source.nowPlayingUpdates(), ::Pair).first { (following, playing) ->
-                following != null && (!mustPlay || following.clock.playing) && sameApp(app, following.appPackage, interception::isInstalled) ||
-                    following == null && playing != null && startedAsked(playing, app, over, link)
+        val seen = { following: Following?, playing: Heard.Song? ->
+            if (following != null) {
+                sameApp(app, following.appPackage, interception::isInstalled) && !RecordingKey.anotherTidalTrack(following.recording, link)
+            } else playing != null && !RecordingKey.anotherTidalTrack(playing.metadata.recordingId, link) && startedAsked(playing, app, over, link)
+        }
+        val held = withTimeoutOrNull(withinMs) {
+            val both = combine(source.follow(song), source.nowPlayingUpdates(), ::Pair)
+            // Played, then on it for a moment, paused or not: Spotify says an ad's playing state under the next song's name a
+            // moment before it marks the ad. A pause too early in Spotify won't let that mark arrive, see [playBeforePauseMs].
+            if (holdStart != null) {
+                both.firstHeldSong(app?.let(source::plays) ?: flowOf(null), seen, holdStart, MusicService.ofPackage(app).playBeforePauseMs())
+            } else {
+                both.first { (following, playing) -> seen(following, playing) }.let { (following, playing) -> Seen(following, playing) }
             }
         } ?: return null
         // Seen to go on to it from another song, that's what the app calls the song at that link. Not from nothing, as an
-        // app may show what it played last a moment first.
-        val wentOn = playing?.takeIf { following == null && over != null && !sameSong(it.metadata, over) }
+        // app may show what it played last a moment first. Nor a later song that replaced the first song in the hold.
+        val wentOn = held.playing?.takeIf { held.canLearn && held.following == null && over != null && !sameSong(it.metadata, over) }
         if (app != null && wentOn != null) playedAs[app to link] = wentOn.metadata
-        return Seen(following, playing)
+        return held
     }
+
+    /**
+     * The first of these [seen] to play and stay on for [SONG_HELD_MS], with no ad and no break, see [seenPlaying]; a song
+     * named only the app's way also stays on while paused, as long as the app's session [plays] it, see [stillIn].
+     */
+    private suspend fun Flow<Pair<Following?, Heard.Song?>>.firstHeldSong(
+        plays: Flow<AppPlays?>, seen: (Following?, Heard.Song?) -> Boolean, holdStart: HoldStart, playBeforePauseMs: Long
+    ): Seen {
+        val held = stillIn(plays).firstHeld(
+            SONG_HELD_MS,
+            keeps = { seen(it.following, it.named) && it.following?.ad != true },
+            starts = { value -> value.following?.let { it.clock.playing } ?: (value.playing != null) },
+            same = ::sameHeldSong,
+            playBeforePauseMs = playBeforePauseMs,
+            onStarted = holdStart::remember,
+            play = holdStart.play
+        )
+        return Seen(held.following, held.playing, canLearn = sameHeldSong(holdStart.song, held))
+    }
+
+    /** The song [following] by its own name, what [playing] plays, and the song still [named] when paused. */
+    private data class Watched(val following: Following?, val playing: Heard.Song?, val named: Heard.Song?)
+
+    private fun sameHeldSong(start: Watched, now: Watched): Boolean {
+        val followed = start.following
+        if (followed != null) return now.following?.let { it.appPackage == followed.appPackage && it.session == followed.session } == true
+        return now.following == null && start.playing?.let { old ->
+            now.named?.let { it.app == old.app && it.session == old.session && sameSong(it.metadata, old.metadata) }
+        } == true
+    }
+
+    /**
+     * Each of these, with the song last seen playing that the app's own session, as [plays] gives it, is still on. A song
+     * the app names its own way is named only while it plays, so paused, only the app's session still has it (Issue #1395).
+     * Not one that ended, nor another song it went on to.
+     */
+    private fun Flow<Pair<Following?, Heard.Song?>>.stillIn(plays: Flow<AppPlays?>): Flow<Watched> =
+        combine(this, plays, ::Pair).runningFold(null) { before: Watched?, (now, inApp) ->
+            val still = before?.named?.takeIf { inApp?.keeps(it) == true }
+            Watched(now.first, now.second, now.second ?: still)
+        }.filterNotNull()
+
+    private fun AppPlays.keeps(named: Heard.Song): Boolean =
+        !ended && !ad && session != null && session == named.session && sameSong(song, named.metadata)
 
     /**
      * What each app was seen to go on to play for a link, by the name it gives it. Asked for that link again while still
@@ -2331,18 +2557,33 @@ internal class MainViewModel(
     private var resumeJob: Job? = null
 
     /**
-     * An app that stops, or lets go of the song, as soon as Crosstune comes back over it only plays in front, as YouTube and YouTube Music without Premium,
-     * which Crosstune can't learn by asking it from behind when it isn't running: asked to play on, it's brought back
-     * there, covered. Paused from Crosstune meanwhile, it's left paused.
+     * An app that stops as Crosstune comes back over it may only play in front. Play it on once, covered if
+     * needed, but only in the same app and session that had the song. A pause from Crosstune ends the watch.
+     *
+     * A song still loading has [LOAD_SONG_MS] to play, then [START_MS] to stop. If it was already playing just before
+     * the return, count a stop on the first look too. A stopped session must still have the song to play on.
      */
-    private fun watchLeft(song: MusicMetadata) {
+    private fun watchLeft(song: MusicMetadata, app: String?, session: Int, hadStarted: Boolean, mayPlay: () -> Boolean) {
         leftJob?.cancel()
         val source = playback ?: return
         if (uiState.coveringApp) return
         viewModelScope.launchKept({ leftJob = it }) {
-            // Stopped, or let go of altogether, as YouTube does, and not waiting under an ad, which YouTube Music plays on as if it were the song.
-            val stopped = withTimeoutOrNull(START_MS) { source.follow(song).dropWhile { it == null }.first { it == null || !it.clock.playing && !it.ad }; true }
-            if (stopped == true) source.playPause(song, true)
+            // The player can follow the song elsewhere after a session goes away. This watch cannot.
+            val states = source.follow(song, app, session)
+                .map { it?.takeIf { it.appPackage == app && it.session == session } }.produceIn(this)
+            val updates = states.receiveAsFlow()
+            val playing = hadStarted || withTimeoutOrNull(LOAD_SONG_MS) { updates.first { it == null || it.clock.playing } } != null
+            val stopped = playing && withTimeoutOrNull(START_MS) {
+                // YouTube can report STOPPED with the song still in its session. A session that actually
+                // lost the song can't play it on. An ad under the song's name isn't a stop.
+                updates.first { it == null || !it.clock.playing && !it.ad && !it.loading } != null ||
+                    source.matching(song).any { it.app == app && it.session == session }
+            } == true
+            states.cancel()
+            if (stopped) {
+                qobuzNumbers?.off()
+                playOn(source, song, app, session, mayPlay)
+            }
         }
     }
 
@@ -2460,12 +2701,12 @@ internal class MainViewModel(
     private var playerJob: Job? = null
 
     /** Opens the player on [song], asked of [app] at [link], and follows it there as it plays; [unnamed] when it names no song. */
-    private fun openPlayer(song: MusicMetadata, app: String?, link: String? = null, played: Boolean = false, unnamed: Unnamed? = null, session: Int? = unnamed?.session) {
+    private fun openPlayer(song: MusicMetadata, app: String?, link: String? = null, played: Boolean = false, unnamed: Unnamed? = null, session: Int? = unnamed?.session, wordsBackUntilMs: Long? = null) {
         // The app may be on another song as it's asked, which isn't the one it goes on to play.
         val over = playback?.takeIf { !played && it.hasAccess() }?.nowPlaying()?.takeIf { sameApp(app, it.app, interception::isInstalled) }?.metadata
         val stationApp = unnamed?.takeUnless { it.reportsState }?.let { it.label ?: it.app }
         uiState = uiState.copy(
-            player = PlayerState(song, app, link, played = played, over = over, songless = unnamed != null, stationAppLabel = stationApp, session = session),
+            player = PlayerState(song, app, link, played = played, over = over, songless = unnamed != null, stationAppLabel = stationApp, session = session, wordsBackUntilMs = wordsBackUntilMs),
             canFollowApps = playback?.hasAccess() == true
         )
         followPlayer()
@@ -2528,7 +2769,7 @@ internal class MainViewModel(
                 // in another script or with the artist's name written otherwise, which the app's session can't be matched by.
                 val next = playing?.takeIf { (played || startedAsked(it, player.app, player.over, player.link)) && following == null && uiState.practice == null && !sameSong(it.metadata, song) }
                 // In the app that plays it, which may not be the one the song before played in.
-                if (next != null) return@collect openPlayer(next.metadata, next.app ?: player.following?.appPackage ?: player.app, played = true)
+                if (next != null) return@collect openNext(player, next)
                 if (tookUpUnnamed(unnamed, playing, following, played, song)) return@collect
                 uiState = uiState.copy(player = player.withCurrentCover(playing, unnamed, following).copy(following = following, played = played))
             }
@@ -2559,19 +2800,66 @@ internal class MainViewModel(
     }
 
     /**
+     * Opens the player on [next], the song its app went on to. Words that closed to this player as its app went on to
+     * what names no song, e.g. an ad or a station's talk, come back with it. Anything else opened since, a song's card or
+     * another song, opened another player or none, and in practice no player goes on. Words open over this one follow
+     * what plays, so they go on to [next] as well, see [watchNext]. Out of sight with no words floating, the player keeps
+     * them only until [PlayerState.wordsBackUntilMs], see [wordsBackInSight]. The player can look up the words ahead,
+     * but they don't open and Crosstune doesn't listen along meanwhile.
+     */
+    private fun openNext(player: PlayerState, next: Heard.Song) {
+        val wordsBack = next.app == player.app && player.wordsBackUntilMs?.let { SystemClock.elapsedRealtime() <= it } == true
+        val later = wordsBack && nextPaused
+        openPlayer(next.metadata, next.app ?: player.following?.appPackage ?: player.app, played = true, wordsBackUntilMs = player.wordsBackUntilMs.takeIf { later })
+        if (wordsBack && !later) wordsGoOnTo(next)
+    }
+
+    /** The player's song, which its app went on to while Crosstune was out of sight, gets the words it kept for it, once. */
+    private fun wordsBackInSight() {
+        val player = uiState.player?.takeUnless { it.songless } ?: return
+        val untilMs = player.wordsBackUntilMs ?: return
+        uiState = uiState.copy(player = player.copy(wordsBackUntilMs = null))
+        if (SystemClock.elapsedRealtime() <= untilMs) wordsGoOnTo(Heard.Song(player.song, null, app = player.app))
+    }
+
+    /**
      * Opens the player on [unnamed], what an app plays with no song named, e.g. the next station or a file
      * with no tags, when the app went on to it from [song] once it [played]. What reports no state has
      * no transport to follow, even if it has the same title or another session can still be [following].
-     * Only in the player's own app, and only when no named song is [playing].
+     * Only in the player's own app, only when no named song is [playing], and not when YouTube names [song] by its title alone.
      */
     private fun tookUpUnnamed(unnamed: Unnamed?, playing: Heard.Song?, following: Following?, played: Boolean, song: MusicMetadata): Boolean {
-        val app = uiState.player?.let { it.following?.appPackage ?: it.app }
-        val next = unnamed?.takeIf { playing == null && played && uiState.practice == null && it.app == app } ?: return false
-        val sameSong = next.session == uiState.player?.session && next.played.copy(artworkUrl = song.artworkUrl) == song
-        if (next.reportsState && (following != null || sameSong)) return false
-        openPlayer(next.played, next.app, played = true, unnamed = next)
+        val next = unnamedNext(unnamed, playing, played) ?: return false
+        if (stillOnSong(next, following, song) || namesByTitleAlone(next, song)) return false
+        // Two ads in a row still give the words back after them.
+        openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = uiState.player?.wordsBackUntilMs)
         return true
     }
+
+    /** [unnamed], once the player's song [played], in the player's own app, with no named song [playing] and outside practice. */
+    private fun unnamedNext(unnamed: Unnamed?, playing: Heard.Song?, played: Boolean): Unnamed? {
+        val app = uiState.player?.let { it.following?.appPackage ?: it.app }
+        return unnamed?.takeIf { playing == null && played && uiState.practice == null && it.app == app }
+    }
+
+    /**
+     * Whether the app is still on [song] while it plays [next]: another session still [following] it, or the player's own
+     * session under the song's own name. Only what reports its state can be still on it.
+     */
+    private fun stillOnSong(next: Unnamed, following: Following?, song: MusicMetadata): Boolean {
+        val sameSong = next.session == uiState.player?.session && next.played.copy(artworkUrl = song.artworkUrl) == song
+        return next.reportsState && (following != null || sameSong)
+    }
+
+    /**
+     * Whether [next] is [song] named by its title alone, which the song's own app going on to nothing does: YouTube without
+     * Premium, brought back over the ad it plays first, names it so (Issue #1223). Only YouTube, and only what reports its
+     * state: another app's item by the same title, as an untagged file's, is what it plays. So is a song taken by its title
+     * alone.
+     */
+    private fun namesByTitleAlone(next: Unnamed, song: MusicMetadata): Boolean =
+        next.reportsState && MusicService.ofPackage(next.app) == MusicService.YOUTUBE && !song.unnamed && song.artist.isNotBlank() &&
+            next.name?.let { SongNames.wholeTitle(it, song.title) } == true
 
     /**
      * Whether [playing] is what the [app] asked for a song has gone on to play, rather than what it played [over] before; or,
@@ -2586,9 +2874,12 @@ internal class MainViewModel(
         // Nor brought back to it, or Crosstune to the app, once an ad's over.
         leftJob?.cancel()
         adJob?.cancel()
+        // A list plays on, but isn't come back to either.
+        playQueue?.leaveBe()
         playerJob?.cancel()
         playerJob = null
         peekJob?.cancel()
+        playback?.forgetAsks()
         uiState = uiState.copy(player = null)
     }
 
@@ -2636,7 +2927,7 @@ internal class MainViewModel(
             // Still being asked for, a second ask would start it over.
             if (!uiState.playingResult) viewModelScope.launch {
                 // On a TV, YouTube lets go of a song once Crosstune is in front, so it's opened on it again, covered.
-                if (playback?.playSong(player.song, player.app, player.link) == false && uiState.phone == Phone.TV) player.app?.let { app -> player.link?.let { playback.openSong(app, it) } }
+                if (playback?.playSong(player.song, player.app, player.link) == false && uiState.phone == Phone.TV) player.app?.let { app -> player.link?.let { hearUnderCover(); playback.openSong(app, it) } }
             }
         }
         playback?.playPause(player.song, !following.clock.playing, player.askedOf, following.session)
@@ -2748,6 +3039,7 @@ internal class MainViewModel(
 
     /** [tapped] is a tap on its button or in the picker, rather than a link that came in opening on its own. */
     private suspend fun open(destination: Destination, finishAfterOpen: Boolean, tapped: Boolean = false, preparedUrl: String? = null) {
+        handingOver = currentCoroutineContext()[Job]
         val url = preparedUrl ?: prepareDestination(destination) ?: return
         val castStillCurrent = castEffectGuard()
         val original = uiState.link?.takeIf { it.service != null }
@@ -2771,7 +3063,7 @@ internal class MainViewModel(
         // Already in that app, playing or paused, it's brought forward, not asked for again, which would restart it.
         // Only a song plays: an album or a playlist named as the song playing opens as itself.
         val there = uiState.result?.takeIf { tapped && it.type == ItemType.TRACK }?.let { song ->
-            playback?.takeIf { it.hasAccess() }?.follow(song)?.first()?.takeIf { it.canContinueIn(destination.packageName) }
+            playback?.takeIf { it.hasAccess() }?.follow(song)?.first()?.takeIf { it.canContinueIn(destination.packageName, url) }
         }
         currentCoroutineContext().ensureActive()
         if (there?.appPackage != null) return effectChannel.send(Effect.Show(there.appPackage, finishAfterOpen, castStillCurrent = castStillCurrent))
@@ -2794,9 +3086,14 @@ internal class MainViewModel(
         // Whatever was on its way to open or play, the search is what was asked for now.
         pendingOpen = false
         pendingPlay = false
-        job?.cancel()
-        // The link Copy and Share give is still made, where it waited for Android to say whether the song can play.
-        if (destination !in uiState.destinationUrls) viewModelScope.launchKept({ job = it }) { prepareDestination(destination) }
+        // An Open or Play on its way would follow the search into the app.
+        handingOver?.cancel()
+        // A match still running, as while a Recent song's album is asked, ends with the details that come back. With none,
+        // any match the Open was making is over too, a link already made stays, and only a missing one is made now.
+        if (!lookingUp) {
+            uiState = uiState.copy(isMatching = false)
+            if (destination !in uiState.destinationUrls) prepareResultDestination()
+        }
         effectChannel.trySend(opening(destination.searchUrl(searchQuery(result)).forSharing(), destination.packageName, finishAfterOpen = false))
     }
 
@@ -2819,11 +3116,12 @@ internal class MainViewModel(
         }
     }
 
-    /** The offer's way: where the song is, or a search where it was going. */
-    fun takeNotFoundOffer(original: Boolean) {
+    /** The offer's way: where the song is, or a search where it was going; with [remember], the way taken from then on. */
+    fun takeNotFoundOffer(original: Boolean, remember: Boolean = false) {
         val offer = uiState.notFoundOffer ?: return
         uiState = uiState.copy(notFoundOffer = null)
         val link = offer.original
+        if (remember) selectNotFoundAction(if (original && link != null) NotFoundAction.ORIGINAL else NotFoundAction.SEARCH)
         effectChannel.trySend(
             if (original && link != null) opening(link.url, link.service?.packageName, finishAfterOpen = false, song = offer.song)
             else opening(offer.searchUrl.forSharing(), offer.destination.packageName, finishAfterOpen = false, song = offer.song)
@@ -2856,6 +3154,21 @@ internal class MainViewModel(
     private var heardMatch: String? = null
     private var heardGapMs = 0L
 
+    /**
+     * How long the recording [heardClock] follows may be, as each hearing of the song since it was first heard said: Shazam
+     * may name a short edit and then the album take, and either may be what plays.
+     */
+    private var heardLengths: Set<Long> = emptySet()
+
+    /**
+     * How many listens in a row named nothing, since the song shown was last heard, or listening along started. One, as a
+     * quiet bridge or talk over the song gives, stops [heardClock], but the song may still be playing; two say it stopped.
+     */
+    private var emptyListens = 0
+
+    /** What put [heardClock] where it is, which says how far to trust it. */
+    private var heardBy = HeardBy.HEARING
+
     /** A place heard far from where the words are, held until a second hearing agrees with it. */
     private var unconfirmed: PlaybackClock? = null
 
@@ -2887,12 +3200,25 @@ internal class MainViewModel(
     private val leadSpeeds = mutableListOf<Float>()
     /** The recording Shazam matched the hearings [appLeadMs] was learnt from to, this time. */
     private var leadMatch: String? = null
+    /**
+     * How long the recording Shazam placed the song in to learn [appLeadMs] was: as long as the one the words are timed
+     * for, the song was placed in them. Kept with the lead, so a lead kept from an earlier play says it too.
+     */
+    private var leadLengthMs: Long? = null
+    /**
+     * The app the words follow, by its package, and the recording it last named: when it goes on to another of the
+     * song, another video of it or another app, how far the last one was ahead says nothing of this one (Issue #1392).
+     */
+    private var leadPlay: Pair<String?, String?>? = null
 
     /**
      * Shazam's gap for the recording it [match]ed, as it was before the words were put in time by hand
-     * by moving it, and the music app's lead then, so Reset puts both back; and the line that moved it.
+     * by moving it, and the music apps' [leads] then, so Reset puts them all back; and the line that moved it.
      */
-    private data class HandGap(val match: String, val gapMs: Long?, val leadMs: Long?, val lineMs: Long)
+    private data class HandGap(val match: String, val gapMs: Long?, val leads: List<HandLead>, val lineMs: Long)
+
+    /** How far [app] was ahead, [ms], before the words were moved by hand in it; [here] till it goes on to another play of the song. */
+    private data class HandLead(val app: Following, val ms: Long, val here: Boolean = true)
     private var handGap: HandGap? = null
     private var leadTiming = LeadTiming()
     private var gapTiming = LeadTiming()
@@ -2900,6 +3226,11 @@ internal class MainViewModel(
     private var gapMatch: String? = null
     private var autoCalibrating = false
     private var calibrationAttempted = false
+    /**
+     * The song whose lining up by itself was stopped as the app played it no more, as for an ad. That isn't giving up: while the
+     * song stays open, its words aren't taken as off, and it starts again once the song plays.
+     */
+    private var liningCutShort: MusicMetadata? = null
 
     private var nextJob: Job? = null
 
@@ -2924,6 +3255,10 @@ internal class MainViewModel(
 
     /** Hearing the words sung, to line them up, or to time them; [singingTries] since the app's clock last started or jumped. */
     private var singingJob: Job? = null
+    /** A replay heard only to choose readings. Turning them off must leave a timing pass running. */
+    private var readingOnlyJob: Job? = null
+    private var readingScoreJob: Job? = null
+    private val readingDecoder = Mutex()
 
     /** What was heard sung of the song shown, its words found with no timing, to time them by: this time, and the times before. */
     private var heardStretches: List<HeardStretch> = emptyList()
@@ -2945,6 +3280,8 @@ internal class MainViewModel(
     private var heardPoints: List<SyncPoint> = emptyList()
     /** Whether no singing was heard where the words are timed, and none found yet: no line is shown sung till it is. */
     private var unheard = false
+    /** Whether singing was heard this time in a video as long as the recording the words are timed for, so they're in time where they are: see [showWhereTimed]. */
+    private var sungWhereTimed = false
     private var heardThisTime = false
     /** How far off the words as found a whole while heard last said they are, far enough off to say they're off themselves, with the app's clock unsure: they're kept so once another while agrees. */
     private var farOffMs: Long? = null
@@ -2958,6 +3295,10 @@ internal class MainViewModel(
     private var liningUp = false
     /** Whether the speech model, offered to be fetched by hand, was turned down; it isn't offered again till Crosstune opens again. */
     private var modelClosed = false
+    /** A new song can find the model missing while an earlier download finishes. */
+    private class ModelFetch(var offerNeeded: Boolean = false)
+    private var modelFetch: ModelFetch? = null
+    private var autoModelFetch: ModelFetch? = null
 
     /** Set once the song shown was playing while its words were open, so the next song an app plays takes over. */
     private var shownPlayed = false
@@ -3033,11 +3374,27 @@ internal class MainViewModel(
         // that failed is worth asking again, so Retry is the one case that does fetch.
         if (uiState.lyricsFor == song && (uiState.lyrics.isNotEmpty() || uiState.isLoadingLyrics)) return
         // A song just heard, or playing as it's shown, is followed on to the next one; one picked to read stays.
-        shownPlayed = playing || heardSong?.let { sameSong(it, song) } == true
+        shownPlayed = playing || isHeard(song)
         val sendAfterLeaving = leaveWords()
         keepShown()
-        lyricsJob?.cancel()
+        resetLyricsSession()
         lyricsTrack = casting?.track(song)
+        if (showKept(song)) {
+            follow(song)
+        } else {
+            loadFreshLyrics(finder, song)
+        }
+        if (autoReports.allowed == null && autoReports.owes(song, SongProblem.SUNG_OFF)) offerToReport(SongProblem.SUNG_OFF)
+        watchNext(song)
+        if (sendAfterLeaving) sendOwed()
+        // A song Crosstune just heard is still playing nearby, so it keeps listening, to stay in time with it.
+        if (isHeard(song)) listenAlong()
+    }
+
+    private fun isHeard(song: MusicMetadata) = heardSong?.let { sameSong(it, song) } == true
+
+    private fun resetLyricsSession() {
+        lyricsJob?.cancel()
         stopLearning()
         stopFollowing()
         foundLines = emptyList()
@@ -3054,50 +3411,58 @@ internal class MainViewModel(
         wordsPace = 1.0
         keptByHand = false
         handGap = null
-        if (showKept(song)) {
+    }
+
+    private fun loadFreshLyrics(finder: LyricsFinder, song: MusicMetadata) {
+        viewModelScope.launchKept({ lyricsJob = it }) {
+            var first: LyricsFinder.FirstLook? = null
+            // No words found, and whether it's taken for an instrumental: worked out once that shows, as it may wait on the app.
+            var noWords: Boolean? = null
+            uiState = uiState.copy(
+                lyricsFor = song, lyricsPlaybackCover = null, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = true, learning = uiState.learning.fresh(), chords = uiState.chords.fresh(),
+                canFollowApps = playback?.hasAccess() == true
+            )
+            try {
+                // A lookup that failed says so, rather than claiming the song has no words. The words
+                // show as soon as they're found, and their timing may get better after.
+                val look = lookingAhead.remove(RecordingKey.of(song))?.await() ?: finder.firstLook(song)
+                first = look
+                noWords = applyFirstLook(song, look)
+            } finally {
+                if (isActive) uiState = uiState.copy(isLoadingLyrics = false)
+            }
+            noWords?.let { noWordsFound(song, likelyInstrumental = it) }
             follow(song)
-        } else {
-            viewModelScope.launchKept({ lyricsJob = it }) {
-                var first: LyricsFinder.FirstLook? = null
-                // No words found, and whether it's taken for an instrumental: worked out once that shows, as it may wait on the app.
-                var noWords: Boolean? = null
-                uiState = uiState.copy(
-                    lyricsFor = song, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = true, learning = uiState.learning.fresh(), chords = uiState.chords.fresh(),
-                    canFollowApps = playback?.hasAccess() == true
-                )
-                try {
-                    // A lookup that failed says so, rather than claiming the song has no words. The words
-                    // show as soon as they're found, and their timing may get better after.
-                    val look = lookingAhead.remove(RecordingKey.of(song))?.await() ?: finder.firstLook(song)
-                    first = look
-                    lyricsFromFallback = look.fallback
-                    when (val answer = look.lyrics) {
-                        is LyricsFinder.Lyrics.Found -> if (answer.markedInstrumental) held(song, answer, look.final) else showWords(song, answer)
-                        // No words were shown while looking, so there's none to clear.
-                        LyricsFinder.Lyrics.None -> noWords = false
-                        // Having no words is what an instrumental is, not a problem.
-                        LyricsFinder.Lyrics.Instrumental -> uiState = uiState.copy(lyricsInstrumental = true)
-                        // Taken for an instrumental by its genre, which can be wrong: heard for a voice first.
-                        LyricsFinder.Lyrics.LikelyInstrumental -> {
-                            uiState = uiState.copy(lyricsInstrumental = true)
-                            noWords = true
-                        }
-                        LyricsFinder.Lyrics.Unavailable -> uiState = uiState.copy(lyrics = "", lyricsFailed = true)
-                    }
-                } finally {
-                    if (isActive) uiState = uiState.copy(isLoadingLyrics = false)
-                }
-                noWords?.let { noWordsFound(song, likelyInstrumental = it) }
-                follow(song)
-                first.takeIf { !it.final }?.let { retime(song, it.lyrics) }
-                reportUntimed()
+            first.takeIf { !it.final }?.let { retime(song, it.lyrics) }
+            reportUntimed()
+        }
+    }
+
+    private suspend fun applyFirstLook(song: MusicMetadata, look: LyricsFinder.FirstLook): Boolean? {
+        lyricsFromFallback = look.fallback
+        return when (val answer = look.lyrics) {
+            is LyricsFinder.Lyrics.Found -> {
+                if (!look.fallback) lyricsFinder?.let { syncStore.recoverHandTiming(song, answer, it) }
+                if (answer.markedInstrumental) held(song, answer, look.final) else showWords(song, answer)
+                null
+            }
+            // No words were shown while looking, so there's none to clear.
+            LyricsFinder.Lyrics.None -> false
+            // Having no words is what an instrumental is, not a problem.
+            LyricsFinder.Lyrics.Instrumental -> {
+                uiState = uiState.copy(lyricsInstrumental = true)
+                null
+            }
+            // Taken for an instrumental by its genre, which can be wrong: heard for a voice first.
+            LyricsFinder.Lyrics.LikelyInstrumental -> {
+                uiState = uiState.copy(lyricsInstrumental = true)
+                true
+            }
+            LyricsFinder.Lyrics.Unavailable -> {
+                uiState = uiState.copy(lyrics = "", lyricsFailed = true)
+                null
             }
         }
-        if (autoReports.allowed == null && autoReports.owes(song, SongProblem.SUNG_OFF)) offerToReport(SongProblem.SUNG_OFF)
-        watchNext(song)
-        if (sendAfterLeaving) sendOwed()
-        // A song Crosstune just heard is still playing nearby, so it keeps listening, to stay in time with it.
-        if (heardSong?.let { sameSong(it, song) } == true) listenAlong()
     }
 
     /** [answer], the words found for [song], shown. */
@@ -3128,9 +3493,9 @@ internal class MainViewModel(
         foundLines = answer.lines
         found = answer
         syncStore.pending(song, foundLines)
-        syncPoints = syncStore.load(song, foundLines)
-        wordsPace = syncStore.pace(song, foundLines)
-        keptByHand = syncStore.byHand(song, foundLines)
+        syncPoints = syncStore.load(song, foundLines, ownTimes)
+        wordsPace = syncStore.pace(song, foundLines, ownTimes)
+        keptByHand = syncStore.byHand(song, foundLines, ownTimes)
     }
 
     /**
@@ -3146,8 +3511,9 @@ internal class MainViewModel(
      * them is worked out, as it still is while Android lets the app run, e.g. timing them better.
      */
     fun keep() {
-        val busy = listOfNotNull(lyricsJob, readingsJob, restoreJob, translationJob, chordsJob).filter { it.isActive }
-        if (busy.isEmpty()) keepShown() else viewModelScope.launch { busy.joinAll(); keep() }
+        // One at a time, as one that ends can start another, e.g. the translation once the words are found.
+        val busy = listOfNotNull(lyricsJob, readingsJob, restoreJob, translationJob, chordsJob).firstOrNull { it.isActive }
+        if (busy == null) keepShown() else viewModelScope.launch { busy.join(); keep() }
     }
 
     /**
@@ -3159,15 +3525,18 @@ internal class MainViewModel(
         if (!wordsReadyToKeep()) return
         val learning = uiState.learning
         val key = RecordingKey.of(song)
+        val hearing = heardReadingSheet?.takeIf { sameSong(it.song, song) && it.lines == wordLines() }
         // Where lines were heard this time only isn't kept: next time the app's clock may be sure.
         val points = withGuess(syncPoints)
         val lines = if (heardPoints.isEmpty() && points == syncPoints) uiState.lyricLines else linesFrom(points)
         val words = KeptWords(
             uiState.lyrics, lines, uiState.lyricsSynced, found, foundLines, restored, points,
             // A translation that failed is asked for again.
-            learning.copy(translations = if (learning.translationFailed) emptyList() else learning.translations),
+            learning.copy(lines = hearing?.base ?: learning.lines, translations = if (learning.translationFailed) emptyList() else learning.translations),
             // Chords none were found for are looked for again.
-            madeWith(song), uiState.chords.takeIf { it.sheet != null } ?: uiState.chords.fresh(), wordsPace, canPreview = lyricsCanPreview
+            madeWith(song), uiState.chords.takeIf { it.sheet != null } ?: uiState.chords.fresh(), wordsPace, canPreview = lyricsCanPreview,
+            humanReadings = hearing?.human.orEmpty(),
+            withoutChatGpt = keptReadingsWithoutChatGpt(song, learning),
         )
         kept[key] = words
         keptOnDisk?.let { disk ->
@@ -3176,8 +3545,9 @@ internal class MainViewModel(
     }
 
     /** Words borrowed offline still need a lookup, and work in progress can be kept when it finishes. */
-    private fun wordsReadyToKeep(): Boolean =
-        !lyricsFromFallback && uiState.lyrics.isNotEmpty() && !uiState.isLoadingLyrics && lyricsJob?.isActive != true &&
+    @VisibleForTesting
+    internal fun wordsReadyToKeep(): Boolean =
+        !lyricsFromFallback && found?.retryTiming != true && uiState.lyrics.isNotEmpty() && !uiState.isLoadingLyrics && lyricsJob?.isActive != true &&
             readingsJob?.isActive != true && restoreJob?.isActive != true && !uiState.learning.translating && !uiState.chords.loading
 
     /**
@@ -3187,7 +3557,8 @@ internal class MainViewModel(
      */
     private fun showKept(song: MusicMetadata): Boolean {
         val kept = kept[RecordingKey.of(song)]?.takeIf {
-            it.madeWith == madeWith(song) && it.canPreview != false && it.found?.let { found -> LyricsFinder.cleaned(found, song) == found } != false
+            (it.madeWith == madeWith(song) || !usesChatGpt() && it.withoutChatGpt != null && it.withoutChatGpt == keptReadingsWithoutChatGpt(song, it.learning)) &&
+                it.canPreview != false && it.found?.let { found -> LyricsFinder.cleaned(found, song) == found } != false
         } ?: return false
         found = kept.found
         foundLines = kept.foundLines
@@ -3196,12 +3567,14 @@ internal class MainViewModel(
         restored = kept.japanese
         syncPoints = kept.syncPoints
         wordsPace = kept.pace
-        keptByHand = syncStore.byHand(song, foundLines)
+        keptByHand = syncStore.byHand(song, foundLines, ownTimes)
+        val sameTranslation = kept.madeWith == madeWith(song)
         uiState = uiState.copy(
-            lyricsFor = song, lyrics = kept.lyrics, lyricLines = kept.lines, lyricsSynced = kept.synced, lyricsTimedByEar = kept.timedByEar, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
+            lyricsFor = song, lyricsPlaybackCover = null, lyrics = kept.lyrics, lyricLines = kept.lines, lyricsSynced = kept.synced, lyricsTimedByEar = kept.timedByEar, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
             learning = uiState.learning.fresh(kept.learning.script).copy(
-                lines = kept.learning.lines, names = kept.learning.names, readingsUnfinished = kept.learning.readingsUnfinished, translations = kept.learning.translations,
-                titleMeaning = kept.learning.titleMeaning, fromRomaji = kept.learning.fromRomaji
+                lines = kept.learning.lines, names = kept.learning.names, readingsUnfinished = kept.learning.readingsUnfinished,
+                translations = kept.learning.translations.takeIf { sameTranslation }.orEmpty(),
+                titleMeaning = kept.learning.titleMeaning.takeIf { sameTranslation }, fromRomaji = kept.learning.fromRomaji
             ),
             chords = kept.chords.copy(on = uiState.chords.on), canFollowApps = playback?.hasAccess() == true
         )
@@ -3209,9 +3582,14 @@ internal class MainViewModel(
         followSavedLines(song)
         timeSavedLines(song)
         // Whatever's switched on since, and wasn't worked out then.
+        if (kept.learning.readingsUnfinished) readWords(wordLines(), human = kept.humanReadings)
+        else if (heardReadings != null && kept.learning.script == Script.JAPANESE && kept.learning.lines.isNotEmpty()) {
+            val lines = wordLines()
+            viewModelScope.launchKept({ readingsJob = it }) {
+                showReadingSource(song, lines, kept.learning.lines, kept.humanReadings)
+            }
+        }
         learn()
-        // Readings that lacked something then, shown as they were until they're read again.
-        if (kept.learning.readingsUnfinished) readWords(wordLines())
         chords()
         return true
     }
@@ -3237,14 +3615,62 @@ internal class MainViewModel(
         // No copy is looked for then, and they're kept for good, so none is next time either.
         if (byHand(song)) return finder.keep(song, found)
         val better = finder.retimed(song, found) as? LyricsFinder.Lyrics.Found ?: return
-        if (better.lines == found.lines) return
+        if (better.lines == found.lines) {
+            if (better.retryTiming != found.retryTiming && shown(song)) this.found = better
+            return
+        }
         // Or put in time by hand while the copies were looked for, which kept the better times meanwhile.
         if (byHand(song)) return finder.keep(song, found)
         if (!mayRetime(song)) return
+        val was = wordLines()
+        // Words found in Latin letters that ChatGPT wrote in their own script stay so, each line with the line it was
+        // written for, wherever the copy has it (Issue #1578).
+        restored = carryRestored(found, better)
         useFoundTiming(song, better)
-        uiState = uiState.copy(lyricLines = adjustedLines(syncPoints), lyricsSynced = syncPoints.isNotEmpty(), lyricsTimedByEar = false, lyricsOffTake = timedForAnother(song))
+        uiState = uiState.copy(lyricLines = shown(adjustedLines(syncPoints)), lyricsSynced = syncPoints.isNotEmpty(), lyricsTimedByEar = false, lyricsOffTake = timedForAnother(song))
+        val moved = MovedLines(was, wordLines())
+        if (wordLines() != was) linesMoved(moved)
+        // A line repeated is played from where the copy times it now.
+        uiState.repeating?.let { line ->
+            stopRepeating()
+            moved.of(line)?.let(::repeatLine)
+        }
         followSavedLines(song)
+        // Lines kept while the words had no timing are timed by the copy's.
+        timeSavedLines(song)
+        // They may end elsewhere now, so a place heard past the end of what plays may be in them, or no longer.
+        keepInTime()
     }
+
+    private fun carryRestored(found: LyricsFinder.Lyrics.Found, better: LyricsFinder.Lyrics.Found): List<String>? =
+        restored?.let { written ->
+            val now = better.lines.map { it.text }
+            MovedLines(found.lines.map { it.text }.ifEmpty { found.words.lines() }, now).from.mapIndexed { line, at -> at?.let(written::getOrNull) ?: now[line] }
+        }
+
+    /**
+     * The words shown are in other lines now, as [moved] says, e.g. timed by another copy that leaves out their blank lines:
+     * what was worked out line by line moves with its line (Issue #1578). What's still being worked out goes on, as asking
+     * again costs data, and moves with its line once it's done, see [forShown].
+     */
+    private fun linesMoved(moved: MovedLines) {
+        val learning = uiState.learning
+        uiState = uiState.copy(learning = learning.copy(lines = moved.carried(learning.lines).orEmpty(), translations = moved.carried(learning.translations).orEmpty()))
+        heardReadingSheet?.let { sheet ->
+            val now = wordLines()
+            val carried = moved.carried(sheet.base)
+            replaceReadingSheet(carried?.let { HeardReadingSheet(sheet.song, now, sheet.human.movedBy(moved), it, sheet.fixes.movedBy(moved)) })
+        }
+        tutoring.linesMoved(moved::of)
+        // What a line now never had, or failed to get, as a translation asked offline, is asked for again.
+        learn()
+    }
+
+    /**
+     * [done], worked out line by line for [lines], for the lines shown now, which another copy of the song may have timed
+     * meanwhile, leaving some out; null when a line shown now isn't one of those.
+     */
+    private fun <T> forShown(lines: List<String>, done: List<T>): List<T>? = MovedLines(lines, wordLines()).carried(done)
 
     /** Whether [song]'s words may still be timed anew: they're still shown, and no one has put them in time, by hand or by the singing. */
     private fun mayRetime(song: MusicMetadata) = shown(song) && syncPoints.isEmpty() && handGap == null
@@ -3255,9 +3681,14 @@ internal class MainViewModel(
     /** Whether [song]'s words are the ones shown. */
     private fun shown(song: MusicMetadata) = uiState.lyricsFor?.let { sameSong(it, song) } == true
 
-    /** Where [song] is, as Crosstune last heard it, when that's the song it heard. */
+    /**
+     * Where [song] is, as Crosstune last heard it, when that's the song it heard. Not past the end of what the phone
+     * plays and of the words too: that place is in a longer recording of the song than both, and the words followed
+     * there would light a line minutes off till it's heard again (report 162). Past the end of a radio edit only, it's
+     * in the longer recording the words are timed for, where they are.
+     */
     private fun heardFollowing(song: MusicMetadata): Following? =
-        heardClock?.takeIf { heardSong?.let { sameSong(it, song) } == true }?.let { Following(it, app = null, canSeek = false) }
+        heardClock?.takeIf { heardSong?.let { sameSong(it, song) } == true && !pastWhatPlays(it) }?.let { Following(it, app = null, canSeek = false) }
 
     private var alongJob: Job? = null
 
@@ -3304,6 +3735,9 @@ internal class MainViewModel(
 
     private fun listeningAlong() = viewModelScope.launchKept({ alongJob = it }) {
         byEarLetsGo()
+        // One listen that named nothing before it rested, out of sight, isn't in a row with the ones now. Two said the
+        // music stopped, and still do.
+        if (emptyListens < 2) emptyListens = 0
         var quiet = 0
         var calibrationTries = 0
         while (isActive) {
@@ -3330,16 +3764,16 @@ internal class MainViewModel(
                 // Nothing heard, the music has most likely stopped, so the words stop where they are,
                 // and the microphone rests, longer each time, until the app playing it plays again.
                 Heard.Nothing -> {
-                    heardClock?.takeIf { it.playing }?.let { clock ->
-                        heardClock = clock.copy(positionMs = clock.positionAt(now()), atMs = now(), playing = false)
-                        keepInTime()
-                    }
+                    heardNothingAlong()
                     val rest = quietPauseMs * (1L shl minOf(quiet, QUIET_PAUSE_DOUBLINGS))
                     quiet++
                     withTimeoutOrNull(rest) { appPlaysAgain.first() }
                 }
                 // What played a while ago is no use to keep in time with now, so it isn't sent later.
-                is Heard.Unsent -> delay(listenAlongPauseMs * 2)
+                is Heard.Unsent -> {
+                    missedAlong()
+                    delay(listenAlongPauseMs * 2)
+                }
                 is Heard.Failed -> {
                     // Without the microphone there's nothing to listen with; anything else, e.g. the
                     // network or Shazam being busy, is tried again in a while.
@@ -3348,10 +3782,31 @@ internal class MainViewModel(
                         if (!quietly) uiState = uiState.copy(error = AppError.MICROPHONE, canRetry = false)
                         return@launchKept
                     }
+                    missedAlong()
                     delay(listenAlongPauseMs * 2)
                 }
             }
         }
+    }
+
+    /**
+     * Nothing heard: the words stop where they are. Only a second listen in a row that names nothing says the song
+     * stopped, as far as another version of it heard next goes ([emptyListens]).
+     */
+    private fun heardNothingAlong() {
+        emptyListens = if (heardClock?.playing == true) 1 else emptyListens + 1
+        heardClock?.takeIf { it.playing }?.let { clock ->
+            putHeard(clock.copy(positionMs = clock.positionAt(now()), atMs = now(), playing = false), HeardBy.EMPTY_LISTEN)
+            keepInTime()
+        }
+    }
+
+    /**
+     * A listen that heard nothing of the song, as it failed or couldn't be sent: what played meanwhile isn't known, so
+     * after one that named nothing, it's as good as a second.
+     */
+    private fun missedAlong() {
+        emptyListens++
     }
 
     private fun checkRadioQueueFromLyrics(radio: QueueCheck?, heard: Heard) {
@@ -3367,6 +3822,14 @@ internal class MainViewModel(
         val song = hearing.metadata
         val shown = uiState.lyricsFor ?: return
         if (!hearingFits(song, shown)) return
+        // Heard at all, even with no place in it, the song shown plays: a listen that named nothing before was no stop.
+        if (sameSong(song, shown)) emptyListens = 0
+        heldFor(hearing, shown)?.let { held ->
+            // Another version heard says the song shown still plays. Stopped by a listen that named nothing, it went on
+            // from there by a guess, which the next place heard puts right.
+            putHeard(held, if (held !== heardClock) HeardBy.GUESS else heardBy)
+            return keepInTime()
+        }
         noteHeardSpeed(hearing, playerSpeed)
         appFollowing?.takeIf(::learnsGap)?.let { learnGap(it, shown, hearing) }
         appFollowing?.let { learnPace(it, shown, hearing, playerSpeed) }
@@ -3386,6 +3849,77 @@ internal class MainViewModel(
         return heardSong?.let { sameSong(it, shown) } == true && appFollowing?.clock?.playing != true
     }
 
+    /**
+     * Where [shown] still plays, when [hearing] names another version of it, a remix or a live take, while [shown] should
+     * still be playing, so it changes nothing else (Issue #1525). Shazam names whichever version it matches best, and one
+     * that shares the song's singing can match well into it; taken as the next song, the words would load again and an
+     * open menu close. [shown] should still be playing unless the version started once it was over ([stillPlays]), or two
+     * listens in a row named nothing ([playingOn]). Without its length, nothing says it still plays, so the version takes
+     * over, as before. One heard right where [shown] is is the same recording, which [keepsHeardRecording] keeps in time
+     * with.
+     */
+    private fun heldFor(hearing: Heard.Song, shown: MusicMetadata): PlaybackClock? {
+        val song = hearing.metadata
+        val clock = playingOn() ?: return null
+        if (sameSong(song, shown) || !versionOf(song, shown) || !stillPlays(clock, startOf(hearing))) return null
+        return clock.takeUnless { hearing.clock?.let { at -> sameRecordingThere(song, shown, at, clock) } == true }
+    }
+
+    /**
+     * Where the song last heard is now, playing: where it was heard to be. Stopped by one listen that named nothing, it may
+     * have played on through it, so it's put on from there by one listen at most. Paused after it, it didn't play on, and
+     * putting it on by all that time would light lines before they're sung. Two such listens in a row say it stopped, as
+     * does the music app stopping it.
+     */
+    private fun playingOn(): PlaybackClock? {
+        val heard = heardClock ?: return null
+        if (heard.playing) return heard
+        if (heardBy != HeardBy.EMPTY_LISTEN || emptyListens > 1) return null
+        val ranOn = heard.copy(playing = true).positionAt(heard.atMs + minOf(now() - heard.atMs, ONE_LISTEN_MS))
+        return PlaybackClock(ranOn, now(), heard.speed)
+    }
+
+    /** When what [hearing] heard started playing, by where in it it was heard, or now, with no place heard. */
+    private fun startOf(hearing: Heard.Song): Long = hearing.clock?.let { it.atMs - (it.positionMs / it.speed).toLong() } ?: now()
+
+    /**
+     * Whether the song shown still plays, for a version of it that [started] then. [clock], where it is, and a far hearing
+     * not yet believed ([unconfirmed]), as after a seek, which may be right, are each a place it may be. One of them has to
+     * be inside the longest length it was heard to have, and neither may say it was over, by any of those lengths, when
+     * the version started. A place and a length are each a moment off, so a version that started a few seconds before an
+     * end started once it was over.
+     */
+    private fun stillPlays(clock: PlaybackClock, started: Long): Boolean {
+        val length = heardLengths.maxOrNull() ?: return false
+        val places = listOfNotNull(clock, unconfirmed)
+        return places.any { it.positionAt(now()) < length } && places.none { at -> heardLengths.any { at.positionAt(started) >= it - END_SLACK_MS } }
+    }
+
+    /**
+     * Whether [song] is a version of [shown]: one name once what each adds after it goes, "Song (Night Remix)" for
+     * "Song", by one of its artists. One of the same name by someone else may be another song, as one playing in the
+     * room, whatever version it says it is. Two parts of a song are two songs. Two recordings the music app itself tells
+     * apart, as a single and its album take, aren't: the app says it went on to the other.
+     */
+    private fun versionOf(song: MusicMetadata, shown: MusicMetadata): Boolean {
+        if (song.recordingId != null && shown.recordingId != null) return false
+        return partsOf(song.title) == partsOf(shown.title) && SongNames.releasesOfOneSong(song, shown)
+    }
+
+    /**
+     * The parts of a song that [title]'s tags name, by number, in any language: "2" in "Song (Part 2)", "Song (Parte 2)" or
+     * "Song (パート２)". A year, as in "Song (2019 Remaster)", is no part. After "part" or "pt", any word names one, "two" in
+     * "Song (Part Two)" or "ii" in "Song (Pt. II)". Only tags are read, so "Spare Part (Night Remix)" names none.
+     */
+    private fun partsOf(title: String): Set<String> {
+        // Full-width digits, as Japanese titles write them, are the digits.
+        val name = Normalizer.normalize(title, Normalizer.Form.NFKC)
+        val tags = SongNames.wordList(name).drop(SongNames.wordList(SongNames.bareTitle(name)).size)
+        val numbers = tags.filter { word -> word.length < YEAR_DIGITS && word.all(Char::isDigit) }
+        val named = tags.zipWithNext().filter { (word, _) -> word in PART_WORDS }.map { it.second }
+        return (numbers + named).toSet()
+    }
+
     private fun noteHeardSpeed(hearing: Heard.Song, playerSpeed: Float) {
         if (hearing.clock != null) {
             heardAtMs = now()
@@ -3401,10 +3935,12 @@ internal class MainViewModel(
                 appLeadMs = lead
                 leadFromMs = app.clock.positionAt(now())
                 leadMatch = hearing.matchId
+                leadLengthMs = hearing.metadata.lengthMs
                 TimingLog.note("lead $lead from hearing at ${hearing.offsetMs}")
-                leadStore.save(shown, lead)
-                if (app.video) leadSavedLines(shown, app.appPackage, lead)
+                keepLead(shown, app, lead)
                 if (autoCalibrating) stopListeningAlong()
+                // Where the song is now known, a doubt from music alone heard where the words are timed may go.
+                doubtTiming(unheard)
             }
         }
     }
@@ -3415,10 +3951,13 @@ internal class MainViewModel(
      * Another song heard there is still another song, e.g. one the phone plays, the room's named first.
      */
     private fun keepsHeardRecording(heard: Heard.Song, shown: MusicMetadata): Boolean {
-        val clock = heardClock
+        val clock = playingOn()
         val at = heard.clock
         if (at == null || clock == null || !sameRecordingThere(heard.metadata, shown, at, clock)) return false
-        heardClock = steadied(clock, at)
+        // Stopped by a listen that named nothing, it's put where it's heard.
+        putHeard(steadied(heardClock, at))
+        // The clock may follow this release now, so the song may be over once this release is.
+        heardLengths = heardLengths + listOfNotNull(heard.metadata.lengthMs)
         keepInTime()
         return true
     }
@@ -3432,7 +3971,7 @@ internal class MainViewModel(
     private fun followHeardSong(heard: Heard.Song, hearing: Heard.Song, song: MusicMetadata, shown: MusicMetadata, gap: Long): Boolean {
         if (heardSong?.let { sameSong(it, song) } != true || !sameSong(song, shown)) {
             heardSong = song
-            hear(heard.clock, hearing.matchId, gap)
+            hear(heard.clock, hearing.matchId, gap, setOfNotNull(song.lengthMs))
             unconfirmed = null
             if (!sameSong(song, shown)) {
                 remember(heard)
@@ -3441,7 +3980,7 @@ internal class MainViewModel(
             }
         } else {
             // Heard with no place in it, it stays where it was, and goes on as a first hearing with no place does.
-            heard.clock?.let { hear(steadied(heardClock, it), hearing.matchId, gap) }
+            heard.clock?.let { hear(steadied(heardClock, it), hearing.matchId, gap, heardLengths + listOfNotNull(song.lengthMs)) }
         }
         return false
     }
@@ -3468,8 +4007,8 @@ internal class MainViewModel(
      */
     private fun learnsGap(app: Following): Boolean {
         val words = wordsMs ?: return false
-        val shown = uiState.lyricsFor ?: return false
-        return !app.video && app.durationMs != null && found?.timedFor(app.durationMs) == true && syncPoints.isEmpty() && !gapStore.knows(shown, words)
+        return !app.video && app.durationMs != null && found?.timedFor(app.durationMs) == true && syncPoints.isEmpty() &&
+            uiState.lyricsFor?.let { !gapStore.knows(it, words) } == true
     }
 
     /** How long the recording the words are timed for is, when they're timed and say. */
@@ -3502,7 +4041,7 @@ internal class MainViewModel(
         if (heardPace == wordsPace) return
         wordsPace = heardPace
         TimingLog.note("pace $heardPace from speed ${heard.speed} player speed $playerSpeed")
-        syncStore.save(shown, foundLines, withGuess(syncPoints), heardPace, keptByHand)
+        syncStore.save(shown, foundLines, withGuess(syncPoints), heardPace, keptByHand, ownTimes)
         showPoints()
     }
 
@@ -3510,10 +4049,29 @@ internal class MainViewModel(
     private fun gapOf(heard: Heard.Song): Long = heard.matchId?.let { match -> wordsMs?.let { gapStore.load(it, match) } } ?: 0L
 
     /** Where the song is heard to be, by Shazam's place in the recording it matched, [match], moved by [gapMs]. */
-    private fun hear(clock: PlaybackClock?, match: String? = null, gapMs: Long = 0L) {
-        heardClock = clock
+    private fun hear(clock: PlaybackClock?, match: String? = null, gapMs: Long = 0L, lengths: Set<Long> = emptySet()) {
+        putHeard(clock)
         heardMatch = match
         heardGapMs = gapMs
+        heardLengths = lengths
+    }
+
+    /** [heardClock] put at [clock], by what [by] says. */
+    private fun putHeard(clock: PlaybackClock?, by: HeardBy = HeardBy.HEARING) {
+        heardClock = clock
+        heardBy = by
+    }
+
+    /**
+     * Whether [clock], a place heard in what an app with no song named plays on the phone, is past the end of it, as the
+     * app has it, and past the end of the words, or with none found yet to say it isn't. When the words don't say how
+     * long their recording is, leave room for the last line to be sung and for an outro after its start as shown.
+     */
+    private fun pastWhatPlays(clock: PlaybackClock): Boolean {
+        // A live stream says it's 0 long: that's no length to be past.
+        val length = uiState.playingUnnamed.followingForHearing?.durationMs?.takeIf { alongByPhone && it > 0 } ?: return false
+        val wordsEnd = wordsMs ?: uiState.lyricLines.lastOrNull()?.takeIf { it.heard }?.let { it.timeMs + WORDS_OUTRO_MS }
+        return clock.positionAt(now()) > maxOf(length, wordsEnd ?: length)
     }
 
     /**
@@ -3525,7 +4083,8 @@ internal class MainViewModel(
         val words = wordsMs ?: return
         val gap = gapStore.load(words, match) ?: 0L
         if (gap == heardGapMs) return
-        heardClock = heardClock?.let { it.copy(positionMs = it.positionMs + gap - heardGapMs) }
+        // Moved, it's still what put it there, a guess too.
+        putHeard(heardClock?.let { it.copy(positionMs = it.positionMs + gap - heardGapMs) }, heardBy)
         heardGapMs = gap
         unconfirmed = null
     }
@@ -3555,10 +4114,11 @@ internal class MainViewModel(
      * Where the song is, from a new hearing of it. Each hearing is off by a moment, so one close to
      * where the words already are changes nothing; one far off, e.g. the chorus heard as its other
      * time, is only believed once a second hearing agrees, as a skip would. A song that had stopped
-     * starts again from where it's heard.
+     * starts again from where it's heard, as does one last heard past the end of what plays, which
+     * isn't followed there, so there's nothing to hold a hearing to (report 162).
      */
     private fun steadied(current: PlaybackClock?, heard: PlaybackClock): PlaybackClock {
-        if (current == null || !current.playing) return heard.also { unconfirmed = null }
+        if (current == null || !holdsAgainst(current)) return heard.also { unconfirmed = null }
         val at = now()
         if (abs(heard.positionAt(at) - current.positionAt(at)) <= STEADY_MS) return current.also { unconfirmed = null }
         val earlier = unconfirmed
@@ -3566,6 +4126,9 @@ internal class MainViewModel(
         unconfirmed = heard
         return current
     }
+
+    /** Whether [current] is a place to hold a far hearing against: it plays, as heard, not by guess, and not past what plays. */
+    private fun holdsAgainst(current: PlaybackClock) = current.playing && heardBy != HeardBy.GUESS && !pastWhatPlays(current)
 
     /**
      * The words shown keep to where the song was heard, unless a music app playing it says, more
@@ -3590,21 +4153,38 @@ internal class MainViewModel(
         val song = uiState.lyricsFor ?: return
         val lines = foundLines
         if (lines.isEmpty()) return hearUntimed(hearing, song)
-        if (singingJob?.isActive == true || singingTries >= SINGING_TRIES) return
-        if (shazamLeads || nextPaused) return
-        if (!playingLinedUp() || !mayCalibrate()) return
+        if (!canHearSinging()) return
         // With the app's clock sure, the words are heard once for the song; unsure, once each time it's picked up.
-        if (if (clockSure) (uiState.lyricsSynced && !liningUp) || timedByHand || handGap != null || sungStore.heard(song, lines) else heardThisTime) return
-        viewModelScope.launchKept({ singingJob = it }) {
+        val putInTime = shouldPutInTime(song, lines)
+        if (!putInTime && !needsReadingHearing(song, lines)) return
+        viewModelScope.launchKept({
+            singingJob = it
+            readingOnlyJob = it.takeUnless { putInTime }
+        }) {
             byEarLetsGo()
             try {
-                hearOn(hearing, song, lines)
+                hearOn(hearing, song, lines, putInTime)
             } finally {
                 // Given up on, or stopped, nothing says the words are wrong, so they're shown as timed.
-                doubtTiming(false)
+                if (putInTime) doubtTiming(false)
             }
         }
     }
+
+    private fun canHearSinging(): Boolean {
+        if (singingJob?.isActive == true || singingTries >= SINGING_TRIES) return false
+        if (shazamLeads || nextPaused) return false
+        return playingLinedUp() && mayCalibrate()
+    }
+
+    private fun shouldPutInTime(song: MusicMetadata, lines: List<LyricLine>): Boolean {
+        if (!clockSure) return !heardThisTime
+        if ((uiState.lyricsSynced && !liningUp) || timedByHand) return false
+        return handGap == null && !sungStore.heard(song, lines)
+    }
+
+    private fun needsReadingHearing(song: MusicMetadata, lines: List<LyricLine>): Boolean =
+        hearingReadings(song, lines)?.plan?.hasUnheard() == true && !sungStore.scored(song, lines)
 
     /**
      * Hears [song], its words found with no timing, a while at a time as a music app on the phone plays
@@ -3627,12 +4207,13 @@ internal class MainViewModel(
                 val heard = hearStretch(hearing, song, words) ?: return@launchKept
                 heardStretches = heardStretches + heard
                 store?.save(song, words, heardStretches)
+                val before = uiState.lyricLines
                 timeByEar(song)
                 // Where the lines in this while were put, by their number, so the phone check and a report can tell; never the words.
                 val timed = uiState.lyricLines.withIndex().filter { it.value.heard }
                 val here = timed.filter { it.value.timeMs in heard.fromMs..heard.toMs }.joinToString(" ") { "${it.index}>${it.value.timeMs}" }
                 TimingLog.note("by ear ${heard.fromMs} heard ${heard.words.size} words, ${timed.size} lines timed, here $here")
-                timeSavedLines(song, again = true)
+                timeSavedLines(song, again = true, before = before)
             }
         }
     }
@@ -3691,7 +4272,7 @@ internal class MainViewModel(
         // Nothing heard is sure of any line now, so the lines lit before go dark too.
         if (lines.isEmpty() && !uiState.lyricsTimedByEar) return
         uiState = uiState.copy(lyricLines = lines, lyricsTimedByEar = lines.isNotEmpty())
-        uiState = uiState.copy(following = inSong(appFollowing) ?: uiState.following)
+        followAgain()
     }
 
     /**
@@ -3808,22 +4389,43 @@ internal class MainViewModel(
             return
         }
         if (voiceJob?.isActive == true) return
-        viewModelScope.launchKept({ voiceJob = it }) {
-            byEarLetsGo()
-            var heard = waiting
-            while (heard.tries < VOICE_TRIES) {
-                if (heard.tries > 0) delay(VOICE_PAUSE_MS)
-                val started = SystemClock.elapsedRealtime()
-                val sung = hearing.hear(null, null)
-                TimingLog.note("voice while ${heard.tries + 1}: ${if (sung == null) "nothing heard, model missing ${hearing.missesModel}, no sound ${hearing.heardNoSound}" else "sings ${sung.sings}"}")
-                // Stopped: heard again once it plays, or, for held words, shown if it isn't in time.
-                if (unsung !== heard || uiState.following?.clock?.playing != true) return@launchKept
-                voiceIn(hearing, sung, held = heard.held != null)?.let { return@launchKept heardOut(heard, it) }
-                heard = voiceWindowFinished(heard, started)
-            }
-            if (waiting.tries < VOICE_TRIES) heardOut(heard, Listen.NO_VOICE)
-            if (heard.held != null) hearLater(hearing, heard)
+        viewModelScope.launchKept({ voiceJob = it }) { listenForVoice(hearing, waiting) }
+    }
+
+    /** [hearVoice]'s listen: [waiting] heard a while at a time till it's settled, or it can't be heard for now. */
+    private suspend fun listenForVoice(hearing: SingingHearing, waiting: Unsung) {
+        byEarLetsGo()
+        var heard = waiting
+        while (heard.tries < VOICE_TRIES) {
+            if (heard.tries > 0) delay(VOICE_PAUSE_MS)
+            val (started, sung) = hearForVoice(hearing, heard) ?: return
+            TimingLog.note("voice while ${heard.tries + 1}: ${if (sung == null) "nothing heard, model missing ${hearing.missesModel}, no sound ${hearing.heardNoSound}" else "sings ${sung.sings}"}")
+            // Stopped: heard again once it plays, or, for held words, shown if it isn't in time.
+            if (unsung !== heard || uiState.following?.clock?.playing != true) return
+            voiceIn(hearing, sung, held = heard.held != null)?.let { return heardOut(heard, it) }
+            heard = voiceWindowFinished(heard, started)
         }
+        if (waiting.tries < VOICE_TRIES) heardOut(heard, Listen.NO_VOICE)
+        if (heard.held != null) hearLater(hearing, heard)
+    }
+
+    /**
+     * A while heard for a voice in [heard], and when it started. Without the speech model it can't tell an instrumental,
+     * so it waits while the model downloads, the mic let go, then hears again; null when the song can't be heard by then,
+     * as once it's paused, and it's heard again once it may be. Held words aren't kept hidden that long: they show, as for
+     * any while not heard, and the model still comes for the next song.
+     */
+    private suspend fun hearForVoice(hearing: SingingHearing, heard: Unsung): Pair<Long, Sung?>? {
+        val started = SystemClock.elapsedRealtime()
+        val sung = hearing.hear(null, null)
+        if (sung != null || !hearing.missesModel) return started to sung
+        if (heard.held != null) {
+            fetchSingingModelIfAllowed(hearing, offer = false)
+            return started to null
+        }
+        if (!singingModelFetched(fetchSingingModelIfAllowed(hearing, offer = false))) return started to null
+        if (!mayHearVoice(heard.song)) return null
+        return SystemClock.elapsedRealtime() to hearing.hear(null, null)
     }
 
     /** Count a completed window and give the next window the time the phone spent decoding this one. */
@@ -3883,42 +4485,155 @@ internal class MainViewModel(
     }
 
     /** Hears the singing a while at a time, through the song, and puts the words where it's heard. */
-    private suspend fun hearOn(hearing: SingingHearing, song: MusicMetadata, lines: List<LyricLine>) {
+    private suspend fun hearOn(hearing: SingingHearing, song: MusicMetadata, lines: List<LyricLine>, putInTime: Boolean) = coroutineScope {
         // Where in the song the singing was heard up to, so the next while heard is further on.
         var heardTo: Long? = null
-        pendingBeforePlay = syncStore.pending(song, lines)
+        if (putInTime) pendingBeforePlay = syncStore.pending(song, lines)
         // Heard nothing to match, the words may be timed far off, so where they're timed says nothing.
         var straightOn = false
         // Whether any singing was found where the words are, while hearing on.
         var found = false
-        while (true) {
+        val readings = ReadingPass(this, song, lines, putInTime)
+        var done = false
+        while (!done) {
             // Whether a voice was heard in this while's first seconds, before the rest of it is in.
             var voiced = false
             // Heard against the lines as they're shown, so already where they're sung, a little off at most.
             val shown = LyricsSync.adjust(lines, shownPoints, pace)
             // Heard where lines are sung, so there are words to hear.
-            delay(untilSung(shown, uiState.following?.clock ?: return, heardTo, straightOn) ?: return)
-            val clock = uiState.following?.clock?.takeIf { playingLinedUp() } ?: return
+            val before = uiState.following ?: return@coroutineScope
+            delay(untilSung(shown, before.clock, heardTo, straightOn) ?: break)
+            val playing = uiState.following?.takeIf { playingLinedUp() } ?: return@coroutineScope
+            val clock = playing.clock
             singingTries++
-            val sung = hearOnce(hearing, lines.map { it.text }, heardFirst(song, lines, clock, shown, heardTo == null) { voiced = true }) ?: return
-            if (!stillPlays(song, lines, clock)) return
-            // Nothing heard sung where the words are timed, as when they're timed into an intro, the next
-            // while is heard straight on, wherever the words are timed: the singing may be well after them.
-            val shift = SungAlignment.shiftMs(sung, clock::positionAt, shown)
-            straightOn = shift == null
-            found = foundSinging(found, sung, clock, shown, shift, voiced)
-            val first = heardTo == null
-            heardTo = clock.positionAt(sung.startedAtMs + SingingListener.SECONDS * 1000L)
-            if (shift == null) {
-                TimingLog.note("sung nothing to place, clock sure $clockSure")
-                if (singingTries >= SINGING_TRIES) return
-                continue
-            }
-            singingTries = 0
-            TimingLog.note("sung $shift off, clock sure $clockSure, first $first")
-            if (!clockSure) placeThisTime(song, sung, clock, shown, shift, whole = true)
-            else if (placeForGood(song, lines, sung, clock, shown, shift, first)) return
+            val early = if (putInTime) heardFirst(song, lines, playing, shown, heardTo == null) { voiced = true } else null
+            hearOnce(hearing, lines.map { it.text }, early) { sung ->
+                if (!stillPlays(song, lines, playing)) return@hearOnce null
+                // Nothing where the words are timed may mean they're far off. Hear the next while straight on.
+                val shift = SungAlignment.shiftMs(sung, clock::positionAt, shown)
+                straightOn = shift == null
+                if (putInTime) found = foundSinging(found, sung, clock, shown, shift, voiced)
+                val first = heardTo == null
+                val end = sung.startedAtMs + SingingListener.SECONDS * 1000L
+                heardTo = clock.positionAt(end)
+                done = if (putInTime) placeHearing(song, lines, sung, clock, shown, shift, first) else stopReadingPass(shift)
+                readings.window(sung, playing, shown, shift, end)
+            } ?: return@coroutineScope
+            if (!stillPlays(song, lines, playing)) return@coroutineScope
         }
+        readings.finished()
+    }
+
+    private fun stopReadingPass(shift: Long?): Boolean {
+        if (shift != null) singingTries = 0
+        return singingTries >= SINGING_TRIES
+    }
+
+    /** A slow decoder must not stop the next capture or lose the words heard in it. */
+    private inner class ReadingPass(
+        private val scope: CoroutineScope,
+        private val song: MusicMetadata,
+        private val lines: List<LyricLine>,
+        private val putInTime: Boolean,
+    ) {
+        private var lastScored: HeardReadingSheet? = null
+        private var scoring: Job? = null
+        private var pending: ReadingBacklog? = null
+
+        fun window(sung: Sung, playing: Following, shown: List<LyricLine>, shift: Long?, end: Long): ReadingWindow? {
+            // Score the lines that fit after this window moves them. A far match may be a different chorus.
+            val readingShift = shift?.takeIf { abs(it) < WORDS_OFF_MS } ?: return null
+            val sheet = hearingReadings(song, lines) ?: return null
+            val clock = playing.clock
+            val points = if (putInTime) shownPoints else heardAt(sung, clock, shown, readingShift, shownPoints).second
+            val window = sheet.plan.inWindow(adjustedLines(points), clock.positionAt(sung.startedAtMs), clock.positionAt(end)) ?: return null
+            if (!bindReadingPlayback(sheet.song, playing)) return null
+            return window.copy(delivery = ReadingDelivery { decode, release, later ->
+                deliver(sheet, playing, window, decode, release, later)
+            })
+        }
+
+        private fun deliver(
+            sheet: HeardReadingSheet,
+            playing: Following,
+            window: ReadingWindow,
+            decode: suspend (ReadingWindow) -> ReadingScores?,
+            release: () -> Unit,
+            later: suspend (ReadingWindow) -> ReadingScores?,
+        ): ReadingOffer {
+            // The recognizer hands the window back later. A new sheet can arrive before it offers the context.
+            if (sheet !== heardReadingSheet || !stillPlays(song, lines, playing) || !uiState.learning.reads) return ReadingOffer.DROPPED
+            if (scoring?.isActive == true) {
+                checkNotNull(pending).add(ReadingWork(window) { score(sheet, playing, it, later) })
+                return ReadingOffer.QUEUED
+            }
+            // A canceled native call may still be coming out. Wait for it without holding another context.
+            val reuse = readingScoreJob?.isCompleted != false
+            val backlog = ReadingBacklog()
+            val first = if (reuse) decode else later
+            val lease = if (reuse) ReadingLease(release) else null
+            val job = scope.launch(start = CoroutineStart.LAZY) {
+                drain(ReadingWork(window) { score(sheet, playing, it, first) }, backlog, lease)
+            }
+            pending = backlog
+            scoring = job
+            readingScoreJob = job
+            lease?.releaseWhenDone(job)
+            job.start()
+            return if (reuse) ReadingOffer.STARTED else ReadingOffer.QUEUED
+        }
+
+        private suspend fun drain(first: ReadingWork, backlog: ReadingBacklog, lease: ReadingLease?) {
+            readingDecoder.withLock {
+                try {
+                    first.score(first.window)
+                } finally {
+                    lease?.close()
+                }
+                while (true) {
+                    val work = backlog.next() ?: break
+                    work.score(work.window)
+                }
+            }
+        }
+
+        private suspend fun score(
+            sheet: HeardReadingSheet,
+            playing: Following,
+            window: ReadingWindow,
+            decode: suspend (ReadingWindow) -> ReadingScores?,
+        ) {
+            if (sheet !== heardReadingSheet || !stillPlays(song, lines, playing)) return
+            val wanted = sheet.plan.stillNeeded(window) ?: return
+            val scores = decode(wanted) ?: return
+            if (!stillPlays(song, lines, playing) || !mayCalibrate() || sheet !== hearingReadings(song, lines)) return
+            if (wordLines() != sheet.lines) return
+            val heard = sheet.plan.heardCount
+            keepHeardReadings(sheet, scores)
+            if (sheet.plan.heardCount != heard) lastScored = sheet
+        }
+
+        suspend fun finished() {
+            // A finished timing pass doesn't say the readings are done. The last batch can still be stopped.
+            scoring?.join()
+            val atEnd = clockSure && singingTries == 0
+            val sheet = lastScored ?: return
+            if (atEnd && !sheet.plan.hasUnheard() && sheet === hearingReadings(song, lines)) {
+                sungStore.saveScores(song, lines)
+            }
+        }
+    }
+
+    private fun placeHearing(song: MusicMetadata, lines: List<LyricLine>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long?, first: Boolean): Boolean {
+        if (shift == null) {
+            TimingLog.note("sung nothing to place, clock sure $clockSure")
+            return singingTries >= SINGING_TRIES
+        }
+        singingTries = 0
+        TimingLog.note("sung $shift off, clock sure $clockSure, first $first")
+        if (clockSure) placeForGood(song, lines, sung, clock, shown, shift, first)
+        else placeThisTime(song, sung, clock, shown, shift, whole = true)
+        return false
     }
 
     /**
@@ -3930,10 +4645,11 @@ internal class MainViewModel(
      * when the seconds heard again a little later, as asked for, have none either. On any while, a voice
      * there lifts that doubt, as soon as it's heard, and is told [voiced].
      */
-    private fun heardFirst(song: MusicMetadata, lines: List<LyricLine>, clock: PlaybackClock, shown: List<LyricLine>, first: Boolean, voiced: () -> Unit): suspend (Sung) -> Boolean {
+    private fun heardFirst(song: MusicMetadata, lines: List<LyricLine>, playing: Following, shown: List<LyricLine>, first: Boolean, voiced: () -> Unit): suspend (Sung) -> Boolean {
         var quiet = 0
+        val clock = playing.clock
         return heard@{ heard ->
-            if (!stillPlays(song, lines, clock)) return@heard false
+            if (!stillPlays(song, lines, playing)) return@heard false
             val shift = SungAlignment.shiftMs(heard, clock::positionAt, shown)
             when {
                 shift != null -> {
@@ -3964,18 +4680,32 @@ internal class MainViewModel(
         else placeSung(song, SungAlignment.linesMs(sung, clock::positionAt, shown, shift.takeIf { abs(it) >= SINGING_NUDGE_MS } ?: 0L))
     }
 
-    /** What's heard sung, in the words' language, its [first] seconds told as they're heard; null when it can't be heard, as for want of the speech model, which is offered then. */
-    private suspend fun hearOnce(hearing: SingingHearing, lines: List<String>, first: (suspend (Sung) -> Boolean)?): Sung? {
-        val sung = hearing.hear(lyricsLanguage?.of(lines)?.substringBefore('-'), first)
-        // The model isn't fetched on mobile data by itself: it's offered by hand.
-        if (sung == null && hearing.missesModel && !modelClosed) uiState = uiState.copy(singingModel = ModelOffer.MISSING)
+    /** What's heard sung, in the words' language, its [first] seconds told as they're heard; null when it can't be heard, as for want of the speech model, which is fetched in the background if allowed or offered by hand. */
+    private suspend fun hearOnce(
+        hearing: SingingHearing,
+        lines: List<String>,
+        first: (suspend (Sung) -> Boolean)?,
+        readings: (suspend (Sung) -> ReadingWindow?)? = null,
+    ): Sung? {
+        val sung = hearing.hear(lyricsLanguage?.of(lines)?.substringBefore('-'), readings, first)
+        if (sung == null && hearing.missesModel) fetchSingingModelIfAllowed(hearing, offer = true)
         return sung
     }
 
-    /** Whether [song] still plays as it did by [clock], with the same words: moved, paused or gone on, what was heard can't be placed. */
-    private fun stillPlays(song: MusicMetadata, lines: List<LyricLine>, clock: PlaybackClock): Boolean {
-        val playing = uiState.following?.clock ?: return false
-        return uiState.lyricsFor == song && foundLines == lines && playing.playing && abs(playing.positionAt(now()) - clock.positionAt(now())) <= STEADY_CLOCK_MS
+    /** Whether [song] still plays as it did by [before], with the same words. */
+    private fun stillPlays(song: MusicMetadata, lines: List<LyricLine>, before: Following): Boolean {
+        return uiState.lyricsFor == song && foundLines == lines && samePlayback(before, uiState.following)
+    }
+
+    /** A sheet can follow another app's clock, but doesn't take readings from a new session until reopened. */
+    private fun bindReadingPlayback(song: MusicMetadata, playing: Following): Boolean {
+        // A title match can still follow another take for timing. Its sound does not belong to this sheet.
+        if (song.recordingId != null && song.recordingId != playing.recording) return false
+        val source = playing.appPackage to playing.session
+        val previous = readingPlayback
+        if (previous != null) return previous == source
+        readingPlayback = source
+        return true
     }
 
     /**
@@ -4051,7 +4781,7 @@ internal class MainViewModel(
                     farOffMs = offMs
                     rememberPending(song, current)
                 }
-                if (abs(shift) <= SungAlignment.MAX_SHIFT_MS) return
+                if (abs(shift) <= SungAlignment.MAX_SHIFT_MS) return showWhereTimed()
                 movedFar = true
                 if (whole) reportFarIfLeftMoved()
             }
@@ -4061,6 +4791,23 @@ internal class MainViewModel(
         }
         heardPoints = heard
         showPoints()
+    }
+
+    /**
+     * In a video as long as the recording the words are timed for, with nothing yet saying where they are, where they
+     * stay is where they're timed: singing was heard, so they're shown sung there, not left dark till a second while
+     * agrees with one heard far off (report 161).
+     */
+    private fun showWhereTimed() {
+        if (shownPoints.isNotEmpty() || appFollowing?.video != true || mayHaveIntro()) return
+        // Said so, not by a point where they're timed: one would stay in the points a second while far off adds to.
+        sungWhereTimed = true
+        followAgain()
+    }
+
+    /** What the app plays followed again as [inSong] has it now, as whether the lines are known to be in time changed. */
+    private fun followAgain() {
+        uiState = uiState.copy(following = inSong(appFollowing) ?: uiState.following)
     }
 
     private fun mayKeepPending() = syncPoints.isEmpty() && !keptByHand && !timedByHand
@@ -4092,7 +4839,7 @@ internal class MainViewModel(
 
     /** The first line heard in [sung], [shift] off from the [lines] shown, and the points it puts them at, over [points]. Lines heard but none told where, the first is [shift] off. */
     private fun heardAt(sung: Sung, clock: PlaybackClock, lines: List<LyricLine>, shift: Long, points: List<SyncPoint>): Pair<Int, List<SyncPoint>> {
-        val placed = SungAlignment.linesMs(sung, clock::positionAt, lines, shift).ifEmpty { mapOf(lines.indexOfFirst { it.timeMs + shift >= clock.positionAt(sung.startedAtMs) }.coerceAtLeast(0) to null) }
+        val placed = SungAlignment.linesMs(sung, clock::positionAt, lines, shift).ifEmpty { mapOf(SungAlignment.firstSungFrom(lines, shift, clock.positionAt(sung.startedAtMs)) to null) }
         return placed.keys.first() to placed.entries.fold(points) { kept, (at, ms) -> LyricsSync.with(kept, SyncPoint(foundLines[at].timeMs, ms ?: (lines[at].timeMs + shift))) }
     }
 
@@ -4100,10 +4847,21 @@ internal class MainViewModel(
      * Whether a while heard [shift] from the lines shown, and [agrees] with the last one heard far off, keeps
      * them there for good. Near them, only once they were moved there this time by a while found far off.
      * Far from them, in a video, whose words are often seconds off, timed for the release without its intro,
-     * one while says so, unless they were put in time by hand, which one while alone never undoes.
+     * one while says so, unless they were put in time by hand, which one while alone never undoes, or the
+     * video is as long as the recording they're timed for: it has no intro they lack, so one while far off is
+     * more likely a chorus heard as another (reports 161 and 162), and it takes a second to agree.
      */
     private fun keeps(shift: Long, agrees: Boolean) =
-        if (abs(shift) < WORDS_OFF_MS) movedFar && agrees else (appFollowing?.video == true && !keptByHand) || agrees
+        if (abs(shift) < WORDS_OFF_MS) movedFar && agrees else (mayHaveIntro() && !keptByHand) || agrees
+
+    /**
+     * Whether a video plays that isn't as long as the recording the words are timed for, or with no telling: a longer
+     * one may have more before the song than it, a shorter one may cut some of it, so where the words are isn't sure.
+     */
+    private fun mayHaveIntro(): Boolean {
+        val app = appFollowing?.takeIf { it.video } ?: return false
+        return found?.asLongAs(app.durationMs) != true
+    }
 
     /** The lines [heard] far off kept so, as two whiles agree they are: the words are off, not the clock. The first time, that's a problem found, as those heard off with the clock sure are. */
     private fun keepFarOff(song: MusicMetadata, heard: List<SyncPoint>) {
@@ -4121,17 +4879,16 @@ internal class MainViewModel(
 
     /**
      * The lines heard in [sung] put where they're sung for good, the app's [clock] sure; the [first]
-     * heard far off is a problem found. Whether it's done: heard to the end, or as near as there's
-     * enough singing left to hear.
+     * heard far off is a problem found. Keep the timing once there's no more singing to hear.
      */
-    private fun placeForGood(song: MusicMetadata, lines: List<LyricLine>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long, first: Boolean): Boolean {
+    private fun placeForGood(song: MusicMetadata, lines: List<LyricLine>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long, first: Boolean) {
         val wholeMs = shift.takeIf { abs(it) >= SINGING_NUDGE_MS } ?: 0L
         placeSung(song, SungAlignment.linesMs(sung, clock::positionAt, shown, wholeMs))
         if (first && abs(shift) >= SUNG_OFF_MS) problemFound(SongProblem.SUNG_OFF)
-        val done = untilSung(LyricsSync.adjust(lines, shownPoints, pace), clock, clock.positionAt(sung.startedAtMs) + SingingListener.SECONDS * 1000L) == null
+        val end = clock.positionAt(sung.startedAtMs + SingingListener.SECONDS * 1000L)
+        val done = untilSung(LyricsSync.adjust(lines, shownPoints, pace), clock, end) == null
         liningUp = !done
         if (done) sungStore.save(song, lines)
-        return done
     }
 
     /**
@@ -4162,7 +4919,10 @@ internal class MainViewModel(
     private fun adjustedLines(points: List<SyncPoint>) =
         LyricsSync.adjust(foundLines, points, pace, if (keptByHand) null else appFollowing?.durationMs ?: uiState.lyricsFor?.lengthMs, found?.lengthMs)
 
-    /** Forgets where lines were heard this time, as the app's clock is sure now, or it stopped. */
+    /**
+     * Forgets where lines were heard this time, as the app's clock is sure now, or it stopped. Not that singing was
+     * heard where they're timed in a video as long as their recording: that's so wherever it's played from.
+     */
     private fun forgetHeard() {
         if (heardPoints.isEmpty()) return
         heardPoints = emptyList()
@@ -4207,12 +4967,20 @@ internal class MainViewModel(
      */
     private fun playingLinedUp() = uiState.following?.let { it.app != null && it.clock.playing && (it.timingKnown || unheard || !songMayNotHaveStarted()) } == true
 
-    /** Whether to [doubt] where the words are timed, with no singing heard there, so no line's shown sung till it's found. */
+    /**
+     * Whether to [doubt] where the words are timed, with no singing heard there, so no line's shown sung till it's found.
+     * Not once Shazam has placed the song in what the app plays, in a recording as long as the one the words are timed
+     * for: then they're in time, and the speech model sometimes hears singing as music alone (Issue #689).
+     */
     private fun doubtTiming(doubt: Boolean) {
-        if (unheard == doubt) return
-        unheard = doubt
-        uiState = uiState.copy(following = inSong(appFollowing) ?: uiState.following)
+        val doubted = doubt && !placedByShazam()
+        if (unheard == doubted) return
+        unheard = doubted
+        followAgain()
     }
+
+    /** Whether Shazam put where the song is in what the app plays this time, in a recording as long as the one the words are timed for. */
+    private fun placedByShazam() = wordsMs != null && found?.asLongAs(leadLengthMs) == true
 
     /** [untilSung] from where [clock] has the song now. */
     private fun untilSung(lines: List<LyricLine>, clock: PlaybackClock, after: Long?, straightOn: Boolean = false): Long? =
@@ -4224,16 +4992,20 @@ internal class MainViewModel(
      */
     private fun needsLead(app: Following) = app.video || found?.timedFor(app.durationMs) == false
 
-    /** Whether [song]'s lines are timed for a recording not as long as the one playing (the app's own, for a video), so likely off, and not put right yet. */
+    /**
+     * Whether [song]'s lines are timed for a recording not as long as the one playing (the app's own, for a video), so likely off, and
+     * not put right yet. Not while Shazam lines them up, a music app's release or a video by itself: once it's done without a lead
+     * it trusts, as a video lined up by a guess from one hearing is, they are, and putting them in time by hand is offered then.
+     */
     private fun timedForAnother(song: MusicMetadata) =
         foundLines.isNotEmpty() && syncPoints.isEmpty() && handGap == null && appLeadMs == null && found?.timedFor(song.lengthMs ?: appFollowing?.durationMs) == false &&
-            !(lining && alongJob?.isActive == true)
+            !((lining || autoCalibrating) && alongJob?.isActive == true) && liningCutShort != song.identity
 
     /** Whether how far [app]'s video is ahead may still be guessed: not lined up yet, by hearings or the singing, and well into its song. */
     private fun mayGuessLead(app: Following) = app.video && appLeadMs == null && shownPoints.isEmpty() && !songMayNotHaveStarted()
 
     /** Takes how far [app]'s video is ahead of [song] from its last hearing, when that's a lead a video could have. */
-    private fun guessLead(app: Following, song: MusicMetadata) = guessLead(app, heardClock?.takeIf { heardSong?.let { sameSong(it, song) } == true && now() - heardAtMs <= HEARD_LATELY_MS })
+    private fun guessLead(app: Following, song: MusicMetadata) = guessLead(app, heardClock?.takeIf { isHeard(song) && now() - heardAtMs <= HEARD_LATELY_MS })
 
     private fun guessLead(app: Following, heard: PlaybackClock?) {
         val at = heard?.takeIf { it.playing && app.clock.playing } ?: return
@@ -4258,7 +5030,8 @@ internal class MainViewModel(
     /** [app]'s place less how far it was heard to be ahead of the words, as [inSong] has it. */
     private fun leadTaken(app: Following): Following {
         if (!app.video && appLeadMs == null) return app
-        val lead = leadNow ?: return if (calibrationAttempted || shownPoints.isNotEmpty()) app.copy(timingKnown = shownPoints.isNotEmpty())
+        val known = shownPoints.isNotEmpty() || sungWhereTimed
+        val lead = leadNow ?: return if (calibrationAttempted || known) app.copy(timingKnown = known)
             else uiState.lyricsFor?.let(::heardFollowing) ?: app.copy(timingKnown = false)
         val speed = leadSpeed
         return app.copy(clock = app.clock.copy(positionMs = leadFromMs - lead + ((app.clock.positionMs - leadFromMs) * speed).toLong(), speed = app.clock.speed * speed))
@@ -4310,60 +5083,102 @@ internal class MainViewModel(
      */
     private fun follow(song: MusicMetadata) {
         stopFollowing()
-        leadTiming = LeadTiming()
         gapTiming = LeadTiming()
         gapMatch = null
-        calibrationAttempted = false
-        leadSpeeds.clear()
         placeHeard()
         uiState = uiState.copy(following = heardFollowing(song))
         val track = lyricsTrack?.takeIf { playback?.hasAccess() == true } ?: return
         viewModelScope.launchKept({ followJob = it }) {
-            track.following().collect { playing ->
-                if (playing?.clock?.playing == true && appFollowing?.clock?.playing != true) appPlaysAgain.tryEmit(Unit)
-                // The app stopped it, was closed or went on to another song: the words stop where it left
-                // them, rather than run on from where the song was heard before, until it's heard again.
-                val left = inSong(appFollowing)?.clock?.takeIf { playing == null }?.let { PlaybackClock(it.positionAt(now()), now(), playing = false) }
-                if (left != null && heardSong?.let { sameSong(it, song) } == true) hear(left)
-                appFollowing = playing
-                playing?.app?.let { playedIn = it }
-                playing?.let {
-                    playedPackage = it.appPackage
-                    playedSpeed = it.clock.speed
-                }
-                playing?.clock?.let(::noteClock)
-                // Listening by itself only lines up what the app plays: once it plays this no more, there's
-                // nothing for it, and the microphone would hear the room, as between two songs.
-                if (playing == null && autoCalibrating) stopListeningAlong()
-                if (playing?.let(::needsLead) == true && appLeadMs == null) {
-                    // Kept for words timed otherwise, or kept wrongly, as a false answer once was, it can't be how far this one's ahead.
-                    leadStore.load(song)?.takeIf { it in LeadTiming.possible(extraIn(playing)) }?.let { lead ->
-                        appLeadMs = lead
-                        leadFromMs = playing.clock.positionAt(now())
-                        if (playing.video) leadSavedLines(song, playing.appPackage, lead)
-                    }
-                }
-                // Heard before the app said where it is, or before the song could have started, the answer goes by now.
-                if (playing?.let(::mayGuessLead) == true && guessedLeadMs == null) guessLead(playing, song)
-                // Playing the release the words are timed for, it's heard too, once, to put them right on any other.
-                val lines = playing?.let(::needsLead) == true && appLeadMs == null && syncPoints.isEmpty()
-                if (playing != null && playing.clock.playing && (lines || learnsGap(playing)) && !calibrationAttempted && mayCalibrate()) {
-                    calibrationAttempted = true
-                    if (!uiState.listeningAlong) autoCalibrating = true
-                    listenAlong()
-                }
-                // What the app plays tells whether the words are timed for it.
-                uiState = uiState.copy(following = inSong(playing) ?: heardFollowing(song) ?: left?.let { Following(it, app = null, canSeek = false) }, lyricsOffTake = timedForAnother(song), lyricLines = if (shownPoints.isEmpty()) uiState.lyricLines else linesFrom(shownPoints))
-                hearSinging()
-            }
+            track.following().collect { playing -> handleFollowing(song, playing) }
         }
+    }
+
+    private fun handleFollowing(song: MusicMetadata, playing: Following?) {
+        if (playing?.clock?.playing == true && appFollowing?.clock?.playing != true) appPlaysAgain.tryEmit(Unit)
+        // The app stopped it, was closed or went on to another song: the words stop where it left
+        // them, rather than run on from where the song was heard before, until it's heard again.
+        val left = inSong(appFollowing)?.clock?.takeIf { playing == null }?.let { PlaybackClock(it.positionAt(now()), now(), playing = false) }
+        if (left != null && heardSong?.let { sameSong(it, song) } == true) hear(left)
+        stopInterruptedReadings(appFollowing, playing)
+        recordFollowing(song, playing)
+        loadSavedLead(song, playing)
+        // Heard before the app said where it is, or before the song could have started, the answer goes by now.
+        if (playing?.let(::mayGuessLead) == true && guessedLeadMs == null) guessLead(playing, song)
+        calibrateIfNeeded(playing)
+        // What the app plays tells whether the words are timed for it.
+        uiState = uiState.copy(following = inSong(playing) ?: heardFollowing(song) ?: left?.let { Following(it, app = null, canSeek = false) }, lyricsOffTake = timedForAnother(song), lyricLines = if (shownPoints.isEmpty()) uiState.lyricLines else linesFrom(shownPoints))
+        hearSinging()
+    }
+
+    private fun recordFollowing(song: MusicMetadata, playing: Following?) {
+        appFollowing = playing
+        playing?.app?.let { playedIn = it }
+        playing?.let {
+            playedPackage = it.appPackage
+            playedSpeed = it.clock.speed
+        }
+        // Gone on to another video of the song, or to another app, it's heard and lined up again, as a new play
+        // would be: how far the last one was ahead, where the song was heard in it and where its lines were heard
+        // sung, by its clock, say nothing of this one.
+        if (playing?.let(::playsAnother) == true) switchedPlay()
+        playing?.clock?.let(::noteClock)
+        // Listening by itself only lines up what the app plays: once it plays this no more, there's
+        // nothing for it, and the microphone would hear the room, as between two songs.
+        if (playing == null && autoCalibrating) {
+            liningCutShort = song.identity
+            calibrationAttempted = false
+            stopListeningAlong()
+        }
+    }
+
+    private fun loadSavedLead(song: MusicMetadata, playing: Following?) {
+        if (playing == null || appLeadMs != null) return
+        if (!needsLead(playing) || !keptFor(song, playing)) return
+        // Kept for words timed otherwise, or kept wrongly, as a false answer once was, it can't be how far this one's ahead.
+        leadStore.load(song)?.takeIf { it in LeadTiming.possible(extraIn(playing)) }?.let { lead ->
+            appLeadMs = lead
+            leadLengthMs = leadStore.placedInMs(song)
+            leadFromMs = playing.clock.positionAt(now())
+            if (playing.video) leadSavedLines(song, playing.appPackage, lead)
+        }
+    }
+
+    private fun calibrateIfNeeded(playing: Following?) {
+        if (playing == null || !playing.clock.playing || calibrationAttempted) return
+        // Playing the release the words are timed for, it's heard too, once, to put them right on any other.
+        val lines = needsLead(playing) && appLeadMs == null && syncPoints.isEmpty()
+        if ((lines || learnsGap(playing)) && mayCalibrate()) {
+            calibrationAttempted = true
+            liningCutShort = null
+            if (!uiState.listeningAlong) autoCalibrating = true
+            listenAlong()
+        }
+    }
+
+    /** Stop a window waiting to hear or score an old position. Its silence scores belong to the sheet, not the clock. */
+    private fun stopInterruptedReadings(previous: Following?, current: Following?) {
+        if (heardReadingSheet == null || foundLines.isEmpty()) return
+        val before = previous?.takeIf { it.clock.playing } ?: return
+        if (samePlayback(before, current)) return
+        singingJob?.cancel()
+        singingJob = null
+    }
+
+    private fun samePlayback(before: Following, current: Following?): Boolean {
+        if (current == null) return false
+        val at = now()
+        return before.session == current.session && before.appPackage == current.appPackage && before.recording == current.recording &&
+            current.clock.playing && current.clock.speed == before.clock.speed &&
+            abs(current.clock.positionAt(at) - before.clock.positionAt(at)) <= STEADY_CLOCK_MS
     }
 
     /**
      * Once the song shown was playing, the next song a music app plays takes over its words: when the
-     * app goes on to it, or it's skipped to, or another app plays it instead. Until then, e.g. for a
-     * song picked to read while another plays, the words stay. Not while Crosstune is out of sight,
-     * with no words floating; back in sight, it catches up.
+     * app goes on to it, or it's skipped to, or another app plays it instead. When the app goes on to
+     * what names no song, e.g. an ad or a video by its title alone, and stays there [NAMELESS_NEXT_MS],
+     * the words close to the player on it, see [leaveWordsFor]. Until one of these, e.g. for a song
+     * picked to read while another plays, the words stay. Not while Crosstune is out of sight, with no
+     * words floating; back in sight, it catches up.
      */
     private fun watchNext(song: MusicMetadata) {
         nextJob?.cancel()
@@ -4371,24 +5186,71 @@ internal class MainViewModel(
         val track = lyricsTrack?.takeIf { playback?.hasAccess() == true && !nextPaused } ?: return
         val queue = if (followingRadioLyrics) snapshotFlow { uiState.playingUnnamed?.confirmedQueueSong } else flowOf(null)
         viewModelScope.launchKept({ nextJob = it }) {
-            combine(track.observation(), queue) { seen, queued -> Triple(seen.following, seen.playing, queued) }.collect { (app, playing, queued) ->
+            // The app the song shown plays in, as seen here: following it for its words may not have started yet, as it
+            // waits for them to be found.
+            var playedIn = playedPackage
+            combine(track.observation(includeUnnamed = true), queue) { seen, queued -> Next(seen.following, seen.playing, seen.unnamed, queued) }.collectLatest { next ->
+                val app = next.app
+                app?.appPackage?.let { playedIn = it }
                 if (app?.clock?.playing == true) shownPlayed = true
                 // Practice moves the music app from song to song, which the words stay out of.
-                if (uiState.practice != null) return@collect
+                if (uiState.practice != null) return@collectLatest
                 val skips = (app?.canSkipNext == true) to (app?.canSkipPrevious == true)
                 if (skips != (uiState.canSkipNext to uiState.canSkipPrevious)) uiState = uiState.copy(canSkipNext = skips.first, canSkipPrevious = skips.second)
                 // An app still on the song shown, by another name, e.g. "Song - Remastered", or paused there, plays no other.
-                if (!shownPlayed || app != null) return@collect
-                showNextLyrics(song, playing, queued)
+                if (app != null) {
+                    showLyricsPlaybackCover(song, app, next.playing)
+                    return@collectLatest
+                }
+                if (!shownPlayed) return@collectLatest
+                // Gone on to what names no song, e.g. a video by its title alone, the app plays the song shown no more. Both
+                // packages are of sessions seen playing, so the app is installed and is the same one only by its package. A
+                // station whose queue the words follow is no app's song, so there's none to go on from; nor is there while
+                // what names no song plays, as a named one would play first. What says nothing at all is a gap, not a thing played.
+                // Floating over the app, the words are all there is to see of Crosstune: they stay until the next song.
+                val nameless = next.unnamed?.takeIf { !wordsFloat && it.app == playedIn && !it.name.isNullOrBlank() }
+                    ?: return@collectLatest showNextLyrics(song, next.playing, next.queued)
+                waitToLeaveWordsFor(nameless, song)
             }
         }
+    }
+
+    /** The picture can finish saving after the title takes over. It isn't a change to which words are open. */
+    private fun showLyricsPlaybackCover(song: MusicMetadata, app: Following, playing: Heard.Song?) {
+        val shown = uiState.lyricsFor ?: return
+        val cover = playing?.metadata?.artworkUrl ?: return
+        if (shown.artworkUrl != null || uiState.lyricsPlaybackCover == cover) return
+        if (!sameSong(shown, song) || !sameSong(playing.metadata, song) || !sameApp(app.appPackage, playing.app, interception::isInstalled)) return
+        uiState = uiState.copy(lyricsPlaybackCover = cover)
+    }
+
+    /** An app may say the next song's title alone for a moment. Anything new it says cancels this wait. */
+    private suspend fun waitToLeaveWordsFor(next: Unnamed, song: MusicMetadata) {
+        // Like the player, the words stay when YouTube reports the same video by its title alone.
+        if (namesByTitleAlone(next, song)) return
+        delay(NAMELESS_NEXT_MS)
+        // The user can float the words or start practice during the wait.
+        if (!wordsFloat && uiState.practice == null) leaveWordsFor(next)
+    }
+
+    /** What [watchNext] watches: where the song shown is in its [app], the song [playing] first, or what names none, and a station's [queued] song. */
+    private class Next(val app: Following?, val playing: Heard.Song?, val unnamed: Unnamed?, val queued: MusicMetadata?)
+
+    /**
+     * The app the words followed went on to [next], which names no song: the words are the song before's, so they go,
+     * down to the player on what the app plays now, as it names it, with no words to show. A player under the words
+     * that took it up already, see [tookUpUnnamed], is opened on it again all the same, to know the words left from it.
+     * They come back when that app names a song within [ADS_MS], see [followPlayer].
+     */
+    private fun leaveWordsFor(next: Unnamed) {
+        openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = SystemClock.elapsedRealtime() + ADS_MS)
+        dismissLyrics()
     }
 
     private fun showNextLyrics(song: MusicMetadata, playing: Heard.Song?, queued: MusicMetadata?) {
         if (playing != null) {
             if (sameSong(playing.metadata, song)) return
-            remember(playing)
-            showLyricsFor(playing.metadata, playing = true)
+            wordsGoOnTo(playing)
         } else if (queued != null) {
             if (RadioGarden.sameSong(queued, song)) return
             heardSong = null
@@ -4396,6 +5258,22 @@ internal class MainViewModel(
             remember(Heard.Song(queued, appleMusicId = null))
             showQueueLyrics(queued)
         }
+    }
+
+    /** The words go on to [playing], the song their app went on to, which joins Recent. */
+    private fun wordsGoOnTo(playing: Heard.Song) {
+        remember(playing)
+        showLyricsFor(playing.metadata, playing = true)
+    }
+
+    /** Set while the words float over other apps, where they're all there is of Crosstune to see. */
+    private var wordsFloat = false
+
+    /** The words start or stop [floating] over other apps; stopped, what the app went on to meanwhile catches up. */
+    fun floatWords(floating: Boolean) {
+        val stopped = wordsFloat && !floating
+        wordsFloat = floating
+        if (stopped) uiState.lyricsFor?.let(::watchNext)
     }
 
     /** Crosstune went out of sight with no words floating: the words stay on the song they show until it's back. */
@@ -4412,7 +5290,7 @@ internal class MainViewModel(
     fun resumeFollowingNext() {
         if (!nextPaused) return
         nextPaused = false
-        uiState.lyricsFor?.let(::watchNext)
+        uiState.lyricsFor?.let(::watchNext) ?: wordsBackInSight()
         hearSinging()
     }
 
@@ -4428,24 +5306,83 @@ internal class MainViewModel(
     private fun stopFollowing() {
         followJob?.cancel()
         followJob = null
+        voiceJob?.cancel()
+        newPlay()
+        appFollowing = null
+        leadPlay = null
+        playedIn = null
+        playedPackage = null
+        playedSpeed = null
+        uiState = uiState.copy(following = null)
+    }
+
+    /**
+     * Whether [app] plays another recording of the song than it did till now: another app's, or another the same app
+     * names, as another video of it. One that names none for a moment, or names one only now, plays the one it did.
+     */
+    private fun playsAnother(app: Following): Boolean {
+        val before = leadPlay
+        val recording = app.recording ?: before?.second?.takeIf { before.first == app.appPackage }
+        leadPlay = app.appPackage to recording
+        return before != null && (before.first != app.appPackage || before.second != null && before.second != recording)
+    }
+
+    /**
+     * Another video of the song, or another app, plays it now: forgets what was learnt of the last one and drops any
+     * hearing begun in it. Auto-calibration starts again below only if this play needs it; manual listening goes on afresh.
+     */
+    private fun switchedPlay() {
+        newPlay()
+        hear(null)
+        handGap = handGap?.let { hand -> hand.copy(leads = hand.leads.map { it.copy(here = false) }) }
+        if (alongJob?.isActive != true) return
+        pauseListeningAlong()
+        if (autoCalibrating) {
+            autoCalibrating = false
+            uiState = uiState.copy(listeningAlong = false)
+        } else {
+            listenAlong()
+        }
+    }
+
+    /**
+     * Forgets what was learnt of what played: where its clock was, the singing heard by it, and how far it's ahead of the
+     * words, with the hearings that was learnt by, so the next play is heard and lined up again, or its lead loaded.
+     */
+    private fun newPlay() {
+        // A while of singing heard in what played would be placed in what plays now.
         singingJob?.cancel()
         singingJob = null
-        voiceJob?.cancel()
         singingTries = 0
         clockSure = false
         lastAppClock = null
         forgetHeard()
+        unheard = false
+        sungWhereTimed = false
         heardThisTime = false
         farOffMs = null
         liningUp = false
-        appFollowing = null
-        playedIn = null
-        playedPackage = null
-        playedSpeed = null
         appLeadMs = null
         guessedLeadMs = null
         leadMatch = null
-        uiState = uiState.copy(following = null)
+        leadLengthMs = null
+        leadTiming = LeadTiming()
+        leadSpeeds.clear()
+        calibrationAttempted = false
+        liningCutShort = null
+    }
+
+    /** Whether a lead kept for [song], which is kept for the recording it names, is how far what [app] plays is ahead: another video of it, or another app's, is another recording. */
+    private fun keptFor(song: MusicMetadata, app: Following) = app.recording == song.recordingId
+
+    /**
+     * [lead], how far what [app] plays is ahead of [song]'s words, kept for it and the lines saved from it, when it's the
+     * recording the words were opened for, with how long the recording Shazam placed the song in to learn it was, [lengthMs].
+     */
+    private fun keepLead(song: MusicMetadata, app: Following, lead: Long, lengthMs: Long? = leadLengthMs) {
+        if (!keptFor(song, app)) return
+        leadStore.save(song, lead, lengthMs)
+        if (app.video) leadSavedLines(song, app.appPackage, lead)
     }
 
     /** Back from Android's settings, where following music apps may have just been allowed. */
@@ -4519,21 +5456,6 @@ internal class MainViewModel(
         uiState = uiState.copy(linesEarlyMs = ms)
     }
 
-    /**
-     * How far ahead the next line brightens for one who hasn't set it since it could be set. Before, it
-     * was only on or off: on is the second it was then, off stays off, and never touched gets the default.
-     */
-    private fun nextLineAheadBefore(): Long = when {
-        !preferences.contains(KEY_NEXT_LINE_FIRST) -> NEXT_LINE_AHEAD_DEFAULT_MS
-        preferences.getBoolean(KEY_NEXT_LINE_FIRST, false) -> NEXT_LINE_AHEAD_MS
-        else -> 0
-    }
-
-    fun setNextLineAhead(ms: Long) {
-        preferences.edit { putLong(KEY_NEXT_LINE_AHEAD, ms) }
-        uiState = uiState.copy(nextLineAheadMs = ms)
-    }
-
     /** Kept only once let go, [save], rather than at every step of the slider. */
     fun setVisualsShade(shade: Float, save: Boolean) {
         if (save) preferences.edit { putFloat(KEY_VISUALS_SHADE, shade) }
@@ -4567,16 +5489,7 @@ internal class MainViewModel(
      */
     fun setFloating(options: FloatingOptions, save: Boolean) {
         uiState = uiState.copy(floating = options)
-        if (save) preferences.edit {
-            putFloat(KEY_FLOATING_BACKGROUND, options.background)
-            putFloat(KEY_FLOATING_SCALE, options.scale)
-            putBoolean(KEY_FLOATING_PREVIOUS_LINE, options.previousLine)
-            putBoolean(KEY_FLOATING_NEXT_LINE, options.nextLine)
-            putBoolean(KEY_FLOATING_LOCKED, options.locked)
-            putInt(KEY_FLOATING_LEFT, options.left)
-            putInt(KEY_FLOATING_TOP, options.top)
-            putBoolean(KEY_FLOATING_VISUALS, options.visuals)
-        }
+        if (save) preferences.saveFloatingOptions(options)
     }
 
     fun setCanFloatOverApps(can: Boolean) {
@@ -4602,12 +5515,13 @@ internal class MainViewModel(
      */
     fun syncLine(index: Int) {
         val song = uiState.lyricsFor ?: return
-        val line = foundLines.getOrNull(index) ?: return
+        val line = foundLines.getOrNull(index)?.takeIf { it.heard } ?: return
         val position = uiState.following?.clock?.positionAt(now()) ?: return
         handTimed(song)
         val point = SyncPoint(line.timeMs, position.coerceAtLeast(0L))
         val hand = handGap
-        if (syncPoints.isEmpty() && (hand == null || hand.lineMs == line.timeMs) && moveGap(song, point.songMs - point.lineMs, line.timeMs)) return
+        val sameGap = hand == null || hand.lineMs == line.timeMs
+        if (syncPoints.isEmpty() && sameGap && moveGap(song, point.songMs - point.lineMs, line.timeMs)) return
         // Another line put in time after the gap moved stretches the words from the one that moved it, now in place.
         setSync(song, LyricsSync.with(if (syncPoints.isEmpty() && hand != null) listOf(SyncPoint(hand.lineMs, hand.lineMs)) else syncPoints, point))
     }
@@ -4630,7 +5544,7 @@ internal class MainViewModel(
         timedByHand = true
         // Kept so with the words, as the points or Shazam's gap moved are, past leaving them.
         keptByHand = true
-        syncStore.save(song, foundLines, withGuess(syncPoints), wordsPace, byHand = true)
+        syncStore.save(song, foundLines, withGuess(syncPoints), wordsPace, byHand = true, ownTimes = ownTimes)
         // Put in time by hand, the singing isn't heard to put them in time too.
         liningUp = false
         singingJob?.cancel()
@@ -4639,7 +5553,7 @@ internal class MainViewModel(
 
     private fun nudge(deltaMs: Long) {
         val song = uiState.lyricsFor ?: return
-        val first = foundLines.firstOrNull() ?: return
+        val first = foundLines.firstOrNull { it.heard } ?: return
         if (syncPoints.isEmpty() && moveGap(song, deltaMs, handGap?.lineMs ?: first.timeMs)) return
         setSync(song, if (syncPoints.isEmpty()) listOf(SyncPoint(first.timeMs, first.timeMs + deltaMs)) else syncPoints.map { it.copy(songMs = it.songMs + deltaMs) })
     }
@@ -4697,12 +5611,17 @@ internal class MainViewModel(
         val target = uiState.lyricsFor?.let(RecordingKey::of)
         val draft = (manualReport as? ManualReportDraft.Song)?.takeIf { it.target == target && it.comment == comment }
             ?: ManualReportDraft.Song(target, comment, reportOn(sender, uiState.lyricsFor, comment).copy(id = java.util.UUID.randomUUID().toString()))
+        sendManual(draft) { sender.send(draft.report) }
+    }
+
+    /** Sends [draft] with [send], after the one sent before it. Only the last one sent says how it went. */
+    private fun sendManual(draft: ManualReportDraft, send: suspend () -> Delivery) {
         manualReport = draft
         uiState = uiState.copy(report = ReportStatus.SENDING)
         val previous = manualReportJob
         viewModelScope.launchKept({ manualReportJob = it }) {
             previous?.join()
-            val delivery = sender.send(draft.report)
+            val delivery = send()
             if (manualReport === draft) uiState = uiState.copy(report = delivery.manualStatus)
         }
     }
@@ -4720,14 +5639,7 @@ internal class MainViewModel(
         val input = ReadingReport(sender.version, song, found?.source, line, word, word.shown(uiState.learning.romajiTyped), script, right)
         val draft = (manualReport as? ManualReportDraft.Reading)?.takeIf { it.input == input }
             ?: ManualReportDraft.Reading(input, input.copy(id = java.util.UUID.randomUUID().toString()))
-        manualReport = draft
-        uiState = uiState.copy(report = ReportStatus.SENDING)
-        val previous = manualReportJob
-        viewModelScope.launchKept({ manualReportJob = it }) {
-            previous?.join()
-            val delivery = sender.send(draft.report)
-            if (manualReport === draft) uiState = uiState.copy(report = delivery.manualStatus)
-        }
+        sendManual(draft) { sender.send(draft.report) }
     }
 
     fun closeReport() {
@@ -4817,11 +5729,14 @@ internal class MainViewModel(
             uiState.lyricsFor?.let { autoReports.owes(it, SongProblem.SUNG_OFF) } == true
         ) autoReports.offerInterrupted()
         closeReport()
-        if (timedByHand && (syncPoints.isNotEmpty() || handGap != null) && autoReports.allowed == true) {
+        val hasTiming = syncPoints.isNotEmpty() || handGap != null
+        if (timedByHand && hasTiming && autoReports.allowed == true) {
             uiState.lyricsFor?.let { reportProblem(it, SongProblem.TIMED_BY_HAND) }
         }
         timedByHand = false
-        uiState = uiState.copy(reportOfferFor = emptySet())
+        modelFetch?.offerNeeded = false
+        autoModelFetch?.offerNeeded = false
+        uiState = uiState.copy(reportOfferFor = emptySet(), singingModel = null)
         return sendAfterLeaving
     }
 
@@ -4883,23 +5798,86 @@ internal class MainViewModel(
         }
     }
 
+    private var singingModelJob: Deferred<Boolean>? = null
+    private var singingModelAutoJob: Deferred<Boolean>? = null
+
+    /**
+     * Fetches the speech model in a job a song change or leaving sight doesn't stop, while the
+     * network allows it; once it lands, the song playing now is heard with it. If it couldn't be
+     * fetched and [offer] asked for it, the manual download offer shows. The fetch running, whether
+     * the model came, which is the one by hand while that runs.
+     */
+    private fun fetchSingingModelIfAllowed(hearing: SingingHearing, offer: Boolean): Deferred<Boolean> {
+        singingModelJob?.takeIf { it.isActive }?.let {
+            if (offer) modelFetch?.offerNeeded = true
+            return it
+        }
+        singingModelAutoJob?.takeIf { it.isActive }?.let {
+            if (offer) autoModelFetch?.offerNeeded = true
+            return it
+        }
+        val fetch = ModelFetch(offerNeeded = offer)
+        autoModelFetch = fetch
+        return viewModelScope.asyncKept({ singingModelAutoJob = it }) {
+            val fetched = hearing.fetchModelIfAllowed()
+            if (fetched) {
+                uiState = uiState.copy(singingModel = null)
+                hearWithModel()
+            } else if (fetch.offerNeeded && !modelClosed && singingModelJob?.isActive != true) {
+                uiState = uiState.copy(singingModel = ModelOffer.MISSING)
+            }
+            fetched
+        }
+    }
+
+    /** Whether the speech model came by [fetching], waited for; taken over by hand, by the download by hand. */
+    private suspend fun singingModelFetched(fetching: Deferred<Boolean>): Boolean {
+        fetching.join()
+        if (!fetching.isCancelled) return fetching.await()
+        return singingModelJob?.takeIf { it !== fetching && !it.isCancelled }?.let { singingModelFetched(it) } == true
+    }
+
     /** Fetches the speech model offered, on any network, then hears the singing again with it. */
     fun fetchSingingModel() {
         val hearing = singing ?: return
+        if (modelFetch != null) return
+        val automatic = singingModelAutoJob
+        singingModelAutoJob = null
+        autoModelFetch = null
+        val fetch = ModelFetch()
+        modelFetch = fetch
         uiState = uiState.copy(singingModel = ModelOffer.FETCHING)
-        viewModelScope.launch {
-            val fetched = hearing.fetchModel()
-            uiState = uiState.copy(singingModel = if (fetched) null else ModelOffer.FAILED)
+        viewModelScope.asyncKept({ singingModelJob = it }) {
+            // Finish the 32 MB download the user asked for. Leaving lyrics or changing songs hides the offer while it runs;
+            // closing the offer with Not now cancels it.
+            val fetched = try { hearing.fetchModel() } finally { modelFetch = null }
             if (fetched) {
-                singingTries = 0
-                hearSinging()
+                uiState = uiState.copy(singingModel = null)
+                hearWithModel()
+            } else if (uiState.singingModel == ModelOffer.FETCHING) {
+                uiState = uiState.copy(singingModel = ModelOffer.FAILED)
+            } else if (fetch.offerNeeded) {
+                // The old offer is gone. A song that missed the model meanwhile gets its own offer, not the old error.
+                uiState = uiState.copy(singingModel = ModelOffer.MISSING)
             }
+            fetched
         }
+        // Stopped once the one by hand is kept, so what waited on it waits on that one instead.
+        automatic?.cancel()
+    }
+
+    /** The misses were for want of the speech model, which is here now. */
+    private fun hearWithModel() {
+        singingTries = 0
+        hearSinging()
     }
 
     /** The speech model isn't wanted for now. */
     fun closeSingingModel() {
         modelClosed = true
+        singingModelJob?.cancel(ModelDownloadDismissed())
+        singingModelJob = null
+        modelFetch = null
         uiState = uiState.copy(singingModel = null)
     }
 
@@ -4952,7 +5930,7 @@ internal class MainViewModel(
         handGap?.let { hand ->
             handGap = null
             wordsMs?.let { words -> hand.gapMs?.let { gapStore.save(song, words, hand.match, it) } ?: gapStore.forget(words, hand.match) }
-            hand.leadMs?.let { moveLead(song, it) }
+            hand.leads.forEach { putLeadBack(song, it) }
             placeHeard()
         }
         setSync(song, emptyList())
@@ -4972,11 +5950,14 @@ internal class MainViewModel(
         val before = gapStore.load(words, match)
         val gap = (before ?: 0L) - shiftMs
         if (abs(gap) > MAX_GAP_MS) return false
-        if (handGap == null) handGap = HandGap(match, before, appLeadMs.takeIf { app != null }, lineMs)
+        val hand = handGap ?: HandGap(match, before, emptyList(), lineMs)
+        // Moved by hand in another play of the song since, its lead is put back by Reset too.
+        val lead = app?.let { played -> appLeadMs?.let { HandLead(played, it) } }?.takeIf { hand.leads.none(HandLead::here) }
+        handGap = hand.copy(leads = hand.leads + listOfNotNull(lead))
         gapStore.save(song, words, match, gap)
         TimingLog.note("gap moved by hand to $gap")
         timingAtCorrection = playedIn to currentPlayerTiming()
-        appLeadMs?.takeIf { app != null }?.let { moveLead(song, it + shiftMs) }
+        app?.let { played -> appLeadMs?.let { moveLead(song, played, it + shiftMs) } }
         placeHeard()
         uiState = uiState.copy(lyricsSynced = true, lyricsOffTake = false)
         keepInTime()
@@ -4985,12 +5966,22 @@ internal class MainViewModel(
     }
 
     /** The music app's video put [leadMs] ahead of the words, and kept so, for it and the lines saved from it. */
-    private fun moveLead(song: MusicMetadata, leadMs: Long) {
+    private fun moveLead(song: MusicMetadata, app: Following, leadMs: Long) {
         // Moved by as much as the words were, from where the video's speed is already taken from.
         appLeadMs = leadMs
-        leadStore.save(song, leadMs)
-        appFollowing?.takeIf { it.video }?.let { leadSavedLines(song, it.appPackage, leadMs) }
+        keepLead(song, app, leadMs)
         // Hearings from before were taken with the gap as it was.
+        leadTiming = LeadTiming()
+    }
+
+    /**
+     * How far an app was ahead before the words were moved by hand in it, [lead], put back: kept again for the recording
+     * it's kept for, even once the app stopped, and followed again while that play goes on; not once another plays.
+     */
+    private fun putLeadBack(song: MusicMetadata, lead: HandLead) {
+        keepLead(song, lead.app, lead.ms, leadStore.placedInMs(song))
+        if (!lead.here) return
+        appLeadMs = lead.ms
         leadTiming = LeadTiming()
     }
 
@@ -5001,15 +5992,17 @@ internal class MainViewModel(
         if (timedByHand) timingAtCorrection = playedIn to currentPlayerTiming()
         // Put in time by hand or for good, what was heard this time only gives way.
         heardPoints = emptyList()
+        sungWhereTimed = false
         movedFar = false
         farReportPending = false
         // Kept for the words as found, which is how they're found next time. Put in time by the singing, they no longer are by hand.
         keptByHand = timedByHand
-        syncStore.save(song, foundLines, withGuess(points), wordsPace, keptByHand)
+        syncStore.save(song, foundLines, withGuess(points), wordsPace, keptByHand, ownTimes)
+        val before = uiState.lyricLines
         uiState = uiState.copy(lyricLines = linesFrom(points), lyricsSynced = points.isNotEmpty(), lyricsOffTake = false)
         keepInTime()
         // Lines kept to practise play from where they're heard now.
-        timeSavedLines(song, again = true)
+        timeSavedLines(song, again = true, before = before)
         keepOwed()
     }
 
@@ -5029,13 +6022,14 @@ internal class MainViewModel(
         val lines = wordLines()
         viewModelScope.launchKept({ restoreJob = it }) {
             val written = tutor?.fromRomaji(song, lines, script) ?: return@launchKept
-            if (uiState.lyricsFor != song || wordLines() != lines) return@launchKept
-            restored = written
+            if (uiState.lyricsFor != song) return@launchKept
+            val forNow = forShown(lines, written) ?: return@launchKept
+            restored = forNow
             stopLearning()
             uiState = uiState.copy(
-                lyrics = written.joinToString("\n"),
+                lyrics = forNow.joinToString("\n"),
                 lyricLines = shown(uiState.lyricLines),
-                learning = uiState.learning.fresh(Readings.displayScriptOf(written)).copy(fromRomaji = true),
+                learning = uiState.learning.fresh(Readings.displayScriptOf(forNow)).copy(fromRomaji = true),
                 chords = uiState.chords.fresh()
             )
             followSavedLines(song)
@@ -5047,12 +6041,32 @@ internal class MainViewModel(
     /** Crosstune no longer covers the app playing, closed or back in sight itself. */
     fun uncover() {
         uiState = uiState.copy(coveringApp = false)
+        // Not while it's being taken for a cover about to come up: this is then the end of one before, or of none.
+        if (takingSound == 0) coverSound?.letGo()
     }
 
+    /** How many plays are taking the sound for their covers now. */
+    private var takingSound = 0
+
     /**
-     * Closes the words. The next song starts without them, rather than showing the last one's, and
-     * what was heard is forgotten, so words opened later don't listen along to what plays by then.
+     * The phone's own sound is taken before an app is covered, while Crosstune's still in front, and kept until
+     * the cover goes: under it Android can't be asked, as the ask opens a screen over the app, and one that only
+     * plays in front then stops. Already covering, it's kept as it is.
      */
+    private suspend fun hearUnderCover() {
+        val sound = coverSound?.takeIf { !uiState.coveringApp } ?: return
+        takingSound++
+        try {
+            withContext(systemDispatcher) { sound.keep() }
+        } catch (canceled: CancellationException) {
+            // The play given up meanwhile, no cover comes to let go of it.
+            sound.letGo()
+            throw canceled
+        } finally {
+            takingSound--
+        }
+    }
+
     /**
      * From the words down to their song's player: the one under them, or one opened on their song when
      * they were opened on their own, over that song's card, as the words may have gone on to another.
@@ -5066,6 +6080,10 @@ internal class MainViewModel(
         dismissLyrics()
     }
 
+    /**
+     * Closes the words. The next song starts without them, rather than showing the last one's, and
+     * what was heard is forgotten, so words opened later don't listen along to what plays by then.
+     */
     fun dismissLyrics() {
         followingRadioLyrics = false
         heardSong = null
@@ -5086,7 +6104,7 @@ internal class MainViewModel(
         stopFollowing()
         stopListeningAlong()
         uiState = uiState.copy(
-            lyricsFor = null, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
+            lyricsFor = null, lyricsPlaybackCover = null, lyrics = "", lyricLines = emptyList(), lyricsSynced = false, lyricsTimedByEar = false, lyricsOffTake = false, lyricsFailed = false, lyricsInstrumental = false, isLoadingLyrics = false,
             learning = uiState.learning.fresh(), chords = uiState.chords.fresh()
         )
         if (sendAfterLeaving) sendOwed()
@@ -5103,23 +6121,22 @@ internal class MainViewModel(
     }
 
     private var readingsJob: Job? = null
+    // Signing out closes only a sheet still being read with this account.
+    private var chatGptReadingsJob: Job? = null
+    private var heardReadingSheet: HeardReadingSheet? = null
+    private var readingPlayback: Pair<String?, Int>? = null
+    private val readingSilence = android.util.LruCache<ReadingSilenceKey, ReadingSilence>(KEPT_SONGS)
     private var translationJob: Job? = null
 
     /** What was being worked out is for words no longer shown. */
     private fun stopLearning() {
+        replaceReadingSheet(null)
+        readingPlayback = null
         chordsJob?.cancel()
         readingsJob?.cancel()
         translationJob?.cancel()
         restoreJob?.cancel()
-        wordJob?.cancel()
-        explanationJob?.cancel()
-        songExplanationJob?.cancel()
-        songFactsJob?.cancel()
-        questionJob?.cancel()
-        songQuestionJob?.cancel()
-        wordsToKnowJob?.cancel()
-        artistJob?.cancel()
-        examplesJob?.cancel()
+        tutoring.stop()
         stopRepeating()
         uiState = uiState.copy(word = null)
     }
@@ -5171,10 +6188,11 @@ internal class MainViewModel(
     /** This line, timed as line [index] of the timed words shown, when they are, with the app playing them. */
     private fun SavedLine.timedAt(index: Int): SavedLine {
         val lines = uiState.lyricLines
-        val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return copy(artworkUrl = uiState.lyricsFor?.artworkUrl)
+        val kept = atOccurrence(wordLines(), index)
+        val start = lines.getOrNull(index)?.takeIf { it.heard }?.timeMs ?: return kept.copy(artworkUrl = uiState.lyricsFor?.artworkUrl)
         // Timed again, it stays with the app it was kept from, when none follows the words now.
         val app = appFollowing
-        return copy(
+        return kept.copy(
             startMs = start, endMs = endOf(lines, index), nextMs = nextStart(lines, index), lengthMs = recordingLength(),
             leadMs = appLeadMs?.takeIf { app?.video == true } ?: leadMs.takeIf { app == null } ?: 0L,
             app = app?.appPackage ?: this.app, artworkUrl = uiState.lyricsFor?.artworkUrl ?: artworkUrl
@@ -5208,11 +6226,38 @@ internal class MainViewModel(
      */
     private suspend fun rereadSavedLines(song: MusicMetadata, unread: Boolean = false) {
         val lines = wordLines()
-        val again = uiState.savedLines.filter { it.isOf(song) && it.line == null && it.rereadable && (!unread || it.ruby == null) }
-            .mapNotNull { saved -> lines.indexOf(saved.text).takeIf { it >= 0 }?.let(::savedLineAt) }
-        val script = uiState.learning.script
-        if (again.isEmpty() || script == null) return
-        savedLinesStore.change(systemDispatcher) { kept -> rereadAs(kept, again, script) }?.let { uiState = uiState.copy(savedLines = it) }
+        val timed = uiState.lyricLines
+        val learning = uiState.learning
+        val script = learning.script ?: return
+        fun qualifies(saved: SavedLine) = saved.isOf(song) && saved.line == null && saved.rereadable && (!unread || saved.ruby == null)
+        if (uiState.savedLines.none(::qualifies)) return
+        savedLinesStore.change(systemDispatcher) { kept ->
+            val again = kept.filter(::qualifies).mapNotNull { saved ->
+                saved.occurrenceIn(lines, timed)?.let { saved.readBy(learning.lines.getOrNull(it)) }
+            }
+            again.takeIf { it.isNotEmpty() }?.let { rereadAs(kept, it, script) }
+        }?.let { uiState = uiState.copy(savedLines = it) }
+    }
+
+    private fun SavedLine.atOccurrence(lines: List<String>, index: Int): SavedLine {
+        val words = line ?: text
+        val matches = lines.indices.filter { lines[it] == words }
+        val place = matches.indexOf(index)
+        if (place < 0 || matches.size == 1) return this
+        return copy(repeat = SavedRepeat.of(lines, index, place, matches.size))
+    }
+
+    /** Older cards only have a time. Don't choose between repeats until they can all be compared. */
+    private fun SavedLine.occurrenceIn(lines: List<String>, timed: List<LyricLine>): Int? {
+        val words = line ?: text
+        val matches = lines.indices.filter { lines[it] == words }
+        repeat?.let { return it.find(lines, matches, timed, startMs) }
+        matches.singleOrNull()?.let { return it }
+        val start = startMs ?: return null
+        val starts = matches.map { index ->
+            timed.getOrNull(index)?.takeIf { it.heard && it.text == words }?.timeMs ?: return null
+        }
+        return starts.indices.minByOrNull { abs(starts[it] - start) }?.let(matches::get)
     }
 
     /**
@@ -5231,10 +6276,10 @@ internal class MainViewModel(
             val index = lineNow(was, saved.startMs, lines, times).takeIf { it >= 0 } ?: return@mapNotNull null
             val now = lines[index]
             // A word kept stays with its line, while it's still sung in it.
-            if (saved.line != null) return@mapNotNull (saved to saved.copy(line = now)).takeIf { saved.text in now }
+            if (saved.line != null) return@mapNotNull (saved to saved.copy(line = now).atOccurrence(lines, index)).takeIf { saved.text in now }
             if (!taken.add(now)) return@mapNotNull null
             val read = savedLineAt(index) ?: return@mapNotNull null
-            val moved = saved.copy(text = now, reading = read.reading, romanized = read.romanized, ruby = read.ruby, readByHand = false, typed = read.typed, readWith = read.readWith, translation = read.translation ?: saved.translation)
+            val moved = saved.copy(text = now, reading = read.reading, romanized = read.romanized, ruby = read.ruby, readByHand = false, typed = read.typed, readWith = read.readWith, translation = read.translation ?: saved.translation, repeat = read.repeat)
             saved to if (times != null) moved.timedAt(index) else moved
         }
         if (changes.isEmpty()) return
@@ -5256,8 +6301,9 @@ internal class MainViewModel(
             val change = changes.firstOrNull { it.first.isSame(saved) }
             if (change == null) saved else {
                 val (was, moved) = change
-                if (saved.line != null) saved.copy(line = if (saved.line == was.line) moved.line else saved.line)
-                else if (!occupied.add(moved.text)) saved
+                if (saved.line != null) {
+                    if (saved.line == was.line) saved.copy(line = moved.line, repeat = moved.repeat) else saved
+                } else if (!occupied.add(moved.text)) saved
                 else movedSavedLine(saved, was, moved, script)
             }
         }
@@ -5268,7 +6314,7 @@ internal class MainViewModel(
         val timing = if (saved.startMs == was.startMs && saved.endMs == was.endMs && saved.nextMs == was.nextMs) moved else saved
         val replacement = saved.copy(
             text = moved.text, reading = moved.reading, romanized = moved.romanized, ruby = moved.ruby,
-            readByHand = false, typed = moved.typed, readWith = moved.readWith,
+            readByHand = false, typed = moved.typed, readWith = moved.readWith, repeat = moved.repeat,
             translation = if (saved.translation == was.translation) moved.translation else saved.translation,
             startMs = timing.startMs, endMs = timing.endMs, nextMs = timing.nextMs,
             lengthMs = if (saved.lengthMs == was.lengthMs) moved.lengthMs else saved.lengthMs,
@@ -5282,12 +6328,13 @@ internal class MainViewModel(
     /** Lines of [song] kept are translated as its lines are now, e.g. into another language. */
     private fun retranslateSavedLines(song: MusicMetadata) {
         val lines = wordLines()
+        val timed = uiState.lyricLines
         val translations = uiState.learning.translations
         // Keep this result even if the user closes the words while a move finishes.
         viewModelScope.launch {
             savedLineUpdates.withLock {
                 val changes = savedLinesStore.load().filter { it.isOf(song) && it.line == null }.mapNotNull { saved ->
-                    val now = translations.getOrNull(lines.indexOf(saved.text))?.takeIf { it != saved.translation } ?: return@mapNotNull null
+                    val now = saved.occurrenceIn(lines, timed)?.let(translations::getOrNull)?.takeIf { it != saved.translation } ?: return@mapNotNull null
                     saved to saved.copy(translation = now)
                 }
                 if (changes.isNotEmpty()) uiState = uiState.copy(savedLines = savedLinesStore.replaceAll(changes))
@@ -5308,11 +6355,13 @@ internal class MainViewModel(
      * Lines of [song] kept before they could be timed are timed now, by the timed words found for it;
      * [again], all its lines are, as when the words were put in time by hand.
      */
-    private fun timeSavedLines(song: MusicMetadata, again: Boolean = false) {
+    private fun timeSavedLines(song: MusicMetadata, again: Boolean = false, before: List<LyricLine> = uiState.lyricLines) {
         val lines = uiState.lyricLines.takeIf { it.isNotEmpty() } ?: return
+        val texts = lines.map(LyricLine::text)
         val untimed = uiState.savedLines.filter { it.isOf(song) && (again || !it.timed) }
         untimed.forEach { saved ->
-            val index = lines.indexOfFirst { it.text == (saved.line ?: saved.text) }.takeIf { it >= 0 && lines[it].heard } ?: return@forEach
+            val index = saved.occurrenceIn(texts, before) ?: saved.occurrenceIn(texts, lines) ?: return@forEach
+            if (!lines[index].heard) return@forEach
             uiState = uiState.copy(savedLines = savedLinesStore.timed(saved.timedAt(index), again))
         }
     }
@@ -5329,7 +6378,8 @@ internal class MainViewModel(
             ?: when (val first = playback?.whatPlays()) {
                 is WhatPlays.Named -> first.song.clock?.let { Before(first.song.metadata, it.positionAt(now()), app = first.song.app) }
                 is WhatPlays.Nameless -> first.playing.takeIf { it.reportsState }?.let { Before(it.played, 0, it.app, songless = true) }
-                null -> null
+                // An ad is nothing to go back to: the song after it is the app's to play.
+                is WhatPlays.Ad, null -> null
             }
         cards.start(song, before)
     }
@@ -5383,235 +6433,9 @@ internal class MainViewModel(
 
     fun backToBefore() = cards.backToBefore()
 
-    private var wordJob: Job? = null
-
-    /**
-     * Finds what [word], in line [index], means in the app's language: as used in that line, from
-     * ChatGPT when signed in, or else the way the words are translated.
-     */
-    fun lookUpWord(word: Word, index: Int) {
-        val translator = translator ?: return
-        val line = wordLines().getOrNull(index)
-        wordJob?.cancel()
-        examplesJob?.cancel()
-        uiState = uiState.copy(word = WordMeaning(word, looking = true), learning = uiState.learning.copy(examples = null))
-        viewModelScope.launchKept({ wordJob = it }) {
-            val language = translateInto()
-            val inLine = if (usesChatGpt() && line != null) tutor?.meaning(word.lookup, line, language) else null
-            if (inLine != null) {
-                uiState = uiState.copy(word = WordMeaning(word, inLine.meaning, type = inLine.type))
-                return@launchKept
-            }
-            val translated = translator.translate(listOf(word.lookup), language)
-            // Already in the app's language, a word means what the dictionary says.
-            val definition = if (translated != null && translated.firstOrNull() == null) translator.define(word.lookup, language) else null
-            val meaning = translated?.firstOrNull() ?: definition?.meaning
-            uiState = uiState.copy(word = WordMeaning(word, meaning, failed = translated == null, type = definition?.type))
-        }
-    }
-
-    fun dismissWord() {
-        wordJob?.cancel()
-        examplesJob?.cancel()
-        uiState = uiState.copy(word = null, learning = uiState.learning.copy(examples = null))
-    }
-
     /** Signed in with ChatGPT, which the AI features ask. */
     private fun usesChatGpt() = tutor != null && uiState.chatGpt.email != null
 
-    private var explanationJob: Job? = null
-
-    /** Has ChatGPT explain line [index]: what it means in the song, its grammar and references. */
-    fun explainLine(index: Int) {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        val lines = wordLines()
-        val line = lines.getOrNull(index) ?: return
-        explanationJob?.cancel()
-        setExplanation(LineExplanation(index))
-        viewModelScope.launchKept({ explanationJob = it }) {
-            val reply = tutor.explain(song, lines, index, translateInto()) { text ->
-                // Written as it comes, unless it's done by the time this is shown.
-                viewModelScope.launch { if (uiState.learning.explanation?.let { it.index == index && it.writing } == true) setExplanation(LineExplanation(index, text)) }
-            }
-            val explanation = explained(index, reply)
-            setExplanation(explanation)
-            // A line kept already keeps its explanation too.
-            if (explanation.done) uiState = uiState.copy(savedLines = savedLinesStore.explain(line, song.title, song.artist, explanation.text))
-        }
-    }
-
-    private var questionJob: Job? = null
-
-    /** Asks ChatGPT [question] about line [index], after its explanation and what was asked before. */
-    fun askAboutLine(index: Int, question: String) {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        val asked = question.trim().takeIf { it.isNotEmpty() } ?: return
-        val learning = uiState.learning
-        // Questions about another line start over.
-        val before = if (learning.questionsAbout == index) learning.questions.filter { it.done } else emptyList()
-        val explanation = learning.explanation?.takeIf { it.index == index && it.done }?.text
-        questionJob?.cancel()
-        setQuestions(index, before + LineQuestion(asked))
-        viewModelScope.launchKept({ questionJob = it }) {
-            val reply = tutor.askAboutLine(song, wordLines(), index, explanation, before.map { it.question to it.answer }, asked, translateInto()) { text ->
-                viewModelScope.launch {
-                    if (uiState.learning.questions.lastOrNull()?.writing == true) setQuestions(index, before + LineQuestion(asked, text))
-                }
-            }
-            setQuestions(index, before + answered(asked, reply))
-        }
-    }
-
-    private fun setQuestions(index: Int, questions: List<LineQuestion>) {
-        uiState = uiState.copy(learning = uiState.learning.copy(questionsAbout = index, questions = questions))
-    }
-
-    private var songExplanationJob: Job? = null
-
-    /** Has ChatGPT explain what the whole song is about. */
-    fun explainSong() {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        val lines = wordLines().takeIf { it.isNotEmpty() } ?: return
-        findSongFacts(song)
-        // Already explained, or on its way, it's just shown.
-        if (uiState.learning.songExplanation?.let { it.done || it.writing } == true) return
-        songExplanationJob?.cancel()
-        setSongExplanation(LineExplanation(SONG))
-        viewModelScope.launchKept({ songExplanationJob = it }) {
-            val reply = tutor.explainSong(song, lines, translateInto()) { text ->
-                viewModelScope.launch { if (uiState.learning.songExplanation?.writing == true) setSongExplanation(LineExplanation(SONG, text)) }
-            }
-            setSongExplanation(explained(SONG, reply))
-        }
-    }
-
-    private var songFactsJob: Job? = null
-
-    /** Finds what the song covers or samples, unless it's known. */
-    private fun findSongFacts(song: MusicMetadata) {
-        val tutor = tutor ?: return
-        if (uiState.learning.songFacts != null || songFactsJob?.isActive == true) return
-        viewModelScope.launchKept({ songFactsJob = it }) {
-            val facts = tutor.songFacts(song) ?: return@launchKept
-            if (uiState.lyricsFor?.let { sameSong(it, song) } == true) uiState = uiState.copy(learning = uiState.learning.copy(songFacts = facts))
-        }
-    }
-
-    private var songQuestionJob: Job? = null
-
-    /** Asks ChatGPT [question] about the whole song, after what it said about it and what was asked before. */
-    fun askAboutSong(question: String) {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        val asked = question.trim().takeIf { it.isNotEmpty() } ?: return
-        val before = uiState.learning.songQuestions.filter { it.done }
-        val explanation = uiState.learning.songExplanation?.takeIf { it.done }?.text
-        songQuestionJob?.cancel()
-        setSongQuestions(before + LineQuestion(asked))
-        viewModelScope.launchKept({ songQuestionJob = it }) {
-            val reply = tutor.askAboutSong(song, wordLines(), explanation, before.map { it.question to it.answer }, asked, translateInto()) { text ->
-                viewModelScope.launch { if (uiState.learning.songQuestions.lastOrNull()?.writing == true) setSongQuestions(before + LineQuestion(asked, text)) }
-            }
-            setSongQuestions(before + answered(asked, reply))
-        }
-    }
-
-    private fun setSongQuestions(questions: List<LineQuestion>) {
-        uiState = uiState.copy(learning = uiState.learning.copy(songQuestions = questions))
-    }
-
-    private var wordsToKnowJob: Job? = null
-
-    /** Has ChatGPT pick the song's words most worth learning, unless it has or is. */
-    fun findWordsToKnow() {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        val lines = wordLines().takeIf { it.isNotEmpty() } ?: return
-        if (uiState.learning.wordsToKnow?.failed == false) return
-        setWordsToKnow(Asking())
-        viewModelScope.launchKept({ wordsToKnowJob = it }) {
-            val words = tutor.wordsToKnow(song, lines, translateInto())
-            setWordsToKnow(Asking(words, failed = words == null))
-        }
-    }
-
-    private fun setWordsToKnow(asking: Asking<List<KeyWord>>) {
-        uiState = uiState.copy(learning = uiState.learning.copy(wordsToKnow = asking))
-    }
-
-    /** Keeps [word], one of the song's words to know, to practise with the saved lines, or lets it go. */
-    fun toggleSavedWord(word: KeyWord) {
-        val song = uiState.lyricsFor ?: return
-        // With the line it's first sung in, to practise it there, played.
-        val index = wordLines().indexOfFirst { it.contains(word.word, ignoreCase = true) }
-        val kept = SavedLine(word.word, word.reading, translation = word.meaning, title = song.title, artist = song.artist, line = wordLines().getOrNull(index))
-        uiState = uiState.copy(savedLines = savedLinesStore.toggle(if (index >= 0) kept.timedAt(index) else kept))
-    }
-
-    private var artistJob: Job? = null
-
-    /** Has ChatGPT say who the song's artist is, unless it has or is. */
-    fun aboutArtist() {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        if (uiState.learning.artist?.let { it.done || it.writing } == true) return
-        setArtist(LineExplanation(SONG))
-        viewModelScope.launchKept({ artistJob = it }) {
-            val reply = tutor.aboutArtist(song, translateInto()) { text ->
-                viewModelScope.launch { if (uiState.learning.artist?.writing == true) setArtist(LineExplanation(SONG, text)) }
-            }
-            setArtist(explained(SONG, reply))
-        }
-    }
-
-    private fun setArtist(explanation: LineExplanation) {
-        uiState = uiState.copy(learning = uiState.learning.copy(artist = explanation))
-    }
-
-    private var examplesJob: Job? = null
-
-    /** Has ChatGPT write sentences using the word tapped in line [index], the way the line does. */
-    fun findExamples(index: Int) {
-        val tutor = tutor ?: return
-        val song = uiState.lyricsFor ?: return
-        val word = uiState.word?.word ?: return
-        val line = wordLines().getOrNull(index) ?: return
-        examplesJob?.cancel()
-        setExamples(WordExamples(word, index))
-        viewModelScope.launchKept({ examplesJob = it }) {
-            val examples = tutor.examples(word.lookup, line, song, translateInto())
-            setExamples(WordExamples(word, index, Asking(examples, failed = examples == null)))
-        }
-    }
-
-    private fun setExamples(examples: WordExamples?) {
-        uiState = uiState.copy(learning = uiState.learning.copy(examples = examples))
-    }
-
-    /** A question [asked], answered as [reply] says. */
-    private fun answered(asked: String, reply: ChatGptReply) = when (reply) {
-        is ChatGptReply.Answer -> LineQuestion(asked, reply.text.trim(), done = true)
-        ChatGptReply.LimitReached -> LineQuestion(asked, limitReached = true)
-        ChatGptReply.Failed -> LineQuestion(asked, failed = true)
-    }
-
-    /** Line [index], or the song, explained as [reply] says. */
-    private fun explained(index: Int, reply: ChatGptReply) = when (reply) {
-        is ChatGptReply.Answer -> LineExplanation(index, reply.text.trim(), done = true)
-        ChatGptReply.LimitReached -> LineExplanation(index, limitReached = true)
-        ChatGptReply.Failed -> LineExplanation(index, failed = true)
-    }
-
-    private fun setSongExplanation(explanation: LineExplanation) {
-        uiState = uiState.copy(learning = uiState.learning.copy(songExplanation = explanation))
-    }
-
-    private fun setExplanation(explanation: LineExplanation) {
-        uiState = uiState.copy(learning = uiState.learning.copy(explanation = explanation))
-    }
 
     private var repeatJob: Job? = null
 
@@ -5657,8 +6481,7 @@ internal class MainViewModel(
         uiState = uiState.copy(learning = uiState.learning.copy(readingsUnfinished = true))
     }
 
-    /** The words shown, line by line: the timed ones, or else the plain ones. */
-    private fun wordLines(): List<String> = uiState.lyricLines.map { it.text }.ifEmpty { uiState.lyrics.lines() }
+    private fun wordLines(): List<String> = uiState.wordLines
 
     private var uniDicJob: Job? = null
 
@@ -5673,10 +6496,11 @@ internal class MainViewModel(
         if (Readings.uniDic != null) return
         viewModelScope.launchKept({ uniDicJob = it }) {
             Readings.uniDic = dictionary.tokenizer(fetch = true) ?: return@launchKept
-            if (uiState.learning.script == Script.JAPANESE && uiState.learning.lines.isNotEmpty()) {
+            val learning = uiState.learning
+            if (learning.script == Script.JAPANESE && learning.lines.isNotEmpty()) {
                 readingsJob?.cancel()
-                uiState = uiState.copy(learning = uiState.learning.copy(lines = emptyList()))
-                learn()
+                uiState = uiState.copy(learning = learning.copy(lines = emptyList()))
+                readWords(wordLines(), kept = learning.lines)
             }
         }
     }
@@ -5688,75 +6512,91 @@ internal class MainViewModel(
         if (!learning.reads && readingsJob?.isActive == true) {
             // Turned off while they're worked out: nothing more is asked for them, and they're worked out again once on.
             readingsJob?.cancel()
-            uiState = uiState.copy(learning = uiState.learning.copy(lines = emptyList()))
+            updateLearning { copy(lines = emptyList()) }
         }
         if (learning.lines.isEmpty()) readWords(lines)
         val translator = translator ?: return
-        if (learning.translation && uiState.lyrics.isNotEmpty() && learning.translations.isEmpty() && !learning.translating) {
-            viewModelScope.launchKept({ translationJob = it }) {
-                uiState = uiState.copy(learning = uiState.learning.copy(translating = true, translationFailed = false))
-                val language = translateInto()
-                // A song in a language the user reads needs none, line by line, and nor does one already in
-                // the language it'd be translated into, in whatever variety: a Spanish song into Argentina's.
-                val sung = lyricsLanguage?.of(lines)
-                if (sung != null && (sung in learning.untranslated || sung == AppLanguage.untranslatedTag(language))) {
-                    uiState = uiState.copy(learning = uiState.learning.copy(translations = lines.map { null }, translating = false))
-                    return@launchKept
-                }
-                // ChatGPT, signed in, translates the song as a whole; the usual way when it can't.
-                val translated = (
-                    if (usesChatGpt() && learning.chatGptTranslation) {
-                        tutor?.translate(lines, language, uiState.lyricsFor) { so ->
-                            // Shown line by line as they come, while it's still translating these words.
-                            viewModelScope.launch {
-                                if (uiState.learning.translating && wordLines() == lines) uiState = uiState.copy(learning = uiState.learning.copy(translations = so))
-                            }
-                        }
-                    } else {
-                        null
-                    }
-                    ) ?: translator.translate(lines, language)
-                uiState = uiState.copy(
-                    learning = uiState.learning.copy(
-                        translations = translated.orEmpty(), translating = false, translationFailed = translated == null
-                    )
-                )
-                uiState.lyricsFor?.let(::retranslateSavedLines)
-                // The song's name too, to know what it means, the same way.
-                val song = uiState.lyricsFor ?: return@launchKept
-                val title = listOf(song.title)
-                val meaning = ((if (usesChatGpt() && learning.chatGptTranslation) tutor?.translate(title, language, song) else null) ?: translator.translate(title, language))
-                    ?.firstOrNull()?.takeUnless { it.equals(song.title.trim(), ignoreCase = true) }
-                if (uiState.lyricsFor == song) uiState = uiState.copy(learning = uiState.learning.copy(titleMeaning = meaning))
+        if (needsTranslation(learning)) translateLines(translator, lines)
+    }
+
+    private fun needsTranslation(learning: Learning): Boolean {
+        if (!learning.translation || uiState.lyrics.isEmpty()) return false
+        return learning.translations.isEmpty() && !learning.translating
+    }
+
+    private fun translateLines(translator: Translator, lines: List<String>) {
+        viewModelScope.launchKept({ translationJob = it }) {
+            updateLearning { copy(translating = true, translationFailed = false) }
+            val language = translateInto()
+            // A song in a language the user reads needs none, line by line, and nor does one already in
+            // the language it'd be translated into, in whatever variety: a Spanish song into Argentina's.
+            val sung = lyricsLanguage?.of(lines)
+            if (sung != null && (sung in uiState.learning.untranslated || sung == AppLanguage.untranslatedTag(language))) {
+                updateLearning { copy(translations = wordLines().map { null }, titleMeaning = null, translating = false) }
+                return@launchKept
             }
+            val translated = translateWithFallback(translator, lines, language, uiState.lyricsFor) { so ->
+                // Shown line by line as they come, while it's still translating these words.
+                viewModelScope.launch {
+                    if (uiState.learning.translating) forShown(lines, so)?.let { updateLearning { copy(translations = it) } }
+                }
+            }
+            updateLearning {
+                copy(translations = forShown(lines, translated.orEmpty()).orEmpty(), translating = false, translationFailed = translated == null)
+            }
+            uiState.lyricsFor?.let(::retranslateSavedLines)
+            // The song's name too, to know what it means, the same way.
+            val song = uiState.lyricsFor ?: return@launchKept
+            val meaning = translateWithFallback(translator, listOf(song.title), language, song)
+                ?.firstOrNull()?.takeUnless { it.equals(song.title.trim(), ignoreCase = true) }
+            if (uiState.lyricsFor == song) updateLearning { copy(titleMeaning = meaning) }
         }
+    }
+
+    /** ChatGPT, signed in, translates the song as a whole; the usual way when it can't. */
+    private suspend fun translateWithFallback(
+        translator: Translator,
+        lines: List<String>,
+        language: String,
+        song: MusicMetadata?,
+        onLines: ((List<String?>) -> Unit)? = null
+    ): List<String?>? {
+        val byChatGpt = if (usesChatGpt() && uiState.learning.chatGptTranslation) {
+            if (onLines != null) tutor?.translate(lines, language, song, onLines) else tutor?.translate(lines, language, song)
+        } else {
+            null
+        }
+        return byChatGpt ?: translator.translate(lines, language)
     }
 
     /**
      * Works out how [lines], the words shown, read, while readings are on and they aren't being worked out already. Read
      * again, what UtaTen or ChatGPT put right in the readings shown stays until it answers again.
      */
-    private fun readWords(lines: List<String>) {
+    private fun readWords(lines: List<String>, kept: List<LineReading> = uiState.learning.lines, human: List<ReadingFix> = emptyList()) {
         val script = uiState.learning.script
         if (!uiState.learning.reads || script == null || readingsJob?.isActive == true) return
-        val kept = uiState.learning.lines
+        val song = uiState.lyricsFor
+        val priorHuman = human.ifEmpty { hearingReadings(song, lines)?.human.orEmpty() }
         viewModelScope.launchKept({ readingsJob = it }) {
             if (script == Script.JAPANESE) readWithUniDic()
             // Japanese loads its dictionary the first time, a moment better spent away from the screen.
-            val song = uiState.lyricsFor
             val read = withContext(systemDispatcher) { Readings.of(lines, script) }
             // The song's name and its artist's read the same way, to show how to say them.
             val names = song?.let { withContext(systemDispatcher) { Readings.of(listOf(it.title, it.artist), script) } }.orEmpty()
             // Read without UniDic while it may still come: read again with it, once it's here, when the words show again.
             val withoutUniDic = script == Script.JAPANESE && uniDic != null && Readings.uniDic == null
+            // The saved account can finish loading while the dictionary is working.
             val coming = puttingRight(script, song)
-            val shown = keeping(kept, read, coming)
-            uiState = uiState.copy(learning = uiState.learning.copy(lines = shown, names = names, readingsUnfinished = withoutUniDic))
+            if (Reader.CHATGPT in coming) chatGptReadingsJob = coroutineContext[Job]
+            val base = keeping(kept, Readings.corrected(read, priorHuman), coming + Reader.CHATGPT)
+            val shown = forShown(lines, base) ?: return@launchKept
+            updateLearning { copy(lines = shown, names = names, readingsUnfinished = withoutUniDic) }
             // Lines kept with no reading, as ones once written otherwise, are read as they are now; all of them, but
             // for what was put right in them, once the dictionary's readings are all there are, as for Japanese once
             // UtaTen's are known, since Japanese ones kept before UtaTen's were marked can't be told from the dictionary's.
             song?.let { rereadSavedLines(it, unread = script == Script.JAPANESE) }
-            if (song != null && coming.isNotEmpty()) putRight(song, lines, read, kept, coming)
+            if (song != null && coming.isNotEmpty()) putRight(song, lines, read, kept, coming, base, priorHuman)
         }
     }
 
@@ -5764,34 +6604,114 @@ internal class MainViewModel(
     private fun puttingRight(script: Script, song: MusicMetadata?): Set<Reader> =
         if (script == Script.JAPANESE && song != null) setOfNotNull(Reader.SUNG, Reader.CHATGPT.takeIf { usesChatGpt() }) else emptySet()
 
+    private data class ReadingSilenceKey(
+        private val song: String,
+        private val lines: List<String>,
+        private val candidates: List<List<AmbiguousReadings.Word>>,
+    )
+
+    private inner class HeardReadingSheet(
+        val song: MusicMetadata,
+        val lines: List<String>,
+        val human: List<ReadingFix>,
+        val base: List<LineReading>,
+        var fixes: List<HeardReading>,
+    ) {
+        val plan by lazy {
+            HeardReadingPlan(lines, base, human, fixes, AmbiguousReadings.bundled) { candidates ->
+                val key = ReadingSilenceKey(RecordingKey.of(song), lines, candidates)
+                readingSilence[key] ?: ReadingSilence().also { readingSilence.put(key, it) }
+            }
+        }
+        fun shown() = withHeardReadings(base, fixes, human)
+    }
+
+    @JvmName("hearingReadingLines")
+    private fun hearingReadings(song: MusicMetadata?, lines: List<String>): HeardReadingSheet? =
+        heardReadingSheet?.takeIf { song != null && uiState.learning.reads && sameSong(it.song, song) && it.lines == lines }
+
+    private fun hearingReadings(song: MusicMetadata?, lines: List<LyricLine>): HeardReadingSheet? =
+        hearingReadings(song, lines.map(LyricLine::text))
+
+    /** The caller checks that this sheet still shows. The file holds readings, not model scores or sound. */
+    private suspend fun keepHeardReadings(sheet: HeardReadingSheet, scores: ReadingScores) {
+        val answers = sheet.plan.heard(scores)
+        if (answers != sheet.fixes) {
+            sheet.fixes = answers
+            updateLearning { copy(lines = sheet.shown()) }
+            val pins = offline?.all().orEmpty().filter { kept -> kept.songs.any { sameSong(it, sheet.song) } }.map(KeptOffline::id)
+            heardReadings?.save(sheet.song, sheet.lines, answers, pins)
+            rereadSavedLines(sheet.song)
+        }
+    }
+
+    private fun replaceReadingSheet(sheet: HeardReadingSheet?) {
+        if (heardReadingSheet === sheet) return
+        heardReadingSheet = sheet
+        readingScoreJob?.cancel()
+    }
+
+    @JvmName("moveReadingFixes")
+    private fun List<ReadingFix>.movedBy(moved: MovedLines): List<ReadingFix> =
+        mapNotNull { fix -> moved.of(fix.line)?.let { fix.copy(line = it) } }
+
+    @JvmName("moveHeardReadings")
+    private fun List<HeardReading>.movedBy(moved: MovedLines): List<HeardReading> =
+        mapNotNull { fix -> moved.of(fix.line)?.let { fix.copy(line = it) } }
+
+    private fun showingReadingWords(song: MusicMetadata, lines: List<String>) = shown(song) && MovedLines(lines, wordLines()).from.none { it == null }
+
+    /** Only the displayed copy takes the heard readings. UtaTen and ChatGPT still get the dictionary's. */
+    private suspend fun showReadingSource(song: MusicMetadata, lines: List<String>, base: List<LineReading>, human: List<ReadingFix>) {
+        val target = wordLines()
+        if (!shown(song) || MovedLines(lines, target).carried(base) == null) return
+        val existing = heardReadingSheet?.takeIf { sameSong(it.song, song) && it.lines == target }
+        val fixes = if (existing != null) existing.fixes else heardReadings?.load(song, target)
+        val now = wordLines()
+        val moved = MovedLines(lines, now)
+        val shownBase = moved.carried(base)?.takeIf { shown(song) } ?: return
+        val shownHuman = human.movedBy(moved)
+        val displayed = fixes?.let { loaded ->
+            val shownFixes = loaded.movedBy(MovedLines(target, now))
+            val current = heardReadingSheet?.takeIf { sameSong(it.song, song) && it.lines == now }
+            val sheet = current?.takeIf { it.base == shownBase && it.human == shownHuman } ?: HeardReadingSheet(song, now, shownHuman, shownBase, shownFixes)
+            replaceReadingSheet(sheet)
+            sheet.shown()
+        } ?: shownBase
+        updateLearning { copy(lines = displayed) }
+        hearSinging()
+    }
+
     /**
      * [dictionary], how [song]'s [lines] read by the dictionary, put right where they're sung otherwise, from a site that
      * writes the kana over the words, and by ChatGPT, signed in. What either put right in [kept], the readings shown
      * before, stays shown until it answers, as it's [coming]. One that can't be had is asked for again when the words
      * show again; a song UtaTen has no page for is kept as having none, and isn't.
      */
-    private suspend fun putRight(song: MusicMetadata, lines: List<String>, dictionary: List<LineReading>, kept: List<LineReading>, coming: Set<Reader>) {
+    private suspend fun putRight(song: MusicMetadata, lines: List<String>, dictionary: List<LineReading>, kept: List<LineReading>, coming: Set<Reader>, base: List<LineReading>, priorHuman: List<ReadingFix>) {
+        if (heardReadings != null) showReadingSource(song, lines, base, priorHuman)
+        if (!showingReadingWords(song, lines)) return
         var read = dictionary
         val waiting = coming.toMutableSet()
+        val notAskedAgain = setOf(Reader.CHATGPT) - coming
         // Sung readings, 都会 as まち.
         val sung = sungReadingsOf(song, lines, read)
+        // No page this time doesn't undo ruby already seen on this sheet.
+        val human = sung.orEmpty().ifEmpty { priorHuman }
         if (sung == null && sungReadings != null) unfinished()
-        sung?.let { fixes ->
-            // Words timed better meanwhile from another copy, which may write them otherwise.
-            if (wordLines() != lines) return
+        if (sung != null) {
             waiting -= Reader.SUNG
-            read = Readings.corrected(read, fixes)
-            uiState = uiState.copy(learning = uiState.learning.copy(lines = keeping(kept, read, waiting)))
+            read = Readings.corrected(read, human)
+            showReadingSource(song, lines, keeping(kept, read, waiting + notAskedAgain), human)
+            if (!showingReadingWords(song, lines)) return
             // With none from UtaTen, and no ChatGPT to put them right, the dictionary's are all there are.
-            if (fixes.isNotEmpty() || Reader.CHATGPT !in waiting) rereadSavedLines(song)
+            if (sung.isNotEmpty() || Reader.CHATGPT !in waiting) rereadSavedLines(song)
         }
         // Signed in, ChatGPT puts right the readings the dictionary gets wrong in this song.
         if (Reader.CHATGPT !in waiting) return
         val checked = tutor?.checkReadings(song, lines, read) ?: return unfinished()
-        if (wordLines() == lines) {
-            uiState = uiState.copy(learning = uiState.learning.copy(lines = keeping(kept, checked, waiting - Reader.CHATGPT)))
-            rereadSavedLines(song)
-        }
+        showReadingSource(song, lines, keeping(kept, Readings.corrected(checked, human), waiting - Reader.CHATGPT), human)
+        if (showingReadingWords(song, lines)) rereadSavedLines(song)
     }
 
     private var chordsJob: Job? = null
@@ -5802,7 +6722,12 @@ internal class MainViewModel(
         val song = uiState.lyricsFor ?: return
         val chords = uiState.chords
         val lines = wordLines()
-        if (!chords.on || uiState.lyrics.isEmpty() || chords.loading || chords.tried) return
+        if (!chords.on || uiState.lyrics.isEmpty()) return
+        if (chords.loading || chords.tried) return
+        keptSheet(song, lines)?.let { sheet ->
+            uiState = uiState.copy(chords = chords.copy(tried = true, sheet = sheet))
+            return
+        }
         viewModelScope.launchKept({ chordsJob = it }) {
             uiState = uiState.copy(chords = uiState.chords.copy(loading = true))
             val answer = finder.chordsOf(song, lines)
@@ -5823,6 +6748,16 @@ internal class MainViewModel(
             // Many songs in one have no one sheet to miss.
             if (answer == ChordFinder.Chords.None && !SongNames.manySongs(song)) problemFound(SongProblem.NO_CHORDS)
         }
+    }
+
+    /**
+     * The sheet kept with [song]'s words, when they were kept with these very [lines] but worked out otherwise, as
+     * translated into another language since, even before the app was closed: it shows with the words, on the same
+     * frame, as it would if they'd been kept as they are.
+     */
+    private fun keptSheet(song: MusicMetadata, lines: List<String>): ChordSheet? {
+        val words = kept[RecordingKey.of(song)] ?: return null
+        return words.chords.sheet.takeIf { words.wordLines == lines }
     }
 
     /** Looks the chords up again, after a site wouldn't answer. */
@@ -5846,58 +6781,47 @@ internal class MainViewModel(
 
     fun setReadings(on: Boolean) {
         if (cast.target.value != null) cast.send(CastCommand.Readings(on))
-        preferences.edit { putBoolean(KEY_READINGS, on) }
-        uiState = uiState.copy(learning = uiState.learning.copy(readings = on))
+        putLearningBool(KEY_READINGS, on) { copy(readings = on) }
+        readingLayersChanged()
+    }
+
+    private fun readingLayersChanged() {
+        if (uiState.learning.reads) {
+            hearSinging()
+        } else {
+            readingOnlyJob?.cancel()
+            readingScoreJob?.cancel()
+        }
         learn()
     }
 
     /** Kept only once let go, [save], rather than at every step of the slider. */
-    fun setReadingScale(scale: Float, save: Boolean) {
-        if (save) preferences.edit { putFloat(KEY_READING_SCALE, scale) }
-        uiState = uiState.copy(learning = uiState.learning.copy(readingScale = scale))
-    }
+    fun setReadingScale(scale: Float, save: Boolean) = putLearningFloat(KEY_READING_SCALE, scale, save) { copy(readingScale = scale) }
 
     /** Kept only once let go, [save], rather than at every step of the slider. */
-    fun setWordsScale(scale: Float, save: Boolean) {
-        if (save) preferences.edit { putFloat(KEY_WORDS_SCALE, scale) }
-        uiState = uiState.copy(learning = uiState.learning.copy(wordsScale = scale))
-    }
+    fun setWordsScale(scale: Float, save: Boolean) = putLearningFloat(KEY_WORDS_SCALE, scale, save) { copy(wordsScale = scale) }
 
-    fun setWordsCentered(centered: Boolean) {
-        preferences.edit { putBoolean(KEY_WORDS_CENTERED, centered) }
-        uiState = uiState.copy(learning = uiState.learning.copy(centered = centered))
-    }
+    fun setWordsCentered(centered: Boolean) = putLearningBool(KEY_WORDS_CENTERED, centered) { copy(centered = centered) }
 
     /** Kept only once let go, [save], rather than at every step of the slider. */
-    fun setTranslationScale(scale: Float, save: Boolean) {
-        if (save) preferences.edit { putFloat(KEY_TRANSLATION_SCALE, scale) }
-        uiState = uiState.copy(learning = uiState.learning.copy(translationScale = scale))
-    }
+    fun setTranslationScale(scale: Float, save: Boolean) = putLearningFloat(KEY_TRANSLATION_SCALE, scale, save) { copy(translationScale = scale) }
 
     fun setRomanized(on: Boolean) {
-        preferences.edit { putBoolean(KEY_ROMANIZED, on) }
-        uiState = uiState.copy(learning = uiState.learning.copy(romanized = on))
-        learn()
+        putLearningBool(KEY_ROMANIZED, on) { copy(romanized = on) }
+        readingLayersChanged()
     }
 
     fun setTranslation(on: Boolean) {
         if (cast.target.value != null) cast.send(CastCommand.Translation(on))
-        preferences.edit { putBoolean(KEY_TRANSLATION, on) }
-        uiState = uiState.copy(learning = uiState.learning.copy(translation = on))
+        putLearningBool(KEY_TRANSLATION, on) { copy(translation = on) }
         learn()
     }
 
     /** Spells romaji as typed, sensei, or as said, sensee, from now on. */
-    fun setRomajiTyped(on: Boolean) {
-        preferences.edit { putBoolean(KEY_ROMAJI_TYPED, on) }
-        uiState = uiState.copy(learning = uiState.learning.copy(romajiTyped = on))
-    }
+    fun setRomajiTyped(on: Boolean) = putLearningBool(KEY_ROMAJI_TYPED, on) { copy(romajiTyped = on) }
 
     /** Writes katakana in hiragana too where the words show in kana, どあ for ドア, from now on. */
-    fun setKatakanaAsHiragana(on: Boolean) {
-        preferences.edit { putBoolean(KEY_KATAKANA_AS_HIRAGANA, on) }
-        uiState = uiState.copy(learning = uiState.learning.copy(katakanaAsHiragana = on))
-    }
+    fun setKatakanaAsHiragana(on: Boolean) = putLearningBool(KEY_KATAKANA_AS_HIRAGANA, on) { copy(katakanaAsHiragana = on) }
 
     /** The kinds of practice card, from now on; one is always on. */
     fun setCardTypes(types: List<CardType>, save: Boolean) {
@@ -5909,13 +6833,13 @@ internal class MainViewModel(
     /** Shows the words as written, or only in kana or Latin letters, from now on. */
     fun setWordsAs(wordsAs: WordsAs) {
         preferences.edit { putString(KEY_WORDS_AS, wordsAs.name) }
-        uiState = uiState.copy(learning = uiState.learning.copy(wordsAs = wordsAs))
-        learn()
+        updateLearning { copy(wordsAs = wordsAs) }
+        readingLayersChanged()
     }
 
     /** Asks for the translation again, after it couldn't be done. */
     fun retryTranslation() {
-        uiState = uiState.copy(learning = uiState.learning.copy(translationFailed = false))
+        // The translation starts at once, and says it's no longer failed as it does.
         learn()
     }
 
@@ -5929,7 +6853,7 @@ internal class MainViewModel(
     /** The words shown translated again, as [learning] says to now, rather than as they were. */
     private fun translateAgain(learning: Learning) {
         translationJob?.cancel()
-        uiState = uiState.copy(learning = learning.copy(translations = emptyList(), translating = false, translationFailed = false))
+        uiState = uiState.copy(learning = learning.copy(translations = emptyList(), titleMeaning = null, translating = false, translationFailed = false))
         learn()
     }
 
@@ -5939,7 +6863,7 @@ internal class MainViewModel(
 
     /** Leaves songs in [languages], of [AppLanguage.untranslatedTags], untranslated from now on. */
     fun setUntranslated(languages: Set<String>) {
-        val untranslated = languages.filter { it in AppLanguage.untranslatedTags }.toSet()
+        val untranslated = knownLanguages(languages)
         preferences.edit { putStringSet(KEY_UNTRANSLATED, untranslated) }
         // The song shown may be in one of them now, or not any more.
         translateAgain(uiState.learning.copy(untranslated = untranslated))
@@ -5954,36 +6878,52 @@ internal class MainViewModel(
         translateAgain(uiState.learning.copy(into = into))
     }
 
-    private suspend fun prepareDestination(destination: Destination): String? {
-        val metadata = uiState.result ?: return null
-        val service = destination.matchService
+    /** The link's own URL on [destination] when it already belongs to it or shares a YouTube video or playlist. */
+    private fun directUrl(link: MusicLink?, type: ItemType, destination: Destination, includePlaylist: Boolean = true): String? {
+        val service = destination.matchService ?: return null
+        if (link == null) return null
         // The link already belongs to the destination's service: open it as is instead of searching.
-        uiState.link?.takeIf { service != null && it.service == service }?.let { link ->
-            return destination.adapt(link.url)
-        }
+        if (link.service == service) return destination.adapt(link.url)
         // YouTube and YouTube Music share playlists and videos, so one opens as itself in the other.
-        uiState.link?.youtubePlaylistOn(service)?.let { return destination.adapt(it) }
-        uiState.link?.takeIf { metadata.type == ItemType.TRACK }?.youtubeVideoOn(service)?.let { return destination.adapt(it) }
+        if (includePlaylist) link.youtubePlaylistOn(service)?.let { return destination.adapt(it) }
+        if (type == ItemType.TRACK) link.youtubeVideoOn(service)?.let { return destination.adapt(it) }
+        return null
+    }
+
+    private suspend fun prepareDestination(destination: Destination): String? {
+        recentDetailsJob?.join()
+        val metadata = uiState.result ?: return null
+        directUrl(uiState.link, metadata.type, destination)?.let { return it }
+        val service = destination.matchService
         val saved = uiState.destinationUrls[destination]
         saved?.takeIf(PreparedLink::lasting)?.let { return it.url.forSharing() }
         val lookup = if (uiState.exactMatch && service != null) {
             uiState = uiState.copy(isMatching = true)
-            val found = lookupDestination(service, metadata, saved)
+            val found = lookupDestination(service, metadata, saved, uiState.link)
             currentCoroutineContext().ensureActive()
             uiState = uiState.copy(isMatching = false)
             found
         } else {
             null
         }
-        val prepared = preparedLink(destination, metadata, lookup)
+        val prepared = preparedOrOlder(destination, metadata, lookup, saved)
         rememberDestination(destination, prepared)
         return prepared.url.forSharing()
     }
 
-    private suspend fun lookupDestination(service: MusicService, metadata: MusicMetadata, saved: PreparedLink?): ExactMatcher.Lookup {
+    private suspend fun lookupDestination(service: MusicService, metadata: MusicMetadata, saved: PreparedLink?, link: MusicLink?): ExactMatcher.Lookup {
         val provisional = saved?.takeIf { it.exact && !it.lasting }?.url?.let(MusicLinks::linkFor)?.youtubeVideoOn(service)
-        return matcher.lookup(service, metadata, saved?.retry, provisional)
+        return matcher.lookup(service, metadata, saved?.retry, provisional, link)
     }
+
+    /**
+     * What [lookup] prepared, or [saved] when an older matcher found it and this lookup got no answer, e.g. offline: what
+     * was found before opens, and stays to be looked up again, rather than a search. Not while TIDAL waits for an album's
+     * edition, see [waitsForEdition].
+     */
+    private fun preparedOrOlder(destination: Destination, metadata: MusicMetadata, lookup: ExactMatcher.Lookup?, saved: PreparedLink?): PreparedLink =
+        saved?.takeIf { it.olderMatcher != null && lookup != null && !matched(lookup.match) && !waitsForEdition(destination.matchService, metadata) }
+            ?: preparedLink(destination, metadata, lookup)
 
     private fun preparedLink(destination: Destination, metadata: MusicMetadata, lookup: ExactMatcher.Lookup?): PreparedLink {
         val found = lookup?.match as? ExactMatcher.Match.Found
@@ -6005,6 +6945,7 @@ internal class MainViewModel(
         job?.cancel()
         cancelTrackWork()
         pendingOpen = false
+        pendingPlay = false
         uiState = uiState.copy(showDestinationPicker = false, isMatching = false)
         val finishAfterOpen = lastRequest?.openWhenReady == true
         effectChannel.trySend(opening(link.url, link.service?.packageName, finishAfterOpen))
@@ -6016,7 +6957,7 @@ internal class MainViewModel(
         prepareResultDestination()
     }
 
-    private fun selectHistoryEntry(entry: HistoryEntry) {
+    private fun selectHistoryEntry(entry: HistoryEntry, checkingAlbum: Boolean) {
         cancelContentWork()
         // The entry replaces whatever was being looked up, including a link from another app.
         lastRequest = null
@@ -6026,7 +6967,8 @@ internal class MainViewModel(
             isLoading = false,
             isMatching = false,
             result = entry.metadata,
-            destinationUrls = savedDestinations(entry),
+            // An album still being checked can rule out a saved match. The original link is already known.
+            destinationUrls = if (checkingAlbum) emptyMap() else savedDestinations(entry),
             selectedDestination = null,
             link = entry.link,
             error = null,
@@ -6039,20 +6981,20 @@ internal class MainViewModel(
 
     /** Shows [entry]'s card; [play], it plays from there, as a link shown here first does. */
     fun showHistoryEntry(entry: HistoryEntry, play: Boolean = false) {
-        selectHistoryEntry(entry)
+        val checkingAlbum = needsSavedAlbum(entry)
+        selectHistoryEntry(entry, checkingAlbum)
         pendingPlay = play
-        val refresh = !entry.albumChecked && !uiState.offline
-        if (refresh) uiState = uiState.copy(result = null, isLoading = true)
-        viewModelScope.launchKept({ job = it }) {
-            if (refresh) {
+        viewModelScope.launchKept({ recentDetailsJob = it }) {
+            if (checkingAlbum) {
                 val updated = refreshSavedAlbum(entry)
-                val history = if (updated.albumChecked) historyStore.update(entry.link.url, updated.metadata, albumChecked = true) else uiState.history
-                uiState = uiState.copy(result = updated.metadata, history = history, isLoading = false)
+                val history = if (updated === entry) uiState.history else historyStore.update(entry.link.url, updated.metadata, albumChecked = true)
+                val saved = history.firstOrNull { it.link.url == entry.link.url } ?: updated
+                uiState = uiState.copy(result = updated.metadata, history = history, destinationUrls = savedDestinations(saved))
             }
             lookAhead()
             loadTrackCovers()
-            prepareResult()
         }
+        viewModelScope.launchKept({ job = it }) { prepareResult() }
     }
 
     /**
@@ -6079,16 +7021,21 @@ internal class MainViewModel(
         openSaved(entry, finishAfterOpen = true)
     }
 
-    private fun openSaved(entry: HistoryEntry, finishAfterOpen: Boolean) {
+    private fun openSaved(saved: HistoryEntry, finishAfterOpen: Boolean) {
         cancelContentWork()
         viewModelScope.launchKept({ job = it }) {
+            // An album kept by an older version is asked its edition first, as the card and an opened link do.
+            val entry = refreshSavedAlbum(saved)
+            if (!saved.albumChecked && entry.albumChecked) {
+                uiState = uiState.copy(history = historyStore.update(saved.link.url, entry.metadata, albumChecked = true))
+            }
             val destination = destinationFor(entry)
             val url = urlForHistory(entry, destination) ?: return@launchKept
             val prepared = uiState.history.firstOrNull { it.link.url == entry.link.url }?.destinationLinks?.get(destination.key)
+            // What opens is the search kept because the matcher found nothing there.
+            val missed = prepared?.takeIf { it.missed }?.url?.forSharing() == url
             val service = destination.matchService
-            if (prepared != null && prepared.url.forSharing() == url && !prepared.exact && prepared.matchingEnabled && service != null &&
-                canBeMissing(service, entry.metadata)
-            ) {
+            if (missed && service != null && canBeMissing(service, entry.metadata)) {
                 return@launchKept openMissing(entry.metadata, entry.link, destination, url, finishAfterOpen)
             }
             effectChannel.send(opening(url, destination.packageName, finishAfterOpen, entry.metadata))
@@ -6100,66 +7047,55 @@ internal class MainViewModel(
         uiState.ruleFor(entry.link) ?: uiState.defaultDestination
 
     private suspend fun urlForHistory(entry: HistoryEntry, destination: Destination): String? {
+        directUrl(entry.link, entry.metadata.type, destination, includePlaylist = false)?.let { return it }
+        historyYouTubeQueueUrl(entry, destination)?.let { return it }
         val service = destination.matchService
-        if (service != null && service == entry.link.service) return destination.adapt(entry.link.url)
-        // YouTube and YouTube Music play the same videos, so one opens as itself in the other.
-        if (entry.metadata.type == ItemType.TRACK) {
-            entry.link.youtubeVideoOn(service)?.let { return destination.adapt(it) }
-        }
-        // A playlist plays as a queue of its first songs, as the Play button in the app does, not as a search.
-        // An album has its own page there, which the exact match below finds.
-        if (entry.metadata.type == ItemType.PLAYLIST && entry.metadata.tracks.isNotEmpty() && (service == MusicService.YOUTUBE_MUSIC || service == MusicService.YOUTUBE)) {
-            entry.link.youtubePlaylistOn(service)?.let { return destination.adapt(it) }
-            matcher.youtubeQueue(service, entry.metadata.tracks.take(MAX_QUEUE)) {}?.let { queue ->
-                playOn(entry.metadata.tracks, service, destination, queue, entry.metadata.title)
-                return queue.url
-            }
-        }
         val saved = entry.destinationLinks[destination.key]
         saved?.takeIf { it.lasting && it.canUseFor(uiState.exactMatch) }?.let { return it.url.forSharing() }
-        val lookup = if (uiState.exactMatch && service != null) lookupDestination(service, entry.metadata, saved) else null
-        val prepared = preparedLink(destination, entry.metadata, lookup)
+        val lookup = if (uiState.exactMatch && service != null) lookupDestination(service, entry.metadata, saved, entry.link) else null
+        val prepared = preparedOrOlder(destination, entry.metadata, lookup, saved)
         val history = historyStore.remember(entry.link.url, destination.key, prepared)
         uiState = uiState.copy(history = history)
         return prepared.url.forSharing()
     }
 
-    /** Kept until the undo offer goes away, so clearing by mistake loses nothing. */
-    private var clearedHistory: List<HistoryEntry> = emptyList()
-
-    fun clearHistory() {
-        clearedHistory = uiState.history
-        historyStore.clear()
-        uiState = uiState.copy(
-            history = emptyList(),
-            canUndoClearHistory = true,
-            removedOneFromHistory = false,
-            historyUndoId = uiState.historyUndoId + 1
-        )
+    /**
+     * A playlist plays as a queue of its first songs, as the Play button in the app does, not as a search.
+     * An album has its own page there, which the exact match finds.
+     */
+    private suspend fun historyYouTubeQueueUrl(entry: HistoryEntry, destination: Destination): String? {
+        val service = destination.matchService
+        if (service != MusicService.YOUTUBE_MUSIC && service != MusicService.YOUTUBE) return null
+        if (entry.metadata.type != ItemType.PLAYLIST || entry.metadata.tracks.isEmpty()) return null
+        entry.link.youtubePlaylistOn(service)?.let { return destination.adapt(it) }
+        val queue = matcher.youtubeQueue(service, entry.metadata.tracks.take(MAX_QUEUE)) {} ?: return null
+        playOn(entry.metadata.tracks, service, destination, queue, entry.metadata.title)
+        return queue.url
     }
 
-    /** Drops one item, e.g. swiped away; undo puts it back where it was. */
+    fun clearHistory() {
+        val undo = HistoryUndo(uiState.history, removedOne = false)
+        historyStore.clear()
+        uiState = uiState.copy(history = emptyList(), historyUndo = undo)
+    }
+
+    /** Drops one item, e.g. swiped away. Undo puts it back where it was. */
     fun removeHistoryEntry(entry: HistoryEntry) {
-        clearedHistory = uiState.history
-        uiState = uiState.copy(
-            history = historyStore.replace(uiState.history.filterNot { it.link.url == entry.link.url }),
-            canUndoClearHistory = true,
-            removedOneFromHistory = true,
-            historyUndoId = uiState.historyUndoId + 1
-        )
+        val undo = HistoryUndo(uiState.history, removedOne = true)
+        val remaining = undo.previous.filterNot { it.link.url == entry.link.url }
+        uiState = uiState.copy(history = historyStore.replace(remaining), historyUndo = undo)
     }
 
     fun undoClearHistory() {
+        val previous = uiState.historyUndo?.previous ?: return
         // Anything looked up since stays on top, and the rest goes back in its old order.
-        val kept = clearedHistory.map { it.link.url }.toSet()
-        val restored = uiState.history.filterNot { it.link.url in kept } + clearedHistory
-        uiState = uiState.copy(history = historyStore.replace(restored), canUndoClearHistory = false)
-        clearedHistory = emptyList()
+        val kept = previous.map { it.link.url }.toSet()
+        val restored = uiState.history.filterNot { it.link.url in kept } + previous
+        uiState = uiState.copy(history = historyStore.replace(restored), historyUndo = null)
     }
 
     fun forgetClearedHistory() {
-        clearedHistory = emptyList()
-        uiState = uiState.copy(canUndoClearHistory = false)
+        uiState = uiState.copy(historyUndo = null)
     }
 
     /** Stops a link from another app on its way out and shows Crosstune instead. */
@@ -6176,18 +7112,7 @@ internal class MainViewModel(
         if (track.artist.isBlank()) track.title else "${track.artist} - ${track.title}"
     }
 
-    fun destinationUrl(): String? {
-        val destination = uiState.resultDestination
-        uiState.link?.takeIf { it.service != null && destination.matchService == it.service }?.let { return destination.adapt(it.url) }
-        // YouTube and YouTube Music play the same videos, so one is shared as itself in the other.
-        uiState.link?.takeIf { uiState.result?.type == ItemType.TRACK }?.youtubeVideoOn(destination.matchService)
-            ?.let { return destination.adapt(it) }
-        // Not there, the song is shared where it is, rather than as a search that won't find it, unless
-        // searching anyway was picked.
-        uiState.link?.takeIf { uiState.resultMissing && uiState.notFoundAction != NotFoundAction.SEARCH && it.service != null }?.let { return it.url }
-        // Every shown result has its link prepared before Copy and Share are enabled.
-        return uiState.destinationUrls[destination]?.url?.forSharing()
-    }
+    fun destinationUrl(): String? = uiState.destinationUrl()
 
     fun clear() {
         cancelContentWork()
@@ -6213,6 +7138,8 @@ internal class MainViewModel(
         linkWaits = false
         job?.cancel()
         job = null
+        recentDetailsJob?.cancel()
+        recentDetailsJob = null
         pendingOpen = false
         pendingPlay = false
         retryListens = false
@@ -6253,7 +7180,8 @@ internal class MainViewModel(
         // Opening links in the app, Crosstune would only hand it its own links back, unless a rule sends them elsewhere.
         (destination as? Destination.Service)?.service
             ?.takeIf { !uiState.linksInCrosstune && interception.isEnabled(it) && destinationStore.rule(it) == null }
-            ?.let { interception.setEnabled(it, false) }
+            ?.let(::turnOffForTheApp)
+        bringBackLinks()
         refreshSystemState()
     }
 
@@ -6261,10 +7189,55 @@ internal class MainViewModel(
         destinationStore.setRule(source, destination)
         // Without its rule, the app the user listens in would only get its own links back.
         if (destination == null && interception.isEnabled(source) && source == uiState.listeningService()) {
-            interception.setEnabled(source, false)
+            turnOffForTheApp(source)
         }
+        bringBackLinks()
         refreshSystemState()
     }
+
+    /** Stops opening [service]'s links, as they'd only go back to its app, and remembers why, to open them again once not. */
+    private fun turnOffForTheApp(service: MusicService) {
+        interception.setEnabled(service, false)
+        keepTurnedOffForTheApp(turnedOffForTheApp() + service)
+    }
+
+    /**
+     * Opens again the links Crosstune stopped opening only because they'd go back to their own app, once songs play
+     * elsewhere or a rule sends them elsewhere. Ones the user turned off stay off: [setIntercepted] forgets these.
+     */
+    private fun bringBackLinks() {
+        val app = (destinationStore.defaultDestination() as? Destination.Service)?.service
+        val back = turnedOffForTheApp().filter { it != app || destinationStore.rule(it) != null }.toSet()
+        if (back.isEmpty()) return
+        back.forEach { interception.setEnabled(it, true) }
+        keepTurnedOffForTheApp(turnedOffForTheApp() - back)
+        // Android 12 and newer keep the sites allowed while they're off; older ones may ask which app opens them again,
+        // whatever a link tested earlier showed.
+        uiState = uiState.copy(showLinkSettingsHelper = true, linksTested = uiState.linksTested - Need.Links.key)
+    }
+
+    /**
+     * Once, for an install from before Crosstune kept which links it turned off: the music app's own links, off with
+     * no rule, were most likely turned off by Crosstune as it was picked, so leaving it brings them back. Any other
+     * app's links that are off can't be told from ones the user turned off, so they stay as they are. Read at start,
+     * as [selectDefault] changes the app before it looks at what it turned off.
+     */
+    private fun rememberLinksOffBefore() {
+        if (preferences.contains(KEY_OFF_FOR_THE_APP)) return
+        val app = (destinationStore.defaultDestination() as? Destination.Service)?.service?.takeIf {
+            uiState.phone != Phone.TV && !uiState.linksInCrosstune && destinationStore.hasDefault() && it.opensTappedLinks &&
+                !interception.isEnabled(it) && destinationStore.rule(it) == null
+        }
+        keepTurnedOffForTheApp(setOfNotNull(app))
+    }
+
+    private fun turnedOffForTheApp(): Set<MusicService> {
+        val names = preferences.getStringSet(KEY_OFF_FOR_THE_APP, null).orEmpty()
+        return MusicService.entries.filter { it.name in names }.toSet()
+    }
+
+    private fun keepTurnedOffForTheApp(services: Set<MusicService>) =
+        preferences.edit { putStringSet(KEY_OFF_FOR_THE_APP, services.map { it.name }.toSet()) }
 
     /**
      * Opens the big services' links on a fresh install, but the one the user listens in, whose
@@ -6290,8 +7263,11 @@ internal class MainViewModel(
 
     fun setIntercepted(source: MusicService, enabled: Boolean) {
         interception.setEnabled(source, enabled)
-        // Android still has to be told to let Crosstune open the newly added domains.
+        // The user's choice now, so leaving the app doesn't undo it.
+        keepTurnedOffForTheApp(turnedOffForTheApp() - source)
+        // Android still has to be told to let Crosstune open the newly added domains, whatever a link tested earlier showed.
         uiState = uiState.withDestinations().copy(showLinkSettingsHelper = enabled || uiState.showLinkSettingsHelper)
+        if (enabled) uiState = uiState.copy(linksTested = uiState.linksTested - Need.Links.key)
         loadSystemState()
     }
 
@@ -6358,151 +7334,6 @@ internal class MainViewModel(
         preferences.edit { putBoolean(KEY_WAKES_FOR_NEXT_SONG, enabled) }
     }
 
-    fun setShareSheetApps(enabled: Boolean) {
-        uiState = uiState.copy(shareSheetApps = enabled)
-        preferences.edit { putBoolean(KEY_SHARE_SHEET_APPS, enabled) }
-    }
-
-    fun setCleanLinks(enabled: Boolean) {
-        uiState = uiState.copy(cleanLinks = enabled)
-        preferences.edit { putBoolean(KEY_CLEAN_LINKS, enabled) }
-    }
-
-    /** Whether the phone's on a network that costs no data, the only one songs kept offline are fetched on. */
-    private var unmetered = false
-
-    fun unmeteredChanged(unmetered: Boolean) {
-        this.unmetered = unmetered
-        if (unmetered) fetchKeptOffline()
-    }
-
-    /** Keeps the song, album or playlist shown for offline, or lets it go when it's kept already. */
-    fun keepOffline() {
-        val offline = offline ?: return
-        val item = uiState.result ?: return
-        viewModelScope.launch {
-            offline.has(item)?.let { offline.letGo(it.id) } ?: offline.keep(item)
-            showKeptOffline()
-            // Kept while it plays, it's liked there now, not the next time it plays.
-            followedNow?.let { (song, following) -> likeKeptOffline(song, following) }
-        }
-    }
-
-    /** Whether songs kept for offline are liked in the music app that plays them, so it downloads them too. */
-    fun setOfflineLikes(on: Boolean) {
-        uiState = uiState.copy(offlineLikes = on)
-        preferences.edit { putBoolean(KEY_OFFLINE_LIKES, on) }
-    }
-
-    /**
-     * Likes [song] in the app [following] it, when it's kept for offline and not liked there yet, so the
-     * app downloads it too, as it does what's liked once that's switched on there. Only where the app shows
-     * whether it's liked: its like goes on and off, so pressed blind it could unlike it. Once per song.
-     */
-    private suspend fun likeKeptOffline(song: MusicMetadata, following: Following?) {
-        if (!uiState.offlineLikes) return
-        val offline = offline ?: return
-        val liked = following?.like?.liked ?: return
-        if (offline.likeOnce { sameSong(it, song) } && !liked) playback?.like(song)
-    }
-
-    /** How many megabytes what's kept for offline may take: none more is fetched past it. */
-    fun setOfflineSpace(megabytes: Int) {
-        uiState = uiState.copy(offlineSpaceMb = megabytes)
-        preferences.edit { putInt(KEY_OFFLINE_SPACE, megabytes) }
-        fetchKeptOffline()
-    }
-
-    private suspend fun showKeptOffline() {
-        val offline = offline ?: return
-        showKeptOffline(offline)
-        fetchKeptOffline()
-    }
-
-    /** Read first, as reading waits on storage and the state may change meanwhile, e.g. going offline. */
-    private suspend fun showKeptOffline(offline: OfflineSongs) {
-        val kept = offline.all()
-        val used = offline.size()
-        uiState = uiState.copy(keptOffline = kept, offlineUsedBytes = used)
-    }
-
-    private var keepingOffline: Job? = null
-
-    /** Asked to fetch while fetching, as when a network comes back while the last one fails, it goes round again. */
-    private var fetchAgain = false
-
-    /**
-     * How many times what's kept for offline was gone round, so a test can tell a request of one time
-     * round from one of the next: their requests are the same, and the song's card asks its own too.
-     */
-    @VisibleForTesting
-    @Volatile
-    internal var keptOfflineRounds = 0
-        private set
-
-    /**
-     * Fetches what each song kept for offline needs and isn't saved yet, one at a time, on a network
-     * that costs no data, while there's room.
-     */
-    private fun fetchKeptOffline() {
-        val offline = offline ?: return
-        if (!unmetered) return
-        if (keepingOffline?.isActive == true) {
-            fetchAgain = true
-            return
-        }
-        viewModelScope.launchKept({ keepingOffline = it }) {
-            do {
-                fetchAgain = false
-                keptOfflineRounds++
-                fetchEachKept(offline)
-            } while (fetchAgain)
-        }
-    }
-
-    private suspend fun fetchEachKept(offline: OfflineSongs) {
-        for (kept in offline.all()) {
-            for (song in kept.songs.filter { OfflineSongs.keyOf(it).let { key -> key !in kept.saved || key in kept.unread } }) {
-                if (!unmetered || uiState.offlineUsedBytes >= uiState.offlineSpaceMb * BYTES_PER_MB) return
-                // Its words or chords unreachable for a moment, it's tried again on the next network. Only its sung
-                // readings, it's kept without them for now and the next songs are fetched, and they're asked for on the next.
-                when (withContext(Pinning(kept.id)) { fetchForOffline(song) }) {
-                    Fetched.NOT -> return
-                    Fetched.UNREAD -> offline.saved(kept.id, song, unread = true)
-                    Fetched.ALL -> offline.saved(kept.id, song)
-                }
-                showKeptOffline(offline)
-            }
-        }
-    }
-
-    /** What a song kept for offline could fetch: all it needs, all but its sung readings, or not its words or chords. */
-    private enum class Fetched { ALL, UNREAD, NOT }
-
-    /**
-     * Looks up all the song's words screen may need, as it's set to show them: the words and their
-     * timing, their translation, chords, how Japanese ones are sung, and its cover. How much it could.
-     */
-    private suspend fun fetchForOffline(song: MusicMetadata): Fetched {
-        val lyrics = lyricsFinder?.lyricsOf(song) ?: return Fetched.ALL
-        song.artworkUrl?.let { artwork.keep(it) }
-        if (lyrics == LyricsFinder.Lyrics.Unavailable) return Fetched.NOT
-        val found = lyrics as? LyricsFinder.Lyrics.Found ?: return Fetched.ALL
-        val lines = found.lines.map { it.text }.ifEmpty { found.words.lines() }
-        if (uiState.learning.translation) translator?.translate(lines, translateInto())
-        if (uiState.chords.on) {
-            when (chordFinder?.chordsOf(song, lines)) {
-                ChordFinder.Chords.Unavailable, ChordFinder.Chords.WikiTimedOut, ChordFinder.Chords.WikiCheck -> return Fetched.NOT
-                else -> Unit
-            }
-        }
-        val script = Readings.scriptOf(lines)
-        // Asked as when the words show: romaji and kana are made from the readings too.
-        val sung = if (uiState.learning.reads && script == Script.JAPANESE) sungReadingsOf(song, lines, withContext(systemDispatcher) { Readings.of(lines, script) }) else emptyList()
-        // Readings turned off while UtaTen was asked: none are wanted any more, so the song has all it needs.
-        return if (sung != null || sungReadings == null || !uiState.learning.reads) Fetched.ALL else Fetched.UNREAD
-    }
-
     /**
      * How [song]'s kanji are sung in its [lines], [read] as the dictionary reads them, from UtaTen: asked only while the
      * words are read, in readings, Latin letters or kana. Checked again before each request, so one already sent
@@ -6512,7 +7343,7 @@ internal class MainViewModel(
         sungReadings?.takeIf { uiState.learning.reads }?.of(song, lines, read) { uiState.learning.reads }
 
     /** Saved links keep what the service returned, so turning the setting off brings it back. */
-    private fun String.forSharing(): String = if (uiState.cleanLinks) TrackingLinks.clean(this) else this
+    private fun String.forSharing(): String = TrackingLinks.clean(this)
 
     fun dismissLinkSettingsHelper() {
         uiState = uiState.copy(showLinkSettingsHelper = false)
@@ -6555,15 +7386,11 @@ internal class MainViewModel(
         private const val KEY_DISMISSED_NOTICES = "dismissed_notices"
         private const val KEY_ASK_EACH_TIME = "ask_each_time"
         private const val KEY_EXACT_MATCH = "exact_match"
-        private const val KEY_CLEAN_LINKS = "clean_links"
-        private const val KEY_OFFLINE_SPACE = "offline_space_mb"
-        private const val KEY_OFFLINE_LIKES = "offline_likes"
 
         /** What's kept for offline may take this much by default, a few hundred songs' worth. */
         const val OFFLINE_SPACE_MB = 200
         /** As Android counts them when it shows a size. */
         const val BYTES_PER_MB = 1000L * 1000
-        private const val KEY_SHARE_SHEET_APPS = "share_sheet_apps"
         /** Read by the play queue too, which plays on with no screen open. */
         const val KEY_WAKES_FOR_NEXT_SONG = "wakes_for_next_song"
         private const val KEY_SHOW_SONG_FIRST = "show_song_first"
@@ -6575,8 +7402,6 @@ internal class MainViewModel(
         private const val KEY_PURE_BLACK = "pure_black"
         private const val KEY_PLAYING_BAR = "playing_bar"
         private const val KEY_LINES_EARLY = "lines_early_ms"
-        private const val KEY_NEXT_LINE_FIRST = "next_line_first"
-        private const val KEY_NEXT_LINE_AHEAD = "next_line_ahead_ms"
         private const val KEY_VISUALS = "visuals"
         private const val KEY_VISUALS_SHADE = "visuals_shade"
         private const val KEY_READINGS = "lyrics_readings"
@@ -6607,17 +7432,21 @@ internal class MainViewModel(
         private const val KEY_WORDS_CENTERED = "words_centered"
         private const val KEY_TRANSLATION_SCALE = "translation_scale"
         private const val KEY_CHATGPT_WELCOMED = "chatgpt_welcomed"
-        private const val KEY_FLOATING_BACKGROUND = "floating_background"
-        private const val KEY_FLOATING_SCALE = "floating_scale"
-        private const val KEY_FLOATING_PREVIOUS_LINE = "floating_previous_line"
-        private const val KEY_FLOATING_LEFT = "floating_left"
-        private const val KEY_FLOATING_VISUALS = "floating_visuals"
-        private const val KEY_FLOATING_NEXT_LINE = "floating_next_line"
-        private const val KEY_FLOATING_LOCKED = "floating_locked"
-        private const val KEY_FLOATING_TOP = "floating_top"
 
         /** How far apart two hearings of a song can be and still be the same place in it. */
         const val STEADY_MS = 2_000L
+
+        /** The last timestamp starts the line, so leave room for singing and a short outro. In the replay cache, 4 of 5 durationless sheets ended within 30 s of it. */
+        private const val WORDS_OUTRO_MS = 30_000L
+
+        /** Words a title names a part of a song by, before its number: "Part Two", "Pt. II". */
+        private val PART_WORDS = setOf("part", "pt")
+        /** A number this long in a title's tag is a year, not a part. */
+        private const val YEAR_DIGITS = 4
+        /** How long one listen is, at most as long as a song plays on through one that names nothing. */
+        private const val ONE_LISTEN_MS = ShazamSignature.SAMPLES * 1000L / ShazamSignature.SAMPLE_RATE
+        /** How far before the song shown is over a version can start and still be the next song: a place and a length are each a moment off. */
+        private const val END_SLACK_MS = 5_000L
 
         /** How close a song heard by another name must be to where the one shown is to be the same recording. */
         const val SAME_RECORDING_MS = 10_000L
@@ -6652,6 +7481,13 @@ internal class MainViewModel(
         const val HEARD_LATELY_MS = 60_000L
         /** How far Shazam's place in a song may be from where its words are timed. */
         const val MAX_GAP_MS = 60_000L
+        /**
+         * How long the app the words follow has to stay on what names no song before the words go: an app may say the next
+         * song's title alone for a moment between two songs. A guess, not measured: about twice the moment [MediaSessionPlayback] gives
+         * a session to name what it said the clock of, itself a guess. Too short only costs words that come back with the
+         * next song, see [openNext].
+         */
+        const val NAMELESS_NEXT_MS = 3_000L
 
         /** The lines put in time a note of them names: the latest, as a song has many. */
         const val MAX_NOTED_POINTS = 6
@@ -6744,6 +7580,9 @@ internal class MainViewModel(
          */
         const val BY_EAR_JUMP_MS = 2_000L
 
+        /** How long a listen by ear waits for the app to say how it plays, before it goes on without. */
+        const val FOLLOW_SAID_MS = 1_000L
+
         /** How long the last line repeats for, with no next line to end at. */
         const val LAST_LINE_MS = 6_000L
         /**
@@ -6765,6 +7604,8 @@ internal class MainViewModel(
         private const val MAX_COVER_LOOKUPS = 100
         private const val KEY_ONLY_MUSIC_VIDEOS = "only_music_videos"
         private const val KEY_SOURCES_PRESELECTED = "sources_preselected"
+        /** The services whose links Crosstune stopped opening only because they'd go back to the app songs play in. */
+        private const val KEY_OFF_FOR_THE_APP = "links_off_for_the_app"
 
         /** The sources whose links open in Crosstune from the start. */
         private val STARTING_SOURCES = listOf(MusicService.SPOTIFY, MusicService.YOUTUBE_MUSIC, MusicService.APPLE_MUSIC, MusicService.DEEZER, MusicService.TIDAL)
@@ -6780,4 +7621,16 @@ internal class MainViewModel(
             KEY_LINK_SETTINGS_HELPER_DISMISSED, "default_target", "history", KEY_ASK_EACH_TIME, KEY_EXACT_MATCH
         )
     }
+}
+
+/** What put where the song is heard to be where it is. */
+private enum class HeardBy {
+    /** Shazam heard it there, or the music app stopped it there. */
+    HEARING,
+
+    /** A listen that named nothing stopped it there: the song may still be playing. */
+    EMPTY_LISTEN,
+
+    /** It went on from such a stop by a guess, which the next place heard puts right. */
+    GUESS
 }

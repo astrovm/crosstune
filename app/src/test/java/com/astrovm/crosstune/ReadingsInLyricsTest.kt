@@ -5,7 +5,6 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Looper
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
@@ -44,6 +43,7 @@ class ReadingsInLyricsTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
         MainActivity.httpClientFactory = { fake.client() }
         MainActivity.systemDispatcher = Dispatchers.Unconfined
@@ -81,7 +81,7 @@ class ReadingsInLyricsTest {
         MainActivity.lookupDispatcher = Dispatchers.IO
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
         MainActivity.checksForUpdates = ::looksForUpdates
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.milkdropFactory = ::NativeMilkdrop
         MainActivity.soundTapFactory = MainActivity.phoneSound::open
         MainActivity.uniDicFactory = realUniDic
@@ -105,6 +105,25 @@ class ReadingsInLyricsTest {
         openWord("ぱーてぃー", "ぱーてぃー")
         waitUntil { composeRule.onAllNodes(hasText("paatii", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         waitUntil { composeRule.onAllNodes(hasText("[パーティー]")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun theWordCardLooksUpADigitCountAndItsCounterTogether() {
+        lyricsText = "約２１人が集まる\n何人来るかな"
+        openSong()
+        openWord("約２１人が集まる", "２１人", rubyPiece = "人")
+        waitUntil { composeRule.onAllNodes(hasText("21nin")).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil { composeRule.onAllNodes(hasText("[21人]")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun theWordCardLooksUpTheWholePriceWithItsDecimalAndCounter() {
+        // Joining ﾊ and ﾟ for the dictionary must not move the link off the last letter of the price.
+        lyricsText = "ﾊﾟﾝの値段は１，２３４．５円\nいくらかな"
+        openSong()
+        openWord("ﾊﾟﾝの値段は１，２３４．５円", "１，２３４．５円", rubyPiece = "円")
+        waitUntil { composeRule.onAllNodes(hasText("1,234．5en")).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil { composeRule.onAllNodes(hasText("[1234.5円]")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test
@@ -152,8 +171,5 @@ class ReadingsInLyricsTest {
         }
     }
 
-    private fun waitUntil(condition: () -> Boolean) = composeRule.waitUntil(5_000) {
-        shadowOf(Looper.getMainLooper()).idle()
-        condition()
-    }
+    private fun waitUntil(condition: () -> Boolean) = composeRule.waitUntilRunningMain(condition = condition)
 }

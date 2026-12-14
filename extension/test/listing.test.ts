@@ -18,13 +18,19 @@ const NAMES: Record<Source, readonly string[]> = {
 const repo = new URL("../../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, repo), "utf8");
 
+/** Where the panel sends a song's lines once translation is turned on (`translation.ts`). */
+const TRANSLATORS: Record<string, readonly string[]> = {
+  google: ["Google Translate", "Google Tradutor"],
+  mymemory: ["MyMemory"],
+};
+
 function namesEverySite(text: string, where: string): void {
-  for (const [source, names] of Object.entries(NAMES)) {
+  for (const [source, names] of [...Object.entries(NAMES), ...Object.entries(TRANSLATORS)]) {
     assert.ok(names.some((name) => text.includes(name)), `${where} doesn't name ${source}`);
   }
 }
 
-test("each store listing names every site the lyrics are looked for on", () => {
+test("each store listing names every site the lyrics are looked for on, and translated by", () => {
   const listing: Record<string, { description: string }> = JSON.parse(read("extension/store/listing.json"));
   assert.equal(Object.keys(listing).length, 16);
   for (const [locale, { description }] of Object.entries(listing)) namesEverySite(description, `listing.json's ${locale}`);

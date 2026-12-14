@@ -1,6 +1,9 @@
 package com.astrovm.crosstune
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -8,21 +11,31 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.File
+import java.io.FilterInputStream
+import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlin.random.Random
 
+@RunWith(RobolectricTestRunner::class)
 class UniDicTest {
 
     @get:Rule
@@ -41,6 +54,7 @@ class UniDicTest {
     fun itsMavenCentralsJarOfTheVersionTheAppIsBuiltWith() {
         assertEquals("https://repo1.maven.org/maven2/com/atilika/kuromoji/kuromoji-unidic/0.9.0/kuromoji-unidic-0.9.0.jar", UniDic.URL)
         assertEquals(sha256(jar), UniDic.SHA256)
+        assertEquals(jar.size.toLong(), UniDic.SIZE)
     }
 
     @Test
@@ -52,12 +66,154 @@ class UniDicTest {
         // The jar's gone once unpacked, and its classes, which the app has, were left in it.
         assertEquals(listOf("files"), checkNotNull(dir.list()) { "Expected dir.list() to be non-null" }.toList())
         assertEquals(NAMES, checkNotNull(File(dir, "files").list()) { "Expected File(dir, \"files\").list() to be non-null" }.sorted())
+        if (Files.isDirectory(descriptors)) assertNoOpenFiles(dir)
         // Kept, it's read from there, without fetching it again, even where it couldn't be.
         assertNotNull(uniDic(fake, mayFetch = false).tokenizer(fetch = false))
         assertEquals(1, fake.requestedUrls.size)
         // Read once, it's the same one after.
         val kept = uniDic(fake, mayFetch = false)
         assertSame(kept.tokenizer(fetch = false), kept.tokenizer(fetch = true))
+    }
+
+    @Test
+    fun twoUniDicInstancesFetchingAtOnceBothSucceedAndLeaveNoTempFiles() = runBlocking {
+        val firstFetching = CountDownLatch(1)
+        val bothFetching = CountDownLatch(2)
+        val fake = FakeSpotify().apply {
+            handler = { request ->
+                firstFetching.countDown()
+                bothFetching.countDown()
+                bothFetching.await(5, TimeUnit.SECONDS)
+                FakeSpotify.image(request, jar)
+            }
+        }
+        val first = async(Dispatchers.IO) { uniDic(fake).tokenizer(fetch = true) }
+        firstFetching.await(5, TimeUnit.SECONDS)
+        val staleJar = File(dir, "unidic.crashed.jar").apply { writeText("stale") }
+        val staleUnpack = File(dir, "files.crashed").apply { mkdirs(); File(this, "x").writeText("stale") }
+        val second = async(Dispatchers.IO) { uniDic(fake).tokenizer(fetch = true) }
+        assertEquals("コボシ", checkNotNull(first.await()).tokenize("溢した").first().pronunciation)
+        assertEquals("コボシ", checkNotNull(second.await()).tokenize("溢した").first().pronunciation)
+        assertFalse(staleJar.exists())
+        assertFalse(staleUnpack.exists())
+        assertEquals(listOf("files"), checkNotNull(dir.list()).toList())
+        if (Files.isDirectory(descriptors)) assertNoOpenFiles(dir)
+    }
+
+    @Test
+    fun aFailedDownloadWhileTheDictionaryIsUnpackedLeavesNoExtraFile() = runBlocking {
+        val archive = dictionaryArchive(NAMES)
+        val digest = sha256(archive)
+        val first = uniDic(serving(archive), sha256 = digest)
+        assertTrue(first.fetched { folder ->
+            // The first jar is complete. Another request gets part of the same jar before the files appear.
+            val parts = DownloadParts(folder, "https://maven.test/unidic.jar", digest, UniDic.SIZE)
+            val second = parts.claim()
+            second.writeBytes(archive.copyOf(100))
+            runBlocking { parts.release(second, resumeOnCancel = true) { false } }
+            assertTrue(second.exists())
+            createTempDirTracked("files.", folder)
+        })
+        assertEquals(listOf("files"), dir.list()?.toList())
+    }
+
+    @Test
+    fun aFailedDownloadAfterAnotherInstanceInstallsLeavesNoExtraFile() = runBlocking {
+        val archive = dictionaryArchive(NAMES)
+        val digest = sha256(archive)
+        val parts = DownloadParts(dir, "https://maven.test/unidic.jar", digest, UniDic.SIZE)
+        val saved = parts.claim()
+        saved.writeBytes(archive.copyOf(100))
+        parts.release(saved, resumeOnCancel = true) { false }
+        val fake = FakeSpotify().apply {
+            handler = { request ->
+                // Another instance finishes installing the dictionary while this attempt is waiting for the server.
+                assertTrue(File(dir, "files").mkdirs())
+                FakeSpotify.image(request, byteArrayOf(), 503)
+            }
+        }
+        assertFalse(uniDic(fake, sha256 = digest).fetched { createTempDirTracked("files.", it) })
+        assertEquals(listOf("files"), dir.list()?.toList())
+    }
+
+    @Test
+    fun closingTheAppDuringExtractionKeepsTheArchiveUntilTheDictionaryIsInstalled() = runBlocking {
+        val archive = dictionaryArchive(NAMES)
+        val digest = sha256(archive)
+        val fake = serving(archive)
+        val attempt = launch {
+            val first = UniDic(
+                fake.client(), dir, { true }, Dispatchers.Unconfined, "https://maven.test/unidic.jar",
+                sha256 = digest, room = 0, openArchive = { file ->
+                    cancel()
+                    ZipFile(file)
+                }
+            )
+            first.fetched { createTempDirTracked("files.", it) }
+        }
+        attempt.join()
+        assertTrue(attempt.isCancelled)
+        assertFalse(File(dir, "files").exists())
+        UniDic.sweepStale(dir, "https://maven.test/unidic.jar", digest)
+        assertEquals(archive.size.toLong(), checkNotNull(dir.listFiles()).single().length())
+        assertTrue(uniDic(fake, sha256 = digest).fetched { createTempDirTracked("files.", it) })
+        assertEquals(1, fake.requestedUrls.size)
+        assertEquals(listOf("files"), dir.list()?.toList())
+    }
+
+    @Test
+    fun staleTempFilesAndUnpackDirsAreRemovedOnFirstUse() = runBlocking {
+        dir.mkdirs()
+        val staleJar = File(dir, "unidic.leftover.jar").apply { writeText("old jar") }
+        val legacyJar = File(dir, "unidic.jar").apply { writeText("legacy jar") }
+        val legacyPart = File(dir, "unidic.jar.part").apply { writeText("legacy part") }
+        val stalePart = File(dir, "part-unidic.leftover.jar.123.part").apply { writeText("old part") }
+        val legacyUnpack = File(dir, "files.part").apply { mkdirs(); File(this, "a.bin").writeText("old") }
+        val staleUnpack = File(dir, "files.leftover").apply { mkdirs(); File(this, "doubleArrayTrie.bin").writeText("old") }
+        val keepNonTemp = File(dir, "unidic.keep.tmp").apply { writeText("keep") }
+        assertNull(uniDic(FakeSpotify(), mayFetch = false).tokenizer(fetch = false))
+        assertFalse("Expected stale jar to be deleted", staleJar.exists())
+        assertFalse("Expected legacy jar to be deleted", legacyJar.exists())
+        assertFalse("Expected legacy unidic.jar.part to be deleted", legacyPart.exists())
+        assertFalse("Expected stale part to be deleted", stalePart.exists())
+        assertFalse("Expected legacy files.part dir to be deleted", legacyUnpack.exists())
+        assertFalse("Expected stale unpack dir to be deleted", staleUnpack.exists())
+        assertEquals(listOf("unidic.keep.tmp"), checkNotNull(dir.list()).toList())
+        keepNonTemp.delete()
+
+        // When the published dictionary already exists, stale temps are still swept and files/ stays intact.
+        check(TestUniDic.files.copyRecursively(File(dir, "files")))
+        val staleJar2 = File(dir, "unidic.after-crash.jar").apply { writeText("old jar") }
+        val staleUnpack2 = File(dir, "files.after-crash").apply { mkdirs(); File(this, "x").writeText("old") }
+        val tokenizer = checkNotNull(uniDic(FakeSpotify(), mayFetch = false).tokenizer(fetch = false))
+        assertEquals("コボシ", tokenizer.tokenize("溢した").first().pronunciation)
+        assertFalse(staleJar2.exists())
+        assertFalse(staleUnpack2.exists())
+        assertEquals(listOf("files"), checkNotNull(dir.list()).toList())
+    }
+
+    @Test
+    fun storageErrorCreatingTempFilesReturnsNullInsteadOfThrowing() = runBlocking {
+        // Storage error creating the temp jar file before download returns null and makes no request.
+        val blocker = File(folder.root, "not-a-dir").apply { writeText("x") }
+        val fake = serving()
+        val blocked = UniDic(fake.client(), blocker, { true }, Dispatchers.Unconfined, "https://maven.test/unidic.jar", UniDic.SHA256, room = 0)
+        assertNull(blocked.tokenizer(fetch = true))
+        assertEquals(emptyList<String>(), fake.requestedUrls)
+
+        // Storage error creating the temp unpack dir after fetching the jar returns false and cleans up the jar.
+        assertFalse(uniDic(serving()).fetched { throw IOException("No space left on device") })
+        assertEquals(emptyList<String>(), checkNotNull(dir.list()).toList())
+    }
+
+    @Test
+    fun filesThatCantTakeTheirPlaceAreNoUse() = runBlocking {
+        // Something that isn't the dictionary's folder is where its files go: they can't move there, so none are kept.
+        dir.mkdirs()
+        val inTheWay = File(dir, "files").apply { writeText("not a folder") }
+        assertFalse(uniDic(serving()).fetched { createTempDirTracked("files.", it) })
+        assertTrue(inTheWay.isFile)
+        assertEquals(listOf("files"), checkNotNull(dir.list()).toList())
     }
 
     @Test
@@ -108,6 +264,85 @@ class UniDicTest {
         assertNull(uniDic(fake, room = Long.MAX_VALUE).tokenizer(fetch = true))
         assertEquals(emptyList<String>(), fake.requestedUrls)
     }
+
+    @Test
+    fun exactlyEnoughSpaceStillAllowsTheDownload() = runBlocking {
+        for ((space, attempts) in listOf(249L to 0, 250L to 1, 251L to 1)) {
+            val fake = serving(code = 503)
+            val dictionary = UniDic(
+                fake.client(), dir, { true }, Dispatchers.Unconfined, "https://maven.test/unidic.jar",
+                room = 250, availableSpace = { folder ->
+                    assertEquals(dir, folder)
+                    assertTrue(folder.isDirectory)
+                    space
+                }
+            )
+            assertNull(dictionary.tokenizer(fetch = true))
+            assertEquals(List(attempts) { "https://maven.test/unidic.jar" }, fake.requestedUrls)
+        }
+    }
+
+    @Test
+    fun aDictionaryThatCannotBeMovedIntoPlaceIsNotOpened() = runBlocking {
+        dir.mkdirs()
+        val destination = File(dir, "files").apply { writeText("kept in place") }
+        val zip = dictionaryArchive(NAMES)
+        assertNull(uniDic(serving(zip), sha256 = sha256(zip)).tokenizer(fetch = true))
+        assertEquals("kept in place", destination.readText())
+        assertEquals(listOf("files"), dir.list()?.toList())
+    }
+
+    @Test
+    fun theArchiveAndUnpackedFilesAreClosedAfterExtraction() = runBlocking {
+        assumeTrue("This check reads the test process's Linux file descriptors", Files.isDirectory(descriptors))
+        val incomplete = dictionaryArchive(NAMES.dropLast(1))
+        assertNull(uniDic(serving(incomplete), sha256 = sha256(incomplete)).tokenizer(fetch = true))
+        assertNoOpenFiles(dir)
+
+        assertNotNull(uniDic(serving()).tokenizer(fetch = true))
+        assertNoOpenFiles(dir)
+    }
+
+    @Test
+    fun eachArchiveEntryClosesAfterCopyingAndAfterAReadError() = runBlocking {
+        val names = NAMES.dropLast(1)
+        val bytes = dictionaryArchive(names)
+        for (fails in listOf(false, true)) {
+            val closed = mutableListOf<String>()
+            val dictionary = UniDic(
+                serving(bytes).client(), dir, { true }, Dispatchers.Unconfined, "https://maven.test/unidic.jar",
+                sha256 = sha256(bytes), room = 0,
+                openArchive = { file ->
+                    object : ZipFile(file) {
+                        override fun getInputStream(entry: ZipEntry): InputStream = object : FilterInputStream(super.getInputStream(entry)) {
+                            override fun read(bytes: ByteArray, offset: Int, length: Int): Int {
+                                if (fails) throw IOException("the dictionary entry was interrupted")
+                                return super.read(bytes, offset, length)
+                            }
+
+                            override fun close() {
+                                super.close()
+                                closed += entry.name.substringAfterLast('/')
+                            }
+                        }
+                    }
+                }
+            )
+            assertNull(dictionary.tokenizer(fetch = true))
+            assertEquals(if (fails) names.take(1) else names, closed)
+            assertEquals(emptyList<String>(), dir.list()?.toList())
+            if (Files.isDirectory(descriptors)) assertNoOpenFiles(dir)
+        }
+    }
+
+    private fun dictionaryArchive(entries: List<String>): ByteArray = ByteArrayOutputStream().also { out ->
+        ZipOutputStream(out).use { zip ->
+            entries.forEach { name ->
+                zip.putNextEntry(ZipEntry("com/atilika/kuromoji/unidic/$name"))
+                zip.write(1)
+            }
+        }
+    }.toByteArray()
 
     @Test
     fun oneNotAsTriedOrNotThereIsntKept() = runBlocking {

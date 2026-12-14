@@ -13,6 +13,10 @@ import java.net.URLClassLoader
 /** Reads an audit corpus with both versions in one JVM. Its input and timings stay in the audit cache. */
 @RunWith(RobolectricTestRunner::class)
 class ReadingsSpeed {
+    /** Each reading's answer, kept where the compiler can't see it go unused, so it can't leave out the work that's timed. */
+    @Volatile
+    private var kept: Any? = null
+
     @Test
     fun corpus() {
         val dir = File(System.getProperty("songcheck.dir") ?: error("Missing songcheck.dir"))
@@ -31,7 +35,7 @@ class ReadingsSpeed {
                     // Warm both versions on the same lines and alternate their order, as for the timed runs.
                     repeat(5) { round ->
                         val order = if (round % 2 == 0) listOf(0, 1) else listOf(1, 0)
-                        order.forEach { side -> lines.forEach { readers[side](it) } }
+                        order.forEach { side -> lines.forEach { kept = readers[side](it) } }
                     }
                     val timings = Array(2) { mutableListOf<LongArray>() }
                     repeat(3) { round ->
@@ -39,7 +43,7 @@ class ReadingsSpeed {
                         for (side in order) {
                             timings[side] += LongArray(lines.size) { i ->
                                 val start = System.nanoTime()
-                                readers[side](lines[i])
+                                kept = readers[side](lines[i])
                                 System.nanoTime() - start
                             }
                         }

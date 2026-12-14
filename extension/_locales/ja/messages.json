@@ -13,5 +13,8 @@
   "lyricsOffline": { "message": "オフラインです" },
   "lyricsUnavailable": { "message": "歌詞サイトに接続できませんでした" },
   "lyricsRetry": { "message": "再試行" },
-  "lyricsSettings": { "message": "設定" }
+  "lyricsSettings": { "message": "設定" },
+  "lyricsTranslation": { "message": "翻訳" },
+  "lyricsTranslationFailed": { "message": "今は翻訳できませんでした。" },
+  "lyricsLatin": { "message": "ローマ字" }
 }

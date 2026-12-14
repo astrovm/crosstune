@@ -1,0 +1,105 @@
+{
+  "data": [
+    {
+      "id": 108733466,
+      "title": "Lover, You Should've Come Over",
+      "isrc": "USSM19400916",
+      "duration": 402,
+      "artist": {
+        "id": 664,
+        "name": "Jeff Buckley"
+      }
+    },
+    {
+      "id": 538660022,
+      "title": "Livin' On A Prayer",
+      "isrc": "USPR38619998",
+      "duration": 249,
+      "artist": {
+        "id": 637,
+        "name": "Bon Jovi"
+      }
+    },
+    {
+      "id": 6461440,
+      "title": "Love The Way You Lie",
+      "isrc": "USUM71015397",
+      "duration": 263,
+      "artist": {
+        "id": 13,
+        "name": "Eminem"
+      }
+    },
+    {
+      "id": 118190312,
+      "title": "Love On The Brain",
+      "isrc": "QM5FT1600120",
+      "duration": 224,
+      "artist": {
+        "id": 564,
+        "name": "Rihanna"
+      }
+    },
+    {
+      "id": 383741911,
+      "title": "Live Your Life",
+      "isrc": "USAT20803620",
+      "duration": 338,
+      "artist": {
+        "id": 2527,
+        "name": "T.I."
+      }
+    },
+    {
+      "id": 2523713,
+      "title": "Lightning Crashes",
+      "isrc": "USRR29442180",
+      "duration": 325,
+      "artist": {
+        "id": 168,
+        "name": "Live"
+      }
+    },
+    {
+      "id": 112662368,
+      "title": "Love Yourself",
+      "isrc": "USUM71516761",
+      "duration": 234,
+      "artist": {
+        "id": 288166,
+        "name": "Justin Bieber"
+      }
+    },
+    {
+      "id": 712041942,
+      "title": "I Alone",
+      "isrc": "USRR29442178",
+      "duration": 231,
+      "artist": {
+        "id": 168,
+        "name": "Live"
+      }
+    },
+    {
+      "id": 128548967,
+      "title": "Love & Hate",
+      "isrc": "GBUM71600930",
+      "duration": 427,
+      "artist": {
+        "id": 459578,
+        "name": "Michael Kiwanuka"
+      }
+    },
+    {
+      "id": 712041982,
+      "title": "All Over You",
+      "isrc": "USRR29442182",
+      "duration": 239,
+      "artist": {
+        "id": 168,
+        "name": "Live"
+      }
+    }
+  ],
+  "total": 300
+}

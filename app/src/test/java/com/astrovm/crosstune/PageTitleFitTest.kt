@@ -60,7 +60,7 @@ class PageTitleFitTest {
         label.assertIsDisplayed()
         assertEquals("font used by this case", font, measuredFont, 0.01f)
         val layouts = mutableListOf<TextLayoutResult>()
-        label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         val layout = layouts.single()
         assertFalse("title is cut short: $title", (0 until layout.lineCount).any(layout::isLineEllipsized))
         // Paragraph width can include blank space outside the text's measured width. Check each glyph.

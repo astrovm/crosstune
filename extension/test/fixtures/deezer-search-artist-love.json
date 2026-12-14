@@ -1,0 +1,55 @@
+{
+  "data": [
+    {
+      "id": 12246,
+      "name": "Taylor Swift",
+      "nb_fan": 12809892
+    },
+    {
+      "id": 11152580,
+      "name": "Olivia Rodrigo",
+      "nb_fan": 1874664
+    },
+    {
+      "id": 1562681,
+      "name": "Ariana Grande",
+      "nb_fan": 13493002
+    },
+    {
+      "id": 4050205,
+      "name": "The Weeknd",
+      "nb_fan": 14853209
+    },
+    {
+      "id": 1424821,
+      "name": "Lana Del Rey",
+      "nb_fan": 5870055
+    },
+    {
+      "id": 5531258,
+      "name": "SZA",
+      "nb_fan": 1355337
+    },
+    {
+      "id": 564,
+      "name": "Rihanna",
+      "nb_fan": 18220130
+    },
+    {
+      "id": 65,
+      "name": "Mariah Carey",
+      "nb_fan": 3476817
+    },
+    {
+      "id": 9635624,
+      "name": "Billie Eilish",
+      "nb_fan": 9334864
+    },
+    {
+      "id": 429675,
+      "name": "Bruno Mars",
+      "nb_fan": 12902959
+    }
+  ],
+  "total": 300
+}

@@ -1,0 +1,35 @@
+{
+  "url-count": 1,
+  "urls": [
+    {
+      "relations": [
+        {
+          "attribute-values": {},
+          "direction": "backward",
+          "ended": false,
+          "target-credit": "",
+          "type-id": "63cc5d1f-f096-4c94-a43f-ecb32ea94161",
+          "artist": {
+            "sort-name": "Queen",
+            "disambiguation": "UK rock group",
+            "type": "Group",
+            "name": "Queen",
+            "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+            "country": "GB",
+            "id": "0383dadf-2a4e-4d10-a46a-e9e041da8eb3"
+          },
+          "begin": null,
+          "source-credit": "",
+          "type": "streaming",
+          "attributes": [],
+          "target-type": "artist",
+          "end": null,
+          "attribute-ids": {}
+        }
+      ],
+      "resource": "https://music.apple.com/gb/artist/3296287",
+      "id": "fd923ad9-13af-41df-a38b-b1a5f4af1413"
+    }
+  ],
+  "url-offset": 0
+}

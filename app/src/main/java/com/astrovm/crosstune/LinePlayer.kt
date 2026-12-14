@@ -44,8 +44,12 @@ internal interface LinePlayer {
 
 /** The page the player is in: YouTube's player, which says through `Line` when the line ended or can't be played. */
 internal object LinePlayerPage {
-    /** How far from the song's length a video's may be to be the song's: a second or so, which no other song of it shares. */
-    const val SAME_LENGTH_MS = 1_500L
+    /**
+     * How far from the song's length a video's may be to be the song's: as far as the song found for a link may be, since
+     * that's the video looked for here. A card kept from a Deezer link of 3:28 has its line in YouTube's 3:33 of the song;
+     * held to a second or so, that video was turned away, and the card had no sound unless YouTube Music had the song open.
+     */
+    const val SAME_LENGTH_MS = ExactMatcher.SAME_LENGTH_MS
 
     /** How often the page looks at where the video is, so a line is stopped within a fraction of a second of its end. */
     const val POLL_MS = 100

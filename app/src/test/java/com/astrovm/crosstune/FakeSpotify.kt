@@ -1,8 +1,10 @@
 package com.astrovm.crosstune
 
 import android.graphics.Bitmap
-import okhttp3.Interceptor
+import okhttp3.Call
 import okhttp3.Dispatcher
+import okhttp3.EventListener
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -15,10 +17,13 @@ import okio.ForwardingSource
 import okio.buffer
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * In-memory stand-in for Spotify's web endpoints so tests never touch the network.
@@ -35,6 +40,49 @@ class FakeSpotify : Interceptor {
     @Volatile
     var handler: (Request) -> Response = { request -> html(request, "") }
 
+    /**
+     * Each call is answered by the [handler] set when the app made it, not the one set when it reaches this fake, maybe
+     * later, on a thread of its own: a test that changes [handler] can't change the answer to a call already out. Set it
+     * before anything is asked. Off, as by default, a call gets whatever [handler] is set by then.
+     */
+    @Volatile
+    var answerAsAsked = false
+
+    private val handlerWhenAsked: MutableMap<Call, (Request) -> Response> = Collections.synchronizedMap(WeakHashMap())
+
+    private val started = AtomicInteger()
+    private val ended = AtomicInteger()
+
+    /**
+     * Calls the app has asked through [client] or [inlineClient], counted as each starts: before this fake records its
+     * URL in [requestedUrls], which happens only once the call reaches it.
+     */
+    val callsStarted: Int get() = started.get()
+
+    /** Those of [callsStarted] that are over, answered or failed. */
+    val callsEnded: Int get() = ended.get()
+
+    /** Calls asked that aren't over yet: none once all the app asked is answered. */
+    val callsOut: Int get() = ended.get().let { over -> started.get() - over }
+
+    /** Made with each call, on the thread that makes it; told when it's asked, on that thread too, and when it's over. */
+    private val asked = EventListener.Factory { call ->
+        if (answerAsAsked) handlerWhenAsked[call] = handler
+        object : EventListener() {
+            override fun callStart(call: Call) {
+                started.incrementAndGet()
+            }
+
+            override fun callEnd(call: Call) {
+                ended.incrementAndGet()
+            }
+
+            override fun callFailed(call: Call, ioe: IOException) {
+                ended.incrementAndGet()
+            }
+        }
+    }
+
     /** How long each answer takes to arrive, for a test of a lookup that runs out of time. */
     @Volatile
     var delayMillis: Long = 0
@@ -49,16 +97,16 @@ class FakeSpotify : Interceptor {
         }
         request.headers.forEach { (name, value) -> requestHeaders += name to value }
         if (delayMillis > 0) Thread.sleep(delayMillis)
-        return handler(request)
+        return (handlerWhenAsked.remove(chain.call()) ?: handler)(request)
     }
 
-    fun client(): OkHttpClient = base.newBuilder().dispatcher(Dispatcher(requestThreads)).addInterceptor(this).build()
+    fun client(): OkHttpClient = base.newBuilder().dispatcher(Dispatcher(requestThreads)).eventListenerFactory(asked).addInterceptor(this).build()
 
     /**
      * A client that answers on the thread that asks, at once, so a lookup started on the main looper ends
      * within the looper's idle, before a test moves the clock, with no thread of its own to wait for.
      */
-    fun inlineClient(): OkHttpClient = OkHttpClient.Builder().dispatcher(Dispatcher(Inline)).addInterceptor(this).build()
+    fun inlineClient(): OkHttpClient = OkHttpClient.Builder().dispatcher(Dispatcher(Inline)).eventListenerFactory(asked).addInterceptor(this).build()
 
     /** Runs each task as it's handed over, on that thread. */
     private object Inline : AbstractExecutorService() {

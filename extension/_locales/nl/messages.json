@@ -13,5 +13,8 @@
   "lyricsOffline": { "message": "Je bent offline" },
   "lyricsUnavailable": { "message": "Kan de songtekstsites niet bereiken" },
   "lyricsRetry": { "message": "Opnieuw" },
-  "lyricsSettings": { "message": "Instellingen" }
+  "lyricsSettings": { "message": "Instellingen" },
+  "lyricsTranslation": { "message": "Vertaling" },
+  "lyricsTranslationFailed": { "message": "Kon nu niet vertalen." },
+  "lyricsLatin": { "message": "In Latijnse letters" }
 }

@@ -1,0 +1,757 @@
+package com.astrovm.crosstune
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit.SECONDS
+
+/**
+ * The cases the review of PR #1197's dfa7c517b found worse than main: an explicit and a clean edition of one song, a
+ * collaboration's row after them, a radio edit's link where YouTube Music has only the album's take, and the artist's
+ * other names asked of MusicBrainz right after another lookup of the app. What main opened is in each assertion.
+ */
+@RunWith(RobolectricTestRunner::class)
+class MatcherEditionsTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+    private val fake = FakeSpotify()
+
+    private fun row(name: String, details: String, videoId: String, explicit: Boolean = false): String {
+        fun column(text: String) = JSONObject().put("musicResponsiveListItemFlexColumnRenderer",
+            JSONObject().put("text", JSONObject().put("runs", JSONArray().put(JSONObject().put("text", text)))))
+        val item = JSONObject().put("flexColumns", JSONArray().put(column(name)).put(column(details)))
+            .put("playlistItemData", JSONObject().put("videoId", videoId))
+        if (explicit) item.put("badges", JSONArray().put(JSONObject().put("musicInlineBadgeRenderer",
+            JSONObject().put("icon", JSONObject().put("iconType", "MUSIC_EXPLICIT_BADGE")))))
+        return JSONObject().put("musicResponsiveListItemRenderer", item).toString()
+    }
+
+    private fun page(rows: List<String>) =
+        """{"contents":{"tabbedSearchResultsRenderer":{"tabs":[{"tabRenderer":{"content":{"sectionListRenderer":{"contents":[
+            {"musicShelfRenderer":{"contents":[${rows.joinToString(",")}]}}]}}}}]}}}"""
+
+    private fun apple(title: String, artist: String, length: Long, id: Long, album: String, explicitness: String? = null) =
+        JSONObject().put("trackId", id).put("trackName", title).put("artistName", artist).put("trackTimeMillis", length)
+            .put("collectionName", album).apply { explicitness?.let { put("trackExplicitness", it) } }.toString()
+
+    /** YouTube Music finds [songs] and [videos]; Apple's search [appleResults], or fails with null; Deezer [deezer]. */
+    private fun serve(songs: List<String>, videos: List<String>, appleResults: String?, deezer: String = "[]", artist: String = "Artist") {
+        fake.handler = { request: Request ->
+            val host = request.url.host
+            when {
+                host == "itunes.apple.com" && appleResults == null -> FakeSpotify.html(request, "{}", code = 503)
+                host == "itunes.apple.com" && request.url.encodedPath == "/search" -> FakeSpotify.html(request, """{"results":[$appleResults]}""")
+                host == "itunes.apple.com" -> FakeSpotify.html(request, """{"results":[]}""")
+                host == "api.deezer.com" && request.url.encodedPath == "/search/artist" ->
+                    FakeSpotify.html(request, """{"data":[{"id":1,"name":"$artist"}]}""")
+                host == "api.deezer.com" -> FakeSpotify.html(request, """{"data":$deezer}""")
+                else -> FakeSpotify.html(request, page(if (FakeSpotify.bodyOf(request).contains(VIDEO_PARAMS)) videos else songs))
+            }
+        }
+    }
+
+    private fun opens(metadata: MusicMetadata, songs: List<String>, videos: List<String>, appleResults: String?, deezer: String = "[]"): String? {
+        serve(songs, videos, appleResults, deezer)
+        return runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.YOUTUBE_MUSIC, metadata) }?.removePrefix(WATCH)
+    }
+
+    private val song = MusicMetadata("Song", "Artist", album = "Album", lengthMs = 240_000)
+    private val explicitFirst = listOf(row("Song", "Artist • Album • 4:00", "explicit000", explicit = true), row("Song", "Artist • Album • 4:00", "clean000000"))
+    private val bothAtApple = apple("Song", "Artist", 240_000, 11, "Album", "explicit") + "," + apple("Song", "Artist", 240_100, 12, "Album", "cleaned")
+    private val explicitAtApple = apple("Song", "Artist", 240_000, 11, "Album", "explicit")
+    private val cleanAtApple = apple("Song", "Artist", 240_000, 12, "Album", "cleaned")
+    private val deezerSong = """[{"title":"Song","artist":{"id":1,"name":"Artist"},"album":{"title":"Album"},"duration":240}]"""
+
+    @Test
+    fun anExplicitAndACleanEditionOpenTheFirstAsMainDidWhereAppleCantTellThemApart() {
+        val video = listOf(row("Artist - Song (Official Video)", "Artist • 10M views • 4:05", "video000000"))
+        assertEquals("explicit000", opens(song, explicitFirst, emptyList(), bothAtApple, deezerSong))
+        assertEquals("explicit000", opens(song, explicitFirst, video, bothAtApple, deezerSong))
+        assertEquals("explicit000", opens(song, explicitFirst, emptyList(), null, deezerSong))
+        assertEquals("explicit000", opens(song.copy(album = null), explicitFirst, emptyList(), bothAtApple, deezerSong))
+        assertEquals("explicit000", opens(song.copy(lengthMs = null), explicitFirst, emptyList(), bothAtApple, deezerSong))
+        assertEquals("clean000000", opens(song, explicitFirst.reversed(), emptyList(), bothAtApple, deezerSong))
+        // Apple's edition without a word on it says nothing either.
+        assertEquals("clean000000", opens(song, explicitFirst.reversed(), emptyList(), apple("Song", "Artist", 240_000, 11, "Album"), deezerSong))
+    }
+
+    @Test
+    fun applesOneEditionPicksTheSameBadge() {
+        assertEquals("explicit000", opens(song, explicitFirst, emptyList(), explicitAtApple, deezerSong))
+        assertEquals("explicit000", opens(song, explicitFirst.reversed(), emptyList(), explicitAtApple, deezerSong))
+        assertEquals("clean000000", opens(song, explicitFirst, emptyList(), cleanAtApple, deezerSong))
+        assertEquals("clean000000", opens(song, explicitFirst, emptyList(), apple("Song", "Artist", 240_000, 12, "Album", "notExplicit"), deezerSong))
+        // Only Apple's editions of the link's song and length count: a clean edit a minute longer is another.
+        val longer = explicitAtApple + "," + apple("Song", "Artist", 300_000, 13, "Album", "cleaned")
+        assertEquals("explicit000", opens(song, explicitFirst.reversed(), emptyList(), longer, deezerSong))
+        val otherSong = explicitAtApple + "," + apple("Another Song", "Artist", 240_000, 13, "Album", "cleaned")
+        assertEquals("explicit000", opens(song, explicitFirst.reversed(), emptyList(), otherSong, deezerSong))
+    }
+
+    @Test
+    fun applesBadgeIsAskedOnlyWhereTheBadgeDecides() {
+        serve(listOf(row("Song", "Artist • Album • 4:00", "explicit000", explicit = true)), emptyList(), explicitAtApple)
+        assertEquals("$WATCH" + "explicit000", runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.YOUTUBE_MUSIC, song) })
+        assertFalse(fake.requestedUrls.any { it.contains("itunes.apple.com") })
+        // The link's album names one of them, so no badge is needed.
+        val albums = listOf(row("Song", "Artist • Album • 4:00", "explicit000", explicit = true), row("Song", "Artist • Album (Clean) • 4:00", "clean000000"))
+        serve(albums, emptyList(), cleanAtApple)
+        assertEquals("$WATCH" + "explicit000", runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.YOUTUBE_MUSIC, song) })
+        assertFalse(fake.requestedUrls.any { it.contains("itunes.apple.com") })
+    }
+
+    @Test
+    fun aSlowAppleLeavesTheFirstEditionAsMainOpenedIt() = runBlocking {
+        serve(explicitFirst.reversed(), emptyList(), explicitAtApple, deezerSong)
+        val answer = fake.handler
+        val release = CountDownLatch(1)
+        fake.handler = { request ->
+            if (request.url.host == "itunes.apple.com") assertTrue(release.await(5, SECONDS))
+            answer(request)
+        }
+        try {
+            val matcher = ExactMatcher(fake.client(), "US", explicitWaitMs = 50)
+            val found = async(Dispatchers.Default) { matcher.find(MusicService.YOUTUBE_MUSIC, song) }
+            assertEquals(WATCH + "clean000000", withTimeoutOrNull(5_000) { found.await() })
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun aCollaborationsRowAfterThemIsNotTheSong() {
+        val withCollab = explicitFirst + row("Song", "Artist, Rapper • Song (Rapper Version) • 4:02", "collab00000")
+        assertEquals("explicit000", opens(song, withCollab, emptyList(), bothAtApple, deezerSong))
+        assertEquals("explicit000", opens(song, withCollab, emptyList(), null, deezerSong))
+        // Nor after a live and a studio take, which the first credit can't tell apart.
+        val takes = listOf(row("Song", "Artist • Album • 4:00", "studio00000"), row("Song", "Artist • Live at Budokan • 4:01", "live0000000"),
+            row("Song", "Artist, Rapper • Song (Rapper Version) • 4:02", "collab00000"))
+        assertTrue(opens(song.copy(album = null), takes, emptyList(), null) != "collab00000")
+    }
+
+    @Test
+    fun aRadioEditsLinkOpensTheAlbumsTakeWhereThatsAllThereIs() {
+        val radioEdit = MusicMetadata("Song", "Artist", lengthMs = 210_000)
+        val album = listOf(row("Song", "Artist • Album • 4:30", "album000000"))
+        val both = apple("Song", "Artist", 210_000, 11, "Song - Single", "notExplicit") + "," + apple("Song", "Artist", 270_000, 12, "Album", "notExplicit")
+        assertEquals("album000000", opens(radioEdit, album, emptyList(), both))
+        assertEquals("album000000", opens(radioEdit, album, emptyList(), apple("Song", "Artist", 270_000, 12, "Album", "notExplicit")))
+        assertEquals("album000000", opens(radioEdit, album, emptyList(), null))
+        // Apple's one edition as long as the link is the single's, no live take.
+        assertEquals("album000000", opens(radioEdit, album, emptyList(), apple("Song", "Artist", 210_000, 11, "Song - Single")))
+    }
+
+    @Test
+    fun aLiveLinkDoesNotOpenTheStudioTakeOfTheSameName() {
+        val live = MusicMetadata("Song", "Artist", lengthMs = 330_000)
+        val studio = listOf(row("Song", "Artist • Album • 4:30", "album000000"))
+        val editions = apple("Song", "Artist", 330_000, 11, "Live at Budokan") + "," + apple("Song", "Artist", 270_000, 12, "Album")
+        assertEquals(null, opens(live, studio, emptyList(), editions))
+        assertEquals(null, opens(live, studio, emptyList(), apple("Song", "Artist", 330_000, 11, "Live at Budokan")))
+        // The live album's row is the link's, though it's longer than the link says.
+        val liveRow = listOf(row("Song", "Artist • Live at Budokan • 5:45", "live0000000"))
+        assertEquals("live0000000", opens(live, studio + liveRow, emptyList(), editions))
+    }
+
+    @Test
+    fun theArtistsLiveTakeAsLongAsTheLinkKeepsTheStudioTakeOut() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        val studio = row("Song", "Artist • Album • 3:30", "album000000")
+        val single = apple("Song", "Artist", 210_000, 12, "Album")
+        assertEquals(null, opens(link, listOf(studio, row("Song - Live", "Artist • Album • 4:00", "live0000000")), emptyList(), single))
+        // Another artist's live take, or the artist's of another length, says nothing of the link's.
+        assertEquals("album000000", opens(link, listOf(studio, row("Song - Live", "Someone Else • Album • 4:00", "live0000000")), emptyList(), single))
+        assertEquals("album000000", opens(link, listOf(studio, row("Song - Live", "Artist • Album • 5:00", "live0000000")), emptyList(), single))
+        assertEquals("album000000", opens(link, listOf(studio, row("Other Song - Live", "Artist • Album • 4:00", "live0000000")), emptyList(), single))
+    }
+
+    /**
+     * The review of 60aa617fe: rows of one name that nothing told apart opened nothing, where main opened its first row as
+     * long as the link. One opens again: the link's album's, then the one as long as the link, then the first.
+     */
+    @Test
+    fun rowsOfOneNameThatNothingTellsApartStillOpenOne() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        val album = row("Song", "Artist • Album • 4:00", "album000000")
+        // A collection's row 4 to 8 seconds longer may be the same recording or not.
+        for (length in listOf("4:04", "4:05", "4:08")) {
+            val collection = row("Song", "Artist • Collection • $length", "collection0")
+            assertEquals(length, "album000000", opens(link, listOf(album, collection), emptyList(), null))
+            assertEquals(length, "album000000", opens(link, listOf(collection, album), emptyList(), ""))
+        }
+        // The explicit and the clean edition, and a third row.
+        val third = row("Song", "Artist • Collection • 4:04", "collection0")
+        assertEquals("explicit000", opens(song, explicitFirst + third, emptyList(), bothAtApple))
+        assertEquals("explicit000", opens(song, listOf(third) + explicitFirst, emptyList(), null))
+        // No length on the link, and two recordings: the first.
+        val single = row("Song", "Artist • Song - Single • 3:30", "single00000")
+        assertEquals("album000000", opens(MusicMetadata("Song", "Artist"), listOf(album, single), emptyList(), ""))
+        assertEquals("single00000", opens(MusicMetadata("Song", "Artist"), listOf(single, album), emptyList(), ""))
+    }
+
+    /** Among rows of the song's name, one that says another take isn't the link's, wherever it is in the list. */
+    @Test
+    fun aRowOfAnotherTakeIsNotOpenedForItsPlaceInTheList() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        val album = row("Song", "Artist • Album • 4:00", "album000000")
+        val karaoke = row("Song", "Artist • Karaoke Hits • 4:00", "karaoke0000")
+        assertEquals("album000000", opens(link, listOf(karaoke, album), emptyList(), ""))
+        assertEquals("album000000", opens(link, listOf(album, karaoke), emptyList(), null))
+        // A live link's rows are live, and the first of them is the link's.
+        val live = row("Song (Live)", "Artist • Live at X • 4:00", "live0000000")
+        val remix = row("Song (Live Remix)", "Artist • Live at X • 4:00", "remix000000")
+        assertEquals("live0000000", opens(MusicMetadata("Song (Live)", "Artist", lengthMs = 240_000), listOf(live, remix), emptyList(), null))
+        assertEquals("remix000000", opens(MusicMetadata("Song (Live Remix)", "Artist", lengthMs = 240_000), listOf(remix, live), emptyList(), ""))
+    }
+
+    /** Issue #1308: a live link's live take opens, not a live remix listed before it, nor one listed alone. */
+    @Test
+    fun aLiveLinkOpensNoLiveRemix() {
+        val link = MusicMetadata("Song (Live)", "Artist", lengthMs = 240_000)
+        val live = row("Song (Live)", "Artist • Live at X • 4:00", "live0000000")
+        val remix = row("Song (Live Remix)", "Artist • Live at X • 4:00", "remix000000")
+        for (appleResults in listOf(null, "", apple("Song (Live)", "Artist", 240_000, 11, "Live at X"))) {
+            assertEquals("$appleResults", "live0000000", opens(link, listOf(remix, live), emptyList(), appleResults))
+            assertEquals("$appleResults", null, opens(link, listOf(remix), emptyList(), appleResults))
+        }
+        // The remix's own link still opens it.
+        assertEquals("remix000000", opens(link.copy(title = "Song (Live Remix)"), listOf(live, remix), emptyList(), ""))
+    }
+
+    /**
+     * PR #1335's review: a live link's take that says how or where it was played is the link's, alone or after a live
+     * remix, as main opened it alone. Another arrangement of the live take isn't.
+     */
+    @Test
+    fun aLiveLinkOpensItsTakeSaidAnotherWay() {
+        val link = MusicMetadata("Song (Live)", "Artist", lengthMs = 240_000)
+        val remix = row("Song (Live Remix)", "Artist • Live at X • 4:00", "remix000000")
+        for (appleResults in listOf(null, "", apple("Song (Live)", "Artist", 240_000, 11, "Live at X"))) {
+            for (name in listOf("Song (Live ver.)", "Song (En Vivo)", "Song (Ao Vivo)", "Song (En Directo)", "Song (Live) [MTV Unplugged]",
+                "Song (Live Session)", "Song (Live in Concert)", "Song (Live at Wembley, World Tour 2019)")) {
+                val take = row(name, "Artist • Live at X • 4:00", "take0000000")
+                assertEquals("$name, $appleResults", "take0000000", opens(link, listOf(take), emptyList(), appleResults))
+                assertEquals("$name, $appleResults", "take0000000", opens(link, listOf(remix, take), emptyList(), appleResults))
+            }
+            for (name in listOf("Song (Live Acoustic)", "Song (Live Cover)", "Song (Live Karaoke)", "Song (Live Instrumental)")) {
+                assertEquals("$name, $appleResults", null, opens(link, listOf(row(name, "Artist • Live at X • 4:00", "take0000000")), emptyList(), appleResults))
+            }
+        }
+    }
+
+    /** Issue #1250: a song row whose video, the same ID, says it's a disco version is no plain link's cut. */
+    @Test
+    fun aRowWhoseVideoSaysDiscoVersionIsNotThePlainLinks() {
+        val link = MusicMetadata("Song", "Band", lengthMs = 281_200)
+        val unmarked = row("Song", "Band • Album • 7:27", "mix00000000")
+        val marked = row("Song (Disco Version)", "Band • 1K views • 7:27", "mix00000000")
+        assertEquals(null, opens(link, listOf(unmarked), listOf(marked), ""))
+        assertEquals(null, opens(link, listOf(unmarked), listOf(marked), null))
+        // Without the video, nothing says it's another cut: it opens, as main did.
+        assertEquals("mix00000000", opens(link, listOf(unmarked), emptyList(), ""))
+        // Another ID's disco video says nothing of the row.
+        assertEquals("mix00000000", opens(link, listOf(unmarked), listOf(row("Song (Disco Version)", "Band • 1K views • 7:27", "video000000")), ""))
+    }
+
+    /** Issue #1250: a guest both credits feature is no one's lead, so another band's song isn't the link's. */
+    @Test
+    fun aSharedGuestIsNoLeadArtist() {
+        val link = MusicMetadata("Song", "Band feat. Guest", lengthMs = 447_000)
+        val other = row("Song", "Other Band feat. Guest • Album (Disco Mix) • 7:27", "other000000")
+        assertEquals(null, opens(link, listOf(other), emptyList(), apple("Song", "Other Band feat. Guest", 447_000, 11, "Album")))
+        assertEquals(null, opens(link, listOf(other), emptyList(), ""))
+        // The band's own row, and the guest's own link, still open.
+        assertEquals("own00000000", opens(link, listOf(row("Song", "Band feat. Guest • Album • 7:27", "own00000000")), emptyList(), ""))
+        assertEquals("own00000000", opens(link, listOf(row("Song", "Guest, Band • Album • 7:27", "own00000000")), emptyList(), ""))
+        assertEquals("other000000", opens(link.copy(artist = "Guest"), listOf(other), emptyList(), ""))
+    }
+
+    /**
+     * Issue #1430: a guest marked in wide letters is cut as the plain one is, so another band that features it is no lead
+     * either, and a wide bracket after the marker is the guest's own name, alias and all.
+     */
+    @Test
+    fun aSharedGuestMarkedInWideLettersIsNoLeadArtist() {
+        val link = MusicMetadata("Song", "Fake Band ｆｅａｔ． Guest", lengthMs = 447_000)
+        val other = row("Song", "Other Band ｆｅａｔ． Guest • Album • 7:27", "other000000")
+        assertEquals(null, opens(link, listOf(other), emptyList(), ""))
+        val bracketed = row("Song", "Other Band （ｆｅａｔ． Guest） • Album • 7:27", "other000000")
+        assertEquals(null, opens(link.copy(artist = "Fake Band （ｆｅａｔ． Guest）"), listOf(bracketed), emptyList(), ""))
+        val alias = row("Song", "Other Band feat. Corvo［Alias／Guest］ • Album • 7:27", "other000000")
+        assertEquals(null, opens(link.copy(artist = "Fake Band feat. Guest"), listOf(alias), emptyList(), ""))
+        // The band's own row, and a link by the guest alone, still open.
+        assertEquals("own00000000", opens(link, listOf(row("Song", "Fake Band ｆｅａｔ． Guest • Album • 7:27", "own00000000")), emptyList(), ""))
+        assertEquals("other000000", opens(link.copy(artist = "Guest"), listOf(other), emptyList(), ""))
+    }
+
+    /**
+     * Issues #1471 and #1472: a row's guest written out in wide or styled letters before its note, "Song ｆｔ． Corvo
+     * (Live)", is cut as the plain one is, so the live link opens that row. Main opened none.
+     */
+    @Test
+    fun aLiveRowWithAGuestInWideOrStyledLettersOpensAsWithAPlainOne() {
+        val link = MusicMetadata("Song (Live)", "Fake Band", lengthMs = 240_000)
+        for (guest in listOf("ft. Corvo", "ｆｔ． Corvo", "ｆｅａｔ． Corvo", "\uD835\uDC1F\uD835\uDC2D. Corvo", "\uD835\uDC1F\uD835\uDC1E\uD835\uDC1A\uD835\uDC2D. Corvo")) {
+            for (note in listOf("(Live)", "- Live")) {
+                val rows = listOf(row("Song", "Fake Band • Album • 4:00", "studio00000"), row("Song $guest $note", "Fake Band • Album • 4:00", "live0000000"))
+                assertEquals("$guest $note", "live0000000", opens(link, rows, emptyList(), ""))
+            }
+        }
+    }
+
+    /** PR #1473's review: a credit that starts with a separator's word is one name, so "X JAPAN" opens X JAPAN's row, not JAPAN's. */
+    @Test
+    fun aCreditThatStartsWithASeparatorsWordOpensItsOwnRow() {
+        val rows = listOf(row("Song", "JAPAN • Album • 4:00", "other000000"), row("Song", "X JAPAN • Album • 4:00", "own00000000"))
+        assertEquals("own00000000", opens(MusicMetadata("Song", "X JAPAN", lengthMs = 240_000), rows, emptyList(), ""))
+    }
+
+    /**
+     * PR #1335's review: the link's lead written in another script, "米津玄師" for "Kenshi Yonezu", can't be told from another
+     * artist, so the guest both credits share still matches, as on main, on YouTube Music, Apple Music and Deezer.
+     */
+    @Test
+    fun aSharedGuestMatchesWhenTheLeadIsInAnotherScript() {
+        val link = MusicMetadata("Song", "Kenshi Yonezu feat. Guest", lengthMs = 240_000)
+        val credit = "米津玄師 feat. Guest"
+        val row = row("Song", "$credit • Album • 4:00", "jp000000000")
+        for (appleResults in listOf(null, "", apple("Song", credit, 240_000, 11, "Album"))) {
+            assertEquals("$appleResults", "jp000000000", opens(link, listOf(row), emptyList(), appleResults))
+        }
+        val appleHit = JSONObject(apple("Song", credit, 240_000, 11, "Album")).put("trackViewUrl", "https://music.apple.com/us/song/11").toString()
+        serve(emptyList(), emptyList(), appleHit)
+        assertEquals("https://music.apple.com/us/song/11", runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.APPLE_MUSIC, link) })
+        serve(emptyList(), emptyList(), "", deezer = """[{"id":1,"title":"Song","artist":{"name":"$credit"},"duration":240,"link":"https://www.deezer.com/track/1"}]""")
+        assertEquals("https://www.deezer.com/track/1", runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.DEEZER, link) })
+        // Two leads in one script are told apart: another band's song still isn't the link's.
+        val other = apple("Song", "Other Band feat. Guest", 240_000, 12, "Album")
+        assertEquals(null, opens(link.copy(artist = "Band feat. Guest"), listOf(row("Song", "Other Band feat. Guest • Album • 4:00", "other000000")), emptyList(), other))
+    }
+
+    /** YouTube Music queues [metadata] with the rows [songs] and Apple's search [appleResults]: the video it opens. */
+    private fun queue(metadata: MusicMetadata, songs: List<String>, appleResults: String?): String? {
+        serve(songs, emptyList(), appleResults)
+        return runBlocking { ExactMatcher(fake.client(), "US").youtubeQueue(MusicService.YOUTUBE_MUSIC, listOf(metadata)) {} }?.url?.removePrefix(WATCH)
+    }
+
+    /** What a link to "Song" by [wanted] opens of a "Song" by [found]: on YouTube Music, Apple Music and Deezer. */
+    private fun opensOfAnother(wanted: String, found: String): List<String?> {
+        val link = MusicMetadata("Song", wanted, lengthMs = 240_000)
+        val onYouTube = opens(link, listOf(row("Song", "$found • Album • 4:00", "other000000")), emptyList(), "")
+        serve(emptyList(), emptyList(), JSONObject(apple("Song", found, 240_000, 11, "Album")).put("trackViewUrl", "https://music.apple.com/us/song/11").toString())
+        val onApple = runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.APPLE_MUSIC, link) }
+        serve(emptyList(), emptyList(), "", deezer = """[{"id":1,"title":"Song","artist":{"name":"$found"},"duration":240,"link":"https://www.deezer.com/track/1"}]""")
+        val onDeezer = runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.DEEZER, link) }
+        return listOf(onYouTube, onApple, onDeezer)
+    }
+
+    private val openedEverywhere = listOf("other000000", "https://music.apple.com/us/song/11", "https://www.deezer.com/track/1")
+
+    /**
+     * PR #1335's second review: a title only the loose reading takes, "Hello World" for "Hello World (From Movie)", with the
+     * lead in another script and the guest shared, still opens: in a queue, by the row's loose name, and on its own, by
+     * the song Apple names loosely. Another band in the link's script doesn't.
+     */
+    @Test
+    fun aLooseTitleWithTheLeadInAnotherScriptStillOpens() {
+        val link = MusicMetadata("Hello World (From Movie)", "Kenshi Yonezu feat. Guest", lengthMs = 262_000)
+        val jp = row("Hello World", "米津玄師 feat. Guest • Album • 4:22", "jp000000000")
+        assertEquals("jp000000000", queue(link, listOf(jp), ""))
+        assertEquals("jp000000000", queue(link, listOf(jp), null))
+        assertEquals("jp000000000", opens(link, listOf(jp), emptyList(), apple("Hello World", "米津玄師 feat. Guest", 262_000, 11, "Album")))
+        val other = row("Hello World", "Other Band feat. Guest • Album • 4:22", "other000000")
+        assertEquals(null, queue(link.copy(artist = "Band feat. Guest"), listOf(other), ""))
+    }
+
+    /**
+     * PR #1335's third review: a lead that ends in a number, "112" or "Sum 41", keeps the guest after it in the loose
+     * reading too, so another band's song with the same guest opens nowhere, either way round.
+     */
+    @Test
+    fun aLooseTitleIsToldApartFromALeadThatEndsInANumber() {
+        val pairs = listOf("Band" to "112", "112" to "Band", "Band" to "Sum 41", "Sum 41" to "Band", "UB40" to "Band", "Band 42" to "Level 42")
+        for ((wanted, found) in pairs) {
+            val link = MusicMetadata("Hello World (From Movie)", "$wanted feat. Guest", lengthMs = 262_000)
+            val other = row("Hello World", "$found feat. Guest • Album • 4:22", "other000000")
+            assertEquals(found, null, queue(link, listOf(other), ""))
+            assertEquals(found, null, queue(link, listOf(other), null))
+            assertEquals(found, null, opens(link, listOf(other), emptyList(), apple("Hello World", "$found feat. Guest", 262_000, 11, "Album")))
+        }
+        // The band's own song still opens loosely.
+        val own = row("Hello World", "Sum 41 feat. Guest • Album • 4:22", "own00000000")
+        assertEquals("own00000000", queue(MusicMetadata("Hello World (From Movie)", "Sum 41 feat. Guest", lengthMs = 262_000), listOf(own), ""))
+    }
+
+    /**
+     * PR #1335's second and third reviews: a lead with no letters, "112", is written as Latin credits write it, so a guest
+     * both credits share is no match for another lead in Latin, either way round. A lead that's all signs, "!!!", is told
+     * apart from any: another writing of it is rare.
+     */
+    @Test
+    fun aLeadWithNoLettersIsToldApartFromAnother() {
+        val pairs = listOf("Band" to "112", "112" to "Band", "112" to "702", "Band" to "!!!", "!!!" to "Band")
+        for ((wanted, found) in pairs) {
+            assertEquals(found, listOf(null, null, null), opensOfAnother("$wanted feat. Guest", "$found feat. Guest"))
+        }
+        // The band's own row still opens.
+        assertEquals("own00000000", opens(MusicMetadata("Song", "112 feat. Guest", lengthMs = 240_000),
+            listOf(row("Song", "112 feat. Guest • Album • 4:00", "own00000000")), emptyList(), ""))
+    }
+
+    /**
+     * PR #1335's third review: a name in digits may be one written in Han elsewhere, so with a shared guest it opens, as on
+     * main. Written wide, "１１２" is "112" itself. A name in hiragana may be the one in katakana, "ー" and all, but two in
+     * katakana are told apart.
+     */
+    @Test
+    fun aNameWrittenTwoWaysWithTheGuestStillOpens() {
+        for ((wanted, found) in listOf("831" to "八三夭", "八三夭" to "831", "112" to "１１２", "１１２" to "112", "そーだ" to "ソーダ")) {
+            assertEquals(found, openedEverywhere, opensOfAnother("$wanted feat. Guest", "$found feat. Guest"))
+        }
+        assertEquals(listOf(null, null, null), opensOfAnother("ソーダ feat. Guest", "コーラ feat. Guest"))
+    }
+
+    /** Issue #1250: for a plain link, an unmarked row as long as it beats a disco version's row listed before it. */
+    @Test
+    fun anUnmarkedRowAsLongAsTheLinkBeatsAnEarlierDiscoRow() {
+        val link = MusicMetadata("Song", "Band", lengthMs = 449_000)
+        val disco = row("Song", "Band • Album (Disco Version) • 7:27", "disco000000")
+        val single = row("Song", "Band • Single • 7:29", "single00000")
+        assertEquals("single00000", opens(link, listOf(disco, single), emptyList(), ""))
+        assertEquals("single00000", opens(link, listOf(disco, single), emptyList(), null))
+        assertEquals("single00000", opens(link, listOf(single, disco), emptyList(), ""))
+        // An unmarked row 5 seconds off may be another cut: the first row opens, as main did.
+        assertEquals("disco000000", opens(link, listOf(disco, row("Song", "Band • Single • 7:34", "single00000")), emptyList(), ""))
+        // As near as the disco row, the unmarked one is the plain link's.
+        assertEquals("single00000", opens(link.copy(lengthMs = 448_000), listOf(disco, single), emptyList(), ""))
+        // A disco row nearer the link than the unmarked one is the link's.
+        assertEquals("disco000000", opens(link.copy(lengthMs = 447_000), listOf(disco, single), emptyList(), ""))
+        // With no length on the link, nothing says it's the disco cut: the unmarked row.
+        assertEquals("single00000", opens(link.copy(lengthMs = null), listOf(disco, single), emptyList(), ""))
+    }
+
+    /**
+     * Issue #1302: a row YouTube Music lists without a length fits the catalog's edition as long as the link by its take
+     * alone, so a live row is no studio edition's, in either order.
+     */
+    @Test
+    fun aRowWithNoLengthFitsTheLinkedEditionByItsTake() {
+        val editions = apple("Song", "Artist", 210_000, 11, "Album") + "," + apple("Song", "Artist", 300_000, 12, "Live at Budokan")
+        val live = row("Song", "Artist • Live at Budokan", "live0000000")
+        val studio = row("Song", "Artist • Greatest Hits", "studio00000")
+        val link = MusicMetadata("Song", "Artist", lengthMs = 210_000)
+        assertEquals("studio00000", opens(link, listOf(live, studio), emptyList(), editions))
+        assertEquals("studio00000", opens(link, listOf(studio, live), emptyList(), editions))
+    }
+
+    /** What YouTube Music has for [metadata], with the rows [songs] and Apple's search [appleResults], and whether it lasts. */
+    private fun looksFor(metadata: MusicMetadata, songs: List<String>, appleResults: String?): ExactMatcher.Match {
+        fake.requestedUrls.clear()
+        serve(songs, emptyList(), appleResults)
+        return runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.YOUTUBE_MUSIC, metadata) }
+    }
+
+    /**
+     * Issue #1302: a row named both ways, "歌 - Song", is the link's by the half that's its title, so it opens with no
+     * store's word on it: for now while Apple is down, and to last when Apple has no such song. Of two such rows, the
+     * unmarked one as long as the link beats a disco version's listed first, as among rows of the link's exact name.
+     */
+    @Test
+    fun aRowNamedBothWaysOpensWithNoStoresWordOnIt() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        val both = listOf(row("歌 - Song", "Artist • Album • 4:00", "both0000000"))
+        assertEquals(ExactMatcher.Match.Found(WATCH + "both0000000", lasting = false), looksFor(link, both, null))
+        assertEquals(ExactMatcher.Match.Found(WATCH + "both0000000", lasting = false), looksFor(link.copy(lengthMs = null), both, null))
+        assertEquals(ExactMatcher.Match.Found(WATCH + "both0000000"), looksFor(link, both, ""))
+        val disco = row("歌 - Song", "Band • Album (Disco Version) • 7:27", "disco000000")
+        val single = row("歌 - Song", "Band • Single • 7:29", "single00000")
+        val band = MusicMetadata("Song", "Band", lengthMs = 449_000)
+        assertEquals(ExactMatcher.Match.Found(WATCH + "single00000"), looksFor(band, listOf(disco, single), ""))
+        assertEquals(ExactMatcher.Match.Found(WATCH + "single00000", lasting = false), looksFor(band, listOf(disco, single), null))
+    }
+
+    /**
+     * Issue #1302: a live link's one live row among the rows of its name is the link's by the rows alone. No store is
+     * asked, so it opens the same, and to last, while Apple is down. The other row is the song's by its album's word,
+     * "Live Wire", or by a word no note marks, "Song Live".
+     */
+    @Test
+    fun aLiveLinksOneLiveRowOpensWithoutAskingAStore() {
+        val link = MusicMetadata("Song (Live)", "Artist", lengthMs = 240_000)
+        val byAlbum = listOf(row("Song", "Artist • Live Wire • 4:00", "other000000"), row("Song", "Artist • Live at Budokan • 4:00", "live0000000"))
+        val byName = listOf(row("Song Live", "Artist • Album • 4:00", "other000000"), row("Song (Live)", "Artist • Live at Budokan • 4:00", "live0000000"))
+        val cases = mapOf("by album" to byAlbum, "by album, live first" to byAlbum.reversed(), "by name" to byName, "by name, live first" to byName.reversed())
+        for ((case, rows) in cases) for (appleResults in listOf(null, "")) {
+            assertEquals("$case, Apple $appleResults", ExactMatcher.Match.Found(WATCH + "live0000000"), looksFor(link, rows, appleResults))
+            assertEquals("$case, Apple $appleResults", emptyList<String>(), fake.requestedUrls.filter { "music.youtube.com" !in it })
+        }
+    }
+
+    /**
+     * Issue #1302: a plain link as long as Apple's live edition, and not its studio one, is the live take's. Its live
+     * rows are the link's, though neither its title nor its album says live, and the one on Apple's live album opens,
+     * wherever it's listed. With none on that album, the first live row opens.
+     */
+    @Test
+    fun aPlainLinkAsLongAsApplesLiveEditionOpensALiveRow() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 300_000)
+        val editions = apple("Song", "Artist", 210_000, 11, "Album") + "," + apple("Song", "Artist", 300_000, 12, "Live at Budokan")
+        val budokan = row("Song", "Artist • Live at Budokan • 5:00", "budokan0000")
+        val tokyo = row("Song", "Artist • Live in Tokyo • 5:00", "tokyo000000")
+        val studio = row("Song", "Artist • Album • 3:30", "studio00000")
+        for (songs in listOf(listOf(tokyo, budokan, studio), listOf(budokan, tokyo, studio), listOf(studio, tokyo, budokan))) {
+            assertEquals("budokan0000", opens(link, songs, emptyList(), editions))
+        }
+        val osaka = row("Song", "Artist • Live in Osaka • 5:00", "osaka000000")
+        assertEquals("tokyo000000", opens(link, listOf(tokyo, osaka, studio), emptyList(), editions))
+    }
+
+    /**
+     * Issue #1302: an album with no name picks no row. A link whose album is blank, or Apple's one edition with no
+     * album, leaves the rows to the link's length: not a row that names no album either, nor one on an album named
+     * with a sign, "÷", which has no letter.
+     */
+    @Test
+    fun anAlbumWithNoNamePicksNoRow() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        val album = row("Song", "Artist • Album • 4:00", "album000000")
+        for (details in listOf("Artist • ÷ • 4:05", "Artist •   • 4:05", "Artist")) for (name in listOf("", " ")) {
+            val other = row("Song", details, "other000000")
+            for (rows in listOf(listOf(album, other), listOf(other, album))) {
+                assertEquals("'$name' beside $details", "album000000", opens(link.copy(album = name), rows, emptyList(), ""))
+            }
+        }
+        // Both rows as long as the link, 4 seconds apart: the first, as nothing tells them apart.
+        val first = row("Song", "Artist • Album • 3:58", "album000000")
+        val noAlbum = apple("Song", "Artist", 240_000, 11, "")
+        for (details in listOf("Artist • ÷ • 4:02", "Artist •   • 4:02")) {
+            val second = row("Song", details, "other000000")
+            assertEquals(details, "album000000", opens(link, listOf(first, second), emptyList(), noAlbum))
+            assertEquals(details, "other000000", opens(link, listOf(second, first), emptyList(), noAlbum))
+        }
+    }
+
+    /**
+     * An album named with signs alone, as "÷" is, is that album only: the link's "÷" picks the row on "÷", and none on
+     * "+", though neither name has a letter. Main opened the row on "+", 5 seconds off, over one as long as the link.
+     */
+    @Test
+    fun anAlbumNamedWithSignsIsNoOtherNamedWithSigns() {
+        val link = MusicMetadata("Song", "Artist", album = "÷", lengthMs = 240_000)
+        val plus = row("Song", "Artist • + • 4:05", "plus0000000")
+        val divide = row("Song", "Artist • ÷ • 4:05", "divide00000")
+        val hits = row("Song", "Artist • Hits • 4:00", "hits0000000")
+        assertEquals("hits0000000", opens(link, listOf(hits, plus), emptyList(), ""))
+        assertEquals("hits0000000", opens(link, listOf(plus, hits), emptyList(), ""))
+        for (rows in listOf(listOf(plus, divide), listOf(divide, plus), listOf(hits, divide), listOf(divide, hits))) {
+            assertEquals("divide00000", opens(link, rows, emptyList(), ""))
+        }
+        // Written with a space or without, or with a wide sign, it's one name.
+        val untitled = listOf(row("Song", "Artist • ? • 4:05", "question000"), row("Song", "Artist • () • 4:05", "untitled000"))
+        for (rows in listOf(untitled, untitled.reversed())) assertEquals("untitled000", opens(link.copy(album = "( )"), rows, emptyList(), ""))
+        for (rows in listOf(listOf(plus, divide), listOf(divide, plus))) assertEquals("plus0000000", opens(link.copy(album = "＋"), rows, emptyList(), ""))
+    }
+
+    /**
+     * Issue #1302: a result with nothing written on it is no one's. It opens nothing, alone or listed before the one
+     * asked for: not a song, an album or an artist.
+     */
+    @Test
+    fun aResultWithNothingWrittenOnItOpensNothing() {
+        fun unnamed(opens: String) = """{"musicResponsiveListItemRenderer":{$opens}}"""
+        fun browse(id: String) = """"navigationEndpoint":{"browseEndpoint":{"browseId":"$id"}}"""
+        val song = unnamed(""""playlistItemData":{"videoId":"unnamed0000"}""")
+        assertEquals(ExactMatcher.Match.Missing, looksFor(MusicMetadata("Song", "Artist", lengthMs = 240_000), listOf(song), ""))
+        assertEquals(ExactMatcher.Match.Missing, looksFor(MusicMetadata("Album", "Artist", ItemType.ALBUM), listOf(unnamed(browse("MPREb_none"))), ""))
+        val artist = JSONObject(row("Artist", "Artist • 1M monthly audience", "")).apply {
+            getJSONObject("musicResponsiveListItemRenderer").put("navigationEndpoint", JSONObject("{${browse("UC_artist")}}").getJSONObject("navigationEndpoint"))
+        }.toString()
+        assertEquals(ExactMatcher.Match.Found("https://music.youtube.com/channel/UC_artist"),
+            looksFor(MusicMetadata("Artist", "Artist", ItemType.ARTIST), listOf(unnamed(browse("UC_none")), artist), ""))
+    }
+
+    /**
+     * Issue #1302: Deezer's name proves no row on an album that says another version, as a karaoke album does. That row
+     * is as long as Deezer says the song is, and still stays out: the other row opens, 4 seconds off the link.
+     */
+    @Test
+    fun deezersNameProvesNoRowOnAnAlbumOfAnotherVersion() {
+        val songs = listOf(row("Song", "Artist • Karaoke Hits • 4:00", "karaoke0000"), row("Song", "Artist • Collection • 4:04", "collection0"))
+        val deezer = """[{"title":"Song","artist":{"id":1,"name":"Artist"},"album":{"title":""},"duration":240}]"""
+        assertEquals("collection0", opens(MusicMetadata("Song", "Artist", lengthMs = 240_000), songs, emptyList(), "", deezer))
+    }
+
+    /**
+     * Issue #1302: a row in another script is the link's song when its home store sells, under the row's name, a
+     * recording Apple has for the link. That's the one Apple names first, and each other edition as long as the link,
+     * or, where the link has no length, as long as that first one. An edition of another length is another recording,
+     * and one Apple doesn't have for the link is another song: neither proves the row.
+     */
+    @Test
+    fun anEditionAsLongAsTheLinkProvesARowInAnotherScript() {
+        val native = listOf(row("うた", "かしゅ • アルバム • 4:00", "native00000"))
+        val japan = apple("うた", "かしゅ", 240_000, 12, "シングル")
+        fun opensWith(link: MusicMetadata, us: String): String? {
+            fake.handler = { request: Request ->
+                val url = request.url
+                val term = url.queryParameter("term").orEmpty()
+                when {
+                    url.host == "itunes.apple.com" && url.encodedPath == "/search" && url.queryParameter("country") == "JP" && term.startsWith("うた") ->
+                        FakeSpotify.html(request, """{"results":[$japan]}""")
+                    url.host == "itunes.apple.com" && url.encodedPath == "/search" && term.startsWith("Song") -> FakeSpotify.html(request, """{"results":[$us]}""")
+                    url.host == "itunes.apple.com" -> FakeSpotify.html(request, """{"results":[]}""")
+                    url.host == "api.deezer.com" && url.encodedPath == "/search/artist" -> FakeSpotify.html(request, """{"data":[{"id":1,"name":"Artist"}]}""")
+                    url.host == "api.deezer.com" -> FakeSpotify.html(request, """{"data":[]}""")
+                    else -> FakeSpotify.html(request, page(if (FakeSpotify.bodyOf(request).contains(VIDEO_PARAMS)) emptyList() else native))
+                }
+            }
+            return runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.YOUTUBE_MUSIC, link) }?.removePrefix(WATCH)
+        }
+        val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        val single = apple("Song", "Artist", 240_000, 12, "Single")
+        // The album's take, 5:00, is the one Apple names first; the single is as long as the link.
+        assertEquals("native00000", opensWith(link, apple("Song", "Artist", 300_000, 11, "Album") + "," + single))
+        assertEquals(null, opensWith(link.copy(lengthMs = null), apple("Song", "Artist", 300_000, 11, "Album") + "," + single))
+        // No length on the link: the single is as long as the first.
+        assertEquals("native00000", opensWith(link.copy(lengthMs = null), apple("Song", "Artist", 240_000, 11, "Album") + "," + single))
+        // Apple has no recording 12 for the link.
+        assertEquals(null, opensWith(link, apple("Song", "Artist", 240_000, 11, "Album")))
+    }
+
+    /** The review of 415710769: what picks among rows nothing else tells apart must not pick against the link. */
+    @Test
+    fun anAlbumPicksNoRowAgainstTheLink() {
+        val link = MusicMetadata("Song", "Artist", lengthMs = 240_000)
+        // A link on a live album, named with its edition: the live rows are the link's, the studio row isn't.
+        val live = row("Song", "Artist • Live at X • 4:00", "live0000000")
+        val later = row("Song", "Artist • Live at X, Vol. 2 • 4:06", "later000000")
+        val studio = row("Song", "Artist • Album • 4:00", "album000000")
+        for (album in listOf("Live at X (Deluxe Edition)", "Live at X - Live")) {
+            assertEquals(album, "live0000000", opens(link.copy(album = album), listOf(live, studio), emptyList(), ""))
+            assertEquals(album, "live0000000", opens(link.copy(album = album), listOf(live, later, studio), emptyList(), null))
+        }
+        // The live album named with its remaster.
+        val hitsLive = row("Song", "Artist • Hits (Live) • 4:00", "hitslive000")
+        assertEquals("hitslive000", opens(link.copy(album = "Hits (Live) (2019 Remaster)"), listOf(hitsLive, studio), emptyList(), ""))
+        assertEquals("hitslive000", opens(link.copy(album = "Hits (Live) (2019 Remaster)"), listOf(studio, hitsLive), emptyList(), ""))
+        // Apple's album for the song picks no row 6 or 7 seconds off the link while another is as long as it.
+        val hits = row("Song", "Artist • Hits • 4:00", "hits0000000")
+        val longer = row("Song", "Artist • Album • 4:07", "longer00000")
+        assertEquals("hits0000000", opens(link, listOf(hits, longer), emptyList(), apple("Song", "Artist", 241_000, 11, "Album")))
+        assertEquals("hits0000000", opens(link, listOf(longer, hits), emptyList(), apple("Song", "Artist", 241_000, 11, "Album")))
+        // The link's own album does, as the row is the link's release, a few seconds off as it's shown.
+        assertEquals("longer00000", opens(link.copy(album = "Album"), listOf(longer, hits), emptyList(), ""))
+        assertEquals("longer00000", opens(link.copy(album = "Album"), listOf(hits, longer), emptyList(), ""))
+    }
+
+    /** The link's own length picks no live row while a studio row is as long as the link, and no video comes before a song. */
+    @Test
+    fun aLiveRowIsNotTheLinksWhenAStudioRowIsAsLongAsTheLink() {
+        val songs = listOf(row("Song (Live)", "Artist • Live at X • 4:00", "live0000000"), row("Song", "Artist • Song - Single • 3:30", "single00000"),
+            row("Song", "Artist • Greatest Hits • 4:05", "hits0000000"), row("Song", "Artist • Album (Deluxe Edition) • 4:00", "deluxe00000"))
+        val video = row("Artist - Song (Official Video)", "Artist • 10M views • 4:05", "video000000")
+        assertEquals("deluxe00000", opens(song, songs, emptyList(), null))
+        assertEquals("deluxe00000", opens(song, songs, listOf(video), ""))
+        assertEquals("deluxe00000", opens(song.copy(album = null), songs.reversed(), emptyList(), ""))
+    }
+
+    /** A row that credits a guest more is the guest's version: Deezer's name for the song proves the artist's own row. */
+    @Test
+    fun deezersNameProvesNoRowThatCreditsSomeoneMore() {
+        val songs = listOf(row("Song", "Artist • Album (Deluxe Edition) • 4:00", "deluxe00000"), row("Song", "Artist • Collection • 4:04", "collection0"),
+            row("Song", "Artist, Rapper • Song (Rapper Version) • 4:02", "rapper00000"), row("Song", "Artist • Album • 4:00", "album000000"))
+        val deezer = """[{"title":"Song","artist":{"id":1,"name":"Artist"},"album":{"title":""},"duration":240}]"""
+        assertEquals("deluxe00000", opens(MusicMetadata("Song", "Artist", lengthMs = 240_000), songs, emptyList(), "", deezer))
+    }
+
+    /** Rows named in another script: the link's album picks, also when it says its remaster and the row doesn't. */
+    @Test
+    fun theLinksAlbumPicksAmongRowsInAnotherScript() {
+        val native = "突然の贈りもの"
+        val studio = row(native, "大貫妙子 • Mignonne • 5:04", "studio00000")
+        val compilation = row(native, "大貫妙子 • Another Compilation • 5:04", "compilation")
+        val us = apple("Totsuzen No Okurimono", "Taeko Onuki", 304_000, 7, "Mignonne")
+        val jp = apple(native, "大貫妙子", 304_000, 7, "Mignonne")
+        for (album in listOf(null, "Mignonne", "Mignonne (2019 Remaster)")) for (length in listOf(304_000L, null)) {
+            for (rows in listOf(listOf(studio, compilation), listOf(compilation, studio))) {
+                fake.handler = { request: Request ->
+                    val url = request.url
+                    when {
+                        url.host == "itunes.apple.com" && url.encodedPath == "/search" -> FakeSpotify.html(request, """{"results":[$us]}""")
+                        url.host == "itunes.apple.com" -> FakeSpotify.html(request, """{"results":[${jp.takeIf { url.queryParameter("country") == "JP" }.orEmpty()}]}""")
+                        url.host == "api.deezer.com" -> FakeSpotify.html(request, """{"data":[]}""")
+                        else -> FakeSpotify.html(request, page(if (FakeSpotify.bodyOf(request).contains(VIDEO_PARAMS)) emptyList() else rows))
+                    }
+                }
+                val link = MusicMetadata("Totsuzen No Okurimono", "Taeko Onuki", album = album, lengthMs = length)
+                val opened = runBlocking { ExactMatcher(fake.client(), "US").find(MusicService.YOUTUBE_MUSIC, link) }?.removePrefix(WATCH)
+                assertEquals("album $album, length $length", "studio00000", opened)
+            }
+        }
+    }
+
+    /**
+     * No answer from MusicBrainz leaves the native name unproved: never the concert take, and nothing lasting. The row on
+     * the one album Apple has the song on opens meanwhile, wherever it's listed; with Apple down too, it's retried.
+     */
+    @Test
+    fun aNativeArtistWithNoAliasAnswerIsNotTheConcertTake() {
+        val listed = listOf(row("突然の贈りもの - Totsuzen No Okurimono", "Taeko Onuki • Symphonic Concert 2016 • 5:02", "concert0000"),
+            row("突然の贈りもの - Totsuzen No Okurimono", "Taeko Onuki • Mignonne • 5:05", "studio00000"))
+        val apple = """{"trackId":7,"trackName":"Totsuzen No Okurimono","artistName":"Taeko Onuki","trackTimeMillis":304293,"collectionName":"Mignonne"}"""
+        val deezer = """[{"title":"Totsuzen No Okurimono","artist":{"id":1,"name":"Taeko Onuki"},"album":{"title":"Mignonne"},"duration":304}]"""
+        for (appleUp in listOf(true, false)) for (songs in listOf(listed, listed.reversed())) {
+            serve(songs, emptyList(), apple.takeIf { appleUp }, deezer, artist = "Taeko Onuki")
+            val match = runBlocking { ExactMatcher(fake.client(), "US").lookFor(MusicService.YOUTUBE_MUSIC,
+                MusicMetadata("Totsuzen No Okurimono", "大貫妙子", lengthMs = 304_293)) }
+            val studio = ExactMatcher.Match.Found(WATCH + "studio00000", lasting = false)
+            assertEquals("Apple up: $appleUp", if (appleUp) studio else ExactMatcher.Match.Failed, match)
+        }
+    }
+
+    /** The real MusicBrainz client, with its 1.1 s gap: asked just before, its answer still comes in time. */
+    @Test
+    fun theArtistsOtherNameWaitsOutMusicBrainzsGap() = runBlocking {
+        val concert = row("突然の贈りもの - Totsuzen No Okurimono", "Taeko Onuki • Symphonic Concert 2016 • 5:02", "concert0000")
+        val studio = row("突然の贈りもの - Totsuzen No Okurimono", "Taeko Onuki • Mignonne • 5:05", "studio00000")
+        val apple = """{"trackId":7,"trackName":"Totsuzen No Okurimono","artistName":"Taeko Onuki","trackTimeMillis":304293,"collectionName":"Mignonne"}"""
+        val track = """[{"title":"Totsuzen No Okurimono","artist":{"id":1,"name":"Taeko Onuki"},"album":{"title":"Mignonne"},"duration":304}]"""
+        for (appleUp in listOf(true, false)) {
+            for (askedJustBefore in listOf(false, true)) {
+                serve(listOf(concert, studio), emptyList(), apple.takeIf { appleUp }, track, artist = "Taeko Onuki")
+                val answer = fake.handler
+                fake.handler = { request ->
+                    if (request.url.host == "musicbrainz.org") {
+                        FakeSpotify.html(request, """{"artists":[{"id":"a1","name":"大貫妙子","aliases":[{"name":"Taeko Onuki","type":"Artist name"}]}]}""")
+                    } else answer(request)
+                }
+                val brainz = MusicBrainz(fake.client(), "1", LookupCache(File(folder.newFolder(), "mb.json"), Dispatchers.Unconfined),
+                    MusicBrainz.Turn(), Dispatchers.Unconfined, MusicBrainz.ASK_GAP_MS)
+                // Another lookup of the app, as a Spotify artist's or a song's year, just before.
+                if (askedJustBefore) brainz.artistAliases("Someone Else")
+                val matcher = ExactMatcher(fake.client(), "US", artistAliases = brainz.matcherArtistAliases)
+                val match = matcher.lookFor(MusicService.YOUTUBE_MUSIC, MusicMetadata("Totsuzen No Okurimono", "大貫妙子", lengthMs = 304_293))
+                assertEquals("Apple up: $appleUp, asked just before: $askedJustBefore", WATCH + "studio00000", (match as ExactMatcher.Match.Found).url)
+            }
+        }
+    }
+
+    private companion object {
+        const val WATCH = "https://music.youtube.com/watch?v="
+        const val VIDEO_PARAMS = "EgWKAQIQAWoKEAoQAxAEEAkQBQ=="
+    }
+}

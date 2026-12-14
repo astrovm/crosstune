@@ -1,0 +1,55 @@
+{
+  "data": [
+    {
+      "id": 3353,
+      "name": "Yello",
+      "nb_fan": 46509
+    },
+    {
+      "id": 175,
+      "name": "Eurythmics",
+      "nb_fan": 836700
+    },
+    {
+      "id": 15772,
+      "name": "Bronski Beat",
+      "nb_fan": 198884
+    },
+    {
+      "id": 1668,
+      "name": "Soft Cell",
+      "nb_fan": 365840
+    },
+    {
+      "id": 1184,
+      "name": "Yellowcard",
+      "nb_fan": 225863
+    },
+    {
+      "id": 410734,
+      "name": "Yelawolf",
+      "nb_fan": 227942
+    },
+    {
+      "id": 99005492,
+      "name": "Yello",
+      "nb_fan": 20
+    },
+    {
+      "id": 72290522,
+      "name": "Yello",
+      "nb_fan": 26
+    },
+    {
+      "id": 926,
+      "name": "Kraftwerk",
+      "nb_fan": 275075
+    },
+    {
+      "id": 11176080,
+      "name": "Yellow Days",
+      "nb_fan": 31193
+    }
+  ],
+  "total": 10
+}

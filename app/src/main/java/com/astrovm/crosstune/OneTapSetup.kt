@@ -4,6 +4,7 @@ import android.app.AlarmManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Build
+import java.io.InputStream
 
 /** A shell with adb's powers, which can do what otherwise only the user can in Android's settings. */
 internal interface Shell {
@@ -21,6 +22,13 @@ internal interface Shell {
 
     /** Runs [command]; whether it worked. */
     suspend fun run(command: List<String>): Boolean
+}
+
+/** Reads to the end, keeping none of it. */
+internal fun InputStream.drain() {
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var read = 0
+    while (read != -1) read = read(buffer)
 }
 
 /**

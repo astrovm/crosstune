@@ -7,6 +7,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Shape
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.onSubscription
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
@@ -25,6 +28,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -37,14 +41,20 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Density
+import kotlin.math.ceil
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
@@ -60,7 +70,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.border
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -68,10 +77,10 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
@@ -83,7 +92,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.dp
 
 internal const val ARTWORK_TAG = "artwork"
@@ -115,6 +126,31 @@ internal fun CastButton(state: UiState, onClick: () -> Unit, modifier: Modifier 
 
 @Composable
 internal fun castDescription(to: String?) = if (to != null) stringResource(R.string.casting_to_tv, to) else stringResource(R.string.cast_to_tv)
+
+@Composable
+internal fun BackButton(onBack: () -> Unit) = IconButton(onClick = onBack) {
+    AppIcon(R.drawable.ic_arrow_back, contentDescription = stringResource(R.string.back_button))
+}
+
+internal fun TextStyle.scaled(scale: Float): TextStyle = copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
+
+/** Row swiped away to remove, revealing its red background only once dragged. */
+@Composable
+internal fun SwipeToRemoveRow(
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit
+) {
+    val swipe = rememberSwipeToDismissBoxState()
+    SwipeToDismissBox(
+        state = swipe,
+        onDismiss = { onDismiss() },
+        // Only while it's swiped, so its color never shows at a resting row's rounded edge.
+        backgroundContent = { if (swipe.dismissDirection != SwipeToDismissBoxValue.Settled) RemoveBackground(swipe.dismissDirection) },
+        modifier = modifier.clip(MaterialTheme.shapes.medium),
+        content = content
+    )
+}
 
 /** That the phone can't reach the internet, in the error color: a state, not a button. */
 @Composable
@@ -270,6 +306,9 @@ internal interface Covers {
     fun cover(url: String): ImageBitmap?
     fun color(url: String): Color?
     fun keepColor(url: String, color: Color)
+
+    /** The address of each cover whose picture changed on the server and was fetched again, as it happens. */
+    val refreshed: SharedFlow<String>
 }
 
 internal val LocalCovers = staticCompositionLocalOf<Covers?> { null }
@@ -281,7 +320,9 @@ internal val LocalCovers = staticCompositionLocalOf<Covers?> { null }
 @Composable
 internal fun CoverArt(url: String?, load: suspend (String) -> ImageBitmap?, size: Dp, modifier: Modifier = Modifier) {
     val covers = LocalCovers.current
-    val image by produceState(initialValue = url?.let { covers?.cover(it) }, url) { value = url?.let { load(it) } }
+    val image by produceState(initialValue = url?.let { covers?.cover(it) }, url) {
+        covers.showAndAgain(url) { value = url?.let { load(it) } }
+    }
     val alpha by animateFloatAsState(targetValue = if (image != null) 1f else 0f, label = "cover")
     Surface(
         modifier = modifier.size(size),
@@ -314,6 +355,15 @@ internal fun CoverArt(url: String?, load: suspend (String) -> ImageBitmap?, size
 }
 
 /**
+ * Shows [url]'s cover now, and again each time the loader fetches it again because it changed. It listens
+ * before it shows, so a picture that comes meanwhile is not missed.
+ */
+private suspend fun Covers?.showAndAgain(url: String?, show: suspend () -> Unit) {
+    if (this == null) return show()
+    refreshed.onSubscription { show() }.filter { it == url }.collect { show() }
+}
+
+/**
  * The color a cover leans to, for the glow behind it and the lyrics' backdrop: its average,
  * brightened so a dark cover still tints, or null until it's loaded or when there's none.
  */
@@ -321,13 +371,16 @@ internal fun CoverArt(url: String?, load: suspend (String) -> ImageBitmap?, size
 internal fun coverColor(url: String?, load: suspend (String) -> ImageBitmap?): Color? {
     val covers = LocalCovers.current
     val color by produceState(initialValue = url?.let { covers?.color(it) }, url) {
-        value = url?.let { cover ->
-            load(cover)?.let { image ->
-                // Off the main thread: scaling a whole cover down takes a frame or two.
-                val pixel = withContext(Dispatchers.Default) { Bitmap.createScaledBitmap(image.asAndroidBitmap(), 1, 1, true).getPixel(0, 0) }
-                val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(pixel, it) }
-                Color.hsv(hsv[0], hsv[1].coerceIn(0.35f, 0.9f), hsv[2].coerceIn(0.55f, 0.95f))
-            }?.also { covers?.keepColor(cover, it) }
+        // Again when the picture's fetched again, for the color it leans to now.
+        covers.showAndAgain(url) {
+            value = url?.let { cover ->
+                load(cover)?.let { image ->
+                    // Off the main thread: scaling a whole cover down takes a frame or two.
+                    val pixel = withContext(Dispatchers.Default) { Bitmap.createScaledBitmap(image.asAndroidBitmap(), 1, 1, true).getPixel(0, 0) }
+                    val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(pixel, it) }
+                    Color.hsv(hsv[0], hsv[1].coerceIn(0.35f, 0.9f), hsv[2].coerceIn(0.55f, 0.95f))
+                }?.also { covers?.keepColor(cover, it) }
+            }
         }
     }
     return color
@@ -422,15 +475,7 @@ internal fun Modifier.slidesSideways(): Modifier {
     return this
         .onFocusChanged { focused = it.hasFocus }
         .then(if (focused) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, MaterialTheme.shapes.small) else Modifier)
-        .onPreviewKeyEvent { event ->
-            val direction = when (event.key) {
-                Key.DirectionUp -> FocusDirection.Up
-                Key.DirectionDown -> FocusDirection.Down
-                else -> return@onPreviewKeyEvent false
-            }
-            if (event.type == KeyEventType.KeyDown) focus.moveFocus(direction)
-            true
-        }
+        .upAndDownLeave(focus)
 }
 
 /** A tick by the choice picked in a menu, so it's clear which it is without its color; nothing by the others. */
@@ -446,7 +491,8 @@ internal const val PICKED_TAG = "picked"
 @Composable
 internal fun PickedChoice(text: String, picked: Boolean, onClick: () -> Unit, icon: (@Composable () -> Unit)? = null) {
     DropdownMenuItem(
-        text = { Text(text) },
+        // Room above and below, so two choices that each wrap at a large font don't run into one block of text.
+        text = { Text(text, modifier = Modifier.padding(vertical = 8.dp)) },
         leadingIcon = icon,
         trailingIcon = { PickedMark(picked) },
         modifier = Modifier.semantics { selected = picked },
@@ -501,3 +547,35 @@ internal fun rememberRowButtonFocus(): RowButtonFocus = remember { RowButtonFocu
  * ripple the ring is square, and the clip cuts its corners off.
  */
 internal fun focusRing(shape: Shape): IndicationNodeFactory = ripple(focusRingShape = shape)
+
+/**
+ * How far in from a clickable's edge its focus ring reaches: Material's `RippleDefaults.InsetFocusRingThemeConfiguration`,
+ * the one the theme sets, draws an outer stroke 2 dp wide at the edge and an inner one 3 dp wide, 1 dp in. It draws inside the clickable, over what's there.
+ */
+internal val FOCUS_RING_ROOM = 4.dp
+
+/**
+ * The pixels a focus ring takes of [by]: Material draws it with float pixels, 4 dp of them at a density of 1.33 being 5.33, so
+ * the room for it is rounded up, not to the nearest, or the ring's last pixel would lie on what's in the row.
+ */
+internal fun Density.ringRoomPx(by: Dp = FOCUS_RING_ROOM): Int = ceil(by.toPx()).toInt().coerceAtLeast(0)
+
+/**
+ * A row's way to leave its focus ring room without moving its content: [row], the row's own touch area and look, reaches [by] beyond
+ * the room it's given at both sides, into the padding of the card around it, so the clickable in it is that much wider, and the row
+ * then pads its content back in by the same. The ring lies in that padding then, and what's in the row stays where it was. Both are the
+ * same pixels, [ringRoomPx], which is what keeps them together. A reach of nothing, or less, leaves the row as it is.
+ */
+internal fun Modifier.ringRoom(by: Dp = FOCUS_RING_ROOM, row: Modifier.() -> Modifier): Modifier = reachingBy(by).row().paddedBy(by)
+
+private fun Modifier.reachingBy(by: Dp): Modifier = layout { measurable, constraints ->
+    val room = ringRoomPx(by)
+    val placeable = measurable.measure(constraints.offset(horizontal = room * 2))
+    layout((placeable.width - room * 2).coerceAtLeast(0), placeable.height) { placeable.place(-room, 0) }
+}
+
+private fun Modifier.paddedBy(by: Dp): Modifier = layout { measurable, constraints ->
+    val room = ringRoomPx(by)
+    val placeable = measurable.measure(constraints.offset(horizontal = -room * 2))
+    layout(placeable.width + room * 2, placeable.height) { placeable.place(room, 0) }
+}

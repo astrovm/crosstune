@@ -91,6 +91,7 @@ class FlashcardsTest {
 
     @Before
     fun setUp() {
+        FakeDomainVerification.absent(app)
         MainActivity.httpClientFactory = { fake.client() }
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
@@ -111,7 +112,7 @@ class FlashcardsTest {
         MainActivity.httpClientFactory = ::httpClient
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.lyricsBusyPauseMs = LYRICS_BUSY_PAUSE_MS
         MainActivity.linePlayerFactory = realLinePlayer
         MainActivity.phoneFactory = realPhone
@@ -258,7 +259,7 @@ class FlashcardsTest {
             lyrics.put("16\u0000${RecordingKey.of(song)}", """{"words":"雨が降る\n${text}かな","lines":[[1000,"雨が降る"],[2000,"$text"]]}""")
             val key = "oldcounters|band|${lines.hashCode()}"
             sung.put("utaten|3|$key", """[[1,"都会","まち"]]""")
-            sung.put("utaten|4|$key", "[]")
+            sung.put("utaten|${SungReadings.CACHE_VERSION}|$key", "[]")
             answers.put("readings|old-model|${song.title}|Band|${lines.hashCode()}", """[{"line":2,"kanji":"存在","reading":"こと"}]""")
             answers.put("readings|bad-model|${song.title}|Band|${lines.hashCode()}", "bad cache entry")
             answers.put("readings|other-model|${song.title}|Other Band|${lines.hashCode()}", """[{"line":2,"kanji":"存在","reading":"もの"}]""")
@@ -1224,14 +1225,19 @@ class FlashcardsTest {
         saved(
             """{"text":"Moon","translation":"Luna","title":"Demo","artist":"Band","box":2,"due":$later}""",
             """{"text":"Elsewhere","translation":"Otro lado","title":"Other","artist":"Band"}""",
-            """{"text":"Stars","translation":"Estrellas","title":"Demo","artist":"Band","box":2,"due":$later}"""
+            """{"text":"Stars","translation":"Estrellas","title":"Demo","artist":"Band","box":2,"due":$later,"artwork":"$DEMO_COVER"}"""
         )
         launch()
+        assertFalse(DEMO_COVER in fake.requestedUrls)
         click(practiceDue(1))
         // Every song's due at once, then each song, those with most due first.
         assertTrue(shown(string(R.string.practice_all_songs)) && shown("Other") && shown("Demo"))
         val rows = composeRule.onAllNodes(hasClickAction() and (hasText("Other") or hasText("Demo"))).fetchSemanticsNodes()
         assertEquals(listOf("Other", "Demo"), rows.map { it.config[SemanticsProperties.Text].first().text })
+        // Each with its singer and the cover of whichever of its lines has one; a count only when some are due.
+        assertTrue(rows.all { "Band" in it.config[SemanticsProperties.Text].map { text -> text.text } })
+        waitUntil { DEMO_COVER in fake.requestedUrls }
+        assertFalse(shown(string(R.string.practice_due, 0)))
         // A song on its own: all of it, none due.
         click("Demo")
         waitUntil { model().uiState.practice != null }
@@ -1381,20 +1387,25 @@ class FlashcardsTest {
     fun linesKeptBeforeTheyCouldBeTimedAreTimedOnceTheirWordsShow() {
         saved(
             """{"text":"Stars","translation":"Estrellas","title":"Demo","artist":"Band"}""",
+            """{"text":"la","title":"Demo","artist":"Band","line":"La la la"}""",
             """{"text":"sky","translation":"cielo","title":"Demo","artist":"Band","line":"Night sky"}""",
             """{"text":"Not sung","translation":"No cantada","title":"Demo","artist":"Band"}"""
         )
         wordsOfDemo()
+        waitUntil { savedLine("Stars").timed && savedLine("la").timed }
         assertEquals(10_000L to 20_000L, savedLine("Stars").let { it.startMs to it.endMs })
         assertEquals(20_000L, savedLine("Stars").nextMs)
         // A word, by the line it's sung in.
-        assertEquals(0L, savedLine("sky").startMs)
+        assertEquals(30_000L, savedLine("la").startMs)
+        // An old word card with neither a time nor an occurrence can't pick between two copies.
+        assertNull(savedLine("sky").startMs)
         assertFalse(savedLine("Not sung").timed)
     }
 
     private companion object {
         const val TIMEOUT_MS = 5_000L
         const val STEP_MS = 50L
+        const val DEMO_COVER = "https://img.example/demo.jpg"
         const val WORDS = """[{"trackName":"Demo","artistName":"Band","plainLyrics":"Night sky\nStars\nNight sky\nLa la la\nMoon",""" +
             """"syncedLyrics":"[00:00.00] Night sky\n[00:10.00] Stars\n[00:20.00] Night sky\n[00:30.00] La la la\n[00:40.00] Moon"}]"""
     }

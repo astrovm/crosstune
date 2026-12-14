@@ -1,0 +1,75 @@
+{
+ "resultCount": 8,
+ "results": [
+  {
+   "wrapperType": "artist",
+   "artistType": "Artist",
+   "artistName": "Fake-Label",
+   "artistLinkUrl": "https://music.apple.com/us/artist/fake-label/1000?uo=4",
+   "artistId": 1000,
+   "primaryGenreName": "Classical",
+   "primaryGenreId": 5
+  },
+  {
+   "wrapperType": "artist",
+   "artistType": "Artist",
+   "artistName": "Fake Label",
+   "artistLinkUrl": "https://music.apple.com/us/artist/fake-label/1001?uo=4",
+   "artistId": 1001,
+   "primaryGenreName": "Hip-Hop/Rap",
+   "primaryGenreId": 18
+  },
+  {
+   "wrapperType": "artist",
+   "artistType": "Artist",
+   "artistName": "Fake Label",
+   "artistLinkUrl": "https://music.apple.com/us/artist/fake-label/1002?uo=4",
+   "artistId": 1002,
+   "primaryGenreName": "Singer/Songwriter",
+   "primaryGenreId": 10
+  },
+  {
+   "wrapperType": "artist",
+   "artistType": "Artist",
+   "artistName": "Other Voice",
+   "artistLinkUrl": "https://music.apple.com/us/artist/other-voice/1003?uo=4",
+   "artistId": 1003,
+   "primaryGenreName": "Comedy",
+   "primaryGenreId": 3
+  },
+  {
+   "wrapperType": "artist",
+   "artistType": "Artist",
+   "artistName": "Fake-Label",
+   "artistLinkUrl": "https://music.apple.com/us/artist/fake-label/1004?uo=4",
+   "artistId": 1004,
+   "primaryGenreName": "Electronic",
+   "primaryGenreId": 7
+  },
+  {
+   "wrapperType": "artist",
+   "artistType": "Artist",
+   "artistName": "Fake-Bone Label",
+   "artistLinkUrl": "https://music.apple.com/us/artist/fake-bone-label/1005?uo=4",
+   "artistId": 1005,
+   "primaryGenreName": "Hip-Hop/Rap",
+   "primaryGenreId": 18
+  },
+  {
+   "wrapperType": "artist",
+   "artistType": "Artist",
+   "artistName": "Hill Fake-Label",
+   "artistLinkUrl": "https://music.apple.com/us/artist/hill-fake-label/1006?uo=4",
+   "artistId": 1006,
+   "primaryGenreName": "Children's Music",
+   "primaryGenreId": 4
+  },
+  {
+   "wrapperType": "artist",
+   "artistType": "Artist",
+   "artistName": "Fake-POP Label : Reimagined",
+   "artistLinkUrl": "https://music.apple.com/us/artist/fake-pop-label-reimagined/1007?uo=4",
+   "artistId": 1007
+  }
+ ]
+}

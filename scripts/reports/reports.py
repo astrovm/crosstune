@@ -268,8 +268,9 @@ def now_found(report):
     if kind != "found":
         return kind
     chords = report.get("chords", {})
-    timed = len(lyrics.get("lines") or [])
-    said = f"found on {lyrics.get('source')}, {timed} timed lines"
+    timed = lyrics.get("timedLines", len(lyrics.get("lines") or []))
+    line = "line" if timed == 1 else "lines"
+    said = f"found on {lyrics.get('source')}, {timed} timed {line}"
     if chords.get("kind") == "found":
         return f"{said}; chords on {chords.get('site')}: {chords.get('url')}"
     return f"{said}; chords: {chords.get('kind', report.get('chordsError', '?'))}"

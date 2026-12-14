@@ -35,8 +35,6 @@ internal data class UiState(
      * in Crosstune's player; opening straight in an app, whether the song itself opens there, or a search.
      */
     val playRightAway: Boolean = true,
-    /** Drops tracking parameters from links Crosstune opens, copies or shares. */
-    val cleanLinks: Boolean = true,
     /** The songs, albums and playlists kept for offline, and how much they take, about. */
     val keptOffline: List<KeptOffline> = emptyList(),
     val offlineUsedBytes: Long = 0,
@@ -44,8 +42,6 @@ internal data class UiState(
     val offlineSpaceMb: Int = MainViewModel.OFFLINE_SPACE_MB,
     /** Whether a song kept for offline is liked in the music app that plays it, so the app downloads it too. */
     val offlineLikes: Boolean = true,
-    /** Whether the share sheet offers "Open in" an app; Android shows those for any shared text. */
-    val shareSheetApps: Boolean = true,
     /** Whether the screen's turned on at a list song's end, so Spotify plays the next. */
     val wakesForNextSong: Boolean = false,
     /** Whether the phone has no PIN, pattern or password, the only phones where [wakesForNextSong] works. */
@@ -61,6 +57,8 @@ internal data class UiState(
     val pickerHides: MusicService? = null,
     /** What a song's lyrics are being fetched for, or null when they aren't shown. */
     val lyricsFor: MusicMetadata? = null,
+    /** The music app's cover, if it arrived after the words opened. */
+    val lyricsPlaybackCover: String? = null,
     /** The words fetched, empty while they're on the way or when the service has none. */
     val lyrics: String = "",
     /** Set while the words are being fetched. */
@@ -239,12 +237,8 @@ internal data class UiState(
      * instead of all of Crosstune; cleared once the user has something to do here.
      */
     val handingOff: Boolean = false,
-    /** Set right after history is cleared, or one item removed, while it can still be brought back. */
-    val canUndoClearHistory: Boolean = false,
-    /** Whether what can be undone is one item removed rather than all of it cleared. */
-    val removedOneFromHistory: Boolean = false,
-    /** Counts removals and clears, so each one offers its own undo even while the last offer shows. */
-    val historyUndoId: Int = 0,
+    /** The most recent removal, only while the offer to undo it is on screen. */
+    val historyUndo: HistoryUndo? = null,
     /** Set for every link from another app until the screen has left settings, even for a repeated link. */
     val leaveSettings: Boolean = false
 ) {
@@ -312,7 +306,7 @@ internal data class UiState(
 
     /** Whether the share sheet's top row offers Crosstune's entries; Android shows them for any shared text. */
     val shareSheetEntries: Boolean
-        get() = hasDefault && shareSheetApps
+        get() = hasDefault
 
     /** Nothing shown, looked up or gone wrong: the main screen with just its field. */
     val idle: Boolean
@@ -341,12 +335,23 @@ internal data class UiState(
      * SoundCloud, as opposed to an app Crosstune can't search, which may well have it.
      */
     val resultMissing: Boolean
-        get() = result != null && destinationUrls[resultDestination]?.let { !it.exact && it.matchingEnabled } == true &&
+        get() = result != null && destinationUrls[resultDestination]?.missed == true &&
             resultDestination.matchService?.let { canBeMissing(it, result) } == true
 
     /** A one-time choice takes precedence over the source rule and global default. */
     val resultDestination: Destination
         get() = selectedDestination ?: link?.let(::ruleFor) ?: defaultDestination
+
+    /** What Copy and Share can give, once this result has a link for the destination. */
+    fun destinationUrl(): String? {
+        val destination = resultDestination
+        link?.takeIf { it.service != null && destination.matchService == it.service }?.let { return destination.adapt(it.url) }
+        // YouTube and YouTube Music play the same videos, so one is shared as itself in the other.
+        link?.takeIf { result?.type == ItemType.TRACK }?.youtubeVideoOn(destination.matchService)?.let { return destination.adapt(it) }
+        // A missing song is shared where it is, unless searching anyway was picked.
+        link?.takeIf { resultMissing && notFoundAction != NotFoundAction.SEARCH && it.service != null }?.let { return it.url }
+        return destinationUrls[destination]?.url?.let(TrackingLinks::clean)
+    }
 
     /** Whether Crosstune is asking to report problems by itself. */
     val reportOffer: Boolean get() = reportOfferFor.isNotEmpty()
@@ -382,14 +387,8 @@ internal const val LINES_EARLY_MS = 400L
 /** How far ahead of the voice a line can be set to light, from on the voice to a second and a half before. */
 internal val LINES_EARLY_STEPS = (0L..1500L step 100L).toList()
 
-/** How long before it's lit the line coming next brightens once switched on, as it did before it could be set. */
-internal const val NEXT_LINE_AHEAD_MS = 1000L
-
-/** How long before it's lit the line coming next brightens unless set otherwise: enough to see where the eyes go next. */
+/** How long before it's lit the line coming next brightens: enough to see where the eyes go next. */
 internal const val NEXT_LINE_AHEAD_DEFAULT_MS = 600L
-
-/** How long before it's lit the line coming next can be set to brighten: not at all, or half a second to three. */
-internal val NEXT_LINE_AHEAD_STEPS = listOf(0L) + (500L..3000L step 100L)
 
 /**
  * A [word] and its [meaning], once found; null while [looking], or when it [failed] or needs none.
@@ -455,7 +454,9 @@ internal data class PlayerState(
      */
     val songless: Boolean = false,
     val stationAppLabel: String? = null,
-    val session: Int? = null
+    val session: Int? = null,
+    /** Until when the words that closed to it, as its app went on to what names no song, come back with the app's next song. */
+    val wordsBackUntilMs: Long? = null
 ) {
     val stationOnly: Boolean get() = stationAppLabel != null
 
@@ -666,3 +667,12 @@ internal enum class ReportStatus { SENDING, SENT, FAILED, RATE_LIMITED }
 
 /** The speech model, offered to be fetched by hand: [MISSING], [FETCHING] it, or the fetch [FAILED]. */
 internal enum class ModelOffer { MISSING, FETCHING, FAILED }
+
+/** The words shown, line by line: the timed ones, or else the plain ones. */
+internal val UiState.wordLines: List<String> get() = linesShown(lyricLines, lyrics)
+
+/** The words of [lines], or of [lyrics] line by line while they have none, as when they aren't timed. */
+internal fun linesShown(lines: List<LyricLine>, lyrics: String): List<String> = lines.map { it.text }.ifEmpty { lyrics.lines() }
+
+/** Each removal gets its own identity so even a second swipe restarts the undo offer. */
+internal class HistoryUndo(val previous: List<HistoryEntry>, val removedOne: Boolean)

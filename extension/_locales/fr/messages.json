@@ -13,5 +13,8 @@
   "lyricsOffline": { "message": "Tu es hors ligne" },
   "lyricsUnavailable": { "message": "Impossible de joindre les sites de paroles" },
   "lyricsRetry": { "message": "Réessayer" },
-  "lyricsSettings": { "message": "Réglages" }
+  "lyricsSettings": { "message": "Réglages" },
+  "lyricsTranslation": { "message": "Traduction" },
+  "lyricsTranslationFailed": { "message": "Impossible de traduire pour le moment." },
+  "lyricsLatin": { "message": "En lettres latines" }
 }

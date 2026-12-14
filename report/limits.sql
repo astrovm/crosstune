@@ -71,7 +71,8 @@ ON CONFLICT (key) DO UPDATE SET n = excluded.n;
 CREATE TABLE IF NOT EXISTS network_days (key TEXT PRIMARY KEY, day TEXT NOT NULL, n INTEGER NOT NULL) WITHOUT ROWID;
 
 -- How many reports were turned away each day ('2026-11-11', UTC), why and of what kind: 'network:user' (its network
--- sent its day's), 'day_full:user' (that kind's share of the day is in), 'kept_full:user' (that kind's share of the
+-- sent its day's), 'day_full:user' (that kind's share of the day is in, or, of what people send, all but the half
+-- kept for a network's first of the day, and its network sent one), 'kept_full:user' (that kind's share of the
 -- table is), and 'no_key' (the Worker has no NETWORK_KEY). reports.py's triage shows them. Counted up to 1000 a day
 -- for each, so a flood costs a write a refusal only until then.
 CREATE TABLE IF NOT EXISTS refusals (day TEXT NOT NULL, why TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, why)) WITHOUT ROWID;

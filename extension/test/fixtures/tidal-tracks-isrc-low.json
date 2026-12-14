@@ -1,0 +1,31 @@
+{
+  "limit": 100,
+  "offset": 0,
+  "totalNumberOfItems": 1,
+  "items": [
+    {
+      "id": 250211974,
+      "title": "Dance Song '97",
+      "version": null,
+      "duration": 210,
+      "popularity": 41,
+      "isrc": "QM24S2204917",
+      "artists": [
+        {
+          "id": 3592778,
+          "name": "Sleater-Kinney",
+          "type": "MAIN"
+        },
+        {
+          "id": 19151,
+          "name": "Low",
+          "type": "MAIN"
+        }
+      ],
+      "album": {
+        "id": 250211961,
+        "title": "Dig Me In: A Dig Me Out Covers Album"
+      }
+    }
+  ]
+}

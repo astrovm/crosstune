@@ -46,7 +46,7 @@ class FixStepsBigFontTest {
 
     private fun layoutOf(node: SemanticsNodeInteraction): TextLayoutResult {
         val layouts = mutableListOf<TextLayoutResult>()
-        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         return layouts.single()
     }
 
@@ -82,7 +82,7 @@ class FixStepsBigFontTest {
             for (index in texts.fetchSemanticsNodes().indices) {
                 val node = texts[index]
                 val layouts = mutableListOf<TextLayoutResult>()
-                node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
                 val layout = layouts.singleOrNull() ?: continue
                 val text = layout.layoutInput.text.text
                 // A picture's words have the picture's room, the page's others.

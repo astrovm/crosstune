@@ -240,6 +240,10 @@ class CheckTest(unittest.TestCase):
         lyrics = {"kind": "found", "source": "lrclib", "lines": [{}, {}]}
         self.assertEqual(reports.now_found({"lyrics": lyrics, "chords": {"kind": "none"}}), "found on lrclib, 2 timed lines; chords: none")
         self.assertEqual(
+            reports.now_found({"lyrics": {**lyrics, "timedLines": 1}, "chords": {"kind": "none"}}),
+            "found on lrclib, 1 timed line; chords: none",
+        )
+        self.assertEqual(
             reports.now_found({"lyrics": lyrics, "chords": {"kind": "found", "site": "UFRET", "url": "http://x"}}),
             "found on lrclib, 2 timed lines; chords on UFRET: http://x",
         )

@@ -1286,3 +1286,133 @@ regression now stops before its next command. All six signal/recipient cases
 still remove their temporary image, and all 68 runner tests pass. ShellCheck
 and Ruff pass. App sources and app tests remain unchanged. Final CI and review
 of this small signal propagation correction are pending.
+
+### Lines two whiles agree on, and Japanese phrases (Issues #928, #891, #918), 2026-11-30
+
+`untimed` and `untimed --again 12000` on 25 songs prepped again (8 Japanese, 3 Korean, 9 English, 3 Spanish,
+1 German, 1 French), against main at `120956a6`. "Wrong" is a line shown more than 1.0 s off at any time.
+Parts are by song ID, as `--part` has them: 12, 5 and 8 songs.
+
+| Try | Plays | Within 1.0 s | Off | > 3 s | > 10 s | Wrong |
+|---|---|---:|---:|---:|---:|---:|
+| Before PR #917 | two | 284 | 99 | 56 | 10 | 134 |
+| Main | one | 178 | 56 | 20 | 6 | 57 |
+| Main | two | 300 | 55 | 12 | 0 | 94 |
+| A line two whiles find within 500 ms of each other is put | one | 178 | 56 | 20 | 6 | 57 |
+| The same | two | 310 | 55 | 12 | 0 | 94 |
+| And a Japanese phrase heard as one word spread over the time it's sung | one | 190 | 47 | 11 | 4 | 48 |
+| The same | two | 311 | 55 | 5 | 0 | 88 |
+
+1. Issue #928: on two plays, 21 of the 39 lines main had right before PR #917 and leaves dark were dark as
+   `sure` found the line about as well elsewhere. Its margins don't tell those from wrong lines: it drops 34
+   right lines and 39 wrong ones. Two whiles, heard from different places, finding a line at the same place
+   are seldom both wrong. Summing such whiles' support instead was worse (296, 61 off, 15 over 3 s). How near
+   they have to agree, 500 ms to 1000 ms, and how far past the other place, 1.0 to 2.0 times: 500 ms gave the
+   most lines within 1.0 s without more off. Only whiles that overlap count, not one that starts where the last
+   ends, so one play doesn't change.
+2. Within 1.0 s per part on two plays, before PR #917, main, now: 204, 209, 216; 46, 61, 61; 34, 30, 34.
+3. Issues #891 and #918: 45 of the 55 lines off on two plays were Japanese, most 3 s to 5 s early. whisper
+   tiny hears a line, or a whole 20 s while, as one word, and each letter was put 280 ms after the one before.
+   A phrase of 5 or more letters now takes the time till the next word heard (or the while's end), 40 ms to
+   125 ms a Latin letter, 160 ms to 500 ms a syllable. Tried on two plays and one: 70 to 125 ms, 311 and 187
+   within 1.0 s; 40 to 125 ms, 312 and 192; 70 to 100 ms, 311 and 183; 50 to 110 ms, 310 and 190; 40 to 150 ms,
+   311 and 190. A while's last phrase held to 70 ms or 100 ms: 185 and 189 on one play.
+4. Every word of unspaced writing spread, not just phrases: the made-up lines (`synthetic`) lose up to 9 lines
+   in Japanese, Korean and Chinese (Japanese at 280 ms a syllable: 399 to 390 within 1.0 s), as a word heard
+   alone is spread over a rest or a word missed after it. From 5 letters, they don't change; from 8, 311 and 188.
+5. The phrase's pace for a line's letters before it, even when nothing was heard after the phrase: 312 and 192,
+   but a line found by a short word at a while's end then starts before the while (a test). Kept only when a
+   word was heard after the phrase.
+6. Only Japanese songs change. Those that lose lines within 1.0 s on two plays: K0sXE5_JhMg 3 to 1,
+   SaeY5sxStGM 3 to 2, ZRtdQ81jPUQ 46 to 44, by4SYYWlhEs 26 to 25; T_lC2O1oIew, VK4PJfTMawc and kdqJv6vu8FE
+   gain 2 or 3 each. Mostly a while's last phrase spread over the quiet after it. On one play, ZRtdQ81jPUQ
+   goes 29 to 33.
+7. Still over 10 s off on one play: HjOlnZ8aPdg line 48, kdqJv6vu8FE lines 21 and 22, qPU8mENUBXk line 32.
+8. A line two whiles agree on is still unsure where two whiles agree on another line at its place, as a line sung
+   with about the same words. Which other lines count, on two plays (within 1.0 s, and in the third part): none,
+   311 and 34; any within 500 ms, 307 and 31; the line skipped as before, 304 and 31; only lines the best chain
+   doesn't place, 309 and 32; only those heard by as many words, 309 and 33; not a copy with the same words, 308
+   and 32. Both of the last two: 311 and 34, kept. The lines lost were a copy of the line found at its place, and
+   a short line whose words are some of the line's, found inside it.
+9. Both plays are the same sound, so the model can mishear the one word two lines don't share the same way twice,
+   and the later line is put at the earlier's place (a made-up case; main puts neither). A line written before it
+   counts against it too when heard by one word fewer: 309 and 32, as the short line inside a longer one counts
+   then. When its written words are the same but for one, in its place: 311 and 34, kept. One play doesn't change.
+
+### Japanese phrases in timed lyrics (Issue #970), 2026-11-30
+
+`all` (the timed path, `SungWords.kt`) on the same 25 songs, against main at `d7915a9d`. A line is scored when the
+reference has it; 738 lines. "Early" is a line lit more than 0.5 s before it's sung.
+
+| Try | Within 0.3 s | Within 0.5 s | Dark | Early |
+|---|---:|---:|---:|---:|
+| Main | 152 | 314 | 62 | 299 |
+| A phrase of 5 or more letters spread till the next word heard | 169 | 345 | 62 | 245 |
+| The same, Korean left out | 173 | 345 | 62 | 245 |
+| The same, from 8 letters | 166 | 331 | 62 | 258 |
+| Spread only where lines are put (`linesMs`), not for the shift | 154 | 316 | 62 | 297 |
+| Spread, but letters guessed in a line timed a line at a time matched by their word's start | **165** | **327** | 62 | **258** |
+
+1. whisper.cpp hears a Japanese line as one word here too, and `SungAlignment` put each of its letters at the
+   word's start, so a line found inside it was lit at the phrase's start, seconds early. The phrase is now
+   spread as the untimed path spreads it (`SpokenWords.phraseLetterMs`), till the next word heard, 40 ms to
+   125 ms a Latin letter. The last word heard is spread 70 ms a letter, as nothing says how long it went on. The
+   rule takes Japanese and Chinese letters; no Chinese song is in the set (Issue #1386). With the 40 ms floor, a
+   phrase can be spread past the next word, so lines are looked for up to the latest letter, not the last word:
+   no change here.
+2. With Korean, a Korean song drops 16 to 12 lines within 0.3 s: Korean is written with spaces, so a word of 5
+   syllables is a long word, not a line. Left out, no Korean or other song changes, timed or untimed.
+3. The full spread loses the shift in `SingingTest.twoRecordedJapaneseHearingsConfirmTheSameShiftAfterReopening`,
+   a recorded hearing (9647 ms on main, none). A 7-letter phrase there is followed by 3.2 s with no word, and the
+   spread puts its last 4 letters past the next line's written start: the singer rested. `far` then finds 7 letters
+   within 500 ms of one place, one short of `MIN_GUESSED`. A slower top speed doesn't help: 40 ms to 70 ms a letter
+   gives no shift either. Matching the guessed letters by their word's start keeps the shift, and is kept.
+4. Most of the gain is in the shift: spread only where lines are put gives 316.
+5. Kept, the 8 Japanese songs: 30 to 43 within 0.3 s, 55 to 68 within 0.5 s, 143 to 102 early. Only 3 songs
+   change: ZRtdQ81jPUQ 16 to 37 within 0.5 s, VK4PJfTMawc 9 to 6 and by4SYYWlhEs 18 to 13. The full spread's 18
+   more lines, mostly kdqJv6vu8FE's (3 to 17), are Issue #1383.
+
+### Research: prompted hearing, forced alignment and a singing detector (Issues #890, #667, #669), 2026-11-30
+
+The same 25 songs. These scripts ran outside the repo, on what `untimed` and `prep` keep.
+
+1. Issue #890, the lines expected next as whisper's prompt. Each while was heard again with the 4 lines after
+   the last line main had put before it, from main's own rounds (so as the phone would have them), or by the
+   song's pace with none put. 512 whiles. Then `untimed --heard .prompt` with main's timing:
+
+   | Plays | Within 1.0 s | Off | > 3 s | > 10 s | Wrong |
+   |---|---:|---:|---:|---:|---:|
+   | one, main | 178 | 56 | 20 | 6 | 57 |
+   | one, prompted | 217 | 66 | 37 | 13 | 94 |
+   | two, main | 300 | 55 | 12 | 0 | 94 |
+   | two, prompted | 350 | 97 | 50 | 18 | 151 |
+
+   whisper hears the prompt's words where they aren't sung, so lines are lit wrong far more often. 14 of 25
+   songs gain and 9 lose; 4wOLVrGHiIU loses 14 lines within 1.0 s, FIlZFEsHn0Q loses all 7. A while took about 23 s of CPU
+   prompted, 20 s not, on one thread.
+2. Issue #667, forced alignment: openai-whisper tiny (the same 39M model, in PyTorch) held to each line and the
+   next in turn, scored by the mean log-probability of their words, then the 6 lines from the best aligned word
+   by word (cross-attention DTW). One play's whiles, 264 in all:
+
+   | | Within 0.3 s | Within 1.0 s | Off |
+   |---|---:|---:|---:|
+   | Forced alignment, each line where it's first put | 114 | 169 | 259 |
+   | App, one play | | 178 | 56 |
+
+   It finds the wrong lines: in only 78 of the 177 whiles with a line sung in them is its best line sung there.
+   Where the lines are right, the alignment is good: of 321 lines sung in the while they were put in, 212 are
+   within 1.0 s and 140 within 0.3 s, 0.38 s off in the middle. 2389 s of CPU for the 264 whiles, 9 s for each
+   20 s, on 2 threads of mr's x86 CPU, busy with other builds.
+3. Issue #669, Silero VAD v5 (a 2.3 MB ONNX model) on the 8 s stretches the app hears, as the phone hears them:
+   345 stretches with a line sung inside, 164 with no line within 12 s.
+
+   | Hears a voice when | Sung, heard as none | Not sung, heard as voice |
+   |---|---:|---:|
+   | whisper hears a word (now) | 45 | 65 |
+   | VAD hears a voice in 5% of the stretch or more | 237 | 22 |
+   | VAD hears a voice in half of it or more | 340 | 0 |
+   | whisper, or VAD in 5% of it | 35 | 75 |
+   | whisper, or VAD in 20% of it | 43 | 67 |
+
+   Made for speech, it hears little singing over music. With whisper, it trades a missed stretch for a false
+   one. 32 ms of CPU for each second of sound on mr; not timed on a phone, as it doesn't help.

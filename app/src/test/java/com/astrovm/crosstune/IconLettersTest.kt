@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -35,7 +36,7 @@ class IconLettersTest {
             }
         }
         val layouts = mutableListOf<TextLayoutResult>()
-        composeRule.onNodeWithText("Z", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        composeRule.onNodeWithText("Z", useUnmergedTree = true).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
         val input = layouts.single().layoutInput
         // Half the 20 dp tile, as at the usual font: a letter twice as big would fill it and more.
         val letter = with(input.density) { input.style.fontSize.toPx() }

@@ -1,0 +1,26 @@
+{
+  "limit": 100,
+  "offset": 0,
+  "totalNumberOfItems": 1,
+  "items": [
+    {
+      "id": 534099198,
+      "title": "Death On Two Legs",
+      "version": "Live, European Tour / 1979",
+      "duration": 212,
+      "popularity": 32,
+      "isrc": "GBCEG0100023",
+      "artists": [
+        {
+          "id": 8992,
+          "name": "Queen",
+          "type": "MAIN"
+        }
+      ],
+      "album": {
+        "id": 534099193,
+        "title": "Live Killers"
+      }
+    }
+  ]
+}

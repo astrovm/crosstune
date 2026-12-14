@@ -13,5 +13,8 @@
   "lyricsOffline": { "message": "Sei offline" },
   "lyricsUnavailable": { "message": "Impossibile raggiungere i siti dei testi" },
   "lyricsRetry": { "message": "Riprova" },
-  "lyricsSettings": { "message": "Impostazioni" }
+  "lyricsSettings": { "message": "Impostazioni" },
+  "lyricsTranslation": { "message": "Traduzione" },
+  "lyricsTranslationFailed": { "message": "Impossibile tradurre ora." },
+  "lyricsLatin": { "message": "In lettere latine" }
 }

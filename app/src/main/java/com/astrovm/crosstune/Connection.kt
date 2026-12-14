@@ -19,6 +19,21 @@ internal interface Connection {
 }
 
 /**
+ * The network in use now when it costs the user no data, e.g. Wi-Fi: where the checks on what's kept wait for,
+ * and what they're held to, so one that starts on Wi-Fi can't carry on over mobile data.
+ * With none in use it's none: Android says such a phone is metered, though Robolectric's answer is the other.
+ */
+internal fun Context.unmeteredNetwork(): Network? {
+    val connectivity = getSystemService(ConnectivityManager::class.java) ?: return null
+    val network = connectivity.activeNetwork ?: return null
+    // Asked of this very network, not of "the one in use": when the phone moves from mobile data to Wi-Fi in between, that's another.
+    return network.takeIf { connectivity.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) == true }
+}
+
+/** Whether the network in use now costs the user no data, see [unmeteredNetwork]: where the big downloads wait for. */
+internal fun Context.onUnmeteredNetwork(): Boolean = unmeteredNetwork() != null
+
+/**
  * Android's own word on it: online while it has a network meant to reach the internet. Not only once
  * Android has checked it does, as its check fails on some networks that work, e.g. where Google is out
  * of reach: there, every part would wait for the internet that's already there.

@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.content.SharedPreferences
+import android.icu.text.BreakIterator
 import android.net.Uri
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -64,6 +65,17 @@ internal sealed class Destination {
             return QUERY_PLACEHOLDER in template && !scheme.isNullOrBlank()
         }
     }
+}
+
+/**
+ * What a destination with no icon of its own shows instead: the first letter of [name] as it's seen, in
+ * capitals. A letter keeps the marks written after it, as ガ typed as カ and a dakuten, and an emoji made of
+ * several, as a flag or a family, stays whole. Android's own ICU tells where that letter ends, so the tests
+ * run the one each version of Android has.
+ */
+internal fun iconLetter(name: String): String {
+    val letters = BreakIterator.getCharacterInstance().apply { setText(name) }
+    return name.take(letters.following(0).coerceAtLeast(0)).uppercase()
 }
 
 /**

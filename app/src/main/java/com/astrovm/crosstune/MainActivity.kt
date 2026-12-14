@@ -21,7 +21,6 @@ import android.content.pm.PackageManager
 import android.content.pm.ShortcutManager
 import android.Manifest
 import androidx.glance.appwidget.updateAll
-import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -46,6 +45,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.Locale
@@ -69,22 +70,39 @@ class MainActivity : ComponentActivity() {
     /** Apps that name a song playing nearby, looked up again whenever the app comes back. */
     private var recognizers by mutableStateOf(emptyList<SongRecognizer>())
 
+    /** The launcher's and share sheet's shortcuts, set as Recent changes and again in a language picked since. */
+    private lateinit var shortcuts: AppShortcuts
+
+    /** The language this screen was made in, so returning to it after picking another inside a cover makes it again. */
+    private var language: String? = null
+
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory {
             initializer {
                 val client = httpClientFactory()
+                val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
                 // What songs kept offline need goes apart, where Android doesn't clear it to make room.
                 val caches = mutableListOf<LookupCache>()
                 fun cache(name: String, maxEntries: Int = LookupCache.MAX_ENTRIES) =
                     LookupCache(File(cacheDir, name), lookupDispatcher, maxEntries, pinnedFile = File(noBackupFilesDir, "$KEPT_OFFLINE_DIR/$name")).also(caches::add)
-                val artwork = ArtworkLoader(client, cacheDir = File(cacheDir, ARTWORK_DIR), keptDir = File(noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"))
+                // The widgets show Recent's covers: only one of those changing draws them, and changes in a row draw them once.
+                val redraws = widgetRedraws(applicationContext, CoroutineScope(SupervisorJob() + Dispatchers.IO))
+                val artwork = ArtworkLoader(
+                    client,
+                    networkDispatcher,
+                    cacheDir = File(cacheDir, ARTWORK_DIR),
+                    keptDir = File(noBackupFilesDir, "$KEPT_OFFLINE_DIR/$ARTWORK_DIR"),
+                    // Old covers are asked about again out of sight, on Wi-Fi.
+                    checks = CoverChecks(CoroutineScope(SupervisorJob() + Dispatchers.IO), applicationContext::unmeteredNetwork, CheckLimits.process) { url -> redraws.changed(url) }
+                )
                 // Left out of backups, so the tokens never leave the phone.
-                val chatGpt = ChatGpt(client, File(noBackupFilesDir, "chatgpt.json"), packageName)
+                val chatGpt = ChatGpt(client, File(noBackupFilesDir, "chatgpt.json"), packageName, ioDispatcher = networkDispatcher)
                 val musicBrainz = MusicBrainz(
                     client,
-                    packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
+                    version,
                     cache("musicbrainz.json", maxEntries = 1000),
                     musicBrainzTurn(applicationContext),
+                    networkDispatcher,
                     gapMs = musicBrainzGapMs
                 )
                 // What ChatGPT said is kept, so a song read again asks nothing.
@@ -96,7 +114,7 @@ class MainActivity : ComponentActivity() {
                     releaseOf = musicBrainz::release
                 )
                 // One of each, so SoundCloud's key is read once for both.
-                val apis = ServiceApis(client, Locale.getDefault().country)
+                val apis = ServiceApis(client, Locale.getDefault().country, networkDispatcher)
                 // Skipping on from the end of a part of a long playlist plays the next part.
                 val queue = playQueue(applicationContext)
                 // The order songs up next were moved to, over the app's own.
@@ -105,33 +123,36 @@ class MainActivity : ComponentActivity() {
                 // What was found for songs is kept, so a playlist played again needs no lookups.
                 // Signed in, ChatGPT picks a song named otherwise among the results when nothing matches by name.
                 val matcher = ExactMatcher(
-                    client, cache = cache("lookups.json"), apis = apis, pick = tutor::pickSong,
-                    missingForMs = MISSING_FOR_MS, spotifyArtist = musicBrainz::spotifyArtist
+                    client, ioDispatcher = networkDispatcher, cache = cache("lookups.json"), apis = apis, pick = tutor::pickSong,
+                    missingForMs = MISSING_FOR_MS, spotifyArtist = musicBrainz::spotifyArtist, artistAliases = musicBrainz.matcherArtistAliases,
+                    linkedArtistIsrcs = musicBrainz::linkedArtistIsrcs
                 )
                 MainViewModel(
-                    LinkResolver(client, apis = apis),
+                    LinkResolver(client, networkDispatcher, apis),
                     matcher,
                     LyricsFinder(
                         client,
-                        packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(),
+                        version,
+                        networkDispatcher,
                         busyPauseMs = lyricsBusyPauseMs,
                         matching = lyricsMatchingDispatcher ?: Dispatchers.Default.limitedParallelism(1),
                         cache = cache("lyrics.json", maxEntries = 300),
                         youTubeMusicSong = { song -> matcher.find(MusicService.YOUTUBE_MUSIC, song)?.substringAfter("watch?v=", "")?.ifEmpty { null } }
                     ),
-                    SongSearcher(client),
+                    SongSearcher(client, ioDispatcher = networkDispatcher),
                     playback,
-                    getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE),
+                    appPreferences(),
                     LinkInterception(applicationContext),
                     artwork,
                     hearingFactory?.invoke().let { hearing ->
-                        PlayingFirst(playback, hearing ?: SongListener(microphoneFactory(), Shazam(client)), hearing ?: SongListener(playedHearing(this@MainActivity), Shazam(client)))
+                        PlayingFirst(playback, hearing ?: SongListener(microphoneFactory(), Shazam(client, ioDispatcher = networkDispatcher)), hearing ?: SongListener(playedHearing(this@MainActivity), Shazam(client, ioDispatcher = networkDispatcher)))
                     },
                     systemDispatcher,
                     listenAlongPauseMs,
                     quietPauseMs = quietPauseMs,
+                    now = clock,
                     // Each line translated is kept, so a song read again needs no translating.
-                    translator = Translator(client, cache("translations.json")),
+                    translator = Translator(client, cache("translations.json"), networkDispatcher),
                     // Read each time, from the app rather than this screen, which a language change replaces.
                     translationLanguage = {
                         Translator.languageOf(AppLanguage.current(applicationContext)?.let(Locale::forLanguageTag) ?: Locale.getDefault())
@@ -141,6 +162,7 @@ class MainActivity : ComponentActivity() {
                     // Each song's chords are kept, so a song played again needs no lookup.
                     chordFinder = ChordFinder(
                         client,
+                        networkDispatcher,
                         cache = cache("chords.json", maxEntries = 300),
                         chordWiki = chordWikiHost,
                         debugLogging = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
@@ -149,17 +171,18 @@ class MainActivity : ComponentActivity() {
                     lyricsLanguage = lyricsLanguageFactory?.invoke() ?: AndroidLyricsLanguage(applicationContext),
                     oneTap = OneTapSetup(applicationContext, shellFactory()),
                     // Each song's sung readings are kept, so a song read again needs no lookup.
-                    sungReadings = SungReadings(client, cache("sung_readings.json", maxEntries = 300)),
+                    sungReadings = SungReadings(client, cache("sung_readings.json", maxEntries = 300), networkDispatcher),
                     uniDic = uniDicFactory(applicationContext, client),
                     updates = UpdateChecker(
-                        client, getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE), packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
+                        client, appPreferences(), version
                     ).takeIf { checksForUpdates(applicationContext) },
                     mayCalibrate = { checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
                     mayCapture = { Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && PlaybackCapture.allowed(applicationContext) },
+                    coverSound = CapturedCoverSound(applicationContext),
                     singing = singingFactory(applicationContext, client),
                     reminders = remindersFactory(applicationContext),
                     reports = ReportSender(
-                        client, packageManager.getPackageInfo(packageName, 0).versionName.orEmpty(), lookupDispatcher,
+                        client, version, lookupDispatcher,
                         ReportSender.urlFor(applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0, systemProperty("debug.crosstune.report_url"))
                     ),
                     reportPaceMs = reportPaceMs,
@@ -169,6 +192,7 @@ class MainActivity : ComponentActivity() {
                     keptOnDisk = LookupCache(File(cacheDir, "kept_words.json"), lookupDispatcher, maxEntries = MainViewModel.KEPT_SONGS),
                     // What was heard of songs whose words have no timing, so they're timed from the start when played again.
                     heardUntimed = LookupCache(File(cacheDir, "heard_untimed.json"), lookupDispatcher, maxEntries = MainViewModel.KEPT_SONGS),
+                    heardReadings = HeardReadingStore(cache("heard_readings.json", maxEntries = MainViewModel.KEPT_SONGS)),
                     lookAhead = lookAheadLyrics,
                     playQueue = queue,
                     queueOrder = order,
@@ -177,7 +201,11 @@ class MainActivity : ComponentActivity() {
                     qobuzNumbers = qobuzNumbers(applicationContext, matcher),
                     offline = OfflineSongs(File(noBackupFilesDir, "$KEPT_OFFLINE_DIR/songs.json"), caches, artwork, lookupDispatcher),
                     newLinePlayer = { linePlayerFactory(applicationContext) },
-                    practiceClockLog = PracticeClockLog.of(applicationContext)
+                    practiceClockLog = PracticeClockLog.of(applicationContext),
+                    sweepStaleDownloads = {
+                        UniDic.sweepStale(File(noBackupFilesDir, "unidic"))
+                        WhisperModel.sweepStale(File(noBackupFilesDir, "whisper"))
+                    }
                 )
             }
         }
@@ -209,17 +237,6 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(this@MainActivity, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             }
         }
-        override val learningActions get() = ScreenActions(
-            onWordsAsChange = viewModel::setWordsAs,
-            onReadingsChange = viewModel::setReadings,
-            onRomanizedChange = viewModel::setRomanized,
-            onRomajiTypedChange = viewModel::setRomajiTyped,
-            onKatakanaAsHiraganaChange = viewModel::setKatakanaAsHiragana,
-            onTranslationChange = viewModel::setTranslation,
-            onWordsScaleChange = viewModel::setWordsScale,
-            onReadingScaleChange = viewModel::setReadingScale,
-            onTranslationScaleChange = viewModel::setTranslationScale
-        )
         override val actions get() = screenActions()
         override fun playPause() = viewModel.playPause()
         override fun update(options: FloatingOptions, save: Boolean) = viewModel.setFloating(options, save)
@@ -255,7 +272,7 @@ class MainActivity : ComponentActivity() {
     private val reminderPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) remindersOn()
         else if (!shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)) {
-            getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).edit().putBoolean(KEY_REMINDER_DENIED, true).apply()
+            appPreferences().edit().putBoolean(KEY_REMINDER_DENIED, true).apply()
         }
     }
 
@@ -314,7 +331,7 @@ class MainActivity : ComponentActivity() {
      */
     private val microphonePermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
-            getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).edit().putBoolean(KEY_MICROPHONE_DENIED, true).apply()
+            appPreferences().edit().putBoolean(KEY_MICROPHONE_DENIED, true).apply()
         }
         viewModel.refreshMicrophone()
         if (granted) listenFor(afterMicrophone) else if (afterMicrophone != MicrophoneFor.ALLOW) viewModel.showError(AppError.MICROPHONE)
@@ -367,13 +384,17 @@ class MainActivity : ComponentActivity() {
         /** Whether the microphone may be used, Android still asks for it, or it's turned down for good. */
         private fun microphoneAccess(context: Context): MicAccess = when {
             context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> MicAccess.ALLOWED
-            context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).getBoolean(KEY_MICROPHONE_DENIED, false) -> MicAccess.DENIED
+            context.appPreferences().getBoolean(KEY_MICROPHONE_DENIED, false) -> MicAccess.DENIED
             else -> MicAccess.ASKABLE
         }
         /** When the last clip Crosstune looked at, or copied itself, was copied. */
         private const val KEY_CLIP_SEEN = "clip_seen_at"
         /** How long after it's copied a link counts as just copied. */
         private const val FRESH_COPY_MS = 10 * 60 * 1000L
+
+        /** Only a new copy made in the last ten minutes is offered on return to Crosstune. */
+        internal fun isFreshCopy(copiedAt: Long, lastSeen: Long, now: Long): Boolean =
+            copiedAt > lastSeen && now - copiedAt in 0..FRESH_COPY_MS
 
         /** Where the widget is drawn again, outliving the screen that asked. */
         private val widgetUpdates = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
@@ -412,13 +433,26 @@ class MainActivity : ComponentActivity() {
         @VisibleForTesting
         internal var lookupDispatcher: CoroutineDispatcher = Dispatchers.IO
 
+        /**
+         * Where songs, their words and covers are asked for online. A test with a client that answers at once runs
+         * them in step with the screen, so a wait on what they found never races threads of their own.
+         */
+        @VisibleForTesting
+        internal var networkDispatcher: CoroutineDispatcher = Dispatchers.IO
+
         /** Where lyrics answers and their timing are compared; tests keep that work in step with the screen. */
         @VisibleForTesting
         internal var lyricsMatchingDispatcher: CoroutineDispatcher? = null
 
+        /** The apps that refused repeating the song, one for every playback source while Crosstune runs. */
+        private val repeatOneRefusals = RepeatOneRefusals()
+
+        /** A playback source of the phone's media sessions, sharing what's learned of them with the others. */
+        internal val sessionPlayback: (Context) -> PlaybackSource = { MediaSessionPlayback(it, repeatOneRefusals = repeatOneRefusals) }
+
         /** What music apps are playing, which a song's timed words follow. */
         @VisibleForTesting
-        internal var playbackFactory: (Context) -> PlaybackSource = ::MediaSessionPlayback
+        internal var playbackFactory: (Context) -> PlaybackSource = sessionPlayback
 
         /** The small YouTube player a card's line plays in when its music app can't move to the line. */
         @VisibleForTesting
@@ -448,18 +482,26 @@ class MainActivity : ComponentActivity() {
             return castReceiverFactory(app).also { castReceiver = app to it }
         }
 
-        /** Crosstune's own queue, and the app it's for. */
-        private var playQueue: Pair<Context, PlayQueue>? = null
+        /** A service that belongs to the app rather than an activity that might be made again. */
+        private class AppInstance<T : Any>(private val leave: (T) -> Unit) {
+            private var current: Pair<Context, T>? = null
+
+            fun get(context: Context, create: (Context) -> T): T {
+                val app = context.applicationContext
+                current?.takeIf { it.first === app }?.let { return it.second }
+                // A different app, as each test makes, must not keep any of the old one's work.
+                current?.second?.let(leave)
+                return create(app).also { current = app to it }
+            }
+        }
+
+        private val playQueue = AppInstance(PlayQueue::stop)
 
         /**
          * Crosstune's own queue, playing a long playlist through: one for the whole app, as it outlives
          * the screen, started again by [NowPlayingListener] after Android stops Crosstune.
          */
-        internal fun playQueue(context: Context): PlayQueue {
-            val app = context.applicationContext
-            playQueue?.takeIf { it.first === app }?.let { return it.second }
-            // One made for another app, as each test makes, is done with.
-            playQueue?.second?.stop()
+        internal fun playQueue(context: Context): PlayQueue = playQueue.get(context) { app ->
             // Its own lookups, as it may play on with no screen to share them with.
             val client = httpClientFactory()
             val musicBrainz = MusicBrainz(
@@ -467,24 +509,26 @@ class MainActivity : ComponentActivity() {
                 app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty(),
                 LookupCache(File(app.cacheDir, "queue_musicbrainz.json"), lookupDispatcher, maxEntries = 1000),
                 musicBrainzTurn(app),
+                networkDispatcher,
                 gapMs = musicBrainzGapMs
             )
             // Given longer than a screen's lookups, as nobody waits on them: a new Spotify song's artist, looked up
             // on MusicBrainz first, took over the 5 seconds, and the song was left out of the list.
             val matcher = ExactMatcher(
-                client, cache = LookupCache(File(app.cacheDir, "queue_lookups.json"), lookupDispatcher),
-                missingForMs = MISSING_FOR_MS, timeoutMs = QUEUE_LOOKUP_MS, spotifyArtist = musicBrainz::spotifyArtist
+                client, ioDispatcher = networkDispatcher, cache = LookupCache(File(app.cacheDir, "queue_lookups.json"), lookupDispatcher),
+                missingForMs = MISSING_FOR_MS, timeoutMs = QUEUE_LOOKUP_MS, spotifyArtist = musicBrainz::spotifyArtist,
+                artistAliases = musicBrainz.matcherArtistAliases
             )
-            return PlayQueue(
+            PlayQueue(
                 playbackFactory(app),
                 { service, tracks -> matcher.youtubeQueue(service, tracks) {} },
                 matcher::find,
                 File(app.noBackupFilesDir, "play_queue.json"),
                 CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
                 lookupDispatcher,
-                app::hasApp
-            ) { app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).getBoolean(MainViewModel.KEY_WAKES_FOR_NEXT_SONG, false) }
-                .also { playQueue = app to it }
+                app::hasApp,
+                { app.appPreferences().getBoolean(MainViewModel.KEY_WAKES_FOR_NEXT_SONG, false) }
+            )
         }
 
         /** The app's turn at MusicBrainz, and the app it's for. */
@@ -500,26 +544,18 @@ class MainActivity : ComponentActivity() {
             return MusicBrainz.Turn().also { musicBrainzTurn = app to it }
         }
 
-        private var queueOrder: Pair<Context, QueueOrder>? = null
+        private val queueOrder = AppInstance(QueueOrder::off)
 
         /** The order songs up next were moved to, the app's rather than a screen's, so it keeps it with Crosstune closed too. */
-        internal fun queueOrder(context: Context): QueueOrder {
-            val app = context.applicationContext
-            queueOrder?.takeIf { it.first === app }?.let { return it.second }
-            // One made for another app, as each test makes, is done with.
-            queueOrder?.second?.off()
-            return QueueOrder(playbackFactory(app), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { queueOrder = app to it }
+        internal fun queueOrder(context: Context): QueueOrder = queueOrder.get(context) { app ->
+            QueueOrder(playbackFactory(app), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
         }
 
-        private var sleepTimer: Pair<Context, SleepTimer>? = null
+        private val sleepTimer = AppInstance(SleepTimer::off)
 
         /** The sleep timer, the app's rather than a screen's, so it pauses with Crosstune closed too. */
-        internal fun sleepTimer(context: Context): SleepTimer {
-            val app = context.applicationContext
-            sleepTimer?.takeIf { it.first === app }?.let { return it.second }
-            // One made for another app, as each test makes, is done with.
-            sleepTimer?.second?.off()
-            return SleepTimer(playbackFactory(app), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)).also { sleepTimer = app to it }
+        internal fun sleepTimer(context: Context): SleepTimer = sleepTimer.get(context) { app ->
+            SleepTimer(playbackFactory(app), CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
         }
 
         private var qobuzNumbers: Pair<Context, QobuzNumbers>? = null
@@ -532,6 +568,18 @@ class MainActivity : ComponentActivity() {
             qobuzNumbers?.second?.off()
             return QobuzNumbers(playbackFactory(app), matcher::otherQobuzLink, app::hasApp, CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate))
                 .also { qobuzNumbers = app to it }
+        }
+
+        /**
+         * Has the Recent widget drawn again, away from the screen; a test counts it, as Robolectric has no launcher to
+         * draw it in.
+         */
+        @VisibleForTesting
+        internal var redrawRecentWidget: (Context) -> Unit = ::redrawWidget
+
+        /** Draws the Recent widget again, away from the screen. */
+        internal fun redrawWidget(context: Context) {
+            widgetUpdates.launch { CrosstuneWidget().updateAll(context) }
         }
 
         /** Whether a song's lyrics are looked up as its card shows; off where a test counts what's asked. */
@@ -557,6 +605,10 @@ class MainActivity : ComponentActivity() {
         /** How long listening along first rests after hearing nothing; tests don't wait. */
         @VisibleForTesting
         internal var quietPauseMs: Long = MainViewModel.LISTEN_ALONG_PAUSE_MS
+
+        /** The clock a song's place is kept on, so a test can hold it still at the millisecond it checks. */
+        @VisibleForTesting
+        internal var clock: () -> Long = SystemClock::elapsedRealtime
 
         /** Whether this copy looks for a newer Crosstune, so a test can say. */
         @VisibleForTesting
@@ -589,7 +641,7 @@ class MainActivity : ComponentActivity() {
          * heard, else the visuals' tap. One recipe for both, and for `CaptureCheck`, which measures it on a phone.
          */
         internal fun playedHearing(context: Context): Microphone =
-            CleanFirst(cleanSoundFactory(context), PlayedSound(soundTapFactory, context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE)))
+            CleanFirst(cleanSoundFactory(context), PlayedSound(soundTapFactory, context.appPreferences()))
 
         /**
          * What hears the words sung in what the phone plays: whisper.cpp's model, fetched once on an
@@ -597,22 +649,52 @@ class MainActivity : ComponentActivity() {
          * TV's 2 GB, where it would push the music app out.
          */
         @VisibleForTesting
-        internal var singingFactory: (Context, OkHttpClient) -> SingingHearing? = { context, client ->
+        internal var singingFactory: (Context, OkHttpClient) -> SingingHearing? = { context, client -> singingHearing(context, client, playedHearing(context)) }
+
+        /** What hears the words sung in what [sound] brings: see [singingFactory]. */
+        @VisibleForTesting
+        internal fun singingHearing(context: Context, client: OkHttpClient, sound: Microphone): SingingHearing? {
             val memory = ActivityManager.MemoryInfo().also { context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(it) }
-            val model = WhisperModel(client, File(context.noBackupFilesDir, "whisper"), mayFetch = { context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false })
-            SingingListener(
-                playedHearing(context),
-                model::file,
+            val model = whisperModel(context, client)
+            return SingingListener(
+                sound,
+                model::ready,
                 NativeWhisper::open,
                 fetch = model::fetchAnyway,
-                keepTo = context.cacheDir.takeIf { Log.isLoggable(TIMING_LOG, Log.DEBUG) }
+                keepTo = context.cacheDir.takeIf { Log.isLoggable(TIMING_LOG, Log.DEBUG) },
+                fetchIfAllowed = model::file
             ).takeIf { memory.totalMem >= SINGING_MEMORY }
         }
 
         /** UniDic, fetched once on an unmetered network into files kept out of backups; a test may have none. */
         @VisibleForTesting
-        internal var uniDicFactory: (Context, OkHttpClient) -> UniDic? = { context, client ->
-            UniDic(client, File(context.noBackupFilesDir, "unidic"), mayFetch = { context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false })
+        internal var uniDicFactory: (Context, OkHttpClient) -> UniDic? = ::uniDic
+
+        /** The speech model, in files kept out of backups, fetched only on a network that costs no data: it's about 32 MB. */
+        @VisibleForTesting
+        internal fun whisperModel(context: Context, client: OkHttpClient) =
+            WhisperModel(client, File(context.noBackupFilesDir, "whisper"), mayFetch = context::onUnmeteredNetwork)
+
+        /** UniDic, in files kept out of backups, fetched only on a network that costs no data: it's about 46 MB. */
+        @VisibleForTesting
+        internal fun uniDic(context: Context, client: OkHttpClient) =
+            UniDic(client, File(context.noBackupFilesDir, "unidic"), mayFetch = context::onUnmeteredNetwork)
+
+        /** Has every widget read its covers again, once one changed, running or not; a test may count. */
+        @VisibleForTesting
+        internal var widgetsUpdater: suspend (Context) -> Unit = { context -> CrosstuneWidget.updateAllWidgets(context) }
+
+        /** How long after the last cover that changed the widgets draw again, so a playlist's covers found changed in a row draw them once. */
+        private const val WIDGET_REDRAW_WAIT_MS = 2_000L
+
+        /** What draws the widgets again, in [scope], for a cover that changed on disk: only one of Recent's, and once for changes in a row. */
+        @VisibleForTesting
+        internal fun widgetRedraws(context: Context, scope: CoroutineScope) =
+            WidgetRedraws(scope, shows = { url -> recentShows(context, url) }, waitMs = WIDGET_REDRAW_WAIT_MS) { widgetsUpdater(context) }
+
+        /** Whether the widgets show the cover at [url]: it's one of Recent's. */
+        private suspend fun recentShows(context: Context, url: String): Boolean = withContext(Dispatchers.IO) {
+            HistoryStore(context.appPreferences()).load().any { it.metadata.artworkUrl == url }
         }
 
         /** Whether the phone reaches the internet, as Android says, unless a test says. */
@@ -640,6 +722,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        language = AppLanguage.current(this)
         chordWikiHost.attach(this, chordWikiFactory)
         enableEdgeToEdge()
         // Before the intent is handled, as it may be a phone's cast, which only a receiver that has started takes.
@@ -657,7 +740,8 @@ class MainActivity : ComponentActivity() {
             incomingLink != null && !viewModel.uiState.handlingIncomingLink -> viewModel.resolveIncoming(incomingLink)
         }
 
-        val shortcuts = AppShortcuts(applicationContext, viewModel.artwork::load)
+        // Made here, not when first used: that can be while a screen's drawn, too late to make the view model.
+        shortcuts = AppShortcuts(applicationContext, viewModel.artwork::load)
         // What plays is watched while the screen is in sight, including when words cover another app.
         // Floating radio words also need fresh queue text, even while this activity is stopped.
         lifecycleScope.launch {
@@ -670,27 +754,26 @@ class MainActivity : ComponentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) { connectionFactory(applicationContext).online().collect(viewModel::connectionChanged) }
         }
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) { connectionFactory(applicationContext).unmetered().collect(viewModel::unmeteredChanged) }
+            repeatOnLifecycle(Lifecycle.State.STARTED) { connectionFactory(applicationContext).unmetered().collect(viewModel.offlineKeeping::unmeteredChanged) }
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // Android limits how often a background app may change shortcuts, so only while shown.
                 // Converted links saved on an entry don't change its shortcut, so they don't restart it.
-                snapshotFlow {
-                    val state = viewModel.uiState
-                    // They wait for what Android says about apps, rather than drop out for a moment and come back.
-                    if (!state.systemStateKnown) return@snapshotFlow null
-                    val recent = state.history.take(AppShortcuts.MAX_RECENT).map { it.copy(destinationLinks = emptyMap()) }
-                    Triple(recent, state.shareSheetEntries, state.shareSheetApp)
-                }
+                snapshotFlow { shortcutsOf(viewModel.uiState) }
                     .filterNotNull()
                     .distinctUntilChanged()
-                    .collectLatest { (recent, entries, app) ->
-                        shortcuts.update(recent, entries, app)
-                        // The widget shows Recent too, drawn again even once Crosstune closes, e.g.
-                        // right after opening a link shared from another app.
-                        widgetUpdates.launch { CrosstuneWidget().updateAll(applicationContext) }
-                    }
+                    .collectLatest { (recent, entries, app) -> shortcuts.update(recent, entries, app) }
+            }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // The widget shows all of Recent, drawn again even once Crosstune closes, e.g. right after opening a
+                // link shared from another app, or once a song far down is named again (Issue #1415). It reads Recent
+                // itself and nothing Android says about apps, so it waits for nothing.
+                snapshotFlow { viewModel.uiState.history.map { it.copy(destinationLinks = emptyMap()) } }
+                    .distinctUntilChanged()
+                    .collectLatest { redrawRecentWidget(applicationContext) }
             }
         }
         lifecycleScope.launch {
@@ -807,8 +890,8 @@ class MainActivity : ComponentActivity() {
         onRetryTranslation = viewModel::retryTranslation,
         onRetryChords = viewModel::retryChords,
         onToggleSavedLine = viewModel::toggleSavedLine,
-        onLookUpWord = viewModel::lookUpWord,
-        onExplainLine = viewModel::explainLine,
+        onLookUpWord = viewModel.tutoring::lookUpWord,
+        onExplainLine = viewModel.tutoring::explainLine,
         onStartPractice = { viewModel.startPractice() },
         onPractiseSong = { viewModel.uiState.lyricsFor?.let { viewModel.startPractice(it) } },
         onPractiseSongOf = { song -> viewModel.startPractice(song) },
@@ -821,18 +904,18 @@ class MainActivity : ComponentActivity() {
         onBackToBefore = viewModel::backToBefore,
         onChooseLines = viewModel::chooseLines,
         onKeepAgain = viewModel::keepAgain,
-        onAskAboutLine = viewModel::askAboutLine,
-        onExplainSong = viewModel::explainSong,
-        onAskAboutSong = viewModel::askAboutSong,
+        onAskAboutLine = viewModel.tutoring::askAboutLine,
+        onExplainSong = viewModel.tutoring::explainSong,
+        onAskAboutSong = viewModel.tutoring::askAboutSong,
         onWordsAsChange = viewModel::setWordsAs,
-        onFindWordsToKnow = viewModel::findWordsToKnow,
-        onToggleSavedWord = viewModel::toggleSavedWord,
-        onAboutArtist = viewModel::aboutArtist,
+        onFindWordsToKnow = viewModel.tutoring::findWordsToKnow,
+        onToggleSavedWord = viewModel.tutoring::toggleSavedWord,
+        onAboutArtist = viewModel.tutoring::aboutArtist,
         onSongsLike = viewModel::songsLike,
-        onFindExamples = viewModel::findExamples,
+        onFindExamples = viewModel.tutoring::findExamples,
         onOpenNamedSong = viewModel::openNamedSong,
         onPlaylistFromSearch = viewModel::playlistFromSearch,
-        onDismissWord = viewModel::dismissWord,
+        onDismissWord = viewModel.tutoring::dismissWord,
         onRepeatLine = viewModel::repeatLine,
         onStopRepeating = viewModel::stopRepeating,
         onChatGptTranslationChange = viewModel::setChatGptTranslation,
@@ -859,7 +942,6 @@ class MainActivity : ComponentActivity() {
         onStopListeningAlong = viewModel::stopListeningAlong,
         // With Shizuku or root, in one tap, as in setup; otherwise, or once it couldn't, the steps.
         onAllowFollowing = { if (!viewModel.fixInOneTap(OneTapFix.FOLLOW)) viewModel.fixSteps(listOf(Need.Follow)) },
-        onOpenFollowAccess = { openNotificationAccess(viewModel.uiState.phone == Phone.TV) },
         onOpenAppInfo = { openAppInfo() },
         onThemeChange = ::selectTheme,
         onSearchResult = viewModel::searchResult,
@@ -877,7 +959,6 @@ class MainActivity : ComponentActivity() {
         onReminderExact = ::allowExactReminders,
         onPlayingBarChange = viewModel::setPlayingBar,
         onLinesEarlyChange = viewModel::setLinesEarly,
-        onNextLineAheadChange = viewModel::setNextLineAhead,
         onFloat = ::float,
         onVisualsShadeChange = viewModel::setVisualsShade,
         onNextVisual = viewModel::nextVisual,
@@ -911,14 +992,23 @@ class MainActivity : ComponentActivity() {
         onOpenShizuku = { packageManager.getLaunchIntentForPackage(OneTapSetup.SHIZUKU_PACKAGE)?.let(::tryStartActivity) },
         onShowInCrosstuneFirstChange = viewModel::setShowInCrosstuneFirst,
         onPlayRightAwayChange = viewModel::setPlayRightAway,
-        onCleanLinksChange = viewModel::setCleanLinks,
-        onKeepOffline = viewModel::keepOffline,
-        onOfflineSpaceChange = viewModel::setOfflineSpace,
-        onOfflineLikesChange = viewModel::setOfflineLikes,
-        onShareSheetAppsChange = viewModel::setShareSheetApps,
+        onKeepOffline = viewModel.offlineKeeping::keep,
+        onOfflineSpaceChange = viewModel.offlineKeeping::setSpace,
+        onOfflineLikesChange = viewModel.offlineKeeping::setLikes,
         onWakesForNextSongChange = viewModel::setWakesForNextSong,
         onOnlyMusicVideosChange = viewModel::setOnlyMusicVideos,
-        onLanguageChange = { AppLanguage.set(this, it) },
+        onLanguageChange = { tag ->
+            // Covering another app, recreating this stopped screen would run onStart and drop the cover; redraw the cover now and recreate once back.
+            val covering = FloatingLyricsService.covering
+            AppLanguage.set(this, tag, recreate = !covering)
+            // The shortcuts and widgets speak it too. Not this screen's scope: the screen's made again in the new language.
+            val shown = shortcutsOf(viewModel.uiState)
+            viewModel.viewModelScope.launch {
+                shown?.let { (recent, entries, app) -> shortcuts.update(recent, entries, app) }
+                CrosstuneWidget.updateAllWidgets(applicationContext)
+            }
+            FloatingLyricsService.refreshCover(this)
+        },
         onCopySearch = ::copySearch,
         onCopyLink = ::copyLink,
         onShareSearch = ::shareSearch,
@@ -953,6 +1043,17 @@ class MainActivity : ComponentActivity() {
         super.attachBaseContext(AppLanguage.wrap(newBase))
     }
 
+    /**
+     * What the launcher's and share sheet's shortcuts show for [state]: the latest songs, whether the share
+     * sheet's are on, and its app. Null till Android has said what apps there are, so they don't drop out for
+     * a moment and come back. Converted links saved on an entry don't change its shortcut, so they're left out.
+     */
+    private fun shortcutsOf(state: UiState): Triple<List<HistoryEntry>, Boolean, MusicService?>? {
+        if (!state.systemStateKnown) return null
+        val recent = state.history.take(AppShortcuts.MAX_RECENT).map { it.copy(destinationLinks = emptyMap()) }
+        return Triple(recent, state.shareSheetEntries, state.shareSheetApp)
+    }
+
     override fun onResume() {
         super.onResume()
         refresh()
@@ -976,7 +1077,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun refresh() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-            getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).edit().remove(KEY_MICROPHONE_DENIED).apply()
+            appPreferences().edit().remove(KEY_MICROPHONE_DENIED).apply()
         }
         viewModel.refreshSystemState()
         viewModel.refreshFollowing()
@@ -1034,7 +1135,7 @@ class MainActivity : ComponentActivity() {
             if (!viewModel.fixInOneTap(OneTapFix.FLOAT) { float() }) viewModel.fixSteps(listOf(Need.Float))
             return
         }
-        val prefs = getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE)
+        val prefs = appPreferences()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !prefs.getBoolean(KEY_ASKED_NOTIFICATIONS, false) &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
@@ -1050,7 +1151,7 @@ class MainActivity : ComponentActivity() {
      * settings, and on once back if they were allowed there.
      */
     private fun remind() {
-        val denied = getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).getBoolean(KEY_REMINDER_DENIED, false)
+        val denied = appPreferences().getBoolean(KEY_REMINDER_DENIED, false)
         val asks = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !denied && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         when {
             viewModel.uiState.reminder.allowed -> remindersOn()
@@ -1073,7 +1174,7 @@ class MainActivity : ComponentActivity() {
         if (viewModel.uiState.reminder.exact) return
         // With Shizuku or root it's allowed in one tap, the tap that turned them on, so it's never asked.
         if (viewModel.fixInOneTap(OneTapFix.EXACT)) return
-        val prefs = getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE)
+        val prefs = appPreferences()
         if (!prefs.getBoolean(KEY_ASKED_EXACT_ALARMS, false)) {
             prefs.edit().putBoolean(KEY_ASKED_EXACT_ALARMS, true).apply()
             openExactAlarmPage()
@@ -1100,6 +1201,7 @@ class MainActivity : ComponentActivity() {
         floatedWhenBack = false
         coverUp = false
         floatingOverApps = true
+        viewModel.floatWords(true)
         viewModel.uncover()
         FloatingLyricsService.start(this, floatingHost)
         moveTaskToBack(true)
@@ -1147,6 +1249,7 @@ class MainActivity : ComponentActivity() {
         }
         coverUp = false
         floatingOverApps = false
+        viewModel.floatWords(false)
         viewModel.uncover()
         viewModel.resumeListeningAlong()
         viewModel.resumeFollowingNext()
@@ -1154,6 +1257,7 @@ class MainActivity : ComponentActivity() {
             listenAlongWhenBack = false
             withMicrophone(MicrophoneFor.LISTEN_ALONG)
         }
+        if (AppLanguage.needsRecreate(this, language)) recreate()
     }
 
     /**
@@ -1212,7 +1316,7 @@ class MainActivity : ComponentActivity() {
      * a question Android is still asking.
      */
     private fun askMicrophoneOnce() {
-        val prefs = getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE)
+        val prefs = appPreferences()
         if (prefs.getBoolean(KEY_ASKED_MICROPHONE, false)) return
         prefs.edit().putBoolean(KEY_ASKED_MICROPHONE, true).apply()
         if (microphoneAccess(this) == MicAccess.ASKABLE) withMicrophone(MicrophoneFor.ALLOW)
@@ -1288,9 +1392,9 @@ class MainActivity : ComponentActivity() {
     private fun pasteFreshCopy() {
         if (!viewModel.readyForCopy) return
         val description = getSystemService(ClipboardManager::class.java)?.primaryClipDescription ?: return
-        val prefs = getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE)
+        val prefs = appPreferences()
         val copiedAt = description.timestamp
-        if (copiedAt <= prefs.getLong(KEY_CLIP_SEEN, 0L) || System.currentTimeMillis() - copiedAt !in 0..FRESH_COPY_MS) return
+        if (!isFreshCopy(copiedAt, prefs.getLong(KEY_CLIP_SEEN, 0L), System.currentTimeMillis())) return
         prefs.edit().putLong(KEY_CLIP_SEEN, copiedAt).apply()
         if (!description.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && description.classificationStatus == ClipDescription.CLASSIFICATION_COMPLETE &&
@@ -1343,12 +1447,15 @@ class MainActivity : ComponentActivity() {
         val apps = effect.packageName?.let { MusicService.appLinksIn(it, effect.url) }.orEmpty()
         // An app that opens no page of its website's is asked for the song by search instead.
         val search = effect.packageName?.let { MusicService.searchIn(it, effect.url, effect.asking) }
-        val opened = search?.let { tryStartActivityTwice(it.addFlags(flags)) } == true || apps.any { (app, link) ->
+        val inApp = search?.let { tryStartActivityTwice(it.addFlags(flags)) } == true || apps.any { (app, link) ->
             // Closing as it opens it gives Crosstune the time to open it again; a screen that stays doesn't.
             if (!effect.finishAfterOpen && MusicService.ofOwnApp(app) == MusicService.QOBUZ) openLeavingTimeToOpenAgain(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(app))
             else tryStartMusicActivity(Intent(Intent.ACTION_VIEW, link.toUri()).setPackage(app).addFlags(flags))
-        } || openOutsideCrosstune(uri, flags)
+        }
+        val opened = inApp || openOutsideCrosstune(uri, flags)
         effect.qobuz?.started(opened)
+        // Only a song opened in its app has an app load another song; a browser, a sign-in page or an update has none.
+        if (inApp) viewModel.songOpenedInApp()
         when {
             !opened -> viewModel.showError(AppError.NO_APP_TO_OPEN)
             floatOn -> floatOn()
@@ -1418,10 +1525,10 @@ class MainActivity : ComponentActivity() {
         val clipboard = getSystemService(ClipboardManager::class.java) ?: return
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
         // Copied here, it's not pasted back on coming back.
-        getSharedPreferences(MainViewModel.PREFERENCES_NAME, MODE_PRIVATE).edit().putLong(KEY_CLIP_SEEN, System.currentTimeMillis()).apply()
+        appPreferences().edit().putLong(KEY_CLIP_SEEN, System.currentTimeMillis()).apply()
         // Android 13+ shows its own confirmation whenever the clipboard changes.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            Toast.makeText(this, getString(confirmationRes), Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, AppLanguage.words(applicationContext).getString(confirmationRes), Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1439,7 +1546,7 @@ class MainActivity : ComponentActivity() {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, url)
         }
-        return Intent.createChooser(shareIntent, getString(R.string.share_search_link))
+        return Intent.createChooser(shareIntent, AppLanguage.words(applicationContext).getString(R.string.share_search_link))
             .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(this, MainActivity::class.java)))
     }
 }

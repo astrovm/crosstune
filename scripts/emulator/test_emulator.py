@@ -333,6 +333,32 @@ class EmulatorScriptTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("android-30", result.stdout)
 
+    def test_check_reads_the_image_from_a_config_the_emulator_wrote_again(self):
+        # The emulator can write config.ini again with spaces around each "=", as crosstune-android8's was.
+        self.run_script("create", PHONE)
+        config = self.avds / f"{PHONE}.avd" / "config.ini"
+        config.write_text("".join(f"{key} = {value}\n" for key, value in (line.split("=", 1) for line in config.read_text().splitlines())))
+        result = self.run_script("check", PHONE)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        config.write_text("image.sysdir.1 = system-images/android-30/google_apis/x86_64/\n")
+        result = self.run_script("check", PHONE)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("runs on system-images/android-30/google_apis/x86_64,", result.stdout)
+        # An image line with no value says so, and never takes the next line for the image.
+        for empty in ("image.sysdir.1 =\n", "image.sysdir.1 =  \n"):
+            config.write_text(f"{empty}hw.ramSize = 2048\n")
+            result = self.run_script("check", PHONE)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("runs on , not", result.stdout)
+
+    def test_create_leaves_an_emulator_the_emulator_wrote_again(self):
+        self.run_script("create", PHONE)
+        config = self.avds / f"{PHONE}.avd" / "config.ini"
+        config.write_text("".join(f"{key} = {value}\n" for key, value in (line.split("=", 1) for line in config.read_text().splitlines())))
+        result = self.run_script("create", PHONE)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(sum(a.startswith("avdmanager") for a in self.asked()), 1)
+
     # A machine without the tools
 
     def test_no_sdk_says_so_instead_of_failing_with_a_traceback(self):

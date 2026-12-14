@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -27,6 +28,31 @@ class FuriganaTest {
     }
 
     @Test
+    fun aLongMarkAfterTheOldWiOrWeOrAfterVuDrawsOutTheirVowel() {
+        // As after い and え: the kana are found in the reading, so it goes over the kanji alone.
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("いい")), Furigana.over("思いい", "おもいー"))
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("ゐい")), Furigana.over("思ゐい", "おもゐー"))
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("ゑい")), Furigana.over("思ゑい", "おもゑー"))
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("ゑえ")), Furigana.over("思ゑえ", "おもゑー"))
+        // ゔ too, as after う.
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("うう")), Furigana.over("思うう", "おもうー"))
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("ゔう")), Furigana.over("思ゔう", "おもゔー"))
+    }
+
+    @Test
+    fun aLongMarkAndSeparateVoicingKeepTheWrittenKanaBesideTheKanji() {
+        // Either side can have the mark written separately. Only the lyric keeps its original spelling.
+        val spellings = listOf("び", "ひ\u3099", "ひ゛", "ﾋﾞ")
+        for (written in spellings) for (read in spellings) {
+            val text = "飛${written}立つ"
+            val kana = "と${read}たつ"
+            assertEquals("$text $kana", listOf(Ruby("飛", "と"), Ruby(written), Ruby("立", "た"), Ruby("つ")), Furigana.over(text, kana))
+        }
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("ゐい")), Furigana.over("思ゐい", "おもゐ〜"))
+        assertEquals(listOf(Ruby("思", "おも"), Ruby("ヸい")), Furigana.over("思ヸい", "おもゐ゛ー"))
+    }
+
+    @Test
     fun ofWaysAsGoodTheFirstTriedWins() {
         // か is found twice either way: the first kanji reads the least.
         assertEquals(listOf(Ruby("山", "か"), Ruby("か"), Ruby("山", "かや")), Furigana.over("山か山", "かかかや"))
@@ -36,6 +62,28 @@ class FuriganaTest {
         assertEquals(listOf(Ruby("山か山", "や")), Furigana.over("山か山", "や"))
         // Kana after the last kanji are read as written, never as a group of their own.
         assertEquals(listOf(Ruby("山", "か"), Ruby("かか")), Furigana.over("山かか", "かか"))
+    }
+
+    @Test
+    fun endingKanaCanBeReadAsWrittenAfterTheReadingRunsOut() {
+        assertEquals(listOf(Ruby("食", "た"), Ruby("べる")), Furigana.over("食べる", "た"))
+    }
+
+    @Test
+    fun aContractedSpellingKeepsWhereItsNewLettersCameFrom() {
+        assertNull(Furigana.byRule(""))
+        assertNull(Furigana.byRule("空の道"))
+        val modern = checkNotNull(Furigana.byRule("けふの空"))
+        assertEquals("きょうの空", modern.text)
+        assertEquals(listOf(0, 0, 0, 2, 3), modern.origins)
+        assertEquals(listOf(0), modern.contracted)
+    }
+
+    @Test
+    fun theFirstChangedLetterCountsEvenWhenItStartsTheWord() {
+        val modern = checkNotNull(Furigana.byRule("ゐのゑ"))
+        assertEquals("いのえ", modern.text)
+        assertEquals(0, modern.first)
     }
 
     @Test
@@ -192,11 +240,11 @@ class FuriganaTest {
         )
         private val SAID_AS = setOf("ゖか", "ゖが", "ゖこ", "ゕか", "ゕが", "ゕこ", "ゐい", "ゑえ", "はわ", "へえ", "ふう", "ひい", "ほお")
         private val ROWS = mapOf(
-            'あ' to "あかがさざただなはばぱまやらわ",
-            'い' to "いきぎしじちにひびぴみり",
-            'う' to "うくぐすずつぬふぶぷむゆる",
-            'え' to "えけげせぜてでねへべぺめれ",
-            'お' to "おこごそぞとどのほぼぽもよろ"
+            'あ' to "あかがさざただなはばぱまやらわゕヷ",
+            'い' to "いきぎしじちにひびぴみりゐヸ",
+            'う' to "うくぐすずつぬふぶぷむゆるゔ",
+            'え' to "えけげせぜてでねへべぺめれゑゖヹ",
+            'お' to "おこごそぞとどのほぼぽもよろヺ"
         )
         private val STRETCHES = mapOf('あ' to "あ", 'い' to "い", 'う' to "う", 'え' to "えい", 'お' to "おう")
     }

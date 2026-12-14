@@ -1,7 +1,17 @@
 package com.astrovm.crosstune
 
+import android.icu.lang.UScript
+import android.icu.text.BreakIterator
+import android.os.Build
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
@@ -10,11 +20,20 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.MultiContentMeasurePolicy
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
 
 /**
  * A setting's [label] with what it's set to, [value], beside it on the right, or under it once the
@@ -64,6 +83,53 @@ private class LabelAndValuePolicy(private val gap: Dp) : MultiContentMeasurePoli
         measurables[0].single().maxIntrinsicWidth(height) + gap.roundToPx() + measurables[1].single().maxIntrinsicWidth(height)
 }
 
+/**
+ * A [LabelAndValue]'s value: its [mark] if it has one, its [words] and its [chevron] in a row, the mark and the chevron measured first, so
+ * the words get what they leave of the row: [words] is handed that room, in pixels, and as many lines as it needs keep the chevron after
+ * them. [oneLine] is how wide the words are on a line, for a row that is asked how wide it would like to be. It reads only what it's
+ * handed, so it's never recomposed alone.
+ */
+@NonRestartableComposable
+@Composable
+internal fun MarkedValue(oneLine: Int, mark: (@Composable () -> Unit)?, chevron: @Composable () -> Unit, words: @Composable (room: Int) -> Unit) {
+    Layout(contents = listOf(mark ?: {}, chevron, { BoxWithConstraints { words(constraints.maxWidth) } }), measurePolicy = MarkedValuePolicy(oneLine))
+}
+
+private class MarkedValuePolicy(private val oneLine: Int) : MultiContentMeasurePolicy {
+    override fun MeasureScope.measure(measurables: List<List<Measurable>>, constraints: Constraints): MeasureResult {
+        val mark = measurables[0].firstOrNull()?.measure(Constraints())
+        val chevron = measurables[1].single().measure(Constraints())
+        val taken = (mark?.width ?: 0) + chevron.width
+        val words = measurables[2].single().measure(Constraints(maxWidth = if (constraints.hasBoundedWidth) (constraints.maxWidth - taken).coerceAtLeast(0) else Constraints.Infinity))
+        val height = maxOf(mark?.height ?: 0, chevron.height, words.height).coerceAtLeast(constraints.minHeight)
+        return layout((taken + words.width).coerceIn(constraints.minWidth, constraints.maxWidth), height) {
+            mark?.placeRelative(0, Alignment.CenterVertically.align(mark.height, height))
+            words.placeRelative(mark?.width ?: 0, Alignment.CenterVertically.align(words.height, height))
+            chevron.placeRelative((mark?.width ?: 0) + words.width, Alignment.CenterVertically.align(chevron.height, height))
+        }
+    }
+
+    // The narrowest it can be is as wide as it is on a line: how the words wrap is only known once they are measured in a room, so no parent is
+    // told they can, and none asks (a row beside its name measures the widest; a row under it hands the room).
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurables: List<List<IntrinsicMeasurable>>, height: Int): Int = maxIntrinsicWidth(measurables, height)
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<List<IntrinsicMeasurable>>, height: Int): Int =
+        (measurables[0].firstOrNull()?.maxIntrinsicWidth(height) ?: 0) + measurables[1].single().maxIntrinsicWidth(height) + oneLine
+}
+
+/** A value in the largest size that keeps its words whole. Screen readers get the original text, not its layout hints. */
+@Composable
+internal fun FittedValueText(value: String, style: TextStyle, room: Int) {
+    val drawn = remember(value) { if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) joinValueWords(value) else value }
+    val spoken = if (drawn == value) Modifier else Modifier.semantics { text = AnnotatedString(value) }
+    Text(
+        text = drawn,
+        style = rememberValueStyle(drawn, style, room),
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.testTag(MENU_VALUE_TAG).then(spoken)
+    )
+}
+
 /** Between a label and the value under it. */
 private val STACKED_GAP = 2.dp
 
@@ -80,14 +146,17 @@ internal fun LabelText(text: String, style: TextStyle, modifier: Modifier = Modi
 /**
  * An icon, or a step's number, [lead], with its [words] beside it; or the icon over the words where a
  * word of theirs wouldn't fit beside it, as at the biggest font, so no word is broken to make room.
+ * Kept [whole], the words go under the icon unless all of them fit beside it on one line, as a button's
+ * one word, which a line break would split, can't be broken into lines like a sentence can; and under it,
+ * they're both in the middle, as a button's are.
  */
 @Composable
-internal fun LeadAndWords(lead: @Composable () -> Unit, modifier: Modifier = Modifier, gap: Dp = 12.dp, top: Boolean = false, words: @Composable () -> Unit) {
-    Layout(contents = listOf(lead, words), modifier = modifier, measurePolicy = LeadAndWordsPolicy(gap, top))
+internal fun LeadAndWords(lead: @Composable () -> Unit, modifier: Modifier = Modifier, gap: Dp = 12.dp, top: Boolean = false, whole: Boolean = false, words: @Composable () -> Unit) {
+    Layout(contents = listOf(lead, words), modifier = modifier, measurePolicy = LeadAndWordsPolicy(gap, top, whole))
 }
 
 /** Beside the words, the icon is in the middle of them, or at their [top] where more goes under them. */
-private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean) : MultiContentMeasurePolicy {
+private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean, private val whole: Boolean) : MultiContentMeasurePolicy {
     override fun MeasureScope.measure(measurables: List<List<Measurable>>, constraints: Constraints): MeasureResult {
         val icon = measurables[0].single()
         val text = measurables[1].single()
@@ -95,7 +164,8 @@ private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean) 
         // Asked how tall it is at no width in particular, it's side by side.
         val width = if (constraints.hasBoundedWidth) constraints.maxWidth else icon.maxIntrinsicWidth(Constraints.Infinity) + space + text.maxIntrinsicWidth(Constraints.Infinity)
         val shown = icon.measure(Constraints(maxWidth = width))
-        if (shown.width + space + text.minIntrinsicWidth(Constraints.Infinity) <= width) {
+        val needs = if (whole) text.maxIntrinsicWidth(Constraints.Infinity) else text.minIntrinsicWidth(Constraints.Infinity)
+        if (shown.width + space + needs <= width) {
             val said = text.measure(Constraints(maxWidth = width - shown.width - space))
             val height = maxOf(shown.height, said.height).coerceAtLeast(constraints.minHeight)
             return layout((shown.width + space + said.width).coerceIn(constraints.minWidth, width), height) {
@@ -105,9 +175,12 @@ private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean) 
         }
         val said = text.measure(Constraints(maxWidth = width))
         val below = STACKED_GAP.roundToPx()
-        return layout(maxOf(shown.width, said.width).coerceIn(constraints.minWidth, width), (shown.height + below + said.height).coerceAtLeast(constraints.minHeight)) {
-            shown.placeRelative(0, 0)
-            said.placeRelative(0, shown.height + below)
+        val wide = maxOf(shown.width, said.width).coerceIn(constraints.minWidth, width)
+        // A button's one word, kept whole, is in the middle under its icon, as the button centres the word's lines;
+        // a row's words start under their icon, at the row's start.
+        return layout(wide, (shown.height + below + said.height).coerceAtLeast(constraints.minHeight)) {
+            shown.placeRelative(if (whole) (wide - shown.width) / 2 else 0, 0)
+            said.placeRelative(if (whole) (wide - said.width) / 2 else 0, shown.height + below)
         }
     }
 
@@ -118,3 +191,74 @@ private class LeadAndWordsPolicy(private val gap: Dp, private val top: Boolean) 
     override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<List<IntrinsicMeasurable>>, height: Int): Int =
         measurables[0].single().maxIntrinsicWidth(height) + gap.roundToPx() + measurables[1].single().maxIntrinsicWidth(height)
 }
+
+/**
+ * For a [Text]'s `autoSize`: its [largest] size, or the biggest one below it at which the text breaks
+ * only between words.
+ *
+ * With a [language] (a label whose language is known), it steps down to [smallest] in dp so a large
+ * font scale does not raise the floor above what fits a narrow button, as "Продолжить" in Settings at
+ * 200 dp and the largest font. Words are what spaces separate, as in Korean's "ChatGPT로", and in
+ * Chinese and Japanese, written with none, what the [language]'s dictionary says they are.
+ *
+ * With no [language] (text in any language, such as a song's title), it uses Android's line breaks
+ * down to 8 sp, so a title without spaces breaks between its characters at full size.
+ */
+internal data class WholeWords(
+    private val largest: TextUnit,
+    val language: Locale? = null,
+    private val smallest: Dp = 8.dp
+) : TextAutoSize {
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        if (language == null) {
+            wholeWordsSize(text.text, largest, kept = emptySet(), fits = { true }) { performLayout(constraints, text, it) }
+        } else {
+            val words = BreakIterator.getWordInstance(language)
+            words.setText(text.text)
+            val floor = minOf(largest.value, smallest.toSp().value)
+            wholeWordsSize(largest.value, floor) { performLayout(constraints, text, it.sp).breaksInsideAWord(words) }.sp
+        }
+}
+
+/**
+ * [WholeWords] for a label in the language of the screen's own resources, the one its words are read in:
+ * the app's language, which on Android 12 and older is not the phone's `Locale.getDefault()`.
+ */
+@Composable
+internal fun wholeWords(largest: TextUnit): WholeWords = WholeWords(largest, LocalResources.current.configuration.locales[0])
+
+/**
+ * The size [WholeWords] takes: [largest], or half a step less at a time, until [breaks] is false at it. [smallest]
+ * is the answer where it never is, with no need to try it.
+ */
+internal fun wholeWordsSize(largest: Float, smallest: Float, breaks: (Float) -> Boolean): Float {
+    var size = largest
+    while (size > smallest && breaks(size)) size -= FITTING_STEP
+    return size.coerceAtLeast(smallest)
+}
+
+/** How much smaller, in sp, each size [WholeWords] tries is than the last. */
+internal const val FITTING_STEP = 0.5f
+
+/** Whether a line ends where no word does. */
+private fun TextLayoutResult.breaksInsideAWord(words: BreakIterator): Boolean {
+    val text = layoutInput.text.text
+    return (0 until lineCount - 1).any { !endsAWord(text, getLineEnd(it, visibleEnd = true), words) }
+}
+
+/** At a space, or between words of a language written with none, as its dictionary finds them. */
+internal fun endsAWord(text: String, end: Int, words: BreakIterator): Boolean =
+    text[end].isWhitespace() || text[end - 1].isWhitespace() ||
+        (words.isBoundary(end) && unspaced(text.codePointBefore(end)) && unspaced(text.codePointAt(end)))
+
+/**
+ * Han, kana, and the marks written between them: written with no spaces between words. Kana and Han by script
+ * extensions, as "ー", "。" and "「" are in no script of their own but in these, and so end or start a word beside them.
+ * "，" is in none at all, so a mark in the block of fullwidth forms is taken as theirs; a Latin letter, a digit, one in
+ * fullwidth, or ASCII punctuation is not.
+ */
+private fun unspaced(codePoint: Int): Boolean = UNSPACED.any { UScript.hasScript(codePoint, it) } || (Character.UnicodeBlock.of(codePoint) == FULLWIDTH && !Character.isLetterOrDigit(codePoint))
+
+private val UNSPACED = intArrayOf(UScript.HAN, UScript.HIRAGANA, UScript.KATAKANA)
+
+private val FULLWIDTH = Character.UnicodeBlock.HALFWIDTH_AND_FULLWIDTH_FORMS

@@ -71,6 +71,8 @@ ffmpeg -nostats -ss 4 -i /tmp/mic.mka -af volumedetect -f null - 2>&1 | grep max
 
 Silence can start later, so check again right after a run you want to rely on.
 
+Playing speech on the emulator into its own mic, as a voice for the app to hear? Keep its music volume near 9 of 15 (`adb shell cmd audio set-volume 3 9`, the music stream). At 15 the loop clips: a voice came in at -15 dB on average with peaks at 0 dB, and the speech model heard only `[Music]` in it. At 9 it peaked near -18 dB and the model heard the words (Issue #851). The level at 15 was measured; that it clipped is read from it.
+
 Needs real speakers, a real room, or an account the emulator doesn't have? Use a phone.
 
 ## Trying Qobuz

@@ -8,6 +8,11 @@ import android.service.quicksettings.TileService
  */
 class LyricsTileService : TileService() {
 
+    // Android's own does nothing, and doesn't ask to be called.
+    override fun onStartListening() {
+        labelInPickedLanguage(R.string.tile_lyrics_label)
+    }
+
     override fun onClick() {
         super.onClick()
         openAndCollapse(MainActivity.lyricsIntent(this))

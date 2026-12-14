@@ -3,6 +3,7 @@ package com.astrovm.crosstune
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -116,13 +117,95 @@ class TranslationsTest {
         }
     }
 
+    /** The locales a locale config offers, by their names in it. */
+    private fun offered(file: File): Set<String> {
+        val nodes = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).getElementsByTagName("locale")
+        return (0 until nodes.length).map { (nodes.item(it) as org.w3c.dom.Element).getAttribute("android:name") }.toSet()
+    }
+
     @Test
     fun languagesAreOfferedInAndroidsPerAppLanguageSetting() {
-        // The locale config is generated from the res folders, so the folders and the manifest have to line up.
+        // Listed here, not generated from the res folders: Compose UI's folders for a region (values-pt-rBR) each
+        // need a folder of the app's own to hold what it says, and each would be a language of its own in the setting.
         val manifest = File("src/main/AndroidManifest.xml").readText()
-        assertTrue(manifest.contains("android:localeConfig") || File("build.gradle.kts").readText().contains("generateLocaleConfig = true"))
+        assertTrue(manifest.contains("android:localeConfig=\"@xml/locales_config\""))
+        assertFalse(File("build.gradle.kts").readText().contains("generateLocaleConfig = true"))
         val folders = res.list().orEmpty().filter { it.startsWith("values-") && File(res, "$it/strings.xml").exists() }.toSet()
         assertEquals(languages.keys, folders)
+        val tags = setOf("en-US") + languages.keys.map { it.removePrefix("values-").replace("-r", "-") }
+        for (file in listOf("xml/locales_config.xml", "xml-v35/locales_config.xml")) assertEquals(file, tags, offered(File(res, file)))
+        // Android 15 reads the default from resources.properties; older versions from the config itself.
+        assertTrue(File(res, "xml/locales_config.xml").readText().contains("android:defaultLocale=\"en-US\""))
+        assertFalse(File(res, "xml-v35/locales_config.xml").readText().contains("defaultLocale"))
+        assertTrue(File(res, "resources.properties").readText().contains("unqualifiedResLocale=en-US"))
+    }
+
+    /**
+     * The folders of a region, in [res]: any of its values folders that isn't a language of the app or only a theme's. In whatever form
+     * its name takes, `values-pt-rBR`, `values-fil-rPH` or `values-b+es+419`, and any other qualifier, as it too is not the app's words.
+     */
+    private fun regionFolders(res: File): Set<String> = res.list().orEmpty().filter { folder ->
+        folder.startsWith("values-") && folder !in languages.keys && File(res, folder).list().orEmpty().any { it != "themes.xml" }
+    }.toSet()
+
+    /**
+     * What is wrong with the folders of a region in [res], if anything: each holds one file, close_sheet.xml, and in it one
+     * thing, the string close_sheet, not another string, a plurals, a string-array or anything else a resources file can hold.
+     */
+    private fun regionFolderProblems(res: File): List<String> = regionFolders(res).sorted().flatMap { folder ->
+        val files = File(res, folder).list().orEmpty().toList()
+        val held = File(res, "$folder/close_sheet.xml").takeIf { it.exists() }?.let { file ->
+            val children = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file).documentElement.childNodes
+            (0 until children.length).map { children.item(it) }.filterIsInstance<org.w3c.dom.Element>()
+                .map { "${it.tagName} ${it.getAttribute("name")}" }
+        }.orEmpty()
+        listOfNotNull(
+            "$folder holds $files, not close_sheet.xml alone".takeIf { files != listOf("close_sheet.xml") },
+            "$folder holds $held in close_sheet.xml, not string close_sheet alone".takeIf { held != listOf("string close_sheet") }
+        )
+    }
+
+    /** Compose UI and Material 3 ship these regions with their own words for the sheet's close label, which beat the language's. */
+    @Test
+    fun aFolderOfARegionHoldsOnlyTheSheetCloseLabelAndIsNotALanguage() {
+        assertEquals(setOf("values-pt-rBR", "values-pt-rPT", "values-es-rUS", "values-fr-rCA", "values-zh-rHK"), regionFolders(res))
+        assertEquals(emptyList<String>(), regionFolderProblems(res))
+    }
+
+    /** A folder of a region is also `values-b+es+419` or `values-fil-rPH`, and one that holds another string or file is a language by another name. */
+    @Test
+    fun aFolderOfARegionInAnyFormIsHeldToTheSheetCloseLabelToo() {
+        val folder = java.nio.file.Files.createTempDirectory("res").toFile()
+        fun write(name: String, file: String, vararg strings: String) {
+            File(folder, "$name/$file").also { checkNotNull(it.parentFile).mkdirs() }
+                .writeText("<resources>" + strings.joinToString("") { "<string name=\"$it\">x</string>" } + "</resources>")
+        }
+        write("values", "strings.xml", "app_name")
+        write("values-night", "themes.xml")
+        write("values-de", "strings.xml", "app_name")
+        write("values-fil-rPH", "close_sheet.xml", "close_sheet")
+        write("values-b+es+419", "close_sheet.xml", "close_sheet", "app_name")
+        write("values-pt-rBR", "strings.xml", "close_sheet")
+        write("values-sr-rRS", "close_sheet.xml", "close_sheet")
+        File(folder, "values-fr-rBE/close_sheet.xml").also { checkNotNull(it.parentFile).mkdirs() }
+            .writeText("<resources><string name=\"close_sheet\">x</string><plurals name=\"sheets\"><item quantity=\"one\">x</item></plurals></resources>")
+        File(folder, "values-fr-rCH/close_sheet.xml").also { checkNotNull(it.parentFile).mkdirs() }
+            .writeText("<resources><string-array name=\"close_sheet\"><item>x</item></string-array></resources>")
+        try {
+            assertEquals(setOf("values-fil-rPH", "values-b+es+419", "values-pt-rBR", "values-sr-rRS", "values-fr-rBE", "values-fr-rCH"), regionFolders(folder))
+            assertEquals(
+                listOf(
+                    "values-b+es+419 holds [string close_sheet, string app_name] in close_sheet.xml, not string close_sheet alone",
+                    "values-fr-rBE holds [string close_sheet, plurals sheets] in close_sheet.xml, not string close_sheet alone",
+                    "values-fr-rCH holds [string-array close_sheet] in close_sheet.xml, not string close_sheet alone",
+                    "values-pt-rBR holds [strings.xml], not close_sheet.xml alone",
+                    "values-pt-rBR holds [] in close_sheet.xml, not string close_sheet alone"
+                ),
+                regionFolderProblems(folder)
+            )
+        } finally {
+            folder.deleteRecursively()
+        }
     }
 
     @Test

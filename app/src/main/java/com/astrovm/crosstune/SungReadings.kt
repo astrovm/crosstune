@@ -9,6 +9,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONException
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
  * How a Japanese song's kanji are sung, from UtaTen, a lyrics site that writes the kana over them
@@ -17,11 +18,13 @@ import java.io.IOException
  * lines takes the readings of the line there that's most like it, and none when none is.
  */
 internal class SungReadings(
-    private val client: OkHttpClient,
+    client: OkHttpClient,
     /** What was found for each song, so a song read again asks nothing. */
     private val cache: LookupCache? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
+    private val utatenClient: OkHttpClient = clientFor(client)
+
     /**
      * The readings sung in [song]'s [lines], [read] as the dictionary reads them, that UtaTen has,
      * line by line; empty when it has none, null when it couldn't be asked.
@@ -34,9 +37,7 @@ internal class SungReadings(
         read: List<LineReading>,
         stillWanted: () -> Boolean = { true },
     ): List<ReadingFix>? {
-        kept(song, lines, CACHE_VERSION)?.let { return it }
-        // Version 3 kept real readings under its own key. Only its "none" was a page UtaTen doesn't write.
-        keptFromBefore(song, lines)?.let { return it }
+        keptAnswer(song, lines)?.let { return it }
         if (!stillWanted()) return null
         val fixes = withTimeoutOrNull(TIMEOUT_MS) {
             try {
@@ -50,9 +51,17 @@ internal class SungReadings(
         return fixes
     }
 
-    /** Readings version 3 kept for [song]'s [lines], when it kept some. None from then is asked again. */
-    private suspend fun keptFromBefore(song: MusicMetadata, lines: List<String>): List<ReadingFix>? =
-        kept(song, lines, BEFORE_NONE_WAS_A_PAGE)?.takeIf { it.isNotEmpty() }
+    /**
+     * What's kept for [song]'s [lines]: this version's answer, none and all, or else the readings of the latest version since
+     * [OLDEST_READINGS_USED] that kept some, as their none may be false and is asked again. Each is only looked at until it's
+     * the one used, so a none passed over isn't kept on for a song kept offline.
+     */
+    private suspend fun keptAnswer(song: MusicMetadata, lines: List<String>): List<ReadingFix>? {
+        val version = (CACHE_VERSION downTo OLDEST_READINGS_USED).firstOrNull { version ->
+            kept(song, lines, version, used = false)?.let { version == CACHE_VERSION || it.isNotEmpty() } == true
+        } ?: return null
+        return kept(song, lines, version)
+    }
 
     /** All positive answers, even ones later lost by the site. Only the current cache can confirm "none". Never asks the site. */
     suspend fun cachedForSavedLines(song: MusicMetadata, lines: List<String>): List<List<ReadingFix>> {
@@ -77,45 +86,37 @@ internal class SungReadings(
     private suspend fun found(song: MusicMetadata, lines: List<String>, read: List<LineReading>, stillWanted: () -> Boolean): List<ReadingFix>? {
         val ours = lines.count { line -> line.any(Readings::isHan) }
         if (ours == 0) return emptyList()
-        // The song by its singer first, then by its name alone, for a singer named otherwise there.
         val asked = mutableSetOf<String>()
-        var best = emptyList<ReadingFix>()
-        for (title in titlesOf(song.title)) {
-            for (artist in listOf(song.artist, "")) {
-                val pages = songsFound(title, artist, song.artist, stillWanted) ?: return null
-                val readPages = readPages(pages, asked, lines, read, ours, best, stillWanted) ?: return null
-                best = readPages.best
-                if (readPages.done) return best.takeIf { linesFixed(it) * 3 >= ours }.orEmpty()
+        for ((title, artist) in queriesFor(song)) {
+            for (page in songsFound(title, artist, song.artist, stillWanted) ?: return null) {
+                if (!asked.add(page)) continue
+                val html = get(page, stillWanted) ?: return null
+                val fixes = matched(lines, read, pageLinesOf(html))
+                // Enough lines alike: it's this song. Pages alike in fewer say nothing, and after a few it isn't there.
+                if (linesFixed(fixes) * 3 >= ours) return fixes
+                if (asked.size >= MAX_PAGES) return emptyList()
             }
         }
-        return best.takeIf { linesFixed(it) * 3 >= ours }.orEmpty()
+        return emptyList()
     }
 
-    /** [pages] read into [best], or null once readings are no longer wanted. [done] once this song is decided. */
-    private suspend fun readPages(
-        pages: List<String>,
-        asked: MutableSet<String>,
-        lines: List<String>,
-        read: List<LineReading>,
-        ours: Int,
-        best: List<ReadingFix>,
-        stillWanted: () -> Boolean,
-    ): PagesRead? {
-        var current = best
-        for (page in pages) {
-            if (!asked.add(page)) continue
-            val html = get(page, stillWanted) ?: return null
-            // A page without the words isn't one of its songs': it couldn't be asked, rather than it has none.
-            if (words.firstIn(html) == null) throw IOException("UtaTen's page for a song has no words")
-            val fixes = matched(lines, read, linesOf(html))
-            if (linesFixed(fixes) > linesFixed(current)) current = fixes
-            // Enough lines alike: it's this song.
-            if (linesFixed(current) * 3 >= ours || asked.size >= MAX_PAGES) return PagesRead(current, done = true)
+    /** The song by its singer under each of its names first, then by each name alone, for a singer named otherwise there. */
+    private fun queriesFor(song: MusicMetadata): List<Pair<String, String>> {
+        val titles = titlesOf(song.title)
+        return (if (song.artist.isNotBlank()) titles.map { it to song.artist } else emptyList()) + titles.map { it to "" }
+    }
+
+    /** The song page's lines, failing when UtaTen's words block is missing, empty, or has kanji without parsed rubies. */
+    private fun pageLinesOf(html: String): List<List<Ruby>> {
+        // A page without the words isn't one of its songs': it couldn't be asked, rather than it has none.
+        if (words.firstIn(html) == null) throw IOException("UtaTen's page for a song has no words")
+        val theirs = linesOf(html)
+        // UtaTen writes the song's lines and kana over every kanji in its hiragana block: no lines or kanji with no readings means its markup changed.
+        if (theirs.isEmpty() || (theirs.any { line -> line.any { it.text.any(Readings::isHan) } } && theirs.none { line -> line.any { it.reading != null } })) {
+            throw IOException("UtaTen's page has no readable lyrics")
         }
-        return PagesRead(current, done = false)
+        return theirs
     }
-
-    private class PagesRead(val best: List<ReadingFix>, val done: Boolean)
 
     /**
      * The names to look [title] up by: whole, and each name in it, as 愛が止まらない and Turn It Into Love in "愛が止まらない ～Turn It Into Love～";
@@ -146,7 +147,7 @@ internal class SungReadings(
         if (!stillWanted()) return null
         // Its search answers nothing to a request that doesn't say it came from its own pages.
         val request = Request.Builder().url(url).header("User-Agent", BROWSER).header("Referer", "$SITE_URL/").get().build()
-        return client.newCall(request).answer(ioDispatcher) { response ->
+        return utatenClient.newCall(request).answer(ioDispatcher) { response ->
             if (!response.isSuccessful) throw IOException("UtaTen returned ${response.code}")
             response.body.stringAtMost()
         }
@@ -162,7 +163,19 @@ internal class SungReadings(
     internal companion object {
         const val SITE_URL = "https://utaten.com"
         const val SEARCH_URL = "$SITE_URL/search"
-        const val TIMEOUT_MS = 10_000L
+
+        /** Per-request connect, read and call timeout: UtaTen's server often takes 15-25 s to answer, well over OkHttp's 10 s default. */
+        const val REQUEST_TIMEOUT_MS = 35_000L
+
+        /** Whole lookup budget across search tries and song pages; runs in the background after dictionary readings show. */
+        const val TIMEOUT_MS = 90_000L
+
+        /** Derives a client for UtaTen whose timeouts allow slow answers without changing the shared client. */
+        internal fun clientFor(client: OkHttpClient): OkHttpClient = client.newBuilder()
+            .connectTimeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .readTimeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .callTimeout(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            .build()
 
         /** How many of UtaTen's pages are read at most for a song. */
         const val MAX_PAGES = 3
@@ -170,12 +183,16 @@ internal class SungReadings(
         /**
          * Bumped when what was found before should be looked up again: 2 for songs a phone's pages found nothing for,
          * 3 for those its search answered with nothing, as it does without a Referer, 4 for those it answered with
-         * another page, which was taken as none. A version 3 entry that holds readings is still read. Only its none was that page.
+         * another page, which was taken as none, 5 for those whose page gave the reading's tag an attribute, which was read
+         * as no readings. A version 3 or 4 entry that holds readings is still read. Only its none may be false.
          */
-        const val CACHE_VERSION = 4
+        const val CACHE_VERSION = 5
 
-        /** The cache version that could keep "none" for a page UtaTen doesn't write. Readings it kept are still used. */
-        private const val BEFORE_NONE_WAS_A_PAGE = 3
+        /**
+         * The oldest cache version whose readings are still used when a song is read: 3 and 4 kept real readings, and only
+         * their none may be false, 3's for a page UtaTen doesn't write, 4's for a reading's tag with an attribute.
+         */
+        private const val OLDEST_READINGS_USED = 3
 
         private const val FIRST_CACHE_VERSION = 1
 
@@ -222,15 +239,16 @@ internal class SungReadings(
         private const val LINK_END = "</a>"
 
         /**
-         * Each kanji in [line] with how it's sung, its range and both, as main's
-         * `<span class="ruby"><span class="rb">(.*?)</span><span class="rt">(.*?)</span></span>` read them.
+         * Each kanji in [line] with how it's sung, its range and both, as
+         * `<span class="ruby"><span class="rb">(.*?)</span><span class="rt"[^>]*>(.*?)</span></span>` reads them. UtaTen
+         * gives the reading's tag attributes of its own, `<span class="rt" data-nosnippet>`, so the tag ends at its `>`.
          */
         internal fun rubies(line: String): Sequence<Triple<IntRange, String, String>> = sequence {
             var at = line.indexOf(RUBY)
             while (at >= 0) {
                 val written = at + RUBY.length
                 val middle = line.indexOf(RUBY_MIDDLE, written).orNone() ?: return@sequence
-                val sung = middle + RUBY_MIDDLE.length
+                val sung = (line.indexOf('>', middle + RUBY_MIDDLE.length).orNone() ?: return@sequence) + 1
                 val end = line.indexOf(RUBY_END, sung).orNone() ?: return@sequence
                 yield(Triple(at until end + RUBY_END.length, line.substring(written, middle), line.substring(sung, end)))
                 // From its end: a ruby has no `</span>` in it, so none starts in it either.
@@ -239,7 +257,7 @@ internal class SungReadings(
         }
 
         private const val RUBY = """<span class="ruby"><span class="rb">"""
-        private const val RUBY_MIDDLE = """</span><span class="rt">"""
+        private const val RUBY_MIDDLE = "</span><span class=\"rt\""
         private const val RUBY_END = "</span></span>"
         private val exclaimed = phoneRegex("[!?！？]")
         private val titleMark = phoneRegex("[()（）\\[\\]～~〜「」『』]| - ")
@@ -253,7 +271,8 @@ internal class SungReadings(
                 var at = 0
                 for ((range, written, sung) in rubies(line)) {
                     plain(line.substring(at, range.first))?.let { parts += Ruby(it) }
-                    parts += Ruby(plain(written).orEmpty(), plain(sung))
+                    // A reading of only spaces says nothing of how the kanji is sung.
+                    parts += Ruby(plain(written).orEmpty(), plain(sung)?.takeIf(String::isNotBlank))
                     at = range.last + 1
                 }
                 plain(line.substring(at))?.let { parts += Ruby(it) }

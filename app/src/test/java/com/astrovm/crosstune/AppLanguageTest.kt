@@ -6,6 +6,7 @@ import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -14,9 +15,17 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 class AppLanguageTest {
+
+    class LanguageScreen : Activity() {
+        var recreates = 0
+        override fun recreate() {
+            recreates++
+        }
+    }
 
     private val app = ApplicationProvider.getApplicationContext<Context>()
     private val olderAndroid = Build.VERSION_CODES.S_V2
@@ -26,10 +35,13 @@ class AppLanguageTest {
         app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE).edit().clear().commit()
     }
 
-    @Test
-    fun olderAndroidSavesTheLanguageAndAppliesItToEachScreen() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    // These checks need an activity context, not a visible window. Close the activity on failure too.
+    private fun <A : Activity> inActivity(type: Class<A>, check: (A) -> Unit) {
+        Robolectric.buildActivity(type).create().use { check(it.get()) }
+    }
 
+    @Test
+    fun olderAndroidSavesTheLanguageAndAppliesItToEachScreen() = inActivity(LanguageScreen::class.java) { activity ->
         AppLanguage.set(activity, "ja", olderAndroid)
         assertEquals("ja", AppLanguage.current(app, olderAndroid))
         assertEquals("ja", AppLanguage.wrap(app, olderAndroid).resources.configuration.locales[0].language)
@@ -37,11 +49,11 @@ class AppLanguageTest {
         AppLanguage.set(activity, null, olderAndroid)
         assertNull(AppLanguage.current(app, olderAndroid))
         assertSame(app, AppLanguage.wrap(app, olderAndroid))
+        assertEquals(2, activity.recreates)
     }
 
     @Test
-    fun wordsAreInThePickedLanguageOnEveryVersionAndTheContextItselfWhenNoneIsPicked() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    fun wordsAreInThePickedLanguageOnEveryVersionAndTheContextItselfWhenNoneIsPicked() = inActivity(Activity::class.java) { activity ->
         assertSame(app, AppLanguage.words(app))
         assertSame(app, AppLanguage.words(app, olderAndroid))
 
@@ -53,17 +65,40 @@ class AppLanguageTest {
     }
 
     @Test
-    fun newerAndroidAppliesTheLanguageItself() {
+    @Config(sdk = [33])
+    fun newerAndroidAppliesTheLanguageItself() = inActivity(LanguageScreen::class.java) { activity ->
+        // Keep the language picked before updating Android. It must no longer wrap screens.
+        AppLanguage.set(activity, "ja", olderAndroid)
+        assertEquals("ja", AppLanguage.current(app, olderAndroid))
         assertSame(app, AppLanguage.wrap(app))
     }
 
     @Test
-    fun newerAndroidKeepsTheLanguageWithAndroidAndFollowsThePhoneWhenNoneIsPicked() {
-        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    @Config(sdk = [33])
+    fun newerAndroidKeepsTheLanguageWithAndroidAndFollowsThePhoneWhenNoneIsPicked() = inActivity(LanguageScreen::class.java) { activity ->
         AppLanguage.set(activity, "ja")
         assertEquals("ja", AppLanguage.current(activity))
         AppLanguage.set(activity, null)
         assertNull(AppLanguage.current(activity))
+        assertEquals(0, activity.recreates)
+    }
+
+    @Test
+    fun needsRecreateOnlyBelowAndroid13WhenThePickedLanguageChanged() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        assertFalse(AppLanguage.needsRecreate(app, shown = null, sdk = olderAndroid))
+        AppLanguage.set(activity, "ja", olderAndroid, recreate = false)
+        assertTrue(AppLanguage.needsRecreate(app, shown = null, sdk = olderAndroid))
+        assertFalse(AppLanguage.needsRecreate(app, shown = "ja", sdk = olderAndroid))
+        assertTrue(AppLanguage.needsRecreate(app, shown = "de", sdk = olderAndroid))
+        AppLanguage.set(activity, null, olderAndroid, recreate = false)
+        assertTrue(AppLanguage.needsRecreate(app, shown = "ja", sdk = olderAndroid))
+        // At Android 13 (exact boundary) and newer, Android recreates screens itself even when languages differ.
+        AppLanguage.set(activity, "ja")
+        assertFalse(AppLanguage.needsRecreate(app, shown = "de", sdk = Build.VERSION_CODES.TIRAMISU))
+        assertFalse(AppLanguage.needsRecreate(app, shown = "de"))
+        AppLanguage.set(activity, null)
+        assertFalse(AppLanguage.needsRecreate(app, shown = "de", sdk = Build.VERSION_CODES.TIRAMISU))
     }
 
     @Test

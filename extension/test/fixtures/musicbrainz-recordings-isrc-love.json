@@ -1,0 +1,97 @@
+{
+  "created": "2026-12-06T05:32:55.245Z",
+  "count": 105,
+  "offset": 0,
+  "recordings": [
+    {
+      "id": "d4a42c4b-3364-499d-bfdc-58369d849624",
+      "score": 100,
+      "title": "Signed DC",
+      "length": 166826,
+      "artist-credit": [
+        {
+          "name": "Love",
+          "artist": {
+            "id": "34ec9a8d-c65b-48fd-bcdd-aad2f72fdb47",
+            "name": "Love"
+          }
+        }
+      ],
+      "isrcs": [
+        "USEE10180966"
+      ]
+    },
+    {
+      "id": "5bdbf0c3-afcc-4b90-9d67-7160425c3b04",
+      "score": 100,
+      "title": "My Little Red Book",
+      "length": 153333,
+      "artist-credit": [
+        {
+          "name": "Love",
+          "artist": {
+            "id": "34ec9a8d-c65b-48fd-bcdd-aad2f72fdb47",
+            "name": "Love"
+          }
+        }
+      ],
+      "isrcs": [
+        "USEE10180954"
+      ]
+    },
+    {
+      "id": "97293d14-72f9-4777-8939-b5e6987acdcf",
+      "score": 100,
+      "title": "No Matter What You Do",
+      "length": 165706,
+      "artist-credit": [
+        {
+          "name": "Love",
+          "artist": {
+            "id": "34ec9a8d-c65b-48fd-bcdd-aad2f72fdb47",
+            "name": "Love"
+          }
+        }
+      ],
+      "isrcs": [
+        "USEE10180962"
+      ]
+    },
+    {
+      "id": "a5558162-a26f-4b31-8e04-55de4b29cceb",
+      "score": 100,
+      "title": "Seven & Seven Is",
+      "length": 142120,
+      "artist-credit": [
+        {
+          "name": "Love",
+          "artist": {
+            "id": "34ec9a8d-c65b-48fd-bcdd-aad2f72fdb47",
+            "name": "Love"
+          }
+        }
+      ],
+      "isrcs": [
+        "USEE10609238"
+      ]
+    },
+    {
+      "id": "c32e7cd0-d1d4-48f5-8f95-c945ac8be18c",
+      "score": 100,
+      "title": "7 and 7 Is",
+      "length": 132106,
+      "artist-credit": [
+        {
+          "name": "Love",
+          "artist": {
+            "id": "34ec9a8d-c65b-48fd-bcdd-aad2f72fdb47",
+            "name": "Love"
+          }
+        }
+      ],
+      "isrcs": [
+        "USRH10802825"
+      ]
+    }
+  ]
+}

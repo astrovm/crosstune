@@ -1,0 +1,31 @@
+{
+  "limit": 100,
+  "offset": 0,
+  "totalNumberOfItems": 1,
+  "items": [
+    {
+      "id": 522547827,
+      "title": "MEDU$$4",
+      "version": null,
+      "duration": 169,
+      "popularity": 14,
+      "isrc": "USUM72505123",
+      "artists": [
+        {
+          "id": 5430369,
+          "name": "Adriel Favela",
+          "type": "MAIN"
+        },
+        {
+          "id": 40977172,
+          "name": "Low",
+          "type": "MAIN"
+        }
+      ],
+      "album": {
+        "id": 522547813,
+        "title": "COBRA"
+      }
+    }
+  ]
+}

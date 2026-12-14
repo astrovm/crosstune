@@ -12,6 +12,61 @@ class BorrowedTimingsTest {
     private val sounds = words.map(BorrowedTimings::sound)
 
     @Test
+    fun theSameWordsCanProveASongEvenWithDifferentLineBreaks() {
+        val timed = listOf(LyricLine(1_000, "One two three four. Fivé six"), LyricLine(3_000, words[2]), LyricLine(4_000, words[3]))
+        val matched = BorrowedTimings.matchingLines(words, timed)
+        assertEquals(words, matched?.map { it.text })
+        assertEquals(listOf(1_000L, LyricLine.UNMATCHED_CUE, 3_000L, 4_000L), matched?.map { it.timeMs })
+        val changed = timed.dropLast(1) + timed.last().copy(text = "ten elevent twelve")
+        assertEquals(LyricLine.UNMATCHED_CUE, BorrowedTimings.matchingLines(words, changed)?.last()?.timeMs)
+        assertNull(BorrowedTimings.matchingLines(words.reversed(), timed))
+        assertNull(BorrowedTimings.matchingLines(listOf("one two three"), timed))
+        val longSheet = "word ".repeat(4_000)
+        assertNull(BorrowedTimings.matchingLines(listOf(longSheet), listOf(LyricLine(1_000, longSheet))))
+        assertNull(BorrowedTimings.matchingLines(listOf(words.joinToString(" ")), timed))
+    }
+
+    /** [lines] timed a second apart from 1 s. */
+    private fun timedEachSecond(lines: List<String>) = lines.mapIndexed { i, text -> LyricLine(1_000L * (i + 1), text) }
+
+    @Test
+    fun twelveWordsInCommonAreTheFewestThatProveTheSameSong() {
+        assertEquals(listOf(1_000L, 2_000L, 3_000L, 4_000L), BorrowedTimings.matchingLines(words, timedEachSecond(words))?.map { it.timeMs })
+        val eleven = words.dropLast(1) + "ten eleven"
+        assertNull(BorrowedTimings.matchingLines(eleven, timedEachSecond(eleven)))
+    }
+
+    @Test
+    fun ninetyPercentOfTheWordsInCommonProveTheSameSong() {
+        val ours = listOf("alpha bravo charlie delta echo", "foxtrot golf hotel india juliet", "kilo lima mike november oscar", "papa quebec romeo sierra tango")
+        fun changed(count: Int) = listOf(ours[0].split(' ').mapIndexed { i, word -> if (i in 1..count) "other$i" else word }.joinToString(" ")) + ours.drop(1)
+        // 18 of 20 words alike is enough, and the changed line stays untimed; 17 isn't.
+        val alike = BorrowedTimings.matchingLines(ours, timedEachSecond(changed(2)))
+        assertEquals(listOf(LyricLine.UNMATCHED_CUE, 2_000L, 3_000L, 4_000L), alike?.map { it.timeMs })
+        assertNull(BorrowedTimings.matchingLines(ours, timedEachSecond(changed(3))))
+    }
+
+    @Test
+    fun wordsAsLongAsCanBeLinedUpAreLinedUp() {
+        // 3,000 by 4,000 letters is the most it lines up; one more letter is too many.
+        assertEquals(4_000, BorrowedTimings.lineUp("a".repeat(3_000), "a".repeat(4_000))?.size)
+        assertNull(BorrowedTimings.lineUp("a".repeat(3_001), "a".repeat(4_000)))
+    }
+
+    @Test
+    fun aLineWithNoWordsStaysUntimed() {
+        val matched = BorrowedTimings.matchingLines(listOf(words[0], "", words[1], words[2], words[3]), timedEachSecond(words))
+        assertEquals(listOf(1_000L, LyricLine.UNMATCHED_CUE, 2_000L, 3_000L, 4_000L), matched?.map { it.timeMs })
+    }
+
+    @Test
+    fun aLineEndsJustBeforeTheCueAfterItsLastWord() {
+        // Cues a millisecond apart: each line ends the millisecond it starts, and the last never ends.
+        val matched = BorrowedTimings.matchingLines(words, words.mapIndexed { i, text -> LyricLine(1_000L + i, text) })
+        assertEquals(listOf(1_000L, 1_001L, 1_002L, null), matched?.map { it.endMs })
+    }
+
+    @Test
     fun linesTakeTheirTimesFromTheSameLinesElsewhere() {
         val other = listOf(LyricLine(10_000, "One two three"), LyricLine(20_000, "Four five six"), LyricLine(30_000, "Seven eight nine"), LyricLine(40_000, "Ten eleven twelve"))
         val timed = BorrowedTimings.retime(words, sounds, other, other.map { BorrowedTimings.sound(it.text) })
@@ -40,6 +95,32 @@ class BorrowedTimingsTest {
         // Never before the song starts.
         val early = listOf(LyricLine(1_000, "Four five six"), LyricLine(30_000, "Seven eight nine"))
         assertEquals(0L, checkNotNull(BorrowedTimings.retime(words, sounds, early, early.map { BorrowedTimings.sound(it.text) })) { "Expected BorrowedTimings.retime(words, sounds, early, early.map { BorrowedTimings.sound(it.text) }) to be non-null" }[0].timeMs)
+        // Two lines before the first there: the second, 11 letters on, is as far before it as its letters say.
+        val late = listOf(LyricLine(30_000, "Seven eight nine"), LyricLine(40_000, "Ten eleven twelve"))
+        val fromLate = checkNotNull(BorrowedTimings.retime(words, sounds, late, late.map { BorrowedTimings.sound(it.text) })).map { it.timeMs }
+        assertEquals(listOf(14_285L, 22_142L, 30_000L, 40_000L), fromLate)
+    }
+
+    @Test
+    fun aLineThereCountsWithThreeFifthsOfItsLettersLinedUp() {
+        // "fourfi" of "fourfizzzz" lines up: 6 of its 10 letters, just enough to lend its own time.
+        val other = listOf(LyricLine(10_000, "One two three"), LyricLine(25_000, "Four fizzzz"), LyricLine(30_000, "Seven eight nine"), LyricLine(40_000, "Ten eleven twelve"))
+        val timed = BorrowedTimings.retime(words, sounds, other, other.map { BorrowedTimings.sound(it.text) })
+        assertEquals(listOf(10_000L, 25_000L, 30_000L, 40_000L), timed?.map { it.timeMs })
+    }
+
+    @Test
+    fun theOtherCopyLendsTimesOnceThreeFifthsOfItsLinesLineUp() {
+        fun retimed(vararg other: LyricLine) = BorrowedTimings.retime(words, sounds, other.toList(), other.map { BorrowedTimings.sound(it.text) })
+        val junk = LyricLine(15_000, "Zzzz zzz")
+        // Three of five lines are enough.
+        val three = retimed(LyricLine(10_000, "One two three"), junk, LyricLine(20_000, "Four five six"), junk.copy(timeMs = 25_000), LyricLine(30_000, "Seven eight nine"))
+        assertEquals(listOf(10_000L, 20_000L, 30_000L), three?.take(3)?.map { it.timeMs })
+        // Two are not.
+        assertNull(retimed(LyricLine(10_000, "One two three"), junk, junk.copy(timeMs = 20_000), junk.copy(timeMs = 30_000), LyricLine(40_000, "Ten eleven twelve")))
+        // A blank line there is no line that fails to line up.
+        val blank = LyricLine(15_000, "")
+        assertEquals(listOf(10_000L, 20_000L), retimed(LyricLine(10_000, "One two three"), blank, blank, blank, LyricLine(20_000, "Four five six"))?.take(2)?.map { it.timeMs })
     }
 
     @Test
@@ -74,6 +155,26 @@ class BorrowedTimingsTest {
     }
 
     @Test
+    fun wordsJustShortEnoughAreLinedUp() {
+        // 3,000 by 4,000 letters is as many as are lined up.
+        assertEquals(4_000, BorrowedTimings.lineUp("a".repeat(3_000), "a".repeat(4_000))?.size)
+        assertNull(BorrowedTimings.lineUp("a".repeat(3_000), "a".repeat(4_001)))
+    }
+
+    @Test
+    fun ofWaysAsCloseTheLaterLetterThereLinesUp() {
+        // A single letter on either side still lines up.
+        assertEquals(listOf(0, -1), BorrowedTimings.lineUp("a", "ab")?.toList())
+        assertEquals(listOf(0), BorrowedTimings.lineUp("ab", "a")?.toList())
+        // Letters of [b] before any of [a] cost as much as any other left out.
+        assertEquals(listOf(0, -1, -1), BorrowedTimings.lineUp("a", "abb")?.toList())
+        // Where either letter could, the later one there takes its place.
+        assertEquals(listOf(1), BorrowedTimings.lineUp("aa", "a")?.toList())
+        assertEquals(listOf(-1, 0), BorrowedTimings.lineUp("a", "aa")?.toList())
+        assertEquals(listOf(-1, 0), BorrowedTimings.lineUp("ab", "ba")?.toList())
+    }
+
+    @Test
     fun soundsAreTheLettersSaid() {
         assertEquals("kiniroburesuoshokku", BorrowedTimings.sound("Kin'iro búresu, ō-Shokku!"))
     }
@@ -86,6 +187,9 @@ class BorrowedTimingsTest {
         assertTrue(BorrowedTimings.agrees(rough, listOf(LyricLine(14_000, "a"), LyricLine(80_000, "b"), LyricLine(31_000, "c"))))
         // All far off is another take of the song.
         assertFalse(BorrowedTimings.agrees(rough, rough.map { it.copy(timeMs = it.timeMs + 60_000) }))
+        // Exactly as far apart as allowed still agrees.
+        assertTrue(BorrowedTimings.agrees(rough, rough.map { it.copy(timeMs = it.timeMs + BorrowedTimings.AGREE_MS) }))
+        assertFalse(BorrowedTimings.agrees(rough, rough.map { it.copy(timeMs = it.timeMs + BorrowedTimings.AGREE_MS + 1) }))
         assertFalse(BorrowedTimings.agrees(rough, rough.take(2)))
         assertFalse(BorrowedTimings.agrees(emptyList(), emptyList()))
     }

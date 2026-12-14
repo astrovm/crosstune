@@ -13,5 +13,8 @@
   "lyricsOffline": { "message": "Нет подключения к сети" },
   "lyricsUnavailable": { "message": "Не удалось связаться с сайтами с текстами" },
   "lyricsRetry": { "message": "Повторить" },
-  "lyricsSettings": { "message": "Настройки" }
+  "lyricsSettings": { "message": "Настройки" },
+  "lyricsTranslation": { "message": "Перевод" },
+  "lyricsTranslationFailed": { "message": "Сейчас не удалось перевести." },
+  "lyricsLatin": { "message": "Латиницей" }
 }

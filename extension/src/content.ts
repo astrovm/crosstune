@@ -29,9 +29,14 @@ function progressBar(): Reading | null {
   return bar === null ? null : readingOf(bar.getAttribute("aria-valuenow"), bar.getAttribute("aria-valuemax"));
 }
 
+/** Where a progress bar is within its second, and whether it's moving. */
+const clock = new SecondsClock();
+
 function isPlaying(media: HTMLMediaElement | null): boolean {
   if (media !== null) return !media.paused && !media.ended;
-  return navigator.mediaSession.playbackState === "playing";
+  const state = navigator.mediaSession.playbackState;
+  // A site that doesn't say, as Deezer, plays while its bar moves.
+  return state === "playing" || (state === "none" && clock.moving(performance.now()));
 }
 
 function report(): SongMessage["song"] {
@@ -73,8 +78,6 @@ function check(): void {
     clearInterval(timer);
   }
 }
-
-const clock = new SecondsClock();
 
 function position(): Position | null {
   if (isAdShowing()) return null;

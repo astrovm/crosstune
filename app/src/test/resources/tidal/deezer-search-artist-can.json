@@ -1,0 +1,55 @@
+{
+  "data": [
+    {
+      "id": 196,
+      "name": "The Cranberries",
+      "nb_fan": 1951146
+    },
+    {
+      "id": 2344,
+      "name": "CAN",
+      "nb_fan": 32304
+    },
+    {
+      "id": 15304117,
+      "name": "Natanael Cano",
+      "nb_fan": 1152945
+    },
+    {
+      "id": 1559,
+      "name": "The Velvet Underground",
+      "nb_fan": 414165
+    },
+    {
+      "id": 397403,
+      "name": "Cannons",
+      "nb_fan": 17195
+    },
+    {
+      "id": 4813087,
+      "name": "Canserbero",
+      "nb_fan": 995727
+    },
+    {
+      "id": 63596272,
+      "name": "Kylie Cantrall",
+      "nb_fan": 17864
+    },
+    {
+      "id": 2999,
+      "name": "Cannibal Corpse",
+      "nb_fan": 331873
+    },
+    {
+      "id": 223,
+      "name": "Blu Cantrell",
+      "nb_fan": 39160
+    },
+    {
+      "id": 10671621,
+      "name": "Can",
+      "nb_fan": 61
+    }
+  ],
+  "total": 300
+}

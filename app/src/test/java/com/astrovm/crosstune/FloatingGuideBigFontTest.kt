@@ -2,11 +2,13 @@ package com.astrovm.crosstune
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -32,6 +34,20 @@ class FloatingGuideBigFontTest {
     val composeRule = createComposeRule()
 
     private var shown by mutableStateOf<Pair<Need, UiState>?>(null)
+
+    @Test
+    fun aSmallGuideKeepsAPositiveDensitySmallerThanThePhone() {
+        var guideDensity = 0f
+        composeRule.setContent {
+            Box(Modifier.size(180.dp, 240.dp)) {
+                GuideActivity.Shrunk {
+                    val density = LocalDensity.current.density
+                    SideEffect { guideDensity = density }
+                }
+            }
+        }
+        composeRule.runOnIdle { assertTrue(guideDensity > 0f && guideDensity < composeRule.density.density) }
+    }
 
     /** Every guide that floats, on every kind of phone, and the one saying it's done: its words whole. */
     private fun everyGuideWhole() {

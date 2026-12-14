@@ -13,5 +13,8 @@
   "lyricsOffline": { "message": "आप ऑफ़लाइन हैं" },
   "lyricsUnavailable": { "message": "बोल की साइटों तक नहीं पहुँच सके" },
   "lyricsRetry": { "message": "फिर कोशिश करें" },
-  "lyricsSettings": { "message": "सेटिंग्स" }
+  "lyricsSettings": { "message": "सेटिंग्स" },
+  "lyricsTranslation": { "message": "अनुवाद" },
+  "lyricsTranslationFailed": { "message": "अभी अनुवाद नहीं हो सका।" },
+  "lyricsLatin": { "message": "लैटिन अक्षरों में" }
 }

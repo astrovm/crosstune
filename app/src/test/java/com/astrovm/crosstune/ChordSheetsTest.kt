@@ -47,6 +47,23 @@ class ChordSheetsTest {
     }
 
     @Test
+    fun aMixedScriptSheetDropsUnplayedReadingsUntilItsWordsAreMostlyLatin() {
+        val reading = SheetLine("yozora wo utau yo", emptyList())
+        for ((latin, kept) in listOf("night" to 1, "lights" to 1, "singing" to 2)) {
+            // Six Japanese letters. Only the last case has more Latin letters than Japanese letters.
+            val words = "夜空を歌うよ, $latin!"
+            val chords = SheetLine(words, listOf(Chord(0, "Am")))
+            val aligned = ChordSheets.align(sheet(chords, reading), listOf(words))
+            assertEquals(latin, kept, aligned.lines.size)
+            assertEquals(listOf(LineChords(over = chords.chords)), aligned.placed)
+        }
+        val words = "夜空を歌うよ, lights!"
+        val chords = SheetLine(words, listOf(Chord(0, "Am")))
+        val playedReading = reading.copy(chords = listOf(Chord(0, "G")))
+        assertEquals(2, ChordSheets.align(sheet(chords, playedReading), listOf(words)).lines.size)
+    }
+
+    @Test
     fun theSongsWordsWithNoChordsAreNotItsChords() {
         // Cifra Club gave Silverchair's Dearest Helpless as its words alone, and the song showed chords found with none.
         val texts = listOf("Walking down the river road", "Singing to the morning light")
@@ -182,6 +199,9 @@ class ChordSheetsTest {
             listOf(LineChords(over = listOf(Chord(11, "G"))), LineChords()),
             ChordSheets.place(extra, listOf("Walking home", "Big fat cat"))
         )
+        // And at the start of a line: on its first letter, not back on the line before.
+        val start = sheet(SheetLine("Hello there", emptyList()), SheetLine("xxabcdefghij", listOf(Chord(0, "C"))))
+        assertEquals(listOf(LineChords(), LineChords(over = listOf(Chord(0, "C")))), ChordSheets.place(start, listOf("Hello there", "abcdefghij")))
     }
 
     @Test
@@ -265,6 +285,9 @@ class ChordSheetsTest {
         assertEquals(13_000L, timeOf(byWord, 99, 13_000))
         // Past the words timed, as for a mark after the last one: at the end of the last word.
         assertEquals(13_000L, timeOf(byWord.copy(text = "Two words!"), 9, 13_000))
+        // A word with no letters, as a pause timed on its own, has no chord: the letter after it is the next word's.
+        val paused = LyricLine(10_000, "abcd", listOf(TimedWord(10_000, "ab"), TimedWord(11_000, ""), TimedWord(12_000, "cd")))
+        assertEquals(12_000L, timeOf(paused, 2, 13_000))
         // A line timed as a whole: that far through it, up to the next line, or a moment a letter.
         val whole = LyricLine(10_000, "abcd")
         assertEquals(12_000L, timeOf(whole, 2, 14_000))
@@ -310,6 +333,9 @@ class ChordSheetsTest {
         assertEquals(12_000L, timeOf(line, 3, null))
         assertEquals(12_280L, timeOf(line, 4, null))
         assertEquals(12_840L, timeOf(line, 6, null))
+        // At the pace of the last word's writing, not the line's first.
+        val mixed = LyricLine(10_000, "ab 名前", listOf(TimedWord(10_000, "ab "), TimedWord(12_000, "名前")))
+        assertEquals(12_280L, timeOf(mixed, 4, null))
     }
 
     @Test
@@ -325,6 +351,8 @@ class ChordSheetsTest {
     fun aChordUsesTheKnownEndWhenTheNextLineStartsMuchLater() {
         val line = SyncedLyrics.parseWordByWord("[10000,4000](10000,2000,0)前(12000,2000,0)後半").single()
         assertEquals(13_000L, timeOf(line, 2, 30_000))
+        // An end right as the line starts is still its end: every letter is sung then.
+        assertEquals(10_000L, timeOf(LyricLine(10_000, "abcd", endMs = 10_000), 2, null))
     }
 
     @Test
@@ -376,14 +404,18 @@ class ChordSheetsTest {
             listOf(0, 0, 3, 6, 7),
             ChordSheets.onto(LineChords(over = over), "夜空の星を", "よぞらのほしを", parts).over.map { it.at }
         )
+        // In a part with no reading, as many letters into it.
+        val plain = listOf(Ruby("夜空", "よぞら"), Ruby("のは"))
+        assertEquals(listOf(4), ChordSheets.onto(LineChords(over = listOf(Chord(3, "C"))), "夜空のは", "よぞらのは", plain).over.map { it.at })
     }
 
     @Test
     fun chordsMoveOntoTheLineInLatinLettersAsFarAlongAtTheStartOfThatWord() {
-        val over = listOf(Chord(0, "Am"), Chord(2, "F"), Chord(4, "G"))
+        val over = listOf(Chord(0, "Am"), Chord(2, "F"), Chord(4, "G"), Chord(5, "E"))
         // 夜空の星を, 5 letters, as "yozora no hoshi wo", 18: 2 of 5 along is 7, in "no"; 4 of 5 is 14, in "hoshi".
+        // Past the end, at the start of the last word.
         assertEquals(
-            listOf(0, 7, 10),
+            listOf(0, 7, 10, 16),
             ChordSheets.onto(LineChords(over = over), "夜空の星を", "yozora no hoshi wo", listOf(Ruby("夜空の星を"))).over.map { it.at }
         )
         assertEquals(listOf(0), ChordSheets.onto(LineChords(over = listOf(Chord(3, "C"))), "abcd", "", null).over.map { it.at })
@@ -864,6 +896,8 @@ class ChordSheetsTest {
         val song = ChordSheets.fromChordWiki(source)
         assertEquals("一", song.title)
         assertEquals("歩く人", song.artist)
+        // A singer's mark followed by nothing a name keeps names nobody, so a later subtitle still can.
+        assertEquals("歩く人", ChordSheets.fromChordWiki("{subtitle:歌：\u001F作詞:誰か}\n{subtitle:歌：歩く人}\n[C]あ").artist)
         assertEquals(2, song.capo)
         assertEquals(
             listOf(

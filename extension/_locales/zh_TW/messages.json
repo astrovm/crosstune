@@ -13,5 +13,8 @@
   "lyricsOffline": { "message": "你已離線" },
   "lyricsUnavailable": { "message": "無法連線到歌詞網站" },
   "lyricsRetry": { "message": "重試" },
-  "lyricsSettings": { "message": "設定" }
+  "lyricsSettings": { "message": "設定" },
+  "lyricsTranslation": { "message": "翻譯" },
+  "lyricsTranslationFailed": { "message": "暫時無法翻譯。" },
+  "lyricsLatin": { "message": "拉丁字母" }
 }

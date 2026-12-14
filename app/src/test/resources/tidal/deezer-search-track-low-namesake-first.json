@@ -1,0 +1,105 @@
+{
+  "data": [
+    {
+      "id": 786826,
+      "title": "Low (feat. T-Pain)",
+      "isrc": "USAT20705841",
+      "duration": 231,
+      "artist": {
+        "id": 64333,
+        "name": "Flo Rida"
+      }
+    },
+    {
+      "id": 122703266,
+      "title": "Low Life (feat. The Weeknd)",
+      "isrc": "USSM11600557",
+      "duration": 315,
+      "artist": {
+        "id": 165930,
+        "name": "Future"
+      }
+    },
+    {
+      "id": 2055292047,
+      "title": "Low",
+      "isrc": "USRC12204586",
+      "duration": 181,
+      "artist": {
+        "id": 5531258,
+        "name": "SZA"
+      }
+    },
+    {
+      "id": 717358,
+      "title": "Low (feat. T-Pain)",
+      "isrc": "USAT20705841",
+      "duration": 231,
+      "artist": {
+        "id": 64333,
+        "name": "Flo Rida"
+      }
+    },
+    {
+      "id": 2381584635,
+      "title": "Low",
+      "isrc": "USVI29300006",
+      "duration": 275,
+      "artist": {
+        "id": 1869,
+        "name": "Cracker"
+      }
+    },
+    {
+      "id": 3788329532,
+      "title": "Low",
+      "isrc": "GB5KW1801091",
+      "duration": 319,
+      "artist": {
+        "id": 189,
+        "name": "Lenny Kravitz"
+      }
+    },
+    {
+      "id": 4421722621,
+      "title": "Low budget Vagina(LBVA)Amanda",
+      "isrc": "QTAF72668824",
+      "duration": 161,
+      "artist": {
+        "id": 294525741,
+        "name": "Bianca Case"
+      }
+    },
+    {
+      "id": 4406123051,
+      "title": "OJALÁ QUITEN LA Ñ DEL ABECEDARIO",
+      "isrc": "USANG2638828",
+      "duration": 156,
+      "artist": {
+        "id": 413552201,
+        "name": "Low"
+      }
+    },
+    {
+      "id": 62319713,
+      "title": "Just Like Christmas",
+      "isrc": "USI4R0401462",
+      "duration": 188,
+      "artist": {
+        "id": 4377,
+        "name": "Low"
+      }
+    },
+    {
+      "id": 3794393922,
+      "title": "Low (Edit)",
+      "isrc": "GB5KW1801431",
+      "duration": 239,
+      "artist": {
+        "id": 189,
+        "name": "Lenny Kravitz"
+      }
+    }
+  ],
+  "total": 300
+}

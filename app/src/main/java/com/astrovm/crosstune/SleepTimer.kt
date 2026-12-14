@@ -62,6 +62,8 @@ internal class SleepTimer(
         when (val first = playback.whatPlays()) {
             is WhatPlays.Named -> playback.playPause(first.song.metadata, false)
             is WhatPlays.Nameless -> if (first.playing.reportsState) playback.playPause(first.playing.played, false, first.playing.app, first.playing.session)
+            // An ad names no song to pause by: its app is paused, which stops what plays after it too.
+            is WhatPlays.Ad -> playback.pauseApp(first.app)
             null -> Unit
         }
     }

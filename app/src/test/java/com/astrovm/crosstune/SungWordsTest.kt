@@ -1,9 +1,13 @@
 package com.astrovm.crosstune
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -73,6 +77,39 @@ class SungWordsTest {
         // Heard while the song was elsewhere, where it was is what counts.
         val later = Sung(5_000, heard(song, 800).words)
         assertEquals(800L, SungAlignment.shiftMs(later, { it - 5_000 }, song))
+    }
+
+    @Test
+    fun linesNotTimedYetDontSayHowFarOffTheWordsAre() {
+        // A timing sheet placed only the last four lines; the others, heard all the same, have no time to be off from.
+        val untimed = song.mapIndexed { i, line -> if (i < 2) line.copy(timeMs = LyricLine.UNMATCHED_CUE) else line }
+        assertEquals(800L, SungAlignment.shiftMs(heard(song, 800), fromTheStart, untimed))
+        // Heard singing only lines it couldn't place, there's nothing to tell by, near or far.
+        val placedLast = song.mapIndexed { i, line -> if (i < 4) line.copy(timeMs = LyricLine.UNMATCHED_CUE) else line }
+        assertNull(SungAlignment.shiftMs(heard(song.take(4), 800), fromTheStart, placedLast))
+    }
+
+    @Test
+    fun singingHeardWithNoLineToldWhereStartsAtATimedLine() {
+        // A timing sheet couldn't place the first line or the last.
+        val lines = listOf(LyricLine(LyricLine.UNMATCHED_CUE, ""), LyricLine(3_000, "Blue"), LyricLine(6_000, "Green"), LyricLine(LyricLine.UNMATCHED_CUE, "Red"))
+        assertEquals(1, SungAlignment.firstSungFrom(lines, 500, 0))
+        assertEquals(2, SungAlignment.firstSungFrom(lines, 500, 4_000))
+        // A line sung just as it's picked up is the first.
+        assertEquals(1, SungAlignment.firstSungFrom(lines, 500, 3_500))
+        // Picked up as the last timed line is sung, it's that line: none timed starts after, and the first has no time.
+        assertEquals(2, SungAlignment.firstSungFrom(lines, 500, 7_000))
+        assertEquals(-1, SungAlignment.firstSungFrom(listOf(lines[0], lines[3]), 500, 0))
+    }
+
+    @Test
+    fun aLineAsFarFromTheWordsHeardAsALineMayBeIsStillPlaced() {
+        val line = listOf(LyricLine(10_000, "Under moon", words = listOf(TimedWord(10_000, "Under"), TimedWord(10_300, "moon"))))
+        // Both words heard at 12 s: a second off is as far as a line goes, before them or after.
+        val late = SungAlignment.HEARD_LATE_MS
+        val sung = Sung(0, listOf(HeardWord("Under", 12_000 + late), HeardWord("moon", 12_000 + late)))
+        assertEquals(mapOf(0 to 12_000L), SungAlignment.linesMs(sung, fromTheStart, line, 1_000))
+        assertEquals(mapOf(0 to 12_000L), SungAlignment.linesMs(sung, fromTheStart, line, 3_000))
     }
 
     @Test
@@ -173,6 +210,47 @@ class SungWordsTest {
     }
 
     @Test
+    fun aLineInsideAPhraseHeardAsOneWordStartsWhereItsFirstSyllableIsSung() {
+        // The speech model hears both lines as one word. Sung 240 ms a syllable, the second starts 8 syllables in,
+        // a little before it's written.
+        val lines = listOf(LyricLine(1_000, "あおいそらのした"), LyricLine(3_500, "しろいくもがながれる"))
+        val syllableMs = 240L
+        val phrase = HeardWord(lines.joinToString("") { it.text }, 1_000 + SungAlignment.HEARD_LATE_MS)
+        val sung = Sung(0, listOf(phrase, HeardWord("うみ", 1_000 + 18 * syllableMs + SungAlignment.HEARD_LATE_MS)))
+        assertEquals(mapOf(0 to 1_000L, 1 to 1_000 + 8 * syllableMs), SungAlignment.linesMs(sung, fromTheStart, lines, 0))
+        // Heard last, nothing says how long it went on: a syllable each takes as long as one heard alone.
+        val last = Sung(0, listOf(phrase))
+        val aloneMs = SpokenWords.sungLetters("さ") * SungTiming.LETTER_MS
+        assertEquals(mapOf(0 to 1_000L, 1 to 1_000 + 8 * aloneMs), SungAlignment.linesMs(last, fromTheStart, lines, 0))
+    }
+
+    @Test
+    fun aPhraseSpreadPastTheNextWordHeardStillFindsItsLastLine() {
+        // Heard as one word, with the next word 200 ms on: as fast as anyone sings, 160 ms a syllable, the phrase's
+        // second line is sung after the first line's 9 syllables, past that word.
+        val lines = listOf(LyricLine(1_000, "あおいそらのしたで"), LyricLine(2_800, "しろいくもがながれる"))
+        val late = SungAlignment.HEARD_LATE_MS
+        val sung = Sung(0, listOf(HeardWord("あおいそらのしたでしろいくもがながれる", 1_000 + late), HeardWord("うみ", 1_200 + late)))
+        val syllableMs = SpokenWords.sungLetters("さ") * SungTiming.SPREAD_LETTER_MS.first
+        assertEquals(mapOf(0 to 1_000L, 1 to 1_000 + 9 * syllableMs), SungAlignment.linesMs(sung, fromTheStart, lines, 0))
+    }
+
+    @Test
+    fun aPhraseSpreadPastTheNextWordHeardIsMatchedToTheLinesItReaches() {
+        // 70 syllables the words don't have, then a line's 9, heard as one word with the next word 200 ms on: at
+        // 160 ms a syllable, the line is sung over 11 s after that word, more than the shift looked for.
+        val text = "あおいそらのしたで"
+        val syllableMs = SpokenWords.sungLetters("さ") * SungTiming.SPREAD_LETTER_MS.first
+        fun timedAt(ms: Long) = LyricLine(ms, text, words = text.mapIndexed { at, kana -> TimedWord(ms + at * syllableMs, kana.toString()) })
+        val lineMs = 1_000 + 70 * syllableMs
+        val late = SungAlignment.HEARD_LATE_MS
+        val sung = Sung(0, listOf(HeardWord("ぬ".repeat(70) + text, 1_000 + late), HeardWord("ゑ", 1_200 + late)))
+        assertEquals(0L, SungAlignment.shiftMs(sung, fromTheStart, listOf(timedAt(lineMs))))
+        // Timed a line at a time where it's sung, and word by word 30 s on: its words heard where it's timed keep it there.
+        assertNull(SungAlignment.shiftMs(sung, fromTheStart, listOf(LyricLine(lineMs, text), timedAt(lineMs + 30_000))))
+    }
+
+    @Test
     fun aLineOpeningWithSomethingNotSungIsTimedByItsFirstWordSung() {
         val written = song.map { it.copy(text = "♪ - " + it.text) }
         assertEquals(-400L, SungAlignment.shiftMs(heard(song, -400), fromTheStart, written))
@@ -206,6 +284,22 @@ class SungWordsTest {
     fun linesTimedAsFarOffAsCanBeStillTell() {
         // Sung 9.6 s after it's timed, heard 0.4 s late: the first line is 10 s before the first word heard.
         assertEquals(9_600L, SungAlignment.shiftMs(heard(song.take(3), 9_600), fromTheStart, song))
+        // Exactly ten seconds off, with too few words heard to look for them further off.
+        assertEquals(10_000L, SungAlignment.shiftMs(Sung(0, sparseLines.map { HeardWord(it.text, it.timeMs + 10_400) }), fromTheStart, sparseLines))
+    }
+
+    /** Six lines of a word each, a second apart from 11 s. */
+    private val sparseLines = listOf("alpha", "bravo", "charlie", "delta", "echo", "foxtrot").mapIndexed { index, word -> LyricLine(11_000L + index * 1_000, word) }
+
+    /** The [sparseLines] heard: the first three 400 ms late, the other three each much further off, so as many agree as don't. */
+    private val halfAgree = listOf(HeardWord("alpha", 11_400), HeardWord("bravo", 12_400), HeardWord("charlie", 13_400), HeardWord("delta", 15_400), HeardWord("echo", 17_400), HeardWord("foxtrot", 19_400))
+
+    @Test
+    fun linesTimedTenSecondsFromWhatsHeardAreWeighedToo() {
+        assertEquals(0L, SungAlignment.shiftMs(Sung(0, halfAgree), fromTheStart, sparseLines))
+        // One more word, of a line timed 10 s after the last word heard, or 10 s before the first, is one more that doesn't agree.
+        assertNull(SungAlignment.shiftMs(Sung(0, halfAgree + HeardWord("golf", 29_400)), fromTheStart, sparseLines + LyricLine(39_400, "golf")))
+        assertNull(SungAlignment.shiftMs(Sung(0, listOf(HeardWord("golf", 11_000)) + halfAgree), fromTheStart, listOf(LyricLine(1_000, "golf")) + sparseLines))
     }
 
     @Test
@@ -214,6 +308,8 @@ class SungWordsTest {
         // The second, 100 ms later, is as near as a word is heard, so it's taken as the rest.
         fun sung(off: List<Long>) = Sung(0, song.flatMapIndexed { index, line -> heard(listOf(line), 2_000 + off[index]).words })
         assertEquals(mapOf(0 to 2_000L, 1 to 5_000L, 2 to 8_600L, 3 to 11_000L, 4 to 13_700L, 5 to 17_000L), SungAlignment.linesMs(sung(listOf(0, 100, 600, 0, -300, 0)), fromTheStart, song, 2_000))
+        // 150 ms off is enough to be its own.
+        assertEquals(8_150L, SungAlignment.linesMs(sung(listOf(0, 0, 150, 0, 0, 0)), fromTheStart, song, 2_000)[2])
         // One heard much further off than the rest is another line, sung where this one isn't.
         assertFalse(2 in SungAlignment.linesMs(sung(listOf(0, 0, 1_500, 0, 0, 0)), fromTheStart, song, 2_000))
         // Nor is one with a word heard alone, which could be the same word in another line.
@@ -240,6 +336,15 @@ class SungWordsTest {
     }
 
     @Test
+    fun aLineHeardASecondOffIsStillPlaced() {
+        // Each line's first word heard a second after the rest says, as far off as a line may be.
+        assertEquals(mapOf(0 to 2_000L, 1 to 5_000L), SungAlignment.linesMs(heard(song.take(2), 2_000), fromTheStart, song, 1_000))
+        // A line timed to start a second after the last word heard may still be the one sung.
+        val early = Sung(0, listOf(HeardWord("Under", 2_000 + SungAlignment.HEARD_LATE_MS), HeardWord("the", 2_000 + SungAlignment.HEARD_LATE_MS)))
+        assertEquals(mapOf(1 to 2_000L), SungAlignment.linesMs(early, fromTheStart, song, 0))
+    }
+
+    @Test
     fun aLineTimedWordByWordIsPlacedByMostOfItsWords() {
         val words = listOf(
             LyricLine(1_000, "Take me now", listOf(TimedWord(1_000, "Take "), TimedWord(1_400, "me "), TimedWord(1_800, "now"))),
@@ -251,6 +356,11 @@ class SungWordsTest {
         assertEquals(mapOf(0 to 300L, 1 to 2_700L), SungAlignment.linesMs(heard, fromTheStart, words, -700))
         // Heard by one of its timed words only, it keeps to the rest.
         assertEquals(mapOf(0 to 300L, 1 to 2_300L), SungAlignment.linesMs(sung("Take" to 300L, "me" to 700L, "now" to 1_100L, "Never" to 2_700L, "me" to 3_300L), fromTheStart, words, -700))
+        // Two of them are enough.
+        assertEquals(mapOf(0 to 300L, 1 to 2_700L), SungAlignment.linesMs(sung("Take" to 300L, "me" to 700L, "now" to 1_100L, "let" to 3_000L, "go" to 3_600L), fromTheStart, words, -700))
+        // Two words heard the other way round: the one the line starts with is matched, and the one heard before it left out.
+        val line = listOf(LyricLine(1_000, "alpha bravo charlie delta", listOf(TimedWord(1_000, "alpha "), TimedWord(1_250, "bravo "), TimedWord(1_500, "charlie "), TimedWord(1_750, "delta"))))
+        assertEquals(mapOf(0 to 1_200L), SungAlignment.linesMs(sung("bravo" to 250L, "alpha" to 1_200L, "charlie" to 1_500L, "delta" to 2_150L), fromTheStart, line, 0))
     }
 
     /** A verse of eight lines, then a chorus of three sung twice, three seconds a line. */
@@ -272,6 +382,14 @@ class SungWordsTest {
         assertNull(SungAlignment.shiftMs(heard(verseAndChorus.subList(8, 11), 20_000), fromTheStart, verseAndChorus))
         // Nor do too few words.
         assertNull(SungAlignment.shiftMs(heard(verseAndChorus.take(1), 23_600), fromTheStart, verseAndChorus))
+    }
+
+    @Test
+    fun theLastLineFarOffIsFoundByItsWordsSungAsLongAsLastLinesAre() {
+        // Its first word misheard, the rest sung a word every 250 ms, 50 s before it's timed; the line before is 100 s earlier.
+        val lines = listOf(LyricLine(0, "Quiet opening words here"), LyricLine(100_000, "Somewhere alpha bravo charlie delta echo foxtrot golf hotel"))
+        val sung = Sung(0, heard(lines.drop(1), -50_000).words.mapIndexed { index, it -> if (index == 0) it.copy(text = "Nowhere") else it })
+        assertEquals(-50_000L, SungAlignment.shiftMs(sung, fromTheStart, lines))
     }
 
     @Test
@@ -441,6 +559,26 @@ class SungWordsTest {
     }
 
     @Test
+    fun placesFarOffFoundCloseTogetherAreOnePlaceWhateverTheirWords() {
+        fun timed(at: Long, vararg words: String) = words.mapIndexed { index, word -> TimedWord(at + index * 250L, if (index < words.lastIndex) "$word " else word) }
+        val lines = listOf(
+            LyricLine(1_000, "alpha bravo charlie delta", timed(11_000, "alpha", "bravo", "charlie", "delta")),
+            LyricLine(12_000, "echo foxtrot golf hotel india", timed(12_000, "echo", "foxtrot", "golf", "hotel", "india")),
+            LyricLine(20_000, "Ooh ooh"),
+        )
+        val heard = listOf("alpha" to 40_700L, "bravo" to 40_950L, "charlie" to 41_200L, "delta" to 41_450L, "echo" to 42_100L, "foxtrot" to 42_750L, "golf" to 43_000L, "hotel" to 43_250L, "india" to 43_500L)
+        // Tried a second apart, one finds five of the words and the other all nine, 400 ms from each other: the same place.
+        assertEquals(29_700L, SungAlignment.shiftMs(Sung(0, heard.map { (word, at) -> HeardWord(word, at) }), fromTheStart, lines))
+    }
+
+    @Test
+    fun linesTimedWordByWordFarOffAreToldByTheirWords() {
+        // Each word's own time moves with its line, or the words say the lines are twice as far off.
+        val byWord = verse(0).map { line -> line.copy(words = line.text.split(' ').mapIndexed { at, word -> TimedWord(line.timeMs + at * 250, "$word ") }) }
+        assertEquals(23_600L, SungAlignment.shiftMs(heard(byWord, 23_600), fromTheStart, byWord))
+    }
+
+    @Test
     fun aSongsWordsAreHeardOnceForTheSameWordsOnly() {
         val store = SungStore(prefs)
         val demo = MusicMetadata("Demo", "Band", recordingId = "player:one", lengthMs = 200_000)
@@ -457,6 +595,22 @@ class SungWordsTest {
         // Saved again, it's still one.
         store.save(demo, song)
         assertEquals(1, checkNotNull(prefs.getString("sung_heard", null)) { "Expected prefs.getString(\"sung_heard\", null) to be non-null" }.split('\n').size)
+    }
+
+    @Test
+    fun correctingTheSpellingCarriesTheTimingButNotTheOldReadingPass() {
+        val store = SungStore(prefs)
+        val demo = MusicMetadata("Demo", "Band", recordingId = "player:one", lengthMs = 200_000)
+        val found = listOf(LyricLine(2_000, "Estoy aqu"))
+        val fixed = listOf(LyricLine(2_000, "Estoy aquí"))
+        store.saveScores(demo, found)
+        store.carry(demo, wordsFingerprint(found), fixed)
+        assertFalse(store.heard(demo, fixed))
+        store.save(demo, found)
+        store.carry(demo, wordsFingerprint(found), fixed)
+        assertTrue(store.heard(demo, fixed))
+        assertTrue(store.scored(demo, found))
+        assertFalse(store.scored(demo, fixed))
     }
 
     @Test
@@ -512,6 +666,237 @@ class SungWordsTest {
     }
 
     @Test
+    fun whatsHeardStartedWhenThePhonesClockSays() = runBlocking {
+        val listener = SingingListener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, { File("model") }, { FakeWords(listOf(HeardWord("Oh", 320))) }, Dispatchers.Unconfined, Dispatchers.Unconfined)
+        assertEquals(SystemClock.elapsedRealtime(), listener.hear(null)?.startedAtMs)
+    }
+
+    @Test
+    fun readingsUseThatSameModelsFullWindowThenItsSilenceReference() = runBlocking {
+        val calls = mutableListOf<String>()
+        val decoder = object : WordHearing, ReadingScorer, Closeable {
+            override fun words(samples: FloatArray, language: String?): List<HeardWord> {
+                calls += "${samples.size}:$language"
+                return listOf(HeardWord("First", 700), HeardWord("明日", 1100), HeardWord("last", 1600))
+            }
+
+            override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
+                calls += "${lines.joinToString()}:$silence"
+                received(lines[0], -17f)
+                received(lines[1], -24f)
+                return true
+            }
+
+            override fun close() { calls += "close" }
+        }
+        val alternatives = AmbiguousReadings.Word(0, "明日", "あした", listOf("あした", "あす"))
+        val texts = alternatives.prompts("明日を")
+        val result = listener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, hearing = decoder)
+            .hear("en", readings = { sung ->
+                assertEquals(1_234L, sung.startedAtMs)
+                assertEquals(listOf("First", "明日", "last"), sung.words.map(HeardWord::text))
+                calls += "timed"
+                ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts)
+            })
+        assertEquals(listOf("320000:en", "timed", "あしたを, あすを:false", "あしたを, あすを:true", "close"), calls)
+        assertEquals(mapOf("あしたを" to -17f, "あすを" to -24f), result?.readings?.audio)
+    }
+
+    @Test
+    fun aSeparateReadingJobOwnsTheDecoderOnlyIfItAcceptsTheWork() = runBlocking {
+        for (accepted in listOf(true, false)) {
+            var closed = 0
+            var score: (suspend () -> ReadingScores?)? = null
+            var release: (() -> Unit)? = null
+            val decoder = object : WordHearing, ReadingScorer, Closeable {
+                override fun words(samples: FloatArray, language: String?) = listOf(HeardWord("明日", 700))
+
+                override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
+                    assertEquals(0, closed)
+                    for (line in lines) received(line, if (silence) -30f else -10f)
+                    return true
+                }
+
+                override fun close() { closed++ }
+            }
+            val alternatives = AmbiguousReadings.Word(0, "明日", "あした", listOf("あした", "あす"))
+            val texts = alternatives.prompts("明日を")
+            val delivery = ReadingDelivery { decode, close, _ ->
+                if (accepted) {
+                    score = { decode(ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts)) }
+                    release = close
+                }
+                if (accepted) ReadingOffer.STARTED else ReadingOffer.DROPPED
+            }
+            val result = listener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, hearing = decoder)
+                .hear("ja", readings = { ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts, delivery = delivery) })
+            assertEquals(Sung(1_234, listOf(HeardWord("明日", 700))), result)
+            if (accepted) {
+                assertEquals(0, closed)
+                assertEquals(-10f, checkNotNull(score).invoke()?.audio?.get("あすを"))
+                checkNotNull(release).invoke()
+            }
+            assertEquals(1, closed)
+        }
+    }
+
+    @Test
+    fun aQueuedReadingClosesTheOriginalDecoderAndEncodesTheSameSoundInAFreshOne() = runBlocking {
+        val alternatives = AmbiguousReadings.Word(0, "明日", "あした", listOf("あした", "あす"))
+        val texts = alternatives.prompts("明日を")
+        val window = ReadingWindow(listOf(ReadingQuery(0, alternatives, texts)), texts)
+        for (mode in listOf("encodes", "bad audio", "no model", "no encoder", "score fails")) {
+            val calls = mutableListOf<String>()
+            var recorded = floatArrayOf()
+            val original = object : WordHearing, ReadingScorer, Closeable {
+                override fun words(samples: FloatArray, language: String?): List<HeardWord> {
+                    calls += "words"
+                    recorded = samples
+                    assertEquals(320_000, samples.size)
+                    return listOf(HeardWord("明日", 700))
+                }
+
+                override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean =
+                    error("The original decoder is closed before queued scoring")
+
+                override fun close() { calls += "close original" }
+            }
+            val fresh = object : WordHearing, ReadingEncoder, Closeable {
+                override fun words(samples: FloatArray, language: String?): List<HeardWord> =
+                    error("A queued reading must not transcribe again")
+
+                override fun encode(samples: FloatArray): Boolean {
+                    assertTrue(samples.contentEquals(recorded))
+                    calls += "encode"
+                    return mode != "bad audio"
+                }
+
+                override suspend fun score(lines: List<String>, silence: Boolean, received: (String, Float) -> Unit): Boolean {
+                    calls += if (silence) "silence" else "score"
+                    check(mode != "score fails") { "The next decoder failed" }
+                    lines.forEach { received(it, if (silence) -30f else -10f) }
+                    return true
+                }
+
+                override fun close() { calls += "close fresh" }
+            }
+            val next = when (mode) {
+                "no model" -> null
+                "no encoder" -> object : WordHearing, Closeable {
+                    override fun words(samples: FloatArray, language: String?): List<HeardWord> = error("Do not transcribe queued audio")
+                    override fun close() { calls += "close fresh" }
+                }
+                else -> fresh
+            }
+            var queued: (suspend (ReadingWindow) -> ReadingScores?)? = null
+            val delivery = ReadingDelivery { _, _, later ->
+                queued = later
+                ReadingOffer.QUEUED
+            }
+            val hearing = listOf(original, next).iterator()
+            val recorder = SingingListener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) },
+                { File("model") }, { hearing.next() }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L })
+            assertEquals(Sung(1_234, listOf(HeardWord("明日", 700))), recorder.hear("en", readings = { window.copy(delivery = delivery) }))
+            assertEquals(listOf("words", "close original"), calls)
+            val result = runCatching { checkNotNull(queued).invoke(window.copy(reference = ReadingSilence())) }
+            when (mode) {
+                "encodes" -> {
+                    assertEquals(-10f, result.getOrThrow()?.audio?.get("あすを"))
+                    assertEquals(listOf("words", "close original", "encode", "score", "silence", "close fresh"), calls)
+                }
+                "bad audio" -> {
+                    assertNull(result.getOrThrow())
+                    assertEquals(listOf("words", "close original", "encode", "close fresh"), calls)
+                }
+                "score fails" -> {
+                    assertEquals("The next decoder failed", result.exceptionOrNull()?.message)
+                    assertEquals(listOf("words", "close original", "encode", "score", "close fresh"), calls)
+                }
+                "no encoder" -> {
+                    assertNull(result.getOrThrow())
+                    assertEquals(listOf("words", "close original", "close fresh"), calls)
+                }
+                else -> {
+                    assertNull(result.getOrThrow())
+                    assertEquals(listOf("words", "close original"), calls)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun scoringEncodesSilenceOnlyForTheFirstOfItsUtf8Prompts() = runBlocking {
+        val prompts = listOf("あした", "あす", "みょうにち")
+        for (silence in listOf(false, true)) {
+            val encoded = mutableListOf<Pair<String, Boolean>>()
+            val received = mutableListOf<Pair<String, Float>>()
+            assertTrue(scoreReadings(prompts, silence, { text, score -> received += text to score }) { bytes, quiet ->
+                encoded += bytes.decodeToString() to quiet
+                floatArrayOf(-encoded.size.toFloat())
+            })
+            assertEquals(prompts.mapIndexed { i, text -> text to (silence && i == 0) }, encoded)
+            assertEquals(prompts.mapIndexed { i, text -> text to -(i + 1).toFloat() }, received)
+        }
+    }
+
+    @Test
+    fun scoringTimeIsReportedOnlyForACompletedBatchWhenEnabled() = runBlocking {
+        val prompts = listOf("one", "two")
+        for (completed in listOf(false, true)) {
+            for (enabled in listOf(false, true)) {
+                val received = mutableListOf<String>()
+                val toSilence = mutableListOf<Boolean>()
+                val times = mutableListOf<Triple<Int, Boolean, Long>>()
+                var elapsed = 100L
+                var checks = 0
+                val scorer = TimedReadingScorer(
+                    clock = { elapsed },
+                    logging = { checks++; enabled },
+                    report = { count, silence, ms -> times += Triple(count, silence, ms) },
+                ) { bytes, encodeSilence ->
+                    toSilence += encodeSilence
+                    elapsed += 20
+                    if (completed || bytes.decodeToString() == "one") floatArrayOf(-5f) else null
+                }
+                assertEquals(completed, scorer.score(prompts, true) { text, _ -> received += text })
+                assertEquals(if (completed) prompts else prompts.take(1), received)
+                assertEquals(listOf(true, false), toSilence)
+                assertEquals(if (completed) 1 else 0, checks)
+                assertEquals(if (completed && enabled) listOf(Triple(2, true, 40L)) else emptyList(), times)
+            }
+        }
+    }
+
+    @Test
+    fun aFailedPromptKeepsOnlyTheScoresAlreadyReceived() = runBlocking {
+        for (failed in listOf(null, floatArrayOf(), floatArrayOf(-5f, -10f))) {
+            val received = mutableListOf<String>()
+            val asked = mutableListOf<String>()
+            assertFalse(scoreReadings(listOf("one", "two", "three"), false, { text, _ -> received += text }) { bytes, _ ->
+                val text = bytes.decodeToString()
+                asked += text
+                if (text == "one") floatArrayOf(-5f) else failed
+            })
+            assertEquals(listOf("one", "two"), asked)
+            assertEquals(listOf("one"), received)
+        }
+    }
+
+    @Test
+    fun cancelingAfterOnePromptDoesNotDecodeTheNext() = runBlocking {
+        val asked = mutableListOf<String>()
+        val job = launch {
+            scoreReadings(listOf("one", "two"), false, { _, _ -> cancel() }) { bytes, _ ->
+                asked += bytes.decodeToString()
+                floatArrayOf(-5f)
+            }
+        }
+        job.join()
+        assertTrue(job.isCancelled)
+        assertEquals(listOf("one"), asked)
+    }
+
+    @Test
     fun theFirstSecondsAreToldAsSoonAsTheyreHeardWhileTheRestIs() = runBlocking {
         val microphone = FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }
         val lengths = mutableListOf<Int>()
@@ -541,6 +926,18 @@ class SungWordsTest {
     }
 
     @Test
+    fun askedEachTimeTheFirstSecondsAreStillHeardAgainOnlyOnce() = runBlocking {
+        val microphone = FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }
+        val lengths = mutableListOf<Int>()
+        val listener = listener(microphone, hearing = { samples, _ -> lengths += samples.size; listOf(HeardWord("[MUSIC]", 320)) })
+        val told = mutableListOf<Sung>()
+        listener.hear(null) { told += it; true }
+        val again = 1_234L + SingingListener.AGAIN_SECONDS * 1000
+        assertEquals(listOf(1_234L, again), told.map { it.startedAtMs })
+        assertEquals(listOf(16_000 * SingingListener.FIRST_SECONDS, 16_000 * SingingListener.FIRST_SECONDS, 16_000 * SingingListener.SECONDS), lengths)
+    }
+
+    @Test
     fun theSecondsHeardAgainAreThoseFromAFewSecondsIn() = runBlocking {
         // Each second of sound says which second it is.
         val microphone = FakeMicrophone().apply { repeat(SingingListener.SECONDS) { second -> playSecond(second) } }
@@ -561,7 +958,8 @@ class SungWordsTest {
     @Test
     fun soundEndingBeforeTheSecondsToHearAgainAreInEndsTheHearing() = runBlocking {
         val told = mutableListOf<Sung>()
-        assertNull(listener(FakeMicrophone().apply { play(SingingListener.FIRST_SECONDS + 1.0); end() }).hear(null) { told += it; true })
+        // Without waiting for them: it ends at all.
+        assertNull(withTimeout(5_000) { listener(FakeMicrophone().apply { play(SingingListener.FIRST_SECONDS + 1.0); end() }).hear(null) { told += it; true } })
         assertEquals(1, told.size)
     }
 
@@ -631,6 +1029,22 @@ class SungWordsTest {
     }
 
     @Test
+    fun missingTheModelIsClearedWhenTheNextTryGetsNoSound() = runBlocking {
+        var open = true
+        val recording = FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }
+        val microphone = Microphone { if (open) recording.open() else null }
+        val listener = SingingListener(microphone, { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L })
+        assertNull(listener.hear(null, null))
+        assertTrue(listener.missesModel)
+        assertFalse(listener.heardNoSound)
+        // Sound stops opening on the next try: no sound, not a missing model.
+        open = false
+        assertNull(listener.hear(null, null))
+        assertFalse(listener.missesModel)
+        assertTrue(listener.heardNoSound)
+    }
+
+    @Test
     fun whatsHeardIsKeptWhereTheTimingCheckAsks() = runBlocking<Unit> {
         val dir = createTempDirectory().toFile()
         val listener = SingingListener(FakeMicrophone().apply { play(SingingListener.SECONDS.toDouble()) }, { File("model") }, { FakeWords(listOf(HeardWord("Oh", 320))) }, Dispatchers.Unconfined, Dispatchers.Unconfined, clock = { 1_234L }, keepTo = dir)
@@ -645,12 +1059,16 @@ class SungWordsTest {
 
     @Test
     fun theModelIsFetchedByHandThroughTheListener() = runBlocking {
-        val fetched = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { File("model") })
+        val fetched = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { File("model") }, fetchIfAllowed = { File("model") })
         assertTrue(fetched.fetchModel())
-        val failed = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { null })
+        assertTrue(fetched.fetchModelIfAllowed())
+        val failed = SingingListener(FakeMicrophone(), { null }, { null }, Dispatchers.Unconfined, Dispatchers.Unconfined, fetch = { null }, fetchIfAllowed = { null })
         assertFalse(failed.fetchModel())
+        assertFalse(failed.fetchModelIfAllowed())
         // Without a way to fetch it, nothing is.
-        assertFalse(SingingListener(FakeMicrophone(), { null }, { null }).fetchModel())
+        val none = SingingListener(FakeMicrophone(), { null }, { null })
+        assertFalse(none.fetchModel())
+        assertFalse(none.fetchModelIfAllowed())
     }
 
     @Test
@@ -672,14 +1090,15 @@ class SungWordsTest {
     }
 
     @Test
-    fun soundThatStopsComingIsntHeard() = runBlocking {
+    fun soundThatStopsComingIsntHeard() = runBlocking(Dispatchers.Default) {
         val silent = Microphone {
             object : Recording {
                 override fun read(buffer: ShortArray, offset: Int, count: Int) = 0
                 override fun close() = Unit
             }
         }
-        assertNull(listener(silent).hear(null, null))
+        // Off the test's own thread and bounded, so a recording that only ever gives nothing ends at all.
+        assertNull(withTimeout(5_000) { listener(silent).hear(null, null) })
     }
 
     @Test
@@ -738,9 +1157,13 @@ class SungWordsTest {
 
     @Test
     fun linesFarOffAreFoundWhateverHowTheyAreTimedAndAFewWordsElsewhereDontSplitThem() {
-        // Lines that end as well as start are moved with their ends.
+        // Lines that end as well as start are found the same.
         val ending = verseAndChorus.map { it.copy(endMs = it.timeMs + 2_500) }
         assertEquals(23_600L, SungAlignment.shiftMs(heard(ending.take(5), 23_600), fromTheStart, ending))
+        // Lines timed word by word are found by their words.
+        val wordByWord = verse(0).map { line -> line.copy(words = line.text.split(' ').mapIndexed { index, word -> TimedWord(line.timeMs + index * 400, "$word ") }) } + filler
+        val heardLate = Sung(0, wordByWord.dropLast(1).flatMap { line -> line.words.map { HeardWord(it.text.trim(), it.timeMs + 30_400) } })
+        assertEquals(30_000L, SungAlignment.shiftMs(heardLate, fromTheStart, wordByWord))
         // A chorus sung twice, with the line before it only once: the second time is a lesser place for the words to be.
         assertEquals(20_000L, SungAlignment.shiftMs(heard(verseAndChorus.subList(2, 11), 20_000), fromTheStart, verseAndChorus))
     }
@@ -769,7 +1192,10 @@ class SungWordsTest {
     @Test
     fun theModelIsFetchedOnceAndKept() = runBlocking {
         val fake = serving()
+        assertNull(whisper(fake).ready())
+        assertEquals(emptyList<String>(), fake.requestedUrls)
         val file = checkNotNull(whisper(fake).file()) { "Expected whisper(fake).file() to be non-null" }
+        assertEquals(file, whisper(fake, mayFetch = false).ready())
         assertEquals(String(modelBytes), file.readText())
         assertEquals(listOf("https://models.test/tiny.bin"), fake.requestedUrls)
         assertEquals(listOf("ggml-tiny-q5_1.bin"), checkNotNull(checkNotNull(file.parentFile) { "Expected file.parentFile to be non-null" }.list()) { "Expected file.parentFile.list() to be non-null" }.toList())
@@ -814,6 +1240,7 @@ class SungWordsTest {
     fun theModelIsWhisperCppsTinyOne() {
         assertEquals("https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin", WhisperModel.URL)
         assertEquals("818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7", WhisperModel.SHA256)
+        assertEquals(32_152_673L, WhisperModel.SIZE)
     }
 
     @Test

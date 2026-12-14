@@ -60,6 +60,36 @@ class UiStateTest {
     }
 
     @Test
+    fun aMissingSongSharesItsOriginalLinkUnlessSearchingAnywayWasPicked() {
+        val apple = Destination.Service(MusicService.APPLE_MUSIC)
+        val original = "https://www.deezer.com/track/123"
+        val search = "https://music.apple.com/us/search?term=Song"
+        val link = checkNotNull(MusicLinks.linkFor(original))
+        val ready = UiState(result = song, link = link, selectedDestination = apple)
+        val missing = ready.copy(destinationUrls = mapOf(apple to PreparedLink(search, exact = false, matchingEnabled = true)))
+        assertNull(ready.destinationUrl())
+        assertEquals(original, missing.destinationUrl())
+        assertEquals(original, missing.copy(notFoundAction = NotFoundAction.ORIGINAL).destinationUrl())
+        assertEquals(search, missing.copy(notFoundAction = NotFoundAction.SEARCH).destinationUrl())
+        assertEquals(search, missing.copy(link = link.copy(service = null)).destinationUrl())
+    }
+
+    @Test
+    fun copyAndShareUseTheSameVideoAcrossYouTubeAppsOnlyForAShownSong() {
+        val videoId = "video000000"
+        val video = "https://www.youtube.com/watch?v=$videoId"
+        val music = "https://music.youtube.com/watch?v=$videoId"
+        val youtube = Destination.Service(MusicService.YOUTUBE)
+        val youtubeMusic = Destination.Service(MusicService.YOUTUBE_MUSIC)
+        val state = UiState(result = song, link = checkNotNull(MusicLinks.linkFor(video)), selectedDestination = youtubeMusic)
+        assertEquals(music, state.destinationUrl())
+        assertEquals(video, state.copy(link = MusicLinks.linkFor(music), selectedDestination = youtube).destinationUrl())
+        assertNull(state.copy(link = null).destinationUrl())
+        assertNull(state.copy(result = null).destinationUrl())
+        assertNull(state.copy(result = list).destinationUrl())
+    }
+
+    @Test
     fun theWordsCanStartTheSongOnlyOnceTheyAreItsAndNotFollowedInAnAppYet() {
         val ready = UiState(
             result = song, lyricsFor = song,

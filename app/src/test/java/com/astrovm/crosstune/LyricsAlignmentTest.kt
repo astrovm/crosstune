@@ -9,6 +9,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.core.app.ApplicationProvider
@@ -69,7 +70,7 @@ class LyricsAlignmentTest {
 
     private fun layoutOf(node: SemanticsNode): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
-        checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action) { "Expected node.config[SemanticsActions.GetTextLayoutResult].action to be non-null" }(results)
+        assertTrue(checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action) { "Expected node.config[SemanticsActions.GetTextLayoutResult].action to be non-null" }(results))
         return results.single()
     }
 
@@ -138,13 +139,13 @@ class LyricsAlignmentTest {
     @Test
     fun wordsWithNoTimingsAreAPageAlignedTheSame() {
         show(state(Learning(centered = true), timed = false))
-        assertCentered("Walking down\nRiver road")
+        assertCentered("Walking down")
     }
 
     @Test
     fun wordsOnAPageStartAtTheStartOtherwise() {
         show(state(timed = false))
-        assertStart("Walking down\nRiver road")
+        assertStart("Walking down")
     }
 
     @Test
@@ -177,11 +178,11 @@ class LyricsAlignmentTest {
         val node = composeRule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().first { it.config.contains(ReadingsShown) }
         assertEquals(listOf("よぞら", "ほし"), node.config[ReadingsShown])
         val layout = layoutOf(node)
-        // Over where the pieces are laid out, which is away from the edge now.
-        val places = readingPlaces(parts, layout)
-        assertEquals((layout.getBoundingBox(0).left + layout.getBoundingBox(1).right) / 2, places[0].center, 0.5f)
-        assertEquals((layout.getBoundingBox(3).left + layout.getBoundingBox(3).right) / 2, places[1].center, 0.5f)
-        assertTrue(places[0].center > padding * 2)
+        // Drawn over where the pieces are laid out, which is away from the edge now.
+        val drawn = node.config[ReadingsDrawn].map { (it.left + it.right) / 2 }
+        assertEquals((layout.getBoundingBox(0).left + layout.getBoundingBox(1).right) / 2, drawn[0], 0.5f)
+        assertEquals((layout.getBoundingBox(3).left + layout.getBoundingBox(3).right) / 2, drawn[1], 0.5f)
+        assertTrue(drawn[0] > padding * 2)
         shot("READINGS_SCREENSHOT")
     }
 
@@ -194,10 +195,30 @@ class LyricsAlignmentTest {
     }
 
     @Test
+    fun aLineWithChordsAndNoReadingsToPutOverItHasOnlyItsChordsOverIt() {
+        val sheet = ChordSheet(listOf(SheetLine(lines[0].text, listOf(Chord(0, "G")))), capo = 0, site = ChordSite.ULTIMATE_GUITAR, url = "https://tabs.ultimate-guitar.com/tab/x-1")
+        val learning = Learning(readings = true, script = Script.JAPANESE, lines = listOf(LineReading(listOf(Ruby("Walking down")), "Walking down", "wokingu daun")))
+        show(state(learning, chords = ChordsState(on = true, sheet = sheet)))
+        fun chorded() = composeRule.onAllNodesWithText("Walking down", useUnmergedTree = true).fetchSemanticsNodes().firstOrNull { it.config.contains(ChordsShown) }
+        composeRule.waitUntilRunningMain(5_000) { chorded() != null }
+        assertFalse(checkNotNull(chorded()).config.contains(ReadingsShown))
+    }
+
+    @Test
+    fun readingsSwitchedOffArentDrawnOverALineShowingItsLatinLetters() {
+        val text = "夜空の星"
+        val reading = LineReading(listOf(Ruby("夜空", "よぞら"), Ruby("の"), Ruby("星", "ほし")), "よぞらのほし", "yozora no hoshi")
+        val learning = Learning(readings = false, romanized = true, script = Script.JAPANESE, lines = listOf(reading))
+        show(UiState(lyricsFor = song, lyrics = text, lyricLines = listOf(LyricLine(1_000, text)), learning = learning))
+        composeRule.onNodeWithText("yozora no hoshi", useUnmergedTree = true).assertExists()
+        composeRule.onAllNodesWithText(text, useUnmergedTree = true).fetchSemanticsNodes().single().let { assertFalse(it.config.contains(ReadingsShown)) }
+    }
+
+    @Test
     fun chordsStayOverTheirLettersWhenCentered() {
         val sheet = ChordSheet(listOf(SheetLine(lines[0].text, listOf(Chord(0, "G"), Chord(8, "C")))), capo = 0, site = ChordSite.ULTIMATE_GUITAR, url = "https://tabs.ultimate-guitar.com/tab/x-1")
         show(state(Learning(centered = true), chords = ChordsState(on = true, sheet = sheet)))
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("Walking down", useUnmergedTree = true).fetchSemanticsNodes().any { it.config.contains(ChordsShown) } }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithText("Walking down", useUnmergedTree = true).fetchSemanticsNodes().any { it.config.contains(ChordsShown) } }
         val node = composeRule.onAllNodesWithText("Walking down", useUnmergedTree = true).fetchSemanticsNodes().first { it.config.contains(ChordsShown) }
         assertEquals(listOf("G", "C"), node.config[ChordsShown])
         assertCentered("Walking down")

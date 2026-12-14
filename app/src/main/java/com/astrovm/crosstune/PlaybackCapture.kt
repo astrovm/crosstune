@@ -2,10 +2,8 @@ package com.astrovm.crosstune
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.AppOpsManager
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -26,8 +24,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresApi
-import androidx.core.app.NotificationCompat
-import androidx.core.app.ServiceCompat
+import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import java.util.concurrent.CountDownLatch
@@ -102,6 +99,28 @@ internal class PlaybackCapture(private val context: Context) : Microphone {
     }
 
     companion object {
+        /** A no from Android is forgotten, and a capture kept let go of, so a test starts and ends without another's. */
+        @VisibleForTesting
+        fun forget() = Projections.forget()
+
+        /**
+         * Takes the capture ahead and keeps it until [letGo], for an app about to be covered: under the cover it
+         * can't be asked for, as the ask opens a screen over the app. Only with Crosstune in front, where that
+         * screen opens over Crosstune. Blocks while Android's asked.
+         */
+        fun keep(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && allowed(context) && inFront()) Projections.keep(context)
+        }
+
+        /** Lets go of what [keep] took, which then goes as any does once nothing listens. */
+        fun letGo() = Projections.unkeep()
+
+        /** Whether Crosstune's own screen is in front, by what Android makes of its process; a test says, as its Android doesn't. */
+        @VisibleForTesting
+        internal var inFront: () -> Boolean = {
+            ActivityManager.RunningAppProcessInfo().also(ActivityManager::getMyMemoryState).importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        }
+
         /** Whether Shizuku or root allowed it, so Android won't ask, and the microphone's allowed. */
         @RequiresApi(Build.VERSION_CODES.Q)
         fun allowed(context: Context): Boolean =
@@ -118,6 +137,8 @@ internal class PlaybackCapture(private val context: Context) : Microphone {
 private object Projections {
     private var projection: MediaProjection? = null
     private var users = 0
+    private var kept = false
+    private var letGoOf = 0
     private var asking: CountDownLatch? = null
     private var refusedAt: Long? = null
     private var app: Context? = null
@@ -130,6 +151,8 @@ private object Projections {
             app = context.applicationContext
             main.removeCallbacks(end)
             projection?.let { users++; return it }
+            // Asking opens a screen, and an app that only plays in front stops once anything opens over it: under the cover, it isn't asked.
+            if (FloatingLyricsService.covering) return null
             // Refused moments ago, it's not asked again for each listen.
             refusedAt?.let { if (SystemClock.elapsedRealtime() - it < RETRY_MS) return null }
             asking ?: CountDownLatch(1).also {
@@ -154,6 +177,22 @@ private object Projections {
         if (--users == 0) main.postDelayed(end, LINGER_MS)
     }
 
+    /** One more use of the projection, by nothing that listens, until [unkeep]. */
+    fun keep(context: Context) {
+        val before = synchronized(this) { if (kept) return else letGoOf }
+        take(context) ?: return
+        // Taken twice at once, one's enough; and let go of while Android was asked, as the cover went, nothing's left to keep it for.
+        synchronized(this) { if (kept || letGoOf != before) letGo() else kept = true }
+    }
+
+    @Synchronized
+    fun unkeep() {
+        letGoOf++
+        if (!kept) return
+        kept = false
+        letGo()
+    }
+
     @Synchronized
     fun given(projection: MediaProjection) {
         this.projection = projection
@@ -171,6 +210,12 @@ private object Projections {
         asking = null
         // Given too late for whoever asked, it's still let go of in time.
         if (users == 0) main.postDelayed(end, LINGER_MS)
+    }
+
+    @Synchronized
+    fun forget() {
+        refusedAt = null
+        unkeep()
     }
 
     @Synchronized
@@ -220,21 +265,15 @@ class CaptureAsk : Activity() {
 
 /** Holds the projection, which Android only gives a service of its kind, with its notification. */
 class CaptureService : Service() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(AppLanguage.wrap(newBase))
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, getString(R.string.hearing_channel), NotificationManager.IMPORTANCE_LOW))
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.ic_lyrics)
-            .setContentTitle(getString(R.string.hearing_channel))
-            .setContentIntent(open)
-            .setOngoing(true)
-            .setSilent(true)
-            .build()
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, type)
+        startBehindNotice(CHANNEL, R.string.hearing_channel, R.string.hearing_channel, NOTIFICATION_ID, type)
         val data = intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_DATA, Intent::class.java) }
         val projection = data?.let {
             try {
@@ -260,6 +299,8 @@ class CaptureService : Service() {
         fun start(context: Context, data: Intent) =
             ContextCompat.startForegroundService(context, Intent(context, CaptureService::class.java).putExtra(EXTRA_DATA, data))
 
-        fun stop(context: Context) = context.stopService(Intent(context, CaptureService::class.java))
+        fun stop(context: Context) {
+            context.stopService(Intent(context, CaptureService::class.java))
+        }
     }
 }

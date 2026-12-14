@@ -62,7 +62,7 @@ class LongPagesTest {
             ) { LyricsFinder.geniusBoxes(LyricsFinder.withoutGeniusNotWords(it)).count() },
             Reader("Letras's ads", listOf("<div id=\"pub_", "\">", "</div>", "<div>", "<di", "v", "<div id=\"pub_\">x</div>", "a")) { LyricsFinder.withoutLetrasAds(it) },
             Reader("UtaTen's words", listOf("""<div class="hiragana${'"'}""", " ", ">", "</div")) { SungReadings.words.firstIn(it) },
-            Reader("UtaTen's readings", listOf("""<span class="ruby"><span class="rb">""", """</span><span class="rt">""", "</span>")) { SungReadings.rubies(it).count() },
+            Reader("UtaTen's readings", listOf("""<span class="ruby"><span class="rb">""", "</span><span class=\"rt\"", " data-nosnippet", ">", "</span>")) { SungReadings.rubies(it).count() },
             Reader("UtaTen's search", listOf("""<p class="searchResult__title"><a href="/lyric/a1/">""", """<td class="searchResult__artist"><p><a """, ">", "</a")) {
                 SungReadings.searchRows(it).count()
             },

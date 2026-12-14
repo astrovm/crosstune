@@ -75,6 +75,16 @@ class SongSearcherTest {
         assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.any { it.contains("country=AR") })
     }
 
+    @Test
+    fun aMissingResultsListDoesNotHideTheOtherStoresSongs() {
+        respond("{}", """{"results":[{"trackName":"Apple song","artistName":"Band"}]}""")
+        assertEquals(listOf("Apple song"), found("Song").map { it.title })
+        respond(deezer("Deezer song" to "Band"), "{}")
+        assertEquals(listOf("Deezer song"), found("Song").map { it.title })
+        respond("{}", "{}")
+        assertTrue(found("Song").isEmpty())
+    }
+
     /** Hong Kong's store answers its own query, the country's store another. */
     private fun respondByStore(hongKong: String) {
         fake.handler = { request: Request ->
@@ -91,10 +101,10 @@ class SongSearcherTest {
     fun aChineseSongTypedInPinyinIsFoundByItsName() {
         respondByStore(jayChou)
         // Hong Kong's store finds both by "jay chou", but only 晴天 is what was typed.
-        assertEquals(
-            listOf(MusicMetadata("晴天", "周杰倫", url = "https://music.apple.com/hk/song/1721464906")),
-            found("qing tian jay chou")
-        )
+        val expected = listOf(MusicMetadata("晴天", "周杰倫", url = "https://music.apple.com/hk/song/1721464906"))
+        assertEquals(expected, found("qing tian jay chou"))
+        // An ASCII delete character can come along in copied text, but it isn't a Chinese letter.
+        assertEquals(expected, found("qing tian jay chou\u007f"))
     }
 
     @Test

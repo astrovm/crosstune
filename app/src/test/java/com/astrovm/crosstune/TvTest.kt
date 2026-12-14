@@ -1,10 +1,17 @@
 package com.astrovm.crosstune
 
 import android.app.Application
+import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.InputDevice
+import android.view.KeyCharacterMap
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
@@ -14,18 +21,24 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.performImeAction
@@ -48,8 +61,10 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.requestFocus
@@ -58,10 +73,13 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.assertIsDisplayed
 import org.robolectric.RuntimeEnvironment
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import com.astrovm.crosstune.ui.theme.CrosstuneTheme
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -80,9 +98,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+import org.robolectric.annotation.GraphicsMode
 
 /** Crosstune on a TV: nowhere to allow links in, and a remote rather than a finger. */
 @RunWith(RobolectricTestRunner::class)
@@ -98,12 +114,20 @@ class TvTest {
     private var controller: ActivityController<MainActivity>? = null
     private var phone = Phone.TV
 
+    /** Lookups a test holds, let go before the screen closes; see [HeldAnswers]. */
+    private var held: HeldAnswers? = null
+
     /** Put back after, so other tests still tell the phone as the app does. */
     private val realPhone = MainActivity.phoneFactory
 
     @Before
     fun setUp() {
-        MainActivity.httpClientFactory = { fake.client() }
+        FakeDomainVerification.absent(app)
+        // Answered at once on the thread that asks, and asked in step with the screen, so a song looked up has its
+        // answer before a test looks: no thread of its own that a busy machine can hold past a wait.
+        MainActivity.httpClientFactory = { fake.inlineClient() }
+        MainActivity.networkDispatcher = Dispatchers.Unconfined
+        MainActivity.lyricsMatchingDispatcher = Dispatchers.Unconfined
         MainActivity.systemDispatcher = Dispatchers.Unconfined
         MainActivity.lookupDispatcher = Dispatchers.Unconfined
         MainActivity.phoneFactory = { phone }
@@ -114,14 +138,18 @@ class TvTest {
 
     @After
     fun tearDown() {
+        // What the screen asks or gives up as it closes is answered at once, so its work can end.
+        held?.letGo()
         controller?.destroyAndSettle()
         MainActivity.httpClientFactory = ::httpClient
+        MainActivity.networkDispatcher = Dispatchers.IO
+        MainActivity.lyricsMatchingDispatcher = null
         MainActivity.systemDispatcher = Dispatchers.Default
         MainActivity.lookupDispatcher = Dispatchers.IO
         MainActivity.phoneFactory = realPhone
         MainActivity.checksForUpdates = ::looksForUpdates
         MainActivity.shellFactory = { listOf(ShizukuShell(), RootShell()) }
-        MainActivity.playbackFactory = ::MediaSessionPlayback
+        MainActivity.playbackFactory = MainActivity.sessionPlayback
         MainActivity.hearingFactory = null
     }
 
@@ -142,6 +170,12 @@ class TvTest {
 
     private fun settings() = composeRule.onNode(hasContentDescription(string(R.string.settings_button)))
 
+    /** One of the pages the list of settings opens. */
+    private fun openPage(title: Int) {
+        composeRule.onNode(hasText(string(title)) and hasClickAction()).performScrollTo().performClick()
+        composeRule.waitForIdle()
+    }
+
     private fun press(key: Key) {
         field().performKeyInput { pressKey(key) }
         composeRule.waitForIdle()
@@ -158,8 +192,12 @@ class TvTest {
         // Nor are they in settings.
         composeRule.onNode(hasContentDescription(string(R.string.settings_button))).performClick()
         composeRule.waitForIdle()
-        assertTrue(shown(string(R.string.setting_show_in_crosstune_first)))
+        assertTrue(shown(string(R.string.setting_link_opens)))
         assertTrue(!shown(string(R.string.settings_links_title)))
+        // Only the apps and sites added by hand, on a page of their own.
+        openPage(R.string.settings_custom_title)
+        assertTrue(shown(string(R.string.settings_custom_title)))
+        assertTrue(!shown(string(R.string.service_spotify)))
     }
 
     @Test
@@ -172,17 +210,6 @@ class TvTest {
         assertTrue(shown(string(R.string.fix_step_pick, string(R.string.android_notification_access))))
         assertTrue(shown(string(R.string.fix_step_turn_on, string(R.string.app_name))))
         composeRule.onNode(hasText(string(R.string.fix_open_settings))).performClick()
-        composeRule.waitForIdle()
-        assertEquals(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS, shadowOf(app).nextStartedActivity.action)
-    }
-
-    @Test
-    fun onATvFollowingMusicIsTurnedOffFromTheListOfAppsToo() {
-        MainActivity.playbackFactory = { FakePlayback().apply { access = true } }
-        launch()
-        composeRule.onNode(hasContentDescription(string(R.string.settings_button))).performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText(string(R.string.setting_lyrics_follow)).performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS, shadowOf(app).nextStartedActivity.action)
     }
@@ -278,7 +305,9 @@ class TvTest {
         launch()
         composeRule.onNode(hasContentDescription(string(R.string.settings_button))).performClick()
         composeRule.waitForIdle()
-        val slider = composeRule.onNode(hasContentDescription(string(R.string.setting_visuals_change)))
+        composeRule.onNode(hasText(string(R.string.offline)) and hasClickAction()).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val slider = composeRule.onNode(hasContentDescription(string(R.string.setting_offline_space)))
         fun shown() = slider.fetchSemanticsNode().config[SemanticsProperties.StateDescription]
         val before = shown()
         slider.performScrollTo().requestFocus()
@@ -310,24 +339,18 @@ class TvTest {
 
     @Test
     fun onATvTheSongsANameTurnsUpOpenOnTheFirstSoOkPicksIt() {
-        // They come in after the picker opens, as they do over a real network, with Dismiss all there is meanwhile.
-        val found = CountDownLatch(1)
-        // The song picked is looked up after the picker's gone, and the field's busy till then.
-        val looked = CountDownLatch(1)
+        // Each answer is held until the test lets it go, on its own thread: they come in after the picker opens, as
+        // they do over a real network, with Dismiss all there is meanwhile.
+        val answers = HeldAnswers().also { held = it; MainActivity.networkDispatcher = it }
         fake.handler = { request ->
             when {
-                request.url.encodedPath.startsWith("/search") -> {
-                    found.await(5, TimeUnit.SECONDS)
-                    FakeSpotify.html(
-                        request,
-                        """{"data":[{"id":1,"title":"Machi No Dorufin","link":"https://www.deezer.com/track/1","artist":{"name":"Kingo Hamada"}},""" +
-                            """{"id":2,"title":"Machi No Dorufin (Live)","link":"https://www.deezer.com/track/2","artist":{"name":"Kingo Hamada"}}]}"""
-                    )
-                }
-                request.url.encodedPath.startsWith("/track/") -> {
-                    looked.await(5, TimeUnit.SECONDS)
+                request.url.encodedPath.startsWith("/search") -> FakeSpotify.html(
+                    request,
+                    """{"data":[{"id":1,"title":"Machi No Dorufin","link":"https://www.deezer.com/track/1","artist":{"name":"Kingo Hamada"}},""" +
+                        """{"id":2,"title":"Machi No Dorufin (Live)","link":"https://www.deezer.com/track/2","artist":{"name":"Kingo Hamada"}}]}"""
+                )
+                request.url.encodedPath.startsWith("/track/") ->
                     FakeSpotify.html(request, """{"id":1,"title":"Machi No Dorufin","link":"https://www.deezer.com/track/1","artist":{"name":"Kingo Hamada"}}""")
-                }
                 else -> FakeSpotify.html(request, """{"data":[],"contents":[]}""")
             }
         }
@@ -336,45 +359,81 @@ class TvTest {
         press(Key.DirectionCenter)
         field().performTextInput("Kingo Hamada")
         field().performImeAction()
-        composeRule.waitUntil(5_000) { shown(string(R.string.song_search_title)) }
+        composeRule.waitUntilRunningMain { shown(string(R.string.song_search_title)) }
         assertTrue(!shown("Machi No Dorufin (Live)"))
-        found.countDown()
-        composeRule.waitUntil(5_000) { shown("Machi No Dorufin (Live)") }
+        answers.answer()
+        composeRule.waitUntilRunningMain(5_000) { shown("Machi No Dorufin (Live)") }
         composeRule.waitForIdle()
         val first = composeRule.onNode(hasText("Machi No Dorufin") and hasClickAction() and hasAnyAncestor(isDialog()))
         first.assertIsFocused()
         first.performKeyInput { pressKey(Key.DirectionCenter) }
-        composeRule.waitUntil(5_000) { !shown("Machi No Dorufin (Live)") && fake.requestedUrls.any { it.contains("/track/1") } }
-        looked.countDown()
+        // The song picked is looked up after the picker's gone, and the field's busy till then.
+        composeRule.waitUntilRunningMain(5_000) { !shown("Machi No Dorufin (Live)") }
+        field().assert(!isEnabled())
+        answers.answer()
+        assertTrue(fake.requestedUrls.toString(), fake.requestedUrls.any { it.contains("/track/1") })
         // Back on the field once the song's looked up, as after a link typed.
-        composeRule.waitUntil(5_000) { composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText) and isEnabled()).fetchSemanticsNodes().isNotEmpty() }
         composeRule.waitForIdle()
         field().assertIsFocused()
 
         // Only the once: a song looked up later from elsewhere leaves the remote where it is.
-        val down = AtomicBoolean(true)
-        // Looked up again, it takes a moment, as over a real network, so the screen sees it busy.
-        val again = CountDownLatch(1)
+        var down = true
         val searched = fake.handler
-        fake.handler = { request ->
-            if (down.get()) FakeSpotify.html(request, "", code = 503) else searched(request.also { again.await(5, TimeUnit.SECONDS) })
-        }
+        fake.handler = { request -> if (down) FakeSpotify.html(request, "", code = 503) else searched(request) }
         composeRule.onNode(hasContentDescription(string(R.string.clear_button))).performClick()
         field().requestFocus()
         press(Key.DirectionCenter)
         field().performTextInput("https://www.deezer.com/track/3")
         field().performImeAction()
+        answers.answer()
         val retry = composeRule.onNode(hasContentDescription(string(R.string.retry_button)))
-        composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasContentDescription(string(R.string.retry_button))).fetchSemanticsNodes().isNotEmpty() }
-        down.set(false)
+        composeRule.waitUntilRunningMain(5_000) { composeRule.onAllNodes(hasContentDescription(string(R.string.retry_button))).fetchSemanticsNodes().isNotEmpty() }
+        down = false
         // The remote on something that stays, rather than Try again, which goes, and with it the remote, anywhere.
         settings().requestFocus()
         retry.performClick()
-        composeRule.waitUntil(5_000) { shown(string(R.string.loading_text)) }
-        again.countDown()
-        composeRule.waitUntil(5_000) { shown("Kingo Hamada") }
+        // Looked up again, it takes a moment, as over a real network, so the screen sees it busy.
+        composeRule.waitUntilRunningMain(5_000) { shown(string(R.string.loading_text)) }
+        answers.answer()
+        composeRule.waitUntilRunningMain(5_000) { shown("Kingo Hamada") }
         composeRule.waitForIdle()
         settings().assertIsFocused()
+    }
+
+    /**
+     * Lookups held, rather than answered at once, until the test answers them with [answer], on its own thread: so the
+     * screen can be seen waiting, and nothing they do runs on a thread of its own. Once let go with [letGo], what's
+     * asked is answered in place, as on [Dispatchers.Unconfined], so a lookup given up as the screen closes ends too.
+     */
+    private class HeldAnswers : CoroutineDispatcher() {
+        private val asked = ArrayDeque<Runnable>()
+        @Volatile
+        private var holding = true
+
+        val waiting get() = synchronized(asked) { asked.isNotEmpty() }
+
+        override fun isDispatchNeeded(context: CoroutineContext) = holding
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            synchronized(asked) { asked.addLast(block) }
+        }
+
+        /** What's been asked, and what that asks in turn. */
+        fun answer() = answerUntil { false }
+
+        /** Answers one held step at a time until [stop] holds, or nothing is left. */
+        fun answerUntil(stop: () -> Boolean) {
+            while (!stop()) {
+                val next = synchronized(asked) { asked.removeFirstOrNull() } ?: return
+                next.run()
+            }
+        }
+
+        fun letGo() {
+            holding = false
+            answer()
+        }
     }
 
     @Test
@@ -403,7 +462,7 @@ class TvTest {
         composeRule.waitForIdle()
         assertTrue(!shown(string(R.string.report_on_github)))
         // Still in settings, and the remote where it was.
-        assertTrue(shown(string(R.string.setting_show_in_crosstune_first)))
+        assertTrue(shown(string(R.string.settings_title)))
         report.assertIsFocused()
 
         // A tap beside it puts it away too.
@@ -440,21 +499,42 @@ class TvTest {
                 putExtra(Intent.EXTRA_TEXT, "https://open.spotify.com/track/11dFghVXANMlKmJXsNCbNl")
             }
         ).setup()
-        composeRule.waitUntil(5_000) { shown(string(R.string.picker_title)) }
+        composeRule.waitUntilRunningMain { shown(string(R.string.picker_title)) }
         composeRule.waitForIdle()
         val choices = composeRule.onAllNodes(hasAnyAncestor(isDialog()) and hasClickAction()).fetchSemanticsNodes()
         assertEquals(true, choices.first().config.getOrElseNullable(SemanticsProperties.Focused) { null })
     }
 
     /** Settings on the remote's terms: Robolectric starts as a touch screen, where rows take no focus. */
-    private fun settingsByRemote() {
+    private fun settingsByRemote(page: Int? = null) {
         launch()
         settings().performClick()
         composeRule.waitForIdle()
+        page?.let(::openPage)
         composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
     }
 
     private fun focused() = composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true))
+
+    /**
+     * Waits for [title]'s card, matched where it goes. The fakes answer at once, so it's there as soon as the press is
+     * handled; one that never comes says what was shown instead and where the remote was, rather than only the time.
+     */
+    private fun awaitCard(title: String) {
+        try {
+            composeRule.waitUntilRunningMain(5_000) { model().uiState.result?.title == title && !model().uiState.isMatching }
+        } catch (timeout: ComposeTimeoutException) {
+            val state = model().uiState
+            val remote = composeRule.onAllNodes(isFocused()).fetchSemanticsNodes().map {
+                it.config.getOrElseNullable(SemanticsProperties.Text) { null }?.joinToString() ?: it.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }?.joinToString()
+            }
+            throw AssertionError(
+                "No card for $title: result ${state.result?.title}, matching ${state.isMatching}, loading ${state.isLoading}, " +
+                    "picker ${state.showDestinationPicker}, error ${state.error}, remote on $remote",
+                timeout
+            )
+        }
+    }
 
     private fun pressOnFocused(key: Key) {
         focused().performKeyInput { pressKey(key) }
@@ -463,7 +543,7 @@ class TvTest {
 
     @Test
     fun onATvTheLicensesStartOnTheFirstWorkStepThroughItsLicenceAndBackLandsOnTheirRow() {
-        settingsByRemote()
+        settingsByRemote(R.string.settings_about_title)
         val licenses = composeRule.onNode(hasText(string(R.string.settings_licenses)) and hasClickAction())
         licenses.performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
@@ -491,8 +571,30 @@ class TvTest {
         licenses.assertIsFocused()
     }
 
+    @Test
+    @Config(qualifiers = "+notnight")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun theMarkedLicenceTextFollowsTheTvRemote() {
+        licensesByRemote()
+        pressOnFocused(Key.DirectionCenter)
+        pressOnFocused(Key.DirectionDown)
+        val firstWork = Notices.all.first()
+        val firstPiece = licenseUnits(Notices.text(firstWork)).first().text
+        val piece = composeRule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Text, listOf(AnnotatedString(firstPiece))))
+        fun fill() = piece.captureToImage().toPixelMap().let { it[2, it.height / 2] }
+
+        piece.assertIsNotFocused()
+        val resting = fill()
+        pressOnFocused(Key.DirectionDown)
+        piece.assertIsFocused()
+        assertTrue("The marked piece has a darker background", fill().luminance() < resting.luminance())
+        pressOnFocused(Key.DirectionUp)
+        piece.assertIsNotFocused()
+        assertEquals(resting, fill())
+    }
+
     private fun licensesByRemote() {
-        settingsByRemote()
+        settingsByRemote(R.string.settings_about_title)
         composeRule.onNode(hasText(string(R.string.settings_licenses)) and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
     }
@@ -633,20 +735,145 @@ class TvTest {
     @Test
     fun onATvBackFromAPageLandsOnTheRowThatOpenedIt() {
         settingsByRemote()
-        val advanced = composeRule.onNode(hasText(string(R.string.settings_advanced_title)) and hasClickAction())
-        advanced.performScrollTo().requestFocus()
-        pressOnFocused(Key.DirectionCenter)
-        assertTrue(shown(string(R.string.settings_custom_title)))
-        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitForIdle()
-        advanced.assertIsFocused()
+        // Each page the list opens goes back to its own row.
+        for (title in listOf(R.string.settings_custom_title, R.string.settings_visuals_title, R.string.offline, R.string.settings_chatgpt_title, R.string.settings_about_title)) {
+            val row = composeRule.onNode(hasText(string(title)) and hasClickAction())
+            row.performScrollTo().requestFocus()
+            pressOnFocused(Key.DirectionCenter)
+            assertTrue(!shown(string(R.string.setting_link_opens)) && !shown(string(R.string.setting_playing_bar)))
+            checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
+            composeRule.waitForIdle()
+            row.assertIsFocused()
+        }
+    }
 
-        val visuals = composeRule.onNode(hasText(string(R.string.setting_visuals_list)) and hasClickAction())
-        visuals.performScrollTo().requestFocus()
-        pressOnFocused(Key.DirectionCenter)
-        checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
+    /** The apps and sites page by remote, with [names] added through its form, as a remote's user would. */
+    private fun customByRemote(vararg names: String) {
+        settingsByRemote(R.string.settings_custom_title)
+        for (name in names) {
+            composeRule.onNode(hasText(string(R.string.add_custom_destination_button)) and hasClickAction()).performScrollTo().performClick()
+            composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label))).performTextReplacement(name)
+            composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
+                .performTextReplacement("https://${name.lowercase()}.example/search?q={query}")
+            composeRule.onNode(hasText(string(R.string.add_button)) and hasClickAction()).performClick()
+            composeRule.waitForIdle()
+        }
+        // The form was filled by touch; the remote takes over again.
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        assertEquals(names.size, removes().fetchSemanticsNodes().size)
+        // Each row shows its icon, its first letter, like every other app and site.
+        val icons = SemanticsMatcher("an app or site's icon") { it.config.getOrElseNullable(SemanticsProperties.TestTag) { null }.orEmpty().startsWith("destination-icon:custom:") }
+        assertEquals(names.size, composeRule.onAllNodes(icons, useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    private fun removes() = composeRule.onAllNodes(hasContentDescription(string(R.string.remove_button)) and hasClickAction())
+
+    /** Center on the [at]th row's Remove, as the remote presses it. */
+    private fun removeByRemote(at: Int) {
+        removes()[at].performScrollTo().requestFocus()
         composeRule.waitForIdle()
-        visuals.assertIsFocused()
+        pressOnFocused(Key.DirectionCenter)
+    }
+
+    /** What the remote is on, by its words, so a failure names where it went. */
+    private fun focusedWords(): String = composeRule.onAllNodes(isFocused()).fetchSemanticsNodes().joinToString { node ->
+        val config = node.config
+        (config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }.orEmpty() +
+            config.getOrElseNullable(SemanticsProperties.Text) { null }.orEmpty().map { it.text }).joinToString(" ")
+    }
+
+    /** The [at]th row's Remove has the remote, and, when not, what does. */
+    private fun assertOnRemove(at: Int) {
+        val remove = removes()[at].fetchSemanticsNode()
+        assertEquals("on ${focusedWords()}", true, remove.config.getOrElseNullable(SemanticsProperties.Focused) { null })
+    }
+
+    @Test
+    fun onATvRemovingTheFirstAppOrSiteLandsOnTheRowThatTakesItsPlace() {
+        customByRemote("Alpha", "Beta", "Gamma")
+        removeByRemote(0)
+        assertFalse(shown("Alpha"))
+        assertEquals(2, removes().fetchSemanticsNodes().size)
+        // Beta's Remove, now first, so Center again goes on down the list.
+        assertOnRemove(0)
+        removeByRemote(0)
+        assertTrue(!shown("Beta") && shown("Gamma"))
+        assertOnRemove(0)
+    }
+
+    @Test
+    fun onATvRemovingOneOfAppsOrSitesWithTheSameNameLandsOnTheNextNotOneFurther() {
+        // Rows are told apart by what they are, not by their names, which can be the same.
+        customByRemote("Alpha", "Alpha", "Alpha")
+        removeByRemote(0)
+        assertEquals(2, removes().fetchSemanticsNodes().size)
+        assertOnRemove(0)
+    }
+
+    @Test
+    fun onATvRemovingAMiddleAppOrSiteLandsOnTheOneAfterIt() {
+        customByRemote("Alpha", "Beta", "Gamma")
+        removeByRemote(1)
+        assertTrue(shown("Alpha") && !shown("Beta") && shown("Gamma"))
+        assertOnRemove(1)
+    }
+
+    @Test
+    fun onATvRemovingTheLastAppOrSiteLandsOnTheOneBeforeIt() {
+        customByRemote("Alpha", "Beta", "Gamma")
+        removeByRemote(2)
+        assertTrue(shown("Beta") && !shown("Gamma"))
+        assertOnRemove(1)
+    }
+
+    @Test
+    fun onATvRemovingTheOnlyAppOrSiteLandsOnAddAppOrSite() {
+        customByRemote("Alpha")
+        removeByRemote(0)
+        assertFalse(shown("Alpha"))
+        assertEquals(string(R.string.add_custom_destination_button), focusedWords())
+    }
+
+    @Test
+    fun aRemoveTappedWhileTypingAnotherLeavesTheTypingWhereItIs() {
+        customByRemote("Alpha", "Beta")
+        // By touch, part way through naming another: the Remove tapped never had focus, so the name keeps it.
+        composeRule.onNode(hasText(string(R.string.add_custom_destination_button)) and hasClickAction()).performScrollTo().performClick()
+        val name = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label)))
+        name.performClick()
+        name.performTextInput("Del")
+        composeRule.waitForIdle()
+        name.assertIsFocused()
+        removes()[0].performClick()
+        composeRule.waitForIdle()
+        assertFalse(shown("Alpha"))
+        name.assertIsFocused()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun onATvAtTheLargestFontRemoveStillLandsOnARowOrOnAdd() {
+        // Text is measured for real only in native graphics; elsewhere a bigger font changes no size.
+        val heights = listOf(1f, 2f).map { scale ->
+            RuntimeEnvironment.setFontScale(scale)
+            try {
+                customByRemote("Alpha", "Beta", "Gamma")
+                val height = composeRule.onNode(hasText("Alpha"), useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.height
+                removeByRemote(2)
+                assertOnRemove(1)
+                removeByRemote(0)
+                assertOnRemove(0)
+                removeByRemote(0)
+                assertEquals(string(R.string.add_custom_destination_button), focusedWords())
+                height
+            } finally {
+                RuntimeEnvironment.setFontScale(1f)
+                controller?.destroyAndSettle()
+                controller = null
+                prefs().edit().clear().commit()
+            }
+        }
+        assertTrue("$heights", heights[1] > heights[0] * 1.5f)
     }
 
     /** The rows of things to fix, each opening its steps; their click is labelled Fix. */
@@ -657,14 +884,14 @@ class TvTest {
         launch()
         composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
         composeRule.runOnIdle { model().openFixes() }
-        composeRule.waitUntil(5_000) { shown(string(R.string.fix_title)) && fixRows().fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain { shown(string(R.string.fix_title)) && fixRows().fetchSemanticsNodes().isNotEmpty() }
         val row = fixRows()[0]
         val title = row.fetchSemanticsNode().config[SemanticsProperties.Text].first().text
         row.requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { fixRows().fetchSemanticsNodes().isEmpty() }
+        composeRule.waitUntilRunningMain { fixRows().fetchSemanticsNodes().isEmpty() }
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitUntil(5_000) { fixRows().fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain { fixRows().fetchSemanticsNodes().isNotEmpty() }
         composeRule.waitForIdle()
         composeRule.onNode(hasText(title, substring = true) and hasClickAction()).assertIsFocused()
     }
@@ -672,13 +899,13 @@ class TvTest {
     @Test
     fun onATvBackFromTheFixListToSettingsLandsOnTheSettingTheRemoteWasOn() {
         settingsByRemote()
-        val follow = composeRule.onNode(hasText(string(R.string.setting_lyrics_follow)))
+        val follow = composeRule.onNode(hasText(string(R.string.setting_playing_bar)))
         follow.performScrollTo().requestFocus()
         // The fix list is as deep as settings, and goes back to it when opened over it.
         composeRule.runOnIdle { model().openFixes() }
-        composeRule.waitUntil(5_000) { shown(string(R.string.fix_title)) && !shown(string(R.string.setting_lyrics_follow)) }
+        composeRule.waitUntilRunningMain { shown(string(R.string.fix_title)) && !shown(string(R.string.setting_playing_bar)) }
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitUntil(5_000) { shown(string(R.string.setting_lyrics_follow)) }
+        composeRule.waitUntilRunningMain { shown(string(R.string.setting_playing_bar)) }
         composeRule.waitForIdle()
         follow.assertIsFocused()
     }
@@ -693,9 +920,9 @@ class TvTest {
         // As the words of what's playing open a screen, by way of listening or the microphone's steps.
         composeRule.runOnIdle { model().openFixes() }
         val onMain = { composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).fetchSemanticsNodes().isNotEmpty() }
-        composeRule.waitUntil(5_000) { !onMain() }
+        composeRule.waitUntilRunningMain { !onMain() }
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitUntil(5_000) { onMain() }
+        composeRule.waitUntilRunningMain { onMain() }
         composeRule.waitForIdle()
         words.assertIsFocused()
     }
@@ -708,10 +935,10 @@ class TvTest {
         words.requestFocus()
         composeRule.runOnIdle { model().openFixes() }
         val onMain = { composeRule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).fetchSemanticsNodes().isNotEmpty() }
-        composeRule.waitUntil(5_000) { !onMain() }
+        composeRule.waitUntilRunningMain { !onMain() }
         composeRule.runOnIdle { model().searchSongs("moon") }
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitUntil(5_000) { onMain() && shown(string(R.string.song_search_title)) }
+        composeRule.waitUntilRunningMain { onMain() && shown(string(R.string.song_search_title)) }
         composeRule.waitForIdle()
         words.assertIsNotFocused()
         return words
@@ -722,7 +949,7 @@ class TvTest {
         val words = backToThePicker()
         // Its own rule, the field as after a link, rather than what the remote was on before the fix list.
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitUntil(5_000) { !shown(string(R.string.song_search_title)) }
+        composeRule.waitUntilRunningMain { !shown(string(R.string.song_search_title)) }
         composeRule.waitForIdle()
         field().assertIsFocused()
         words.assertIsNotFocused()
@@ -732,7 +959,8 @@ class TvTest {
     fun onATvASongPickedOnTheScreenComeBackGivesTheRemoteToTheField() {
         val words = backToThePicker()
         composeRule.runOnIdle { model().chooseSong(MusicMetadata("Moon", "Band")) }
-        composeRule.waitUntil(5_000) { !shown(string(R.string.song_search_title)) && !model().uiState.isLoading }
+        // The field is off while the song loads or is matched, and the match can end on another thread after loading.
+        composeRule.waitUntilRunningMain(5_000) { !shown(string(R.string.song_search_title)) && !model().uiState.isLoading && !model().uiState.isMatching }
         composeRule.waitForIdle()
         field().assertIsFocused()
         words.assertIsNotFocused()
@@ -748,13 +976,13 @@ class TvTest {
         pressOnFocused(Key.DirectionCenter)
         val all = hasText(string(R.string.practice_all_songs)) and hasClickAction()
         val song = hasText("Demo") and hasClickAction()
-        composeRule.waitUntil(5_000) { composeRule.onAllNodes(all).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodes(all).fetchSemanticsNodes().isNotEmpty() }
         for (row in listOf(song, all)) {
             composeRule.onNode(row).requestFocus()
             pressOnFocused(Key.DirectionCenter)
-            composeRule.waitUntil(5_000) { model().uiState.practice != null && composeRule.onAllNodes(all).fetchSemanticsNodes().isEmpty() }
+            composeRule.waitUntilRunningMain { model().uiState.practice != null && composeRule.onAllNodes(all).fetchSemanticsNodes().isEmpty() }
             checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-            composeRule.waitUntil(5_000) { composeRule.onAllNodes(all).fetchSemanticsNodes().isNotEmpty() }
+            composeRule.waitUntilRunningMain { composeRule.onAllNodes(all).fetchSemanticsNodes().isNotEmpty() }
             composeRule.waitForIdle()
             composeRule.onNode(row).assertIsFocused()
         }
@@ -770,7 +998,7 @@ class TvTest {
         val all = composeRule.onNode(hasText(string(R.string.practice_all_songs)) and hasClickAction())
         val song = composeRule.onNode(hasText("Demo") and hasClickAction())
         val pencil = composeRule.onNode(hasContentDescription(string(R.string.choose_lines)) and hasClickAction())
-        composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasText("Demo") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodes(hasText("Demo") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         // All songs has no pencil, so the remote stays, and Down, not the rows' to take, still goes to the song.
         all.requestFocus()
         pressOnFocused(Key.DirectionRight)
@@ -783,10 +1011,10 @@ class TvTest {
         song.assertIsFocused()
         pressOnFocused(Key.DirectionRight)
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { shown("夜の空") }
+        composeRule.waitUntilRunningMain { shown("夜の空") }
         // Put away, the sheet gives the remote back to the pencil that opened it, not to the screen's Back.
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitUntil(5_000) { !shown("夜の空") }
+        composeRule.waitUntilRunningMain { !shown("夜の空") }
         pencil.assertIsFocused()
     }
 
@@ -801,17 +1029,17 @@ class TvTest {
         composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
         composeRule.onNode(hasContentDescription(string(R.string.saved_practice), substring = true) and hasClickAction()).requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { composeRule.onAllNodes(hasText("Demo") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodes(hasText("Demo") and hasClickAction()).fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNode(hasText("Demo") and hasClickAction()).requestFocus()
         pressOnFocused(Key.DirectionRight)
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { shown("夜の空") }
+        composeRule.waitUntilRunningMain { shown("夜の空") }
         composeRule.onNode(hasText("夜の空")).performClick()
         composeRule.onNode(hasText(string(R.string.save_button)) and hasClickAction()).performClick()
-        composeRule.waitUntil(5_000) { !shown("Demo") }
+        composeRule.waitUntilRunningMain { !shown("Demo") }
         // Its pencil went with it: the remote goes to the screen, on Practice's Back, rather than nowhere.
         assertTrue(shown("Other"))
-        composeRule.waitUntil(5_000) { composeRule.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() }
         button(R.string.back_button).assertIsFocused()
     }
 
@@ -825,9 +1053,323 @@ class TvTest {
         // The middle one, so rows stay above and below where it was, for Android to move the remote to.
         composeRule.onNode(hasText("Song 2") and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 2" && !model().uiState.isMatching }
+        awaitCard("Song 2")
         composeRule.waitForIdle()
         focused().assert(hasAnyAncestor(hasTestTag(RESULT_TAG)) and hasClickAction())
+    }
+
+    @Test
+    fun onATvOpeningADifferentRecentSongReplacesTheCardAndFocusesItsMainAction() {
+        prefs().edit().putString("default_target", "SPOTIFY").putBoolean("play_right_away", true).commit()
+        val history = HistoryStore(prefs())
+        history.add(recentSong(1))
+        history.add(recentSong(2))
+        launch()
+
+        val cardText = composeRule.onNodeWithTag(RESULT_TEXT_TAG)
+        val open = hasContentDescription(string(R.string.open_in_spotify)) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG))
+        recentRow(1).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        cardText.assert(hasText("Song 1"))
+        focused().assert(open)
+        val firstCard = cardText.fetchSemanticsNode().id
+
+        recentRow(2).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        cardText.assert(hasText("Song 2"))
+        focused().assert(open)
+        // Different songs get different cards, unlike filling in details on the same one.
+        assertNotEquals("A different song reused the previous card", firstCard, cardText.fetchSemanticsNode().id)
+    }
+
+    @Test
+    fun onATvTheRecentCardKeepsFocusWhenTheAlbumLookupFillsItsArtistIn() {
+        withHeldTvRecentAlbum(target = MusicService.DEEZER, artist = "") { answers ->
+            // The Recent row still has the name. Only the card has this tag.
+            val cardText = composeRule.onNodeWithTag(RESULT_TEXT_TAG)
+            cardText.performScrollTo().requestFocus().assertIsFocused()
+            assertFalse(shown("The Band"))
+            // Typing over the saved link makes Search available. The album is not a result for that text.
+            composeRule.runOnIdle { model().onUrlChange("Another song") }
+            val search = composeRule.onNode(hasText(string(R.string.search_button)) and hasClickAction() and !hasAnyAncestor(hasTestTag(RESULT_TAG)))
+            search.assertExists()
+            finishTvRecentAlbum(answers)
+            cardText.assert(hasText("The Band")).assertIsFocused()
+            search.assertExists()
+        }
+    }
+
+    @Test
+    fun onATvTheRecentCardMovesFocusToOpenWhenItsFocusedSearchGoesAway() = withHeldTvRecentAlbum { answers ->
+        val secondarySearch = recentCardSearch()
+        secondarySearch.performScrollTo().requestFocus().assertIsFocused()
+        startTvRecentMatch(answers)
+        secondarySearch.assertIsEnabled().assertIsFocused()
+        finishTvRecentAlbum(answers)
+        secondarySearch.assertDoesNotExist()
+        composeRule.onNode(hasContentDescription(string(R.string.open_in_deezer)) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG)))
+            .assertIsFocused()
+    }
+
+    @Test
+    fun onATvTheRecentCardKeepsFocusOnSearchWhenTheMatchLeavesItInPlace() = withHeldTvRecentAlbum(appleMatch = true) { answers ->
+        val search = recentCardSearch()
+        search.performScrollTo().requestFocus().assertIsFocused()
+        finishTvRecentAlbum(answers)
+        search.assertIsFocused()
+    }
+
+    @Test
+    fun onATvLeavingSearchDuringARecentMatchKeepsTheRemoteWhereTheUserMovedIt() = withHeldTvRecentAlbum(appleMatch = true) { answers ->
+        val search = recentCardSearch()
+        search.performScrollTo().requestFocus().assertIsFocused()
+        // The album answers and starts the match, while Search stays enabled and keeps focus.
+        startTvRecentMatch(answers)
+        search.assertIsEnabled().assertIsFocused()
+        // Move the remote off Search onto another control while the match runs.
+        val lyrics = composeRule.onNode(hasText(string(R.string.lyrics_button)) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG)))
+        lyrics.performScrollTo().requestFocus().assertIsFocused()
+        finishTvRecentAlbum(answers)
+        assertEquals(recentAppleUrl, model().destinationUrl())
+        lyrics.assertIsFocused()
+    }
+
+    @Test
+    fun onATvTheRemoteGoesBackToTheRecentCardWhenTheMatchAfterItsAlbumEnds() = withHeldTvRecentAlbum(appleMatch = true) { answers ->
+        // The card shows before the album answers, and the remote lands on its main button.
+        val open = composeRule.onNode(hasContentDescription(string(R.string.open_in_apple_music)) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG)))
+        open.assertIsFocused()
+        // The album's answer starts the match, which can't be pressed meanwhile, so Android takes the remote off it.
+        startTvRecentMatch(answers)
+        open.assertIsNotEnabled()
+        finishTvRecentAlbum(answers)
+        assertEquals(recentAppleUrl, model().destinationUrl())
+        open.assertIsFocused()
+    }
+
+    @Test
+    fun onATvTheRemoteGoesToTheRecentCardsMainButtonWhenTheMatchTakesAwayTheOneItWasOn() {
+        // Apple Music is on the TV, so the card plays the song from here and can also just open it there, last.
+        shadowOf(app.packageManager).installPackage(installedApp(MusicService.APPLE_MUSIC.packageName, "Apple Music"))
+        withHeldTvRecentAlbum { answers ->
+            val open = composeRule.onNode(hasContentDescription(string(R.string.open_in_apple_music)) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG)))
+            open.performScrollTo().requestFocus().assertIsFocused()
+            startTvRecentMatch(answers)
+            open.assertIsNotEnabled()
+            // Apple Music hasn't the song, so there's nothing to open there, and the remote has no Open to go back to.
+            finishTvRecentAlbum(answers)
+            open.assertDoesNotExist()
+            focused().assert(hasAnyAncestor(hasTestTag(RESULT_TAG)) and hasClickAction() and !hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG)))
+        }
+    }
+
+    @Test
+    fun onATvTheRemoteGoesBackToTheRecentCardsFirstToolWhenItsMatchEnds() = withHeldTvRecentAlbum(appleMatch = true, playRightAway = false) { answers ->
+        // Without Play right away, Search is the main button and the song's Open is the first tool.
+        val open = composeRule.onNode(hasContentDescription(string(R.string.open_in_apple_music)) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG)))
+        open.performScrollTo().requestFocus().assertIsFocused()
+        startTvRecentMatch(answers)
+        open.assertIsNotEnabled()
+        finishTvRecentAlbum(answers)
+        assertEquals(recentAppleUrl, model().destinationUrl())
+        open.assertIsFocused()
+    }
+
+    @Test
+    fun onATvTheRemoteGoesToTheMainButtonWhenARecentPlaylistsSongsArriveAndStartMatching() {
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/playlist/123"))
+        val initial = MusicMetadata("Road Trip", "DJ", type = ItemType.PLAYLIST)
+        val state = mutableStateOf(
+            UiState(
+                phone = Phone.TV,
+                defaultDestination = Destination.Service(MusicService.APPLE_MUSIC),
+                playRightAway = true,
+                link = link,
+                result = initial
+            )
+        )
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            screen.get().setContent {
+                CrosstuneTheme {
+                    CrosstuneScreen(state.value, ScreenActions())
+                }
+            }
+            composeRule.waitForIdle()
+            val search = recentCardSearch()
+            search.performScrollTo().requestFocus().assertIsFocused()
+            // The playlist's songs arrive, shrinking the card's buttons to Play first song and starting the match together.
+            composeRule.runOnIdle {
+                state.value = state.value.copy(
+                    result = initial.copy(tracks = listOf(MusicMetadata("Song 1", "The Band"))),
+                    isMatching = true
+                )
+            }
+            composeRule.waitForIdle()
+            search.assertDoesNotExist()
+            composeRule.runOnIdle { state.value = state.value.copy(isMatching = false) }
+            composeRule.waitForIdle()
+            composeRule.onNode(hasContentDescription(string(R.string.play_first_in, "Apple Music")) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG)))
+                .assertIsFocused()
+        } finally {
+            screen.pause().stop().destroy()
+        }
+    }
+
+    private fun recentCardSearch(appName: String = "Apple Music") = composeRule.onNode(
+        hasContentDescription(string(R.string.search_in_destination, appName)) and hasClickAction() and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG))
+    )
+
+    @Test
+    fun onATvTheRecentCardCannotCopyBeforeItsLinkIsReady() = copyRecentLinkWhenReady(savedMatch = false)
+
+    @Test
+    fun onATvTheUncheckedRecentCardCannotCopyTheSavedMatchBeforeItsAlbumAnswers() = copyRecentLinkWhenReady(savedMatch = true)
+
+    private fun copyRecentLinkWhenReady(savedMatch: Boolean) = withHeldTvRecentAlbum(appleMatch = true, savedMatch = savedMatch) { answers ->
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        openRecentCardTools()
+        val copy = composeRule.onNodeWithText(string(R.string.copy_link_button))
+        copy.assertIsNotEnabled()
+        assertEquals(null, model().destinationUrl())
+        finishTvRecentAlbum(answers)
+        copy.assertIsEnabled().performClick()
+        assertEquals(recentAppleUrl, checkNotNull(clipboard.primaryClip).getItemAt(0).text.toString())
+    }
+
+    @Test
+    fun onATvTheRecentCardCannotShareBeforeItsLinkIsReady() = shareRecentLinkWhenReady(savedMatch = false)
+
+    @Test
+    fun onATvTheUncheckedRecentCardCannotShareTheSavedMatchBeforeItsAlbumAnswers() = shareRecentLinkWhenReady(savedMatch = true)
+
+    private fun shareRecentLinkWhenReady(savedMatch: Boolean) = withHeldTvRecentAlbum(appleMatch = true, savedMatch = savedMatch) { answers ->
+        openRecentCardTools()
+        val share = composeRule.onNodeWithText(string(R.string.share_link_button))
+        share.assertIsNotEnabled()
+        finishTvRecentAlbum(answers)
+        share.assertIsEnabled().performClick()
+        val chooser = shadowOf(app).nextStartedActivity
+        assertEquals(Intent.ACTION_CHOOSER, chooser.action)
+        assertEquals(recentAppleUrl, chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.getStringExtra(Intent.EXTRA_TEXT))
+    }
+
+    @Test
+    fun onATvSearchingDuringARecentMatchLeavesTheCardReadyWhenItsRetryAnswers() {
+        val browser = ComponentName("com.example.browser", "com.example.browser.Browser")
+        shadowOf(app.packageManager).apply {
+            addActivityIfNotPresent(browser)
+            addIntentFilterForActivity(browser, IntentFilter(Intent.ACTION_VIEW).apply {
+                addCategory(Intent.CATEGORY_DEFAULT)
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addDataScheme("https")
+            })
+        }
+        val answers = HeldAnswers().also { held = it; MainActivity.networkDispatcher = it }
+        val provisional = PreparedLink("https://music.youtube.com/watch?v=old00000000", exact = true, matchingEnabled = true, retry = ExactMatcher.Retry())
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
+        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Remember", "The Band", album = "The Album"), mapOf("YOUTUBE_MUSIC" to provisional)))
+        val freshId = "new00000000"
+        fake.handler = { request ->
+            if (request.url.host == "music.youtube.com") {
+                FakeSpotify.html(request, """{"contents":[{"musicResponsiveListItemRenderer":{
+                    "flexColumns":[
+                        {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"Remember"}]}}},
+                        {"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"The Band • The Album • 3:00"}]}}}
+                    ],"playlistItemData":{"videoId":"$freshId"}
+                }}]}""")
+            } else FakeSpotify.html(request, "{}", code = 503)
+        }
+        val connection = MainActivity.connectionFactory
+        MainActivity.connectionFactory = { FakeConnection() }
+        try {
+            launch()
+            composeRule.onNode(hasText("Remember") and hasClickAction()).performScrollTo().requestFocus()
+            pressOnFocused(Key.DirectionCenter)
+            assertTrue("The retry started", answers.waiting)
+            assertTrue(model().uiState.isMatching)
+            assertEquals(provisional, model().uiState.destinationUrls[model().uiState.resultDestination])
+            recentCardSearch("YouTube Music").performScrollTo().requestFocus().assertIsFocused()
+            pressOnFocused(Key.DirectionCenter)
+            val intent = checkNotNull(shadowOf(app).nextStartedActivity)
+            assertTrue(checkNotNull(intent.dataString).contains("/search"))
+            // The match goes on: Search doesn't start it over and ask YouTube Music again.
+            assertTrue(model().uiState.isMatching)
+            finishTvRecentAlbum(answers)
+            assertEquals(3, fake.requestedUrls.count { it.contains("music.youtube.com") })
+            assertFalse(model().uiState.isMatching)
+            assertEquals("https://music.youtube.com/watch?v=$freshId", model().destinationUrl())
+            composeRule.onNode(hasContentDescription(string(R.string.open_in_youtube_music)) and hasClickAction() and hasAnyAncestor(hasTestTag(RESULT_TAG)))
+                .assertIsEnabled()
+        } finally {
+            answers.letGo()
+            MainActivity.connectionFactory = connection
+        }
+    }
+
+    private val recentAppleUrl = "https://music.apple.com/us/song/123"
+
+    private fun openRecentCardTools() {
+        composeRule.onNode(hasContentDescription(string(R.string.more_button)) and hasAnyAncestor(hasTestTag(CARD_TOOLS_TAG)))
+            .performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+    }
+
+    private fun startTvRecentMatch(answers: HeldAnswers) {
+        answers.answerUntil { model().uiState.isMatching }
+        composeRule.waitForIdle()
+        assertTrue(model().uiState.isMatching)
+        assertTrue("The match request started", answers.waiting)
+    }
+
+    private fun finishTvRecentAlbum(answers: HeldAnswers) {
+        answers.answer()
+        composeRule.waitForIdle()
+        assertFalse(model().lookingUp)
+        assertFalse(model().uiState.isMatching)
+        assertEquals("The Album", model().uiState.result?.album)
+    }
+
+    private fun withHeldTvRecentAlbum(
+        target: MusicService = MusicService.APPLE_MUSIC,
+        artist: String = "The Band",
+        appleMatch: Boolean = false,
+        savedMatch: Boolean = false,
+        playRightAway: Boolean = true,
+        verify: (HeldAnswers) -> Unit
+    ) {
+        val answers = HeldAnswers().also { held = it; MainActivity.networkDispatcher = it }
+        val link = checkNotNull(MusicLinks.linkFor("https://www.deezer.com/track/123"))
+        // Saying where links go keeps the first run from setting Play right away back on. Without it, links show here
+        // first, which keeps matching on.
+        prefs().edit().putString("default_target", target.name).putBoolean("play_right_away", playRightAway).putBoolean("links_in_crosstune", !playRightAway).commit()
+        val links = if (savedMatch) mapOf(target.name to PreparedLink("https://music.apple.com/us/song/321", exact = true, matchingEnabled = true)) else emptyMap()
+        HistoryStore(prefs()).add(HistoryEntry(link, MusicMetadata("Remember", artist), links, albumChecked = false))
+        fake.handler = { request ->
+            when {
+                request.url.host == "api.deezer.com" && request.url.encodedPath == "/track/123" ->
+                    FakeSpotify.html(request, """{"title":"Remember","artist":{"name":"The Band"},"album":{"title":"The Album"}}""")
+                request.url.host == "itunes.apple.com" -> {
+                    val results = if (appleMatch) """{"trackName":"Remember","artistName":"The Band","trackViewUrl":"$recentAppleUrl"}""" else ""
+                    FakeSpotify.html(request, """{"results":[$results]}""")
+                }
+                else -> FakeSpotify.html(request, "{}", code = 503)
+            }
+        }
+        val connection = MainActivity.connectionFactory
+        MainActivity.connectionFactory = { FakeConnection() }
+        try {
+            launch()
+            composeRule.onNode(hasText("Remember") and hasClickAction()).performScrollTo().requestFocus()
+            pressOnFocused(Key.DirectionCenter)
+            assertTrue("The album request started", answers.waiting)
+            assertTrue(model().lookingUp)
+            verify(answers)
+        } finally {
+            answers.letGo()
+            MainActivity.connectionFactory = connection
+        }
     }
 
     @Test
@@ -839,7 +1381,7 @@ class TvTest {
         launch()
         composeRule.onNode(hasText("Song 2") and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 2" && !model().uiState.isMatching }
+        awaitCard("Song 2")
         composeRule.waitForIdle()
         val activity = checkNotNull(controller).get()
         activity.onBackPressedDispatcher.onBackPressed()
@@ -852,11 +1394,15 @@ class TvTest {
     @Test
     fun aRecentRowGivenTheRemoteDoesNotTakeItAgainWhenSearchBringsTheRowBack() {
         HistoryStore(prefs()).add(recentSong(1))
+        // Answered later than the screen goes idle, as on a busy machine: the song is still found before the test looks.
+        fake.delayMillis = 100
         launch()
         val row = composeRule.onNode(hasText("Song 1") and hasClickAction())
         row.performScrollTo().requestFocus()
+        // The press opens what the remote is on, so it has to be the row.
+        row.assertIsFocused()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 1" && !model().uiState.isMatching }
+        awaitCard("Song 1")
         composeRule.waitForIdle()
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
         row.assertIsFocused()
@@ -927,6 +1473,46 @@ class TvTest {
     }
 
     @Test
+    fun aCardCannotRestoreTheRemoteBeforeItsButtonsArePlaced() {
+        val focus = ScreenFocus()
+        focus.goBackTo("search")
+        assertFalse(focus.restore())
+    }
+
+    @Test
+    fun playingTheFirstSongUsesItsLatestDetailsWhenThePlaylistCardFillsIn() {
+        val first = MusicMetadata("First", "Band")
+        val filled = first.copy(album = "Its Album")
+        val otherSongs = (2..20).map { MusicMetadata("Track $it", "Band") }
+        val list = MusicMetadata("Playlist", "", ItemType.PLAYLIST, tracks = listOf(first) + otherSongs)
+        val link = MusicLink(MusicService.SPOTIFY, ItemType.PLAYLIST, "list", "https://open.spotify.com/playlist/list")
+        val state = mutableStateOf(UiState(
+            phone = Phone.TV, result = list, link = link, defaultDestination = Destination.Service(MusicService.DEEZER)
+        ))
+        val played = mutableListOf<MusicMetadata>()
+        val actions = ScreenActions(onOpenTrack = { played.add(it) })
+        val screen = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            screen.get().setContent { CrosstuneTheme { CrosstuneScreen(state.value, actions) } }
+            val playFirst = hasContentDescription(string(R.string.play_first_in, string(MusicService.DEEZER.labelRes))) and hasClickAction()
+            // The floating shortcut says the same thing. Use the card's button, which the remote can return to.
+            composeRule.onNodeWithText("Track 20").performScrollTo()
+            val onCard = hasAnyAncestor(hasTestTag(RESULT_TAG))
+            composeRule.waitUntil(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                composeRule.onAllNodes(playFirst and !onCard).fetchSemanticsNodes().isNotEmpty()
+            }
+            val play = composeRule.onNode(playFirst and onCard)
+            play.performScrollTo().requestFocus().assertIsFocused()
+            composeRule.runOnIdle { state.value = state.value.copy(result = list.copy(tracks = listOf(filled) + otherSongs)) }
+            play.assertIsFocused().performClick()
+            composeRule.runOnIdle { assertEquals(listOf(filled), played) }
+        } finally {
+            screen.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun aRecentRowRetriesFocusUntilPlacedButDoesNotWaitForever() {
         val focus = RowButtonFocus()
         val frames = BroadcastFrameClock()
@@ -975,7 +1561,7 @@ class TvTest {
         launch()
         composeRule.onNode(hasText("Song 1") and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 1" && !model().uiState.isMatching }
+        awaitCard("Song 1")
         composeRule.waitForIdle()
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
         composeRule.waitForIdle()
@@ -992,7 +1578,7 @@ class TvTest {
         launch()
         composeRule.onNode(hasText("Song 2") and hasClickAction()).performScrollTo().requestFocus()
         pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { model().uiState.result?.title == "Song 2" && !model().uiState.isMatching }
+        awaitCard("Song 2")
         composeRule.waitForIdle()
         // With links not shown in Crosstune, ▶ opens the song in the user's app, and Song 2's card stays.
         val play = composeRule.onNode(hasContentDescription(string(R.string.history_open, "Song 1")) and hasClickAction())
@@ -1020,14 +1606,14 @@ class TvTest {
     }
 
     @Test
-    fun onATvBackFromTheStepsASettingOpensLandsOnThatSetting() {
+    fun onATvBackFromStepsOpenedOverSettingsLandsOnTheSettingTheRemoteWasOn() {
         settingsByRemote()
-        val follow = composeRule.onNode(hasText(string(R.string.setting_lyrics_follow)))
+        val follow = composeRule.onNode(hasText(string(R.string.setting_playing_bar)))
         follow.performScrollTo().requestFocus()
-        pressOnFocused(Key.DirectionCenter)
-        composeRule.waitUntil(5_000) { shown(string(R.string.fix_step_turn_on, string(R.string.app_name))) }
+        composeRule.runOnIdle { model().fixSteps(listOf(Need.Follow)) }
+        composeRule.waitUntilRunningMain { shown(string(R.string.fix_step_turn_on, string(R.string.app_name))) }
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitUntil(5_000) { !shown(string(R.string.fix_step_turn_on, string(R.string.app_name))) }
+        composeRule.waitUntilRunningMain { !shown(string(R.string.fix_step_turn_on, string(R.string.app_name))) }
         composeRule.waitForIdle()
         follow.assertIsFocused()
     }
@@ -1048,7 +1634,7 @@ class TvTest {
             }
         }
         launch()
-        composeRule.waitUntil(5_000) { shown("Demo") }
+        composeRule.waitUntilRunningMain { shown("Demo") }
         val bar = composeRule.onNodeWithTag(NOW_PLAYING_TAG)
         bar.requestFocus()
         // The bar is one tap target, so its buttons sit inside it, where the remote doesn't look on its own.
@@ -1075,7 +1661,7 @@ class TvTest {
         val heard = CompletableDeferred<Heard>()
         MainActivity.hearingFactory = { SongHearing { heard.await() } }
         launch()
-        composeRule.waitUntil(5_000) { shown("RTP Antena 2") }
+        composeRule.waitUntilRunningMain { shown("RTP Antena 2") }
         val bar = composeRule.onNodeWithTag(NOW_PLAYING_TAG)
         field().requestFocus()
         repeat(4) { pressOnFocused(Key.DirectionDown) }
@@ -1089,7 +1675,7 @@ class TvTest {
         bar.assertIsFocused()
         // Its song heard, the bar keeps the remote as its name changes.
         heard.complete(Heard.Song(MusicMetadata("Fake Song", "Fake Band"), null))
-        composeRule.waitUntil(5_000) { shown("Fake Song") }
+        composeRule.waitUntilRunningMain { shown("Fake Song") }
         bar.assertIsFocused()
         pressOnFocused(Key.DirectionUp)
         bar.assertIsNotFocused()
@@ -1111,11 +1697,11 @@ class TvTest {
         MainActivity.playbackFactory = { radio }
         MainActivity.hearingFactory = { SongHearing { Heard.Nothing } }
         launch()
-        composeRule.waitUntil(5_000) { shown("Blue 100.7 FM") }
+        composeRule.waitUntilRunningMain { shown("Blue 100.7 FM") }
         // The bar doesn't take the remote just by showing.
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).assertIsNotFocused()
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).performClick()
-        composeRule.waitUntil(5_000) { openStation().isDisplayed() }
+        composeRule.waitUntilRunningMain { openStation().isDisplayed() }
         // A filled button with its icon and one word, not an icon alone, and the remote is already on it.
         assertTrue(shown(string(R.string.open_button)))
         val icon = composeRule.onNodeWithTag(OPEN_STATION_ICON_TAG, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -1124,27 +1710,27 @@ class TvTest {
         openStation().assertIsFocused()
 
         composeRule.runOnIdle { radio.unnamed.value = Unnamed("com.streema.simpleradio", "Simple Radio", "Rock & Pop", reportsState = false) }
-        composeRule.waitUntil(5_000) { shown("Rock & Pop") }
+        composeRule.waitUntilRunningMain { shown("Rock & Pop") }
         openStation().assertIsFocused()
 
         // Back closes the player and the remote lands on the station's bar, which stays, each time.
         repeat(2) {
             if (it > 0) {
                 composeRule.onNodeWithTag(NOW_PLAYING_TAG).performClick()
-                composeRule.waitUntil(5_000) { openStation().isDisplayed() }
+                composeRule.waitUntilRunningMain { openStation().isDisplayed() }
                 openStation().assertIsFocused()
             }
             checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-            composeRule.waitUntil(5_000) { stationPlayerGone() }
+            composeRule.waitUntilRunningMain { stationPlayerGone() }
             composeRule.waitForIdle()
             composeRule.onNodeWithTag(NOW_PLAYING_TAG).assertIsFocused()
         }
 
         // The remote was handed back once: a bar that comes and goes on its own doesn't take it again.
         composeRule.runOnIdle { radio.unnamed.value = null }
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag(NOW_PLAYING_TAG).fetchSemanticsNodes().isEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithTag(NOW_PLAYING_TAG).fetchSemanticsNodes().isEmpty() }
         composeRule.runOnIdle { radio.unnamed.value = Unnamed("com.streema.simpleradio", "Simple Radio", "Blue 100.7 FM", reportsState = false) }
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag(NOW_PLAYING_TAG).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntilRunningMain { composeRule.onAllNodesWithTag(NOW_PLAYING_TAG).fetchSemanticsNodes().isNotEmpty() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).assertIsNotFocused()
     }
@@ -1158,12 +1744,12 @@ class TvTest {
         MainActivity.playbackFactory = { radio }
         MainActivity.hearingFactory = { SongHearing { Heard.Nothing } }
         launch()
-        composeRule.waitUntil(5_000) { shown("Blue 100.7 FM") }
+        composeRule.waitUntilRunningMain { shown("Blue 100.7 FM") }
         composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
         // Main is left with the remote on the gear, which Back would go back to, were the bar not owed it.
         settings().requestFocus()
         composeRule.runOnIdle { model().peekPlayingUnnamed() }
-        composeRule.waitUntil(5_000) { openStation().isDisplayed() }
+        composeRule.waitUntilRunningMain { openStation().isDisplayed() }
         openStation().assertIsFocused()
         // A frame at a time, as the gear lit up for one before the bar took the remote.
         composeRule.mainClock.autoAdvance = false
@@ -1192,19 +1778,19 @@ class TvTest {
         MainActivity.playbackFactory = { radio }
         MainActivity.hearingFactory = { SongHearing { Heard.Nothing } }
         launch()
-        composeRule.waitUntil(5_000) { shown("Blue 100.7 FM") }
+        composeRule.waitUntilRunningMain { shown("Blue 100.7 FM") }
         composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
         settings().requestFocus()
         composeRule.runOnIdle { model().peekPlayingUnnamed() }
-        composeRule.waitUntil(5_000) { openStation().isDisplayed() }
+        composeRule.waitUntilRunningMain { openStation().isDisplayed() }
         // Songs looked up by name close the player, and their sheet on the main screen keeps the remote.
         composeRule.runOnIdle { model().searchSongs("moon") }
-        composeRule.waitUntil(5_000) { stationPlayerGone() && shown(string(R.string.song_search_title)) }
+        composeRule.waitUntilRunningMain { stationPlayerGone() && shown(string(R.string.song_search_title)) }
         composeRule.waitForIdle()
         settings().assertIsNotFocused()
         // Put away, the picker's own rule has the last word over the bar the remote was handed to: the field, as after a link.
         checkNotNull(controller).get().onBackPressedDispatcher.onBackPressed()
-        composeRule.waitUntil(5_000) { !shown(string(R.string.song_search_title)) }
+        composeRule.waitUntilRunningMain { !shown(string(R.string.song_search_title)) }
         composeRule.waitForIdle()
         field().assertIsFocused()
         settings().assertIsNotFocused()
@@ -1219,13 +1805,13 @@ class TvTest {
         MainActivity.playbackFactory = { radio }
         MainActivity.hearingFactory = { SongHearing { Heard.Nothing } }
         launch()
-        composeRule.waitUntil(5_000) { shown("Blue 100.7 FM") }
+        composeRule.waitUntilRunningMain { shown("Blue 100.7 FM") }
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).performClick()
-        composeRule.waitUntil(5_000) { openStation().isDisplayed() }
+        composeRule.waitUntilRunningMain { openStation().isDisplayed() }
         openStation().assertIsFocused()
         // Once the app reports its state the read-only player has nothing left to show, so it closes.
         composeRule.runOnIdle { radio.unnamed.value = Unnamed("com.streema.simpleradio", "Simple Radio", "Blue 100.7 FM", reportsState = true) }
-        composeRule.waitUntil(5_000) { stationPlayerGone() }
+        composeRule.waitUntilRunningMain { stationPlayerGone() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).assertIsFocused()
     }
@@ -1243,12 +1829,215 @@ class TvTest {
             }
         }
         launch()
-        composeRule.waitUntil(5_000) { shown("Demo") }
+        composeRule.waitUntilRunningMain { shown("Demo") }
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).performClick()
-        composeRule.waitUntil(5_000) { model().uiState.player != null }
+        composeRule.waitUntilRunningMain { model().uiState.player != null }
         composeRule.runOnIdle { model().closePlayer() }
-        composeRule.waitUntil(5_000) { model().uiState.player == null }
+        composeRule.waitUntilRunningMain { model().uiState.player == null }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(NOW_PLAYING_TAG).assertIsNotFocused()
+    }
+
+    private fun addAnAppOrSite() = composeRule.onNode(hasText(string(R.string.add_custom_destination_button)) and hasClickAction())
+
+    private fun nameField() = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_name_label)))
+
+    private fun formButton(id: Int) = composeRule.onNode(hasText(string(id)) and hasClickAction())
+
+    @Test
+    fun onATvTheRemoteGoesIntoTheFormForAnotherAppOrSiteAndBackToItsButton() {
+        settingsByRemote(R.string.settings_custom_title)
+        // Coming to the page, the remote is left where the page puts it.
+        addAnAppOrSite().performScrollTo().assertIsNotFocused()
+        addAnAppOrSite().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        nameField().assertIsFocused()
+        formButton(R.string.cancel_button).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        addAnAppOrSite().assertIsFocused()
+
+        // Added, it's back on the button too, under the new one.
+        pressOnFocused(Key.DirectionCenter)
+        nameField().performTextReplacement("Word Finder")
+        composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label))).performTextReplacement("https://words.example/search?q={query}")
+        formButton(R.string.add_button).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        assertTrue(shown("Word Finder"))
+        addAnAppOrSite().assertIsFocused()
+    }
+
+    /** Whether the button is there yet, and has the remote. */
+    private fun addHasTheRemote() = composeRule.onAllNodes(hasText(string(R.string.add_custom_destination_button)) and hasClickAction()).fetchSemanticsNodes()
+        .any { it.config.getOrElseNullable(SemanticsProperties.Focused) { null } == true }
+
+    @Test
+    fun onATvTheFormOpenedAgainAsItFadesOutStillTakesTheRemoteIntoIt() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        nameField().assertIsFocused()
+        // A frame at a time, so the second press lands while the form is still going.
+        composeRule.mainClock.autoAdvance = false
+        formButton(R.string.cancel_button).performScrollTo().requestFocus()
+        formButton(R.string.cancel_button).performKeyInput { pressKey(Key.DirectionCenter) }
+        var frames = 0
+        while (!addHasTheRemote() && frames < 20) {
+            composeRule.mainClock.advanceTimeByFrame()
+            frames++
+        }
+        assertTrue("Add app or site has the remote after $frames frames", addHasTheRemote())
+        // Still there, fading out.
+        nameField().assertExists()
+        addAnAppOrSite().performKeyInput { pressKey(Key.DirectionCenter) }
+        composeRule.mainClock.autoAdvance = true
+        composeRule.waitForIdle()
+        nameField().assertIsFocused()
+    }
+
+    @Test
+    @Config(qualifiers = "w200dp-h900dp", fontScale = 2f)
+    fun inANarrowWindowAtTheBiggestFontTheRemoteGoesFromAddDownToCancelAndBack() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val add = formButton(R.string.add_button)
+        val cancel = formButton(R.string.cancel_button)
+        cancel.performScrollTo()
+        // One over the other, Add on top.
+        assertTrue(add.getBoundsInRoot().bottom <= cancel.getBoundsInRoot().top)
+        add.requestFocus()
+        pressOnFocused(Key.DirectionDown)
+        cancel.assertIsFocused()
+        pressOnFocused(Key.DirectionUp)
+        add.assertIsFocused()
+        // Beside them is nothing of theirs: the remote stays on the button.
+        for (key in listOf(Key.DirectionLeft, Key.DirectionRight)) {
+            pressOnFocused(key)
+            assertEquals(string(R.string.add_button), remoteOn())
+        }
+        cancel.requestFocus()
+        for (key in listOf(Key.DirectionLeft, Key.DirectionRight)) {
+            pressOnFocused(key)
+            assertEquals(string(R.string.cancel_button), remoteOn())
+        }
+    }
+
+    @Test
+    fun onATvTheRemoteGoesDownThroughTheFormsFieldsToItsButtonsAndBackUp() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val address = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
+        nameField().assertIsFocused()
+        // Keys other than up and down are the field's, to type and move its cursor with.
+        pressOnFocused(Key.A)
+        nameField().assert(hasText("a"))
+        pressOnFocused(Key.DirectionLeft)
+        nameField().assertIsFocused()
+        pressOnFocused(Key.DirectionDown)
+        address.assertIsFocused()
+        // Down from the last field is the form's main action, Add, though Cancel is under it too.
+        pressOnFocused(Key.DirectionDown)
+        assertEquals(string(R.string.add_button), remoteOn())
+        pressOnFocused(Key.DirectionUp)
+        address.assertIsFocused()
+        // A keyboard's Tab goes on in the order they're read, Cancel first.
+        pressOnFocused(Key.Tab)
+        assertEquals(string(R.string.cancel_button), remoteOn())
+        address.requestFocus()
+        pressOnFocused(Key.DirectionUp)
+        nameField().assertIsFocused()
+    }
+
+    /** Where the cursor is in a field. */
+    private fun SemanticsNodeInteraction.cursor(): TextRange = fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
+
+    @Test
+    fun onATvUpOrDownTakesTheRemoteOneStepAndLeavesTheFieldItLeftAsItWas() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val address = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
+        nameField().performTextInput("Words")
+        nameField().performTextInputSelection(TextRange(0))
+        nameField().assertIsFocused()
+        // Under Name are Address and then the buttons: one press is one step, to Address, and Name's cursor stays put.
+        pressOnFocused(Key.DirectionDown)
+        address.assertIsFocused()
+        assertEquals(TextRange(0), nameField().cursor())
+        // Over Address are Name and then Back: one press is one step, back to Name, and Address's cursor stays put.
+        val end = address.cursor()
+        pressOnFocused(Key.DirectionUp)
+        nameField().assertIsFocused()
+        assertEquals(end, address.cursor())
+    }
+
+    /** A press of [keyCode] from a remote's D-pad, as Android sends it, rather than from a keyboard. */
+    private fun dpad(keyCode: Int) {
+        val window = checkNotNull(controller).get().window
+        for (action in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) {
+            window.decorView.dispatchKeyEvent(KeyEvent(0L, 0L, action, keyCode, 0, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_DPAD))
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun onATvARemotesDPadGoesThroughTheFormsFieldsOneAtATime() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val address = composeRule.onNode(hasSetTextAction() and hasText(string(R.string.custom_template_label)))
+        nameField().assertIsFocused()
+        // A field moves on from a D-pad itself; moved on here as well, the remote would skip Address.
+        dpad(KeyEvent.KEYCODE_DPAD_DOWN)
+        address.assertIsFocused()
+        dpad(KeyEvent.KEYCODE_DPAD_UP)
+        nameField().assertIsFocused()
+    }
+
+    /** What the node with the remote says: its words or its name for the screen reader; it fails if none has the remote. */
+    private fun remoteOn(): String {
+        val node = composeRule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Focused, true)).fetchSemanticsNodes().single()
+        return (node.config.getOrElseNullable(SemanticsProperties.Text) { null }?.map { it.text }
+            ?: node.config.getOrElseNullable(SemanticsProperties.ContentDescription) { null }).orEmpty().joinToString()
+    }
+
+    @Test
+    fun onATvTheRemoteAtTheFormsEdgesStaysOnThePage() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        nameField().assertIsFocused()
+        // Over the form there's only the page's Back.
+        pressOnFocused(Key.DirectionUp)
+        assertEquals(string(R.string.back_button), remoteOn())
+        // Under the buttons the page ends, so the remote stays where it is.
+        formButton(R.string.add_button).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionDown)
+        assertEquals(string(R.string.add_button), remoteOn())
+        formButton(R.string.cancel_button).performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionDown)
+        assertEquals(string(R.string.cancel_button), remoteOn())
+    }
+
+    @Test
+    fun onATvTheRemoteGoesFromCancelAcrossToAddBesideIt() {
+        settingsByRemote(R.string.settings_custom_title)
+        addAnAppOrSite().performScrollTo().requestFocus()
+        pressOnFocused(Key.DirectionCenter)
+        val add = formButton(R.string.add_button)
+        val cancel = formButton(R.string.cancel_button)
+        cancel.performScrollTo().requestFocus()
+        assertEquals(add.getBoundsInRoot().top, cancel.getBoundsInRoot().top)
+        pressOnFocused(Key.DirectionRight)
+        add.assertIsFocused()
+        pressOnFocused(Key.DirectionLeft)
+        cancel.assertIsFocused()
+        // At the row's ends the remote stays in it, rather than jumping up the page.
+        pressOnFocused(Key.DirectionLeft)
+        assertEquals(string(R.string.cancel_button), remoteOn())
+        add.requestFocus()
+        pressOnFocused(Key.DirectionRight)
+        assertEquals(string(R.string.add_button), remoteOn())
     }
 }

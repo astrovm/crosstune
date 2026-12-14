@@ -40,16 +40,37 @@ class GuideActivityTest {
     fun madeBigAgainItBringsCrosstuneBackOnceAndEnteringTwiceOpensAndroidsPageOnce() {
         val host = Host().also { GuideActivity.host = it }
         val guide = Robolectric.buildActivity(GuideActivity::class.java).create().start().get()
+        val modeChanges = mutableListOf<Boolean>()
+        guide.addOnPictureInPictureModeChangedListener { modeChanges += it.isInPictureInPictureMode }
         guide.onPictureInPictureModeChanged(true, Configuration())
         guide.onPictureInPictureModeChanged(true, Configuration())
         assertEquals(listOf<Context?>(guide), host.opened)
         assertEquals(0, host.backs)
         guide.onPictureInPictureModeChanged(false, Configuration())
         assertEquals(1, host.backs)
+        assertEquals(listOf(true, true, false), modeChanges)
         assertTrue(guide.isFinishing)
         // Closing already, there's nothing to bring back twice.
         guide.onPictureInPictureModeChanged(false, Configuration())
         assertEquals(1, host.backs)
+    }
+
+    @Test
+    fun returningToCrosstuneClosesTheCurrentGuideOnlyAfterOpeningSettings() {
+        GuideActivity.host = Host()
+        val previous = Robolectric.buildActivity(GuideActivity::class.java).create().start()
+        val current = Robolectric.buildActivity(GuideActivity::class.java).create().start()
+        try {
+            previous.stop().destroy()
+            GuideActivity.close()
+            val guide = current.get()
+            assertFalse(guide.isFinishing)
+            guide.onPictureInPictureModeChanged(true, Configuration())
+            GuideActivity.close()
+            assertTrue(guide.isFinishing)
+        } finally {
+            current.stop().destroy()
+        }
     }
 
     @Test

@@ -28,6 +28,56 @@ internal object RecordingKey {
         !it.substringAfter(':').startsWith("duration:")
     } ?: (track(song.url) != null)
 
+    /** A file URL, or the media session of a local-library player that may supply only an opaque ID. */
+    fun localFile(song: MusicMetadata): Boolean {
+        fun file(value: String) = (value.startsWith('/') && !value.startsWith("//")) ||
+            value.startsWith("file://", ignoreCase = true) || value.startsWith("content://", ignoreCase = true)
+        song.url?.takeIf(String::isNotBlank)?.let { return file(it) }
+        val id = song.recordingId
+        val app = if (id != null) id.substringBefore(':') else song.playedBy
+        return app in LOCAL_PLAYERS || (id != null && file(id.substringAfter(':', "")))
+    }
+
+    /** Local-library players whose media sessions may supply only an opaque ID rather than a file or content URI. */
+    private val LOCAL_PLAYERS = setOf(
+        "ch.blinkenlights.android.vanilla", // Vanilla Music
+        "chr_56.phonograph_plus", // Phonograph Plus
+        "code.name.monkey.retromusic", // Retro Music
+        "com.Project100Pi.themusicplayer", // Pi Music Player
+        "com.aimp.player", // AIMP
+        "com.android.music", // AOSP Music
+        "com.foobar2000.foobar2000", // foobar2000
+        "com.frolo.muse", // Frolomuse
+        "com.jetappfactory.jetaudio", // jetAudio
+        "com.jetappfactory.jetaudioplus", // jetAudio+
+        "com.jrtstudio.AnotherMusicPlayer", // Rocket Player
+        "com.kabouzeid.gramophone", // Phonograph
+        "com.kodarkooperativet.blackplayerex", // BlackPlayer EX
+        "com.kodarkooperativet.blackplayerfree", // BlackPlayer
+        "com.mardous.booming", // Booming Music
+        "com.maxmpz.audioplayer", // Poweramp
+        "com.neutroncode.mp", // Neutron Music Player
+        "com.neutroncode.mpeval", // Neutron Music Player (Eval)
+        "com.piyush.music", // Oto Music
+        "com.rhmsoft.pulsar", // Pulsar
+        "com.rhmsoft.pulsar.pro", // Pulsar Pro
+        "com.sec.android.app.music", // Samsung Music
+        "com.shaiban.audioplayer.mplayer", // Muzio Player
+        "com.simplemobiletools.musicplayer", // Simple Music Player
+        "com.sonyericsson.music", // Sony Music
+        "com.tbig.playerpro", // PlayerPro
+        "com.tbig.playerprotrial", // PlayerPro Trial
+        "gonemad.gmmp", // GoneMAD Music Player
+        "in.krosbits.musicolet", // Musicolet
+        "io.github.muntashirakon.Music", // Metro
+        "org.akanework.gramophone", // Gramophone
+        "org.fossify.musicplayer", // Fossify Music Player
+        "org.lineageos.eleven", // LineageOS Eleven
+        "org.lineageos.twelve", // LineageOS Twelve
+        "org.oxycblt.auxio", // Auxio
+        "player.phonograph.plus" // Phonograph Plus (Play)
+    )
+
     /** Words from another take can only be borrowed offline within the same instrumental album, or with none known for either. */
     fun sameInstrumentalAlbum(key: String, song: MusicMetadata): Boolean =
         key.substringAfterLast('\u0000').takeIf { it.startsWith(INSTRUMENTAL_ALBUM_PREFIX) } == instrumentalAlbumKey(song)
@@ -73,6 +123,24 @@ internal object RecordingKey {
         return (track.service ?: return null) to track.id
     }
 
+    private const val TIDAL_TRACK = "TRACK::"
+
+    /** TIDAL reports the same media ID it takes to play a recording. */
+    fun tidalMediaId(url: String?): String? {
+        val number = track(url)?.takeIf { it.service == MusicService.TIDAL }?.id?.toLongOrNull() ?: return null
+        return if (number > 0) "$TIDAL_TRACK$number" else null
+    }
+
+    /** A duration alone can't distinguish a clean recording from the explicit edition. */
+    fun tidalRecording(recording: String?): String? =
+        recording?.takeIf { it.startsWith("${MusicService.TIDAL.packageName}:$TIDAL_TRACK") }
+
+    fun anotherTidalTrack(recording: String?, url: String?): Boolean {
+        val current = tidalRecording(recording) ?: return false
+        val requested = tidalMediaId(url) ?: return false
+        return current != "${MusicService.TIDAL.packageName}:$requested"
+    }
+
     /** A player can omit the album. Keep the link's evidence only for an identified recording. */
     private fun sameRecording(song: MusicMetadata, playing: MusicMetadata, sourceUrl: String?): Boolean {
         val asked = trackIdentity(sourceUrl)
@@ -97,23 +165,57 @@ internal object RecordingKey {
  */
 internal class SteadyLengths(private val preferences: SharedPreferences) {
     private val seen: JSONObject by lazy { runCatching { JSONObject(preferences.getString(KEY, null) ?: "{}") }.getOrElse { JSONObject() } }
+    /** Lengths removed as possible ads still identify recordings that were keyed before the removal. */
+    private val identities: JSONObject by lazy { runCatching { JSONObject(preferences.getString(IDENTITIES_KEY, null) ?: "{}") }.getOrElse { JSONObject() } }
+    /** The apps that said each new length in this run; a length said by another app is not an ad's alone. */
+    private val fresh = mutableMapOf<Pair<String, Long>, MutableSet<String>>()
 
     @Synchronized
-    fun of(title: String, artist: String, lengthMs: Long): Long {
+    fun of(title: String, artist: String, lengthMs: Long, app: String = ""): Long {
         val key = keyOf(title, artist)
         val known = seen.optJSONArray(key) ?: JSONArray()
-        (0 until known.length()).map(known::getLong).firstOrNull { abs(it - lengthMs) <= SAME_MS }?.let { return it }
+        val identity = identities.optJSONArray(key) ?: known
+        val matching = (0 until identity.length()).map(identity::getLong).firstOrNull { abs(it - lengthMs) <= SAME_MS }
+        val chosen = matching ?: lengthMs
+        if ((0 until known.length()).any { known.getLong(it) == chosen }) {
+            fresh[key to chosen]?.add(app)
+            return chosen
+        }
         seen.remove(key)
-        seen.put(key, known.put(lengthMs))
+        seen.put(key, known.put(chosen))
+        if (identity !== known && matching == null) identities.put(key, identity.put(chosen))
+        fresh[key to chosen] = mutableSetOf(app)
         // The songs heard longest ago go first once there are many.
-        while (seen.length() > MAX_SONGS) seen.remove(seen.keys().next())
-        preferences.edit { putString(KEY, seen.toString()) }
-        return lengthMs
+        while (seen.length() > MAX_SONGS) {
+            val oldest = seen.keys().next()
+            seen.remove(oldest)
+            identities.remove(oldest)
+            fresh.keys.removeAll { it.first == oldest }
+        }
+        preferences.edit { putString(KEY, seen.toString()); putString(IDENTITIES_KEY, identities.toString()) }
+        return chosen
     }
 
     /** The lengths said before for the song, by any app. */
     @Synchronized
     fun known(title: String, artist: String): List<Long> = seen.optJSONArray(keyOf(title, artist))?.let { known -> (0 until known.length()).map(known::getLong) }.orEmpty()
+
+    /**
+     * [lengthMs] turned out not to be the song's, as an ad's that played under its name: it's no longer one said for
+     * it. Only when this app alone said it since Crosstune started: a length kept from before or said by another app
+     * is a take of the song, however near an ad's length.
+     */
+    @Synchronized
+    fun forget(title: String, artist: String, lengthMs: Long, app: String = "") {
+        val key = keyOf(title, artist)
+        if (fresh[key to lengthMs] != setOf(app)) return
+        fresh.remove(key to lengthMs)
+        if (!identities.has(key)) identities.put(key, JSONArray(known(title, artist)))
+        while (identities.length() > MAX_SONGS) identities.remove(identities.keys().next())
+        val kept = known(title, artist).filter { it != lengthMs }
+        if (kept.isEmpty()) seen.remove(key) else seen.put(key, JSONArray(kept))
+        preferences.edit { putString(KEY, seen.toString()); putString(IDENTITIES_KEY, identities.toString()) }
+    }
 
     private fun keyOf(title: String, artist: String) = "${SongNames.normalize(title)}\u0000${SongNames.normalize(artist)}"
 
@@ -121,5 +223,6 @@ internal class SteadyLengths(private val preferences: SharedPreferences) {
         const val SAME_MS = 1_500L
         private const val MAX_SONGS = 500
         private const val KEY = "song_lengths"
+        private const val IDENTITIES_KEY = "song_length_identities"
     }
 }

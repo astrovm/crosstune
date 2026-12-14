@@ -113,7 +113,7 @@ internal class PracticeReminders(
     private val zone: () -> ZoneId = ZoneId::systemDefault
 ) {
     private val context = base.applicationContext
-    private val preferences = context.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)
+    private val preferences = context.appPreferences()
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private val alarms = context.getSystemService(AlarmManager::class.java)
 

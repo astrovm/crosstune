@@ -1,0 +1,105 @@
+{
+  "data": [
+    {
+      "id": 953734,
+      "title": "Love",
+      "isrc": "USAM10500210",
+      "duration": 255,
+      "artist": {
+        "id": 2656,
+        "name": "Keyshia Cole"
+      }
+    },
+    {
+      "id": 108733466,
+      "title": "Lover, You Should've Come Over",
+      "isrc": "USSM19400916",
+      "duration": 402,
+      "artist": {
+        "id": 664,
+        "name": "Jeff Buckley"
+      }
+    },
+    {
+      "id": 6461440,
+      "title": "Love The Way You Lie",
+      "isrc": "USUM71015397",
+      "duration": 263,
+      "artist": {
+        "id": 13,
+        "name": "Eminem"
+      }
+    },
+    {
+      "id": 118190312,
+      "title": "Love On The Brain",
+      "isrc": "QM5FT1600120",
+      "duration": 224,
+      "artist": {
+        "id": 564,
+        "name": "Rihanna"
+      }
+    },
+    {
+      "id": 486928932,
+      "title": "lovely",
+      "isrc": "USUM71804190",
+      "duration": 199,
+      "artist": {
+        "id": 9635624,
+        "name": "Billie Eilish"
+      }
+    },
+    {
+      "id": 350171331,
+      "title": "LOVE.",
+      "isrc": "USUM71703088",
+      "duration": 213,
+      "artist": {
+        "id": 525046,
+        "name": "Kendrick Lamar"
+      }
+    },
+    {
+      "id": 910474,
+      "title": "Lovefool",
+      "isrc": "SEBKB9629380",
+      "duration": 198,
+      "artist": {
+        "id": 1851,
+        "name": "The Cardigans"
+      }
+    },
+    {
+      "id": 1751426027,
+      "title": "Lovers Rock",
+      "isrc": "USHM21438143",
+      "duration": 213,
+      "artist": {
+        "id": 1683410,
+        "name": "TV Girl"
+      }
+    },
+    {
+      "id": 3158377,
+      "title": "L-O-V-E",
+      "isrc": "USCA29000091",
+      "duration": 152,
+      "artist": {
+        "id": 221,
+        "name": "Nat King Cole"
+      }
+    },
+    {
+      "id": 112662368,
+      "title": "Love Yourself",
+      "isrc": "USUM71516761",
+      "duration": 234,
+      "artist": {
+        "id": 288166,
+        "name": "Justin Bieber"
+      }
+    }
+  ],
+  "total": 300
+}

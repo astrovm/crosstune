@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.json.JSONObject
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,7 +20,7 @@ class KeptWordsTest {
         lyrics = "晴れた日に\nWalking down the river road",
         lines = lines,
         synced = true,
-        found = LyricsFinder.Lyrics.Found("晴れた日に\nWalking down the river road", lines, lengthMs = 200_000, source = "netease, timed by lrclib"),
+        found = LyricsFinder.Lyrics.Found("晴れた日に\nWalking down the river road", lines, lengthMs = 200_000, source = "netease, timed by lrclib", timesBorrowed = true),
         foundLines = lines.take(1),
         japanese = listOf("晴れた日に"),
         syncPoints = listOf(SyncPoint(1_000, 1_250)),
@@ -36,10 +37,56 @@ class KeptWordsTest {
     )
 
     @Test
+    fun wordsKeptOnDiskWithALengthOfNothingHaveNoLength() {
+        fun keptLasting(ms: Long) = KeptWords.from(JSONObject(all.json()).apply { getJSONObject("found").put("lengthMs", ms) }.toString())?.found
+        assertNull(keptLasting(0)?.lengthMs)
+        assertEquals(true, keptLasting(0)?.timedFor(200_000))
+        assertEquals(1L, keptLasting(1)?.lengthMs)
+    }
+
+    @Test
+    fun wordsKeptOnDiskSayWhetherTheirTimesWereBorrowed() {
+        // Put back by another sheet's lines, with nothing in the source to say so.
+        val rushed = all.copy(found = all.found?.copy(source = LyricsFinder.NETEASE, timesBorrowed = true))
+        assertEquals(true, KeptWords.from(rushed.json())?.found?.timesBorrowed)
+        val own = all.copy(found = all.found?.copy(source = LyricsFinder.NETEASE, timesBorrowed = false))
+        assertEquals(false, KeptWords.from(own.json())?.found?.timesBorrowed)
+        // Kept before that was said, words timed by LRCLIB say so in their source.
+        val older = JSONObject(all.json()).apply { getJSONObject("found").remove("borrowed") }
+        assertEquals(true, KeptWords.from(older.toString())?.found?.timesBorrowed)
+    }
+
+    @Test
     fun wordsKeptOnDiskReadBackAsTheyWereLeft() {
         for (canPreview in listOf(null, false, true)) {
             val words = all.copy(canPreview = canPreview)
-            assertEquals(words, KeptWords.from(words.json()))
+            val back = checkNotNull(KeptWords.from(words.json()))
+            assertEquals(words, back)
+            // The lyrics screen reads this list when it puts the restored Japanese back in time.
+            assertEquals(listOf("晴れた日に"), back.japanese)
+        }
+    }
+
+    @Test
+    fun humanRubyThatAgreedWithTheDictionaryStillProtectsTheWordAfterReopening() {
+        val line = all.learning.lines.single()
+        val base = line.copy(parts = line.parts.map { it.copy(by = null) })
+        val kept = all.copy(
+            learning = all.learning.copy(lines = listOf(base)),
+            humanReadings = listOf(ReadingFix(0, "日", "ひ", Reader.SUNG)),
+        )
+        val restored = checkNotNull(KeptWords.from(kept.json()))
+        assertEquals(kept, restored)
+        val heard = HeardReading(0, "晴れた".length, "日", "ひ", "にち")
+        assertEquals(listOf(base), withHeardReadings(restored.learning.lines, listOf(heard), restored.humanReadings))
+    }
+
+    @Test
+    fun aSheetKeptBeforeSheetsWereReadAsTheyAreNowIsLookedUpAgain() {
+        // Kept by a version that read sheets otherwise, or before the version was kept: the words stay, the chords go.
+        for (older in listOf<Int?>(ChordFinder.CACHE_VERSION - 1, null)) {
+            val json = JSONObject(all.json()).apply { if (older == null) remove("chordsVersion") else put("chordsVersion", older) }
+            assertEquals(all.copy(chords = ChordsState()), KeptWords.from(json.toString()))
         }
     }
 
@@ -81,6 +128,18 @@ class KeptWordsTest {
         assertEquals(true, KeptWords.from(before)?.learning?.readingsUnfinished)
         // Kept since, they're as they were left.
         assertEquals(false, KeptWords.from(all.json())?.learning?.readingsUnfinished)
+    }
+
+    @Test
+    fun onlyFinishedJapaneseReadingsOfTheSameKindOfSheetCanBeReusedWithoutChatGpt() {
+        val song = MusicMetadata("Demo", "Band")
+        val finished = all.learning.copy(fromRomaji = false)
+        for (notReusable in listOf(all.learning, finished.copy(script = null), finished.copy(readingsUnfinished = true), finished.copy(lines = emptyList()))) {
+            assertNull(keptReadingsWithoutChatGpt(song, notReusable))
+        }
+        assertEquals(listOf(LyricsFinder.cacheVersion(song), Readings.VERSION).toString(), keptReadingsWithoutChatGpt(song, finished))
+        val instrumental = song.copy(album = "Demo (Instrumentals)")
+        assertEquals(listOf(LyricsFinder.cacheVersion(instrumental), Readings.VERSION).toString(), keptReadingsWithoutChatGpt(instrumental, finished))
     }
 
     @Test

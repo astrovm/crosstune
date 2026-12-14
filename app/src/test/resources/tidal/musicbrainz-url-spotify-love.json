@@ -1,0 +1,29 @@
+{
+  "relations": [
+    {
+      "ended": false,
+      "type-id": "769085a1-c2f7-4c24-a532-2375a77693bd",
+      "target-type": "artist",
+      "end": null,
+      "attribute-values": {},
+      "source-credit": "",
+      "attribute-ids": {},
+      "direction": "backward",
+      "type": "free streaming",
+      "artist": {
+        "type": "Group",
+        "type-id": "e431f5f6-b5d2-343d-8b36-72607fffb74b",
+        "name": "Love",
+        "id": "34ec9a8d-c65b-48fd-bcdd-aad2f72fdb47",
+        "country": "US",
+        "sort-name": "Love",
+        "disambiguation": "folk-rock/psychedelic band"
+      },
+      "target-credit": "",
+      "attributes": [],
+      "begin": null
+    }
+  ],
+  "id": "7c285a01-3ac4-47dc-95e2-917f6dcc1e68",
+  "resource": "https://open.spotify.com/artist/3Q6OOkfssqoMSTtl11J5Uk"
+}
