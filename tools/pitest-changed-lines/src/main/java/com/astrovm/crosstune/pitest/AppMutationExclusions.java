@@ -326,14 +326,14 @@ final class AppMutationExclusions {
         place("SongRecognizers.kt", "RecognizeSongActivity", "onCreate", 60, "super.onCreate(savedInstanceState)", "eb4f52b99eca"),
         place("SongRecognizers.kt", "SongRecognizer", "getPackageName", 13, "internal data class SongRecognizer(val packageName: String, ", "37be369d7295"),
         place("SungTiming.kt", "SpokenWords", "plain", 65, "if (letter < '\\u0250') Normalizer.normalize(letter.toString(", "78f00648ca05"),
-        place("SungTiming.kt", "SungTiming", "backed", 368, "val beside = listOfNotNull(chain.getOrNull(k - 1), chain.get", "ebe059baa0e8"),
-        place("SungTiming.kt", "SungTiming", "distinctWordStarts$app", 440, "pieces.filter { it.text == word.text && it.text.length > 1 &", "c648af6c954a"),
-        place("SungTiming.kt", "SungTiming", "found", 454, "for (i in 1..n) for (j in 1..m) {", "46d29b2ff7a9"),
-        place("SungTiming.kt", "SungTiming", "foundAgainInstead", 213, "other.heardAgain && if (other.line == placed.line) elsewhere", "0fc2e05dd2fe"),
-        place("SungTiming.kt", "SungTiming", "likeness", 591, 594, "for (i in 1..heard.length) {", "for (j in 1..written.length) {", "5dfff7bfd99c"),
-        place("SungTiming.kt", "SungTiming", "starting", 257, 262, "for (line in lines - 2 downTo 0) {", "if (sorted[k].line >= line) continue", "ab3dbbede3e5"),
-        place("SungTiming.kt", "SungTiming", "traced", 482, 483, "abs(best[i][j] - best[i - 1][j - 1] - score[i - 1][j - 1]) <", "abs(best[i][j] - best[i - 1][j] + SKIP_HEARD) < 1e-9 -> i--", "653121cdf818"),
-        place("SungTiming.kt", "SungTiming$ChainScores", "better", 359, "a >= 0 && (b < 0 || weights[a] > weights[b] || weights[a] ==", "be347e516493"),
+        place("SungTiming.kt", "SungTiming", "backed", 371, "val beside = listOfNotNull(chain.getOrNull(k - 1), chain.get", "ebe059baa0e8"),
+        place("SungTiming.kt", "SungTiming", "distinctWordStarts$app", 443, "pieces.filter { it.text == word.text && it.text.length > 1 &", "c648af6c954a"),
+        place("SungTiming.kt", "SungTiming", "found", 457, "for (i in 1..n) for (j in 1..m) {", "46d29b2ff7a9"),
+        place("SungTiming.kt", "SungTiming", "foundAgainInstead", 216, "other.heardAgain && if (other.line == placed.line) elsewhere", "0fc2e05dd2fe"),
+        place("SungTiming.kt", "SungTiming", "likeness", 620, 623, "for (i in 1..heard.length) {", "for (j in 1..written.length) {", "5dfff7bfd99c"),
+        place("SungTiming.kt", "SungTiming", "starting", 260, 265, "for (line in lines - 2 downTo 0) {", "if (sorted[k].line >= line) continue", "ab3dbbede3e5"),
+        place("SungTiming.kt", "SungTiming", "traced", 505, 506, "abs(best[i][j] - best[i - 1][j - 1] - score[i - 1][j - 1]) <", "abs(best[i][j] - best[i - 1][j] + SKIP_HEARD) < 1e-9 -> i--", "653121cdf818"),
+        place("SungTiming.kt", "SungTiming$ChainScores", "better", 362, "a >= 0 && (b < 0 || weights[a] > weights[b] || weights[a] ==", "be347e516493"),
         place("SungWords.kt", "SingingListener", "hear", 183, "val (file, heard) = recording.use {", "194007e43981"),
         place("Tutoring.kt", "Tutoring", "explainSong", 186, "songExplanationJob?.cancel()", "9770e5b9ad11")
     );
@@ -623,24 +623,24 @@ final class AppMutationExclusions {
             // NFKD leaves U+0250 as it is, so it's the same letter split or not.
             case "com/astrovm/crosstune/SpokenWords" -> method.equals("plain") && line == 65;
             // A best that's the one found already is put there again, which changes nothing.
-            case "com/astrovm/crosstune/SungTiming$ChainScores" -> method.equals("better") && line == 359 && index == 37;
+            case "com/astrovm/crosstune/SungTiming$ChainScores" -> method.equals("better") && line == 362 && index == 37;
             case "com/astrovm/crosstune/SungTiming" -> switch (method) {
                 // A chain has each line once, so two beside are never one line.
-                case "backed" -> line == 368;
+                case "backed" -> line == 371;
                 // With one word heard or written no two pairs line up, and a line needs two, so found's loops may skip it.
-                case "found" -> line == 454;
+                case "found" -> line == 457;
                 // Words likeness compares have two letters at least.
-                case "likeness" -> line == 591 || line == 594;
+                case "likeness" -> line == 620 || line == 623;
                 // Another line than this one is before it or after it, never at it.
-                case "foundAgainInstead" -> line == 213 && index == 84;
+                case "foundAgainInstead" -> line == 216 && index == 84;
                 // A pass at line -1 finds nothing there, and every candidate is past it. A candidate's place at its own
                 // line is never read: only places at lines past its own are.
-                case "starting" -> line == 257 || line == 262;
+                case "starting" -> line == 260 || line == 265;
                 // The same word's score is 2 / sqrt(n) + 0.2 for a whole count n of lines, never 1 exactly.
-                case "distinctWordStarts$app" -> line == 440 && index == 294;
+                case "distinctWordStarts$app" -> line == 443 && index == 294;
                 // Each score is -1 or at least 0.2, and a skip is 0.5, so a difference near 1e-9 is of two doubles of at
                 // least 0.125, which is a multiple of 2^-55. 1e-9 as a double isn't, so it's never exactly the limit.
-                case "traced" -> line == 482 || line == 483;
+                case "traced" -> line == 505 || line == 506;
                 default -> false;
             };
             default -> false;
