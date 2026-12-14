@@ -5073,10 +5073,14 @@ internal class MainViewModel(
         }
     }
 
-    /** Where the song stopped. A pending clock or an unplaced stream has no song position to keep. */
+    /** Where the song stopped, once the player has left it. */
     private fun stoppedClock(): PlaybackClock? {
         if (waitingForStream) return null
-        val placed = inSong(appFollowing)?.takeIf { it.canSyncLine } ?: return null
+        val last = appFollowing ?: return null
+        // While waiting for a title, a jump to zero holds the song's last position. Leaving
+        // the song confirms that stop. A zero with unknown timing is still waiting for a position.
+        if (!last.timingKnown && last.clock.positionMs == 0L) return null
+        val placed = inSong(last.copy(timingKnown = true))?.takeIf { it.canSyncLine } ?: return null
         val at = now()
         return PlaybackClock(placed.clock.positionAt(at), at, playing = false)
     }

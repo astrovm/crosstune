@@ -2477,7 +2477,7 @@ private fun LyricLines(
                 // Before the first line, e.g. in an intro, none is lit, so none is dimmed either.
                 waiting = active < 0,
                 onSeek = lineTap(line, index, syncing, following, onSyncLine, onSeekLyrics),
-                seekLabel = if (syncing) R.string.lyrics_sync_line else R.string.lyrics_jump,
+                syncing = syncing,
                 onStudy = { onStudy(index) },
                 help = learning.helpFor(index),
                 textScale = learning.wordsScale,
@@ -2695,7 +2695,7 @@ private fun LyricLineText(
     onStudy: () -> Unit,
     help: LineHelp? = null,
     waiting: Boolean = false,
-    seekLabel: Int,
+    syncing: Boolean,
     textScale: Float,
     centered: Boolean,
     look: WordsLook,
@@ -2724,7 +2724,7 @@ private fun LyricLineText(
                 // Dimmed as each word is drawn, rather than drawing the line aside first to dim it, which a TV is too slow for line after line.
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             }
-            .lineTaps(text, onSeek, onStudy, seekLabel)
+            .lineTaps(text, onSeek, onStudy, syncing)
             .padding(vertical = 6.dp)
     ) {
         LineWords(text, instead, words, timeMs, nextMs, chords, following.takeIf { lit }, help, style)
@@ -2787,21 +2787,21 @@ private const val COMING_ALPHA = 0.85f
 private const val TO_COME_ALPHA = 0.6f
 
 /**
- * Tapped, the music app goes there when it can; held, or tapped when it can't, the line opens to study.
- * A gap, e.g. a solo, has no words to study, so it only moves the app there.
+ * A tap in time with the singing mustn't open the study sheet when an ad or a change of
+ * song interrupts the clock. Holding the line still opens it. A gap has no words to study.
  */
 @Composable
-private fun Modifier.lineTaps(text: String, onSeek: (() -> Unit)?, onStudy: () -> Unit, seekLabel: Int): Modifier =
-    if (text.isNotBlank()) {
-        combinedClickable(
-            onClickLabel = stringResource(if (onSeek != null) seekLabel else R.string.lyrics_study_line),
-            onClick = onSeek ?: onStudy,
-            onLongClickLabel = stringResource(R.string.lyrics_study_line),
-            onLongClick = onStudy
-        )
-    } else {
-        onSeek?.let { clickable(onClickLabel = stringResource(seekLabel), onClick = it) } ?: this
-    }
+private fun Modifier.lineTaps(text: String, onSeek: (() -> Unit)?, onStudy: () -> Unit, syncing: Boolean): Modifier {
+    val seekLabel = if (syncing) R.string.lyrics_sync_line else R.string.lyrics_jump
+    if (text.isBlank()) return onSeek?.let { clickable(onClickLabel = stringResource(seekLabel), onClick = it) } ?: this
+    val tap = onSeek ?: onStudy.takeUnless { syncing }
+    return combinedClickable(
+        onClickLabel = if (tap == null) null else stringResource(if (onSeek != null) seekLabel else R.string.lyrics_study_line),
+        onClick = tap ?: {},
+        onLongClickLabel = stringResource(R.string.lyrics_study_line),
+        onLongClick = onStudy
+    )
+}
 
 /**
  * A line's words: as set, in kana or Latin letters [instead], under chords, with readings, lit word by
