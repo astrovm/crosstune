@@ -212,6 +212,55 @@ class SungWordsTest {
     }
 
     @Test
+    fun aPhraseHeardAcrossLinesCanPlaceThemEvenWithTheirFirstSyllablesMissing() {
+        // Only four syllables of each line match. The first, the only one with a written time, is misheard each time.
+        val lines = timed("春あいうえ", "夏かきくけ", "秋さしすせ", "冬", startMs = 1_000, gapMs = 1_400)
+        val phrase = HeardWord("らあいうえりかきくけるさしすせ", 1_000 + SungAlignment.HEARD_LATE_MS)
+        // Sung at 280 ms a syllable, guessed at 224 ms. The middle guess is three syllables in.
+        assertEquals(168L, SungAlignment.shiftMs(Sung(0, listOf(phrase)), fromTheStart, lines))
+    }
+
+    @Test
+    fun thePhraseMustAgreeWithTheShiftWhereItReachesTheNextLine() {
+        val first = HeardWord("らあいうえりかきくけ", SungAlignment.HEARD_LATE_MS)
+        val sung = Sung(0, listOf(first, HeardWord("るさしすせ", first.atMs + 2_800)))
+        fun shift(secondMs: Long): Long? {
+            val lines = listOf(LyricLine(0, "春あいうえ"), LyricLine(secondMs, "夏かきくけ"), LyricLine(3_100, "秋さしすせ"), LyricLine(4_000, "冬"))
+            return SungAlignment.shiftMs(sung, fromTheStart, lines)
+        }
+        // The first match on line two is 664 ms early, just within 500 ms of the 164 ms the others tell.
+        assertEquals(-164L, shift(2_200))
+        assertNull(shift(2_202))
+    }
+
+    @Test
+    fun aRestBetweenPhrasesLeavesTheGuessedSyllablesAtTheirWordStarts() {
+        // Each phrase ends with the last three syllables of a line. At 176 ms per written syllable, their middle
+        // is 2,288 ms in. Spreading them till the next word would put them in the next line.
+        val lead = "夜".repeat(12)
+        val lines = timed(lead + "あいう", lead + "かきく", lead + "さしす", "冬", gapMs = 3_300)
+        val words = listOf("ぬぬぬぬあいう", "ぬぬぬぬかきく", "ぬぬぬぬさしす").mapIndexed { i, text ->
+            HeardWord(text, i * 3_300L + 2_288 + SungAlignment.HEARD_LATE_MS)
+        }
+        assertEquals(0L, SungAlignment.shiftMs(Sung(0, words), fromTheStart, lines))
+
+        // Even the first syllable of the next line heard with the last phrase leaves the other starts in agreement.
+        val across = words.dropLast(1) + words.last().copy(text = words.last().text + "冬")
+        assertEquals(0L, SungAlignment.shiftMs(Sung(0, across), fromTheStart, lines))
+
+        // Now the starts disagree. Separate words heard together and a short word with no
+        // syllable times give no reason to spread the earlier phrases across their rests.
+        val later = words.mapIndexed { i, word -> word.copy(atMs = word.atMs + i * 500L) }
+        val after = later.last().atMs + 1_960
+        val more = lines + LyricLine(13_200, "花")
+        fun followedBy(vararg last: HeardWord) = SungAlignment.shiftMs(Sung(0, later + last), fromTheStart, more)
+        assertNull(SungAlignment.shiftMs(Sung(0, later), fromTheStart, lines))
+        assertNull(followedBy(HeardWord("冬", after), HeardWord("花", after)))
+        assertNull(followedBy(HeardWord("冬花", after)))
+        assertNull(followedBy(HeardWord("冬ぬぬぬ花", after)))
+    }
+
+    @Test
     fun aLineInsideAPhraseHeardAsOneWordStartsWhereItsFirstSyllableIsSung() {
         // The speech model hears both lines as one word. Sung 240 ms a syllable, the second starts 8 syllables in,
         // a little before it's written.
