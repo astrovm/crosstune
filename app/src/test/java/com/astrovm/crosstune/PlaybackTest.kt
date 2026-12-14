@@ -2998,7 +2998,7 @@ class PlaybackTest {
     }
 
     @Test
-    fun anAdIsShorterThanTheLongestAdForASongNoShorterThanIt() {
+    fun theDurationCheckTreatsRecordingsAtTheAdCutoffAsSongs() {
         allow()
         val asked = MusicMetadata("Cross My Heart", "Jody Watley", lengthMs = 210_674)
         fun said(duration: Long) = player("com.google.android.apps.youtube.music", "YouTube Music", "Cross My Heart", "Jody Watley", album = "Larger Than Life",
@@ -3009,11 +3009,11 @@ class PlaybackTest {
         // Once it says a length, however short, that's the ad's, and the song is as long as asked.
         said(1)
         assertEquals(210_674L, playback.recording(asked)?.lengthMs)
-        // As long as the longest ad, it's a version of the song, though a longer one played before.
+        // At the cutoff, keep this version even though a longer one played before.
         SteadyLengths(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE)).of("Cross My Heart", "Jody Watley", 210_674)
         said(LONGEST_AD_MS)
         assertEquals(LONGEST_AD_MS, playback.recording(asked.copy(lengthMs = null))?.lengthMs)
-        // And a song as long as the longest ad is longer than any.
+        // An earlier short ad can still play under the name of a song of exactly that length.
         said(17_066)
         assertEquals(LONGEST_AD_MS, playback.recording(asked.copy(lengthMs = LONGEST_AD_MS))?.lengthMs)
         // However short it says it is, it's an ad.
@@ -3025,7 +3025,7 @@ class PlaybackTest {
     fun aShortSongIsntTakenForAnAd() {
         allow()
         sounding()
-        // Under the longest ad, but no longer length is known for it: it's the song, as long as it says.
+        // A short duration alone tells us nothing about ads.
         val music = player("com.google.android.apps.youtube.music", "YouTube Music", "Her Majesty", "The Beatles", album = "Abbey Road", duration = 23_000)
         shadowOf(sessions).addController(music)
         val majesty = MusicMetadata("Her Majesty", "The Beatles")

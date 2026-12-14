@@ -1909,11 +1909,11 @@ internal class MediaSessionPlayback(
         PlaybackClock(position, lastPositionUpdateTime.takeIf { it > 0 } ?: now(), playbackSpeed.takeIf { it > 0f } ?: 1f, state == PlaybackState.STATE_PLAYING)
 
     /**
-     * How long the song is, when it's an ad that plays: free YouTube Music plays its ads under the next
-     * song's name, with all of the song's details but its length, the ad's, then starts the song over
-     * from 0. So shorter than the longest ad, said by YouTube Music for a song known to be longer, as [asked]
-     * or as said before, it's an ad. A short song of no longer length known is the song, and so is one as long as [asked].
-     * So is YouTube's ad before a video, which can't be moved in.
+     * Free YouTube Music can report the next song's name with the ad's duration. YouTube can also
+     * disable seeking during a pre-roll. In either case, use the longer song duration only when
+     * the player reports less than [LONGEST_AD_MS] and the link or a previous play gives us evidence.
+     * A short recording that matches [asked] keeps its own duration. Without a known longer version
+     * we take the player at its word.
      */
     private fun MediaController.songUnderAd(metadata: MediaMetadata, asked: Long?): Long? {
         if (!namesAdsAsSongs() && !playsUnmovableAd()) return null
@@ -2392,7 +2392,7 @@ private const val RECOMMENDED_FOR_YOU = "Recommended for you"
 /** What Spotify puts before the sponsor's name instead of the artist, in English. */
 private const val SPONSORED_ARTIST_PREFIX = "Limited ads, thanks to "
 
-/** Longer than any free YouTube Music ad: the longest seen was 2:14. */
+/** Exclusive cutoff for the duration check. Some ads exceed it (151,018 ms in Issue #1221). */
 internal const val LONGEST_AD_MS = 150_000L
 
 /**
