@@ -3667,6 +3667,11 @@ internal class MainViewModel(
         if (radio?.isDueAt(now()) == true) checkQueueHearing(radio, heard)
     }
 
+    // A player can give the same song two titles separated by a dash. A hearing that uses
+    // the second half for a take instead ("Song - Night Remix") needs the same check as "Song (Night Remix)".
+    private fun sameHeardTake(song: MusicMetadata, shown: MusicMetadata): Boolean =
+        sameSong(song, shown) && (song.title == shown.title || Takes.takesInTags(song.title) == Takes.takesInTags(shown.title))
+
     /**
      * The song heard: the one shown keeps in time with it; another one takes over the words, once
      * the one shown was heard playing, as the next song. A song picked to read stays.
@@ -3676,7 +3681,7 @@ internal class MainViewModel(
         val song = hearing.metadata
         val shown = uiState.lyricsFor ?: return null
         // A longer take can add just a guest and still pass sameSong. Don't learn its place as a seek in the original.
-        val same = sameSong(song, shown)
+        val same = sameHeardTake(song, shown)
         val guest = same && anotherGuestTake(song, shown)
         if (same && !guest) {
             emptyListens = 0
@@ -3709,7 +3714,7 @@ internal class MainViewModel(
         noteHeardSpeed(hearing, playerSpeed)
         appFollowing?.takeIf(::learnsGap)?.let { learnGap(it, shown, hearing) }
         appFollowing?.let { learnPace(it, shown, hearing, playerSpeed) }
-        val gap = if (sameSong(song, shown)) gapOf(hearing) else 0L
+        val gap = if (sameHeardTake(song, shown)) gapOf(hearing) else 0L
         val heard = hearing.copy(offsetMs = hearing.offsetMs?.plus(gap))
         val kept = keepsHeardRecording(heard, shown)
         if (!kept && followHeardSong(heard, hearing, song, shown, gap)) return
@@ -3871,11 +3876,11 @@ internal class MainViewModel(
 
     /** Whether this hearing needs no further clock update. */
     private fun followHeardSong(heard: Heard.Song, hearing: Heard.Song, song: MusicMetadata, shown: MusicMetadata, gap: Long): Boolean {
-        if (heardSong?.let { sameSong(it, song) } != true || !sameSong(song, shown)) {
-            if (!sameSong(song, shown)) {
-                changeHeardSong(heard)
-                return true
-            }
+        if (!sameHeardTake(song, shown)) {
+            changeHeardSong(heard)
+            return true
+        }
+        if (heardSong?.let { sameSong(it, song) } != true) {
             heardSong = song
             hear(heard.clock, hearing.matchId, gap, setOfNotNull(song.lengthMs))
             unconfirmed = null

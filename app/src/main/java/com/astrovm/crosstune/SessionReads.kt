@@ -111,8 +111,15 @@ internal object SessionReads {
 
     /** [controller]'s queue, as [read] reads it. */
     fun queue(controller: MediaController, read: (MediaController) -> List<MediaSession.QueueItem>?): List<MediaSession.QueueItem>? {
-        val now = kept.get() ?: return read(controller)
-        return now.queues.once(controller.sessionToken to read) { read(controller) }
+        // A queue item can carry a parcelable from the music app that Android cannot unpack here.
+        // The queue then gives no evidence of a seek. All followers must see the same answer.
+        fun items() = try {
+            read(controller)
+        } catch (_: android.os.BadParcelableException) {
+            null
+        }
+        val now = kept.get() ?: return items()
+        return now.queues.once(controller.sessionToken to read) { items() }
     }
 
     /**
