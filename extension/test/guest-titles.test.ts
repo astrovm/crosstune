@@ -13,6 +13,16 @@ test("a guest marker stops at a word boundary in every script", () => {
   assert.equal(withoutEditionTag("Song ft. A （ftの Artist）"), "Song （ftの Artist）");
 });
 
+test("an edition word inside a longer name stays in the title", () => {
+  for (const tag of ["Remasteredれ", "ΩRemaster", "한Mono", "Stereo\u0301", "映像OST", "Theme Song集"]) {
+    const title = "Song (" + tag + ")";
+    assert.equal(withoutEditionTag(title), title);
+  }
+  for (const tag of ["Remastered 2011", "Ω Mono", "☃\u0301Stereo", "映像 OST", "Theme Song"]) {
+    assert.equal(withoutEditionTag("Song (" + tag + ")"), "Song", tag);
+  }
+});
+
 test("a guest marker cannot end a word just before a formatting character", () => {
   for (const title of ["Song (ft\u00ad Artist)", "Song (feat\u0601 Artist)", "Song【ＦＴ\u200b Artist】"]) {
     assert.equal(withoutFeaturing(title), title);

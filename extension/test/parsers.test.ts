@@ -46,6 +46,15 @@ test("a dash after a guest can identify the recording in a video title", () => {
   }
 });
 
+test("a final Lyrics label can follow a space without a dash", () => {
+  for (const title of ["Song Lyrics", "Song Lyric HD", "Song Lyrics |4K|", "Song - Lyrics HD", "Song Official Video Lyrics"]) {
+    assert.equal(youtube({ title, author_name: "Band" })?.title, "Song", title);
+  }
+  for (const title of ["Lyrics", "SongLyrics", "Lyrics First", "Song Lyrics Tonight"]) {
+    assert.equal(youtube({ title, author_name: "Band" })?.title, title);
+  }
+});
+
 test("a word in another script can continue a name inside a video title", () => {
   for (const title of ["Clip (Official髭男dism)", "Clip [MVティザー]", "Clip (Officialвидео)", "Clip (HD限定)", "曲Official Video", "花Music Video"]) {
     assert.deepEqual(youtube({ title, author_name: "Channel" }), { title, artist: "Channel", type: "track" });
