@@ -700,6 +700,22 @@ class SungTimingTest {
     }
 
     @Test
+    fun wordsHeardSeparatelyCanContinueAcrossAShortMusicCue() {
+        val line = listOf("Blue lanterns shine tonight")
+        val first = listOf("Blue" to 10_550L, "lanterns" to 10_830L)
+        fun placed(cue: List<Pair<String, Long>>, next: Long) =
+            SungTiming.linesMs(line, listOf(heard(6_000, first, cue, listOf("shine" to next, "tonight" to next + 420))), 40_000)
+        val start = mapOf(0 to 10_000L)
+        // The model puts paired notes around sung words, and sometimes hears the accompaniment between them.
+        assertEquals(start, placed(listOf("♪" to 11_550L, "♪" to 11_550L), 13_910L))
+        assertEquals(start, placed(listOf("[MÚSICA]" to 11_550L), 15_070L))
+        // A second marker doesn't start a new rest.
+        val rest = listOf("(soft" to 11_550L, "music)" to 13_550L, "♪" to 14_550L)
+        assertEquals(start, placed(rest, 15_549L))
+        assertEquals(emptyMap<Int, Long>(), placed(rest, 15_550L))
+    }
+
+    @Test
     fun twoDifferentSyllablesInAFragmentStillNeedANeighborWhenOneIsRepeated() {
         val line = listOf("あいうえららる")
         val fragment = heard(5_000, listOf("ららる海" to 12_670L))
