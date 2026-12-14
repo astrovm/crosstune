@@ -7,8 +7,7 @@ import java.io.File
 
 /**
  * The notices in **Settings** → **About** → **Licenses**: how notices.txt is read, what each says, and
- * README's table of them. Whether they cover all of the APK is the notices task's check, in the notices
- * package.
+ * the credits linked from the README. The notices task checks that the list covers the whole APK.
  */
 class NoticesTest {
 
@@ -55,8 +54,9 @@ class NoticesTest {
     }
 
     @Test
-    fun theReadmesTableListsWhatTheAppShows() {
-        val rows = File(root, "README.md").readLines().dropWhile { it != "| Work | By | License |" }.drop(2).takeWhile { it.startsWith("|") }
+    fun theCreditsLinkedFromTheReadmeListWhatTheAppShows() {
+        assertTrue(File(root, "README.md").readText().contains("[Third-party credits](CREDITS.md)"))
+        val rows = File(root, "CREDITS.md").readLines().dropWhile { it != "| Work | By | License |" }.drop(2).takeWhile { it.startsWith("|") }
         val expected = Notices.all.map { "| ${if (it.url != null) "[${it.name}](${it.url})" else it.name} | ${it.by} | ${it.license} |" }
         assertEquals(expected, rows)
     }
