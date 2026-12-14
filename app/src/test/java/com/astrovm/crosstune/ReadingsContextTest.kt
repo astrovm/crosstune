@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -92,6 +93,89 @@ class ReadingsContextTest {
                 "いてえと思う" to ("itee to omou" to "いてえ=いたい|と=と|思う=思う")
             )
         )
+    }
+
+    @Test
+    fun aKanaAdjectiveAfterMajiKeepsItsFirstKanaAndItsDictionaryForm() {
+        assertBothRead(
+            listOf(
+                "まじうざくない" to ("maji uzaku nai" to "まじ=まじ|うざく=うざい|ない=ない"),
+                "まじうざいんだ" to ("maji uzai nda" to "まじ=まじ|うざい=うざい|んだ=ん"),
+                "まじきもいよ" to ("maji kimoi yo" to "まじ=まじ|きもい=きもい|よ=よ"),
+                "まじきもい" to ("maji kimoi" to "まじ=まじ|きもい=きもい"),
+                "まじきもくない" to ("maji kimoku nai" to "まじ=まじ|きもく=きもい|ない=ない"),
+                "まじきもいんだ" to ("maji kimoi nda" to "まじ=まじ|きもい=きもい|んだ=ん"),
+                "まじえもいよ" to ("maji emoi yo" to "まじ=まじ|えもい=えもい|よ=よ"),
+                "君はまじださい" to ("kimi wa maji dasai" to "君=君|は=は|まじ=まじ|ださい=ださい"),
+                "マジうざくない" to ("maji uzaku nai" to "マジ=マジ|うざく=うざい|ない=ない")
+            )
+        )
+    }
+
+    @Test
+    fun aKanaAdjectiveCanTakeANegativeOrAnExplanationOnItsOwn() {
+        assertBothRead(
+            listOf(
+                "えもくない" to ("emoku nai" to "えもく=えもい|ない=ない"),
+                "うざいんだよ" to ("uzai nda yo" to "うざい=うざい|んだ=ん|よ=よ"),
+                "うざいのだ" to ("uzai noda" to "うざい=うざい|のだ=の"),
+                "うざいんです" to ("uzai ndesu" to "うざい=うざい|んです=ん")
+            )
+        )
+    }
+
+    @Test
+    fun aParticleOrAnExplanationCannotTakeTheStartOfTheNextWord() {
+        val cases = listOf("うざいよのなか" to "よのなか", "うざいのだれ" to "だれ", "うざいのだめ" to "だめ")
+        for ((line, last) in cases) {
+            fun intact() = Readings.words(line, Script.JAPANESE).last().text.endsWith(last)
+            assertTrue(line, intact())
+            assertTrue(line, TestUniDic.reading(::intact))
+        }
+    }
+
+    @Test
+    fun majiKeepsItsEndingWhereNoAdjectiveFollows() {
+        assertBothRead(
+            listOf(
+                "まじう" to ("majiu" to "まじう=まじ"),
+                "まじうぞ" to ("majiu zo" to "まじう=まじ|ぞ=ぞ"),
+                "まじき" to ("majiki" to "まじき=まじ"),
+                "まじきものだ" to ("majiki mono da" to "まじき=まじ|もの=もの|だ=だ"),
+                "まじきもいで" to ("majiki moide" to "まじき=まじ|もいで=もぐ"),
+                "まじきもいだ" to ("majiki moida" to "まじき=まじ|もいだ=もぐ"),
+                "あるまじき行為" to ("arumajiki kooi" to "あるまじき=ある|行為=行為")
+            )
+        )
+    }
+
+    @Test
+    fun majiAlreadyOnItsOwnKeepsItsDictionaryReader() {
+        fun check() {
+            for (line in listOf("まじうざい", "君はまじうざいよね", "君 まじうざい", "本当、まじださい")) {
+                val maji = Readings.words(line, Script.JAPANESE).single { it.text == "まじ" }
+                assertEquals(line, listOf(Reader.IPADIC), maji.by)
+            }
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun changingAKanjiReadingKeepsTheAdjectiveAndItsLookup() {
+        fun check() {
+            val line = "本当、まじうざくない"
+            val read = Readings.of(listOf(line), Script.JAPANESE)
+            val fixed = Readings.corrected(read, listOf(ReadingFix(0, "本当", "ほんと", Reader.USER))).single()
+            assertEquals("ほんと、まじうざくない", fixed.reading)
+            assertEquals("honto、 maji uzaku nai", fixed.romanized)
+            assertEquals(fixed.romanized, fixed.typed)
+            val words = Readings.asShown(Readings.words(line, Script.JAPANESE), fixed.parts)
+            assertEquals(listOf(Reader.USER), words.first().by)
+            assertEquals("うざい", words.single { it.text == "うざく" }.lookupKana)
+        }
+        check()
+        TestUniDic.reading(::check)
     }
 
     @Test
