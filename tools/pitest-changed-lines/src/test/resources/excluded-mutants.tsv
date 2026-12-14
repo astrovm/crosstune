@@ -330,7 +330,7 @@ MainActivity.kt:607-607 MainActivity$Companion::getQuietPauseMs$app	607	replaced
 MainActivity.kt:619-619 MainActivity$Companion::getHearingFactory$app	619	replaced return value with null for com/astrovm/crosstune/MainActivity$Companion::getHearingFactory$app	1
 MainActivity.kt:706-706 MainActivity$Companion::getLyricsLanguageFactory$app	706	replaced return value with null for com/astrovm/crosstune/MainActivity$Companion::getLyricsLanguageFactory$app	1
 MainActivity.kt:727-727 MainActivity::onCreate	727	removed call to androidx/activity/EdgeToEdge::enable$default	1
-MainViewModel.kt:1296-1296 MainViewModel$watchPlayingNow$2::invokeSuspend	1296	replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend	1
+MainViewModel.kt:1298-1298 MainViewModel$watchPlayingNow$2::invokeSuspend	1298	replaced return value with null for com/astrovm/crosstune/MainViewModel$watchPlayingNow$2::invokeSuspend	1
 MainViewModel.kt:411-411 MainViewModel::getUiState$delegate	411	replaced return value with null for com/astrovm/crosstune/MainViewModel::getUiState$delegate	1
 MetadataParsers.kt:496-496 MetadataParsers::beforeDescription	496	changed conditional boundary	2
 MetadataParsers.kt:723-725 MetadataParsers::beforeItInJapanese	723	changed conditional boundary	1

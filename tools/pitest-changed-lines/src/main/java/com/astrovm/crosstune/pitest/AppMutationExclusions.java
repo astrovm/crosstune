@@ -212,7 +212,7 @@ final class AppMutationExclusions {
         place("MainActivity.kt", "MainActivity$Companion", "getReportPaceMs$app", 599, "internal var reportPaceMs: Long = MainViewModel.REPORT_PACE_", "0e5f0e42b502"),
         place("MainActivity.kt", "MainActivity$Companion", "setLyricsBusyPauseMs$app", 595, "internal var lyricsBusyPauseMs: Long = LYRICS_BUSY_PAUSE_MS", "b5266f46ab10"),
         place("MainViewModel.kt", "MainViewModel", "getUiState$delegate", 411, "var uiState by screen", "8520981b0128"),
-        place("MainViewModel.kt", "MainViewModel$watchPlayingNow$2", "invokeSuspend", 1296, "launch { followUnnamed(source, previousUnnamed) }", "ef5dd26ba560"),
+        place("MainViewModel.kt", "MainViewModel$watchPlayingNow$2", "invokeSuspend", 1298, "launch { followUnnamed(source, previousUnnamed) }", "ef5dd26ba560"),
         place("MetadataParsers.kt", "MetadataParsers", "beforeDescription", 496, "val at = spotifyPageSeparators.maxOf { page.lastIndexOf(it) ", "7deb40d22b42"),
         place("MetadataParsers.kt", "MetadataParsers", "beforeItInJapanese", 723, 725, "val dash = artistSeparator(title).takeIf { it > 0 } ?: retur", "val artist = first.indexOfFirst(::japanese).takeIf { it > 0 ", "c2567293ade3"),
         place("Milkdrop.kt", "MilkdropBehind", "onVisibilityAggregated", 950, "super.onVisibilityAggregated(isVisible)", "e98483c5e9ee"),

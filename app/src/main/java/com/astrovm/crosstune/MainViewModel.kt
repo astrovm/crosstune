@@ -737,7 +737,9 @@ internal class MainViewModel(
     private data class Request(
         val input: LinkInput, val openWhenReady: Boolean, val destination: Destination?, val here: Boolean,
         /** A Cast command overrides the TV's setting. A normal lookup leaves it alone. */
-        val castPlay: Boolean?
+        val castPlay: Boolean?,
+        /** The app has the song. Pause waits for its first clock and Play must not start it again. */
+        var starting: MusicMetadata?
     )
 
     /** Set for the next [resolve] alone. */
@@ -1907,7 +1909,7 @@ internal class MainViewModel(
         val play = playOnArrival
         playOnArrival = null
         cancelContentWork(closesPlayer = !underPlayer, keepsWords = keepsWords)
-        lastRequest = Request(input, openWhenReady, destination, here, play)
+        lastRequest = Request(input, openWhenReady, destination, here, play, starting = null)
         pendingOpen = openWhenReady
         pendingPlay = here && (play ?: uiState.playsRightAway)
         // A newer request always wins; the older call is cancelled rather than left to overwrite it.
@@ -2371,11 +2373,13 @@ internal class MainViewModel(
         leftJob?.cancel()
         adJob?.cancel()
         val source = playback?.takeIf { it.hasAccess() }
+        if (asked) castSent(song)
         if (asked && (source == null || playsAsAsked(source, song, app, link, exact))) return true
         currentCoroutineContext().ensureActive()
         if (source == null || !exact || app == null) return false.also { closePlayer() }
         val mayComeBack = source.unlockGuard()
         if (!openWatched(source, song, app, link)) return false.also { closePlayer() }
+        castSent(song)
         val holdStart = HoldStart(now)
         // Kept as the wait after the ads is, so closing the player meanwhile, with Back or another link, ends this one too.
         val (seen, busy) = coroutineScope { asyncKept({ adJob = it }) { seenPlayingOrBusy(source, song, app, link, holdStart) }.await() }
@@ -2707,7 +2711,7 @@ internal class MainViewModel(
         if (request.castPlay == null || request.castPlay == play) return
         // A queued Open belongs to the old request even if another Play arrives before the activity sees it.
         lastRequest = request.copy(castPlay = play)
-        pendingPlay = play
+        pendingPlay = play && request.starting == null
         if (!play) {
             stopResume()
             handingOver?.cancel()
@@ -2715,6 +2719,18 @@ internal class MainViewModel(
         } else if (uiState.result != null) {
             viewModelScope.launch { handlePendingPlay() }
         }
+    }
+
+    private fun castSent(song: MusicMetadata) {
+        val request = lastRequest ?: return
+        if (request.castPlay == true && uiState.result == song && uiState.player?.following == null) request.starting = song
+    }
+
+    private fun firstCastClock(song: MusicMetadata, following: Following?) {
+        val request = lastRequest ?: return
+        if (request.starting != song || following == null) return
+        request.starting = null
+        if (request.castPlay == false && following.clock.playing) playerPlayPause()
     }
 
     /** What this TV plays, for the phones casting to it; null while it plays nothing. */
@@ -2807,6 +2823,7 @@ internal class MainViewModel(
                 if (next != null) return@collect openNext(player, next)
                 if (tookUpUnnamed(unnamed, playing, following, played, song)) return@collect
                 uiState = uiState.copy(player = player.withCurrentCover(playing, unnamed, following).copy(following = following, played = played))
+                firstCastClock(song, following)
             }
         }
     }
@@ -3109,7 +3126,11 @@ internal class MainViewModel(
     private fun castEffectGuard(): (() -> Boolean)? {
         val request = lastRequest?.takeIf { it.castPlay != null } ?: return null
         // Another LOAD of the same link replaces this request too.
-        return { lastRequest === request }
+        return {
+            val current = lastRequest === request
+            if (current) request.starting = uiState.result
+            current
+        }
     }
 
     /**
