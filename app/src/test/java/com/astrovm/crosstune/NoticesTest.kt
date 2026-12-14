@@ -16,6 +16,23 @@ class NoticesTest {
     private val root = File("..").canonicalFile
 
     @Test
+    fun withoutThePlayFileTheListHasJustTheSharedNoticesInOrder() {
+        val open = Notices.open
+        val files = mutableMapOf(
+            "notices.txt" to "One\nby: Someone\nlicense: MIT\n\nTwo\nby: Someone\nlicense: MIT",
+            "notices-play.txt" to "Three\nby: Another\nlicense: MIT"
+        )
+        try {
+            Notices.open = files::get
+            assertEquals(listOf("One", "Two", "Three"), Notices.load().map { it.name })
+            files.remove("notices-play.txt")
+            assertEquals(listOf("One", "Two"), Notices.load().map { it.name })
+        } finally {
+            Notices.open = open
+        }
+    }
+
+    @Test
     fun everyNoticeSaysWhoAndWhichLicenceAndItsTextsAreThere() {
         Notices.all.forEach { notice ->
             assertTrue(notice.name, notice.by.isNotBlank() && notice.license.isNotBlank())
