@@ -758,6 +758,19 @@ class SungTimingTest {
     }
 
     @Test
+    fun theStartOfAnOpeningSoundIsNotTheStartOfTheWordsAfterIt() {
+        val line = "青空に光る星"
+        fun placed(offset: Long) = SungTiming.linesMs(listOf(line), listOf(
+            heard(6_000, listOf("(音楽)$line" to 6_000L + offset))
+        ), 40_000)
+        assertEquals(emptyMap<Int, Long>(), placed(0))
+        assertEquals(emptyMap<Int, Long>(), placed(SungTiming.HEARD_LATE_MS + 1_000))
+        assertEquals(mapOf(0 to 7_001L), placed(SungTiming.HEARD_LATE_MS + 1_001))
+        val resumed = heard(6_000, listOf("(音楽)ああ" to 6_000L, line to 15_550L))
+        assertEquals(mapOf(0 to 15_000L), SungTiming.linesMs(listOf(line), listOf(resumed), 40_000))
+    }
+
+    @Test
     fun unmatchedWordsAroundMusicDoNotJoinGuessedSyllables() {
         val interrupted = heard(6_000, listOf(
             "ネヌメヨワ青空" to 11_550L, "um" to 12_450L, "[Music]" to 12_550L,
@@ -792,6 +805,9 @@ class SungTimingTest {
         val again = heard(16_000, listOf(second, "[Music]" to 21_550L))
         // Only the first two syllables survive in the first phrase. The second play misses it altogether.
         val both = first("さくネヌメヨワ")
+        // The next phrase can start immediately after the two opening syllables.
+        val next = heard(6_000, listOf("さくネヌメヨワ" to 13_550L, second))
+        assertEquals(mapOf(0 to 13_000L), SungTiming.linesMs(listOf("さく青空に光る星"), listOf(next), 40_000))
         assertEquals(mapOf(0 to 11_000L), SungTiming.linesMs(text, listOf(both), 40_000))
         assertEquals(mapOf(0 to 11_000L), SungTiming.linesMs(text, listOf(both, again), 40_000))
         // Without the opening, the earlier sound gives no start for this line.

@@ -622,14 +622,18 @@ internal object SungTiming {
         var afterShortCue = false
         words.forEachIndexed { index, (word, ms) ->
             val text = cues.singingIn(word)
+            val opening = index == 0 && ms - HEARD_LATE_MS <= fromMs + EDGE_MS
             if (text != word) {
-                if (rest == null) rest = ms
+                // The model pins the first sound to the start of the recording. Words
+                // attached to it can come much later and have no time of their own.
+                if (opening) return@forEachIndexed
+                rest = rest ?: ms
                 previousLetterMs = null
             }
-            if (text == null) return@forEachIndexed
+            if (text.isEmpty()) return@forEachIndexed
             // A sound told of first, as "[Music]", takes the while's start, so the first word after it is heard where it's sung.
             val heard = SpokenWords.heardFrom(
-                text, ms - HEARD_LATE_MS, opening = index == 0 && ms - HEARD_LATE_MS <= fromMs + EDGE_MS,
+                text, ms - HEARD_LATE_MS, opening = opening,
                 untilMs = (words.getOrNull(index + 1)?.second ?: toMs) - HEARD_LATE_MS, followed = index + 1 < words.size,
                 previousLetterMs = previousLetterMs
             )
@@ -794,14 +798,14 @@ internal class SoundCues {
     private var inside = false
 
     /** The first words after the cue can run right up against its closing bracket. */
-    fun singingIn(text: String): String? {
+    fun singingIn(text: String): String {
         var rest = text
         while (inside || rest.startsWith('[') || rest.startsWith('(')) {
             val close = rest.indexOfAny(charArrayOf(']', ')'))
             inside = close < 0
-            if (inside) return null
+            if (inside) return ""
             rest = rest.substring(close + 1).trimStart()
         }
-        return rest.takeUnless { it.isEmpty() || it == "♪" }
+        return if (rest == "♪") "" else rest
     }
 }

@@ -79,7 +79,7 @@ internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>, val 
         get() {
             val cues = SoundCues()
             return words.firstOrNull { word ->
-                cues.singingIn(word.text).orEmpty().any(Char::isLetterOrDigit)
+                cues.singingIn(word.text).any(Char::isLetterOrDigit)
             }?.atMs
         }
 
@@ -90,7 +90,7 @@ internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>, val 
     val sings: Boolean
         get() {
             val cues = SoundCues()
-            val said = words.mapNotNull { cues.singingIn(it.text) }
+            val said = words.map { cues.singingIn(it.text) }
                 .map { it.filter(Char::isLetterOrDigit).lowercase() }.filter(String::isNotEmpty)
             return said.isNotEmpty() && (said.size < LOOPED_WORDS || said.distinct().size > 1)
         }
@@ -604,7 +604,7 @@ internal object SungAlignment {
         sung.words.forEachIndexed { index, word ->
             val text = cues.singingIn(word.text)
             if (text != word.text) section = size
-            if (text == null) return@forEachIndexed
+            if (text.isEmpty()) return@forEachIndexed
             val ms = songAt(sung.startedAtMs + word.atMs)
             // A parenthesized echo can run into the next phrase, as in "(Oh, oh)Tonight".
             // The written words can match the echo too. Keep its share of the phrase's time.

@@ -50,6 +50,7 @@ class SungWordsTest {
         assertEquals(100L, sung("(rock", "music)Every", "time").voiceAtMs)
         assertNull(sung("[Music](applause)", "♪").voiceAtMs)
         assertEquals(100L, sung("[Music][slow", "drums]Every").voiceAtMs)
+        assertEquals(100L, sung("[Music", "]Every", "time").voiceAtMs)
     }
 
     @Test
