@@ -2350,6 +2350,39 @@ class PlaybackTest {
     }
 
     @Test
+    fun aPlayerWithoutSeekCanChangeSongsBeforeItSaysHowLongTheFirstOneIs() {
+        allow()
+        sounding()
+        val music = spotify(song.title, song.artist, "After Hours", 0).buffering(30_500, NOW - 500)
+        shadowOf(sessions).addController(music)
+        val before = followed()
+        val seen = offered()
+        val next = spotify("Next Song", "Another Band", "Another Album", 180_000, at = NOW)
+        music.saysStateOf(next)
+        assertEquals(30_500L, before.now().clock.positionMs)
+        assertNull(seen.last()?.offsetMs)
+        music.saysMetadataOf(next)
+        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals(0L, seen.last()?.offsetMs)
+    }
+
+    @Test
+    fun aJumpThatCouldBeASeekMayStillGetANewTitle() {
+        allow()
+        sounding()
+        val music = player("com.example.music", "Music", song.title, song.artist, position = 30_500, at = NOW, duration = 180_000)
+        shadowOf(sessions).addController(music)
+        val seen = offered()
+        val next = player("com.example.music", "Music", "Next Song", "Another Band", position = 0, at = NOW, duration = 210_000)
+        music.saysStateOf(next)
+        assertEquals(0L, seen.last()?.offsetMs)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        music.saysMetadataOf(next)
+        assertEquals("Next Song", seen.last()?.metadata?.title)
+        assertEquals(0L, seen.last()?.offsetMs)
+    }
+
+    @Test
     @Config(shadows = [AppAsked::class])
     fun aWaitKeepsItsSessionsControlsAndLeavesAnotherSessionAlone() {
         allow()
@@ -2456,7 +2489,7 @@ class PlaybackTest {
     }
 
     @Test
-    fun onlyAJumpFromTheEndToTheStartWithoutAQueueNumberNeedsTheTitle() {
+    fun aSeekablePlayerWaitsOnlyWhenJumpingFromTheEndToTheStartWithoutAQueueNumber() {
         allow()
         val music = spotify(song.title, song.artist, "After Hours", 31_000, position = 28_999, at = NOW)
         shadowOf(sessions).addController(music)

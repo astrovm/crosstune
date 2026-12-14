@@ -611,17 +611,28 @@ internal class MediaSessionPlayback(
         // Android can project the same playing state forward each time the getter is read.
         fun continues(next: PlaybackClock) = clock.playing == next.playing && clock.speed == next.speed &&
             abs(clock.positionAt(next.atMs) - next.positionMs) <= SAME_CLOCK_MS
-
-        fun stoppedAt(at: Long) = if (clock.playing) clock.copy(positionMs = clock.positionAt(at), atMs = at, playing = false) else clock
-
-        fun backFromEnd(length: Long, next: PlaybackClock): Boolean {
-            val before = clock.positionAt(next.atMs)
-            return before - next.positionMs > ENDED_WITHIN_MS && abs(before - length) <= ENDED_WITHIN_MS
-        }
     }
 
-    private fun PlaybackState.startsWithoutQueue() =
-        activeQueueItemId == MediaSession.QueueItem.UNKNOWN_ID.toLong() && position < queueGraceMs
+    /**
+     * A jump to the start can be a seek, a replay or the next song. Show a possible seek in the
+     * middle straight away. Keep the old clock too, in case a new title follows.
+     */
+    private fun SongClock.sawStart(state: PlaybackState, next: PlaybackClock, length: Long): Boolean {
+        if (state.activeQueueItemId != MediaSession.QueueItem.UNKNOWN_ID.toLong() || next.positionMs >= queueGraceMs) return false
+        val before = clock.positionAt(next.atMs)
+        if (before - next.positionMs <= ENDED_WITHIN_MS) return false
+        // Repeated states neither move where the song stopped nor extend the wait for its successor.
+        if (waitForTitleUntil == null) {
+            val canSeek = state.actions and PlaybackState.ACTION_SEEK_TO != 0L
+            waiting = when {
+                canSeek && abs(before - length) > ENDED_WITHIN_MS -> null
+                clock.playing -> clock.copy(positionMs = before, atMs = next.atMs, playing = false)
+                else -> clock
+            }
+            waitForTitleUntil = SystemClock.uptimeMillis() + queueGraceMs
+        }
+        return true
+    }
 
     /** Spotify can change the name and the state half a second apart, in either order. */
     private fun MediaController.heardClock(metadata: MediaMetadata?, state: PlaybackState?, newState: Boolean = false) {
@@ -638,12 +649,7 @@ internal class MediaSessionPlayback(
                 was.waiting = PlaybackClock(0, clock.atMs, playing = false)
                 return
             }
-        } else if (was != null && state.startsWithoutQueue() && was.backFromEnd(metadata.getLong(MediaMetadata.METADATA_KEY_DURATION), clock)) {
-            // A jump from the end to the start can be a replay. Keep the first deadline.
-            if (was.waitForTitleUntil == null) {
-                was.waiting = was.stoppedAt(clock.atMs)
-                was.waitForTitleUntil = SystemClock.uptimeMillis() + queueGraceMs
-            }
+        } else if (was != null && was.sawStart(state, clock, metadata.getLong(MediaMetadata.METADATA_KEY_DURATION))) {
             return
         }
         songClocks[sessionToken] = SongClock(title, clock)
