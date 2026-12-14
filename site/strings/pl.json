@@ -62,7 +62,7 @@
   "privacy_link": "Polityka prywatności",
   "language_label": "Język",
   "privacy_title": "Polityka prywatności Crosstune",
-  "updated": "Ostatnia aktualizacja: 13 grudnia 2026",
+  "updated": "Ostatnia aktualizacja: 14 grudnia 2026",
   "short_h2": "W skrócie",
   "short_items": [
     "Bez konta, reklam i analityki.",
@@ -121,6 +121,10 @@
     [
       "p",
       "Tytuł i wykonawca utworu trafiają do LRCLIB, YouTube Music, NetEase Cloud Music, Letras i Genius po tekst, do Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total i ChordWiki po akordy, do Apple, by znaleźć oryginał coveru, oraz do UtaTen po odczyty japońskiego utworu. Wiersze, które tłumaczysz, trafiają do Google Translate lub MyMemory, a wyszukiwane słowo do nich albo do Wiktionary. Gdy jesteś zalogowany w ChatGPT, wyszukiwane słowo trafia do OpenAI razem ze swoim wierszem. Bez ChatGPT albo gdy jego odpowiedź jest pusta lub zawiedzie, japońskie słowo, które słownik aplikacji ma z pokazanym odczytem, trafia do tłumacza zamiast tego jako angielskie znaczenie tego odczytu, a inne słowa trafiają jak dotąd. Zależy to od języka, na który tłumaczysz, a nie od języka aplikacji: przy tłumaczeniu na angielski za to słowo nic nie trafia do tłumacza, a na japoński trafia jak dotąd. Teksty, które są już w Twoim języku, nie są wysyłane. Odczyty są liczone na Twoim telefonie. ChordWiki otwiera się w ukrytej stronie przeglądarki, która uruchamia swoje skrypty, może zapisywać pliki cookie w pamięci przeglądarki aplikacji i może łączyć się z Cloudflare i Google. Japoński słownik z Maven Central pobiera się raz, w sieci bez limitu danych, a model mowy z Hugging Face pobiera się raz, w sieci bez limitu danych albo w sieci taryfowej, jeśli o to poprosisz."
+    ],
+    [
+      "p",
+      "Jeśli aplikacja nie znajdzie tekstu, może wysłać nazwę wykonawcy do amerykańskiego sklepu Apple, by ocenić, czy utwór jest instrumentalny. Gdy wśród wykonawców o tej samej nazwie kilka gatunków zajmuje pierwsze miejsce, aplikacja może wysłać do Apple identyfikator wykonawcy w Apple Music oraz kod kraju sklepu (US), by sprawdzić gatunki maksymalnie dziesięciu albumów."
     ],
     [
       "p",

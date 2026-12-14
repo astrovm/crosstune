@@ -62,7 +62,7 @@
   "privacy_link": "Kebijakan privasi",
   "language_label": "Bahasa",
   "privacy_title": "Kebijakan Privasi Crosstune",
-  "updated": "Terakhir diperbarui: 13 Desember 2026",
+  "updated": "Terakhir diperbarui: 14 Desember 2026",
   "short_h2": "Singkatnya",
   "short_items": [
     "Tanpa akun, iklan, atau analitik.",
@@ -121,6 +121,10 @@
     [
       "p",
       "Judul dan artis sebuah lagu dikirim ke LRCLIB, YouTube Music, NetEase Cloud Music, Letras, dan Genius untuk liriknya, ke Ultimate Guitar, Cifra Club, LaCuerda, U-FRET, J-Total, dan ChordWiki untuk chord-nya, ke Apple untuk mencari aslinya dari sebuah cover, dan ke UtaTen untuk bacaan lagu Jepang. Baris yang kamu terjemahkan dikirim ke Google Translate atau MyMemory, dan kata yang kamu cari dikirim ke keduanya atau ke Wiktionary. Saat masuk ke ChatGPT, kata yang kamu cari dikirim ke OpenAI bersama barisnya. Tanpa ChatGPT, atau saat jawabannya kosong atau gagal, kata Jepang yang ada di kamus aplikasi dengan bacaan yang ditampilkan dikirim ke penerjemah sebagai arti bacaan itu dalam bahasa Inggris, dan kata lain dikirim seperti biasa. Ini mengikuti bahasa tujuan terjemahanmu, bukan bahasa aplikasi: ke bahasa Inggris, tidak ada yang dikirim ke penerjemah untuk kata itu, dan ke bahasa Jepang, kata itu dikirim seperti biasa. Lirik yang sudah dalam bahasamu tidak dikirim. Bacaan dihitung di ponselmu. ChordWiki dibuka di halaman browser tersembunyi, yang menjalankan skripnya, bisa menyimpan cookie di penyimpanan browser aplikasi, dan mungkin menghubungi Cloudflare dan Google. Kamus Jepang dari Maven Central diunduh sekali, lewat jaringan tidak terukur, dan model suara dari Hugging Face diunduh sekali, lewat jaringan tidak terukur atau lewat jaringan terukur jika kamu memintanya."
+    ],
+    [
+      "p",
+      "Jika lirik tidak ditemukan, aplikasi dapat mengirim nama artis ke toko Apple AS untuk memperkirakan apakah lagu itu instrumental. Jika beberapa genre sama seringnya muncul di antara artis bernama sama, aplikasi dapat mengirim ID Apple Music artis dan kode negara toko US ke Apple untuk memeriksa genre hingga sepuluh album."
     ],
     [
       "p",
