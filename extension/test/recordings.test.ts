@@ -209,6 +209,9 @@ test("a take or an edition in wide brackets ends a guest written out, and anothe
     "Song ft. A (Live ft. B（Remix）)": "Song (Live ft. B（Remix）)",
     // A wide bracket that closes none is the guest's too.
     "Song ft. X）": "Song", "Song (feat. X）": "Song (feat. X）",
+    // Spaces after a wide bracket are read past for a guest marker, up to the end of the name.
+    "Song （ feat. Guest） Live": "Song Live", "Song ft. A（  feat. B） Live": "Song Live", "Song ft. X（ Remix）": "Song（ Remix）",
+    "Song（ Remix）": "Song（ Remix）", "Song（ ": "Song（ ", "Song ft. X（ ": "Song",
   };
   assert.deepEqual(Object.fromEntries(Object.keys(read).map((title) => [title, withoutFeaturing(title)])), read);
   // The edition cut reads a wide bracket as the ASCII one, as before: there a guest ends at any.
@@ -266,6 +269,28 @@ test("an em dash sets a tag apart however it's spaced only where a note of the r
   for (const title of ["Song—Live", "Song—Remastered—Live", "—Remastered 2011", "Love—Hate", "Song (Remastered—2011)"]) {
     assert.equal(withoutEditionTag(title), title);
   }
+});
+
+test("after an em dash, a year or the word a mark goes with can lead a note, and marks can be written with digits, as in the app", () => {
+  const notes = [
+    "Song—2019 Live", "Song—2019 Live at Wembley", "Song—en vivo", "Song—ao vivo", "Song—en vivo at Wembley", "Song—a cappella",
+    "Song—a capella", "Song—re recorded", "Song—music video",
+    "Song—Live2019", "Song—live2", "Song—4klive", "Song—カバーlive",
+    // What an em dash sets apart is read up to the next dash or bracket that opens.
+    "Song—Live (Hate)", "Song—Live—Hate",
+  ];
+  assert.deepEqual(notes.map(bareTitle), notes.map(() => "Song"));
+  const words = [
+    // Only a year of four digits leads, only before a mark, and with only known words after it, or a place.
+    "Song—201 Live", "Song—20190 Live", "Song—2019 Love", "Song—2019 Edit", "Song—2019 Live Wembley", "Song—en vivo Wembley",
+    // Each lead word goes with its own mark only.
+    "Song—en cappella", "Song—ao recorded", "Song—a vivo", "Song—re video", "Song—music recorded", "Song—en",
+    // A mark starts the word, and digits join only after one.
+    "Song—Love2019", "Song—2live", "Song—livex",
+    // Only the first word owns a version, after an apostrophe.
+    "Song—Taylors Version", "Song—Taylor s Version", "Song—'s Version", "Song—Taylor Swift's Version",
+  ];
+  assert.deepEqual(words.map(bareTitle), words);
 });
 
 test("a full-width hyphen sets no tag apart, as in the app, though it still ends a guest", () => {

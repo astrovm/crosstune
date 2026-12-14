@@ -275,8 +275,9 @@ function looseTakes(title: string): Set<string> {
     const take = TAKE_VERSION_WORDS.get(word);
     if (take !== undefined) takes.add(take);
   }
-  for (let i = 0; i + 1 < list.length; i++) {
-    const take = OTHER_PAIRS.get((list[i] ?? "") + (list[i + 1] ?? ""));
+  // Each word after the first with the one before it: [at] counts from the second word.
+  for (const [at, word] of list.slice(1).entries()) {
+    const take = OTHER_PAIRS.get(`${list[at]}${word}`);
     if (take !== undefined) takes.add(take);
   }
   for (const [mark, take] of OTHER_MARKS) {
@@ -693,10 +694,12 @@ interface TrailingMarks {
 
 function trailingMarks(text: string): TrailingMarks {
   // What an em dash sets apart is read up to the next dash or bracket that opens, so each letter is read for one at most.
-  const stop = new Int32Array(text.length + 1).fill(text.length);
+  const tagDashes = new Uint8Array(text.length);
+  let stop = text.length;
   for (let at = text.length - 1; at >= 0; at--) {
     const letter = text.charAt(at);
-    stop[at] = oneOf(DASHES, letter) || oneOf(TAG_OPENS, letter) ? at : stop[at + 1] ?? text.length;
+    if (oneOf(DASHES, letter) && !joinsWords(text, at, stop)) tagDashes[at] = 1;
+    if (oneOf(DASHES, letter) || oneOf(TAG_OPENS, letter)) stop = at;
   }
   const marks = { bracket: new Int32Array(text.length + 1), dash: new Int32Array(text.length + 1) };
   let bracket = -1;
@@ -706,11 +709,16 @@ function trailingMarks(text: string): TrailingMarks {
     marks.dash[at] = dash;
     const letter = text.charAt(at);
     if (oneOf(TAG_OPENS, letter) || oneOf(TAG_CLOSES, letter)) bracket = at;
-    if (oneOf(DASHES, letter) && !joinsWords(text, at, stop[at + 1] ?? text.length)) dash = at;
+    if (tagDashes[at] === 1) dash = at;
   }
   marks.bracket[text.length] = bracket;
   marks.dash[text.length] = dash;
   return marks;
+}
+
+/** The mark [marks] keeps for [place]: each place up to the end of the name has one, so the read is always a number. */
+function markAt(marks: Int32Array, place: number): number {
+  return Number(marks[place]);
 }
 
 /** Whether the dash at [at] is an em dash that joins two words: unspaced on a side, with no note or edition up to [stop]. */
@@ -767,14 +775,15 @@ function isRecordingNote(text: string): boolean {
   const tokens = found.map((token) => normalize(token[0]));
   const known = (token: string) => isNoteMark(token) || allDigits(token) || NOTE_QUALIFIERS.has(token);
   const lead = noteLead(tokens);
-  if (lead >= 0 && (tokens.every(known) || lead + 2 < tokens.length && NOTE_PLACES.has(str(tokens[lead + 1])))) return true;
+  // A place needs nothing after it: as the last word, it's known like every word before it.
+  if (lead >= 0 && (tokens.every(known) || NOTE_PLACES.has(str(tokens[lead + 1])))) return true;
   if (NOTE_CREDITS.some((credit) => credit.length < tokens.length && credit.every((word, at) => tokens[at] === word))) return true;
   const ending = tokens.findLastIndex((token) => !allDigits(token));
   if (ending <= 0 || !NOTE_ENDS.has(str(tokens[ending]))) return false;
   // A descriptor and what it ends on, with only known words: "Club Mix", "Alternate Take 2".
   if (NOTE_DESCRIPTORS.has(str(tokens[0])) && tokens.every(known)) return true;
   // "Taylor's Version": a version its first word owns, with only known words after.
-  const owner = tokens.findLastIndex((token, at) => at <= ending && token === "s" && "'’".includes(text.charAt((found[at]?.index ?? 0) - 1)));
+  const owner = found.findLastIndex((match, at) => at <= ending && tokens[at] === "s" && "'’".includes(text.charAt(match.index - 1)));
   return owner === 1 && tokens.slice(2).every(known);
 }
 
@@ -808,9 +817,9 @@ function isNoteMark(word: string): boolean {
 
 /** Where the last tag in the name up to [end] starts, with the spaces before it: in brackets, or after a dash. */
 function tagStart(text: string, marks: TrailingMarks, end: number): number | undefined {
-  const open = oneOf(TAG_CLOSES, text.charAt(end - 1)) ? marks.bracket[end - 1] ?? -1 : -1;
+  const open = oneOf(TAG_CLOSES, text.charAt(end - 1)) ? markAt(marks.bracket, end - 1) : -1;
   const inBrackets = oneOf(TAG_OPENS, text.charAt(open)) ? spacesStart(text, open) : Infinity;
-  const dash = marks.dash[end] ?? -1;
+  const dash = markAt(marks.dash, end);
   // An em dash needs no spaces, only something after it.
   const after = dash < end - 1 ? text.charAt(dash + 1) : "";
   const setsApart = dash > 0 && (space.test(text.charAt(dash - 1)) && space.test(after) || text.charAt(dash) === EM_DASH && after !== "");
