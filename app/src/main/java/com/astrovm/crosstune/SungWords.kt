@@ -542,6 +542,46 @@ internal object SungAlignment {
         return best.first.takeIf { !stays && (other == null || other.second * FAR_CLEARLY < best.second) }
     }
 
+    /**
+     * How far off the timed [lines] are by two whiles heard one after the other, [earlier] by [earlierAt]'s clock
+     * and then [sung] by [songAt]'s, when neither tells it alone: words timed for another take are off all
+     * through the song, so the few words each while makes out, sung one after the other where their lines
+     * would be that far off, agree. Each while counts on lines of its own, and neither is heard better
+     * elsewhere. Only where by far the most of their words agree across the whole song, as a chorus sung
+     * again would agree as well somewhere else. Null when they don't.
+     */
+    fun corroboratedMs(earlier: Sung, earlierAt: (Long) -> Long, sung: Sung, songAt: (Long) -> Long, lines: List<LyricLine>): Long? {
+        val whiles = listOf(heardPieces(earlier, earlierAt), heardPieces(sung, songAt))
+        if (whiles.any { it.isEmpty() } || whiles[1].first().ms < latestMs(whiles[0])) return null
+        val timed = lines.filter { it.heard }
+        val words = timed.indices.flatMap { line -> wordsOf(timed[line], timed.getOrNull(line + 1)?.timeMs, line) }
+        val tries = whiles.flatten().flatMap { piece -> words.filter { it.text == piece.text }.map { Math.floorDiv(piece.ms - it.guessMs, FAR_STEP_MS) * FAR_STEP_MS } }.distinct()
+        val found = tries.associateWith { offset -> whiles.map { runsAt(it, words, offset) } }
+        val (best, both) = found.entries.maxByOrNull { (_, both) -> both.sumOf { it.size } } ?: return null
+        val count = both.sumOf { it.size }
+        val its = both.map { pairs -> pairs.map { it.second }.toSet() }
+        val enough = count >= MIN_FAR_WORDS && its.all { it.isNotEmpty() } && its.sumOf { it.size } >= MIN_LINES && its[0].none { it in its[1] }
+        val clearly = found.filterKeys { abs(it - best) > 2 * LINE_OFF_MS }.values.all { other ->
+            other.sumOf { it.size } * FAR_CLEARLY < count && other.indices.all { other[it].size <= both[it].size }
+        }
+        if (!enough || !clearly) return null
+        val offs = both.flatten().map { it.first }.sorted()
+        return offs[offs.size / 2] - HEARD_LATE_MS
+    }
+
+    /**
+     * The pieces of [heard] that match [words] [offsetMs] later than they're timed, within a line of it, and the next
+     * or last heard matching the next or last word too, so not one alone: how far off each is, and its line.
+     */
+    private fun runsAt(heard: List<Heard>, words: List<Word>, offsetMs: Long): List<Pair<Long, Int>> {
+        val from = heard.first().ms - LINE_OFF_MS
+        val to = latestMs(heard) + LINE_OFF_MS
+        val near = words.filter { it.guessMs + offsetMs in from..to }
+        val pairs = matched(heard.size, near.size) { h, t -> heard[h].text == near[t].text && abs(heard[h].ms - near[t].guessMs - offsetMs) <= LINE_OFF_MS }
+        val run = pairs.zipWithNext().filter { (a, b) -> b.first == a.first + 1 && b.second == a.second + 1 }.flatMap { it.toList() }.toSet()
+        return pairs.filter { it in run }.map { (h, t) -> (heard[h].ms - near[t].guessMs) to near[t].line }
+    }
+
     /** How many words [heard] match the lines timed to be sung while they were heard, however far off each says it is. */
     private fun matchingWhereTimed(heard: List<Heard>, lines: List<LyricLine>): Int {
         val lastMs = latestMs(heard)
@@ -617,17 +657,20 @@ internal object SungAlignment {
     }
 
     /** Which of [heard] match which of [timed], in order, as many as can: index pairs. */
-    private fun matched(heard: List<String>, timed: List<String>): List<Pair<Int, Int>> {
-        val most = Array(heard.size + 1) { IntArray(timed.size + 1) }
-        for (h in heard.lastIndex downTo 0) for (t in timed.lastIndex downTo 0) {
-            most[h][t] = if (heard[h] == timed[t]) most[h + 1][t + 1] + 1 else maxOf(most[h + 1][t], most[h][t + 1])
+    private fun matched(heard: List<String>, timed: List<String>) = matched(heard.size, timed.size) { h, t -> heard[h] == timed[t] }
+
+    /** Which of [heard] heard match which of [timed] timed, by [same], in order, as many as can: index pairs. */
+    private fun matched(heard: Int, timed: Int, same: (Int, Int) -> Boolean): List<Pair<Int, Int>> {
+        val most = Array(heard + 1) { IntArray(timed + 1) }
+        for (h in heard - 1 downTo 0) for (t in timed - 1 downTo 0) {
+            most[h][t] = if (same(h, t)) most[h + 1][t + 1] + 1 else maxOf(most[h + 1][t], most[h][t + 1])
         }
         val pairs = mutableListOf<Pair<Int, Int>>()
         var h = 0
         var t = 0
-        while (h < heard.size && t < timed.size) {
+        while (h < heard && t < timed) {
             when {
-                heard[h] == timed[t] -> pairs += (h++ to t++)
+                same(h, t) -> pairs += (h++ to t++)
                 most[h + 1][t] >= most[h][t + 1] -> h++
                 else -> t++
             }

@@ -4475,6 +4475,8 @@ internal class MainViewModel(
         var straightOn = false
         // Whether any singing was found where the words are, while hearing on.
         var found = false
+        // The last while heard, for the next to agree with when neither tells how far off the words are alone.
+        var earlier: Pair<Sung, PlaybackClock>? = null
         val readings = ReadingPass(this, song, lines, putInTime)
         var done = false
         while (!done) {
@@ -4492,18 +4494,32 @@ internal class MainViewModel(
             hearOnce(hearing, lines.map { it.text }, early) { sung ->
                 if (!stillPlays(song, lines, playing)) return@hearOnce null
                 // Nothing where the words are timed may mean they're far off. Hear the next while straight on.
-                val shift = SungAlignment.shiftMs(sung, clock::positionAt, shown)
+                val heardShift = SungAlignment.shiftMs(sung, clock::positionAt, shown)
+                val corroborated = if (heardShift == null && putInTime) corroborated(earlier, sung, clock, shown) else null
+                earlier = sung to clock
+                val shift = heardShift ?: corroborated
                 straightOn = shift == null
                 if (putInTime) found = foundSinging(found, sung, clock, shown, shift, voiced)
                 val first = heardTo == null
                 val end = sung.startedAtMs + SingingListener.SECONDS * 1000L
                 heardTo = clock.positionAt(end)
-                done = if (putInTime) placeHearing(song, lines, sung, clock, shown, shift, first) else stopReadingPass(shift)
+                done = if (putInTime) placeHearing(song, lines, sung, clock, shown, shift, first, corroborated != null) else stopReadingPass(shift)
                 readings.window(sung, playing, shown, shift, end)
             } ?: return@coroutineScope
             if (!stillPlays(song, lines, playing)) return@coroutineScope
         }
         readings.finished()
+    }
+
+    /**
+     * How far off the [shown] lines are by [sung] and the while heard [earlier], when it alone can't tell: only words
+     * timed far off, as for another take, and never over lines put in time by hand. Worked out off the main thread.
+     */
+    private suspend fun corroborated(earlier: Pair<Sung, PlaybackClock>?, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>): Long? {
+        if (earlier == null || keptByHand || timedByHand) return null
+        val (before, itsClock) = earlier
+        return withContext(systemDispatcher) { SungAlignment.corroboratedMs(before, itsClock::positionAt, sung, clock::positionAt, shown) }
+            ?.takeIf { abs(it) >= WORDS_OFF_MS }
     }
 
     private fun stopReadingPass(shift: Long?): Boolean {
@@ -4606,7 +4622,7 @@ internal class MainViewModel(
         }
     }
 
-    private fun placeHearing(song: MusicMetadata, lines: List<LyricLine>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long?, first: Boolean): Boolean {
+    private fun placeHearing(song: MusicMetadata, lines: List<LyricLine>, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long?, first: Boolean, corroborated: Boolean): Boolean {
         if (shift == null) {
             TimingLog.note("sung nothing to place, clock sure $clockSure")
             return singingTries >= SINGING_TRIES
@@ -4614,7 +4630,7 @@ internal class MainViewModel(
         singingTries = 0
         TimingLog.note("sung $shift off, clock sure $clockSure, first $first")
         if (clockSure) placeForGood(song, lines, sung, clock, shown, shift, first)
-        else placeThisTime(song, sung, clock, shown, shift, whole = true)
+        else placeThisTime(song, sung, clock, shown, shift, whole = true, corroborated)
         return false
     }
 
@@ -4729,7 +4745,7 @@ internal class MainViewModel(
      * moved till they're left or Crosstune goes out of sight. Till another agrees, each is heard where
      * they're kept first: heard there, it puts them back, even if it fits where they're shown now too, as the next chorus may.
      */
-    private fun placeThisTime(song: MusicMetadata, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long, whole: Boolean) {
+    private fun placeThisTime(song: MusicMetadata, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>, shift: Long, whole: Boolean, corroborated: Boolean = false) {
         heardThisTime = true
         val kept = LyricsSync.adjust(foundLines, syncPoints, pace)
         // Moved far this time: heard where the words are kept, that move was wrong. The whole while's undone
@@ -4752,7 +4768,8 @@ internal class MainViewModel(
         val fromMs = clock.positionAt(sung.startedAtMs)
         val toMs = clock.positionAt(sung.startedAtMs + SingingListener.SECONDS * 1000L)
         val current = PendingShift(offMs, minOf(fromMs, toMs), maxOf(fromMs, toMs))
-        val agrees = farOffMs?.let { abs(it - offMs) < agreeingMs(offMs) } == true ||
+        // Found by two whiles together, a second while already agrees.
+        val agrees = corroborated || farOffMs?.let { abs(it - offMs) < agreeingMs(offMs) } == true ||
             pendingAgrees(current, whole)
         when {
             keeps(shift, agrees) -> return keepFarOff(song, heard)
