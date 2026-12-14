@@ -36,7 +36,7 @@ class NamesakeAlbumsTest {
     private val namesakes = results(singer, pianist, dj)
     private val pieces = results(pianist, album(11, "Instrumental"), album(12, "Folk"), album(13, "Jazz"))
 
-    /** Only [songs] and [retry] answer searches for this artist's recordings. A title-only search for a cover finds none. */
+    /** [songs] and [retry] answer searches by title and artist. [titleOnly] answers the search for a cover. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun expect(
         expected: Lyrics,
@@ -46,6 +46,8 @@ class NamesakeAlbumsTest {
         albums: String? = pieces,
         title: String = "Rain Piano Solo",
         retry: String = songs,
+        titleOnly: String = results(),
+        offlineTrack: String? = null,
         words: String = "[]",
         by: String = "Fake Trio",
         albumDelayMs: Long = 0
@@ -63,10 +65,10 @@ class NamesakeAlbumsTest {
                     }
                     "song" -> when (url.queryParameter("term")) {
                         "$title $by" -> songs
-                        title -> results()
+                        title -> titleOnly
                         else -> retry
                     }
-                    else -> results()
+                    else -> if (url.queryParameter("id") == offlineTrack && offlineTrack != null) throw IOException("offline") else results()
                 }
                 else -> "{}"
             }
@@ -109,6 +111,31 @@ class NamesakeAlbumsTest {
         expect(Lyrics.None, title = "Rain (Live)", songs = results(), retry = results(song(101)))
         expect(Lyrics.None, title = "Rain (Live)", retry = results(singerSong))
         expect(Lyrics.None, title = "Rain (Live)", retry = results(song(101, title = "Rain", genre = "Pop")))
+    }
+
+    @Test
+    fun aKnownRivalCountsEvenWhenTheStoreTranslatesTheName() {
+        expect(Lyrics.None, songs = results(song(101), song(102, "Trío de Prueba").put("trackId", 5678)))
+    }
+
+    @Test
+    fun aRecordingOfThisTitleByTheOtherNamesakeAlsoCountsInTheSearchForCovers() {
+        val rival = song(102, title = "Rain Piano Solo", genre = "Country").put("trackId", 5678)
+        expect(Lyrics.None, titleOnly = results(rival))
+        expect(Lyrics.LikelyInstrumental, lookup = true, titleOnly = results(song(102), song(101, title = "Rain Piano Solo")))
+    }
+
+    @Test
+    fun aFailedJapaneseLookupCannotEraseTheRivalOnTheSecondSearch() {
+        expect(Lyrics.None, title = "あめ: 1. Andante", retry = results(song(102).put("trackId", 5678)), offlineTrack = "5678")
+    }
+
+    @Test
+    fun onlyAnIdentifiedSongCanConnectThePianistToTheRequestedTitle() {
+        for (row in listOf(pianist, song(101).put("wrapperType", "artist"), song(101).put("kind", "music-video"),
+            song(101).put("trackId", 0), song(101).put("trackName", ""))) {
+            expect(Lyrics.None, songs = results(row))
+        }
     }
 
     @Test
