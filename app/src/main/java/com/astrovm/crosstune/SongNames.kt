@@ -52,9 +52,11 @@ internal object SongNames {
         // Read as written, it has no wide bracket to put back, and the cut text is the text kept.
         val asWritten = narrow.read === text
         // A guest is cut only between characters as a person sees them: never a mark from its letter.
-        val cut = CutTitle(if (asWritten) text else guestBracketsOnly(narrow), TitleDelimiters.tagOpens, TitleDelimiters.tagCloses).apply {
-            cutGuests(narrow, context)
-        }
+        val read = if (asWritten) text else guestBracketsOnly(narrow)
+        // A title can put the take after the guest in 【】 or 〔〕. An artist credit can put the guest's other name there.
+        val cut = if (context == GuestIn.TITLE) CutTitle(read, TitleDelimiters.tagOpens + "【〔", TitleDelimiters.tagCloses + "】〕")
+        else CutTitle(read, TitleDelimiters.tagOpens, TitleDelimiters.tagCloses)
+        cut.cutGuests(narrow, context)
         return if (asWritten) cut.toString() else narrow.kept(cut)
     }
 
