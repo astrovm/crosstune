@@ -560,26 +560,34 @@ internal object SungAlignment {
      * How far off the timed [lines] are by two whiles heard one after the other, [earlier] by [earlierAt]'s clock
      * and then [sung] by [songAt]'s, when neither tells it alone: words timed for another take are off all
      * through the song, so the few words each while makes out, sung one after the other where their lines
-     * would be that far off, agree. Each while counts on lines of its own, and neither is heard better
-     * elsewhere. Only where by far the most of their words agree across the whole song, as a chorus sung
-     * again would agree as well somewhere else. Null when they don't. How far is where most of their words say,
-     * or where the lines either heard start say, when two or more of those agree about as far off.
+     * would be that far off, agree. Each while counts on lines of its own, with words enough of its own, and
+     * neither is heard better elsewhere, nor about as well where the lines are timed, as a chorus heard as
+     * another would be. Only where by far the most of their words agree across the whole song, as a chorus
+     * sung again would agree as well somewhere else. Null when they don't. How far is where most of their
+     * words say, or where the lines either heard start say, when two or more of those agree about as far off.
      */
     fun corroboratedMs(earlier: Sung, earlierAt: (Long) -> Long, sung: Sung, songAt: (Long) -> Long, lines: List<LyricLine>): Long? {
         val whiles = listOf(heardPieces(earlier, earlierAt), heardPieces(sung, songAt))
         if (whiles.any { it.isEmpty() } || whiles[1].first().ms < latestMs(whiles[0])) return null
         val timed = lines.filter { it.heard }
         val words = timed.indices.flatMap { line -> wordsOf(timed[line], timed.getOrNull(line + 1)?.timeMs, line) }
-        val tries = whiles.flatten().flatMap { piece -> words.filter { it.text == piece.text }.map { Math.floorDiv(piece.ms - it.guessMs, FAR_STEP_MS) * FAR_STEP_MS } }.distinct()
+        val sameText = words.groupBy { it.text }
+        val tries = whiles.flatten().flatMap { piece -> sameText[piece.text].orEmpty().map { Math.floorDiv(piece.ms - it.guessMs, FAR_STEP_MS) * FAR_STEP_MS } }.distinct()
         val found = tries.associateWith { offset -> whiles.map { runsAt(it, words, offset) } }
         val (best, both) = found.entries.maxByOrNull { (_, both) -> both.sumOf { it.size } } ?: return null
         val count = both.sumOf { it.size }
         val its = both.map { pairs -> pairs.map { it.second }.toSet() }
-        val enough = count >= MIN_FAR_WORDS && its.all { it.isNotEmpty() } && its.sumOf { it.size } >= MIN_LINES && its[0].none { it in its[1] }
+        // Half of what one while must make out to place lines this far off, in each: a couple of letters of a Japanese
+        // word, heard in one while, agree with almost anything the other heard.
+        val enough = both.all { it.size >= MIN_FAR_WORDS / 2 } && its.sumOf { it.size } >= MIN_LINES && its[0].none { it in its[1] }
         val clearly = found.filterKeys { abs(it - best) > 2 * LINE_OFF_MS }.values.all { other ->
             other.sumOf { it.size } * FAR_CLEARLY < count && other.indices.all { other[it].size <= both[it].size }
         }
         if (!enough || !clearly) return null
+        // As for [far], where the lines are timed is a place too: a while whose words match the lines timed while it was
+        // heard about half as well as they agree here is more likely a chorus heard as another. Counted alike, one after
+        // the other, as a Japanese line's letters one at a time match almost any other line's.
+        if (abs(best) > MAX_SHIFT_MS && whiles.indices.any { runsWhereTimed(whiles[it], timed) * FAR_CLEARLY >= both[it].size }) return null
         val offs = both.flatten().map { it.first }.sorted()
         val guessed = offs[offs.size / 2] - HEARD_LATE_MS
         // Where in a line a word is sung is a guess by its letters, a second or more off, but where a line starts is
@@ -599,19 +607,28 @@ internal object SungAlignment {
         val to = latestMs(heard) + LINE_OFF_MS
         val near = words.filter { it.guessMs + offsetMs in from..to }
         val pairs = matched(heard.size, near.size) { h, t -> heard[h].text == near[t].text && abs(heard[h].ms - near[t].guessMs - offsetMs) <= LINE_OFF_MS }
-        val run = pairs.zipWithNext().filter { (a, b) -> b.first == a.first + 1 && b.second == a.second + 1 }.flatMap { it.toList() }.toSet()
+        val run = inRuns(pairs)
         return pairs.filter { it in run }.map { (h, t) -> (heard[h].ms - near[t].guessMs) to near[t].line }
     }
 
+    /** Which of [pairs] are of a heard piece matching a word right after or before another heard matching the word next to it. */
+    private fun inRuns(pairs: List<Pair<Int, Int>>) =
+        pairs.zipWithNext().filter { (a, b) -> b.first == a.first + 1 && b.second == a.second + 1 }.flatMap { it.toList() }.toSet()
+
     /** How many words [heard] match the lines timed to be sung while they were heard, however far off each says it is. */
-    private fun matchingWhereTimed(heard: List<Heard>, lines: List<LyricLine>): Int {
+    private fun matchingWhereTimed(heard: List<Heard>, lines: List<LyricLine>) = matchedWhereTimed(heard, lines).size
+
+    /** Of those, how many are heard one after the other matching words one after the other, as [runsAt] counts them. */
+    private fun runsWhereTimed(heard: List<Heard>, lines: List<LyricLine>) = inRuns(matchedWhereTimed(heard, lines)).size
+
+    private fun matchedWhereTimed(heard: List<Heard>, lines: List<LyricLine>): List<Pair<Int, Int>> {
         val lastMs = latestMs(heard)
         val here = lines.filterIndexed { index, line ->
             line.timeMs <= lastMs && (lines.getOrNull(index + 1)?.timeMs ?: Long.MAX_VALUE) > heard.first().ms
         }
         // Which words only: not when, nor which line.
         val timed = here.flatMap { wordsOf(it, null, 0) }
-        return matched(heard.map { it.text }, timed.map { it.text }).size
+        return matched(heard.map { it.text }, timed.map { it.text })
     }
 
     /** When the latest of [heard] is heard: a phrase spread over the time it's sung can go on past the next word heard. */

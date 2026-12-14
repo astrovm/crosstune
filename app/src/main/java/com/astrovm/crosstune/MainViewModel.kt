@@ -4496,6 +4496,8 @@ internal class MainViewModel(
                 // Nothing where the words are timed may mean they're far off. Hear the next while straight on.
                 val heardShift = SungAlignment.shiftMs(sung, clock::positionAt, shown)
                 val corroborated = if (heardShift == null && putInTime) corroborated(earlier, sung, clock, shown) else null
+                // Worked out off the main thread: a seek or a change of speed meanwhile leaves what was heard behind.
+                if (!stillPlays(song, lines, playing)) return@hearOnce null
                 earlier = sung to clock
                 val shift = heardShift ?: corroborated
                 straightOn = shift == null
@@ -4513,13 +4515,15 @@ internal class MainViewModel(
 
     /**
      * How far off the [shown] lines are by [sung] and the while heard [earlier], when it alone can't tell: only words
-     * timed far off, as for another take, and never over lines put in time by hand. Worked out off the main thread.
+     * timed far off, as for another take, and only while nothing's kept for them yet. Never over timing kept from
+     * before, nor lines put in time by hand, as two whiles that each heard little can't undo what's kept, and what
+     * they agree on is kept for good. Worked out off the main thread, so asked again once it's back.
      */
     private suspend fun corroborated(earlier: Pair<Sung, PlaybackClock>?, sung: Sung, clock: PlaybackClock, shown: List<LyricLine>): Long? {
-        if (earlier == null || keptByHand || timedByHand) return null
+        if (earlier == null || !mayKeepPending()) return null
         val (before, itsClock) = earlier
         return withContext(systemDispatcher) { SungAlignment.corroboratedMs(before, itsClock::positionAt, sung, clock::positionAt, shown) }
-            ?.takeIf { abs(it) >= WORDS_OFF_MS }
+            ?.takeIf { abs(it) >= WORDS_OFF_MS && mayKeepPending() }
     }
 
     private fun stopReadingPass(shift: Long?): Boolean {
