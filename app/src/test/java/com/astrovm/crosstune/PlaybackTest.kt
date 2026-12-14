@@ -1711,6 +1711,46 @@ class PlaybackTest {
         }
 
     @Test
+    fun aNewTitleCannotTakeThePreviousSongsNumberInAManagedQueue() = splitQueueUpdate(titleFirst = true)
+
+    @Test
+    fun aNewNumberCannotMoveThePreviousTitleInAManagedQueue() = splitQueueUpdate(titleFirst = false)
+
+    private fun splitQueueUpdate(titleFirst: Boolean) {
+        allow()
+        val service = MusicService.YOUTUBE_MUSIC
+        val tracks = listOf("First Song", "Second Song").map { MusicMetadata(it, song.artist) }
+        val first = queuedYouTubeSong(tracks.first().title, 26, 60_000)
+        val second = queuedYouTubeSong(tracks.last().title, 27, 0)
+        queues[service.packageName] = listOf(25L, 26L, 27L).map { MediaSession.QueueItem(MediaDescription.Builder().setMediaId("test-$it").build(), it) }
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val file = File(app.noBackupFilesDir, "play_queue.json")
+        val queue = PlayQueue(playback, { _, _ -> null }, { _, _ -> null }, file, scope, Dispatchers.Unconfined)
+        val seen = mutableListOf<AppPlays?>()
+        try {
+            runBlocking { queue.play(tracks, service, service.packageName, tracks.size, tracks, "Test list") }
+            scope.launch { playback.plays(service.packageName).collect { seen += it } }
+            shadowOf(sessions).addController(first)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(26L, seen.last()?.queueId)
+            assertEquals(25L, seen.last()?.previousId)
+            if (titleFirst) first.saysMetadataOf(second) else first.saysStateOf(second)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+            if (titleFirst) first.saysStateOf(second) else first.saysMetadataOf(second)
+            assertTrue("The playlist stopped after $seen", file.exists())
+            assertEquals(26L, JSONObject(file.readText()).getLong("first"))
+            assertEquals("[0,1]", JSONObject(file.readText()).getJSONArray("heard").toString())
+            assertEquals(tracks.last().title, seen.last()?.song?.title)
+            assertEquals(27L, seen.last()?.queueId)
+            assertEquals(26L, seen.last()?.previousId)
+            assertEquals(listOf("First Song" to 26L, "Second Song" to 27L),
+                seen.filterNotNull().map { it.song.title to it.queueId }.distinct())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun youtubeMusicMetadataArrivingAfterItsNewQueueIdRestoresTheClock() {
         allow()
         val music = queuedYouTubeSong(song.title, 76, 42_000)
@@ -2904,6 +2944,62 @@ class PlaybackTest {
         assertEquals(true, following.last()?.timingKnown)
         assertEquals(0L, seen.last()?.offsetMs)
         assertEquals(NOW, seen.last()?.startedAtMs)
+    }
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aTimerJoiningAfterTheNewTitleCannotPauseALongWayPastItsEnd() = timerJoiningAt(60_000)
+
+    @Test
+    @Config(shadows = [AppAsked::class])
+    fun aTimerJoiningAfterTheNewTitleCannotPauseInsideTheOldSongsLastHalfSecond() = timerJoiningAt(29_900)
+
+    @Test
+    fun aNewWatchDoesNotInheritTheWaitAfterTheLastScreenLeft() {
+        allow()
+        val appSong = spotify("First Song", "Fake Band", "Album", 180_000, position = 29_900, at = NOW)
+        val after = MusicMetadata("Second Song", "Fake Band", lengthMs = 30_000)
+        shadowOf(sessions).addController(appSong)
+        val screen = followed(after)
+        appSong.saysMetadataOf(spotify(after.title, after.artist, "Album", 30_000))
+        assertFalse(screen.now().timingKnown)
+        collecting.single().cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        // No one was listening in between. This can be the new song's own place now.
+        val fresh = followed(after, MediaSessionPlayback(app, now = { NOW }, modes = modes))
+        assertTrue(fresh.now().timingKnown)
+        assertEquals(29_900L, fresh.now().clock.positionMs)
+    }
+
+    private fun timerJoiningAt(position: Long) {
+        allow()
+        sounding()
+        val music = spotify("First Song", "Fake Band", "Album", 180_000, position = position, at = NOW)
+        val after = MusicMetadata("Second Song", "Fake Band", lengthMs = 30_000)
+        val next = spotify(after.title, after.artist, "Album", 30_000, position = 0, at = NOW)
+        shadowOf(sessions).addController(music)
+        val screen = followed(after)
+        music.saysMetadataOf(next)
+        assertFalse(screen.now().timingKnown)
+        // The timer has its own playback source and can outlive the screen that saw the change.
+        val scope = CoroutineScope(Dispatchers.Main.immediate)
+        val timer = SleepTimer(MediaSessionPlayback(app, now = { NOW }, modes = modes), scope) { NOW }
+        try {
+            timer.afterSong(after, music.packageName, screen.now().session)
+            shadowOf(Looper.getMainLooper()).idle()
+            collecting.single().cancel()
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2_000))
+            assertEquals(emptyList<String>(), asked())
+            assertEquals(Sleep(), timer.set.value)
+            music.saysStateOf(next)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(29_499))
+            assertEquals(emptyList<String>(), asked())
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+            assertEquals(listOf("pause"), asked())
+            assertNull(timer.set.value)
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

@@ -117,6 +117,48 @@ class SleepTimerTest {
     }
 
     @Test
+    fun aTimerWithNoEarlierReportWaitsForAPositionInsideTheSong() {
+        plays(60_000, durationMs = 30_000)
+        timer.afterSong(song)
+        passes(3_000)
+        assertTrue(phone.plays.isEmpty())
+        assertEquals(Sleep(), timer.set.value)
+        plays(0, durationMs = 30_000)
+        passes(29_499)
+        assertTrue(phone.plays.isEmpty())
+        passes(1)
+        assertEquals(listOf(false), phone.plays)
+        assertNull(timer.set.value)
+    }
+
+    @Test
+    fun aPositionThatHasRunPastTheNewSongsLengthWaitsForTheNextReport() {
+        plays(10_000, durationMs = 30_000)
+        passes(50_000)
+        timer.afterSong(song)
+        passes(1_000)
+        assertEquals(Sleep(), timer.set.value)
+        assertTrue(phone.plays.isEmpty())
+        // The timer still follows a skip while waiting for a usable position.
+        phone.playing.value = null
+        passes(0)
+        assertEquals(listOf(false), phone.plays)
+        assertNull(timer.set.value)
+    }
+
+    @Test
+    fun aShortSongReallyAtItsEndStillPausesAtOnce() {
+        for ((position, length) in listOf(29_900L to 30_000L, 30_000L to 30_000L, 0L to 400L)) {
+            phone.plays.clear()
+            plays(position, durationMs = length)
+            timer.afterSong(song)
+            passes(0)
+            assertEquals(listOf(false), phone.plays)
+            assertNull(timer.set.value)
+        }
+    }
+
+    @Test
     fun theSongSkippedOrStoppedPausesWhatPlaysInstead() {
         plays(10_000)
         timer.afterSong(song)

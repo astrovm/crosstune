@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
@@ -533,16 +534,109 @@ class LyricsToolsTest {
 
     private fun notNow() = composeRule.onAllNodes(hasContentDescription(string(R.string.auto_report_not_now)))[0]
 
-    /** The sync tool on, then [fix] done with it, then the tool off again and the bar left to go. */
-    private fun fixedByHand(fix: () -> Unit) {
+    private fun startSync() {
         touch()
         composeRule.onAllNodes(hasContentDescription(string(R.string.lyrics_sync)))[0].performClick()
         passes(1)
+    }
+
+    /** The sync tool on, then [fix] done with it, then the tool off again and the bar left to go. */
+    private fun fixedByHand(fix: () -> Unit) {
+        startSync()
         fix()
         passes(1)
         composeRule.onAllNodes(hasContentDescription(string(R.string.lyrics_sync_done)))[0].performClick()
         passes(SHOWN_MS + FADE_MS + 1_000)
         assertFalse(described(learn))
+    }
+
+    @Test
+    fun aLineCannotBeTimedWhileThePlayerIsWaitingForTheNewSongsPosition() {
+        phone = Phone.OTHER
+        openLyrics()
+        startSync()
+        fun lineAction() = line("Demo two").fetchSemanticsNode().config[SemanticsActions.OnClick].label
+        waitUntil { lineAction() == string(R.string.lyrics_sync_line) }
+        val waiting = waitingForPosition()
+        playback.playing.value = waiting
+        waitUntil { model().uiState.following == waiting }
+        assertEquals(string(R.string.lyrics_study_line), lineAction())
+        // The timing tools stay open across an ad, but an ad's zero is not the song's position either.
+        playback.playing.value = waiting.copy(timingKnown = true, loading = false, ad = true)
+        waitUntil { model().uiState.following?.ad == true }
+        assertEquals(string(R.string.lyrics_study_line), lineAction())
+        playback.playing.value = waiting.copy(timingKnown = true, loading = false)
+        waitUntil { lineAction() == string(R.string.lyrics_sync_line) }
+        line("Demo two").performClick()
+        composeRule.waitForIdle()
+        assertEquals(0L, model().uiState.lyricLines[1].timeMs)
+        assertTrue(playback.seeks.isEmpty())
+    }
+
+    private fun waitingForPosition() =
+        Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = false), "Music", canSeek = true, timingKnown = false, loading = true)
+
+    @Test
+    fun aSyncTapAlreadyOnItsWayCannotSaveTheWaitingClockAsZero() {
+        openLyrics()
+        val song = checkNotNull(model().uiState.lyricsFor)
+        val words = model().uiState.lyricLines
+        val store = LyricsSyncStore(prefs())
+        val waiting = waitingForPosition()
+        playback.playing.value = waiting
+        waitUntil { model().uiState.following == waiting }
+        composeRule.runOnIdle { model().syncLine(1) }
+        assertEquals(emptyList<SyncPoint>(), store.load(song, words))
+        assertFalse(store.byHand(song, words))
+        assertEquals(words, model().uiState.lyricLines)
+        assertEquals(0, offers())
+        // Losing the app before its clock arrived cannot make the waiting zero a real pause.
+        playback.playing.value = null
+        waitUntil { model().uiState.following?.app == null }
+        composeRule.runOnIdle { model().syncLine(1) }
+        assertEquals(emptyList<SyncPoint>(), store.load(song, words))
+        playback.playing.value = waiting.copy(timingKnown = true, loading = false)
+        waitUntil { model().uiState.following?.timingKnown == true }
+        composeRule.runOnIdle { model().syncLine(1) }
+        assertEquals(listOf(SyncPoint(10_000, 0)), store.load(song, words))
+    }
+
+    @Test
+    fun aCorrectionKeptForAVideoCannotGiveItAPositionWhileItIsLoading() {
+        openLyrics()
+        composeRule.runOnIdle { model().nudgeSync(500) }
+        val before = model().uiState.lyricLines
+        playback.playing.value = waitingForPosition().copy(video = true)
+        waitUntil { model().uiState.following?.loading == true }
+        composeRule.runOnIdle { model().syncLine(1) }
+        assertEquals(before, model().uiState.lyricLines)
+        assertFalse(checkNotNull(model().uiState.following).timingKnown)
+    }
+
+    @Test
+    fun aVideoWithItsOwnPositionCanStillBePutInTimeByHand() {
+        openLyrics()
+        playback.playing.value = Following(PlaybackClock(12_000, SystemClock.elapsedRealtime(), playing = false),
+            "Video", canSeek = true, video = true)
+        waitUntil { model().uiState.following?.timingKnown == false }
+        composeRule.runOnIdle { model().syncLine(1) }
+        assertEquals(12_000L, model().uiState.lyricLines[1].timeMs)
+        assertTrue(model().uiState.lyricsSynced)
+    }
+
+    @Test
+    fun theFirstTapCanStillPlaceALineOnARadioStream() {
+        phone = Phone.OTHER
+        openLyrics()
+        playback.playing.value = Following(PlaybackClock(364_000, SystemClock.elapsedRealtime(), playing = false),
+            "VRadio", canSeek = false, appPackage = "com.ilv.vradio")
+        waitUntil { model().uiState.following?.timingKnown == false }
+        startSync()
+        waitUntil { shown(string(R.string.lyrics_sync_hint)) }
+        line("Demo two").performClick()
+        waitUntil { model().uiState.following?.timingKnown == true }
+        assertEquals(10_000L, model().uiState.following?.clock?.positionMs)
+        assertFalse(model().uiState.lyricsSynced)
     }
 
     @Test
