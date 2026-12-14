@@ -660,7 +660,7 @@ internal class MediaSessionPlayback(
             }.filter { it > after }.minOrNull()
         }
         handler.removeCallbacks(refresh)
-        if (deadline != null) handler.postDelayed(refresh, (deadline - SystemClock.uptimeMillis()).coerceAtLeast(0))
+        if (deadline != null) handler.postAtTime(refresh, deadline)
     }
 
     /** Ends the waits of [controllers] that are over by [time]. */
@@ -695,7 +695,7 @@ internal class MediaSessionPlayback(
 
     private fun queueRefresh(guard: ObserverGuard, controllers: () -> List<MediaController>, update: () -> Unit): Runnable {
         lateinit var refresh: Runnable
-        refresh = Runnable {
+        val due = Runnable {
             guard.act {
                 val time = SystemClock.uptimeMillis()
                 expireQueueWaits(controllers(), time)
@@ -703,6 +703,8 @@ internal class MediaSessionPlayback(
                 guard.act { scheduleQueueRefresh(controllers(), refresh, after = time) }
             }
         }
+        // Each follower has its own timer to cancel. Those due together share one read from Android.
+        refresh = Runnable { shared.soon(due) }
         return refresh
     }
 
