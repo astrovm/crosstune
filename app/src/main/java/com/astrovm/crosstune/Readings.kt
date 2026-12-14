@@ -2254,10 +2254,11 @@ internal object Readings {
                 piece.surface == "等" && piece.kana == "ひとし" && last != null && (last.kind in INFLECTED || last.kind in GRAMMAR) ->
                     out += piece.read("など", "名詞", "一般")
                 // 印 right after a noun is the second half of a word, said with a voice: 日の丸印 ひのまるじるし, as 矢印 やじるし.
-                // A word JMdict lists, 丸印 まるじるし, it reads whole later.
+                // A word JMdict lists, 丸印 まるじるし, it reads whole later. After an act in kanji it's the seal stamped
+                // for it, いん: 確認印 and 合格印, as JMdict's 訂正印, 受領印 and 届出印. In katakana, チェック印, it's a mark.
                 piece.surface == "印" && piece.kana == "しるし" && last != null && last.kind == "名詞" && last.subkind !in NUMBERS &&
                     endsInKanjiOrKatakana(last) && listed.orEmpty()[last.surface + "印"] == null ->
-                    out += piece.read("じるし")
+                    out += piece.read(if (last.subkind == "サ変接続" && isHan(last.surface.last())) "いん" else "じるし")
                 SAID_ELSEWHERE[piece.surface]?.first == piece.kana -> out += piece.read(SAID_ELSEWHERE.getValue(piece.surface).second)
                 // An adjective's stem can't go on with て or た: 愛して and 楽して are the verbs, あいして and らくして.
                 last != null && stemOfVerb(last, piece) -> {
