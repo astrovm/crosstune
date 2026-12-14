@@ -133,8 +133,8 @@ internal object SongNames {
         var at = next(after + 1)
         while (at < until) {
             val following = next(at + 1)
-            if (this[at] in GUEST_DASHES && following < until &&
-                isPatternSpace(this[previous(at - 1)]) && isPatternSpace(this[following])) return at
+            val dash = this[at] in GUEST_DASHES && following < until
+            if (dash && isPatternSpace(this[previous(at - 1)]) && isPatternSpace(this[following])) return at
             at = following
         }
         return null

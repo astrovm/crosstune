@@ -197,7 +197,7 @@ class CutTitleTest {
 
         fun withoutFeaturing(title: String, original: Boolean = false) = buildString {
             // Find markers in plain text but keep each letter, including brackets, as it was written.
-            val plain = TitleFuzz.plainGuests(title) ?: title
+            val plain = if (original) title else TitleFuzz.plainGuests(title) ?: title
             val read = if (original) plain else plain.replace('【', '[').replace('〔', '[').replace('】', ']').replace('〕', ']')
             var from = 0
             while (true) {

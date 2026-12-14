@@ -185,6 +185,8 @@ class RightIdsTest(unittest.TestCase):
         other = {"id": "other", "name": "Kifak Inta", "details": ["Other", "Kifak Inta", "3:32"]}
         self.assertEqual(["own"], replay.right_ids(song, [own, other], []))
         self.assertEqual(["own"], replay.right_ids(song, [], [own]))
+        guest = dict(own, details=["Other feat. Fairuz", "Kifak Inta", "3:32"])
+        self.assertEqual(["own"], replay.right_ids(song, [guest, other], []))
 
     def test_editions_and_native_names_do_not_cross_artists(self):
         us = [

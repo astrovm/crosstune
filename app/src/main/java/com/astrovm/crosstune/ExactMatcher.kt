@@ -475,7 +475,7 @@ internal class ExactMatcher(
     private fun linkKey(link: MusicLink): String? = link.service?.let { "from=${it.name}/${link.type.name}/${link.id}" }
 
     /**
-     * A song's or album's explicit and clean editions go by one name, and TIDAL finds each apart, so each is remembered apart there.
+     * Clean and explicit releases share a name. Remember them apart for TIDAL songs and for both TIDAL and Deezer albums.
      * Always said for a TIDAL album, even when the link doesn't say, so what was found before editions counted is looked for again.
      * So is its kind of release, when it says, as an album and its single of one name are found apart, see [tidalCandidates].
      * Spotify can use an album and the source recording code to find a song that's missing by name.

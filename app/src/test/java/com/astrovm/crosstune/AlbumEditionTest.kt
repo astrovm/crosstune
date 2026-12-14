@@ -674,20 +674,24 @@ class AlbumEditionTest {
     }
 
     @Test
-    fun onlyTidalRemembersAnAlbumsEditionsApart() {
+    fun deezerAndTidalRememberAnAlbumsEditionsApart() {
         val cache = LookupCache(folder.newFile(), Dispatchers.Unconfined)
         val matcher = ExactMatcher(fake.client(), "US", cache = cache)
         // What was found for an album before editions counted, as Recent keeps it, is found again once it says its edition.
         val unsaid = metadata("https://www.deezer.com/album/$DEEZER_CLEAN").copy(explicit = null, upc = null)
-        val onDeezer = runBlocking { matcher.lookFor(MusicService.DEEZER, unsaid) }
+        val clean = unsaid.copy(explicit = false, upc = UPC_CLEAN)
+        val unmarked = ExactMatcher.Match.Found("https://www.deezer.com/album/$DEEZER_EXPLICIT")
+        val marked = ExactMatcher.Match.Found("https://www.deezer.com/album/$DEEZER_CLEAN")
+        assertEquals(unmarked, runBlocking { matcher.lookFor(MusicService.DEEZER, unsaid) })
+        assertEquals(marked, runBlocking { matcher.lookFor(MusicService.DEEZER, clean) })
         val again = answeringAsFake()
         val remembered = ExactMatcher(again.client(), "US", cache = cache)
-        assertEquals(onDeezer, runBlocking { remembered.lookFor(MusicService.DEEZER, unsaid.copy(explicit = false, upc = UPC_CLEAN)) })
-        // But not on TIDAL, where what was found before editions counted, under the key it had then, may be the other one.
+        assertEquals(unmarked, runBlocking { remembered.lookFor(MusicService.DEEZER, unsaid) })
+        assertEquals(marked, runBlocking { remembered.lookFor(MusicService.DEEZER, clean) })
+        // A TIDAL result saved before editions counted can still point to the other one.
         val previous = "find@${MATCH_VERSION - 1}|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${unsaid.url.orEmpty()}"
         val before = "find@$BASE_MATCH_VERSION|TIDAL|ALBUM|DAMN.|Kendrick Lamar|${unsaid.url.orEmpty()}"
         val kind = unsaid.releaseType?.let { "|kind=$it" }.orEmpty()
-        val clean = unsaid.copy(explicit = false, upc = UPC_CLEAN)
         runBlocking {
             cache.put(before, EXPLICIT.url)
             cache.put("$previous|edition|false|$UPC_CLEAN$kind", EXPLICIT.url)
