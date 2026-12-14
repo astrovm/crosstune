@@ -194,7 +194,7 @@ internal class CastPlayback(
                 it.title.isNotBlank() && (!waiting || sameSong(it.metadata(), song))
             }
             return copy(
-                song = state?.metadata() ?: song,
+                song = if (state == null) song else state.metadata(),
                 target = target?.copy(state = state),
                 waiting = target == null || waiting && state == null
             )
@@ -236,10 +236,9 @@ internal class CastPlayback(
             remote = { target -> followingOnTv(target, song) }
         )
 
-        fun observation(includeUnnamed: Boolean = false): Flow<Observation> = updates(
+        fun observation(): Flow<Observation> = updates(
             local = {
-                val unnamed = if (includeUnnamed) source.unnamedUpdates() else flowOf(null)
-                combine(source.follow(song, app, session), source.nowPlayingUpdates(), unnamed, ::Observation)
+                combine(source.follow(song, app, session), source.nowPlayingUpdates(), source.unnamedUpdates(), ::Observation)
             },
             remote = { target ->
                 val playing = target.state?.let { Heard.Song(it.metadata(), null) }

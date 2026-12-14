@@ -146,7 +146,7 @@ class CastTest {
         assertEquals(5_000L, track.following().first()?.clock?.positionMs)
         cast.target.value = CastTarget("Living room", tv.copy(title = "   "))
         assertTrue(playback.isCasting(song))
-        assertNull(track.observation(includeUnnamed = true).first().playing)
+        assertNull(track.observation().first().playing)
         assertNull(playback.follow(song).first())
         cast.target.value = CastTarget("Living room", tv.copy(positionMs = 8_000))
         assertEquals(8_000L, track.following().first()?.clock?.positionMs)

@@ -2812,7 +2812,7 @@ internal class MainViewModel(
         }
         val song = opened.song
         viewModelScope.launchKept({ playerJob = it }) {
-            source.track(song, opened.followApp, opened.session).observation(includeUnnamed = true).collect { (following, playing, unnamed) ->
+            source.track(song, opened.followApp, opened.session).observation().collect { (following, playing, unnamed) ->
                 val player = uiState.player ?: return@collect
                 val played = player.played || following?.clock?.playing == true
                 // Paused, the app still has the song, maybe by another name, e.g. in its own language; only once it's on another is it the next.
@@ -5246,7 +5246,7 @@ internal class MainViewModel(
             // The app the song shown plays in, as seen here: following it for its words may not have started yet, as it
             // waits for them to be found.
             var playedIn = playedPackage
-            combine(track.observation(includeUnnamed = true), queue) { seen, queued -> Next(seen.following, seen.playing, seen.unnamed, queued) }.collectLatest { next ->
+            combine(track.observation(), queue) { seen, queued -> Next(seen.following, seen.playing, seen.unnamed, queued) }.collectLatest { next ->
                 val app = next.app
                 app?.appPackage?.let { playedIn = it }
                 if (app?.clock?.playing == true) shownPlayed = true
@@ -7191,6 +7191,9 @@ internal class MainViewModel(
     /** A new song or an empty screen replaces every operation owned by the previous content. */
     private fun cancelContentWork(closesPlayer: Boolean = true, keepsWords: Boolean = false) {
         forgetHeld()
+        castWhenConnected = null
+        castJob?.cancel()
+        castJob = null
         lastRequest = null
         linkWaits = false
         job?.cancel()
