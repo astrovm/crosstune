@@ -1,5 +1,6 @@
 package com.astrovm.crosstune
 
+import android.os.Build
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -2318,50 +2319,97 @@ internal class ExactMatcher(
         if (named != null) return named
         abroad.singleOrNull { disco.allows(it) && catalogParenthesizedName(it, names) }?.let { return it }
         abroad.singleOrNull { disco.allows(it) && repeatsSourceTitle(it.name, metadata.title) }?.let { return it }
-        val shorterList = abroad.takeUnless { hasNamedTake(rows, names, recording) }.orEmpty()
-            .filterNot { namedOtherwise(it, rows, videos, names) }
+        val shorterList = lengthOnly(abroad.takeUnless { hasNamedTake(rows, names, recording) }.orEmpty(), rows, videos, names)
         return (videoNamesSong(metadata, abroad, videos, names) ?: anotherScriptRecording(shorterList, recording, names))?.takeIf { disco.allows(it) }
     }
 
     /**
-     * A row known only by its artist and length is another song when the results also carry the song by a name the row
-     * doesn't share: a store's name in kanji, or, where only a Latin name is known, its reading (Issue #983).
+     * [candidates], rows known only by their artist and length, less any the results name otherwise (Issue #983). Once one
+     * is, the song goes by a name such a row doesn't have, so the rest open only by a name they share with it: 花火 isn't
+     * "Yozora no Earring" for coming after ジェラス.
      */
-    private fun namedOtherwise(row: Row, rows: List<Row>, videos: List<Row>, names: Names): Boolean =
-        otherKanjiThanNamed(row, rows, videos, names) || readsLessLikeTitle(row, rows, names)
+    private fun lengthOnly(candidates: List<Row>, rows: List<Row>, videos: List<Row>, names: Names): List<Row> {
+        val named = NamedOtherwise(rows, videos, names)
+        return if (candidates.none(named::rulesOut)) candidates else candidates.filter(named::shares)
+    }
 
     /**
-     * Each of the row's names in kanji none of which a store's kanji name has, while another row or video by the artist
-     * carries one of the song's names: 共同渡過 isn't 今生今世, beside the artist's video 今生今世. Simplified first, as 恋 is 戀. A part in kana or Latin letters may be a
-     * reading, so it decides nothing, nor does a store with no kanji name.
+     * What the results say of a row known only by its artist and length: it's another song when they also carry the song
+     * by a name the row doesn't share, a store's name in kanji or, where only a Latin name is known, its reading. A row a
+     * store that failed could have named may have the name that store has, so it's neither ruled out nor left out.
      */
-    private fun otherKanjiThanNamed(row: Row, rows: List<Row>, videos: List<Row>, names: Names): Boolean {
-        val known = names.titles.map(::kanjiOf).filter(Set<Char>::isNotEmpty)
-        if (known.isEmpty()) return false
-        val own = row.titles.map(::kanjiOf)
-        if (own.any { part -> part.isEmpty() || known.any { name -> part.any(name::contains) } }) return false
-        return rows.any { namesTitleInRow(it, names) && knownArtist(it.details.first(), names) } || videos.any { isTheSongsVideo(it, names) }
+    private inner class NamedOtherwise(private val rows: List<Row>, private val videos: List<Row>, private val names: Names) {
+        /**
+         * The kanji of each of the song's names, simplified, as 恋 is 戀. Before Android 10 they can't be, so none are
+         * known: 恋爱 would read as another name than 戀愛.
+         */
+        private val kanjiNames by lazy {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) emptyList() else names.titles.map(::kanjiOf).filter(Set<Char>::isNotEmpty)
+        }
+
+        /**
+         * With only Latin names known, their words a reading can say something by: not "no", "wa" or "ga". A name in
+         * another script may not be read as the row is.
+         */
+        private val words = if (names.titles.any(::namedInAnotherScript)) emptySet() else {
+            names.titles.flatMap(SongNames::words).filter { it.length >= READ_WORD }.toSet()
+        }
+
+        private val readings = HashMap<String, String>()
+
+        private val namedBeside by lazy {
+            rows.any { namesTitleInRow(it, names) && knownArtist(it.details.first(), names) } || videos.any { isTheSongsVideo(it, names) }
+        }
+
+        /**
+         * Whether a row in kana by the artist, as long, has a word of the song's name in its reading as it's typed: "Kyo"
+         * isn't read in "kyou". Its own Latin letters are no reading of it: "偽の歌 (with Live Crew)" doesn't read as "Fake
+         * Song Live", and its "Live" may be a guest's.
+         */
+        private val readBeside by lazy {
+            rows.any { other ->
+                other.name.any(Readings::isKana) && knownArtist(other.details.first(), names) && other.lengthMs != null && sameLength(other, names) &&
+                    (SongNames.words(reading(other.name)) - SongNames.words(other.name)).any(words::contains)
+            }
+        }
+
+        fun rulesOut(row: Row): Boolean = !names.lookupCouldName(row.name) && (otherKanji(row) || readsOtherwise(row))
+
+        /** Whether the row shares a kanji with one of the song's names, or reads as one does, or may. */
+        fun shares(row: Row): Boolean =
+            names.lookupCouldName(row.name) || row.titles.any { sharesKanji(kanjiOf(it)) } || words.isNotEmpty() && readsLike(row)
+
+        /**
+         * Each of the row's names in kanji none of which a store's kanji name has, beside a row or video by the artist
+         * with one of the song's names: 共同渡過 isn't 今生今世, beside the artist's video 今生今世. A part in kana or Latin
+         * letters may be a reading, so it decides nothing.
+         */
+        private fun otherKanji(row: Row): Boolean =
+            kanjiNames.isNotEmpty() && row.titles.map(::kanjiOf).none { part -> part.isEmpty() || sharesKanji(part) } && namedBeside
+
+        private fun sharesKanji(part: Set<Char>): Boolean = part.any { kanji -> kanjiNames.any { kanji in it } }
+
+        /** A row in kana that reads as none of the song's words, beside one that reads with one: ジェラス beside 夜空のイヤリング. */
+        private fun readsOtherwise(row: Row): Boolean = words.isNotEmpty() && row.name.any(Readings::isKana) && readBeside && !readsLike(row)
+
+        /**
+         * Whether the row's reading has a word of the song's, even run into the next, ナツマツリ as "natsumatsuri", or with a
+         * vowel held, 東京 as "toukyou" for "Tokyo": it may still be the song, so only another row's word as it's typed
+         * says otherwise.
+         */
+        private fun readsLike(row: Row): Boolean {
+            val read = SongNames.wordList(reading(row.name)).joinToString("")
+            val short = shortVowels(read)
+            return words.any { it in read || shortVowels(it) in short }
+        }
+
+        private fun reading(name: String): String = readings.getOrPut(name) { Readings.of(listOf(name), Script.JAPANESE).single().typed }
     }
 
     private fun kanjiOf(name: String): Set<Char> = Readings.simplified(name).filter(Readings::isHan).toSet()
 
-    /**
-     * With only a Latin name known, a row in kana whose reading has none of its words is another song beside a row in kana by
-     * the artist, as long, whose reading has one: ジェラス, "jerasu", beside 夜空のイヤリング, "yozora no iyaringu", for
-     * "Yozora no Earring". It's read as it's typed, "kyou" for 今日, so "Kyo" reads as no word of it. A short word, as the
-     * particle "no", tells nothing. The other row's own Latin letters are no reading
-     * of it: "偽の歌 (with Live Crew)" doesn't read as "Fake Song Live", and its "Live" may be a guest's.
-     */
-    private fun readsLessLikeTitle(row: Row, rows: List<Row>, names: Names): Boolean {
-        if (row.name.none(Readings::isKana) || names.titles.any(::namedInAnotherScript)) return false
-        val wanted = names.titles.flatMap(SongNames::words).filter { it.length >= READ_WORD }.toSet()
-        fun readWords(other: Row): Set<String> = SongNames.words(Readings.of(listOf(other.name), Script.JAPANESE).single().typed)
-        if (readWords(row).any(wanted::contains)) return false
-        return rows.any { other ->
-            other.name.any(Readings::isKana) && knownArtist(other.details.first(), names) && other.lengthMs != null && sameLength(other, names) &&
-                (readWords(other) - SongNames.words(other.name)).any(wanted::contains)
-        }
-    }
+    /** Romanized Japanese with each long vowel written short: "toukyou" as "tokyo", "tawaa" as "tawa". */
+    private fun shortVowels(read: String): String = read.replace("ou", "o").replace(LONG_VOWEL, "$1")
 
     private fun rowsBesideAnArtistVideo(
         rows: List<Row>, videos: List<Row>, names: Names, recording: RequestedRecording, metadata: MusicMetadata
@@ -3881,6 +3929,8 @@ internal class ExactMatcher(
 
         /** The fewest letters of a word a reading shares with a title to say something: not "no", "wa" or "ga". */
         private const val READ_WORD = 3
+
+        private val LONG_VOWEL = Regex("([aiueo])\\1")
 
         /** How far a video ChatGPT picks may be from the song's length, as a video may open or end with more. */
         const val PICKED_VIDEO_LENGTH_MS = 45_000L

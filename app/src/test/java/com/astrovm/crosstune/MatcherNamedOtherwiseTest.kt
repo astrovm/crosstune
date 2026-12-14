@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.IOException
 
 /**
  * A row known only by its artist and length, in another script, beside results that carry the song by a name the row
@@ -31,11 +33,11 @@ class MatcherNamedOtherwiseTest {
 
     /**
      * Apple's US store has [title] by [LATIN_SINGER] alone; Taiwan's, when given, [native] by [SINGER] too, as Apple names it there.
-     * The link says it's [linkMs] long.
+     * The link says it's [linkMs] long. The lookup in the store [failing] names fails.
      */
     private fun find(
         title: String, lengthMs: Long, songs: List<String>, videos: List<String> = emptyList(), native: String? = null,
-        linkMs: Long = lengthMs, aliases: Set<String> = setOf(SINGER, LATIN_SINGER)
+        linkMs: Long = lengthMs, aliases: Set<String> = setOf(SINGER, LATIN_SINGER), failing: String? = null
     ): String? {
         val us = """{"trackId":7,"trackName":"$title","artistName":"$LATIN_SINGER","collectionName":"Album","trackTimeMillis":$lengthMs}"""
         val there = native?.let { """{"trackId":7,"trackName":"$it","artistName":"$SINGER","collectionName":"Album","trackTimeMillis":$lengthMs}""" }
@@ -44,6 +46,7 @@ class MatcherNamedOtherwiseTest {
             val store = url.queryParameter("country").orEmpty()
             when {
                 url.host == "itunes.apple.com" && url.encodedPath == "/search" -> FakeSpotify.html(request, """{"results":[${if (store == "US") us else ""}]}""")
+                url.host == "itunes.apple.com" && store == failing -> throw IOException("$store's lookup is down")
                 url.host == "itunes.apple.com" -> FakeSpotify.html(request, """{"results":[${if (store == "TW") there.orEmpty() else ""}]}""")
                 url.host == "api.deezer.com" -> FakeSpotify.html(request, """{"data":[]}""")
                 else -> FakeSpotify.html(request, page(if (FakeSpotify.bodyOf(request).contains(VIDEOS)) videos else songs))
@@ -77,6 +80,77 @@ class MatcherNamedOtherwiseTest {
         assertEquals(WATCH + "jealous0000", find("Ai no Kaze", 242_760, listOf(song("夜のうた", "night000000", "3:59"), jealous)))
         // The row that reads as the title itself still opens.
         assertEquals(WATCH + "earring0000", find(EARRING, 242_760, listOf(jealous, song("星空のイヤリング", "earring0000", "4:01"))))
+    }
+
+    @Test
+    fun onceARowIsNamedOtherwiseTheNextOpensOnlyByAName() {
+        val jealous = song("ジェラス", "jealous0000", "4:00")
+        val reads = song("星空のイヤリング", "earring0000", "3:59")
+        val fireworks = song("花火", "fireworks00", "4:01")
+        // A row in kanji alone after it, or before it, isn't the song for being as long: it doesn't read as the title either.
+        assertEquals(null, find(EARRING, 242_760, listOf(reads, jealous, fireworks)))
+        assertEquals(null, find(EARRING, 242_760, listOf(reads, fireworks, jealous)))
+        // Without the row that reads as the title, nothing is named otherwise, and the first opens as before.
+        assertEquals(WATCH + "jealous0000", find(EARRING, 242_760, listOf(jealous, fireworks)))
+        assertEquals(WATCH + "fireworks00", find(EARRING, 242_760, listOf(fireworks, jealous)))
+        // One that reads as the title still opens behind it, in kanji alone too.
+        assertEquals(WATCH + "earring0000", find(EARRING, 242_760, listOf(jealous, fireworks, song("星空のイヤリング", "earring0000", "4:01"))))
+        assertEquals(WATCH + "starry00000", find(EARRING, 242_760, listOf(reads, jealous, song("星空", "starry00000", "4:01"))))
+
+        val other = song("共同渡過", "other000000", "4:23")
+        val named = video("今生今世", "named000000", "4:06")
+        // Behind a row in other kanji than the store's name, a row in kana isn't the song, so the video of that name opens.
+        assertEquals(WATCH + "named000000", find(LIFETIME, 263_760, listOf(other, song("こんじょう", "kana0000000", "4:22")), listOf(named), native = "今生今世"))
+        // One that shares a kanji with it still opens.
+        assertEquals(WATCH + "shared00000", find(LIFETIME, 263_760, listOf(other, song("今世情", "shared00000", "4:22")), listOf(named), native = "今生今世"))
+    }
+
+    @Test
+    fun aRowThatReadsAsTheTitleOnceItsWordsRunTogetherOrItsVowelsAreLongIsKept() {
+        // ナツマツリ reads "natsumatsuri", one word, beside 夏の日, "natsu no hi": it's still the song.
+        val day = song("夏の日", "day00000000", "4:07")
+        assertEquals(WATCH + "festival000", find("Natsu Matsuri", 242_760, listOf(song("ナツマツリ", "festival000", "4:02"), day)))
+        assertEquals(WATCH + "festival000", find("Natsu Matsuri", 242_760, listOf(song("夏祭り", "festival000", "4:02"), day)))
+        // 東京タワー reads "toukyou tawaa", beside 夜の街, "yoru no machi": "Tokyo" is 東京 with its long vowels.
+        assertEquals(WATCH + "tower000000", find("Tokyo Yoru", 242_760, listOf(song("東京タワー", "tower000000", "4:02"), song("夜の街", "town0000000", "4:07"))))
+        // A row that reads as neither word is still ruled out by the "yoru" of 夜の街.
+        assertEquals(null, find("Tokyo Yoru", 242_760, listOf(song("ジェラス", "jealous0000", "4:02"), song("夜の街", "town0000000", "4:07"))))
+        // A vowel held twice, ストーリー as "sutoorii", or one the title holds, "Tookyoo", reads the same.
+        assertEquals(WATCH + "story000000", find("Sutori Yoru", 242_760, listOf(song("ストーリー", "story000000", "4:02"), song("夜の街", "town0000000", "4:07"))))
+        assertEquals(WATCH + "tower000000", find("Tookyoo Yoru", 242_760, listOf(song("東京タワー", "tower000000", "4:02"), song("夜の街", "town0000000", "4:07"))))
+        // A word read as it's typed counts though shortening would join it to the one before: 愛のうた, "ai no uta", is "Ai no Uta".
+        assertEquals(WATCH + "song0000000", find("Ai no Uta", 242_760, listOf(song("愛のうた", "song0000000", "4:02"))))
+    }
+
+    @Test
+    fun aWordOfThreeLettersReadInAnotherRowIsEnoughAndOneOfTwoIsNot() {
+        val jealous = song("ジェラス", "jealous0000", "4:00")
+        assertEquals(null, find("Ame Story", 242_760, listOf(song("雨の夜", "rain0000000", "3:59"), jealous)))
+        assertEquals(WATCH + "jealous0000", find("Ai Story", 242_760, listOf(song("愛の夜", "love0000000", "3:59"), jealous)))
+    }
+
+    @Test
+    fun aRowAStoreThatFailedCouldNameIsNotRuledOut() {
+        // Japan's store could have named the song as the row does, in kanji or in kana: it isn't ruled out.
+        val other = song("共同渡過", "other000000", "4:23")
+        assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(other), listOf(video("今生今世", "named000000", "4:06")), native = "今生今世",
+            failing = "JP"))
+        assertEquals(WATCH + "jealous0000", find(EARRING, 242_760, listOf(song("星空のイヤリング", "earring0000", "3:59"), song("ジェラス", "jealous0000", "4:00")),
+            failing = "JP"))
+        // Nor left out once another row is: Taiwan's store could have named the song 花火, while Japan's answered, without ジェラス.
+        assertEquals(WATCH + "fireworks00", find(EARRING, 242_760, listOf(song("星空のイヤリング", "earring0000", "3:59"), song("ジェラス", "jealous0000", "4:00"),
+            song("花火", "fireworks00", "4:01")), failing = "TW"))
+    }
+
+    // Before Android 10, there's no telling 戀愛 is 恋爱 simplified: no row is ruled out by its kanji.
+    @Test
+    @Config(sdk = [28])
+    fun beforeAndroidTenNoRowIsRuledOutByItsKanji() {
+        assertEquals(WATCH + "simple00000", find(LIFETIME, 263_760, listOf(song("恋爱", "simple00000", "4:23")), listOf(video("戀愛", "named000000", "4:06")), native = "戀愛"))
+        assertEquals(WATCH + "other000000", find(LIFETIME, 263_760, listOf(song("共同渡過", "other000000", "4:23")), listOf(video("今生今世", "named000000", "4:06")),
+            native = "今生今世"))
+        // Its reading still rules a row out.
+        assertEquals(null, find(EARRING, 242_760, listOf(song("星空のイヤリング", "earring0000", "3:59"), song("ジェラス", "jealous0000", "4:00"))))
     }
 
     @Test
