@@ -716,6 +716,22 @@ class SungTimingTest {
     }
 
     @Test
+    fun anUnrelatedPhraseDoesNotStopTimedWordsContinuingAcrossAShortCue() {
+        val phrase = listOf("さくらのはな" to 8_000L)
+        val first = listOf("Blue" to 10_550L, "lanterns" to 10_830L)
+        val rest = listOf("[Music]" to 11_550L)
+        val last = listOf("shine" to 13_910L, "tonight" to 14_330L)
+        val after = listOf("さくらのはな" to 16_000L)
+        fun placed(vararg words: List<Pair<String, Long>>) =
+            SungTiming.linesMs(listOf("Blue lanterns shine tonight"), listOf(heard(6_000, *words)), 40_000)
+        val start = mapOf(0 to 10_000L)
+        assertEquals(start, placed(phrase, first, rest, last))
+        assertEquals(start, placed(first, rest, last, after))
+        assertEquals(start, placed(phrase, first, rest, last, after))
+        assertEquals(start, placed(phrase, first, listOf("um" to 11_200L), rest, listOf("uh" to 12_300L), last))
+    }
+
+    @Test
     fun unmatchedWordsAroundMusicDoNotJoinGuessedSyllables() {
         val interrupted = heard(6_000, listOf(
             "ネヌメヨワ青空" to 11_550L, "um" to 12_450L, "[Music]" to 12_550L,

@@ -50,9 +50,11 @@ class NamesakeAlbumsTest {
         offlineTrack: String? = null,
         words: String = "[]",
         by: String = "Fake Trio",
+        writerRetry: Boolean = false,
         albumDelayMs: Long = 0
     ) = runTest {
         val fake = FakeSpotify()
+        var retried = false
         fake.handler = { request ->
             val url = request.url
             val body = when (url.host) {
@@ -65,8 +67,14 @@ class NamesakeAlbumsTest {
                     }
                     "song" -> when (url.queryParameter("term")) {
                         "$title $by" -> songs
-                        title -> titleOnly
-                        else -> retry
+                        title, "Rain" -> titleOnly
+                        else -> {
+                            if (writerRetry && !retried) {
+                                retried = true
+                                throw IOException("movement search offline")
+                            }
+                            retry
+                        }
                     }
                     else -> if (offlineTrack != null && url.queryParameter("id") == offlineTrack) throw IOException("offline") else results()
                 }
@@ -82,7 +90,12 @@ class NamesakeAlbumsTest {
         val album = "https://itunes.apple.com/lookup?id=101&country=us&entity=album&limit=10"
         assertEquals(if (lookup) listOf(album) else emptyList(), asked.filter { "entity=album" in it })
         val searches = asked.count { "entity=song" in it && it.toHttpUrl().queryParameter("term")?.endsWith(" $by") == true }
-        assertEquals(title, if (title.startsWith("Rain (") || ": 1." in title) 2 else 1, searches)
+        val expectedSearches = when {
+            writerRetry -> 4
+            title.startsWith("Rain (") || ": 1." in title -> 2
+            else -> 1
+        }
+        assertEquals(title, expectedSearches, searches)
     }
 
     @Test
@@ -126,6 +139,21 @@ class NamesakeAlbumsTest {
         expect(Lyrics.None, titleOnly = results(rival))
         val uncredited = song(null, name = "", title = "Rain Piano Solo")
         expect(Lyrics.LikelyInstrumental, lookup = true, titleOnly = results(song(102), song(101, title = "Rain Piano Solo"), uncredited))
+    }
+
+    @Test
+    fun theTitleSearchCanTurnUpTheRivalsExactCoverUnderItsFullName() {
+        val title = "Rain (Acoustic Cover)"
+        val rival = song(102, title = title, genre = "Country").put("trackId", 5678)
+        expect(Lyrics.None, title = title, titleOnly = results(rival))
+    }
+
+    @Test
+    fun aRivalFoundWhileCheckingTheWriterRulesOutThePianistsAlbums() {
+        val title = "Rain: 1. Andante"
+        val copies = Array(5) { song(203, "Original Singer", title).put("trackId", 8000 + it) }
+        val rival = song(102, title = "Rain: I. Andante", genre = "Pop").put("trackId", 5678)
+        expect(Lyrics.None, title = title, titleOnly = results(*copies), retry = results(rival), writerRetry = true)
     }
 
     @Test

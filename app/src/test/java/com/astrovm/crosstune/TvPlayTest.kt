@@ -562,6 +562,26 @@ class TvPlayTest {
     }
 
     @Test
+    fun onATvBackFromTheWordsPlayerGoesToTheCardOnceTheNextVideoNamesNoSong() {
+        launch()
+        val floating = playCovered()
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        playing()
+        waitUntil { onWords() && shown("Demo one") }
+        selectTheWordsSong()
+        val video = "Making the video"
+        playback.unnamed.value = Unnamed(MusicService.YOUTUBE_TV, "YouTube", video, said = false)
+        shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(MainViewModel.NAMELESS_NEXT_MS))
+        waitUntil { onPlayer() && shown(video) }
+        // The player no longer has a song whose words can open.
+        pressBack(floating.get())
+        afterBack { !onPlayer() && !onWords() }
+        assertFalse(shadowOf(floating.get()).isStoppedBySelf)
+        pressBack(floating.get())
+        afterBack { shadowOf(floating.get()).isStoppedBySelf }
+    }
+
+    @Test
     fun onAPhoneATapOnTheWordsSongGoesDownToItsPlayerAndBackOnToTheCard() {
         phone = Phone.PIXEL
         launch(action = string(R.string.lyrics_button))
