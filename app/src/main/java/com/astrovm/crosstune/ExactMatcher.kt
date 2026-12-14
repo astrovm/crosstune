@@ -1712,7 +1712,7 @@ internal class ExactMatcher(
         val items = fetchJson(YouTubeMusicApi.SEARCH_URL, body).listItems()
         val disco = DiscoRequest(metadata)
         val recording = requestedRecording(metadata.title.takeIf { isSong }.orEmpty())
-        fun found(item: JSONObject, loose: Boolean): String? {
+        fun found(item: JSONObject, loose: Boolean, otherLabel: Boolean): String? {
             val columns = item.optJSONArray("flexColumns")?.objects()
                 ?.map { it.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.text().orEmpty() }
                 ?: return null
@@ -1725,7 +1725,8 @@ internal class ExactMatcher(
             if (isSong && !keepsRequestedRecording(recording, name, album, artist)) return null
             if (isSong && addsVersionToLiveLink(name, metadata)) return null
             val named = if (isSong && metadata.linkLengthMs != null) keepNotesAfterGuests(name) else name
-            val same = if (loose) looselyMatches(metadata, named, artist) else matches(metadata, named, artist.ifEmpty { named }, album)
+            val title = if (otherLabel && disco.sameTitle(named)) metadata.title else named
+            val same = if (loose) looselyMatches(metadata, title, artist) else matches(metadata, title, artist.ifEmpty { named }, album)
             if (!same) return null
             return when (metadata.type) {
                 ItemType.TRACK -> item.optJSONObject("playlistItemData")?.let { it.optString("videoId").ifBlank { null } }
@@ -1736,13 +1737,18 @@ internal class ExactMatcher(
         }
         // An exact match anywhere in the results beats a close one at the top.
         fun creditOf(row: Row) = if (isSong) row.details.first() else row.details.getOrNull(1).orEmpty()
-        val matched = items.mapNotNull { item -> found(item, false)?.let { it to row(item) } }
+        fun matching(loose: Boolean, otherLabel: Boolean) =
+            items.mapNotNull { item -> found(item, loose, otherLabel)?.let { it to row(item) } }
+        val matched = matching(false, false).ifEmpty {
+            // A recording named exactly as in the link beats another spelling of the same disco label.
+            if (disco.title != null) matching(false, true) else emptyList()
+        }
         // A row that could open, credited to all of the link's artist, says it's one name: then a row by a part of it is another's.
         fun wholeIn(rows: List<Pair<String, Row>>) =
             wholeCredit(metadata, rows.filter { fitsReleaseLength(it.second, metadata.linkLengthMs) && disco.allows(it.second) }.map { creditOf(it.second) })
         val whole = wholeIn(matched)
         fun named(loose: Boolean) =
-            (if (loose) items.mapNotNull { item -> found(item, true)?.let { it to row(item) } } else matched).let { rows ->
+            (if (loose) matching(true, false) else matched).let { rows ->
                 byWholeCredit(rows, whole ?: wholeIn(rows)) { creditOf(it.second) }
             }
         val exact = named(false)
@@ -2696,8 +2702,11 @@ internal class ExactMatcher(
     /** A disco note can rule out opening its row, not using it as evidence. */
     private inner class DiscoRequest(metadata: MusicMetadata) {
         val named = metadata.requestsDisco()
+        val title = metadata.title.takeIf { metadata.type == ItemType.TRACK && Takes.namesDisco(it) }?.let { albumKey(it, disco = true) }
         val album = metadata.album?.takeIf(Takes::requestsDisco)?.let { albumKey(it, disco = true) }
         private val length = metadata.linkLengthMs
+
+        fun sameTitle(name: String) = Takes.namesDisco(name) && albumKey(name, disco = true) == title
 
         fun namesAlbum(name: String) = Takes.requestsDisco(name) && albumKey(name, disco = true) == album
 
@@ -2712,6 +2721,7 @@ internal class ExactMatcher(
             Takes.namesDisco(row.name) || !video && Takes.namesDisco(row.album)
 
         fun allows(row: Row, video: Boolean = false): Boolean {
+            if (title != null) return marked(row, video)
             if (named) return true
             if (!marked(row, video)) return true
             val wanted = length ?: return false
