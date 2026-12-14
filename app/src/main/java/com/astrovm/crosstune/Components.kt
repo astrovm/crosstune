@@ -47,6 +47,7 @@ import kotlin.math.ceil
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
@@ -470,7 +471,7 @@ internal const val PICKED_TAG = "picked"
 internal fun PickedChoice(text: String, picked: Boolean, onClick: () -> Unit, icon: (@Composable () -> Unit)? = null) {
     DropdownMenuItem(
         // Room above and below, so two choices that each wrap at a large font don't run into one block of text.
-        text = { Text(text, modifier = Modifier.padding(vertical = 8.dp)) },
+        text = { SettingLabel(text, LocalTextStyle.current, Modifier.padding(vertical = 8.dp)) },
         leadingIcon = icon,
         trailingIcon = { PickedMark(picked) },
         modifier = Modifier.semantics { selected = picked },

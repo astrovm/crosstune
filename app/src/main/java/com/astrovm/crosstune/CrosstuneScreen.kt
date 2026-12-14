@@ -2194,7 +2194,7 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
         ) {
             // The icon and word say what it does, the app at its end where; screen readers hear the app's name too.
             AnimatedContent(targetState = main, transitionSpec = { swap() }, contentKey = { Triple(it.icon, it.label, it.description) }, contentAlignment = Alignment.Center, label = "main") { shown ->
-                val words = if (shown.description != shown.label) Modifier.clearAndSetSemantics { contentDescription = shown.description } else Modifier
+                val words = Modifier.clearAndSetSemantics { contentDescription = shown.description }
                 if (compact) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = words.padding(8.dp)) {
                         MainIcon(shown, state)
