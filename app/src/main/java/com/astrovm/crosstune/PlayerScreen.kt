@@ -580,15 +580,16 @@ private fun Modifier.moves(key: String, morph: Morph): Modifier = with(morph.lay
  */
 @Composable
 private fun PlayerMenu(ready: Boolean, actions: ScreenActions) {
+    val menuButton = remember { RemoteTarget() }
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = {
+        IconButton(modifier = Modifier.remoteTarget(menuButton), onClick = {
             expanded = true
             actions.onPlayerMenu()
         }) {
             AppIcon(R.drawable.ic_more_vert, contentDescription = stringResource(R.string.more_button))
         }
-        ScreenMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ScreenMenu(menuButton, expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.copy_link_button)) },
                 leadingIcon = { AppIcon(R.drawable.ic_content_copy, contentDescription = null) },
@@ -977,6 +978,7 @@ private fun keysOf(rows: List<Queued>): List<String> {
  */
 @Composable
 private fun SleepButton(sleep: Sleep?, songEnds: Boolean, actions: ScreenActions) {
+    val menuButton = remember { RemoteTarget() }
     var open by remember { mutableStateOf(false) }
     val left by produceState<Long?>(null, sleep) {
         val at = sleep?.atMs ?: return@produceState run { value = null }
@@ -993,6 +995,7 @@ private fun SleepButton(sleep: Sleep?, songEnds: Boolean, actions: ScreenActions
                 .heightIn(min = 48.dp)
                 .widthIn(min = 48.dp)
                 .clip(MaterialTheme.shapes.small)
+                .remoteTarget(menuButton)
                 .clickable(interactionSource = null, indication = focusRing(MaterialTheme.shapes.small), onClickLabel = name) { open = true }
                 .padding(horizontal = 12.dp)
                 .semantics(mergeDescendants = true) { contentDescription = name }
@@ -1007,7 +1010,7 @@ private fun SleepButton(sleep: Sleep?, songEnds: Boolean, actions: ScreenActions
                 )
             }
         }
-        ScreenMenu(expanded = open, onDismissRequest = { open = false }) {
+        ScreenMenu(menuButton, expanded = open, onDismissRequest = { open = false }) {
             SLEEP_MINUTES.forEach { minutes ->
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.player_sleep_minutes, minutes)) },

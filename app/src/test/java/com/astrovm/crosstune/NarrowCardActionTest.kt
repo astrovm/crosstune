@@ -69,7 +69,13 @@ class NarrowCardActionTest {
     }
 
     @Test
-    fun makingThePickedAppTheDefaultKeepsItsWholeNameInTheButton() {
+    fun makingThePickedAppTheDefaultKeepsItsWholeNameInTheButton() = defaultOffer()
+
+    @Test
+    @Config(qualifiers = "ko-w200dp-h900dp")
+    fun makingThePickedAppTheDefaultInKoreanKeepsItsParticleWithIt() = defaultOffer()
+
+    private fun defaultOffer() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val state = UiState(
             link = MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1"),

@@ -309,8 +309,8 @@ private fun WordsLayer(line: SavedLine, side: CardSide, wordsAs: List<WordsAs>, 
         R.string.visuals_show_words, side.words, { onChange(side.copy(words = it)) }, side.wordsScale, MIN_WORDS_SCALE..MAX_WORDS_SCALE, { onChange(side.copy(wordsScale = it)) },
         more = if (wordsAs.size > 1) choices.map { shown -> CustomAccessibilityAction(nameOf(shown)) { onChange(side.copy(wordsAs = shown)); true } } else emptyList(),
         onHold = { if (wordsAs.size > 1) formats = true },
-        menu = {
-            ScreenMenu(expanded = formats, onDismissRequest = { formats = false }) {
+        menu = { menuButton ->
+            ScreenMenu(menuButton, expanded = formats, onDismissRequest = { formats = false }) {
                 choices.forEach { shown ->
                     DropdownMenuItem(text = { Text(nameOf(shown)) }, onClick = { onChange(side.copy(wordsAs = shown)); formats = false },
                         trailingIcon = { if (side.wordsAs == shown) AppIcon(R.drawable.ic_check, contentDescription = null) })
@@ -354,9 +354,10 @@ private const val SIZE_STEP = 1.15f
 @Composable
 private fun CardLayer(
     @StringRes label: Int, on: Boolean, onToggle: (Boolean) -> Unit, scale: Float, range: ClosedFloatingPointRange<Float>, onScale: (Float) -> Unit,
-    more: List<CustomAccessibilityAction> = emptyList(), onHold: (() -> Unit)? = null, menu: @Composable () -> Unit = {}, content: @Composable () -> Unit
+    more: List<CustomAccessibilityAction> = emptyList(), onHold: (() -> Unit)? = null, menu: @Composable (RemoteTarget) -> Unit = {}, content: @Composable () -> Unit
 ) {
     val name = stringResource(label)
+    val menuButton = remember { RemoteTarget() }
     val bigger = stringResource(R.string.practice_bigger)
     val smaller = stringResource(R.string.practice_smaller)
     var latest by remember(scale) { mutableFloatStateOf(scale) }
@@ -376,6 +377,7 @@ private fun CardLayer(
                     drawRoundRect(line.copy(alpha = 0.4f), cornerRadius = CornerRadius(12.dp.toPx()), style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))))
                 }
             )
+            .remoteTarget(menuButton)
             .combinedClickable(interactionSource = null, indication = focusRing(shape), role = Role.Switch, onClick = { onToggle(!on) }, onLongClick = onHold)
             .semantics {
                 contentDescription = name
@@ -388,6 +390,6 @@ private fun CardLayer(
         contentAlignment = Alignment.CenterStart
     ) {
         Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp).alpha(if (on) 1f else 0.5f).clearAndSetSemantics {}) { content() }
-        menu()
+        menu(menuButton)
     }
 }

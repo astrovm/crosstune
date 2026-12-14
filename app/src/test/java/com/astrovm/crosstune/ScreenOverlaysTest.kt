@@ -105,7 +105,7 @@ class ScreenOverlaysTest {
     private fun menu(inside: Boolean, touch: Boolean) {
         screen(inside, touch) {
             Button(onClick = { alert = true }) { Text("Show menu") }
-            ScreenMenu(expanded = alert, onDismissRequest = { alert = false; dismissed++ }) {
+            ScreenMenu(null, expanded = alert, onDismissRequest = { alert = false; dismissed++ }) {
                 DropdownMenuItem(text = { Text("Copy link") }, onClick = { alert = false; confirmed++ })
             }
         }
@@ -132,7 +132,7 @@ class ScreenOverlaysTest {
             CrosstuneTheme {
                 WithOverlays(inside = true, overlays = rememberOverlays { false }, touch = true) {
                     TextField("Link", {})
-                    ScreenMenu(alert, { alert = false }) {
+                    ScreenMenu(null, alert, { alert = false }) {
                         DropdownMenuItem(text = { Text("SoundCloud") }, onClick = { alert = false })
                     }
                 }
@@ -150,8 +150,9 @@ class ScreenOverlaysTest {
         screen(inside = true, touch = true) {
             Column {
                 TextField("Link", {})
-                Button(onClick = { alert = true }) { Text("Show menu") }
-                ScreenMenu(expanded = alert, onDismissRequest = { alert = false }) {
+                val button = remember { RemoteTarget() }
+                Button(onClick = { alert = true }, modifier = Modifier.remoteTarget(button)) { Text("Show menu") }
+                ScreenMenu(button, expanded = alert, onDismissRequest = { alert = false }) {
                     DropdownMenuItem(text = { Text("Copy link") }, onClick = { alert = false })
                 }
             }
@@ -247,7 +248,7 @@ class ScreenOverlaysTest {
     @Test
     fun aLongCoverMenuScrollsToItsLastChoice() {
         screen(inside = true, touch = true) {
-            ScreenMenu(expanded = alert, onDismissRequest = { alert = false; dismissed++ }) {
+            ScreenMenu(null, expanded = alert, onDismissRequest = { alert = false; dismissed++ }) {
                 repeat(LINES) { index ->
                     DropdownMenuItem(text = { Text("Choice $index") }, onClick = { alert = false; confirmed++ })
                 }
@@ -267,7 +268,7 @@ class ScreenOverlaysTest {
             DropdownMenuItem(text = { Text("First") }, onClick = {})
         })
         screen(inside = false, touch = true) {
-            ScreenMenu(expanded = true, onDismissRequest = dismiss, content = choices)
+            ScreenMenu(null, expanded = true, onDismissRequest = dismiss, content = choices)
         }
         compose.onNodeWithText("First").assertExists()
         // Only the choices change while the menu stays open.
@@ -291,7 +292,7 @@ class ScreenOverlaysTest {
     fun aCoverMenuFollowsAChangedDismiss() {
         var dismiss by mutableStateOf<() -> Unit>({ dismissed++ })
         screen(inside = true, touch = true) {
-            ScreenMenu(expanded = true, onDismissRequest = dismiss) {
+            ScreenMenu(null, expanded = true, onDismissRequest = dismiss) {
                 DropdownMenuItem(text = { Text("Copy link") }, onClick = {})
             }
         }

@@ -1615,13 +1615,14 @@ private fun MenuRow(
     shownMark: (@Composable () -> Unit)? = null,
     menu: @Composable (close: () -> Unit) -> Unit
 ) {
+    val menuButton = remember { RemoteTarget() }
     var expanded by remember { mutableStateOf(false) }
     val usual = MaterialTheme.typography.bodyMedium
     val widthOf = rememberTextWidth()
     val oneLine = remember(widthOf, shown, usual) { widthOf(shown, usual) }
     // Where the row's content starts closer to its edge than its focus ring reaches, the row reaches out by the rest, as the card around it allows.
     val room = (FOCUS_RING_ROOM - inset).coerceAtLeast(0.dp)
-    Box(Modifier.fillMaxWidth().ringRoom(room) { clickable(role = Role.Button) { expanded = true }.then(modifier) }) {
+    Box(Modifier.fillMaxWidth().ringRoom(room) { remoteTarget(menuButton).clickable(role = Role.Button) { expanded = true }.then(modifier) }) {
         LabelAndValue(
             label = { SettingLabel(label, style = MaterialTheme.typography.bodyLarge) },
             modifier = Modifier.padding(horizontal = inset, vertical = 16.dp)
@@ -1637,7 +1638,7 @@ private fun MenuRow(
                     // Android hyphenates a word of its own only where not even the smallest size fits it, which is better than a letter cut off.
                     FittedValueText(shown, usual, room)
                 }
-                ScreenMenu(expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
+                ScreenMenu(menuButton, expanded = expanded, onDismissRequest = { expanded = false }) { menu { expanded = false } }
             }
         }
     }
@@ -2019,10 +2020,11 @@ internal const val RULE_MENU_ARROW_TAG = "rule-menu-arrow"
 
 @Composable
 private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: List<Destination>, installed: Set<MusicService>, onChange: (Destination?) -> Unit) {
+    val menuButton = remember { RemoteTarget() }
     var expanded by remember { mutableStateOf(false) }
     val defaultLabel = stringResource(R.string.rule_default, fallback.label())
     Box(modifier = Modifier.padding(start = 8.dp)) {
-        TextButton(onClick = { expanded = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
+        TextButton(onClick = { expanded = true }, modifier = Modifier.remoteTarget(menuButton), contentPadding = PaddingValues(horizontal = 12.dp)) {
             // The words give way to the arrow, onto more lines, so a long name can't squeeze it out.
             Text(
                 stringResource(R.string.rule_opens_in, rule?.label() ?: defaultLabel),
@@ -2039,7 +2041,7 @@ private fun RuleMenu(rule: Destination?, fallback: Destination, destinations: Li
                     .testTag(RULE_MENU_ARROW_TAG)
             )
         }
-        ScreenMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ScreenMenu(menuButton, expanded = expanded, onDismissRequest = { expanded = false }) {
             PickedChoice(defaultLabel, rule == null, onClick = {
                 expanded = false
                 onChange(null)

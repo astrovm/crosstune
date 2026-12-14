@@ -2178,6 +2178,7 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
     // While it can't be pressed, the whole button is grey as any disabled one is. The app can still be picked.
     val ink = if (main.enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val fill = if (main.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+    val menuButton = remember { RemoteTarget() }
     var expanded by remember { mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -2236,7 +2237,7 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
                 onClick = { expanded = true },
                 color = Color.Transparent,
                 contentColor = ink,
-                modifier = Modifier.fillMaxHeight().testTag(DEFAULT_MENU_TAG).semantics {
+                modifier = Modifier.fillMaxHeight().remoteTarget(menuButton).testTag(DEFAULT_MENU_TAG).semantics {
                     contentDescription = app
                     role = Role.Button
                 }
@@ -2247,7 +2248,7 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
                     AppIcon(R.drawable.ic_expand_more, contentDescription = stringResource(R.string.choose_app_button), modifier = Modifier.padding(start = 4.dp).size(18.dp).flipWhen(expanded))
                 }
             }
-            ScreenMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            ScreenMenu(menuButton, expanded = expanded, onDismissRequest = { expanded = false }) {
                 DestinationChoices(state.destinations, state.installed, state.resultDestination) { destination ->
                     expanded = false
                     actions.onResultTargetChange(destination)
@@ -2266,13 +2267,14 @@ private fun MainIcon(shown: MainAction, state: UiState) {
 /** The tools a song needs less often, behind ⋮: each said whole, with its icon. */
 @Composable
 private fun MoreTools(tools: List<Tool>) {
+    val menuButton = remember { RemoteTarget() }
     var expanded by remember { mutableStateOf(false) }
     Box {
         Surface(
             onClick = { expanded = true },
             shape = MaterialTheme.shapes.medium,
             color = Color.Transparent,
-            modifier = Modifier.returnsFocus(MORE_FOCUS).semantics { role = Role.Button }
+            modifier = Modifier.remoteTarget(menuButton).returnsFocus(MORE_FOCUS).semantics { role = Role.Button }
         ) {
             // As wide as a tool with a word, its icon on their icons' line.
             Box(contentAlignment = Alignment.TopCenter, modifier = Modifier.widthIn(min = 72.dp).heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp)) {
@@ -2284,7 +2286,7 @@ private fun MoreTools(tools: List<Tool>) {
                 )
             }
         }
-        ScreenMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        ScreenMenu(menuButton, expanded = expanded, onDismissRequest = { expanded = false }) {
             tools.forEach { tool ->
                 DropdownMenuItem(
                     text = { Text(tool.description) },

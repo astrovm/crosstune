@@ -762,11 +762,11 @@ private fun Scrim(onDismiss: () -> Unit, closeLabel: String?, taps: Boolean, fad
  */
 @Composable
 @NonRestartableComposable
-internal fun ScreenMenu(expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+internal fun ScreenMenu(opener: RemoteTarget?, expanded: Boolean, onDismissRequest: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val overlays = LocalOverlays.current
     if (overlays != null && LocalSheetsDrag.current) {
         if (expanded) {
-            InOverlay(overlays, opener = null) {
+            InOverlay(overlays, opener) {
                 InlineSheet(onDismissRequest, overlays, drags = true) {
                     Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 16.dp), content = content)
                 }
