@@ -110,7 +110,7 @@ The phone's side (`GoogleCastSender.kt`) shows a Cast button on a song only whil
 
 ### The Cast app ID
 
-Cast needs an app ID, which Google gives once, from the [Google Cast SDK Developer Console](https://cast.google.com/publish) (a one-time $5 registration). Until Crosstune has its own, `castAppId` in `gradle.properties` is the placeholder `00000000`, which no receiver answers to: everything builds and passes its tests, and the Cast button never shows. To register it:
+Cast needs an app ID, which Google gives once, from the [Google Cast SDK Developer Console](https://cast.google.com/publish) (a one-time $5 registration). The placeholder `castAppId=00000000` in [gradle.properties](gradle.properties) disables discovery on the phone and the receiver on the TV. Use these steps to register Crosstune before release.
 
 1. In the console, **Add new application** → **Custom Receiver**, and name it Crosstune. The console asks for a **Receiver Application URL**: Cast Connect launches the Android TV app instead and never loads it, so `https://crosstune.4st.li` will do (only a Chromecast without Android TV would open it, and Crosstune doesn't work there). Copy the **Application ID** it shows.
 2. In the app's settings, add the **Android TV app package name** Crosstune has on the TV: `com.astrovm.crosstune` (and `com.astrovm.crosstune.dev` for the dev build, if it's to be cast to).
