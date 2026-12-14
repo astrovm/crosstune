@@ -292,6 +292,16 @@ def glossed(kanji, kana, senses):
 
 
 class ReadingMeanings(unittest.TestCase):
+    def test_a_comparison_can_be_tapped_as_one_word_or_as_the_less_common_reading_of_its_last_word(self):
+        words = [glossed([("一枚上手", [], False)], [("いちまいうわて", [], False, ["*"])], [(["one step higher"], ["*"], ["*"])]),
+                 glossed([("上手", [], True)], [("じょうず", [], True, ["*"])], [(["skillful"], ["*"], ["*"])]),
+                 glossed([("上手", [], False)], [("うわて", [], False, ["*"]), ("かみて", [], False, ["*"])],
+                         [(["upper part"], ["*"], ["*"]), (["stage right"], ["*"], ["かみて"]),
+                          (["skillful (in comparisons)"], ["*"], ["うわて"])])]
+        self.assertEqual({"一枚上手": {"いちまいうわて": ["one step higher"]},
+                          "上手": {"じょうず": ["skillful"], "うわて": ["upper part", "skillful (in comparisons)"],
+                                 "かみて": ["upper part", "stage right"]}}, readingsaudit.reading_meanings(words))
+
     """Each reading of a written form whose readings are different words, with what it means (Issue #1452)."""
 
     def test_a_gloss_without_a_part_of_speech_keeps_its_words(self):

@@ -80,15 +80,69 @@ class MeaningAsReadTest {
     }
 
     /** What [word] is found to mean in [language], as tapped in a line, its translations kept in [cache]. */
-    private fun lookUp(word: Word, language: String = "es", cache: String = "translations-${lookups++}.json"): WordMeaning? {
+    private fun lookUp(word: Word, language: String = "es", cache: String = "translations-${lookups++}.json", line: String = ""): WordMeaning? {
         fake.handler = ::answer
         val translator = Translator(fake.inlineClient(), LookupCache(File(folder.root, cache), Dispatchers.Unconfined), Dispatchers.Unconfined)
         val preferences = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("meaning-as-read", Context.MODE_PRIVATE)
-        val screen = mutableStateOf(UiState())
+        val screen = mutableStateOf(UiState(lyrics = line))
         runBlocking {
             Tutoring(screen, this, null, translator, SavedLinesStore(preferences), { language }, { false }) { line, _ -> line }.lookUpWord(word, 0)
         }
         return screen.value.word
+    }
+
+    @Test
+    fun aPoliteReferenceToAPersonLeadsWithPersonAndOnlyTheMeaningsAreSent() {
+        for (which in listOf("あの", "この", "その", "どの")) {
+            val line = "${which}方（かた）にお礼を言う"
+            val tapped = Readings.words(line, Script.JAPANESE).single { it.text == "方" }
+            assertEquals("かた", tapped.reading)
+            assertEquals("person; direction; method of", lookUp(tapped, "en", line = line)?.meaning)
+            assertEquals("<person, direction, method of>", lookUp(tapped, line = line)?.meaning)
+        }
+        assertEquals(List(4) { "person, direction, method of" }, asked)
+    }
+
+    @Test
+    fun theSameWrittenWordCanMeanADirectionOrHaveNoClearClue() {
+        val direction = "direction; side (of an argument, etc.); type"
+        assertEquals(direction, lookUp(Word("方", "ほう"), "en", line = "あの方を見る")?.meaning)
+        val undecided = "direction; person; method of"
+        for (line in listOf("東の方", "あの方と北の方", "方", "生まれてこの方", "書き方を知る")) {
+            assertEquals(line, undecided, lookUp(Word("方", "かた"), "en", line = line)?.meaning)
+        }
+        assertTrue(asked.isEmpty())
+    }
+
+    @Test
+    fun oneStepAheadIsOneTapInBothDictionaries() {
+        val line = "彼は一枚上手だった"
+        val both = listOf(Readings.words(line, Script.JAPANESE), TestUniDic.reading { Readings.words(line, Script.JAPANESE) })
+        for (words in both) {
+            val tapped = words.single { it.text == "一枚上手" }
+            assertEquals("いちまいうわて", tapped.reading)
+            assertEquals("one step higher", lookUp(tapped, "en", line = line)?.meaning)
+            assertEquals("<one step higher>", lookUp(tapped, line = line)?.meaning)
+        }
+        assertEquals(listOf("one step higher", "one step higher"), asked)
+    }
+
+    @Test
+    fun skillInAComparisonKeepsTheOtherMeaningsAndTheStageHasADifferentReading() {
+        val better = "skillful (in comparisons)"
+        val grip = "over-arm grip on opponent's belt"
+        val stage = "right side of the stage (audience's or camera's POV)"
+        val word = Word("上手", "うわて")
+        for (line in listOf("彼より上手", "一枚上手")) {
+            assertEquals(line, "$better; upper part; $grip", lookUp(word, "en", line = line)?.meaning)
+        }
+        assertEquals("upper part; $better; $grip", lookUp(word, "en", line = "上手を取る")?.meaning)
+        val side = Word("上手", "かみて")
+        assertEquals("$stage; upper part; upper stream", lookUp(side, "en", line = "舞台の上手に立つ")?.meaning)
+        assertEquals("upper stream; upper part; $stage", lookUp(side, "en", line = "川の上手から流れる")?.meaning)
+        assertEquals("upper part; upper stream; $stage", lookUp(side, "en", line = "上手に立つ")?.meaning)
+        assertEquals("skillful; flattery", lookUp(Word("上手", "じょうず"), "en", line = "彼より上手")?.meaning)
+        assertTrue(asked.isEmpty())
     }
 
     @Test
