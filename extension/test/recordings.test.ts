@@ -190,6 +190,20 @@ test("a subtitle after a guest distinguishes two parts of the same song", async 
   assert.deepEqual(await opens(title, other), { kind: "missing" });
 });
 
+test("a version in East Asian brackets after the guest still names the recording", async () => {
+  for (const tag of ["【Live】", "〔Live〕"]) {
+    const title = `Song ft. Rae${tag} - Remaster`;
+    const results = ["Song", "Song (Live)"].map((trackName, index) => ({
+      trackName, artistName: "Alpha", trackViewUrl: `https://music.apple.com/album/song/${index + 1}`,
+    }));
+    const net = internet([["https://itunes.apple.com/search", JSON.stringify({ results })]]);
+    assert.deepEqual(await lookFor("applemusic", { title, type: "track", artist: "Alpha" }, new Apis(net.fetch, "US")), {
+      kind: "found", url: "https://music.apple.com/album/song/2",
+    });
+    assert.equal(withoutEditionTag(title), `Song${tag}`);
+  }
+});
+
 const spotify = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
 const apple = "https://music.apple.com/us/album/song/1?i=2";
 const deezer = "https://www.deezer.com/track/14408104";
@@ -304,8 +318,7 @@ test("a whole concert label identifies a show, a word in a name does not", () =>
   assert.equal(anotherAlbumTake("MTV Unplugged (Karaoke)", "Song (Karaoke)"), false);
   assert.equal(withoutFeaturing("Song ft. A - Side B"), "Song - Side B");
   assert.equal(withoutFeaturing("Song ft. A - Side B", false), "Song");
-  assert.equal(withoutFeaturing("Song ft. A【Live】 - Remaster"), "Song - Remaster");
-  assert.equal(withoutEditionTag("Song ft. A【Live】 - Remaster"), "Song");
+  assert.equal(withoutFeaturing("Song ft. A【Live】 - Remaster"), "Song【Live】 - Remaster");
   assert.equal(withoutFeaturing("Song ft.  - Live"), "Song");
 });
 
