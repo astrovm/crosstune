@@ -59,6 +59,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -514,16 +515,19 @@ class SettingsScreenTest {
         // Each piece is spaced from the paragraph before and after it, and the last one from the box's end.
         assertTrue(pieces.any { it.starts } && pieces.any { !it.starts } && pieces.any { it.ends } && pieces.any { !it.ends })
         val dp = composeRule.density.density
+        // The Cast notices repeat separator lines and whole paragraphs. Each occurrence has its own spacing.
+        fun pieceKey(at: Int) = "text:${works.last()}:$at"
+        fun piece(at: Int) = composeRule.onNode(hasTestTag(pieceKey(at)) and hasText(pieces[at].text)).fetchSemanticsNode()
         pieces.forEachIndexed { at, unit ->
-            list.performScrollToNode(hasText(unit.text))
-            val node = composeRule.onNodeWithText(unit.text).fetchSemanticsNode()
+            list.performScrollToKey(pieceKey(at))
+            val node = piece(at)
             val layout = mutableListOf<TextLayoutResult>()
             check(checkNotNull(node.config[SemanticsActions.GetTextLayoutResult].action).invoke(layout))
             val spacing = (if (unit.starts) 4 else 0) + (if (at == pieces.lastIndex) 16 else if (unit.ends) 4 else 0)
             assertEquals(unit.text, spacing * dp, node.boundsInRoot.height - layout.single().size.height, 1f)
         }
         image = pixels()
-        val text = composeRule.onNodeWithText(pieces.last().text).fetchSemanticsNode().boundsInRoot
+        val text = piece(pieces.lastIndex).boundsInRoot
         assertEquals(group, image[left, text.top.toInt() + 1])
         assertNotEquals(group, image[left, text.bottom.toInt() - 1])
         assertNotEquals(group, image[right, text.bottom.toInt() - 1])
