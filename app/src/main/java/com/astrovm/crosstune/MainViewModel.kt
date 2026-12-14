@@ -229,7 +229,7 @@ internal class MainViewModel(
         }
     }
 
-    private suspend fun playOn(source: PlaybackSource, song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean = { true }) {
+    private suspend fun playOn(source: PlaybackSource, song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean) {
         if (!mayPlay() || source.resume(song, app, session) || !mayPlay()) return
         if (uiState.canFloatOverApps) {
             hearUnderCover()
