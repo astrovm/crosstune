@@ -46,6 +46,10 @@ class SungWordsTest {
         assertNull(sung("[BLANK_AUDIO]", "(rock").voiceAtMs)
         assertEquals(100L, sung("♪", "Every", "time", "♪").voiceAtMs)
         assertEquals(200L, sung("(rock", "music)", "Every").voiceAtMs)
+        assertEquals(0L, sung("[Music]Every", "time").voiceAtMs)
+        assertEquals(100L, sung("(rock", "music)Every", "time").voiceAtMs)
+        assertNull(sung("[Music](applause)", "♪").voiceAtMs)
+        assertEquals(100L, sung("[Music][slow", "drums]Every").voiceAtMs)
     }
 
     @Test
@@ -220,6 +224,13 @@ class SungWordsTest {
         assertEquals(168L, SungAlignment.shiftMs(Sung(0, listOf(phrase)), fromTheStart, lines))
         val intro = listOf(HeardWord("声", 0), HeardWord("(upbeat", 400), HeardWord("music)", 800))
         assertEquals(168L, SungAlignment.shiftMs(Sung(0, intro + phrase), fromTheStart, lines))
+        // The model sometimes puts the cue and the first phrase in the same word.
+        val afterMusic = phrase.copy(text = "[音楽]" + phrase.text)
+        assertEquals(168L, SungAlignment.shiftMs(Sung(0, listOf(afterMusic)), fromTheStart, lines))
+        val afterIntro = listOf(HeardWord("[upbeat", 0), phrase.copy(text = "music]" + phrase.text))
+        assertEquals(168L, SungAlignment.shiftMs(Sung(0, afterIntro), fromTheStart, lines))
+        val echo = phrase.copy(text = "(らあいうえ)" + phrase.text.drop(5))
+        assertEquals(168L, SungAlignment.shiftMs(Sung(0, listOf(echo)), fromTheStart, lines))
     }
 
     @Test
@@ -1333,6 +1344,7 @@ class SungWordsTest {
         // Three of one word is the model going round. A mark between them is not another word.
         assertFalse(sung("H3B", "H3B", "H3B").sings)
         assertFalse(sung("H3B", "...", "H3B", "H3B").sings)
+        assertFalse(sung("[Music]H3B", "H3B", "(rain)", "H3B").sings)
         assertFalse(sung().sings)
     }
 }

@@ -620,12 +620,13 @@ internal object SungTiming {
         val sections = HeardSections()
         var section = mutableListOf<HeardPiece>()
         var afterShortCue = false
-        words.forEachIndexed { index, (text, ms) ->
-            if (cues.includes(text)) {
+        words.forEachIndexed { index, (word, ms) ->
+            val text = cues.singingIn(word)
+            if (text != word) {
                 if (rest == null) rest = ms
                 previousLetterMs = null
-                return@forEachIndexed
             }
+            if (text == null) return@forEachIndexed
             // A sound told of first, as "[Music]", takes the while's start, so the first word after it is heard where it's sung.
             val heard = SpokenWords.heardFrom(
                 text, ms - HEARD_LATE_MS, opening = index == 0 && ms - HEARD_LATE_MS <= fromMs + EDGE_MS,
@@ -792,9 +793,15 @@ internal object SungTiming {
 internal class SoundCues {
     private var inside = false
 
-    fun includes(text: String): Boolean {
-        val sound = inside || text.startsWith('[') || text.startsWith('(')
-        inside = sound && !text.endsWith(']') && !text.endsWith(')')
-        return sound || text == "♪"
+    /** The first words after the cue can run right up against its closing bracket. */
+    fun singingIn(text: String): String? {
+        var rest = text
+        while (inside || rest.startsWith('[') || rest.startsWith('(')) {
+            val close = rest.indexOfAny(charArrayOf(']', ')'))
+            inside = close < 0
+            if (inside) return null
+            rest = rest.substring(close + 1).trimStart()
+        }
+        return rest.takeUnless { it.isEmpty() || it == "♪" }
     }
 }

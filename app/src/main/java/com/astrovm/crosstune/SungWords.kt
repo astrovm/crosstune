@@ -79,7 +79,7 @@ internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>, val 
         get() {
             val cues = SoundCues()
             return words.firstOrNull { word ->
-                !cues.includes(word.text) && word.text.any { it.isLetterOrDigit() }
+                cues.singingIn(word.text).orEmpty().any(Char::isLetterOrDigit)
             }?.atMs
         }
 
@@ -89,9 +89,10 @@ internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>, val 
      */
     val sings: Boolean
         get() {
-            val voiceAt = voiceAtMs ?: return false
-            val said = words.filter { it.atMs >= voiceAt }.map { word -> word.text.filter(Char::isLetterOrDigit).lowercase() }.filter(String::isNotEmpty)
-            return said.size < LOOPED_WORDS || said.distinct().size > 1
+            val cues = SoundCues()
+            val said = words.mapNotNull { cues.singingIn(it.text) }
+                .map { it.filter(Char::isLetterOrDigit).lowercase() }.filter(String::isNotEmpty)
+            return said.isNotEmpty() && (said.size < LOOPED_WORDS || said.distinct().size > 1)
         }
 
     private companion object {
@@ -601,12 +602,13 @@ internal object SungAlignment {
         val cues = SoundCues()
         var section = 0
         sung.words.forEachIndexed { index, word ->
-            if (cues.includes(word.text)) {
-                section = size
-                return@forEachIndexed
-            }
+            val text = cues.singingIn(word.text)
+            if (text != word.text) section = size
+            if (text == null) return@forEachIndexed
             val ms = songAt(sung.startedAtMs + word.atMs)
-            val its = pieces(word.text)
+            // A parenthesized echo can run into the next phrase, as in "(Oh, oh)Tonight".
+            // The written words can match the echo too. Keep its share of the phrase's time.
+            val its = pieces(if (text != word.text && ')' in word.text) word.text else text)
             val untilMs = sung.words.getOrNull(index + 1)?.let { songAt(sung.startedAtMs + it.atMs) } ?: (ms + its.sumOf { SpokenWords.sungLetters(it) } * SungTiming.LETTER_MS)
             val letterMs = SpokenWords.phraseLetterMs(its, ms, untilMs) ?: 0L
             var before = 0

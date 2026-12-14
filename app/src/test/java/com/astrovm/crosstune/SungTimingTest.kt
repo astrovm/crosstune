@@ -732,6 +732,32 @@ class SungTimingTest {
     }
 
     @Test
+    fun joiningTimedWordsAcrossAShortCueKeepsThePhrasesOnBothSides() {
+        val first = "さくらのはなびら"
+        val last = "青空に光る星"
+        val before = listOf(first to 8_000L)
+        val song = listOf("Blue" to 10_550L, "lanterns" to 10_830L, "[Music]" to 11_550L, "shine" to 13_910L, "tonight" to 14_330L)
+        val after = listOf(last to 16_000L)
+        fun at(line: String, vararg words: List<Pair<String, Long>>) =
+            SungTiming.linesMs(listOf(line), listOf(heard(6_000, *words)), 40_000)[0]
+        assertEquals(7_450L, at(first, before, song))
+        assertEquals(15_450L, at(last, song, after))
+        // No timed word follows the cue. The phrase still belongs to its own section.
+        assertEquals(14_990L, at(last, song.take(3), listOf(last to 15_540L)))
+    }
+
+    @Test
+    fun aCueRunsRightIntoTheNextSungPhrase() {
+        val first = "ネヌメヨワ青空" to 11_550L
+        val next = "[Music]白星ネヌメヨワ" to 13_550L
+        val interrupted = heard(6_000, listOf(first, next))
+        val line = listOf("見上げる青空白星に光る")
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(line, listOf(interrupted), 40_000))
+        val resumed = heard(6_000, listOf("[Music]青空に光る星" to 13_550L))
+        assertEquals(mapOf(0 to 13_000L), SungTiming.linesMs(listOf("青空に光る星"), listOf(resumed), 40_000))
+    }
+
+    @Test
     fun unmatchedWordsAroundMusicDoNotJoinGuessedSyllables() {
         val interrupted = heard(6_000, listOf(
             "ネヌメヨワ青空" to 11_550L, "um" to 12_450L, "[Music]" to 12_550L,
