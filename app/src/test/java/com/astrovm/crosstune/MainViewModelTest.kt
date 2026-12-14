@@ -2908,6 +2908,93 @@ class MainViewModelTest {
         assertEquals(true, model.uiState.player?.songless)
     }
 
+    /** A model whose player is open on [video] from YouTube's now playing bar. */
+    private fun youTubePlayer(playback: FakePlayback, video: MusicMetadata): MainViewModel {
+        val youTube = MusicService.YOUTUBE.packageName
+        playback.access = true
+        playback.playing.value = following(app = youTube)
+        playback.onThePhone = Heard.Song(video, null, app = youTube)
+        val model = model(playback = playback)
+        model.viewModelScope.launch { model.watchPlayingNow() }
+        idle()
+        model.peekPlayingNow()
+        idle()
+        assertEquals(video, model.uiState.player?.song)
+        return model
+    }
+
+    /** What YouTube says in place of a song during an ad. */
+    private fun FakePlayback.youTubeNames(name: String?) {
+        playing.value = null
+        onThePhone = null
+        unnamed.value = Unnamed(MusicService.YOUTUBE.packageName, "YouTube", name)
+        idle()
+    }
+
+    @Test
+    fun aSongsPlayerComesBackWhenYouTubeNamesItByItsTitleAloneAfterAnotherAd() {
+        val youTube = MusicService.YOUTUBE.packageName
+        val video = MusicMetadata("A Step in the Rain", "Test Band")
+        val playback = FakePlayback()
+        val model = youTubePlayer(playback, video)
+        playback.youTubeNames(video.title)
+        assertEquals(video, model.uiState.player?.song)
+        assertEquals(false, model.uiState.player?.songless)
+        playback.youTubeNames("Fake Ad Brand")
+        assertEquals(true, model.uiState.player?.songless)
+        playback.youTubeNames(video.title)
+        assertEquals(video, model.uiState.player?.song)
+        assertEquals(false, model.uiState.player?.songless)
+        playback.unnamed.value = null
+        playback.playing.value = following(app = youTube)
+        playback.onThePhone = Heard.Song(video, null, app = youTube)
+        idle()
+        assertEquals(video, model.uiState.player?.song)
+        assertEquals(false, model.uiState.player?.songless)
+        assertEquals(youTube, model.uiState.player?.following?.appPackage)
+    }
+
+    @Test
+    fun aSongsPlayerComesBackWhenYouTubeNamesItByItsTitleAloneAfterAnAdNamedNothing() {
+        val video = MusicMetadata("A Step in the Rain", "Test Band")
+        val playback = FakePlayback()
+        val model = youTubePlayer(playback, video)
+        playback.youTubeNames(null)
+        assertEquals(true, model.uiState.player?.songless)
+        playback.youTubeNames(video.title)
+        assertEquals(video, model.uiState.player?.song)
+        assertEquals(false, model.uiState.player?.songless)
+    }
+
+    @Test
+    fun aSongsPlayerGoesOnToItsSongNamedWithItsArtistAfterTwoAds() {
+        val youTube = MusicService.YOUTUBE.packageName
+        val video = MusicMetadata("A Step in the Rain", "Test Band")
+        val playback = FakePlayback()
+        val model = youTubePlayer(playback, video)
+        playback.youTubeNames(video.title)
+        playback.youTubeNames("Fake Ad Brand")
+        assertEquals(true, model.uiState.player?.songless)
+        playback.unnamed.value = null
+        playback.playing.value = following(app = youTube)
+        playback.onThePhone = Heard.Song(video, null, app = youTube)
+        idle()
+        assertEquals(video, model.uiState.player?.song)
+        assertEquals(false, model.uiState.player?.songless)
+    }
+
+    @Test
+    fun aSongsPlayerStaysOnANewVideoByAnotherTitleAfterAnAd() {
+        val video = MusicMetadata("A Step in the Rain", "Test Band")
+        val playback = FakePlayback()
+        val model = youTubePlayer(playback, video)
+        playback.youTubeNames("Fake Ad Brand")
+        val vlog = Unnamed(MusicService.YOUTUBE.packageName, "YouTube", "Fake Vlog Day 3")
+        playback.youTubeNames(vlog.name)
+        assertEquals(vlog.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+    }
+
     @Test
     fun onlyYouTubeNamingTheSongByItsTitleAloneKeepsThePlayerOnIt() {
         // Each of YouTube's apps names its song so over an ad. Another app's item by the song's title, as an untagged file
@@ -8552,6 +8639,42 @@ class MainViewModelTest {
         playback.unnamed.value = null
         playback.playing.value = null
         playback.onThePhone = Heard.Song(next, null, app = app)
+    }
+
+    @Test
+    fun theWordsComeBackWhenYouTubeGivesOnlyTheTitleAfterTwoAds() {
+        val (playback, model) = closedOnAnAd()
+        val back = checkNotNull(model.uiState.player?.wordsBackUntilMs)
+        playback.unnamed.value = ad("Another ad")
+        passTo(back)
+        playback.unnamed.value = ad(song.title)
+        idle()
+        assertEquals(song, model.uiState.player?.song)
+        assertEquals(false, model.uiState.player?.songless)
+        assertEquals(song, model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun theTitleAloneCannotBringTheWordsBackAfterTheTimeForTwoAds() {
+        val (playback, model) = closedOnAnAd()
+        passTo(checkNotNull(model.uiState.player?.wordsBackUntilMs) + 1)
+        val next = ad(song.title)
+        playback.unnamed.value = next
+        idle()
+        assertEquals(next.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+        assertNull(model.uiState.lyricsFor)
+    }
+
+    @Test
+    fun theTitleAloneOnAStationDoesNotBringBackThePreviousSong() {
+        val (playback, model) = closedOnAnAd()
+        val station = ad(song.title).copy(reportsState = false)
+        playback.unnamed.value = station
+        idle()
+        assertEquals(station.played, model.uiState.player?.song)
+        assertEquals(true, model.uiState.player?.songless)
+        assertNull(model.uiState.lyricsFor)
     }
 
     @Test
