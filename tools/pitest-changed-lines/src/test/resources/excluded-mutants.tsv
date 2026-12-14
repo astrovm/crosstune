@@ -432,26 +432,26 @@ PracticeScreen.kt:535-546 PracticeScreenKt::Done$lambda$0	536	removed call to an
 PracticeScreen.kt:535-546 PracticeScreenKt::Done$lambda$0	546	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 PracticeScreen.kt:557-557 PracticeScreenKt::Done$lambda$1$1$0$0	557	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 RadioGarden.kt:181-181 RadioGarden::isKana	181	changed conditional boundary	1
-Readings.kt:1147-1147 Readings::writtenToday	1147	Replaced integer addition with subtraction	1
-Readings.kt:1174-1174 Readings::knownToday	1174	changed conditional boundary	1
-Readings.kt:1240-1240 Readings::modernPiece	1240	changed conditional boundary	2
-Readings.kt:1327-1330 Readings::spelled	1327	changed conditional boundary	1
-Readings.kt:1327-1330 Readings::spelled	1330	changed conditional boundary	1
-Readings.kt:1352-1357 Readings::mixed	1352	changed conditional boundary	2
-Readings.kt:1352-1357 Readings::mixed	1357	changed conditional boundary	1
-Readings.kt:1501-1506 Readings::withGiven	1501	Replaced integer subtraction with addition	2
-Readings.kt:1501-1506 Readings::withGiven	1506	changed conditional boundary	1
-Readings.kt:2208-2208 Readings::shiftedRead	2208	Replaced integer addition with subtraction	1
-Readings.kt:2865-2865 Readings::classical	2865	changed conditional boundary	1
-Readings.kt:2992-2992 Readings::stemOfVerb	2992	changed conditional boundary	1
-Readings.kt:3786-3786 Readings::isKana	3786	changed conditional boundary	1
-Readings.kt:3829-3829 Readings::romaji	3829	Replaced integer addition with subtraction	1
-Readings.kt:3956-3956 Readings::said$lambda$3	3956	changed conditional boundary	1
-Readings.kt:811-811 Readings::ipadicPieces	811	changed conditional boundary	1
-Readings.kt:880-880 Readings::drawnAuxiliaryHead	880	changed conditional boundary	2
-Readings.kt:924-924 Readings::longMarkLookup	924	changed conditional boundary	1
-Readings.kt:1026-1029 Readings::okurigana	1026	changed conditional boundary	2
-Readings.kt:1026-1029 Readings::okurigana	1029	changed conditional boundary	1
+Readings.kt:1144-1144 Readings::writtenToday	1144	Replaced integer addition with subtraction	1
+Readings.kt:1171-1171 Readings::knownToday	1171	changed conditional boundary	1
+Readings.kt:1237-1237 Readings::modernPiece	1237	changed conditional boundary	2
+Readings.kt:1324-1327 Readings::spelled	1324	changed conditional boundary	1
+Readings.kt:1324-1327 Readings::spelled	1327	changed conditional boundary	1
+Readings.kt:1349-1354 Readings::mixed	1349	changed conditional boundary	2
+Readings.kt:1349-1354 Readings::mixed	1354	changed conditional boundary	1
+Readings.kt:1498-1503 Readings::withGiven	1498	Replaced integer subtraction with addition	2
+Readings.kt:1498-1503 Readings::withGiven	1503	changed conditional boundary	1
+Readings.kt:2205-2205 Readings::shiftedRead	2205	Replaced integer addition with subtraction	1
+Readings.kt:2862-2862 Readings::classical	2862	changed conditional boundary	1
+Readings.kt:2989-2989 Readings::stemOfVerb	2989	changed conditional boundary	1
+Readings.kt:3783-3783 Readings::isKana	3783	changed conditional boundary	1
+Readings.kt:3826-3826 Readings::romaji	3826	Replaced integer addition with subtraction	1
+Readings.kt:3953-3953 Readings::said$lambda$3	3953	changed conditional boundary	1
+Readings.kt:808-808 Readings::ipadicPieces	808	changed conditional boundary	1
+Readings.kt:877-877 Readings::drawnAuxiliaryHead	877	changed conditional boundary	2
+Readings.kt:921-921 Readings::longMarkLookup	921	changed conditional boundary	1
+Readings.kt:1023-1026 Readings::okurigana	1023	changed conditional boundary	2
+Readings.kt:1023-1026 Readings::okurigana	1026	changed conditional boundary	1
 ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	77	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	78	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 RootShell.kt:13-13 RootShell$1::invoke	13	replaced Boolean return with False for com/astrovm/crosstune/RootShell$1::invoke	1

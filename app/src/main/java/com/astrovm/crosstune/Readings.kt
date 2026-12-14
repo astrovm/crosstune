@@ -313,22 +313,20 @@ internal object Readings {
      * even when the line says who wants to stay and where, ここには僕だけがいたいよ.
      */
     private fun painInKana(pieces: List<Piece>): List<Piece> = buildList {
-        var at = 0
-        while (at < pieces.size) {
-            val piece = pieces[at]
-            val next = pieces.getOrNull(at + 1)
+        val words = pieces.listIterator()
+        while (words.hasNext()) {
+            val piece = words.next()
+            val next = pieces.getOrNull(words.nextIndex())
             val subject = markedSubject()
             val split = piece.surface == "い" && piece.base == "いる" && next?.surface == "たい" && next.kind == "助動詞"
             when {
-                split && subject != null && !personAt(subject) && completesPredicate(pieces.nextPieces(at + 2, 3)) -> {
-                    add(Piece("いたい", "いたい", "形容詞", "自立", end = pieces[at + 1].end, reader = Reader.RULES))
-                    at += 2
+                split && subject != null && !personAt(subject) && completesPredicate(pieces.nextPieces(words.nextIndex() + 1, 3)) -> {
+                    add(Piece("いたい", "いたい", "形容詞", "自立", end = words.next().end, reader = Reader.RULES))
                 }
                 piece.surface == "いたい" && subject != null && personAt(subject) && placeBeforeSubject(subject) -> {
                     add(Piece("いたい", "いたい", "動詞", "自立", "いる", end = piece.end, reader = Reader.RULES, baseKana = "いる"))
-                    at++
                 }
-                else -> add(pieces[at++])
+                else -> add(piece)
             }
         }
     }
@@ -364,23 +362,22 @@ internal object Readings {
     private fun quantitiesBeforeNo(line: String, text: String, pieces: List<Piece>): List<Piece> {
         if ("いっぱいの" !in text && "にさんの" !in text) return pieces
         return buildList {
-            var at = 0
-            while (at < pieces.size) {
-                val first = pieces[at]
+            val words = pieces.listIterator()
+            while (words.hasNext()) {
+                val first = words.next()
                 val amount = when {
                     first.surface == "いっ" && text.startsWith("ぱいの", first.end) ->
                         Piece("いっぱい", "いっぱい", "副詞", "一般", end = first.end + 2, reader = Reader.RULES)
-                    first.surface == "に" && pieces.startsPhrase(at) && text.startsWith("さんの", first.end) ->
+                    first.surface == "に" && pieces.startsPhrase(words.previousIndex()) && text.startsWith("さんの", first.end) ->
                         Piece("にさん", "にさん", "名詞", "副詞可能", "二三", end = first.end + 2, reader = Reader.RULES, baseKana = "にさん")
                     else -> {
                         add(first)
-                        at++
                         continue
                     }
                 }
                 add(amount)
-                while (pieces[at].end < amount.end) at++
-                val end = pieces[at++].end
+                var end = words.next().end
+                while (end < amount.end) end = words.next().end
                 if (end > amount.end) {
                     tokenizer.tokenize(text.substring(amount.end, end)).mapTo(this) { ipadicPiece(line, it, amount.end) }
                 }

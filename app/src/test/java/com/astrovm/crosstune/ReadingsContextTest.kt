@@ -279,6 +279,11 @@ class ReadingsContextTest {
                     assertEquals(line, listOf(Reader.LYRICS), words.first().by)
                     // The study sheet finds the words in order in the original line, brackets included.
                     assertEquals(line, listOf(0, line.lastIndex), words.map { line.indexOf(it.text) })
+                    // After the split, find the next given reading at its own place in the line.
+                    val again = Readings.words("$line。月（るな）", Script.JAPANESE).last()
+                    assertEquals(line, "月", again.text)
+                    assertEquals(line, "るな", again.reading)
+                    assertEquals(line, listOf(Reader.LYRICS), again.by)
                 }
                 // When the brackets cover the vowel too, it belongs to the same tap.
                 val whole = "《${text}え》（${kana}え）"
