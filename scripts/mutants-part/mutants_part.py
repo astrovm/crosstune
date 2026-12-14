@@ -14,7 +14,8 @@ whatever lived; only a broken run fails.
 With --stop-after, PIT is stopped after that many minutes, before the job's own limit cancels it and
 loses everything. The weekly plugin names the changes no test reached as soon as PIT assigns tests.
 Read these and changes that started from the log, and take final answers from the report where it got
-that far. List unfinished changes with no result. --unfinished says if the part stopped.
+that far. List unfinished changes with no result. --unfinished says if the part stopped or failed.
+A broken run still fails after writing any results it could recover.
 """
 import argparse
 import contextlib
@@ -63,16 +64,20 @@ def part(lines, k, n):
     return lines[start + slot : end : per_week]
 
 
+def plugin_lines(file, stopped):
+    # Both plugin files end each record with a newline. A stop can split the last record even within a character.
+    data = file.read_bytes()
+    if stopped:
+        data = data.rpartition(b"\n")[0]
+    return data.decode("utf-8").splitlines()
+
+
 def shapes(file=SHAPES, *, stopped=False):
     """Each mutant's Compose shape, by class, method, descriptor, mutator and instruction: (shape, names)."""
     if not file.exists():
         return {}
     found = {}
-    data = file.read_bytes()
-    if stopped:
-        # The plugin appends one line per shape. A stop can split the last line even within a character.
-        data = data.rpartition(b"\n")[0]
-    for line in data.decode("utf-8").splitlines():
+    for line in plugin_lines(file, stopped):
         clazz, method, desc, mutator, index, shape, names = line.split("\t")
         found[(clazz, method, desc, mutator, index)] = (shape, [name for name in names.split(",") if name])
     return found
@@ -178,9 +183,13 @@ class Progress:
     def read(self, line):
         entry = DETAILS.search(line)
         if entry:
-            self.details[entry["id"]] = entry
+            identifier = entry["id"]
+            if identifier in self.details:
+                # A retry needs its own result. The final XML, if written, still wins.
+                self.ended.pop(identifier, None)
+            self.details[identifier] = entry
             if entry["action"] == "No coverage for":
-                self.ended[entry["id"]] = "NO_COVERAGE"
+                self.ended[identifier] = "NO_COVERAGE"
         detected = DETECTED.search(line)
         if detected:
             self.ended[detected["id"]] = detected["status"]
@@ -193,10 +202,11 @@ class Progress:
         return tally(list(found.values()), SHAPES, stopped=True)
 
 
-def run_for(command, seconds):
+def run_for(command, seconds, progress=None):
     """Runs [command], printing what it prints, and stops it after [seconds]: what PIT said of each change if it
     was stopped, or None if it ended first. A broken run that ends first fails as subprocess.run's check does."""
-    progress = Progress()
+    if progress is None:
+        progress = Progress()
     stopped = threading.Event()
     with subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                           errors="replace", start_new_session=True) as process:
@@ -233,12 +243,15 @@ def run_for(command, seconds):
     return None
 
 
-def failing(file=FAILING):
+def failing(file=FAILING, *, stopped=False):
     """The tests PIT left out as they failed before any change. The plugin writes the file each run, empty when none
     failed: with no file, a test left out would go unsaid, so the run is broken."""
     if not file.exists():
+        # PIT may have stopped before it finished gathering coverage.
+        if stopped:
+            return []
         raise SystemExit(f"PIT wrote no {file.name}: the FailingTests plugin in tools/pitest-changed-lines didn't run.")
-    return [line for line in file.read_text(encoding="utf-8").splitlines() if line]
+    return [line for line in plugin_lines(file, stopped) if line]
 
 
 def main(argv=None):
@@ -249,34 +262,46 @@ def main(argv=None):
     parser.add_argument("--lived", type=Path, help="where to write what lived")
     parser.add_argument("--failing", type=Path, help="where to write the tests that failed before any change")
     parser.add_argument("--stop-after", type=float, metavar="MINUTES", help="stop PIT after this long and list what it got to")
-    parser.add_argument("--unfinished", type=Path, help="where to say the part stopped at its time limit; empty when it ended")
+    parser.add_argument("--unfinished", type=Path, help="where to say if the part timed out or failed (empty when it finished)")
     args = parser.parse_args(argv)
 
     lines = part(all_lines(SOURCES), args.k, args.n)
     print(f"Part {args.k} of {args.n}: {len(lines)} lines, first {lines[0]}, last {lines[-1]}." if lines else f"Part {args.k} of {args.n} is empty.")
+    # The workflow uploads results even on failure. Never upload the previous attempt's files.
+    for file in (REPORT, SHAPES, FAILING, args.lived, args.failing, args.unfinished):
+        if file:
+            file.unlink(missing_ok=True)
     rows, total, left_out, unfinished = [], 0, [], ""
+    failure = None
     if lines:
         LINES.parent.mkdir(parents=True, exist_ok=True)
         LINES.write_text("\n".join(lines) + "\n")
-        for file in (REPORT, SHAPES, FAILING):
-            file.unlink(missing_ok=True)
         # Verbose, as scripts/mutants.py runs it: only then does PIT say why a test failed before any change, and what
         # came of each change as it goes.
         command = [*shlex.split(args.gradle), ":app:pitestDebug", f"-PmutateLines={LINES}", "-PmutateVerbose=true", "-PmutateSkipFailing=true"]
-        if args.stop_after is None:
-            subprocess.run(command, cwd=ROOT, check=True)
-            stopped = None
-        else:
-            stopped = run_for(command, args.stop_after * 60)
-        if stopped is None:
-            rows, total = lived(REPORT)
-            left_out = failing(FAILING)
-        else:
+        progress = Progress()
+        try:
+            if args.stop_after is None:
+                subprocess.run(command, cwd=ROOT, check=True)
+                stopped = None
+            else:
+                stopped = run_for(command, args.stop_after * 60, progress)
+            if stopped is None:
+                rows, total = lived(REPORT)
+                left_out = failing(FAILING)
+        except (subprocess.CalledProcessError, FileNotFoundError, ET.ParseError, SystemExit) as error:
+            # A broken run or a missing plugin report can still leave whole changes in the log or XML.
+            failure = error
+            stopped = progress
+        if stopped is not None:
             rows, total = stopped.lived()
-            # Stopped while it still gathered coverage, PIT hasn't yet said which tests failed before any change.
-            left_out = failing(FAILING) if FAILING.exists() else []
-            unfinished = (f"Part {args.k} of {args.n} stopped at its time limit of {args.stop_after:g} minutes. PIT started or reported "
-                          f"{total} changes. The list may miss other changes, including ones no test reached.")
+            left_out = failing(FAILING, stopped=True)
+            if failure and not total and not left_out:
+                raise failure
+            reason = "failed" if failure else f"stopped at its time limit of {args.stop_after:g} minutes"
+            changes = "change" if total == 1 else "changes"
+            unfinished = (f"Part {args.k} of {args.n} {reason}. PIT started or reported {total} {changes}. "
+                          "The list may miss other changes, including ones no test reached.")
     for row in rows:
         print(row)
     print(f"{total - len(rows)} of {total} changes caught by a test.")
@@ -290,6 +315,8 @@ def main(argv=None):
         args.failing.write_text("".join(f"{test}\n" for test in left_out))
     if args.unfinished:
         args.unfinished.write_text(f"{unfinished}\n" if unfinished else "")
+    if failure:
+        raise failure
     return 0
 
 

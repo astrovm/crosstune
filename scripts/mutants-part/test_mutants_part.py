@@ -3,12 +3,14 @@ import io
 import itertools
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest import mock
 
@@ -121,6 +123,15 @@ class Lived(unittest.TestCase):
                 "A.kt:9  survived: negated conditional",
             ],
         )
+
+    def test_a_completed_report_reads_even_the_last_shape_without_a_line_break(self):
+        with tempfile.TemporaryDirectory() as directory:
+            shapes = Path(directory) / "shapes.tsv"
+            shapes.write_text("pkg.A\tread\t([I)V\torg.pitest.Negate\t7\tREMEMBER\tclock")
+            change = mutants_part.logged(mutants_part.DETAILS.search(Run.VERBOSE.splitlines()[0]), "SURVIVED")
+            rows, total = mutants_part.tally([change], shapes)
+        self.assertEqual(total, 1)
+        self.assertIn("Compose remember keys clock", rows[0])
 
     def test_a_restart_no_test_reached_is_not_said_to_read_no_state(self):
         # Row's check of its scope ran (and was killed), so its updateScope not running means Row reads no state.
@@ -235,9 +246,10 @@ class Run(unittest.TestCase):
         if writes_failing:
             script += f"printf 'com.astrovm.crosstune.SomeTest.flaky\\ncom.astrovm.crosstune.OtherTest.slow\\n' > {reports}/failing-tests.txt\n"
         (root / "gradle.sh").write_text(script)
-        names = ("SOURCES", "LINES", "REPORT", "SHAPES", "FAILING")
+        names = ("ROOT", "SOURCES", "LINES", "REPORT", "SHAPES", "FAILING")
         saved = tuple(getattr(mutants_part, name) for name in names)
         self.addCleanup(lambda: [setattr(mutants_part, name, value) for name, value in zip(names, saved)])
+        mutants_part.ROOT = root
         mutants_part.SOURCES, mutants_part.LINES = root / "src", root / "lines.txt"
         mutants_part.REPORT, mutants_part.SHAPES, mutants_part.FAILING = reports / "mutations.xml", reports / "shapes.tsv", reports / "failing-tests.txt"
         # One left from an earlier run is never read.
@@ -246,7 +258,7 @@ class Run(unittest.TestCase):
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             asked = ["--failing", str(root / "failing.txt")] if failing else []
-            status = mutants_part.main([*part, "--gradle", f"sh {root}/gradle.sh", "--lived", str(root / "lived.txt"), *asked, *extra])
+            status = mutants_part.main([*part, "--gradle", "sh gradle.sh", "--lived", str(root / "lived.txt"), *asked, *extra])
         return root, status, out.getvalue()
 
     def test_a_test_that_failed_before_any_change_is_left_out_and_named(self):
@@ -286,6 +298,7 @@ class Run(unittest.TestCase):
         # Nothing lived, and no test from an earlier run's file is named.
         self.assertEqual((root / "lived.txt").read_text(), "")
         self.assertEqual((root / "failing.txt").read_text(), "")
+        self.assertFalse(mutants_part.FAILING.exists())
 
     def test_with_no_word_of_the_tests_that_failed_the_part_is_broken(self):
         with self.assertRaises(SystemExit) as raised:
@@ -316,17 +329,64 @@ class Run(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "mutations.xml"
             report.touch()
-            with mock.patch.object(mutants_part, "REPORT", report), mock.patch.object(mutants_part, "SHAPES", report.with_suffix(".tsv")):
+            shapes = report.with_suffix(".tsv")
+            shapes.write_text("song.Lyrics\tnotCalled\t(I)I\torg.pitest.Math\t5\tRESTART\t\n")
+            with mock.patch.multiple(mutants_part, REPORT=report, SHAPES=shapes):
                 rows, total = progress.lived()
         self.assertEqual(total, 2)
         self.assertEqual(len(rows), 2)
         self.assertIn("Words.java:3  no coverage: replaced addition", rows[0])
         self.assertIn("index=5 block=0]", rows[0])
         self.assertIn("index=5,6 block=0]", rows[1])
+        for row in rows:
+            self.assertIn("Compose restart: no test reaches this path", row)
+
+    def test_logged_changes_round_trip_through_the_xml_report(self):
+        details = self.VERBOSE.splitlines()[0].replace("[7]", "[7, 11]").replace("[0]", "[0, 2]")
+        item = mutants_part.logged(mutants_part.DETAILS.search(details), "SURVIVED")
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "mutations.xml"
+            report.write_bytes(b"<mutations>" + ET.tostring(item) + b"<mutation")
+            recovered, = mutants_part.completed(report)
+            rows, total = mutants_part.tally([recovered], report.with_suffix(".tsv"))
+        self.assertEqual(total, 1)
+        self.assertEqual(rows, [
+            "A.kt:2  survived: negated conditional [class=pkg.A method=read([I)V mutator=org.pitest.Negate index=7,11 block=0,2]"
+        ])
+
+    def test_either_process_can_supply_the_result_before_the_xml_arrives(self):
+        start, minion, pit = self.VERBOSE.splitlines()[:3]
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "mutations.xml"
+            with mock.patch.multiple(mutants_part, REPORT=report, SHAPES=report.with_suffix(".tsv")):
+                for entries in ((start, minion), (start, pit), (pit, start)):
+                    progress = mutants_part.Progress()
+                    for line in entries:
+                        progress.read(line)
+                    rows, total = progress.lived()
+                    self.assertEqual(total, 1)
+                    self.assertIn("A.kt:2  survived: negated conditional", rows[0])
+
+    def test_a_retry_stopped_before_its_result_does_not_inherit_an_earlier_kill(self):
+        start, killed = self.VERBOSE.splitlines()[3:5]
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "mutations.xml"
+            with mock.patch.multiple(mutants_part, REPORT=report, SHAPES=report.with_suffix(".tsv")):
+                progress = mutants_part.Progress()
+                # A start can also be repeated before there is any result to replace.
+                for line in (start, killed, start, start):
+                    progress.read(line)
+                rows, total = progress.lived()
+                self.assertEqual(total, 1)
+                self.assertEqual(len(rows), 1)
+                self.assertIn("A.kt:1  no result: Replaced integer addition", rows[0])
+                progress.read(killed)
+                self.assertEqual(progress.lived(), ([], 1))
 
     def test_a_stopped_part_includes_uncovered_changes_and_combines_the_report_with_its_last_log_entries(self):
         progress = mutants_part.Progress()
-        for line in self.VERBOSE.splitlines():
+        # A minion first reported a kill for index 7. PIT's final answer in the XML wins.
+        for line in self.VERBOSE.replace("SURVIVED", "KILLED").splitlines():
             progress.read(line)
         with tempfile.TemporaryDirectory() as directory:
             report = Path(directory) / "mutations.xml"
@@ -358,6 +418,77 @@ class Run(unittest.TestCase):
         self.assertIn("A.kt:2  survived: negated conditional", rows[1])
         self.assertIn("A.kt:4  no coverage: removed call to updateScope (Compose restart: no test reaches this path", rows[2])
         self.assertIn("index=17 block=2]", rows[2])
+
+    def test_stopping_while_the_failed_tests_are_being_written_keeps_whole_names_and_the_mutations(self):
+        def stop(command, seconds, progress):
+            self.assertEqual(seconds, 270 * 60)
+            mutants_part.FAILING.write_bytes("One.olé\n\nTwo.fail\nThree.é".encode()[:-1])
+            progress.read(self.VERBOSE.splitlines()[0].replace("Running", "No coverage for"))
+            return progress
+
+        with mock.patch.object(mutants_part, "run_for", side_effect=stop):
+            root, status, out = self.run_part(False, extra=("--stop-after", "270"))
+        self.assertEqual(status, 0)
+        self.assertIn("0 of 1 changes caught by a test.", out)
+        self.assertIn("stopped at its time limit of 270 minutes", out)
+        self.assertIn("A.kt:2  no coverage: negated conditional", (root / "lived.txt").read_text())
+        self.assertEqual((root / "failing.txt").read_text(), "One.olé\nTwo.fail\n")
+        # A completed run must still report a broken file.
+        with self.assertRaises(UnicodeDecodeError):
+            mutants_part.failing(mutants_part.FAILING)
+
+    def rerun(self, root, script, error, timed=True):
+        (root / "gradle.sh").write_text(script)
+        files = [root / name for name in ("lived.txt", "failing.txt", "unfinished.txt")]
+        limit = ["--stop-after", "270"] if timed else []
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(error) as raised:
+            mutants_part.main(["0", "1", "--gradle", "sh gradle.sh", *limit,
+                               "--lived", str(files[0]), "--failing", str(files[1]), "--unfinished", str(files[2])])
+        if error is subprocess.CalledProcessError:
+            self.assertEqual(raised.exception.returncode, 3)
+            self.assertEqual(raised.exception.cmd[:2], ["sh", "gradle.sh"])
+        return files
+
+    def test_a_failed_rerun_cannot_upload_the_previous_parts_results(self):
+        root, _, _ = self.run_part(True)
+        (root / "unfinished.txt").touch()
+        mutants_part.SHAPES.write_text("old shape\n")
+        files = self.rerun(root, "exit 3\n", subprocess.CalledProcessError)
+        files.extend([mutants_part.SHAPES, mutants_part.REPORT, mutants_part.FAILING])
+        self.assertEqual([path.name for path in files if path.exists()], [])
+
+    def test_a_failure_after_logging_changes_keeps_them_and_still_fails(self):
+        root, _, _ = self.run_part(True)
+        uncovered = self.VERBOSE.splitlines()[0].replace("Running", "No coverage for")
+        for ending, error in (("exit 3", subprocess.CalledProcessError),
+                              ("touch reports/failing-tests.txt", FileNotFoundError),
+                              ("echo '<mutations><mutation' > reports/mutations.xml", ET.ParseError),
+                              ("echo '<mutations/>' > reports/mutations.xml", SystemExit)):
+            with self.subTest(ending=ending):
+                lived, failing, unfinished = self.rerun(root, uncovered + "\n" + ending + "\n", error)
+                self.assertIn("A.kt:2  no coverage: negated conditional", lived.read_text())
+                self.assertEqual(failing.read_text(), "")
+                self.assertEqual(unfinished.read_text(), "Part 0 of 1 failed. PIT started or reported 1 change. "
+                                                        "The list may miss other changes, including ones no test reached.\n")
+
+    def test_even_an_untimed_failure_keeps_whole_xml_records_and_skipped_tests(self):
+        root, _, _ = self.run_part(True)
+        # An XML file cut before its closing tag still has one whole mutation.
+        script = ("printf 'One.fail\\nTwo.par' > reports/failing-tests.txt\n"
+                  "echo '<mutations><mutation status=\"SURVIVED\"><sourceFile>A.kt</sourceFile><lineNumber>1</lineNumber>"
+                  "<description>retry</description></mutation><mutation' > reports/mutations.xml\nexit 3\n")
+        lived, failing, unfinished = self.rerun(root, script, subprocess.CalledProcessError, timed=False)
+        self.assertIn("A.kt:1  survived: retry", lived.read_text())
+        self.assertEqual(failing.read_text(), "One.fail\n")
+        self.assertIn("Part 0 of 1 failed.", unfinished.read_text())
+
+    def test_a_failure_before_the_first_change_keeps_tests_already_left_out(self):
+        root, _, _ = self.run_part(True)
+        script = "echo One.fail > reports/failing-tests.txt\nexit 3\n"
+        lived, failing, unfinished = self.rerun(root, script, subprocess.CalledProcessError)
+        self.assertEqual(lived.read_text(), "")
+        self.assertEqual(failing.read_text(), "One.fail\n")
+        self.assertIn("Part 0 of 1 failed. PIT started or reported 0 changes.", unfinished.read_text())
 
     def test_a_part_at_its_time_limit_is_stopped_and_lists_what_it_got_to(self):
         unfinished = Path(tempfile.mkdtemp()) / "unfinished.txt"
@@ -439,6 +570,43 @@ class Run(unittest.TestCase):
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_part(writes_failing=True, prints="exit 3\n")
 
+    def test_the_job_captures_standard_error_and_runs_the_command_in_its_own_session(self):
+        out = io.StringIO()
+        command = [sys.executable, "-c", "import os, sys; print(os.getsid(0) == os.getpid(), file=sys.stderr)"]
+        with contextlib.redirect_stdout(out):
+            self.assertIsNone(mutants_part.run_for(command, 60))
+        self.assertEqual(out.getvalue(), "True\n")
+
+    def test_the_time_limit_signals_the_whole_group_even_if_it_exits_during_the_grace_period(self):
+        # Advance both timers immediately. The group can be gone by the time the kill reaches it.
+        timers, signals, flushed = [], [], []
+        out = mock.Mock(wraps=io.StringIO())
+        out.flush.side_effect = lambda: flushed.append(out.getvalue())
+
+        def fire(timer):
+            timers.append(timer)
+            self.assertTrue(timer.daemon)
+            timer.function(*timer.args, **timer.kwargs)
+
+        def send(pid, sent):
+            self.assertIn("Stopping PIT at the part's time limit", flushed[-1])
+            signals.append((pid, sent))
+            if sent == signal.SIGKILL:
+                raise ProcessLookupError
+
+        with mock.patch.object(mutants_part.subprocess, "Popen") as popen, \
+                mock.patch.object(threading.Timer, "start", fire), mock.patch.object(mutants_part.os, "killpg", send), \
+                contextlib.redirect_stdout(out):
+            process = popen.return_value.__enter__.return_value
+            process.pid, process.poll.return_value = 1234, None
+            process.stdout = ["last line\n"]
+            progress = mutants_part.run_for(["pit"], 120)
+        self.assertIsInstance(progress, mutants_part.Progress)
+        self.assertEqual([timer.interval for timer in timers], [120, 30])
+        self.assertTrue(all(timer.finished.is_set() for timer in timers))
+        self.assertEqual(signals, [(1234, signal.SIGTERM), (1234, signal.SIGKILL)])
+        self.assertEqual(flushed[-1], "Stopping PIT at the part's time limit, 2 minutes.\nlast line\n")
+
     def test_a_pit_that_ignores_the_stop_is_killed_and_the_log_says_why_at_once(self):
         # PIT ignores SIGTERM here, so the part waits out the grace and kills it. The log says the part is stopping as
         # it stops, not only when the part ends: a job watched live, or cut off, still shows it.
@@ -513,7 +681,7 @@ class Setup(unittest.TestCase):
         said = " ".join(out.getvalue().split())
         for option in ("--failing FAILING where to write the tests that failed before any change",
                        "--stop-after MINUTES stop PIT after this long and list what it got to",
-                       "--unfinished UNFINISHED where to say the part stopped at its time limit; empty when it ended"):
+                       "--unfinished UNFINISHED where to say if the part timed out or failed (empty when it finished)"):
             self.assertIn(option, said)
 
 

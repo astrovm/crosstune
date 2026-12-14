@@ -120,6 +120,10 @@ jobs:
       - name: Check the pull request finished its part
         if: github.event_name == 'pull_request'
         run: |
+          if [ ! -f "$RUNNER_TEMP/lived.txt" ]; then
+            echo "Missing $RUNNER_TEMP/lived.txt. Check the part's log." >&2
+            exit 1
+          fi
           for file in "$RUNNER_TEMP/failing.txt" "$RUNNER_TEMP/unfinished.txt"; do
             if [[ ! -f "$file" || -s "$file" ]]; then
               echo "Missing or nonempty $file. Check the part's log." >&2
@@ -182,29 +186,36 @@ jobs:
           for part in $(jq -r '.[]' <<< "$PARTS"); do
             mapfile -t files < <(find "results/mutants-part-$part" -type f -name lived.txt 2>/dev/null)
             mapfile -t failing < <(find "results/mutants-part-$part" -type f -name failing.txt 2>/dev/null)
+            mapfile -t stopped < <(find "results/mutants-part-$part" -type f -name unfinished.txt 2>/dev/null)
+            # A missing or duplicate file fails the run. Keep every distinct result we did get, even from a partial upload.
+            # With no files, sort reads its standard input.
+            LC_ALL=C sort -u "${files[@]}" </dev/null > part-lived.txt
+            LC_ALL=C sort -u "${failing[@]}" </dev/null > part-failing.txt
+            LC_ALL=C sort -u "${stopped[@]}" </dev/null > part-stopped.txt
+            cat part-lived.txt >> all-lived.txt
             if [ "${#files[@]}" -ne 1 ] || [ "${#failing[@]}" -ne 1 ]; then
               echo "Part $part has ${#files[@]} lived files and ${#failing[@]} failing files, expected one of each." >&2
-              missing_parts="$missing_parts $part"
-              continue
-            fi
-            cat "${files[0]}" >> all-lived.txt
-            # A part stopped at its time limit lists only what it got to.
-            mapfile -t stopped < <(find "results/mutants-part-$part" -type f -name unfinished.txt 2>/dev/null)
-            if [ "${#stopped[@]}" -ne 1 ]; then
+              if [ -s part-lived.txt ]; then
+                printf '**Incomplete results from part %s.** Only recovered changes are listed. Run this part again.\n\n' "$part" >> unfinished.md
+              else
+                missing_parts="$missing_parts $part"
+              fi
+            elif [ "${#stopped[@]}" -ne 1 ]; then
               echo "**Cannot tell whether part $part finished.** Found ${#stopped[@]} completion files. Run this part again." >> unfinished.md
               echo >> unfinished.md
-            elif [ -s "${stopped[0]}" ]; then
-              printf '**%s**\n\n' "$(cat "${stopped[0]}")" >> unfinished.md
             fi
-            if [ -s "${failing[0]}" ]; then
+            if [ -s part-stopped.txt ]; then
+              printf '**%s**\n\n' "$(cat part-stopped.txt)" >> unfinished.md
+            fi
+            if [ -s part-failing.txt ]; then
               {
                 echo "**Part $part left out tests that failed before any change**, so what only they catch is listed as lived. Its log says why each failed:"
-                sed "s/.*/- \`&\`/" "${failing[0]}"
+                sed "s/.*/- \`&\`/" part-failing.txt
                 echo
               } >> failing.md
             fi
           done
-          lived=$(sort -u all-lived.txt)
+          lived=$(LC_ALL=C sort -u all-lived.txt)
           parts=$(jq -r 'map(tostring) | join(", ")' <<< "$PARTS")
           {
             echo "Parts $parts of 64: [run]($RUN), jobs $JOBS."
