@@ -336,25 +336,25 @@ MainViewModel.kt:373-373 MainViewModel::getUiState$delegate	373	replaced return 
 MetadataParsers.kt:522-522 MetadataParsers::beforeDescription	522	changed conditional boundary	2
 MetadataParsers.kt:753-755 MetadataParsers::beforeItInJapanese	753	changed conditional boundary	1
 MetadataParsers.kt:753-755 MetadataParsers::beforeItInJapanese	755	changed conditional boundary	1
-Milkdrop.kt:147-147 NativeMilkdrop::close	147	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDestroy	1
-Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
-Milkdrop.kt:175-175 NativeMilkdrop$Companion::buffers	175	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
-Milkdrop.kt:178-178 NativeMilkdrop$Companion::nativeBuffers	178	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop$Companion::nativeBuffers	1
-Milkdrop.kt:178-178 NativeMilkdrop$Companion::nativeBuffers	178	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop$Companion::nativeBuffers	1
-Milkdrop.kt:72-72 NativeMilkdrop::open	72	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::open	1
-Milkdrop.kt:80-81 NativeMilkdrop::start	80	negated conditional	1
-Milkdrop.kt:80-81 NativeMilkdrop::start	81	negated conditional	1
-Milkdrop.kt:80-81 NativeMilkdrop::start	81	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::start	1
-Milkdrop.kt:80-81 NativeMilkdrop::start	81	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop::start	1
-Milkdrop.kt:87-87 NativeMilkdrop::size	87	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeResize	1
-Milkdrop.kt:90-90 NativeMilkdrop::show	90	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::show	1
-Milkdrop.kt:90-90 NativeMilkdrop::show	90	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop::show	1
-Milkdrop.kt:909-909 MilkdropView::onVisibilityAggregated	909	removed call to android/view/TextureView::onVisibilityAggregated	1
-Milkdrop.kt:91-91 NativeMilkdrop::hear	91	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeHear	1
-Milkdrop.kt:92-92 NativeMilkdrop::draw	92	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDraw	1
-Milkdrop.kt:937-937 MilkdropBehind::surfaceCreated$lambda$0	937	replaced boolean return with false for com/astrovm/crosstune/MilkdropBehind::surfaceCreated$lambda$0	1
-Milkdrop.kt:937-937 MilkdropBehind::surfaceCreated$lambda$0	937	replaced boolean return with true for com/astrovm/crosstune/MilkdropBehind::surfaceCreated$lambda$0	1
-Milkdrop.kt:956-956 MilkdropBehind::onVisibilityAggregated	956	removed call to android/view/SurfaceView::onVisibilityAggregated	1
+Milkdrop.kt:149-149 NativeMilkdrop::close	149	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDestroy	1
+Milkdrop.kt:177-177 NativeMilkdrop$Companion::buffers	177	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
+Milkdrop.kt:177-177 NativeMilkdrop$Companion::buffers	177	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop$Companion::buffers	1
+Milkdrop.kt:180-180 NativeMilkdrop$Companion::nativeBuffers	180	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop$Companion::nativeBuffers	1
+Milkdrop.kt:180-180 NativeMilkdrop$Companion::nativeBuffers	180	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop$Companion::nativeBuffers	1
+Milkdrop.kt:74-74 NativeMilkdrop::open	74	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::open	1
+Milkdrop.kt:82-83 NativeMilkdrop::start	82	negated conditional	1
+Milkdrop.kt:82-83 NativeMilkdrop::start	83	negated conditional	1
+Milkdrop.kt:82-83 NativeMilkdrop::start	83	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::start	1
+Milkdrop.kt:82-83 NativeMilkdrop::start	83	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop::start	1
+Milkdrop.kt:89-89 NativeMilkdrop::size	89	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeResize	1
+Milkdrop.kt:92-92 NativeMilkdrop::show	92	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::show	1
+Milkdrop.kt:92-92 NativeMilkdrop::show	92	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop::show	1
+Milkdrop.kt:911-911 MilkdropView::onVisibilityAggregated	911	removed call to android/view/TextureView::onVisibilityAggregated	1
+Milkdrop.kt:93-93 NativeMilkdrop::hear	93	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeHear	1
+Milkdrop.kt:94-94 NativeMilkdrop::draw	94	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDraw	1
+Milkdrop.kt:939-939 MilkdropBehind::surfaceCreated$lambda$0	939	replaced boolean return with false for com/astrovm/crosstune/MilkdropBehind::surfaceCreated$lambda$0	1
+Milkdrop.kt:939-939 MilkdropBehind::surfaceCreated$lambda$0	939	replaced boolean return with true for com/astrovm/crosstune/MilkdropBehind::surfaceCreated$lambda$0	1
+Milkdrop.kt:958-958 MilkdropBehind::onVisibilityAggregated	958	removed call to android/view/SurfaceView::onVisibilityAggregated	1
 Motion.kt:100-100 MotionKt::slideAway	100	removed call to androidx/compose/animation/ContentTransform::setTargetContentZIndex	1
 Motion.kt:100-100 MotionKt::slideAway$lambda$0	100	Replaced integer division with multiplication	1
 Motion.kt:100-100 MotionKt::slideAway$lambda$0	100	removed negation	1

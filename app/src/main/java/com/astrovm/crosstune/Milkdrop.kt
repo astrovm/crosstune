@@ -8,7 +8,9 @@ import android.graphics.BitmapFactory
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLConfig
+import android.opengl.EGLDisplay
 import android.opengl.EGLExt
+import android.opengl.EGLSurface
 import android.opengl.GLES20
 import android.opengl.GLES30
 import android.os.SystemClock
@@ -1086,8 +1088,21 @@ internal class GlThread(
         } else {
             EGL14.EGL_NO_SURFACE
         }
-        // Without OpenGL ES 3, or with visuals that fail to start, there are just no visuals.
-        if (window != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, window, window, context)) try {
+        try {
+            // Without OpenGL ES 3, or with visuals that fail to start, there are just no visuals.
+            if (window != EGL14.EGL_NO_SURFACE && EGL14.eglMakeCurrent(display, window, window, context)) {
+                drawFrames(display, window)
+            }
+        } finally {
+            // A wait between frames may be interrupted. Tear down EGL before handing the renderer on.
+            if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
+            if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+            EGL14.eglTerminate(display)
+        }
+    }
+
+    private fun drawFrames(display: EGLDisplay, window: EGLSurface) {
+        try {
             renderer.created()
             while (true) {
                 val size = lock.withLock {
@@ -1114,9 +1129,6 @@ internal class GlThread(
             }
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         }
-        if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
-        if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
-        EGL14.eglTerminate(display)
     }
 }
 
