@@ -40,14 +40,37 @@ internal object ReadingMeanings {
      * 目印, is しるし. A long mark is the vowel it draws out, on either side: ほー is ほう, めえとる めーとる. Besides ー, the
      * marks 〜 ～ ~ ‐ − － ― and ｰ are long marks right after a kana, and nothing else is.
      */
-    fun of(word: Word): List<String>? {
+    fun of(word: Word, line: String = ""): List<String>? {
         val shown = word.reading ?: return null
         val looked = if (word.text == word.lookup) shown else word.lookupKana
         val table = loaded()
-        return listOf(word.text to shown, word.lookup to looked).firstNotNullOfOrNull { (form, reading) ->
+        val glosses = listOf(word.text to shown, word.lookup to looked).firstNotNullOfOrNull { (form, reading) ->
             val readings = table[form]
             if (readings == null || reading == null) null else matching(readings, reading)
+        } ?: return null
+        return inContext(word.text, line, glosses)
+    }
+
+    /**
+     * A line can move one of this reading's meanings up, never add one from another reading.
+     * The tap names the word but not which occurrence, so leave a repeated word alone.
+     * Keep the line here on the phone. Only the glosses go to the translator.
+     */
+    private fun inContext(text: String, line: String, glosses: List<String>): List<String> {
+        if (line.indexOf(text) != line.lastIndexOf(text)) return glosses
+        val before = line.substringBefore(text, "")
+        val first = when (text) {
+            // あの方 read かた is a person. 生まれてこの方 means "all my life".
+            "方" -> if (before in setOf("この", "その", "あの", "どの")) "person" else return glosses
+            "上手" -> when {
+                before.endsWith("より") || before.endsWith("一枚") -> "skillful (in comparisons)"
+                before.endsWith("舞台の") -> "right side of the stage (audience's or camera's POV)"
+                before.endsWith("川の") -> "upper stream"
+                else -> return glosses
+            }
+            else -> return glosses
         }
+        return glosses.sortedByDescending { it == first }
     }
 
     /**

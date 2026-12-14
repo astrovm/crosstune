@@ -302,7 +302,8 @@ def reading_meanings(words):
     """{written: {reading: glosses}} for written forms with two or more common readings that are different JMdict
     entries, different words, 印 いん a seal and 印 しるし a mark: each of its readings with the first gloss of each of
     its first [MEANING_SENSES] senses that hold for both, 日 にち "Sunday; day". A form read one word's ways, or with one
-    common reading, is left out, as 重なる is: a translator gets it right from the form. A pair two entries share takes a
+    common reading, is usually left out, as 重なる is: a translator gets it right from the form. Keep 上手 and
+    一枚上手 for comparisons even though JMdict marks only じょうず common. A pair two entries share takes a
     common one first, then the first listed."""
     best = {}
     for order, entry in enumerate(words):
@@ -332,7 +333,7 @@ def reading_meanings(words):
         found[written][reading] = picked
     return {written: {reading: glosses for reading, (_, _, glosses) in sorted(readings.items())}
             for written, readings in sorted(found.items())
-            if len({order for common, order, _ in readings.values() if common}) > 1}
+            if written in {"上手", "一枚上手"} or len({order for common, order, _ in readings.values() if common}) > 1}
 
 
 def meanings_header(date, version):
@@ -340,9 +341,9 @@ def meanings_header(date, version):
     return [f"# JMdict {date}, by the Electronic Dictionary Research and Development Group, {JMDICT_URL}",
             f"# through jmdict-simplified {version}. Licensed under CC BY-SA 4.0, {CC_BY_SA_URL}",
             f"# as the Group's licence asks, {EDRDG_LICENCE_URL}",
-            "# Changed: only written forms with two or more common readings that are different words, each reading with",
-            f"# the first gloss of each of its first {MEANING_SENSES} senses, tab-separated. A few lone nouns have an added",
-            "# article to keep a translator from reading them as verbs. For a word's meaning by the reading shown.",
+            "# Changed: written forms with two or more common readings that are different words, plus 上手 and",
+            f"# 一枚上手 for comparisons. Each reading has the first gloss of each of its first {MEANING_SENSES} senses,",
+            "# tab-separated. A few lone nouns have an added article to keep a translator from reading them as verbs.",
             "# Made by scripts/readingsaudit/readingsaudit.py oldkana."]
 
 

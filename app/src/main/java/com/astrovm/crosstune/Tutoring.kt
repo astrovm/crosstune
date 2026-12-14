@@ -51,7 +51,7 @@ internal class Tutoring(
                 uiState = uiState.copy(word = WordMeaning(word, inLine.meaning, type = inLine.type))
                 return@launchKept
             }
-            val byReading = meaningAsRead(translator, word, language)
+            val byReading = meaningAsRead(translator, word, language, line.orEmpty())
             if (byReading != null) {
                 uiState = uiState.copy(word = byReading)
                 return@launchKept
@@ -69,11 +69,11 @@ internal class Tutoring(
      * しるし is a mark, which a translator given 印 alone takes for a print. JMdict's meaning in English is what's
      * translated then. Null for a word that reads one way, and in Japanese, where the word is its own meaning.
      */
-    private suspend fun meaningAsRead(translator: Translator, word: Word, language: String): WordMeaning? {
+    private suspend fun meaningAsRead(translator: Translator, word: Word, language: String, line: String): WordMeaning? {
         val tongue = Locale.forLanguageTag(language).language
         // In Japanese the word is its own meaning, and a word with no reading has none to go by: neither reads the table.
         if (tongue == JAPANESE || word.reading == null) return null
-        val glosses = withContext(Dispatchers.Default) { ReadingMeanings.of(word) } ?: return null
+        val glosses = withContext(Dispatchers.Default) { ReadingMeanings.of(word, line) } ?: return null
         val english = glosses.joinToString("; ")
         val translated = if (tongue == ENGLISH) listOf(null) else translator.translate(listOf(glosses.joinToString(", ")), language)
         val meaning = translated?.let { it.firstOrNull()?.let(ReadingMeanings::withoutRepeats) ?: english }
