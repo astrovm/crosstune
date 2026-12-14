@@ -3725,7 +3725,7 @@ internal fun WordCard(
                         Text(it, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.alignByBaseline())
                     }
                 }
-                ReadingFlag(onWrongReading, shown.isNotEmpty(), flag)
+                if (onWrongReading != null && shown.isNotEmpty()) ReadingFlag(onWrongReading, flag)
             }
             // The lyric keeps its old spelling; the card says how it's written today.
             word.modern?.let { Text(stringResource(R.string.lyrics_word_modern, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -3747,17 +3747,16 @@ internal fun WordCard(
     }
 }
 
-/** A flag in the card's corner when [onWrongReading] is set and the word [hasReading] to mark. */
+/** A flag in the card's corner for the reading the word shows. */
 @Composable
-private fun ReadingFlag(onWrongReading: (() -> Unit)?, hasReading: Boolean, flag: RemoteTarget?) {
-    if (onWrongReading != null && hasReading) {
-        IconButton(
-            onClick = onWrongReading,
-            // Its edge where the card's words end, rather than the touch target's.
-            modifier = Modifier.offset(x = 12.dp, y = (-8).dp).then(flag?.let { Modifier.remoteTarget(it) } ?: Modifier)
-        ) {
-            AppIcon(R.drawable.ic_flag, contentDescription = stringResource(R.string.reading_wrong), modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+@NonRestartableComposable
+private fun ReadingFlag(onWrongReading: () -> Unit, flag: RemoteTarget?) {
+    IconButton(
+        onClick = onWrongReading,
+        // Put the icon's edge where the card's words end.
+        modifier = Modifier.offset(x = 12.dp, y = (-8).dp).then(flag?.let { Modifier.remoteTarget(it) } ?: Modifier)
+    ) {
+        AppIcon(R.drawable.ic_flag, contentDescription = stringResource(R.string.reading_wrong), modifier = Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

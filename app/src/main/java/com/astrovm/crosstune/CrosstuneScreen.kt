@@ -570,22 +570,22 @@ private class WordsAndPlayer(val words: ScreenActions, val playerBack: () -> Uni
 @Composable
 private fun rememberWordsAndPlayer(actions: ScreenActions, focuses: ScreenFocuses, fromWords: MutableState<Boolean>, tv: Boolean): WordsAndPlayer {
     // The words' song on a TV opens their player on its main button, whatever the remote was on the last time a player showed.
-    val wordsToPlayer = remember(actions) {
+    val wordsToPlayer = if (tv) remember(actions) {
         actions.copy(onLyricsToPlayer = {
             fromWords.value = true
             focuses.of(Screen.PLAYER).goBackTo(MAIN_FOCUS)
             actions.onLyricsToPlayer()
         })
-    }
+    } else actions
     // Back up to the words, the remote lands on the song that opened the player. Said now, as the words were gone, song and all, by
     // the time the screen turned to the player, so nothing of theirs was noted as the remote's then.
-    val upToWords = remember(actions) {
+    val playerBack = if (fromWords.value) remember(actions) {
         {
             focuses.of(Screen.LYRICS).goBackTo(LYRICS_SONG_TAG)
             actions.onPlayerLyrics()
         }
-    }
-    return WordsAndPlayer(if (tv) wordsToPlayer else actions, if (fromWords.value) upToWords else actions.onClosePlayer)
+    } else actions.onClosePlayer
+    return WordsAndPlayer(wordsToPlayer, playerBack)
 }
 
 /** What's shown, and so what Back goes back to, without what it closes. */
