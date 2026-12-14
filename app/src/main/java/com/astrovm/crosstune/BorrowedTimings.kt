@@ -72,8 +72,8 @@ internal object BorrowedTimings {
         if (a.isEmpty() || b.isEmpty()) return null
         val starts = sounds.runningFold(0) { at, sound -> at + sound.length }
         val otherStarts = otherSounds.runningFold(0) { at, sound -> at + sound.length }
-        // Where in the words each letter of the other copy lines up, where it does.
         val matchedAt = lineUp(a, b) ?: return null
+        // Matches advance through the words. Keep only the ones that also advance in time.
         val anchors = mutableListOf<Pair<Int, Long>>()
         var good = 0
         other.indices.forEach { line ->
@@ -84,15 +84,15 @@ internal object BorrowedTimings {
             if (matched < (to - from) * GOOD_LINE) return@forEach
             good++
             val first = (from until to).first { matchedAt[it] >= 0 }
-            anchors += matchedAt[first] to other[line].timeMs
+            val time = other[line].timeMs
+            if (anchors.isEmpty() || time > anchors.last().second) anchors += matchedAt[first] to time
         }
-        if (good < other.count { it.text.isNotBlank() } * GOOD_LINES) return null
-        // Each later than the last in time; in the words they always are, as the lines up are in order.
-        val kept = anchors.fold(mutableListOf<Pair<Int, Long>>()) { kept, anchor ->
-            kept.also { if (it.isEmpty() || anchor.second > it.last().second) it += anchor }
+        if (good < other.count { it.text.isNotBlank() } * GOOD_LINES || anchors.size < 2) return null
+        val exact = anchors.toMap()
+        return lines.mapIndexed { index, text ->
+            val at = starts[index]
+            LyricLine(exact[at] ?: timeAt(at, anchors), text)
         }
-        if (kept.size < 2) return null
-        return lines.mapIndexed { index, text -> LyricLine(timeAt(starts[index], kept), text) }
     }
 
     /** Whether [borrowed] times are within [withinMs] of [rough] ones on the middle line, as for the same take of the song. */
@@ -102,7 +102,7 @@ internal object BorrowedTimings {
         return apart[apart.size / 2] <= withinMs
     }
 
-    /** The time at letter [at] of the words, between the [anchors] around it, or as far on from the nearest. */
+    /** The time at a letter [at] with no cue of its own, between the [anchors] around it or as far on from the nearest. */
     private fun timeAt(at: Int, anchors: List<Pair<Int, Long>>): Long {
         val (firstAt, firstTime) = anchors.first()
         val (lastAt, lastTime) = anchors.last()
