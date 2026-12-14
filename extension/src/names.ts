@@ -2,7 +2,7 @@
 // same two names are the same song here and there. Left out: what only the app's fallbacks need
 // (loose matching for queues, kanji, names in another script, covers).
 
-import { videoCaptionWord } from "./captions.ts";
+import { videoCaptionWord, WORD_LETTER } from "./captions.ts";
 import { str } from "./json.ts";
 
 const leadingArticle = /^the\s+/i;
@@ -21,8 +21,17 @@ const wordSplit = /[^a-z0-9]+/;
 /** "Zion and Lennox" and "Zion & Lennox" are two names, whichever language says so. */
 const conjunction = /\s+(?:and|y|und|et)\s+/i;
 
+// A letter in another script still belongs to the word, as in "Giftを".
+const GUEST_WORD = `(?:feat|ft|featuring)(?!${WORD_LETTER})`;
+const guestMarkers = new RegExp(GUEST_WORD, "giu");
+const guestAtStart = new RegExp(`^${GUEST_WORD}`, "iu");
+
 /** A guest credited in the title, as "(feat. Emel)", which some services leave out. */
-const featuring = /\s*[(（\[［【〔]\s*(?:feat|ft|featuring)\b[^()（）\[\]［］【】〔〕]*[)）\]］】〕](?!\p{M})|(?<![\p{Nd}\s])\s+(?:feat|ft|featuring)\.?\s+([^()（）\[\]［］【】〔〕]*?)(?=\s*[(（\[［【〔]|$)/giu;
+const featuring = new RegExp(
+  String.raw`\s*[(（\[［【〔]\s*${GUEST_WORD}[^()（）\[\]［］【】〔〕]*[)）\]］】〕](?!\p{M})` +
+    String.raw`|(?<![\p{Nd}\s])\s+(?:feat|ft|featuring)\.?\s+([^()（）\[\]［］【】〔〕]*?)(?=\s*[(（\[［【〔]|$)`,
+  "giu",
+);
 
 const EDITION_WORDS = String.raw`original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)`;
 /** The song a film or show opens, ends or plays it in, or its soundtrack. */
@@ -408,8 +417,8 @@ function withoutGuestsIn(title: string, keepSubtitle: boolean, reading: GuestRea
   return kept + title.slice(from);
 }
 
-/** A letter that isn't a plain one, "𝐟", "ｆ" or "é", and the wide full stop, "．". */
-const NOT_PLAIN = /(?![a-z])[\p{L}．]/giu;
+/** Letters such as "𝐟", "ｆ" or "é" and the three characters NFKC reads as a single full stop. */
+const NOT_PLAIN = /(?![a-z])[\p{L}．﹒․]/giu;
 
 interface PlainLetters {
   letters: string;
@@ -454,7 +463,7 @@ function markedOtherwise(read: string, at: number, notPlain: ReadonlySet<number>
  */
 function marksGuestWide(title: string): boolean {
   const { letters, notPlain } = plainLetters(title);
-  return [...letters.matchAll(/(?:feat|ft|featuring)\b/gi)].some((marker) => markedOtherwise(letters, marker.index, notPlain));
+  return [...letters.matchAll(guestMarkers)].some((marker) => markedOtherwise(letters, marker.index, notPlain));
 }
 
 /** [title] without each guest read in plain letters, one inside another too, or all of [title] if that leaves none of it. */
@@ -505,7 +514,7 @@ function opensGuest(read: string, from: number): boolean {
   let at = from;
   // Past the end there's no letter, "", and so no space.
   while (space.test(read.charAt(at))) at++;
-  return /^(?:feat|ft|featuring)\b/i.test(read.slice(at, at + LONGEST_WORD));
+  return guestAtStart.test(read.slice(at, at + LONGEST_WORD));
 }
 
 /** The most letters [opensGuest] reads: "featuring" and the one after it. */

@@ -9,7 +9,7 @@ export const trailingVideoNoiseRegex = /\s*(?:[|\-–]\s*)?\b(?:official\s+(?:mu
  * A letter of a word as a phone's `\w` reads one, and where a `\b` finds a word's edge: a letter of any script, a
  * digit, a mark. JavaScript's own read ASCII letters only, so "Official髭男dism" would have a word "Official" in it.
  */
-const WORD_LETTER = String.raw`[\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\u200c\u200d]`;
+export const WORD_LETTER = String.raw`[\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\u200c\u200d]`;
 const WORD_EDGE = `(?:(?<=${WORD_LETTER})(?!${WORD_LETTER})|(?<!${WORD_LETTER})(?=${WORD_LETTER}))`;
 
 /** [pattern] with its word edges and word letters read as the app's are on a phone. */
