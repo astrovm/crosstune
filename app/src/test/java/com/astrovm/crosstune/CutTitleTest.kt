@@ -177,7 +177,7 @@ class CutTitleTest {
         return cut.steps
     }
 
-    /** Main's loop, keeping a recording after a guest. Its patterns read the whole title again on each pass. */
+    /** Main's loop, keeping subtitles after a guest. Its patterns read the whole title again on each pass. */
     private object MainLoop {
         private val featuring = phoneRegex(
             """\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]|(?<!\d)\s+(?:feat\.?|ft\.?|featuring)\s+([^()\[\]]*?)(?=\s*[(\[]|$)""",
@@ -201,9 +201,11 @@ class CutTitleTest {
                 val match = featuring.find(title, from) ?: break
                 append(title, from, match.range.first)
                 val guest = match.groupValues[1]
-                val start = dash.find(guest)?.range?.first
-                val kept = if (start != null && Takes.takesInTags(guest).isNotEmpty()) guest.length - start else 0
-                from = match.range.last + 1 - kept
+                val suffix = dash.find(guest)?.let { guest.substring(it.range.first) }.orEmpty()
+                from = match.range.last + 1
+                // A plain edition followed by a bracket goes with the guest, e.g. "ft. X - Remastered (Live)".
+                val plainEdition = editionTag.matches(suffix.replace('—', '-')) && SongNames.words(suffix).none { it in otherRecording }
+                if (!plainEdition || title.drop(from).isBlank()) from -= suffix.length
             }
             append(title, from, title.length)
         }
