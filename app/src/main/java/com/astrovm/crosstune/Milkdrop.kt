@@ -1033,15 +1033,17 @@ internal class GlThread(
 
     override fun run() {
         try {
-            // One thread draws [renderer] at a time. A view given a new surface before the last one's thread is done
-            // with its frame waits for that thread to stop the visuals, rather than having it stop the new ones.
+            // The previous surface must stop its visuals before this one starts using the same renderer.
             if (takeTurn()) drawInTurn()
+        } catch (_: InterruptedException) {
+            // An interrupt can end either wait. Preserve it when we release the surface.
+            interrupt()
         } finally {
             release()
         }
     }
 
-    /** Waits till no other thread draws [renderer]; told to finish first, it lets its surface go without starting it. */
+    /** A surface removed before its turn can go away without opening the visuals. */
     private fun takeTurn() = lock.withLock {
         while (!done && renderer.drawing) changed.await()
         if (!done) renderer.drawing = true
