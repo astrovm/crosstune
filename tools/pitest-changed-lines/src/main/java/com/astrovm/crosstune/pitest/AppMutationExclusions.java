@@ -88,15 +88,15 @@ final class AppMutationExclusions {
         place("Chords.kt", "ChordSheets", "letterAt", 412, 414, "val nearer = distance < bestDistance - JTOTAL_TIE_DISTANCE", "if (nearer || (tied && start > bestStart + JTOTAL_TIE_DISTAN", "02ecc0e686d2"),
         place("Chords.kt", "ChordSheets$Letters", "key", 933, "val plain = if (letter in '！'..'～') letter - 0xFEE0 else let", "6fc981bec7f8"),
         place("ClipboardTileService.kt", "ClipboardTileService", "onClick", 19, "super.onClick()", "0cb1f1d49072"),
-        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda_1205451222$lambda$0", 2720, "AppIcon(R.drawable.ic_play, contentDescription = null, modif", "49395f6a016f"),
-        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda_603765026$lambda$0", 1784, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "60223f21cd85"),
-        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda__1712586204$lambda$0", 2808, "leadingIcon = { Box(Modifier.size(32.dp), contentAlignment =", "8029f0bd81e5"),
-        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda__521640490$lambda$0", 2562, "leadingIcon = { AppIcon(R.drawable.ic_search, contentDescrip", "8ac88ee9f4a0"),
-        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "DestinationPicker$lambda$1", 2889, "Box(Modifier.size(32.dp), contentAlignment = Alignment.Cente", "c5a37278832b"),
-        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "ErrorCard$lambda$1", 1856, "AppIcon(R.drawable.ic_error, contentDescription = null, modi", "7a80dacbfa4c"),
-        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "Handoff$lambda$0$0$1", 1507, "AppLogo(size = 64.dp)", "bec43148a84a"),
-        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "NoticeStrip$lambda$0", 1560, "AppIcon(R.drawable.ic_info, contentDescription = null, modif", "b902f27b39b3"),
-        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "ResultMissingBanner$lambda$0", 2056, "Box(", "3b60ef5c0eae"),
+        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda_1205451222$lambda$0", 2728, "AppIcon(R.drawable.ic_play, contentDescription = null, modif", "49395f6a016f"),
+        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda_603765026$lambda$0", 1792, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "60223f21cd85"),
+        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda__1712586204$lambda$0", 2816, "leadingIcon = { Box(Modifier.size(32.dp), contentAlignment =", "8029f0bd81e5"),
+        place("CrosstuneScreen.kt", "ComposableSingletons$CrosstuneScreenKt", "lambda__521640490$lambda$0", 2570, "leadingIcon = { AppIcon(R.drawable.ic_search, contentDescrip", "8ac88ee9f4a0"),
+        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "DestinationPicker$lambda$1", 2897, "Box(Modifier.size(32.dp), contentAlignment = Alignment.Cente", "c5a37278832b"),
+        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "ErrorCard$lambda$1", 1864, "AppIcon(R.drawable.ic_error, contentDescription = null, modi", "7a80dacbfa4c"),
+        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "Handoff$lambda$0$0$1", 1515, "AppLogo(size = 64.dp)", "bec43148a84a"),
+        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "NoticeStrip$lambda$0", 1568, "AppIcon(R.drawable.ic_info, contentDescription = null, modif", "b902f27b39b3"),
+        place("CrosstuneScreen.kt", "CrosstuneScreenKt", "ResultMissingBanner$lambda$0", 2064, "Box(", "3b60ef5c0eae"),
         place("CrosstuneScreen.kt", "ScreenActions", "_init_$lambda$37", 263, "val onAddCustom: (String, String) -> Boolean = { _, _ -> fal", "47499b9ded38"),
         place("CrosstuneScreen.kt", "ScreenActions", "_init_$lambda$39", 265, "val onFrontendInstanceChange: (Frontend, String) -> Boolean ", "f9f239a99d90"),
         place("CrosstuneWidget.kt", "CrosstuneWidgetKt", "WidgetContent$lambda$0$0", 310, "Spacer(GlanceModifier.width(10.dp))", "59cfdb06984c"),
@@ -330,9 +330,9 @@ final class AppMutationExclusions {
         place("SungTiming.kt", "SungTiming", "distinctWordStarts$app", 452, "pieces.filter { it.text == word.text && it.text.length > 1 &", "c648af6c954a"),
         place("SungTiming.kt", "SungTiming", "found", 466, "for (i in 1..n) for (j in 1..m) {", "46d29b2ff7a9"),
         place("SungTiming.kt", "SungTiming", "foundAgainInstead", 225, "other.heardAgain && if (other.line == placed.line) elsewhere", "0fc2e05dd2fe"),
-        place("SungTiming.kt", "SungTiming", "likeness", 667, 670, "for (i in 1..heard.length) {", "for (j in 1..written.length) {", "5dfff7bfd99c"),
+        place("SungTiming.kt", "SungTiming", "likeness", 683, 686, "for (i in 1..heard.length) {", "for (j in 1..written.length) {", "5dfff7bfd99c"),
         place("SungTiming.kt", "SungTiming", "starting", 269, 274, "for (line in lines - 2 downTo 0) {", "if (sorted[k].line >= line) continue", "ab3dbbede3e5"),
-        place("SungTiming.kt", "SungTiming", "traced", 515, 516, "abs(best[i][j] - best[i - 1][j - 1] - score[i - 1][j - 1]) <", "abs(best[i][j] - best[i - 1][j] + SKIP_HEARD) < 1e-9 -> i--", "653121cdf818"),
+        place("SungTiming.kt", "SungTiming", "traced", 516, 517, "abs(best[i][j] - best[i - 1][j - 1] - score[i - 1][j - 1]) <", "abs(best[i][j] - best[i - 1][j] + SKIP_HEARD) < 1e-9 -> i--", "653121cdf818"),
         place("SungTiming.kt", "SungTiming$ChainScores", "better", 371, "a >= 0 && (b < 0 || weights[a] > weights[b] || weights[a] ==", "be347e516493"),
         place("SungWords.kt", "SingingListener", "hear", 183, "val (file, heard) = recording.use {", "194007e43981"),
         place("Tutoring.kt", "Tutoring", "explainSong", 186, "songExplanationJob?.cancel()", "9770e5b9ad11")
@@ -630,7 +630,7 @@ final class AppMutationExclusions {
                 // With one word heard or written no two pairs line up, and a line needs two, so found's loops may skip it.
                 case "found" -> line == 466;
                 // Words likeness compares have two letters at least.
-                case "likeness" -> line == 667 || line == 670;
+                case "likeness" -> line == 683 || line == 686;
                 // Another line than this one is before it or after it, never at it.
                 case "foundAgainInstead" -> line == 225 && index == 84;
                 // A pass at line -1 finds nothing there, and every candidate is past it. A candidate's place at its own
@@ -640,7 +640,7 @@ final class AppMutationExclusions {
                 case "distinctWordStarts$app" -> line == 452 && index == 294;
                 // Each score is -1 or at least 0.2, and a skip is 0.5, so a difference near 1e-9 is of two doubles of at
                 // least 0.125, which is a multiple of 2^-55. 1e-9 as a double isn't, so it's never exactly the limit.
-                case "traced" -> line == 515 || line == 516;
+                case "traced" -> line == 516 || line == 517;
                 default -> false;
             };
             default -> false;

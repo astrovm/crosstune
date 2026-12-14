@@ -1344,14 +1344,14 @@ internal class LyricsFinder(
         val covered = SongNames.coverOf(cover.title)
         covered?.artist?.let { return it }
         val title = if (covered == null) cover.title else covered.title
-        val first = firstSinger(title, cover.artist, tie) ?: return null
+        val first = firstSinger(title, cover, tie) ?: return null
         val saysSo = covered != null
-        return first.artist.takeIf { (saysSo && first.farAhead) || ((saysSo || first.farAhead) && writtenBySame(cover, first.id)) }
+        return first.artist.takeIf { (saysSo && first.farAhead) || ((saysSo || first.farAhead) && writtenBySame(cover, first.id, tie)) }
     }
 
     /** Whether Apple credits [cover], as the iTunes Store has it, and the store's song [id] to a writer in common. */
-    private suspend fun writtenBySame(cover: MusicMetadata, id: Long): Boolean {
-        val own = inStore(cover)?.id ?: return false
+    private suspend fun writtenBySame(cover: MusicMetadata, id: Long, tie: ArtistTie): Boolean {
+        val own = inStore(cover, tie)?.id ?: return false
         val theirs = writersOf(id).takeIf { it.isNotEmpty() } ?: return false
         return writersOf(own).any { it in theirs }
     }
@@ -1368,7 +1368,7 @@ internal class LyricsFinder(
      * Being many times more than anyone else's says it's theirs by itself: a famous song's covers are
      * many, but by as many singers. A name many songs share, as "Hello", has no one [FirstSinger.farAhead].
      */
-    private suspend fun firstSinger(song: String, cover: String, tie: ArtistTie): FirstSinger? = answeredOr(null) {
+    private suspend fun firstSinger(song: String, cover: MusicMetadata, tie: ArtistTie): FirstSinger? = answeredOr(null) {
         val search = ITUNES_SEARCH_URL.toHttpUrl().newBuilder()
             .addQueryParameter("term", song)
             .addQueryParameter("country", "us")
@@ -1378,10 +1378,13 @@ internal class LyricsFinder(
         val results = (parse(search.toString()) as? JSONObject)?.optJSONArray("results").objects()
         // A namesake singing this very song rules out a guess from albums, even though
         // the shared name keeps that singer out of the search for the original.
-        tie.checkRivals(results.filter { sameTitle(it.optString("trackName"), song) })
+        tie.checkRivals(results.filter {
+            val title = it.optString("trackName")
+            sameTitle(title, song) || (song != cover.title && sameTitle(title, cover.title))
+        })
         val songs = results.filter {
             val artist = it.optString("artistName")
-            SongNames.same(SongNames.bareTitle(it.optString("trackName")), song) && artist.isNotBlank() && !SongNames.sameArtist(artist, cover)
+            SongNames.same(SongNames.bareTitle(it.optString("trackName")), song) && artist.isNotBlank() && !SongNames.sameArtist(artist, cover.artist)
         }
         val singers = songs.groupBy { it.optString("artistName") }.entries.sortedByDescending { it.value.size }
         val next = singers.getOrNull(1)?.value?.size ?: 0

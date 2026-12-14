@@ -104,7 +104,7 @@ internal object SungTiming {
         val end = written.last().written + written.last().text.length
         // Before the end, an unplaced copy may simply not have been sung yet. A guessed length can't say the song ended.
         val oneCompletePlay = knownLength && heard.isNotEmpty() && heardOnePlay(heard, lengthMs)
-        val phrases = stretches.map { sung(it.words, it.fromMs, it.toMs) }
+        val phrases = stretches.map { sung(it.words, it.fromMs, it.toMs).phrases }
         val candidates = byLine.flatMap { (line, pieces) ->
             // The song's end bounds the last chorus just as the next heard line bounds an earlier one.
             val latest = lengthMs - (end - pieces.first().written) * FAST_LETTER_MS
@@ -398,7 +398,7 @@ internal object SungTiming {
             val to = firstLetters.getValue(b.line)
             val put = between.map { line -> Placed(line, a.ms + (b.ms - a.ms) * (firstLetters.getValue(line) - from) / (to - from), 0.0, 0, HeardAt(1, 0)..HeardAt(0, 0), written.getValue(line).first().written) }
             // Heard in no one while from one to the other, no voice says anything is sung between.
-            val wordsHeard = heard.flatMap { sung(it.words, it.fromMs, it.toMs).flatten() }
+            val wordsHeard = heard.flatMap { sung(it.words, it.fromMs, it.toMs).words }
             val fills = if (b.ms - a.ms > FILL_MS) farFills(put, a, b, written, wordsHeard)
                 else nearFills(put, a, b, written, wordsHeard)
             // Use the chain's minimum pace too. Conflicting words do not say which fill is right; keep neither.
@@ -494,7 +494,8 @@ internal object SungTiming {
      */
     private fun withOpening(heard: List<HeardPiece>, pieces: List<Written>, score: Array<DoubleArray>, first: Pair<Int, Int>, match: Found): Found? {
         val (h, w) = first
-        if (heard[h].letterMs == null || heard[h].within != 0 || w < MIN_WORDS || !pieces.first().unique) return null
+        if (heard[h].letterMs == null || heard[h].within != 0) return null
+        if (w < MIN_WORDS || !pieces.first().unique) return null
         val start = (h - 1 downTo 0).firstOrNull { heard[it].within == 0 } ?: return null
         if (heard[start].opening || heard[start].letterMs == null) return null
         val prefix = (0 until MIN_WORDS).map { start + it to it }
@@ -612,25 +613,16 @@ internal object SungTiming {
     }
 
     /** The model can mark the accompaniment between two sung words, even bracketing each word with notes. */
-    private fun sung(words: List<Pair<String, Long>>, fromMs: Long, toMs: Long): List<List<HeardPiece>> {
+    private fun sung(words: List<Pair<String, Long>>, fromMs: Long, toMs: Long): HeardSections {
         var told = false
         var rest: Long? = null
         var previousLetterMs: Long? = null
-        val sections = mutableListOf<MutableList<HeardPiece>>()
+        val sections = HeardSections()
         var section = mutableListOf<HeardPiece>()
         var afterShortCue = false
-        fun finishSection() {
-            // A match can skip words next to a cue. Check the whole phrase on each side
-            // so only words with their own times can bridge a short rest.
-            if (afterShortCue && separatelyTimed(section) && separatelyTimed(sections.last())) {
-                sections.last().addAll(section)
-            } else {
-                sections += section
-            }
-        }
         words.forEachIndexed { index, (text, ms) ->
             val sound = told || text.startsWith('[') || text.startsWith('(')
-            told = sound && !text.endsWith(']') && !text.endsWith(')')
+            told = sound && !text.endsSound()
             if (sound || text == "♪") {
                 if (rest == null) rest = ms
                 previousLetterMs = null
@@ -646,18 +638,42 @@ internal object SungTiming {
             if (heard.isEmpty()) return@forEachIndexed
             val since = rest
             if (since != null && section.isNotEmpty()) {
-                finishSection()
+                sections.add(section, afterShortCue)
                 section = mutableListOf()
                 afterShortCue = ms - since < MUSIC_BREAK_MS
             }
             rest = null
             section.addAll(heard)
         }
-        if (section.isNotEmpty()) finishSection()
+        if (section.isNotEmpty()) sections.add(section, afterShortCue)
         return sections
     }
 
-    private fun separatelyTimed(phrase: List<HeardPiece>) = phrase.none { it.letterMs != null }
+    private fun String.endsSound() = endsWith(']') || endsWith(')')
+
+    private class HeardSections {
+        // Fills count each word once, even when matching can try it on either side of a cue.
+        val words = mutableListOf<HeardPiece>()
+        val phrases = mutableListOf<List<HeardPiece>>()
+
+        fun add(section: List<HeardPiece>, afterShortCue: Boolean) {
+            words.addAll(section)
+            if (afterShortCue && joined(section)) return
+            phrases += section
+        }
+
+        // Only words with their own times can continue across a short cue. Keep a whole
+        // phrase available on its own side when it also contains spread syllables.
+        private fun joined(section: List<HeardPiece>): Boolean {
+            val previous = phrases.last()
+            val before = previous.takeLastWhile { it.letterMs == null }
+            val after = section.takeWhile { it.letterMs == null }
+            if (before.isEmpty() || after.isEmpty()) return false
+            if (before.size == previous.size) phrases.removeAt(phrases.lastIndex)
+            phrases += before + after
+            return after.size == section.size
+        }
+    }
 
     /** How alike a word heard and one written sound: 1 the same, 0 nothing alike, by the letters one needs changed to make the other. */
     private fun likeness(heard: String, written: String): Double {

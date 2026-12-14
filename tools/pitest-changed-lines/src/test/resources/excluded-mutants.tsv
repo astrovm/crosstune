@@ -98,17 +98,17 @@ Chords.kt:412-414 ChordSheets::letterAt	414	changed conditional boundary	1
 Chords.kt:883-883 ChordSheets::estimatedOffsets	883	changed conditional boundary	1
 Chords.kt:933-933 ChordSheets$Letters::key	933	changed conditional boundary	2
 ClipboardTileService.kt:19-19 ClipboardTileService::onClick	19	removed call to android/service/quicksettings/TileService::onClick	1
-CrosstuneScreen.kt:1507-1507 CrosstuneScreenKt::Handoff$lambda$0$0$1	1507	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
-CrosstuneScreen.kt:1560-1560 CrosstuneScreenKt::NoticeStrip$lambda$0	1560	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1784-1784 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1784	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:1856-1856 CrosstuneScreenKt::ErrorCard$lambda$1	1856	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2056-2056 CrosstuneScreenKt::ResultMissingBanner$lambda$0	2056	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
-CrosstuneScreen.kt:2562-2562 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2562	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2720-2720 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2720	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1515-1515 CrosstuneScreenKt::Handoff$lambda$0$0$1	1515	removed call to com/astrovm/crosstune/ComponentsKt::AppLogo-rAjV9yQ	1
+CrosstuneScreen.kt:1568-1568 CrosstuneScreenKt::NoticeStrip$lambda$0	1568	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1792-1792 ComposableSingletons$CrosstuneScreenKt::lambda_603765026$lambda$0	1792	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:1864-1864 CrosstuneScreenKt::ErrorCard$lambda$1	1864	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2064-2064 CrosstuneScreenKt::ResultMissingBanner$lambda$0	2064	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
+CrosstuneScreen.kt:2570-2570 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2570	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2728-2728 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2728	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:263-263 ScreenActions::_init_$lambda$37	263	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$37	1
 CrosstuneScreen.kt:265-265 ScreenActions::_init_$lambda$39	265	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$39	1
-CrosstuneScreen.kt:2808-2808 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2808	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2889-2889 CrosstuneScreenKt::DestinationPicker$lambda$1	2889	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2816-2816 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2816	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+CrosstuneScreen.kt:2897-2897 CrosstuneScreenKt::DestinationPicker$lambda$1	2897	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneWidget.kt:310-310 CrosstuneWidgetKt::WidgetContent$lambda$0$0	310	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:323-323 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0$0	323	removed call to androidx/glance/layout/SpacerKt::Spacer	1
 CrosstuneWidget.kt:340-348 CrosstuneWidgetKt::WidgetContent$lambda$0$1$0	340	removed call to androidx/glance/layout/SpacerKt::Spacer	1
@@ -516,10 +516,10 @@ SungTiming.kt:371-371 SungTiming$ChainScores::better	371	changed conditional bou
 SungTiming.kt:380-380 SungTiming::backed	380	changed conditional boundary	1
 SungTiming.kt:452-452 SungTiming::distinctWordStarts$app	452	changed conditional boundary	1
 SungTiming.kt:466-466 SungTiming::found	466	changed conditional boundary	2
-SungTiming.kt:515-516 SungTiming::traced	515	changed conditional boundary	1
-SungTiming.kt:515-516 SungTiming::traced	516	changed conditional boundary	1
-SungTiming.kt:667-670 SungTiming::likeness	667	changed conditional boundary	1
-SungTiming.kt:667-670 SungTiming::likeness	670	changed conditional boundary	1
+SungTiming.kt:516-517 SungTiming::traced	516	changed conditional boundary	1
+SungTiming.kt:516-517 SungTiming::traced	517	changed conditional boundary	1
+SungTiming.kt:683-686 SungTiming::likeness	683	changed conditional boundary	1
+SungTiming.kt:683-686 SungTiming::likeness	686	changed conditional boundary	1
 SungTiming.kt:73-73 SpokenWords::plain	73	changed conditional boundary	1
 SungWords.kt:183-183 SingingListener::hear	183	replaced return value with null for com/astrovm/crosstune/SingingListener::hear	2
 Tutoring.kt:186-186 Tutoring::explainSong	186	removed call to kotlinx/coroutines/Job::cancel$default	1
