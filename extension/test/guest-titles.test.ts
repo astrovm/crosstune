@@ -13,6 +13,15 @@ test("a guest marker stops at a word boundary in every script", () => {
   assert.equal(withoutEditionTag("Song ft. A （ftの Artist）"), "Song （ftの Artist）");
 });
 
+test("a styled digit after a guest marker belongs to the same word", () => {
+  assert.equal(withoutFeaturing("Song ft. A （featuring𝟐 Artist）"), "Song");
+  assert.equal(withoutFeaturing("Song (ft² Artist)"), "Song (ft² Artist)");
+  assert.equal(withoutEditionTag("Song (ＦＴ² Artist)"), "Song (ＦＴ² Artist)");
+  // The final edition pass reads the original spelling, where ² is no decimal digit.
+  assert.equal(withoutEditionTag("Song (ft² Artist)"), "Song");
+  assert.equal(withoutFeaturing("Love𝟐 ft. A (feat. B)"), "Love𝟐 ft. A");
+});
+
 test("a word ending in ft beside another script leaves the order of cuts alone", () => {
   for (const name of ["Giftを", "Swiftな", "Song 𝐟𝐞𝐚𝐭な"]) {
     assert.equal(withoutEditionTag(name + " (feat. A (feat. B) - Remastered)"), name + " (feat. A");
