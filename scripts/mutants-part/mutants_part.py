@@ -19,6 +19,7 @@ A broken run still fails after writing any results it could recover.
 """
 import argparse
 import contextlib
+import heapq
 import os
 import re
 import shlex
@@ -51,17 +52,56 @@ def all_lines(sources=SOURCES):
     return lines
 
 
-def part(lines, k, n):
-    """The kth of n parts, 0-based, as equal as whole lines allow."""
+# A Compose function checks its inputs on the line where its body starts. A few such lines
+# can dominate a run. On 29ba629ad, nine held 148 of the 216 changes left in part 0.
+# This is a cost estimate in ordinary lines. A missed header only changes which job runs it.
+HEADER = re.compile(
+    r"(?ms)^[ \t]*(?:@NonRestartableComposable\s+)?@Composable\s+"
+    r"(?:(?:private|internal)\s+)?fun [\w.]+\((.{0,1200}?)\)\s*(?:\{|=\s*\S)"
+)
+KEYS = re.compile(r"\b(?:remember|LaunchedEffect|rememberSaveable)\(([^()]*)\)")
+
+
+def weights(sources):
+    """Give extra weight to Compose input checks and to keys checked during recomposition."""
+    found = {}
+    for file in sources.rglob("*.kt"):
+        name = file.relative_to(sources).as_posix()
+        source = file.read_bytes().decode()
+        last, number = 0, 1
+        for match in HEADER.finditer(source):
+            number += source.count("\n", last, match.end())
+            last = match.end()
+            if "NonRestartableComposable" in match[0]:
+                continue
+            arguments = match[1]
+            found[f"{name}:{number}"] = 62 + 50 * arguments.count(":") + 20 * arguments.count("=")
+        for number, line in enumerate(source.splitlines(), 1):
+            for keys in KEYS.findall(line):
+                key = f"{name}:{number}"
+                found[key] = found.get(key, 0) + 25 * (1 + keys.count(","))
+    return found
+
+
+def part(lines, k, n, extra=None):
+    """The kth of n parts. A week's jobs share that quarter of the lines, heaviest first."""
     if not 0 <= k < n:
         raise ValueError(f"part {k} isn't one of 0 to {n - 1}")
-    # Keep the same quarter each week. Nearby lines often go through the same slow tests, so
-    # deal them to the week's jobs in turn. Three adjacent parts in Settings used all 270 minutes.
     per_week = n // 4 if n % 4 == 0 else 1
     week, slot = divmod(k, per_week)
     start = len(lines) * week * per_week // n
     end = len(lines) * (week + 1) * per_week // n
-    return lines[start + slot : end : per_week]
+    # Ties go to the job with fewer lines, then the lower number. With equal weights
+    # the jobs still take neighbouring lines in turn. Each runner makes the same assignment.
+    costs = extra or {}
+    jobs = [(0, 0, number) for number in range(per_week)]
+    chosen = []
+    for line in sorted(lines[start:end], key=lambda item: -costs.get(item, 0)):
+        cost, count, number = jobs[0]
+        heapq.heapreplace(jobs, (cost + 1 + costs.get(line, 0), count + 1, number))
+        if number == slot:
+            chosen.append(line)
+    return chosen
 
 
 def plugin_lines(file, stopped):
@@ -265,7 +305,7 @@ def main(argv=None):
     parser.add_argument("--unfinished", type=Path, help="where to say if the part timed out or failed (empty when it finished)")
     args = parser.parse_args(argv)
 
-    lines = part(all_lines(SOURCES), args.k, args.n)
+    lines = part(all_lines(SOURCES), args.k, args.n, weights(SOURCES))
     print(f"Part {args.k} of {args.n}: {len(lines)} lines, first {lines[0]}, last {lines[-1]}." if lines else f"Part {args.k} of {args.n} is empty.")
     # The workflow uploads results even on failure. Never upload the previous attempt's files.
     for file in (REPORT, SHAPES, FAILING, args.lived, args.failing, args.unfinished):

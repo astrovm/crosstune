@@ -2,7 +2,7 @@ name: Mutants weekly
 
 # Mutation testing on all of the app's code (scripts/mutants-part/), where the Mutants workflow
 # only does a pull request's changed lines. Each week takes one quarter of the source lines in order.
-# Its 16 jobs take one line each in turn, to share out the work on slow screens.
+# Its 16 jobs share the cost of slow screens by assigning the heaviest Compose lines first.
 # Four weeks cover every Kotlin and Java line once. What lived goes in the open
 # "Missed mutants" issue, for follow-up PRs. It never blocks anything.
 #

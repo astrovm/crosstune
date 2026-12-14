@@ -68,6 +68,70 @@ class Parts(unittest.TestCase):
             with self.assertRaises(ValueError):
                 mutants_part.part(["a"], k, 4)
 
+    def test_the_body_line_carries_the_cost_of_checking_a_composables_inputs(self):
+        with tempfile.TemporaryDirectory() as root:
+            src = Path(root)
+            (src / "ui").mkdir()
+            (src / "ui/A.kt").write_text(
+                "@Composable\ninternal fun Header() {}\n"
+                "@Composable\nprivate fun Row(\n    text: String,\n    onTap: () -> Unit = {},\n) =\n    Header()\n"
+                "@NonRestartableComposable\n@Composable\nfun Small() {}\n"
+                "@Composable\n@NonRestartableComposable\nfun Other() {}\n"
+                "val one = remember(text) { 1 }\n"
+                "LaunchedEffect(a, b) { run() }\n"
+                "rememberSaveable(a) {} + remember(b) {}\n"
+                "@Composable fun Body(text: String) { remember(text) {} }\n"
+            )
+            (src / "A.java").write_text("remember(a, b)\n")
+            (src / "B.kt").write_bytes(b"\n@Composable\nfun Header() {}\n")
+            (src / "C.kt").write_bytes(b"\r\n@Composable\r\nfun Header() {}\r\n")
+            self.assertEqual(mutants_part.weights(src), {
+                "B.kt:3": 62, "C.kt:3": 62,
+                "ui/A.kt:2": 62, "ui/A.kt:8": 182,
+                "ui/A.kt:15": 25, "ui/A.kt:16": 50, "ui/A.kt:17": 50, "ui/A.kt:18": 137,
+            })
+
+    def test_heavy_lines_stay_in_their_week_and_each_gets_the_lightest_job(self):
+        lines = list(range(40))
+        weights = {1: 9, 22: 2, 24: 5, 26: 3, 30: 100}
+        jobs = [mutants_part.part(lines, k, 8, weights) for k in range(8)]
+        # All three costly lines in week 2 used to go to the same part. Two now balance the third.
+        self.assertEqual(jobs[4], [24, 20, 21, 25, 28])
+        self.assertEqual(jobs[5], [26, 22, 23, 27, 29])
+        for week in range(4):
+            self.assertEqual(sorted(jobs[2 * week] + jobs[2 * week + 1]), lines[week * 10 : (week + 1) * 10])
+        self.assertEqual(jobs[0], [1])
+        self.assertEqual(jobs[2], [10, 12, 14, 16, 18])
+        self.assertEqual(jobs[6], [30])
+
+    def test_at_equal_cost_the_job_with_fewer_lines_gets_the_next_one(self):
+        lines = list(range(24))
+        # The first job gets one line costing two, then the other gets two costing one.
+        self.assertEqual(mutants_part.part(lines, 0, 8, {1: 1}), [1, 3, 5])
+        self.assertEqual(mutants_part.part(lines, 1, 8, {1: 1}), [0, 2, 4])
+
+    def test_a_runner_with_an_ascii_locale_counts_non_ascii_headers_too(self):
+        with tempfile.TemporaryDirectory() as root:
+            (Path(root) / "Song.kt").write_text("// 音楽\n@Composable fun Song() {}\n", encoding="utf-8")
+            code = "from pathlib import Path; import mutants_part as m, sys; print(m.weights(Path(sys.argv[1])))"
+            result = subprocess.check_output(
+                [sys.executable, "-c", code, root], cwd=Path(mutants_part.__file__).parent,
+                env={"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}, text=True,
+            )
+            self.assertEqual(result.strip(), "{'Song.kt:2': 62}")
+
+    def test_the_64_jobs_cover_every_line_once_with_unequal_weeks_and_duplicate_costs(self):
+        lines = list(range(801))
+        weights = {k: 62 + 50 * (k % 11) for k in range(1, len(lines), 5)}
+        for week in range(4):
+            jobs = [mutants_part.part(lines, week * 16 + i, 64, weights) for i in range(16)]
+            self.assertEqual(sorted(itertools.chain.from_iterable(jobs)), lines[week * 801 // 4 : (week + 1) * 801 // 4])
+            costs = [sum(1 + weights.get(n, 0) for n in job) for job in jobs]
+            old = [lines[week * 801 // 4 + i : (week + 1) * 801 // 4 : 16] for i in range(16)]
+            previous = [sum(1 + weights.get(n, 0) for n in job) for job in old]
+            self.assertLess(max(costs), max(previous))
+            self.assertEqual(sum(costs), sum(previous))
+
 
 class Lived(unittest.TestCase):
     def test_same_line_mutants_remain_distinct(self):
@@ -230,12 +294,12 @@ class Lived(unittest.TestCase):
 class Run(unittest.TestCase):
     """A whole part, with Gradle as a script that writes what PIT would."""
 
-    def run_part(self, writes_failing, prints="", extra=(), failing=True, part=("0", "1"), size=2):
+    def run_part(self, writes_failing, prints="", extra=(), failing=True, part=("0", "1"), size=2, code=None):
         root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, root, ignore_errors=True)
         sources = root / "src/com/astrovm/crosstune"
         sources.mkdir(parents=True)
-        (sources / "A.kt").write_text("a\n" * size)
+        (sources / "A.kt").write_text("a\n" * size if code is None else code)
         reports = root / "reports"
         script = (
             f"echo \"$@\" > {root}/args\n{prints}"
@@ -280,6 +344,13 @@ class Run(unittest.TestCase):
         self.assertEqual(status, 0)
         self.assertIn("Left out, as it failed before any change: com.astrovm.crosstune.SomeTest.flaky", out.splitlines())
         self.assertFalse((root / "failing.txt").exists())
+
+    def test_two_slow_screens_go_to_different_pit_runs_even_if_they_were_the_same_distance_apart(self):
+        code = "@Composable\nfun One() {}\n@Composable\nfun Two() {}\n" + "a\n" * 12
+        for k, expected in enumerate([[2, 1], [4, 3]]):
+            root, status, _ = self.run_part(writes_failing=True, part=(str(k), "8"), code=code)
+            self.assertEqual(status, 0)
+            self.assertEqual((root / "lines.txt").read_text().splitlines(), [f"com/astrovm/crosstune/A.kt:{i}" for i in expected])
 
     def test_the_log_names_the_ends_of_the_lines_actually_sent_to_pit(self):
         root, status, out = self.run_part(writes_failing=True, part=("4", "8"), size=22)
