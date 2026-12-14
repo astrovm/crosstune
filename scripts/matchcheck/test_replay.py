@@ -227,12 +227,27 @@ class RightIdsTest(unittest.TestCase):
             self.assertEqual(["right"], replay.right_ids(song, [other, row], []), title)
             self.assertEqual([], replay.right_ids(song, [], [other]), title)
         part = dict(song, title="Song (Part 2)")
+        alias = {"trackId": 7, "store": "JP", "title": "歌", "artist": "Singer"}
+        self.assertEqual([], replay.right_ids(dict(part, native=[alias]), [dict(row, name="歌")], []))
         self.assertEqual(["right"], replay.right_ids(part, [dict(row, name="歌 Pt.2 - Song (Part 2)")], []))
         self.assertEqual([], replay.right_ids(part, [dict(row, name="Song (Part 1)")], []))
         self.assertEqual([], replay.right_ids(part, [row], []))
         self.assertEqual(["right"], replay.right_ids(song, [dict(row, name="Apartment 2 - Song")], []))
         named = dict(song, native=[{"store": "JP", "trackId": 7, "title": "歌 Pt.2", "artist": "歌手"}])
         self.assertEqual(["right"], replay.right_ids(named, [dict(row, name="歌 Pt.2 - Song")], []))
+        conflicting = dict(named, title="Song Pt.1")
+        self.assertEqual([], replay.right_ids(conflicting, [dict(row, name="歌 Pt.2")], []))
+
+    def test_a_shared_guest_does_not_identify_the_lead_singer(self):
+        song = {"title": "Song", "artist": "Alpha featuring Bea", "native": []}
+        row = {"id": "right", "name": "Song", "details": ["Alpha, Bea", "Hits", "3:00"]}
+        other = dict(row, id="wrong", details=["Beta feat. Bea", "Hits", "3:00"])
+        self.assertEqual(["right"], replay.right_ids(song, [other, row], []))
+        self.assertEqual([], replay.right_ids(song, [other], []))
+        translated = dict(row, details=["別名 feat. Bea", "Hits", "3:00"])
+        self.assertEqual(["right"], replay.right_ids(song, [translated], []))
+        lead = dict(row, details=["Alpha", "Hits", "3:00"])
+        self.assertEqual(["right"], replay.right_ids(song, [lead], []))
 
     def test_a_fans_lyrics_video_is_wrong_where_the_song_is_there(self):
         self.assertEqual(["3NNhrqHZqlI", "SX_ViT4Ra7k"], replay.right_ids(LEMON, [SONG], [OWN_VIDEO, LYRICS_VIDEO]))

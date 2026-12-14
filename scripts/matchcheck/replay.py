@@ -479,7 +479,9 @@ def right_ids(song, results, videos):
     names = {analyze.normalize(t) for t in titles}
     bare = {analyze.bare(t) for t in titles}
     credits = [song["artist"], *(n["artist"] for n in regional.values())]
-    numbers = [part_numbers(title) for title in titles]
+    # A translation can omit the number. The link itself says which part is wanted.
+    source_numbers = part_numbers(song["title"])
+    numbers = [source_numbers] if source_numbers else [part_numbers(title) for title in titles]
     source_title = title_takes(song["title"])
     source_release = album_takes(song.get("album", ""), song["title"], song.get("artist", ""), release=True) - ({"studio"} if source_title else set())
     source_takes = (source_title | source_release) or {"studio"}
@@ -516,6 +518,14 @@ def right_ids(song, results, videos):
     whole = whole_credit(song["artist"], evidence)
     wanted = {name for credit in credits for name in credited(credit, whole)}
     wanted |= {alias for artist in wanted for alias in ARTIST_ALIASES.get(artist, set())}
+    leads = {name for credit in credits for name in credited(without_guests(credit))}
+    leads |= {alias for artist in leads for alias in ARTIST_ALIASES.get(artist, set())}
+
+    def shares_lead(credit):
+        # As ExactMatcher.sharesLead, a guest alone cannot identify two different leads written in the same script.
+        shared = credited(credit, whole) & wanted
+        other = credited(without_guests(credit))
+        return bool(shared) and (bool(shared & (leads | other)) or not leads_in_one_script(leads, other))
 
     def by_whole(row):
         # As ExactMatcher.byWholeCredit: a credit whose leads are in another script, "リード feat. Guest" for "Lead", may be
@@ -525,7 +535,7 @@ def right_ids(song, results, videos):
 
     # Checked by eye, it's the song, whatever its name says: "(Directors Edit Version)" for "(Director's Edit Version)".
     ids = {r["id"] for r in results if r["id"] and fits_album(r) and as_long(r, song, SONG_LENGTH_MS) and (
-        by_eye(r) or (named(r) and credited(r["details"][0], whole) & wanted and by_whole(r) and not says_another(r)))}
+        by_eye(r) or (named(r) and shares_lead(r["details"][0]) and by_whole(r) and not says_another(r)))}
     # A recording whose album says it is another take does not become right in the videos tab.
     different = {r["id"] for r in results if not fits_album(r)} - ids
     named_only = set()
