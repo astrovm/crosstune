@@ -1419,13 +1419,11 @@ The same 25 songs. These scripts ran outside the repo, on what `untimed` and `pr
 
 ### A Chinese song for the phrase spread (Issue #1386), 2026-12-14
 
-`SpokenWords.phraseLetterMs` spreads a phrase of Han letters too, and no Chinese song was in the set. Now
-我醒著做夢 by Jacky Cheung (Mandarin, `mYKxODIM-Bc`, 243 s) is. Its words came from LRCLIB (7963046, the
-"Wake Up Dreaming" album, 243 s, traditional characters), one of the sources the app looks in, as `set` runs
-the app's search through Gradle. Truth is whisper medium's, on the voice Demucs separated: 16 of its 28 lines,
-mostly within 0.2 s of LRCLIB's own times; LRCLIB's times are never scored against. The language came out `zh`.
-whisper tiny hears it mostly in traditional characters, and often a whole line or more as one word (31 letters
-once), which is what the spread is for.
+`SpokenWords.phraseLetterMs` spreads the letters of a phrase over the time it took to sing. Whisper tiny
+often hears a whole line of 我醒著做夢 by Jacky Cheung (`mYKxODIM-Bc`, 243 s) as one word, once 31 letters.
+We used LRCLIB 7963046 from the album "Wake Up Dreaming" for the words in traditional Chinese. To measure
+when each line was sung, we ran Whisper medium on the voice Demucs separated. It identified Mandarin
+(`zh`) and timed 16 of 28 lines. Only these 16 have an independent reference time.
 
 "Head" is `a1e0ab94`, "main" `8b872a74`. "No Han" is the same `SungTiming.kt` with Han taken out of
 `phraseLetter`, so a Chinese phrase isn't spread, as Korean isn't. Columns as in the tables above.
@@ -1449,11 +1447,16 @@ Lines with no truth aren't scored. Held only to LRCLIB's times, which aren't ind
 them 1.4 s late on two plays, against 2.4 s without; on one play, head leaves one dark that main puts 0.5 s early
 and head without Han 0.7 s late.
 
-The timed path uses the spread only in `SungAlignment`, where a phrase's letters are placed. `all` replays the
-whole app through Gradle, which this measurement didn't run. Instead, `SungAlignment` from each `SungWords.kt`,
-with each `SungTiming.kt`, was compiled with kotlinc and given every while heard: 8 s from every 2 s and 20 s
-from every 4 s, 187 in all, with the song's clock right, against LRCLIB's times. "Moved" is a while that moves
-the lines; "lines placed" are those it puts by their own words.
+**Timed lyrics in the app.** We replayed the song through `SyncReplayTest` in Robolectric with the request
+for `all --songs mYKxODIM-Bc --from 0 --work 4500 --behind 0 --heard ''`. We used the offline Kotlin
+runner and scored the result with `score_all`. Main (`8b872a74`) and the candidate (`ab5b4da7`), each
+with and without the spread for Han, produced byte-identical results. All 16 scored lines lit. Five were
+within 0.3 s and 13 within 0.5 s. The largest error was 845 ms late. The app asked for 8 s and 20 s of
+singing at 14.03, 38.53 and 63.03 s. All six recordings were available.
+
+**Other possible starts.** We also tested `SungAlignment` alone with the player clock set correctly and
+the times from LRCLIB as input. We tried 187 windows, 8 s long every 2 s and 20 s long every 4 s.
+"Moved" counts windows where the matcher shifted the lyrics. "Lines placed" counts lines timed by their own words.
 
 | Try | Moved | Lines placed | Within 0.3 s | Within 0.5 s | > 3 s off |
 |---|---:|---:|---:|---:|---:|
@@ -1462,14 +1465,11 @@ the lines; "lines placed" are those it puts by their own words.
 | Head | 10 | 14 | 9 | 10 | 2 |
 | Head, no Han | 10 | 14 | 9 | 10 | 3 |
 
-1. The spread changes three whiles, the 20 s ones from 144, 148 and 152 s. Each moves the lines early by mistake
-   either way, putting the line sung at 158.5 s early, but by less when spread: 8.1 s,
-   2.5 s and 4.2 s, against 14.3 s, 8.0 s and 5.6 s. Nothing else changes.
-2. Head leaves out a move main makes, 5.6 s early, from the 20 s while at 85 s. That comes from the rest of head,
-   not the spread.
-3. So the spread is no worse on this song than main or than no spread, timed or not: leaving Chinese out isn't called for.
-4. Moves made by mistake still happen with the spread. Whether the app then keeps them, with what it checks
-   before showing a move, only a replay through Gradle (`all --songs mYKxODIM-Bc`) shows.
+1. Only the 20 s windows starting at 144, 148 and 152 s changed with the spread. They placed the line sung at
+   158.5 s too early by 8.1, 2.5 and 4.2 s. Without the spread the errors were 14.3, 8.0 and 5.6 s.
+2. At 85 s the candidate also avoided a move 5.6 s early on main. That improvement held with both settings.
+3. The replay from the start never used those windows. A listener who starts later could still see a bad move.
+   This recording gives no reason to disable the spread for Han.
 
 Prep on 1 CPU in a 1880 MiB container: Demucs 458 s, truth 322 s, hearing 104 s (20 s) and 56 s (8 s). Demucs
 grew past 1880 MiB at 43% and was killed. With `MALLOC_ARENA_MAX=1 MALLOC_MMAP_THRESHOLD_=65536
