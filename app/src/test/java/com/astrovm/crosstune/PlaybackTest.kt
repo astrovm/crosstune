@@ -1716,12 +1716,17 @@ class PlaybackTest {
     @Test
     fun aNewNumberCannotMoveThePreviousTitleInAManagedQueue() = splitQueueUpdate(titleFirst = false)
 
-    private fun splitQueueUpdate(titleFirst: Boolean) {
+    @Test
+    fun aRepeatedTitleCannotGiveTheNextNumberToThePreviousSong() = splitQueueUpdate(titleFirst = false, repeated = true)
+
+    private fun splitQueueUpdate(titleFirst: Boolean, repeated: Boolean = false) {
         allow()
         val service = MusicService.YOUTUBE_MUSIC
         val tracks = listOf("First Song", "Second Song").map { MusicMetadata(it, song.artist) }
-        val first = queuedYouTubeSong(tracks.first().title, 26, 60_000)
+        val first = queuedYouTubeSong(tracks.first().title, 26, if (repeated) 0 else 60_000)
         val second = queuedYouTubeSong(tracks.last().title, 27, 0)
+        // Both starts can say zero. A new timestamp still distinguishes their clocks.
+        if (repeated) shadowOf(second).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, PLAYED_AT + 1, 27, 0))
         queues[service.packageName] = listOf(25L, 26L, 27L).map { MediaSession.QueueItem(MediaDescription.Builder().setMediaId("test-$it").build(), it) }
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val file = File(app.noBackupFilesDir, "play_queue.json")
@@ -1735,7 +1740,8 @@ class PlaybackTest {
             assertEquals(26L, seen.last()?.queueId)
             assertEquals(25L, seen.last()?.previousId)
             if (titleFirst) first.saysMetadataOf(second) else first.saysStateOf(second)
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+            if (repeated) first.saysMetadataOf(first)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(if (titleFirst) 1_501 else 250))
             if (titleFirst) first.saysStateOf(second) else first.saysMetadataOf(second)
             assertTrue("The playlist stopped after $seen", file.exists())
             assertEquals(26L, JSONObject(file.readText()).getLong("first"))
@@ -1748,6 +1754,39 @@ class PlaybackTest {
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun thePlaylistHearsANewNumberWhenNoNewTitleComes() {
+        allow()
+        val music = queuedYouTubeSong("First Song", 26, 60_000)
+        shadowOf(sessions).addController(music)
+        val seen = mutableListOf<AppPlays?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.plays(music.packageName).collect { seen += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(26L, seen.last()?.queueId)
+        music.saysStateOf(queuedYouTubeSong("First Song", 51, 0))
+        music.saysMetadataOf(music)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_499))
+        assertEquals(listOf(26L), seen.mapNotNull { it?.queueId }.distinct())
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals(51L, seen.last()?.queueId)
+    }
+
+    @Test
+    fun aSongWaitingForItsNumberIsNotAlsoNextInTheQueue() {
+        allow()
+        val music = queuedYouTubeSong("First Song", 26, 60_000)
+        val next = queuedYouTubeSong("Second Song", 27, 0)
+        queues[music.packageName] = listOf("First Song", "Second Song", "Third Song").mapIndexed { index, title ->
+            MediaSession.QueueItem(MediaDescription.Builder().setTitle(title).build(), 26L + index)
+        }
+        shadowOf(sessions).addController(music)
+        val seen = followed(MusicMetadata("Second Song", song.artist))
+        music.saysMetadataOf(next)
+        assertEquals(emptyList<Queued>(), seen.now().upNext)
+        music.saysStateOf(next)
+        assertEquals(listOf("Third Song"), seen.now().upNext.map { it.title })
     }
 
     @Test
