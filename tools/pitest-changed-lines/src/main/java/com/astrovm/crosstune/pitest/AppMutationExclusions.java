@@ -103,15 +103,15 @@ final class AppMutationExclusions {
         place("CrosstuneWidget.kt", "CrosstuneWidgetKt", "WidgetContent$lambda$0$1$0", 340, 348, "Spacer(GlanceModifier.width(6.dp))", "Spacer(GlanceModifier.width(6.dp))", "56364e69ce0d"),
         place("CrosstuneWidget.kt", "CrosstuneWidgetKt", "WidgetContent$lambda$0$1$0$0", 323, "Spacer(GlanceModifier.width(10.dp))", "7327ce4842a0"),
         place("Destinations.kt", "DestinationStore", "_init_$lambda$1", 89, "private val isInstalled: (String) -> Boolean = { true }", "b9debf6c6cf1"),
-        place("ExactMatcher.kt", "ExactMatcher", "beforeTrailingWord", 3033, "if (start < 1 || !isPatternSpace(this[start - 1]) || !endsWi", "7644b9f900ca"),
-        place("ExactMatcher.kt", "ExactMatcher", "deezerNames", 3321, "val artistId = deezerArtistId(first) ?: return emptyList()", "8459e35a3ae5"),
-        place("ExactMatcher.kt", "ExactMatcher", "deezerSongRow", 2521, "val credited = maxOf(eligible.minOfOrNull { SongNames.artist", "0e05299756a3"),
-        place("ExactMatcher.kt", "ExactMatcher", "equivalentAlbumReleases", 2589, 2592, "if (live || !names.appleFound) return emptySet()", "if (primary != null && group.size > 1) {", "0def2fb07959"),
-        place("ExactMatcher.kt", "ExactMatcher", "anotherScriptSong", 3569, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
-        place("ExactMatcher.kt", "ExactMatcher", "knownVideoFitsSource", 2003, "if (videoNamesDifferentEdition(row.name, names)) return fals", "3decf0d8e206"),
-        place("ExactMatcher.kt", "ExactMatcher", "pickedFrom", 2968, "val off = row.lengthMs?.let { length -> search.names.lengths", "12178e5a0917"),
-        place("ExactMatcher.kt", "ExactMatcher", "titleIn", 3783, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
-        place("ExactMatcher.kt", "ExactMatcher", "withoutLatinCredit", 3632, 3635, "if (open < 1 || !title.endsWith(')')) return title", "if (')' in credit) return title", "d1fb5e6de38c"),
+        place("ExactMatcher.kt", "ExactMatcher", "beforeTrailingWord", 3034, "if (start < 1 || !isPatternSpace(this[start - 1]) || !endsWi", "7644b9f900ca"),
+        place("ExactMatcher.kt", "ExactMatcher", "deezerNames", 3322, "val artistId = deezerArtistId(first) ?: return emptyList()", "8459e35a3ae5"),
+        place("ExactMatcher.kt", "ExactMatcher", "deezerSongRow", 2522, "val credited = maxOf(eligible.minOfOrNull { SongNames.artist", "0e05299756a3"),
+        place("ExactMatcher.kt", "ExactMatcher", "equivalentAlbumReleases", 2590, 2593, "if (live || !names.appleFound) return emptySet()", "if (primary != null && group.size > 1) {", "0def2fb07959"),
+        place("ExactMatcher.kt", "ExactMatcher", "anotherScriptSong", 3570, "if (row.name.none { it.isLetter() && it.code > 0x7f }) retur", "e61c493eb8e2"),
+        place("ExactMatcher.kt", "ExactMatcher", "knownVideoFitsSource", 2004, "if (videoNamesDifferentEdition(row.name, names)) return fals", "3decf0d8e206"),
+        place("ExactMatcher.kt", "ExactMatcher", "pickedFrom", 2969, "val off = row.lengthMs?.let { length -> search.names.lengths", "12178e5a0917"),
+        place("ExactMatcher.kt", "ExactMatcher", "titleIn", 3784, "letters.any { it.code > 0x7f } -> letters in SongNames.norma", "3a91acb7472c"),
+        place("ExactMatcher.kt", "ExactMatcher", "withoutLatinCredit", 3633, 3636, "if (open < 1 || !title.endsWith(')')) return title", "if (')' in credit) return title", "d1fb5e6de38c"),
         place("Feedback.kt", "ComposableSingletons$FeedbackKt", "lambda_1839583395$lambda$0", 410, "icon = { AppIcon(R.drawable.ic_feedback, contentDescription ", "272452b6a07a"),
         place("Feedback.kt", "FeedbackKt", "SendDialog$lambda$2$1", 534, 535, "else AppIcon(R.drawable.ic_send, contentDescription = null, ", "Spacer(Modifier.size(ButtonDefaults.IconSpacing))", "6c4be8956ddf"),
         place("Feedback.kt", "Report", "getComment", 81, "val comment: String = \"\",", "836aaa691467"),
@@ -664,28 +664,28 @@ final class AppMutationExclusions {
         String boundary = "changed conditional boundary";
         return switch (method) {
             // U+007F is no letter, so a letter past 0x7f and one at 0x7f or past are the same letters.
-            case "anotherScriptSong" -> change.equals(boundary) && line == 3569;
+            case "anotherScriptSong" -> change.equals(boundary) && line == 3570;
             // SongNames.normalize keeps only letters and digits, so U+007F is never among them.
-            case "titleIn" -> change.equals(boundary) && line == 3783;
+            case "titleIn" -> change.equals(boundary) && line == 3784;
             // Of two equal offsets, either is the smallest.
-            case "pickedFrom" -> change.equals(boundary) && line == 2968;
+            case "pickedFrom" -> change.equals(boundary) && line == 2969;
             // Java's empty set and Kotlin's are the same empty set to every caller.
             // A lone row at the primary edition is as live as it, as every row read here has a length: anotherScriptRows
             // only reads rows with one, and appleSongRow's chooseNamedRecording has already picked a lone row.
-            case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && line == 2589 ||
-                change.equals(boundary) && line == 2592;
+            case "equivalentAlbumReleases" -> change.equals("replaced return value with Collections.emptySet for " + MATCHER + method) && line == 2590 ||
+                change.equals(boundary) && line == 2593;
             // Of two rows that credit as few artists, either credits the fewest.
-            case "deezerSongRow" -> change.equals(boundary) && line == 2521;
+            case "deezerSongRow" -> change.equals(boundary) && line == 2522;
             // Java's empty list and Kotlin's are the same empty list to every caller.
-            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && line == 3321;
+            case "deezerNames" -> change.equals("replaced return value with Collections.emptyList for " + MATCHER + method) && line == 3322;
             // The title is trimmed by SongNames.bareTitle first, so the word starts at 1 only after a space that isn't there.
-            case "beforeTrailingWord" -> change.equals(boundary) && line == 3033;
+            case "beforeTrailingWord" -> change.equals(boundary) && line == 3034;
             // Each reader of the videos this lets through checks videoNamesDifferentEdition again with the same titles.
-            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && line == 2003;
+            case "knownVideoFitsSource" -> change.equals("replaced boolean return with true for " + MATCHER + method) && line == 2004;
             // Each spelling is listed whole beside its cut, and blank ones are dropped. So the title left whole, a blank cut in
             // its place, and the lone space before a credit at 1 add nothing.
             case "withoutLatinCredit" -> (change.equals(boundary) || change.equals("replaced return value with \"\" for " + MATCHER + method)) &&
-                line == 3632 || change.equals("replaced return value with \"\" for " + MATCHER + method) && (line == 3633 || line == 3635);
+                line == 3633 || change.equals("replaced return value with \"\" for " + MATCHER + method) && (line == 3634 || line == 3636);
             default -> false;
         };
     }

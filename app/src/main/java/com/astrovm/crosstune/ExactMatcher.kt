@@ -1740,9 +1740,10 @@ internal class ExactMatcher(
         fun matching(loose: Boolean, otherLabel: Boolean) =
             items.mapNotNull { item -> found(item, loose, otherLabel)?.let { it to row(item) } }
         val spelled = matching(false, false)
-        // Prefer the link's own label. If only a shorter edit carries it, try the other spellings too.
+        // A different disco label can supply the requested length. If neither edit fits, keep the link's own label first.
         val matched = if (disco.title != null && spelled.none { fitsReleaseLength(it.second, metadata.linkLengthMs) }) {
-            matching(false, true)
+            val other = matching(false, true)
+            if (spelled.isEmpty()) other else spelled + other.filter { fitsReleaseLength(it.second, metadata.linkLengthMs) }
         } else spelled
         // A row that could open, credited to all of the link's artist, says it's one name: then a row by a part of it is another's.
         fun wholeIn(rows: List<Pair<String, Row>>) =
