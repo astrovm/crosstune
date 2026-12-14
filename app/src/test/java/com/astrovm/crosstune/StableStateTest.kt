@@ -18,7 +18,8 @@ class StableStateTest {
     fun theStateTheMainScreenThePlayerAndTheLyricsAreHandedIsStable() {
         val handed = listOf(
             UiState::class, ScreenActions::class, NowPlaying::class, Following::class, PlayerState::class,
-            HistoryEntry::class, MusicMetadata::class, LyricLine::class
+            HistoryEntry::class, MusicMetadata::class, LyricLine::class, TimedWord::class,
+            CardType::class, RemoteTarget::class
         )
         assertEquals(handed.map { it.simpleName to 0 }, handed.map { it.simpleName to stability(it.java) })
     }
