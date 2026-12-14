@@ -2428,7 +2428,7 @@ class ExactMatcherTest {
         checkOrder(mapOf(video to clip, unknown to localized, audio to song), audio)
         checkOrder(mapOf(video to clip, unknown to localized), video)
         checkOrder(mapOf(unknown to localized, video to clip, audio to song), unknown)
-        checkOrder(mapOf(video to clip, unknown to localized), video)
+        checkOrder(mapOf(unknown to localized, video to clip), unknown)
         fun state(id: String, kind: String): String {
             val json = """{"entities":{"items":{"spotify:track:$id":{"mediaType":"$kind"}}}}"""
             val encoded = java.util.Base64.getEncoder().encodeToString(json.toByteArray())
