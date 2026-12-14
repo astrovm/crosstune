@@ -80,13 +80,13 @@ class MeaningAsReadTest {
     }
 
     /** What [word] is found to mean in [language], as tapped in a line, its translations kept in [cache]. */
-    private fun lookUp(word: Word, language: String = "es", cache: String = "translations-${lookups++}.json", line: String = ""): WordMeaning? {
+    private fun lookUp(word: Word, language: String = "es", cache: String = "translations-${lookups++}.json", line: String = "", index: Int = 0): WordMeaning? {
         fake.handler = ::answer
         val translator = Translator(fake.inlineClient(), LookupCache(File(folder.root, cache), Dispatchers.Unconfined), Dispatchers.Unconfined)
         val preferences = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("meaning-as-read", Context.MODE_PRIVATE)
         val screen = mutableStateOf(UiState(lyrics = line))
         runBlocking {
-            Tutoring(screen, this, null, translator, SavedLinesStore(preferences), { language }, { false }) { line, _ -> line }.lookUpWord(word, 0)
+            Tutoring(screen, this, null, translator, SavedLinesStore(preferences), { language }, { false }) { line, _ -> line }.lookUpWord(word, index)
         }
         return screen.value.word
     }
@@ -101,6 +101,15 @@ class MeaningAsReadTest {
             assertEquals("<person, direction, method of>", lookUp(tapped, line = line)?.meaning)
         }
         assertEquals(List(4) { "person, direction, method of" }, asked)
+    }
+
+    @Test
+    fun aLineThatHasGoneCannotBorrowAnotherLinesClueToTheMeaning() {
+        val word = Word("方", "かた")
+        val remaining = "あの方にお礼を言う"
+        assertEquals("person; direction; method of", lookUp(word, "en", line = remaining)?.meaning)
+        assertEquals("direction; person; method of", lookUp(word, "en", line = remaining, index = 1)?.meaning)
+        assertTrue(asked.isEmpty())
     }
 
     @Test
