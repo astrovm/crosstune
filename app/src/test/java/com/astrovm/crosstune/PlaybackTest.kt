@@ -36,6 +36,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -2807,8 +2808,21 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(sdk = [26, 36])
     fun dismissingTheLockScreenInvalidatesAnEarlierWaitEvenWithoutAScreenOffEvent() {
         val mayPlay = playback.unlockGuard()
+        // System UI can send the protected unlock broadcast without holding our private permission.
+        // A broadcast from this test's own app would get through that restriction.
+        val receivers = shadowOf(app).registeredReceivers
+        val unlock = receivers.single { it.intentFilter.hasAction(Intent.ACTION_USER_PRESENT) }
+        val home = receivers.single { it.intentFilter.hasAction(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS) }
+        assertNull(unlock.broadcastPermission)
+        assertEquals(0, unlock.flags and ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (Build.VERSION.SDK_INT >= 33) {
+            assertNotEquals(0, home.flags and ContextCompat.RECEIVER_NOT_EXPORTED)
+        } else {
+            assertEquals("${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", home.broadcastPermission)
+        }
         val lock = shadowOf(app.getSystemService(KeyguardManager::class.java))
         lock.setKeyguardLocked(true)
         val startedLocked = playback.unlockGuard()
