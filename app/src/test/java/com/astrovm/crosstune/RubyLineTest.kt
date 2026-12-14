@@ -532,7 +532,9 @@ class RubyLineTest {
         val shown = words.layoutInput.text
         assertEquals(start, words.getLineStart(1))
         assertEquals(text, shown.text)
-        assertEquals(linked.spanStyles, shown.spanStyles)
+        // Text adds a span of its own for the clickable word. Both must stay on the original letters.
+        assertEquals(linked.spanStyles, shown.spanStyles.filter { it.item.letterSpacing.isSp })
+        assertTrue(shown.spanStyles.all { it.start == start && it.end == text.length })
         assertEquals(linked.getLinkAnnotations(0, text.length), shown.getLinkAnnotations(0, text.length))
         val line = compose.onNodeWithText(text, useUnmergedTree = true)
         line.performTouchInput { click(words.getBoundingBox(start - 2).center) }

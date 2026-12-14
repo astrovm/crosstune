@@ -23,7 +23,7 @@ internal fun SongLineText(
     minLines: Int = 1, maxLines: Int = Int.MAX_VALUE, overflow: TextOverflow = TextOverflow.Clip
 ) {
     if (needsKoreanBreaks(text)) {
-        KoreanLine(AnnotatedString(text), style) { broken ->
+        KoreanLine(AnnotatedString(text), style, maxLines) { broken ->
             Text(broken, style = style, modifier = modifier, color = color, minLines = minLines, maxLines = maxLines, overflow = overflow)
         }
     } else {
@@ -42,7 +42,7 @@ internal fun SongLineText(
     onTextLayout: (TextLayoutResult) -> Unit = {}
 ) {
     if (needsKoreanBreaks(text.text)) {
-        KoreanLine(text, style) { broken ->
+        KoreanLine(text, style, Int.MAX_VALUE) { broken ->
             Text(broken, style = style, modifier = modifier, color = color, onTextLayout = onTextLayout)
         }
     } else {
@@ -51,13 +51,14 @@ internal fun SongLineText(
 }
 
 @Composable
-private fun KoreanLine(text: AnnotatedString, style: TextStyle, content: @Composable (AnnotatedString) -> Unit) {
+private fun KoreanLine(text: AnnotatedString, style: TextStyle, maxLines: Int, content: @Composable (AnnotatedString) -> Unit) {
     val draw: @Composable () -> Unit = {
         val width = lineRoom
         val measurer = rememberTextMeasurer()
-        val broken = remember(text, style, width, measurer) {
+        val broken = remember(text, style, width, measurer, maxLines) {
             val joined = forWordBreaks(text)
-            val lines = measurer.measure(joined, style, constraints = Constraints(maxWidth = width))
+            // Leave the rest in the last visible paragraph so Text can show the player's ellipsis.
+            val lines = measurer.measure(joined, style, maxLines = maxLines, constraints = Constraints(maxWidth = width))
             valueAtBreaks(text, joined.text, lines)
         }
         content(broken)
