@@ -60,8 +60,7 @@ internal object ReadingMeanings {
         if (line.indexOf(text) != line.lastIndexOf(text)) return glosses
         val before = line.substringBefore(text, "")
         val first = when (text) {
-            // あの方 read かた is a person. 生まれてこの方 means "all my life".
-            "方" -> if (before in setOf("この", "その", "あの", "どの")) "person" else return glosses
+            "方" -> if (POLITE_REFERENCE.containsMatchIn(before)) "person" else return glosses
             "上手" -> when {
                 before.endsWith("より") || before.endsWith("一枚") -> "skillful (in comparisons)"
                 before.endsWith("舞台の") -> "right side of the stage (audience's or camera's POV)"
@@ -114,6 +113,8 @@ internal object ReadingMeanings {
     }
 
     /** The commas a translation of glosses comes back with, by language. */
+    // あの方 read かた can follow a particle mid-line. Keep この in ここの方 and 生まれてこの方 out.
+    private val POLITE_REFERENCE = Regex("""(?:^|[はもがにをとへ、。！？\s　])[あこそど]の$""")
     private val COMMAS = listOf(", ", "，", "、")
 
     /** [reading] with its first kana unvoiced, じるし as しるし, ぱ as は. */
