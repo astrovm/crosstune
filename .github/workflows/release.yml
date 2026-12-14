@@ -316,7 +316,7 @@ jobs:
         with:
           name: Crosstune-${{ env.TAG }}
 
-      # The app's update check and the site take the .apk only.
+      # The app and the site offer the APKs. Play Console also needs the signed bundle.
       - name: Download signed App Bundle
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -377,7 +377,15 @@ jobs:
           if [[ "$PRERELEASE" == "true" ]]; then
             args+=(--prerelease)
           fi
-          gh release create "$TAG" "Crosstune-$TAG.apk" "Crosstune-$TAG-foss.apk" "Crosstune-$TAG.aab" "${args[@]}"
+          # Older installs take the first APK. Upload Play first and check the order before publishing.
+          gh release create "$TAG" "Crosstune-$TAG.apk" "Crosstune-$TAG.aab" --draft "${args[@]}"
+          gh release upload "$TAG" "Crosstune-$TAG-foss.apk" --repo "$GITHUB_REPOSITORY"
+          apks="$(gh release view "$TAG" --json assets --jq '.assets[].name | select(endswith(".apk"))' --repo "$GITHUB_REPOSITORY")"
+          if [[ "$apks" != "Crosstune-$TAG.apk"$'\n'"Crosstune-$TAG-foss.apk" ]]; then
+            echo "::error::Expected the Play APK followed by the FOSS APK. Release $TAG is still a draft."
+            exit 1
+          fi
+          gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
 
   # Sends the signed App Bundle and its release notes to Google Play's internal testing, which Google doesn't
   # review. Production is a step of its own, promote.yml, which takes the store listing along: one review a
