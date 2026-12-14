@@ -621,7 +621,7 @@ final class AppMutationExclusions {
         if (!change.equals("changed conditional boundary")) return false;
         return switch (owner) {
             // NFKD leaves U+0250 as it is, so it's the same letter split or not.
-            case "com/astrovm/crosstune/SpokenWords" -> method.equals("plain") && line == 65;
+            case "com/astrovm/crosstune/SpokenWords" -> method.equals("plain") && line == 73;
             // A best that's the one found already is put there again, which changes nothing.
             case "com/astrovm/crosstune/SungTiming$ChainScores" -> method.equals("better") && line == 371 && index == 37;
             case "com/astrovm/crosstune/SungTiming" -> switch (method) {
@@ -635,7 +635,7 @@ final class AppMutationExclusions {
                 case "foundAgainInstead" -> line == 225 && index == 84;
                 // A pass at line -1 finds nothing there, and every candidate is past it. A candidate's place at its own
                 // line is never read: only places at lines past its own are.
-                case "starting" -> line == 269 || line == 273;
+                case "starting" -> line == 269 || line == 274;
                 // The same word's score is 2 / sqrt(n) + 0.2 for a whole count n of lines, never 1 exactly.
                 case "distinctWordStarts$app" -> line == 452 && index == 294;
                 // Each score is -1 or at least 0.2, and a skip is 0.5, so a difference near 1e-9 is of two doubles of at
