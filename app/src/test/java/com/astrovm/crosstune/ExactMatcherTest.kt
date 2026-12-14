@@ -1581,6 +1581,38 @@ class ExactMatcherTest {
         assertEquals(0, searches)
     }
 
+    /** Issue #1250. Only the single and a disco version are listed for this album link. */
+    @Test
+    fun thePickerCannotUseTheSingleAsProofOfTheMissingAlbumRecording() = runBlocking {
+        val single = youTubeMusicRow("黄昏のBAY CITY", "八神純子 • 黄昏のBAY CITY • 4:11", videoId = "QLHMhVonF-s")
+        val mix = youTubeMusicRow("黄昏のBay City (DISCOバージョン) (ボーナストラック)", "八神純子 • FULL MOON • 7:27", videoId = "Wey2yM_dNfc")
+        val album = youTubeMusicRow("黄昏のBAY CITY", "八神純子 • FULL MOON • 4:41", videoId = "7GzoTLEUVO4")
+        val singleUrl = "https://music.youtube.com/watch?v=QLHMhVonF-s"
+        val albumUrl = "https://music.youtube.com/watch?v=7GzoTLEUVO4"
+        suspend fun find(song: MusicMetadata, vararg rows: String): String? {
+            namesAndTabs(songs = rows.toList())
+            val answer = fake.handler
+            fake.handler = { request -> if (request.url.host == "itunes.apple.com") throw IOException("offline") else answer(request) }
+            val picker = ExactMatcher(fake.client(), "US", pick = { _, choices, videos ->
+                if (videos) null else choices.indexOfFirst { it.isNotBlank() }
+            })
+            return picker.find(MusicService.YOUTUBE_MUSIC, song)
+        }
+        for (artist in listOf("JUNKO YAGAMI", "八神純子")) {
+            val link = MusicMetadata("tasogare no bay city", artist, album = "Full Moon")
+            val timed = link.copy(lengthMs = 281_200)
+            assertNull(find(timed, single, mix))
+            assertEquals(albumUrl, find(timed, album, single, mix))
+            assertNull(find(link, single, mix))
+            assertNull(find(link, single))
+            assertEquals(albumUrl, find(link, album))
+            assertEquals(singleUrl, find(link.copy(album = "黄昏のBAY CITY"), single, mix))
+            assertEquals(singleUrl, find(link.copy(album = link.title), single, mix))
+            assertEquals(singleUrl, find(link.copy(album = null), single, mix))
+            assertEquals(singleUrl, find(link.copy(lengthMs = 250_373), single, mix))
+        }
+    }
+
     @Test
     fun aLocalizedCreditOnlyProvesTheSameSongId() {
         val song = MusicMetadata("Lemon", "米津玄師", lengthMs = 256_000)
