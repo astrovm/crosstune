@@ -1056,6 +1056,16 @@ class MatcherCasesTest {
     }
 
     @Test
+    fun aVideoWithTheSamePartNumberInAnotherScriptStillNeedsTheSongName() {
+        val result = found(Case(
+            "part two of another video", null, title = "Fake Song, Pt. 2",
+            videos = listOf(video("別の歌 Pt. 2", channel = "Other Band")), picked = 0
+        ))
+        assertEquals(null, result.id)
+        assertEquals(false, result.asked)
+    }
+
+    @Test
     fun aTranslatedTitleCannotReplaceThePartsNumber() {
         assertEquals(null, find(Case(
             "translated as part one", null, title = "Fake Song, Pt. 2", japan = japanese("偽の歌 Pt. 1"),

@@ -4056,6 +4056,22 @@ class ListeningTest {
     }
 
     @Test
+    fun aRemixHeardWithoutAPlaceOrNearTheStartDoesNotConfirmASwitch() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 8.0)
+        val asked = fake.requestedUrls.size
+        val remix = "$LANTERNS (Night Remix)"
+        hearing.next.trySend(Heard.Song(MusicMetadata(remix, "Band", lengthMs = 336_000), null))
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        // Even two matching positions near the start can belong to the release already playing.
+        hearing.heard(remix, 15.0, listens = 6)
+        hearing.heard(remix, 15.0, listens = 7)
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        assertTrue("The original is ${followedAt()} ms in", followedAt() < 15_000)
+    }
+
+    @Test
     fun aRemixAfterADashByTheSameBandStillNeedsTwoHearingsAndThenChangesTheWords() = confirmRemix("Night Remix")
 
     @Test
@@ -4109,6 +4125,32 @@ class ListeningTest {
         hearing.song(guest, 81.0, lengthMs = 336_000)
         waitForHeardVersion(guest)
         assertTrue(followedAt() >= 81_000)
+    }
+
+    @Test
+    fun addingAGuestWithNoLengthDoesNotProveAChangeOfRecording() = guestWithoutBothLengths(LANTERNS_MS, null)
+
+    @Test
+    fun addingAGuestToASongOfUnknownLengthDoesNotProveAChangeOfRecording() = guestWithoutBothLengths(null, 336_000)
+
+    private fun guestWithoutBothLengths(first: Long?, next: Long?) {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0, lengthMs = first)
+        val guest = "$LANTERNS (feat. DJ Moth)"
+        hearing.heard(guest, 81.0, listens = 5, lengthMs = next)
+        hearing.heard(guest, 81.0, listens = 6, lengthMs = next)
+        assertEquals(LANTERNS, controllerModel().uiState.lyricsFor?.title)
+        assertTrue("The seek put the song at ${followedAt()} ms", followedAt() >= 81_000)
+    }
+
+    @Test
+    fun aLongerTakeWithTheSameNameInDifferentCaseCanStillPlaceASeek() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        hearing.heard(LANTERNS.lowercase(), 81.0, listens = 5)
+        hearing.heard(LANTERNS.lowercase(), 81.0, listens = 6)
+        assertEquals(LANTERNS, controllerModel().uiState.lyricsFor?.title)
+        assertTrue("The seek put the song at ${followedAt()} ms", followedAt() >= 81_000)
     }
 
     @Test
