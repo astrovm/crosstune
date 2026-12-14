@@ -843,11 +843,18 @@ internal class LyricsFinder(
         val checkCredit = saved.netEaseEarlier
         previous?.takeUnless { checkCredit }?.let { (words, provisional) -> return FirstLook(asKept(words, metadata), final = !provisional) }
         val lookup = Answers()
+        val tie = ArtistTie(metadata)
         // Look up the names in the title with whatever time is left. If that runs out of time, keep what was found before it.
         var before = Best(Lyrics.Unavailable)
         val picked = withTimeoutOrNull(totalTimeoutMs) {
             withContext(lookup + matching) {
-                best(metadata, timeoutMs).orOriginal(metadata, timeoutMs).also { before = it }.orNamedInTitle(metadata, timeoutMs)
+                before = best(metadata, timeoutMs, tie).orOriginal(metadata, timeoutMs)
+                val answer = before.orNamedInTitle(metadata, timeoutMs)
+                // A title may still name a singer. Only ask for albums once all the searches for words have missed.
+                if (saved.fillingMiss(answer.lyrics) != Lyrics.None) return@withContext answer
+                val artist = tie.albumArtist() ?: return@withContext answer
+                if (saidInstrumental(metadata, Lyrics.None, lookup) != Lyrics.None) return@withContext answer
+                if (wordlessAlbums(artist, timeoutMs)) Best(Lyrics.LikelyInstrumental) else answer
             }
         } ?: before
         val available = saved.fillingMiss(picked.lyrics)
@@ -1139,11 +1146,11 @@ internal class LyricsFinder(
      * YouTube Music's words and those from everywhere else, asked for at once; the better of them.
      * YouTube Music only adds words: it not having them doesn't mean the song has none.
      */
-    private suspend fun best(metadata: MusicMetadata, timeoutMs: Long): Best = coroutineScope {
+    private suspend fun best(metadata: MusicMetadata, timeoutMs: Long, tie: ArtistTie): Best = coroutineScope {
         val official = async { fromYouTubeMusic(metadata, timeoutMs)?.seen() }
         // Words timed word by word beat any timed a line at a time, and only NetEase has them.
         val byWord = async { (fromNetEase(metadata, null, timeoutMs).seen() as? Lyrics.Found)?.takeIf { timing(it) == WORD_TIMED } }
-        val elsewhere = async { anywhere(metadata, timeoutMs, recording = true) }
+        val elsewhere = async { anywhere(metadata, timeoutMs, recording = tie) }
         val own = official.await()
         // Other copies cannot improve this recording's own times. Only capitalized words need
         // their case evidence before those copies are cancelled.
@@ -1443,7 +1450,7 @@ internal class LyricsFinder(
      * LRCLIB's copies mark instrumental under are noted in the lookup's [Answers], as the words found may be
      * another recording's (Issue #861).
      */
-    private suspend fun anywhere(metadata: MusicMetadata, timeoutMs: Long, recording: Boolean = false): Lyrics {
+    private suspend fun anywhere(metadata: MusicMetadata, timeoutMs: Long, recording: ArtistTie? = null): Lyrics {
         var fallback: Lyrics.Found? = null
         val names = SongNames.titleNames(metadata.title).distinct()
         val answers = (names + SongNames.bareTitle(metadata.title)).distinct().map { title ->
@@ -1451,9 +1458,9 @@ internal class LyricsFinder(
             // A bare title may name another edit; timedWell checks whether its times can be lent.
             if (title !in names && kept != null && romanizedScript(kept.words) == null) return kept
             val marks = Marks()
-            withContext(marks) { underName(metadata.copy(title = title), metadata, timeoutMs) }.also { answer ->
+            withContext(marks) { underName(metadata.copy(title = title), metadata, timeoutMs, recording) }.also { answer ->
                 // The bare title is another recording's name, as "Song" is for "Song (Piano Version)".
-                val lookup = currentCoroutineContext()[Answers]?.takeIf { recording && title in names }
+                val lookup = currentCoroutineContext()[Answers]?.takeIf { recording != null && title in names }
                 if (marks.marked) lookup?.marked?.add(title) else if (answer is Lyrics.Found) lookup?.foundNamed()
                 if (answer is Lyrics.Found) {
                     val native = romanizedScript(answer.words) == null
@@ -1478,11 +1485,11 @@ internal class LyricsFinder(
      * way to the song's own, in its script, from wherever else has them; words with no timings give
      * way to timed ones, which can follow the song.
      */
-    private suspend fun underName(metadata: MusicMetadata, requested: MusicMetadata, timeoutMs: Long): Lyrics {
+    private suspend fun underName(metadata: MusicMetadata, requested: MusicMetadata, timeoutMs: Long, tie: ArtistTie?): Lyrics {
         val first = fromLrclib(metadata, timeoutMs, requested).seen()
         val check = UnderNameCheck.of(first, metadata) ?: return first
         val answers = mutableListOf(first)
-        val recording = withTimeoutOrNull(timeoutMs) { inStore(metadata) }
+        val recording = withTimeoutOrNull(timeoutMs) { inStore(metadata, tie) }
         // A song given in its own script is often kept under the store's names in Latin letters, ILLIT's
         // Magnetic for 아일릿's; one given in Latin letters, under the names its own country gives it.
         val own = recording?.let { inLatin(metadata, it) ?: withTimeoutOrNull(timeoutMs) { ownNames(metadata, it.id) } }
@@ -1497,7 +1504,8 @@ internal class LyricsFinder(
         val last = if (first !is Lyrics.Unavailable || best !is Lyrics.None) best else fromLrclib(metadata, timeoutMs, requested)
         // No service has words for a song the store files as classical or jazz, and a note hears nothing sung either:
         // it's most likely an instrumental, which isn't a problem to report, unless someone's heard singing it. Words anywhere still win, as above.
-        return if (last is Lyrics.None && wordless(recording, metadata)) Lyrics.LikelyInstrumental else last
+        val original = tie.takeIf { metadata.title == requested.title }
+        return if (last is Lyrics.None && wordless(recording, metadata, original)) Lyrics.LikelyInstrumental else last
     }
 
     /** What keeps LRCLIB's first answer from being final, and what an alternate source must improve on. */
@@ -1577,11 +1585,46 @@ internal class LyricsFinder(
      * list has no genre of its own, so its artist's is asked for instead: a pianist's unlisted piece is
      * still the pianist's kind of music.
      */
-    private suspend fun wordless(recording: Recording?, metadata: MusicMetadata): Boolean =
-        if (recording != null) recording.genre in WORDLESS_GENRES else artistGenre(metadata.artist) in WORDLESS_ARTIST_GENRES
+    private suspend fun wordless(recording: Recording?, metadata: MusicMetadata, tie: ArtistTie?): Boolean =
+        if (recording != null) recording.genre in WORDLESS_GENRES else artistGenre(metadata.artist, tie) in WORDLESS_ARTIST_GENRES
+
+    /** Only the title as played can identify a namesake. Other spellings can still turn up a rival or the recording itself. */
+    private class ArtistTie(private val playing: MusicMetadata) {
+        private var original = emptyList<JSONObject>()
+        private val hits = mutableListOf<JSONObject>()
+        private var candidate: Long? = null
+
+        fun searched(title: String, songs: List<JSONObject>, matched: Boolean) {
+            if (matched) {
+                original = emptyList()
+                return
+            }
+            if (title == playing.title) original = songs
+            hits += songs
+        }
+
+        fun consider(namesakes: List<JSONObject>, leaders: Set<String>) {
+            val profile = namesakes.singleOrNull { it.positiveLong("amgArtistId") != null } ?: return
+            val genre = profile.optString("primaryGenreName")
+            if (genre !in WORDLESS_ARTIST_GENRES || genre !in leaders) return
+            val whole = SongNames.normalize(playing.artist)
+            if (whole.isEmpty() || SongNames.normalize(profile.optString("artistName")) != whole) return
+            candidate = profile.positiveLong("artistId")
+        }
+
+        fun albumArtist(): Long? {
+            val id = candidate ?: return null
+            if (original.none { it.optLong("artistId") == id }) return null
+            val rival = hits.any { song ->
+                val other = song.optLong("artistId")
+                other > 0 && other != id && SongNames.sameArtist(song.optString("artistName"), playing.artist)
+            }
+            return id.takeUnless { rival }
+        }
+    }
 
     /** The genre the US iTunes Store files [artist] under: null when it has no one by that name, or won't answer, and blank when it names none. */
-    private suspend fun artistGenre(artist: String): String? = answeredOr(null) {
+    private suspend fun artistGenre(artist: String, tie: ArtistTie?): String? = answeredOr(null) {
         val search = ITUNES_SEARCH_URL.toHttpUrl().newBuilder()
             .addQueryParameter("term", artist)
             .addQueryParameter("country", "us")
@@ -1590,12 +1633,32 @@ internal class LyricsFinder(
             .build()
         val artists = (parse(search.toString()) as? JSONObject)?.optJSONArray("results").objects()
         // Namesakes go by the genre more of them share than any other, as a DJ of a jazz trumpeter's name may be listed first.
-        // A tie says nothing, as a label's four namesakes in four genres aren't classical (Issue #1324), but between two,
-        // where the first listed goes: the store lists the closest first, and a pianist's other one may be filed as Holiday.
-        val genres = artists.filter { SongNames.sameArtist(it.optString("artistName"), artist) }.map { it.optString("primaryGenreName") }
-        val shared = genres.groupingBy { it }.eachCount()
-        val most = shared.values.sortedDescending()
-        shared.maxByOrNull { it.value }?.key?.takeIf { genres.size <= 2 || most[0] > most.getOrElse(1) { 0 } }
+        // Between two, keep the first listed. In a larger tie the first name might be a label (Issue #1324).
+        val namesakes = artists.filter { SongNames.sameArtist(it.optString("artistName"), artist) }
+        val shared = namesakes.groupingBy { it.optString("primaryGenreName") }.eachCount()
+        val most = shared.maxByOrNull { it.value } ?: return@answeredOr null
+        val leaders = shared.filterValues { it == most.value }.keys
+        if (namesakes.size <= 2 || leaders.size == 1) return@answeredOr most.key
+        tie?.consider(namesakes, leaders)
+        null
+    }
+
+    /** A singer may be filed under Jazz too. Require two or more of this artist's albums and a strict majority (Issue #1352). */
+    private suspend fun wordlessAlbums(artist: Long, timeoutMs: Long): Boolean = answeredOr(false) {
+        val lookup = ITUNES_LOOKUP_URL.toHttpUrl().newBuilder()
+            .addQueryParameter("id", artist.toString())
+            .addQueryParameter("country", "us")
+            .addQueryParameter("entity", "album")
+            .addQueryParameter("limit", "10")
+            .build()
+        val reply = withTimeoutOrNull(timeoutMs) { parse(lookup.toString()) }
+        val albums = (reply as? JSONObject)?.optJSONArray("results").objects()
+            .filter { it.optString("wrapperType") == "collection" && it.optString("collectionType") == "Album" }
+            .take(10)
+            .filter { it.optLong("artistId") == artist && it.optInt("trackCount") > 1 && it.positiveLong("collectionId") != null }
+            .distinctBy { it.optLong("collectionId") }
+        val wordless = albums.count { it.optString("primaryGenreName") in WORDLESS_ALBUM_GENRES }
+        wordless >= 2 && wordless * 2 > albums.size
     }
 
     /**
@@ -1783,11 +1846,11 @@ internal class LyricsFinder(
      * "I.", or the other way around, is asked for again under that spelling when the first search
      * doesn't find it. Null when it's not there.
      */
-    private suspend fun inStore(metadata: MusicMetadata): Recording? =
-        recordingInStore(metadata) ?: movementSpelledTheOtherWay(metadata.title)?.let { recordingInStore(metadata.copy(title = it)) }
+    private suspend fun inStore(metadata: MusicMetadata, tie: ArtistTie? = null): Recording? =
+        recordingInStore(metadata, tie) ?: movementSpelledTheOtherWay(metadata.title)?.let { recordingInStore(metadata.copy(title = it), tie) }
 
     /** [inStore] asked once, under [metadata]'s title as given. */
-    private suspend fun recordingInStore(metadata: MusicMetadata): Recording? = answeredOr(null) {
+    private suspend fun recordingInStore(metadata: MusicMetadata, tie: ArtistTie?): Recording? = answeredOr(null) {
         val search = ITUNES_SEARCH_URL.toHttpUrl().newBuilder()
             .addQueryParameter("term", "${metadata.title} ${metadata.artist}")
             .addQueryParameter("country", "us")
@@ -1802,6 +1865,7 @@ internal class LyricsFinder(
             sameTitle(song.optString("trackName"), metadata.title) &&
                 (SongNames.sameArtist(artist, metadata.artist) || !artist.hasLatin() || (asLong(song) == true && !metadata.artist.hasLatin()))
         } ?: songs.firstOrNull { asLong(it) != false }?.takeIf { namedAtHome(metadata, it.optLong("trackId")) }
+        tie?.searched(metadata.title, songs, named != null)
         named?.let { song ->
             val names = metadata.copy(title = song.optString("trackName"), artist = song.optString("artistName"))
             Recording(song.optLong("trackId"), song.positiveLong("trackTimeMillis"), names, song.optString("primaryGenreName")).takeIf { it.id > 0 }
@@ -2391,6 +2455,8 @@ internal class LyricsFinder(
 
         /** An artist's genre is the store's finer one for a jazz player: "Mainstream Jazz", where their songs are "Jazz". */
         @JvmField val WORDLESS_ARTIST_GENRES = WORDLESS_GENRES + "Mainstream Jazz"
+
+        private val WORDLESS_ALBUM_GENRES = WORDLESS_GENRES + "Instrumental"
 
         /** 39 is XXXIX. 40 is XL, and a movement index doesn't go that high. */
         private const val MAX_MOVEMENT = 39
