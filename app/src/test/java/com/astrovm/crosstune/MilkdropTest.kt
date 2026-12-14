@@ -51,6 +51,7 @@ class MilkdropTest {
         var broken = emptySet<String>()
         /** How many presets it may be asked to show: a renderer that keeps asking fails here, rather than once the memory's gone. */
         var showsLeft = Int.MAX_VALUE
+        var mayDraw = true
 
         override fun show(preset: String, smooth: Boolean): Boolean {
             check(showsLeft-- > 0) { "Asked to show more presets than the test allows" }
@@ -61,6 +62,7 @@ class MilkdropTest {
             heard += samples.take(count)
         }
         override fun draw() {
+            assertTrue("Drew a frame without a size", mayDraw)
             calls += "draw"
             if (fails == "draw") throw IllegalStateException("projectM failed to draw")
         }
@@ -83,7 +85,7 @@ class MilkdropTest {
         val renderer = renderer(milkdrop)
         val thread = GlThread(Any(), renderer, release = released)
         thread.setUncaughtExceptionHandler { _, e -> thrown = e }
-        if (sized) thread.resize(360, 772)
+        if (sized) thread.resize(360, 772) else milkdrop.mayDraw = false
         thread.start()
         if (finish) {
             assertTrue(milkdrop.opened.await(10, TimeUnit.SECONDS))
