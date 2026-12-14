@@ -331,7 +331,7 @@ export function sameRecording(title: string, candidate: string, album: string, s
 }
 
 /** What a name adds at its end, in brackets or after a dash: "(2018 Remix)", "[Live]", " - Remastered". */
-const trailingTag = /(?:\s*[(（\[［【〔][^()（）\[\]［］【】〔〕]*[)）\]］】〕]|\s+[-–—－]\s+[^-–—－]*)$/;
+const trailingTag = /(?:[(（\[［【〔][^()（）\[\]［］【】〔〕]*[)）\]］】〕]|\s[-–—－]\s[^-–—－]*)$/;
 
 /** Letters and digits only, no marks and no case: "Édition" and "Edition" are one word. */
 export function normalize(text: string): string {
@@ -591,12 +591,18 @@ export function sameVersion(title: string, candidate: string, album = ""): boole
   const bare = bareTitle(named);
   if (bare === named || titleKey(bare) !== titleKey(bareTitle(withoutEditionTag(candidate)))) return false;
   // What the tags say, "(Remix)", has to be said there too.
-  const version = new Set(writtenWords(named.slice(bare.length)));
-  if (version.size === 0) return false;
-  const said = new Set([...writtenWords(candidate), ...writtenWords(album)]);
-  return [...version].every((word) => said.has(word));
+  const version = writtenWords(named.slice(bare.length));
+  if (version.length === 0) return false;
+  const track = writtenWords(candidate);
+  // The album can say "Live", but "Hits 1" cannot turn "Part 2" into "Part 1".
+  const parts = new Set(numberedParts(track));
+  const said = new Set([...track, ...writtenWords(album)]);
+  return numberedParts(version).every((part) => parts.has(part)) && version.every((word) => said.has(word));
 }
 
+function numberedParts(words: string[]): string[] {
+  return words.slice(0, -1).flatMap((label, i) => label === "pt" || label === "part" ? [`${label} ${words[i + 1]}`] : []);
+}
 
 /** How much of a name has to be there for it to count as inside another: "Randy" in "Randy Nota Loca". */
 const MIN_PARTIAL_ARTIST = 5;

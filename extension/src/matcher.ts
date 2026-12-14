@@ -194,7 +194,8 @@ async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | un
   const available = byLengthAndCredit(metadata, named, (result) => num(result["duration"]) * 1000,
     (row) => str(obj(row["artist"])?.["name"]), (row) => linkTo(str(row["link"]), "deezer") !== null);
   // Keep the same search window even if a later release names the right kind.
-  const ranked = releaseKindFirst(available.slice(0, TIDAL_CODES), metadata).concat(available.slice(TIDAL_CODES));
+  const candidates = releaseKindFirst(available.slice(0, TIDAL_CODES), metadata);
+  const ranked = editionFirst(candidates, metadata.type === "album" ? metadata.explicit : undefined).concat(available.slice(TIDAL_CODES));
   const codes: AlbumCodes = new Map();
   const found = await appleEdition(metadata, ranked, apis, codes) ?? ranked.find((row) => codes.get(num(row["id"])) !== null);
   return found === undefined ? undefined : (linkTo(str(found["link"]), "deezer") ?? undefined);

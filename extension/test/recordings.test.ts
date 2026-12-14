@@ -5,7 +5,7 @@ import { decide } from "../src/destination.ts";
 import { linkFor } from "../src/links.ts";
 import { resolveMetadata } from "../src/resolver.ts";
 import { lookFor } from "../src/matcher.ts";
-import { anotherAlbumTake, sameRecording, withoutEditionTag, withoutFeaturing } from "../src/names.ts";
+import { anotherAlbumTake, bareTitle, sameRecording, withoutEditionTag, withoutFeaturing } from "../src/names.ts";
 import { internet, spotifyAlbumEmbed, spotifyEmbed, type Answered } from "./support.ts";
 
 test("only the guest disappears, even beside a styled letter", () => {
@@ -166,6 +166,13 @@ test("a tagged album identifies another recording even when the row has a plain 
   });
 });
 
+test("only a final tag comes off the title, however much space separates it", () => {
+  assert.equal(bareTitle("Echo (Live) Tonight"), "Echo (Live) Tonight");
+  assert.equal(bareTitle("Echo(Live)"), "Echo");
+  assert.equal(bareTitle("Echo   (Live)   —   Session"), "Echo");
+  assert.equal(bareTitle("Echo–Session"), "Echo–Session");
+});
+
 test("a guest before a spaced dash leaves the recording label and its spelling intact", () => {
   for (const suffix of [" - Live", " - Remix", "  – Ｌｉｖｅ", "　－　Ｒｅｍｉｘ", " — Live (2019 Remaster)", " - Part 1", "  —  Finale"]) {
     for (const guest of ["feat. A", "ｆｔ． A-B", "𝐟𝐞𝐚𝐭. 𝐀"]) {
@@ -175,6 +182,7 @@ test("a guest before a spaced dash leaves the recording label and its spelling i
   assert.equal(withoutEditionTag("Song feat. A - Remix"), "Song - Remix");
   assert.equal(withoutEditionTag("Song feat. A - Live"), "Song - Live");
   assert.equal(withoutEditionTag("Song feat. A - Part 1 - 2019 Remaster"), "Song - Part 1");
+  assert.equal(withoutFeaturing("Song ft. X - Remastered"), "Song - Remastered");
   assert.equal(withoutEditionTag("Song ft. X - Remastered (Live)"), "Song (Live)");
   assert.equal(withoutEditionTag("Song ft. X — Remastered (Live)"), "Song (Live)");
   assert.equal(withoutEditionTag("Song ft. X - Part 1 (Live)"), "Song - Part 1 (Live)");
@@ -187,6 +195,11 @@ test("a guest before a spaced dash leaves the recording label and its spelling i
 test("a subtitle after a guest distinguishes two parts of the same song", async () => {
   const title = "Song feat. Rae - Part 1";
   const other = row("Hits", "wrong000000", "Song feat. Rae - Part 2");
+  assert.deepEqual(await opens(title, row("Hits 1", "wrong000000", "Song feat. Rae - Part 2")), { kind: "missing" });
+  assert.equal(sameRecording("Song (Pt. 1)", "Song", "Hits Pt. 1"), false);
+  assert.equal(sameRecording(title, "Song - Part 2 (Remix 1)", "Hits"), false);
+  assert.equal(sameRecording(title, "Song (Part 1) (Remastered)", "Hits"), true);
+  assert.equal(sameRecording("Song (Pt. 1) (Live)", "Song - Pt. 1", "Hits (Live)"), true);
   for (const name of [title, "Song - Part 1", "Song (feat. Rae) - Part 1"]) {
     assert.deepEqual(await opens(title, other, row("Hits", "right000000", name)), {
       kind: "found", url: "https://music.youtube.com/watch?v=right000000",

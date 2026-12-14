@@ -61,6 +61,16 @@ test("a Deezer album opens the edition of its own barcode, with no search", asyn
   assert.deepEqual(await onTidal("https://www.deezer.com/album/39949511", damn()), EXPLICIT);
 });
 
+test("the clean Apple album opens its clean Deezer edition even when the explicit one comes first", async () => {
+  for (const [source, album] of [[APPLE_CLEAN, "39941941"], ["https://music.apple.com/us/album/damn/1440881047", "39949511"]] as const) {
+    const net = damn();
+    assert.deepEqual(await decide(source, "deezer", { fetch: net.fetch, country: "US" }), {
+      kind: "go", how: "exact", url: `https://www.deezer.com/album/${album}`,
+    });
+    assert.deepEqual(barcodes(net), []);
+  }
+});
+
 test("an Apple album opens the edition Apple says it is", async () => {
   assert.deepEqual(await onTidal("https://music.apple.com/us/album/damn/1440881722", damn()), CLEAN);
   assert.deepEqual(await onTidal("https://music.apple.com/us/album/damn/1440881047", damn()), EXPLICIT);
