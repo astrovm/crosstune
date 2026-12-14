@@ -476,8 +476,7 @@ internal object SungTiming {
             for (from in 0..alike.size - MIN_WORDS) {
                 val selected = alike.dropLast(from)
                 if (!taken.add(selected)) continue
-                val clues = clues(selected, pieces, heard)
-                if (clues.size < MIN_WORDS) continue
+                val clues = clues(selected, pieces, heard) ?: continue
                 val match = matched(heard, pieces, score, selected, clues)
                 if (match.score >= MIN_SUPPORT) {
                     out += match
@@ -521,10 +520,10 @@ internal object SungTiming {
         return pairs
     }
 
-    /** A repeated syllable inside one heard word gives a fragment only one clue. A complete line needs no more. */
+    /** A repeated syllable counts once in a fragment. Short words support it once two longer ones identify it. */
     private fun clues(pairs: List<Pair<Int, Int>>, pieces: List<Written>, heard: List<HeardPiece>) =
-        if (pairs.size == pieces.size) pairs else pairs.filter { (_, w) -> SpokenWords.sungLetters(pieces[w].text) > 1 }
-            .distinctBy { (h, _) -> heard[h].wordMs to heard[h].text }
+        if (pairs.size == pieces.size) pairs else pairs.distinctBy { (h, _) -> heard[h].wordMs to heard[h].text }
+            .takeIf { distinct -> distinct.count { (_, w) -> SpokenWords.sungLetters(pieces[w].text) > 1 } >= MIN_WORDS }
 
     /** The support and span of just these pairs, without charging the words a neighboring line consumes. */
     private fun matched(

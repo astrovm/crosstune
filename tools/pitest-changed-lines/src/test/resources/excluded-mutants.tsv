@@ -516,10 +516,10 @@ SungTiming.kt:371-371 SungTiming$ChainScores::better	371	changed conditional bou
 SungTiming.kt:380-380 SungTiming::backed	380	changed conditional boundary	1
 SungTiming.kt:452-452 SungTiming::distinctWordStarts$app	452	changed conditional boundary	1
 SungTiming.kt:466-466 SungTiming::found	466	changed conditional boundary	2
-SungTiming.kt:516-517 SungTiming::traced	516	changed conditional boundary	1
-SungTiming.kt:516-517 SungTiming::traced	517	changed conditional boundary	1
-SungTiming.kt:648-651 SungTiming::likeness	648	changed conditional boundary	1
-SungTiming.kt:648-651 SungTiming::likeness	651	changed conditional boundary	1
+SungTiming.kt:515-516 SungTiming::traced	515	changed conditional boundary	1
+SungTiming.kt:515-516 SungTiming::traced	516	changed conditional boundary	1
+SungTiming.kt:647-650 SungTiming::likeness	647	changed conditional boundary	1
+SungTiming.kt:647-650 SungTiming::likeness	650	changed conditional boundary	1
 SungTiming.kt:73-73 SpokenWords::plain	73	changed conditional boundary	1
 SungWords.kt:183-183 SingingListener::hear	183	replaced return value with null for com/astrovm/crosstune/SingingListener::hear	2
 Tutoring.kt:186-186 Tutoring::explainSong	186	removed call to kotlinx/coroutines/Job::cancel$default	1
