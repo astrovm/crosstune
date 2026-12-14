@@ -71,7 +71,7 @@ for (const target of services) {
   test(`${target} keeps the first release if the collection or the barcode isn't unique`, async () => {
     const several = { results: [clocks[two].results[0], clocks[three].results[0]] };
     const row = clocks[two].results[0];
-    for (const reply of [several, {}, null, { results: [] }, { results: [null] }, { results: [{ ...row, wrapperType: "track" }] },
+    for (const reply of [several, {}, { results: [] }, { results: [null] }, { results: [{ ...row, wrapperType: "track" }] },
       { results: [{ wrapperType: "collection" }] }, clocks[three]]) {
       const net = releases([[`${apple}?upc=${second}&`, JSON.stringify(reply)]]);
       assert.deepEqual(await open(target, net), found(target, three));
@@ -80,6 +80,34 @@ for (const target of services) {
       const net = releases([[`${apple}?upc=${first}&`, JSON.stringify(reply)]]);
       assert.deepEqual(await open(target, net), found(target, three));
     }
+  });
+
+  test(`${target} treats a malformed Apple response as a failed lookup`, async () => {
+    for (const invalid of ["null", "[]", "false", "3", '"malformed"']) {
+      for (const upc of [first, second]) {
+        const net = releases([[`${apple}?upc=${upc}&`, invalid]]);
+        assert.deepEqual(await open(target, net), { kind: "leave" });
+        assert.equal(net.asked.some((url) => url.startsWith(tidal)), false);
+      }
+    }
+  });
+
+  test(`${target} passes over an album that Deezer has taken down`, async () => {
+    const gone = JSON.stringify({ error: { code: 800 } });
+    const net = releases([[`${deezer}/album/303447`, gone]]);
+    assert.deepEqual(await open(target, net), found(target, two));
+    assert.deepEqual(reverse(net), []);
+    assert.equal(details(net).length, 2);
+
+    const neither = releases([[`${deezer}/album/`, gone]]);
+    const url = target === "deezer" ? "https://www.deezer.com/search/Clocks%20Coldplay" : "https://listen.tidal.com/search?q=Clocks%20Coldplay";
+    assert.deepEqual(await open(target, neither), { kind: "go", how: "search", url });
+    assert.equal(details(neither).length, 2);
+
+    // An existing album without a barcode can still open on Deezer.
+    const noCode = releases([[`${deezer}/album/303447`, "{}"]]);
+    assert.deepEqual(await open(target, noCode), found(target, target === "deezer" ? three : two));
+    assert.equal(details(noCode).length, 2);
   });
 
   test(`${target} skips Apple when one barcode is repeated, missing or invalid`, async () => {
@@ -115,6 +143,16 @@ for (const target of services) {
     assert.deepEqual(await open(target, releases([[`${deezer}/album/303446`, JSON.stringify({ error: { code: 4 } })]])), { kind: "leave" });
   });
 }
+
+test("TIDAL cannot substitute another barcode even when that album is more popular", async () => {
+  const other = { ...clocks[first].items[0], popularity: 100 };
+  const ours = clocks[second].items[0];
+  for (const upc of [ours.upc, second, "00" + second, undefined, ""]) {
+    const net = releases([[`${tidal}?upc=${second}&`, JSON.stringify({ items: [other, { ...ours, upc, popularity: 1 }] })]]);
+    assert.deepEqual(await open("tidal", net), found("tidal", two));
+    assert.equal(net.asked.filter((url) => url.startsWith(tidal)).length, 1);
+  }
+});
 
 test("a missing or conflicting TIDAL edition keeps the existing ranking without repeating any lookup", async () => {
   const copy = clocks[second].items[0];

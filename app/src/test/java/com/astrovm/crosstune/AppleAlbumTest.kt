@@ -124,6 +124,51 @@ class AppleAlbumTest {
     }
 
     @Test
+    fun malformedAppleAnswersDoNotChooseAReleaseOrCallTidal() {
+        for (target in targets) {
+            for (response in listOf("null", "[]", "false", "3", "\"malformed\"")) {
+                for (upc in listOf(FIRST, SECOND)) {
+                    overrides["apple-$upc"] = response
+                    assertEquals(ExactMatcher.Match.Failed, open(target))
+                    overrides.clear()
+                }
+            }
+        }
+        assertEquals(0, fake.requestedUrls.count { it.toHttpUrl().host == "api.tidal.com" })
+    }
+
+    @Test
+    fun neitherServiceOpensAReleaseDeezerHasTakenDown() {
+        val gone = """{"error":{"code":800}}"""
+        for (target in targets) {
+            overrides["303447"] = gone
+            assertEquals(found(target, TWO), open(target))
+            overrides["303446"] = gone
+            assertEquals(ExactMatcher.Match.Missing, open(target))
+            overrides.clear()
+            // No barcode is different from no album.
+            overrides["303447"] = "{}"
+            assertEquals(found(target, if (target == MusicService.DEEZER) THREE else TWO), open(target))
+            overrides.clear()
+        }
+        assertEquals(0, lookups().size)
+        assertEquals(12, fake.requestedUrls.count { it.toHttpUrl().encodedPath.startsWith("/album/") })
+    }
+
+    @Test
+    fun tidalCannotSubstituteAnotherBarcodeEvenWhenThatAlbumIsMorePopular() {
+        fun copy(code: String) = JSONObject(clocks.getJSONObject(code).getJSONArray("items").getJSONObject(0).toString())
+        val wrong = copy(FIRST).put("popularity", 100)
+        val codes = listOf("0$SECOND", SECOND, "00$SECOND", null, "")
+        for (code in codes) {
+            val right = copy(SECOND).put("upc", code).put("popularity", 1)
+            overrides[SECOND] = JSONObject().put("items", JSONArray().put(wrong).put(right)).toString()
+            assertEquals(found(MusicService.TIDAL, TWO), open(MusicService.TIDAL))
+        }
+        assertEquals(codes.size, fake.requestedUrls.count { it.toHttpUrl().host == "api.tidal.com" })
+    }
+
+    @Test
     fun appleIsNotAskedAboutOneBarcodeOrAnInvalidOne() {
         for (target in targets) {
             for (response in listOf("""{"upc":"$FIRST"}""", """{"upc":"bad&country=jp"}""", """{"upc":$SECOND}""", "{}", """{"error":{"code":800}}""")) {

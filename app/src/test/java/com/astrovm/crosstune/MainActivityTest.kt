@@ -2477,6 +2477,42 @@ class MainActivityTest {
     }
 
     @Test
+    fun aRecentAppleAlbumDoesNotKeepDeezersFirstReleaseWhileAppleIsDown() {
+        val recent = HistoryStore(prefs())
+        prefs().edit().putString("default_target", "DEEZER").putBoolean("play_right_away", true).putString(
+            HistoryStore.KEY_HISTORY,
+            """[{"service":"APPLE_MUSIC","type":"ALBUM","id":"700050905","url":"https://music.apple.com/us/album/clocks-single/700050905",
+                "title":"Clocks","artist":"Coldplay","destinations":{"DEEZER":{
+                "url":"https://www.deezer.com/album/303447","exact":true,"matchingEnabled":true,"matcher":31}}}]"""
+        ).commit()
+        val clocks = JSONObject(tidalFixture("clocks"))
+        var down = true
+        fake.handler = { request ->
+            val url = request.url
+            val key = when {
+                url.queryParameter("upc") == "724355209153" -> "726126509"
+                url.host == "itunes.apple.com" -> "700050905"
+                url.encodedPath == "/search/album" -> "search"
+                else -> url.encodedPath.removePrefix("/album/")
+            }
+            if (down && url.host == "itunes.apple.com") FakeSpotify.html(request, "{}", code = 503)
+            else FakeSpotify.html(request, clocks.getJSONObject(key).toString())
+        }
+        launch()
+        click(string(R.string.history_open, "Clocks"))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertFalse(checkNotNull(nextStartedActivity()).dataString.orEmpty().startsWith("https://www.deezer.com/album/"))
+        val unread = recent.load().single()
+        assertFalse(unread.albumChecked)
+        assertFalse(unread.destinationLinks["DEEZER"]?.exact == true)
+        down = false
+        click(string(R.string.history_open, "Clocks"))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        assertEquals("https://www.deezer.com/album/303446", checkNotNull(nextStartedActivity()).dataString)
+        assertTrue(recent.load().single().albumChecked)
+    }
+
+    @Test
     fun aRecentAlbumWhoseEditionDeezerDidntGiveOpensNoEditionOnTidalUntilItDoes() {
         val recent = keepDamnAsBeforeEditionsCounted()
         // Deezer failing for the album itself, while its search and TIDAL answer.
