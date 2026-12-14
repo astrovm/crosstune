@@ -630,7 +630,7 @@ final class AppMutationExclusions {
                 // With one word heard or written no two pairs line up, and a line needs two, so found's loops may skip it.
                 case "found" -> line == 466;
                 // Words likeness compares have two letters at least.
-                case "likeness" -> line == 679 || line == 682;
+                case "likeness" -> line == 680 || line == 683;
                 // Another line than this one is before it or after it, never at it.
                 case "foundAgainInstead" -> line == 225 && index == 84;
                 // A pass at line -1 finds nothing there, and every candidate is past it. A candidate's place at its own
