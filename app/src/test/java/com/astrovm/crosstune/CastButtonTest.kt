@@ -42,6 +42,27 @@ class CastButtonTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
+    fun theButtonKeepsItsTvAndItsTapWhileTheRestOfTheBarChanges() {
+        val state = UiState(castingTo = "Living room")
+        var taps = 0
+        val click: () -> Unit = { taps++ }
+        var label by mutableStateOf("Before")
+        compose.setContent {
+            CrosstuneTheme {
+                Row {
+                    CastButton(state, click)
+                    androidx.compose.material3.Text(label, Modifier.testTag(label))
+                }
+            }
+        }
+        compose.onNodeWithTag("Before").assertExists()
+        compose.runOnIdle { label = "After" }
+        compose.onNodeWithTag("After").assertExists()
+        compose.onNodeWithContentDescription("Casting to Living room").performClick()
+        assertEquals(1, taps)
+    }
+
+    @Test
     fun castingLightsTheConnectedIconAndNamesTheTvWhileKeepingTheButtonClickable() {
         var to by mutableStateOf<String?>(null)
         var taps = 0

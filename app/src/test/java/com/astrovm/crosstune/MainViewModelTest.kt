@@ -637,6 +637,19 @@ class MainViewModelTest {
     }
 
     @Test
+    fun aFailedFixFromTheStepKeepsItOpenWithoutAddingTheList() {
+        val model = model(oneTap = OneTapSetup(app, listOf(FakeShell(does = { false }))))
+        model.fixSteps(listOf(Need.Float))
+        assertTrue(model.fixInOneTap(OneTapFix.FLOAT))
+        idle()
+        assertEquals(Fixes(list = false, steps = listOf(Need.Float), failed = true), model.uiState.fixes)
+        model.setCanFloatOverApps(true)
+        assertTrue(model.fixInOneTap(OneTapFix.LINKS))
+        idle()
+        assertTrue(model.uiState.canFloatOverApps)
+    }
+
+    @Test
     fun aFixThatFailsLeavesTheStepToDoByHandAndKeepsTheListOpen() {
         val shell = FakeShell(does = { false })
         val model = model(oneTap = OneTapSetup(app, listOf(shell)))

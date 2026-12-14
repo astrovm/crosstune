@@ -7016,6 +7016,14 @@ class PlaybackTest {
 
     @Test
     @Config(shadows = [DeniedMatchingSessions::class])
+    fun aRequestCanWakeTheAppWhenAccessToSessionsWasRevoked() {
+        val spotify = MusicService.SPOTIFY
+        assertFalse(runBlocking { playback.playSong(song, spotify.packageName, "https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8") })
+        assertEquals(listOf(spotify.packageNames), woken)
+    }
+
+    @Test
+    @Config(shadows = [DeniedMatchingSessions::class])
     fun matchingSessionsAreEmptyWhenAccessWasRevoked() {
         assertTrue(playback.matching(song).isEmpty())
     }
