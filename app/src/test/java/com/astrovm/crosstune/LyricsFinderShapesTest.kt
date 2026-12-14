@@ -101,15 +101,20 @@ class LyricsFinderShapesTest {
         assertEquals("五月雨は緑色\n悲しくさせたよ", words(lookUp()))
     }
 
+    /** The first hit and lyric format in the extension's NetEase fixtures. */
+    private fun toto(title: String, lines: String, lrclib: String = "[]") {
+        val hit = """{"id":2016009,"name":"$title","duration":295000,"artists":[{"name":"TOTO"}],"album":{"name":"Africa"}}"""
+        route(
+            lrclib = lrclib,
+            search = """{"result":{"songs":[$hit]},"code":200}""",
+            lyric = """{"sgc":false,"lrc":{"version":1,"lyric":${quote(lines)}},"code":200}"""
+        )
+    }
+
     @Test
     fun aSongNamedAfterItsBandCanHaveJustOneHeadingLineOnNetEase() {
-        // The first hit and lyric format in the extension's NetEase fixtures, with a self-titled song too.
         fun read(title: String, lines: String): Lyrics {
-            val hit = """{"id":2016009,"name":"$title","duration":295000,"artists":[{"name":"TOTO"}],"album":{"name":"Africa"}}"""
-            route(
-                search = """{"result":{"songs":[$hit]},"code":200}""",
-                lyric = """{"sgc":false,"lrc":{"version":1,"lyric":${quote(lines)}},"code":200}"""
-            )
+            toto(title, lines)
             return lookUp(MusicMetadata(title, "TOTO"))
         }
 
@@ -119,6 +124,33 @@ class LyricsFinderShapesTest {
         val expected = Lyrics.Found(sung, listOf(LyricLine(10_500, sung)), lengthMs = 295_000, source = LyricsFinder.NETEASE)
         assertEquals(expected, read("TOTO", "[00:00.00]TOTO\n[00:01.00]\n[00:02.00]TOTO\n[00:10.50]$sung"))
         assertEquals(expected, read("Africa", "[00:00.00]TOTO\n[00:01.00]Africa\n[00:10.50]$sung"))
+    }
+
+    @Test
+    fun aNoteUnderTheTitleCanFollowABlankLineAndTheVerseAndChorusAreSung() {
+        val verse = "Verse: Paper boats along the river"
+        val chorus = "Chorus: We sang until the morning came"
+        toto("Africa", "[00:00.00]Africa\n[00:01.00]\n[00:02.00](Some Writer)\n[00:10.50]$verse\n[00:15.50]$chorus")
+        val lines = listOf(LyricLine(10_500, verse), LyricLine(15_500, chorus))
+        assertEquals(Lyrics.Found("$verse\n$chorus", lines, lengthMs = 295_000, source = LyricsFinder.NETEASE), lookUp(MusicMetadata("Africa", "TOTO")))
+    }
+
+    @Test
+    fun theRecordingPlayingWinsEvenWhenOnlyOneCopyHasTimes() {
+        val playing = MusicMetadata("Africa", "TOTO", lengthMs = 295_000)
+        val sung = "Paper boats along the river"
+        fun first(liveTimes: String?, studio: String): Lyrics {
+            val live = """{"id":2,"name":"Africa","trackName":"Africa","artistName":"Toto","albumName":"Live in Somewhere",
+                "duration":340.0,"instrumental":false,"hasWordSync":false,"plainLyrics":"$sung","syncedLyrics":${liveTimes?.let(::quote)}}"""
+            toto("Africa", studio, lrclib = "[$live]")
+            return runBlocking { LyricsFinder(fake.client(), "test", busyPauseMs = 0).firstLook(playing).lyrics }
+        }
+
+        val words = Lyrics.Found(sung, lengthMs = 295_000, source = LyricsFinder.NETEASE)
+        val timed = words.copy(lines = listOf(LyricLine(10_500, sung)))
+        assertEquals(timed, first("[00:40.50] $sung", "[00:10.50]$sung"))
+        assertEquals(timed, first(null, "[00:10.50]$sung"))
+        assertEquals(words, first("[00:40.50] $sung", sung))
     }
 
     @Test

@@ -2632,6 +2632,20 @@ class LyricsFinderTest {
     }
 
     @Test
+    fun equallyTimedWordsUnderTheSongsOwnNamesWinOverRomaji() {
+        val romaji = "kimi no koe ga kikoeru\nboku wa zutto matte iru yo\nyume wo miru"
+        val sung = "君の声が聞こえる"
+        japaneseSong(lrclib = { title ->
+            when (title) {
+                "Hatsukoi" -> """[${answer("Hatsukoi", "Hiroko Mita", romaji, "[00:01.00] kimi no koe ga kikoeru")}]"""
+                "初恋" -> """[${answer("初恋", "三田 寛子", sung, "[00:01.00] $sung")}]"""
+                else -> "[]"
+            }
+        })
+        assertEquals(Lyrics.Found(sung, listOf(LyricLine(1_000, sung)), source = LyricsFinder.LRCLIB), found(hatsukoi))
+    }
+
+    @Test
     fun wordsTimedALineAtATimeUnderOwnNamesEndTheSearchForBetterTimedOnes() {
         japaneseSong(lrclib = { title ->
             when (title) {
@@ -2788,6 +2802,13 @@ class LyricsFinderTest {
         }
         fake.requestedUrls.clear()
         assertEquals(Lyrics.None, found(MusicMetadata("Song", "Band")))
+        // No result from NetEase at all gives no reason to ask LRCLIB that last time.
+        val recovered = fake.handler
+        fake.handler = { request ->
+            if (request.url.encodedPath == "/api/search/get") FakeSpotify.html(request, """{"code":200}""") else recovered(request)
+        }
+        fake.requestedUrls.clear()
+        assertEquals(Lyrics.Unavailable, found(MusicMetadata("Song", "Band")))
     }
 
     @Test
@@ -4090,8 +4111,9 @@ class LyricsFinderTest {
 
     @Test
     fun wordsTimedForAnotherEditTakeTheTimesTwoCopiesAgreeOn() {
+        val unmeasured = answer("Asphalt Lady", "Sugiyama Kiyotaka & Omega Tribe", "", synced = romaji)
         val copies = arrayOf(
-            lasting(answer("Asphalt Lady", "Sugiyama Kiyotaka & Omega Tribe", "", synced = romaji), 309.0),
+            lasting(unmeasured, 309.0),
             lasting(answer("ASPHALT LADY", "S.Kiyotaka & Omega Tribe", "", synced = shifted(romaji, 600)), 312.0)
         )
         // One copy is exactly 15 seconds shorter and still counts.
@@ -4102,6 +4124,9 @@ class LyricsFinderTest {
         // One millisecond further apart, only one copy counts, so the original timing stays.
         remixTimedEarly(*copies, storeSeconds = 324.001)
         assertEquals(SyncedLyrics.parse(early), (found(remix) as Lyrics.Found).lines)
+        // Without a length for the first copy there's no reason to rule it out.
+        remixTimedEarly(unmeasured, copies[1], storeSeconds = 324.001)
+        assertEquals(found, found(remix))
     }
 
     @Test
