@@ -2213,7 +2213,7 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
                 val words = Modifier.clearAndSetSemantics { contentDescription = shown.description }
                 if (compact) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = words.padding(8.dp)) {
-                        MainIcon(shown, state)
+                        MainIcon(shown, state.installed)
                         Spacer(Modifier.height(2.dp))
                         Text(shown.label, style = labelStyle, lineHeight = 1.3.em, textAlign = TextAlign.Center, autoSize = TitleSize(labelStyle))
                     }
@@ -2223,7 +2223,7 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
                         horizontalArrangement = Arrangement.Center,
                         modifier = words.padding(horizontal = 24.dp, vertical = 8.dp)
                     ) {
-                        MainIcon(shown, state)
+                        MainIcon(shown, state.installed)
                         Spacer(Modifier.size(ButtonDefaults.IconSpacing))
                         Text(
                             shown.label,
@@ -2267,8 +2267,9 @@ private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions,
 }
 
 @Composable
-private fun MainIcon(shown: MainAction, state: UiState) {
-    shown.icon?.let { DestinationIcon(it, state.installed, size = 24.dp) }
+@NonRestartableComposable
+private fun MainIcon(shown: MainAction, installed: Set<MusicService>) {
+    shown.icon?.let { DestinationIcon(it, installed, size = 24.dp) }
         ?: AppIcon(shown.drawable, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
 }
 
