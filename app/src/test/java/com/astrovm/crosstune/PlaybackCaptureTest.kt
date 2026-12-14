@@ -177,6 +177,34 @@ class PlaybackCaptureTest {
     }
 
     @Test
+    fun androidRestoresThePermissionScreenWithoutAskingAgain() {
+        val restored = mutableListOf<Activity>()
+        val events = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, state: Bundle?) {
+                if (state != null) restored += activity
+            }
+
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        }
+        app.registerActivityLifecycleCallbacks(events)
+        try {
+            Robolectric.buildActivity(CaptureAsk::class.java).create(Bundle()).use { permission ->
+                val screen = permission.get()
+                assertEquals(listOf(screen), restored)
+                assertNull(shadowOf(screen).nextStartedActivityForResult)
+                assertFalse(screen.isFinishing)
+            }
+        } finally {
+            app.unregisterActivityLifecycleCallbacks(events)
+        }
+    }
+
+    @Test
     fun whenAndroidDoesNotAnswerInTimeTheNextReadDoesNotAskAgain() {
         PhoneAppOps.projectMedia = AppOpsManager.MODE_ALLOWED
         shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
