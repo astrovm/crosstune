@@ -2522,6 +2522,10 @@ class PlaybackTest {
         music.isAt(PlaybackState.STATE_PLAYING, NOW, MediaSession.QueueItem.UNKNOWN_ID.toLong(), 1_000)
         assertTrue(following.now().timingKnown)
         assertEquals(1_000L, playback.matching(song).single().following?.clock?.positionMs)
+        // The corrected clock still belongs to this song when the next title arrives.
+        val after = MusicMetadata("Next Song", "Another Band")
+        music.saysMetadataOf(spotify(after.title, after.artist, "Another Album", 180_000))
+        assertEquals(false, playback.matching(after).single().following?.timingKnown)
     }
 
     @Test
