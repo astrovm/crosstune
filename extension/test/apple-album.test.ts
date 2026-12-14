@@ -136,7 +136,7 @@ for (const target of services) {
     for (const rows of [[a], [a, { ...b, record_type: "album" }], [a, { ...b, explicit_lyrics: true }],
       [{ ...a, explicit_lyrics: true }, b], [a, { ...b, artist: { name: "Someone Else" } }], [a, a],
       [{ ...a, record_type: " " }, { ...b, record_type: " " }],
-      [{ ...a, record_type: "" }, { ...b, record_type: "" }], [{ ...a, record_type: null }, b]]) {
+      [{ ...a, record_type: "" }, { ...b, record_type: "" }], [{ ...a, record_type: null }, { ...b, record_type: null }]]) {
       const net = releases([search(rows)]);
       assert.deepEqual(await open(target, net), found(target, three));
       assert.deepEqual(reverse(net), []);
@@ -148,6 +148,17 @@ for (const target of services) {
     assert.deepEqual(reverse(net), []);
     const url = target === "deezer" ? "https://www.deezer.com/search/Clocks%20Coldplay" : "https://listen.tidal.com/search?q=Clocks%20Coldplay";
     assert.deepEqual(await open(target, releases([search([])])), { kind: "go", how: "search", url });
+  });
+
+  test(`${target} prefers Apple's single or EP to another or unknown release kind before checking barcodes`, async () => {
+    for (const [suffix, kind] of [["Single", "single"], ["EP", "ep"]]) {
+      const source = { results: [{ ...clocks[two].results[0], collectionName: `Clocks - ${suffix}` }] };
+      for (const other of ["", null, "album"]) {
+        const net = releases([[`${apple}?id=`, JSON.stringify(source)], search([{ ...a, record_type: other }, { ...b, record_type: kind }])]);
+        assert.deepEqual(await open(target, net), found(target, two));
+        assert.deepEqual(reverse(net), []);
+      }
+    }
   });
 
   test(`${target} leaves the link alone if the edition check fails`, async () => {

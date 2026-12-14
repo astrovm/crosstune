@@ -188,7 +188,7 @@ class AppleAlbumTest {
         for (target in targets) {
             for (rows in listOf(listOf(row(0)), listOf(row(0), row(1).put("record_type", "album")),
                 listOf(row(0), row(1).put("explicit_lyrics", true)), listOf(row(0).put("explicit_lyrics", true), row(1)),
-                listOf(row(0), other), listOf(row(0), row(0)), listOf(row(0).put("record_type", ""), row(1)))) {
+                listOf(row(0), other), listOf(row(0), row(0)), listOf(row(0).put("record_type", ""), row(1).put("record_type", "")))) {
                 fake.requestedUrls.clear()
                 search(*rows.toTypedArray())
                 assertEquals(found(target, THREE), open(target))
@@ -202,6 +202,20 @@ class AppleAlbumTest {
             overrides.clear()
             search()
             assertEquals(ExactMatcher.Match.Missing, open(target))
+        }
+    }
+
+    @Test
+    fun theReleaseKindAppleNamesOutranksAnotherOrAnUnknownKindBeforeAnyBarcodeCheck() {
+        for (target in targets) {
+            for ((suffix, kind) in listOf("Single" to "single", "EP" to "ep")) {
+                overrides[TWO] = clocks.getJSONObject(TWO).toString().replace("Clocks - Single", "Clocks - $suffix")
+                for (other in listOf("", "album")) {
+                    search(row(0).put("record_type", other), row(1).put("record_type", kind))
+                    assertEquals("$target $kind after '$other'", found(target, TWO), open(target))
+                    assertEquals(0, lookups().size)
+                }
+            }
         }
     }
 
