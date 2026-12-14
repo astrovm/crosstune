@@ -288,7 +288,7 @@ internal object Readings {
         val text = line.mapIndexed { at, c ->
             NEW_FORMS[c] ?: KANJI_DIGITS[c]?.takeIf { counts(line, at) } ?: halfWidthInNumber(line, at, at in inNumber) ?: c
         }.joinToString("")
-        val known = okurigana(line, text, whichOne(ipadicPieces(line, text)))
+        val known = okurigana(line, text, whichOne(cornerOrWindow(ipadicPieces(line, text))))
         val other = uniDic
         val wordsInLine = if (other == null) known else mixed(known, uniDicPieces(other, line, text))
         val joined = groupedNumbersJoined(wordsInLine, text, joining)
@@ -309,6 +309,22 @@ internal object Readings {
         if (ends && saidIi && pieces.getOrNull(at - 1)?.surface == "でも") {
             Piece(piece.surface, piece.kana, "形容詞", "自立", "いい", piece.spoken, piece.end, reader = Reader.RULES)
         } else piece
+    }
+
+    /**
+     * IPADIC cuts かど (corner) and まど (window) as か or ま and ど, "even though". Where nothing or a mark comes before,
+     * か can't be a particle and ま no filler, as ど follows only a verb: かどいつも曲がる and まどを開けて are the corner
+     * and the window, as UniDic reads them.
+     */
+    private fun cornerOrWindow(pieces: List<Piece>): List<Piece> = buildList {
+        for (piece in pieces) {
+            val last = lastOrNull()
+            val starts = getOrNull(lastIndex - 1)?.surface?.any(Char::isLetterOrDigit) != true
+            if (last != null && starts && last.surface in setOf("か", "ま") && piece.surface == "ど" && piece.subkind == "接続助詞") {
+                val noun = last.surface + piece.surface
+                set(lastIndex, Piece(noun, noun, "名詞", "一般", end = piece.end, reader = Reader.RULES))
+            } else add(piece)
+        }
     }
 
     /**
@@ -359,13 +375,15 @@ internal object Readings {
     private fun List<Piece>.cornerChoice(at: Int, rest: String, after: List<Piece>): CornerChoice {
         val before = get(at)
         if (before.kind == "連体詞" || before.surface == "あの") return CornerChoice.CORNER
-        val owner = getOrNull(at - 1)
-        if (before.surface != "の" || owner?.isNoun != true) return CornerChoice.QUESTION
         // A comma or space is a pause. Other marks end the scan, even quotes IPADIC calls nouns.
         val clause = after.asSequence().filterNot { piece -> piece.surface.all { it in " 　\t、,，" } }
             .takeWhile { it.surface.any(Char::isLetterOrDigit) }.toList()
         val first = clause.indexOfFirst { it.kind in INFLECTED }
         val turns = clause.getOrNull(first)?.base in CORNER_TURNS
+        // ある before か is the verb ending a question, あるか, or "a certain", ある角: only a turn after it is the corner.
+        if (before.surface == "ある" && before.kind == "動詞") return if (turns) CornerChoice.CORNER else CornerChoice.QUESTION
+        val owner = getOrNull(at - 1)
+        if (before.surface != "の" || owner?.isNoun != true) return CornerChoice.QUESTION
         val personOrQuestion = owner.canAskWhose()
         val asks = clause.hasCornerAskingClue(first, personOrQuestion)
         return when {
@@ -378,7 +396,8 @@ internal object Readings {
 
     private fun Piece.canAskWhose(): Boolean {
         if (subkind == "代名詞" || surface in QUESTION_WORDS || surface in PERSON_WORDS) return true
-        // The dictionary sometimes keeps the suffix with the person, as in 母さん. A quantity like たくさん is not a person.
+        // The dictionary sometimes keeps the suffix with the person, as in 母さん, or tags it alone, 君 in 田中君. A quantity
+        // like たくさん is not a person.
         if (subkind != "副詞可能" && PERSON_ENDINGS.any(surface::endsWith)) return true
         return subkind == "固有名詞" && tokenizer.knownWord(surface)?.partOfSpeechLevel3 == "人名"
     }
@@ -388,7 +407,7 @@ internal object Readings {
         "先生", "先輩", "後輩", "彼氏", "彼女", "恋人", "様", "兄貴", "姉貴", "友だち", "ともだち", "少年", "少女",
         "男", "女", "仲間", "家族"
     )
-    private val PERSON_ENDINGS = listOf("さん", "ちゃん", "くん")
+    private val PERSON_ENDINGS = listOf("さん", "ちゃん", "くん", "君")
 
     /** A later asking verb can take up a question about someone's things. For an ordinary noun, it must come
      * first and must not already have its own object, as 聞く does in 人に道を聞く. */
