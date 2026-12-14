@@ -390,17 +390,13 @@ type GuestReading = "guestNames" | "plain" | "written";
 
 /** [title] without its guests, read as [reading] says. */
 function withoutGuestsIn(title: string, keepSubtitle: boolean, reading: GuestReading): string {
-  // Read in plain letters even as written, so "ftＡ" is no marker, as a phone's word edge reads it.
-  const { letters, original, notPlain } = plainLetters(title);
+  // After the first pass, an edition cut can expose only a guest marked in the original spelling.
+  const { letters, original } = reading === "written" ? { letters: title, original: (at: number) => at } : plainLetters(title);
   const read = reading === "guestNames" && /[（［）］]/.test(letters) ? guestBracketsOnly(letters) : letters;
   let kept = "";
   let from = 0;
   featuring.lastIndex = 0;
   for (let match = featuring.exec(read); match !== null; match = featuring.exec(read)) {
-    if (reading === "written" && markedOtherwise(read, match.index + match[0].search(/f/i), notPlain)) {
-      featuring.lastIndex = match.index + 1;
-      continue;
-    }
     kept += title.slice(from, original(match.index));
     const guest = str(match[1]);
     const dash = /\s+[-–—－]\s/u.exec(guest);
@@ -417,24 +413,20 @@ function withoutGuestsIn(title: string, keepSubtitle: boolean, reading: GuestRea
   return kept + title.slice(from);
 }
 
-/** Letters such as "𝐟", "ｆ" or "é" and the three characters NFKC reads as a single full stop. */
-const NOT_PLAIN = /(?![a-z])[\p{L}．﹒․]/giu;
+/** Letters, numbers and the three characters NFKC reads as a single full stop. */
+const NOT_PLAIN = /(?![a-z0-9])[\p{L}\p{N}．﹒․]/giu;
 
 interface PlainLetters {
   letters: string;
   /** Where in the title a place of [letters] is, asked from the start on: styled letters can take two places in it. */
   original: (at: number) => number;
-  /** The places of [letters] that the title writes otherwise than in plain letters, as "ｆ" or "é": no marker's. */
-  notPlain: ReadonlySet<number>;
 }
 
 /** [title] in plain letters, and where each of them is in [title], so the words read keep their places as written. */
 function plainLetters(title: string): PlainLetters {
   const starts: number[] = [];
-  const notPlain = new Set<number>();
   const letters = title.replace(NOT_PLAIN, (letter, at: number) => {
     const plain = narrowLetter(letter);
-    notPlain.add(at - starts.length);
     if (plain.length < letter.length) starts.push(at - starts.length);
     return plain;
   });
@@ -443,18 +435,7 @@ function plainLetters(title: string): PlainLetters {
     while ((starts[extra] ?? Infinity) < at) extra++;
     return at + extra;
   }
-  return { letters, original, notPlain };
-}
-
-/**
- * Whether the guest's marker at [at] in [read], up to where its word ends, or its full stop after it, takes a place of
- * [notPlain]. Read as written, the app takes a marker only with its own full stop, "ft. A", or in brackets with any,
- * "(ft． A)": that one went before any tag, though, as its full stop is written otherwise.
- */
-function markedOtherwise(read: string, at: number, notPlain: ReadonlySet<number>): boolean {
-  const end = at + read.slice(at).search(/\W|$/);
-  for (let place = at; place <= end; place++) if (notPlain.has(place)) return true;
-  return false;
+  return { letters, original };
 }
 
 /**
@@ -462,8 +443,14 @@ function markedOtherwise(read: string, at: number, notPlain: ReadonlySet<number>
  * app's withoutEditionTag looks for one: wherever a word ends on "feat", "ft" or "featuring".
  */
 function marksGuestWide(title: string): boolean {
-  const { letters, notPlain } = plainLetters(title);
-  return [...letters.matchAll(guestMarkers)].some((marker) => markedOtherwise(letters, marker.index, notPlain));
+  const { letters, original } = plainLetters(title);
+  for (const marker of letters.matchAll(guestMarkers)) {
+    const at = original(marker.index);
+    if (!title.startsWith(marker[0], at)) return true;
+    const length = marker[0].length;
+    if (letters.charAt(marker.index + length) === "." && title.charAt(at + length) !== ".") return true;
+  }
+  return false;
 }
 
 /** [title] without each guest read in plain letters, one inside another too, or all of [title] if that leaves none of it. */
