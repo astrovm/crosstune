@@ -2319,7 +2319,48 @@ internal class ExactMatcher(
         abroad.singleOrNull { disco.allows(it) && catalogParenthesizedName(it, names) }?.let { return it }
         abroad.singleOrNull { disco.allows(it) && repeatsSourceTitle(it.name, metadata.title) }?.let { return it }
         val shorterList = abroad.takeUnless { hasNamedTake(rows, names, recording) }.orEmpty()
+            .filterNot { namedOtherwise(it, rows, videos, names) }
         return (videoNamesSong(metadata, abroad, videos, names) ?: anotherScriptRecording(shorterList, recording, names))?.takeIf { disco.allows(it) }
+    }
+
+    /**
+     * A row known only by its artist and length is another song when the results also carry the song by a name the row
+     * doesn't share: a store's name in kanji, or, where only a Latin name is known, its reading (Issue #983).
+     */
+    private fun namedOtherwise(row: Row, rows: List<Row>, videos: List<Row>, names: Names): Boolean =
+        otherKanjiThanNamed(row, rows, videos, names) || readsLessLikeTitle(row, rows, names)
+
+    /**
+     * Each of the row's names in kanji none of which a store's kanji name has, while another row or video by the artist
+     * carries one of the song's names: 共同渡過 isn't 今生今世, beside the artist's video 今生今世. Simplified first, as 恋 is 戀. A part in kana or Latin letters may be a
+     * reading, so it decides nothing, nor does a store with no kanji name.
+     */
+    private fun otherKanjiThanNamed(row: Row, rows: List<Row>, videos: List<Row>, names: Names): Boolean {
+        val known = names.titles.map(::kanjiOf).filter(Set<Char>::isNotEmpty)
+        if (known.isEmpty()) return false
+        val own = row.titles.map(::kanjiOf)
+        if (own.any { part -> part.isEmpty() || known.any { name -> part.any(name::contains) } }) return false
+        return rows.any { namesTitleInRow(it, names) && knownArtist(it.details.first(), names) } || videos.any { isTheSongsVideo(it, names) }
+    }
+
+    private fun kanjiOf(name: String): Set<Char> = Readings.simplified(name).filter(Readings::isHan).toSet()
+
+    /**
+     * With only a Latin name known, a row in kana whose reading has none of its words is another song beside a row in kana by
+     * the artist, as long, whose reading has one: ジェラス, "jerasu", beside 夜空のイヤリング, "yozora no iyaringu", for
+     * "Yozora no Earring". It's read as it's typed, "kyou" for 今日, so "Kyo" reads as no word of it. A short word, as the
+     * particle "no", tells nothing. The other row's own Latin letters are no reading
+     * of it: "偽の歌 (with Live Crew)" doesn't read as "Fake Song Live", and its "Live" may be a guest's.
+     */
+    private fun readsLessLikeTitle(row: Row, rows: List<Row>, names: Names): Boolean {
+        if (row.name.none(Readings::isKana) || names.titles.any(::namedInAnotherScript)) return false
+        val wanted = names.titles.flatMap(SongNames::words).filter { it.length >= READ_WORD }.toSet()
+        fun readWords(other: Row): Set<String> = SongNames.words(Readings.of(listOf(other.name), Script.JAPANESE).single().typed)
+        if (readWords(row).any(wanted::contains)) return false
+        return rows.any { other ->
+            other.name.any(Readings::isKana) && knownArtist(other.details.first(), names) && other.lengthMs != null && sameLength(other, names) &&
+                (readWords(other) - SongNames.words(other.name)).any(wanted::contains)
+        }
     }
 
     private fun rowsBesideAnArtistVideo(
@@ -3837,6 +3878,9 @@ internal class ExactMatcher(
 
         /** How far another release of a song, e.g. a remaster or a video's, may be from its length. */
         const val SAME_LENGTH_MS = 8_000L
+
+        /** The fewest letters of a word a reading shares with a title to say something: not "no", "wa" or "ga". */
+        private const val READ_WORD = 3
 
         /** How far a video ChatGPT picks may be from the song's length, as a video may open or end with more. */
         const val PICKED_VIDEO_LENGTH_MS = 45_000L
