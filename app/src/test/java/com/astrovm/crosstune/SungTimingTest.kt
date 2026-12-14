@@ -530,6 +530,26 @@ class SungTimingTest {
     }
 
     @Test
+    fun aPauseAtTheEndOfTheHearingDoesNotStretchTheLastPhraseIntoIt() {
+        val lines = listOf("あいうえおかきくけこ", "さしすせそ", "たちつてと")
+        fun lastStart(syllableMs: Long, leftMs: Long, followed: Boolean = false): Long {
+            val first = 1_000 + SungTiming.HEARD_LATE_MS
+            val next = first + syllableMs * lines.first().length
+            val words = listOf(lines[0] to first, lines[1] + lines[2] to next) +
+                if (followed) listOf("[Music]" to next + leftMs) else emptyList()
+            val stretch = HeardStretch(0, next + leftMs, words)
+            return SungTiming.linesMs(lines, listOf(stretch), 60_000).getValue(2)
+        }
+        // Enough time to sing the phrase more than twice at the pace just heard. A sound after it tells where it ends.
+        assertEquals(5_500L, lastStart(300, 6_001))
+        assertEquals(6_500L, lastStart(300, 6_000))
+        assertEquals(6_500L, lastStart(300, 6_001, followed = true))
+        // A slow phrase can still fill the time left, right through 500 ms per syllable.
+        assertEquals(5_900L, lastStart(240, 5_000))
+        assertEquals(4_600L, lastStart(240, 5_001))
+    }
+
+    @Test
     fun aLetterOfUnspacedWritingIsSungAsLongAsASyllable() {
         assertEquals(5, SpokenWords.sungLetters("every"))
         // The speech model hears a Japanese letter about 300 ms after the one before, not a Latin letter's 70 ms.

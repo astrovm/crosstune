@@ -25,10 +25,11 @@ internal object SpokenWords {
      * spread till [untilMs], where the next word is heard, or the while ends, as [phraseLetterMs] has it. A shorter
      * word heard alone is sung a letter each [SungTiming.LETTER_MS], as a rest or a word missed after it says
      * nothing of its pace. [followed] if a word was heard after it; [opening] if it's the first thing heard in its while.
+     * [previousLetterMs] is the pace of a phrase heard right before it, if any.
      */
-    fun heardFrom(text: String, ms: Long, opening: Boolean, untilMs: Long, followed: Boolean): List<HeardPiece> {
+    fun heardFrom(text: String, ms: Long, opening: Boolean, untilMs: Long, followed: Boolean, previousLetterMs: Long? = null): List<HeardPiece> {
         val pieces = pieces(text)
-        val spread = phraseLetterMs(pieces, ms, untilMs)
+        val spread = phraseLetterMs(pieces, ms, untilMs, if (followed) null else previousLetterMs)
         var before = 0
         return pieces.map { piece -> HeardPiece(piece, ms + before * (spread ?: SungTiming.LETTER_MS), ms, before, opening, spread, followed).also { before += sungLetters(piece) } }
     }
@@ -37,11 +38,18 @@ internal object SpokenWords {
      * How long each letter of [pieces], heard as one word from [fromMs], takes when they're a phrase sung till
      * [untilMs], within [SungTiming.SPREAD_LETTER_MS]; null when they aren't a phrase. The speech model hears a
      * Japanese or Chinese line, or a whole while, as one word: [PHRASE_LETTERS] or more of their letters. Korean is
-     * written with spaces, so a long word of it is still a word.
+     * written with spaces, so a long word of it is still a word. When only the end of the hearing says where this
+     * phrase ends, [previousLetterMs] gives the pace of the phrase before it.
      */
-    fun phraseLetterMs(pieces: List<String>, fromMs: Long, untilMs: Long): Long? =
-        if (pieces.count { phraseLetter.matches(it) } < PHRASE_LETTERS) null
-        else ((untilMs - fromMs) / pieces.sumOf { sungLetters(it) }).coerceIn(SungTiming.SPREAD_LETTER_MS)
+    fun phraseLetterMs(pieces: List<String>, fromMs: Long, untilMs: Long, previousLetterMs: Long? = null): Long? {
+        if (pieces.count { phraseLetter.matches(it) } < PHRASE_LETTERS) return null
+        val letters = pieces.sumOf { sungLetters(it) }
+        val duration = untilMs - fromMs
+        // With no next word, a while can end in a rest. If even the slowest singing wouldn't fill it and the phrase
+        // would fit twice at the pace just heard, keep that pace.
+        if (previousLetterMs != null && duration > letters * maxOf(SungTiming.SPREAD_LETTER_MS.last, 2 * previousLetterMs)) return previousLetterMs
+        return (duration / letters).coerceIn(SungTiming.SPREAD_LETTER_MS)
+    }
 
     /**
      * How many letters [piece] takes to sing, each about [SungTiming.LETTER_MS]: a letter of unspaced writing is a
@@ -601,14 +609,18 @@ internal object SungTiming {
     /** Pieces of the words sung, with where they start, less the sounds the model tells of, as "[MUSIC]" or "♪". */
     private fun sung(words: List<Pair<String, Long>>, fromMs: Long, toMs: Long): List<HeardPiece> {
         var told = false
+        var previousLetterMs: Long? = null
         return words.mapIndexed { index, (text, ms) ->
             val sound = told || text.startsWith('[') || text.startsWith('(')
             told = sound && !text.endsWith(']') && !text.endsWith(')')
             // A sound told of first, as "[Music]", takes the while's start, so the first word after it is heard where it's sung.
-            if (sound) emptyList() else SpokenWords.heardFrom(
+            val heard = if (sound) emptyList() else SpokenWords.heardFrom(
                 text, ms - HEARD_LATE_MS, opening = index == 0 && ms - HEARD_LATE_MS <= fromMs + EDGE_MS,
-                untilMs = (words.getOrNull(index + 1)?.second ?: toMs) - HEARD_LATE_MS, followed = index + 1 < words.size
+                untilMs = (words.getOrNull(index + 1)?.second ?: toMs) - HEARD_LATE_MS, followed = index + 1 < words.size,
+                previousLetterMs = previousLetterMs
             )
+            previousLetterMs = heard.firstOrNull()?.letterMs
+            heard
         }.flatten()
     }
 
