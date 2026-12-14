@@ -233,6 +233,9 @@ internal class ChatGpt(
         val nonce = randomString()
         val verifier = randomString()
         var listener: Callback? = null
+        fun closeListener() {
+            listener?.close()
+        }
         val query = try {
             // Cancellation can discard the result of withContext after the socket has opened.
             val callback = withContext(ioDispatcher) { Callback.open(callbackPort, appPackage).also { listener = it } }
@@ -240,7 +243,7 @@ internal class ChatGpt(
             open(authorizeUrl(account, clientId, redirectUri, state, nonce, verifier).toString())
             withTimeoutOrNull(timeoutMs) { withContext(ioDispatcher) { callback.await() } }?.let { it to redirectUri }
         } finally {
-            listener?.close()
+            closeListener()
         } ?: return ChatGptSignInResult.FAILED
         val (answer, redirectUri) = query
         if (answer.queryParameter("state") != state) return ChatGptSignInResult.FAILED
