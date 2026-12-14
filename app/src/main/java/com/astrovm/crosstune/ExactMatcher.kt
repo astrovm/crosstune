@@ -2371,6 +2371,9 @@ internal class ExactMatcher(
             names.titles.flatMap(SongNames::words).filter { it.length >= READ_WORD }.toSet()
         }
 
+        /** Each of the song's names word by word, all of them, "no" too: a reading's word may be some of them run together. */
+        private val titleWords by lazy { names.titles.map(SongNames::wordList) }
+
         private val readings = HashMap<String, String>()
 
         private val namedBeside by lazy {
@@ -2413,16 +2416,25 @@ internal class ExactMatcher(
          * "Tokyo"). Only a word read as typed in another row can rule this row out. The dictionary sometimes joins
          * words, so try reading the parts on either side of a break between two kanji or two katakana, as in
          * ナツ and マツリ in ナツマツリ. This keeps "ame" inside "kamera" and "nomi" across "yoru no michi" from
-         * counting as whole words.
+         * counting as whole words. Hiragana isn't cut, so a word the dictionary reads that is the title's words run
+         * together, なつのひ's "natsuno" for "Natsu no Hi", reads like it too.
          */
         private fun readsLike(row: Row): Boolean {
             val read = SongNames.wordList(reading(row.name))
             val joined = read.joinToString("")
             return words.any { word ->
-                spells(word, read) ||
-                    (word in joined || shortVowels(word) in shortVowels(joined)) && halves(row.name).any { spells(word, SongNames.wordList(reading(it))) }
-            }
+                spells(word, read) || (word in joined || shortVowels(word) in shortVowels(joined)) && readInCuts(word, row.name)
+            } || read.any { part -> part.length >= READ_WORD && titleWords.any { runsTogether(part, it) } }
         }
+
+        /**
+         * Whether [name], cut in two where two kanji or two katakana meet, reads as [word] on either side. Each cut reads
+         * the whole name again, so only the first cuts that [MOST_CUT_LETTERS] letters pay for are read. A word past them
+         * is no word found: a name too long to cut says nothing of the title.
+         */
+        private fun readInCuts(word: String, name: String): Boolean =
+            (1 until name.length).asSequence().filter { sameRun(name[it - 1], name[it]) }.take(MOST_CUT_LETTERS / name.length)
+                .any { cut -> listOf(name.take(cut), name.drop(cut)).any { spells(word, SongNames.wordList(reading(it))) } }
 
         private fun reading(name: String): String = readings.getOrPut(name) { Readings.of(listOf(name), Script.JAPANESE).single().typed }
     }
@@ -2436,6 +2448,26 @@ internal class ExactMatcher(
     /** Whether [word] is some of [read]'s words whole, one after another, or is once each is written with its long vowels short. */
     private fun spells(word: String, read: List<String>): Boolean = joins(word, read) || joins(shortVowels(word), read.map(::shortVowels))
 
+    /**
+     * Whether [part], a word of a reading, is some of [title]'s words whole, one after another, as typed or with their long
+     * vowels short, and one of them a word a reading can say something by: なつのひ's "natsuno" is "Natsu no" of "Natsu no
+     * Hi", but 縄's "nawa" is only "Na wa" of "Kimi no Na wa", no more the title than "no" is.
+     */
+    private fun runsTogether(part: String, title: List<String>): Boolean {
+        val short = shortVowels(part)
+        return title.indices.any { from ->
+            var typed = ""
+            var shortened = ""
+            var word = false
+            title.subList(from, title.size).asSequence().takeWhile { shortened.length <= part.length }.any { next ->
+                typed += next
+                shortened += shortVowels(next)
+                word = word || next.length >= READ_WORD
+                word && (typed == part || shortened == short)
+            }
+        }
+    }
+
     /** Whether [word] is some of [read]'s words whole, one after another: "yozorano" in "yozora no", not "nomi" in "yoru no michi". */
     private fun joins(word: String, read: List<String>): Boolean = read.indices.any { from ->
         var end = 0
@@ -2444,12 +2476,10 @@ internal class ExactMatcher(
     }
 
     /**
-     * [name] cut in two wherever two kanji or two katakana meet: 夏 and 祭りの夜, ナツ and マツリ. Kana written in hiragana
-     * isn't cut, as はなし for "hana" or ため for "ame", nor where kana meets kanji, as のみち after 夜.
+     * Whether a name may be cut between [one] and [next]: where two kanji or two katakana meet, 夏 and 祭りの夜, ナツ and
+     * マツリ. Kana written in hiragana isn't cut, as はなし for "hana" or ため for "ame", nor where kana meets kanji, as のみち
+     * after 夜.
      */
-    private fun halves(name: String): List<String> =
-        (1 until name.length).filter { sameRun(name[it - 1], name[it]) }.flatMap { listOf(name.take(it), name.drop(it)) }
-
     private fun sameRun(one: Char, next: Char): Boolean =
         Readings.isHan(one) && Readings.isHan(next) || isKatakana(one) && isKatakana(next)
 
@@ -3987,6 +4017,12 @@ internal class ExactMatcher(
 
         /** The fewest letters of a word a reading shares with a title to say something: not "no", "wa" or "ga". */
         private const val READ_WORD = 3
+
+        /**
+         * The most letters a row's name is read again, cut by cut from its start, to find a word in it. Every name of up
+         * to 40 letters the search results kept reads less: a long one, as the same kanji 500 times, took seconds.
+         */
+        private const val MOST_CUT_LETTERS = 2_000
 
         private val LONG_VOWEL = Regex("([aiueo])\\1")
 
