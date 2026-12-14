@@ -2,7 +2,7 @@
 // same two names are the same song here and there. Left out: what only the app's fallbacks need
 // (loose matching for queues, kanji, names in another script, covers).
 
-import { videoCaptionWord, WORD_LETTER } from "./captions.ts";
+import { videoCaptionWord, WORD_EDGE } from "./captions.ts";
 import { str } from "./json.ts";
 
 const leadingArticle = /^the\s+/i;
@@ -22,7 +22,7 @@ const wordSplit = /[^a-z0-9]+/;
 const conjunction = /\s+(?:and|y|und|et)\s+/i;
 
 // A letter in another script still belongs to the word, as in "Giftを".
-const GUEST_WORD = `(?:feat|ft|featuring)(?!${WORD_LETTER})`;
+const GUEST_WORD = `(?:feat|ft|featuring)${WORD_EDGE}`;
 const guestMarkers = new RegExp(GUEST_WORD, "giu");
 const guestAtStart = new RegExp(`^${GUEST_WORD}`, "iu");
 

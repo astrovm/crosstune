@@ -1,11 +1,14 @@
 // The words a video's title says what it is with, shared by the title parsers and the note reader, as the app shares them.
 
 /**
- * A letter of a word as a phone's `\w` reads one, and where a `\b` finds a word's edge: a letter of any script, a
- * digit, a mark. JavaScript's own read ASCII letters only, so "Official髭男dism" would have a word "Official" in it.
+ * Android counts letters in any script. JavaScript's own word edges would find "Official" in "Official髭男dism".
+ * A word cannot end just before a mark or a format character. After a run of them, Android checks the letter
+ * or punctuation before the run. Check the next character first so we only look back once per run.
  */
-export const WORD_LETTER = String.raw`[\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\u200c\u200d]`;
-const WORD_EDGE = `(?:(?<=${WORD_LETTER})(?!${WORD_LETTER})|(?<!${WORD_LETTER})(?=${WORD_LETTER}))`;
+const WORD_LETTER = String.raw`[\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\u200c\u200d]`;
+const MARK = String.raw`[\p{Grapheme_Extend}\p{Cf}]`;
+const BEFORE = `(?!${MARK})${WORD_LETTER}${MARK}*`;
+export const WORD_EDGE = `(?!${MARK})(?:(?=${WORD_LETTER})(?<!${BEFORE})|(?!${WORD_LETTER})(?<=${BEFORE}))`;
 
 /** [pattern] with its word edges and word letters read as the app's are on a phone. */
 function phoneWords(pattern: string, flags = "iu"): RegExp {
