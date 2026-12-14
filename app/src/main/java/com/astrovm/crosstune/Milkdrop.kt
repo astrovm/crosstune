@@ -1101,14 +1101,16 @@ internal class GlThread(
         }
     }
 
+    private fun awaitFrameSize(): Pair<Int, Int>? = lock.withLock {
+        while (!done && (paused || !sized)) changed.await()
+        if (done) null else Pair(width, height)
+    }
+
     private fun drawFrames(display: EGLDisplay, window: EGLSurface) {
         try {
             renderer.created()
             while (true) {
-                val size = lock.withLock {
-                    while (!done && (paused || !sized)) changed.await()
-                    if (done) null else Pair(width, height)
-                } ?: break
+                val size = awaitFrameSize() ?: break
                 val asked = frames?.next(size.first, size.second) ?: size
                 // The surface's own size, which Android may change back behind the view's back, as when
                 // the app comes back from another one; what was asked for is only the fallback.
