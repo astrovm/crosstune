@@ -318,8 +318,8 @@ internal class ExactMatcher(
         // Other apps need an account to search, so there's nothing to look up or remember.
         if (!canMatchExactly(target, item.type)) return Lookup(Match.Missing)
         if (waitsForEdition(target, item, link)) return Lookup(Match.Failed)
-        // A playlist may be looked for as an album, but it keeps its own match version.
-        val key = cacheKey("find", target, item, link, versionType = metadata.type)
+        // A set found as an album goes through the same barcode checks and expires with other albums.
+        val key = cacheKey("find", target, item, link)
         val apple = link.takeIf { it.checksAppleAlbum(target) }
         return remembered(key, previous) {
             if (apple == null) lookUp(target, item, retrying = retrying)
@@ -455,11 +455,9 @@ internal class ExactMatcher(
      * The [link] separates items named alike. The length and YouTube's album separate recordings as they're learned.
      * TIDAL's [tidalAlbumEdition] separates albums whose editions and barcodes differ.
      */
-    private fun cacheKey(
-        kind: String, target: MusicService?, metadata: MusicMetadata, link: MusicLink? = null, versionType: ItemType = metadata.type
-    ): String {
+    private fun cacheKey(kind: String, target: MusicService?, metadata: MusicMetadata, link: MusicLink? = null): String {
         val edition = if (metadata.requestsDisco()) "/disco" else ""
-        val version = matchVersion(target, versionType, link)
+        val version = matchVersion(target, metadata.type, link)
         val store = link?.takeIf { it.checksAppleAlbum(target) }?.let { "store=${it.region ?: "us"}/${metadata.explicit}" }
         val album = metadata.album?.takeIf { target == MusicService.YOUTUBE_MUSIC || target == MusicService.YOUTUBE }
             // A disco request already says so above, so each way of writing the album's disco note shares one answer.

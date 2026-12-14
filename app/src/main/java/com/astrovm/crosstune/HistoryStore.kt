@@ -252,10 +252,11 @@ internal class HistoryStore(private val preferences: SharedPreferences) {
      * artist's from [FIRST_TIDAL_ARTIST_MATCH_VERSION], see [matchVersion].
      */
     private fun destinationMatchVersion(link: MusicLink, service: MusicService?): Int {
-        val type = link.type
+        // An exact destination for a playlist comes from the album lookup for a set without tracks.
+        val type = if (link.type == ItemType.PLAYLIST) ItemType.ALBUM else link.type
         val floor = when {
             isTidalAlbum(service, type) -> FIRST_TIDAL_EDITION_MATCH_VERSION
-            foundAsAlbum(type) -> FIRST_LINK_ALBUM_MATCH_VERSION
+            type == ItemType.ALBUM -> FIRST_LINK_ALBUM_MATCH_VERSION
             else -> BASE_MATCH_VERSION
         }
         return maxOf(matchVersion(service, type, link), floor)
