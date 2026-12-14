@@ -345,7 +345,8 @@ private val MusicLink.tellsEdition: Boolean
         type == ItemType.ALBUM && service in setOf(MusicService.DEEZER, MusicService.APPLE_MUSIC, MusicService.SPOTIFY)
 
 private val MusicLink.hasCatalogAlbum: Boolean
-    get() = type != ItemType.ARTIST && (service == MusicService.APPLE_MUSIC || service == MusicService.DEEZER)
+    get() = isSpotifySong(service, type) ||
+        type != ItemType.ARTIST && (service == MusicService.APPLE_MUSIC || service == MusicService.DEEZER)
 
 /** Fill missing catalogue details while keeping the saved tracks in order. */
 private fun MusicMetadata.withMissingCatalogueDetails(latest: MusicMetadata): MusicMetadata =

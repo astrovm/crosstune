@@ -647,6 +647,35 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun anOldSpotifyTrackIsCheckedOnceEvenWhenItHasNoAlbum() {
+        val id = "05CjWFAcAlY6O9po6Qwakk"
+        val url = "https://open.spotify.com/track/$id"
+        // The first versions of Recent saved Spotify alone, without the service or URL.
+        for (source in listOf("", """"service":"SPOTIFY","url":"$url",""")) {
+            preferences.edit {
+                putString(HistoryStore.KEY_HISTORY, """[{${source}"type":"TRACK","id":"$id","title":"Be Her","artist":"Ella Langley"}]""")
+            }
+            val old = store.load().single()
+            assertEquals(MusicLinks.linkFor(url), old.link)
+            assertFalse(old.albumChecked)
+            store.update(url, old.metadata)
+            assertFalse(HistoryStore(preferences).load().single().albumChecked)
+            store.update(url, old.metadata, albumChecked = true)
+            assertEquals(old.copy(albumChecked = true), HistoryStore(preferences).load().single())
+        }
+    }
+
+    @Test
+    fun aSpotifyCollectionDoesNotNeedAnAlbumLookupForItsSongs() {
+        for (type in listOf("ALBUM", "PLAYLIST")) {
+            preferences.edit {
+                putString(HistoryStore.KEY_HISTORY, """[{"service":"SPOTIFY","type":"$type","id":"1","title":"List","explicit":null,"tracks":[["One","Band"]]}]""")
+            }
+            assertTrue(store.load().single().albumChecked)
+        }
+    }
+
+    @Test
     fun oldCollectionsAreCheckedOnceWhenAnyTrackLacksAnAlbum() {
         for ((service, type) in listOf("DEEZER" to "PLAYLIST", "DEEZER" to "ALBUM", "APPLE_MUSIC" to "ALBUM", "APPLE_MUSIC" to "PLAYLIST")) {
             preferences.edit {

@@ -2907,6 +2907,61 @@ class MainActivityTest {
     private fun answerRecentSong(request: okhttp3.Request): okhttp3.Response =
         FakeSpotify.html(request, """{"contents":[${recentSongRow("Song", "Studio", "studio00000")}]}""")
 
+    private fun keepRecentSpotifySong(): String {
+        prefs().edit().putString("default_target", "YOUTUBE_MUSIC").putBoolean("play_right_away", true).commit()
+        val source = "https://open.spotify.com/track/$TRACK_ID"
+        val saved = PreparedLink("https://music.youtube.com/watch?v=studio00000", exact = true, matchingEnabled = true)
+        HistoryStore(prefs()).add(HistoryEntry(
+            checkNotNull(MusicLinks.linkFor(source)), MusicMetadata("Song", "Artist", lengthMs = 90_000),
+            mapOf("YOUTUBE_MUSIC" to saved), albumChecked = false
+        ))
+        return source
+    }
+
+    private fun openRecentSong(): String? {
+        click(string(R.string.history_open, "Song"))
+        waitUntil { shadowOf(app).peekNextStartedActivity() != null }
+        return nextStartedActivity()?.dataString
+    }
+
+    @Test
+    fun aRecentSpotifySongUsesItsAlbumToReplaceAStudioMatchWithTheRemix() {
+        val source = keepRecentSpotifySong()
+        val studio = recentSongRow("Song", "Hits", "studio00000")
+        val remix = recentSongRow("Song", "Hits (Remix)", "remix000000")
+        fake.handler = { request ->
+            val body = when {
+                request.url.toString() == source -> FakeSpotify.trackPage("Song", "Artist · Hits (Remix) · Song · 2026")
+                request.url.host == "music.youtube.com" -> """{"contents":[$studio,$remix]}"""
+                else -> """{"results":[]}"""
+            }
+            FakeSpotify.html(request, body)
+        }
+        launch()
+        repeat(2) { assertEquals("https://music.youtube.com/watch?v=remix000000", openRecentSong()) }
+        assertEquals("Hits (Remix)", HistoryStore(prefs()).load().single().metadata.album)
+        assertEquals(1, fake.requestedUrls.count { it == source })
+    }
+
+    @Test
+    fun aRecentSpotifySongRetriesAnOutageButKeepsAnAnswerWithNoAlbum() {
+        val source = keepRecentSpotifySong()
+        var down = true
+        fake.handler = { request ->
+            if (request.url.toString() == source && !down) FakeSpotify.html(request, FakeSpotify.trackPage("Song", "Artist · Song · 2026"))
+            else FakeSpotify.html(request, "", code = 503)
+        }
+        launch()
+        val studio = "https://music.youtube.com/watch?v=studio00000"
+        assertEquals(studio, openRecentSong())
+        assertFalse(HistoryStore(prefs()).load().single().albumChecked)
+        down = false
+        repeat(2) { assertEquals(studio, openRecentSong()) }
+        assertTrue(HistoryStore(prefs()).load().single().albumChecked)
+        assertEquals(2, fake.requestedUrls.count { it == source })
+        assertTrue(fake.requestedUrls.none { "music.youtube.com" in it })
+    }
+
     @Test
     fun recentReplacesTheOldKaraokeAnswerWithTheSong() {
         val old = "https://music.youtube.com/watch?v=karaoke0000"
