@@ -1806,7 +1806,7 @@ internal class ExactMatcher(
             ?.let { return Answer(watchUrl + it.id, lasting = available.everyStore) }
         matchingVideo(metadata, rows, videoRows, available, recording, watchUrl, disco)?.let { return it }
         namedFallback(exact, rows, listedVideos, available, metadata, disco)?.let { return Answer(it.first, lasting = available.everyStore) }
-        val localize = if (available.complete) null else suspend {
+        val localize = if (available.complete && disco.album == null) null else suspend {
             localizedSong(metadata, items, available, recording, disco)?.let { watchUrl + it }
         }
         // Last, the songs, then the videos, are picked from, each asked about apart.
@@ -2047,29 +2047,31 @@ internal class ExactMatcher(
             "TW" -> listOf("ja", "zh-TW")
             else -> return null
         }
-        val candidates = rows.mapNotNull(::localizableRow).filter { fitsLocalizedSong(it.row, metadata, names, recording) }.associateBy { it.id }
+        val candidates = rows.mapNotNull(::localizableRow).filter { fitsLocalizedSong(it.row, metadata, names, recording, disco) }.associateBy { it.id }
         if (candidates.isEmpty()) return null
         for (language in languages) {
             val body = YouTubeMusicApi.body(language = language).put("query", searchQuery(metadata)).put("params", YOUTUBE_MUSIC_SONGS)
             val items = answeredOr(emptyList()) { fetchJson(YouTubeMusicApi.SEARCH_URL, body).listItems() }
             val proved = items.mapNotNull(::localizableRow).filter { local ->
                 val original = candidates[local.id] ?: return@filter false
-                fitsLocalizedSong(local.row, metadata, names, recording) && localizedCredit(metadata.artist, original, local)
+                fitsLocalizedSong(local.row, metadata, names, recording, disco) && localizedCredit(metadata.artist, original, local)
             }
             if (proved.isNotEmpty()) {
                 val id = proved.map { it.id }.toSet().singleOrNull() ?: return null
-                return id.takeIf { disco.allows(candidates.getValue(id).row) && proved.any { disco.allows(it.row) } }
+                val original = candidates.getValue(id).row
+                return id.takeIf { proved.any { disco.allowsLocalized(original, it.row) } }
             }
         }
         return null
     }
 
-    private fun fitsLocalizedSong(row: Row, metadata: MusicMetadata, names: Names, recording: RequestedRecording): Boolean {
+    private fun fitsLocalizedSong(row: Row, metadata: MusicMetadata, names: Names, recording: RequestedRecording, disco: DiscoRequest): Boolean {
         val length = metadata.linkLengthMs
         val fitsLength = length?.let { sameRecordingLength(row.lengthMs, it) } ?: sameLength(row, names)
         if (!fitsLength) return false
         val album = row.album
-        if (SongNames.saysAnotherVersion(album, metadata.title, metadata.artist)) return false
+        val version = SongNames.saysAnotherVersion(album, metadata.title, metadata.artist) || disco.album != null && Takes.namesDisco(album)
+        if (version && !disco.namesAlbum(album)) return false
         // One side of a dash could be a recording label, as in "First Love - 2022 Mix".
         return SongNames.normalize(metadata.title) == SongNames.normalize(row.name) &&
             keepsRequestedRecording(recording, row) && !isAnotherTake(row, names)
@@ -2686,7 +2688,17 @@ internal class ExactMatcher(
     /** A disco note can rule out opening its row, not using it as evidence. */
     private inner class DiscoRequest(metadata: MusicMetadata) {
         val named = metadata.requestsDisco()
+        val album = metadata.album?.takeIf(Takes::requestsDisco)?.let { albumKey(it, disco = true) }
         private val length = metadata.linkLengthMs
+
+        fun namesAlbum(name: String) = Takes.requestsDisco(name) && albumKey(name, disco = true) == album
+
+        /** The same ID in another language can name the requested mix. It must still be the same length. */
+        fun allowsLocalized(original: Row, local: Row): Boolean {
+            if (album == null) return allows(original) && allows(local)
+            val time = original.lengthMs ?: return false
+            return sameRecordingLength(local.lengthMs, time) && namesAlbum(local.album)
+        }
 
         fun marked(row: Row, video: Boolean = false): Boolean =
             Takes.namesDisco(row.name) || !video && Takes.namesDisco(row.album)
