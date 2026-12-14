@@ -65,7 +65,7 @@ class ReadingsDrawnTest {
 
     private fun shot(): Bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
 
-    private enum class Ink { WORDS, READINGS }
+    private enum class Ink { WORDS, READINGS, CHORDS }
 
     /** Whether [kind] is drawn at [x], [y]: the words grey to black, the readings red. */
     private fun Bitmap.inked(x: Int, y: Int, kind: Ink): Boolean {
@@ -75,6 +75,7 @@ class ReadingsDrawnTest {
         val green = android.graphics.Color.green(pixel)
         val blue = android.graphics.Color.blue(pixel)
         return when (kind) {
+            Ink.CHORDS -> blue - green > 40 && blue - red > 40
             Ink.READINGS -> red - green > 40 && red - blue > 40
             Ink.WORDS -> abs(red - green) < 40 && abs(blue - green) < 40 && green < 160
         }
@@ -121,6 +122,24 @@ class ReadingsDrawnTest {
     fun aReadingIsDrawnOverTheMiddleOfItsLettersOnAndroid14() {
         // Android 14 and before space a row's first and last letters too.
         assertReadingOverItsKanji(shot(400) { RubyLine(between, big) })
+    }
+
+    @Test
+    @Config(sdk = [26, 34, 36])
+    fun aKoreanChordOverTheNextWordMovesWithItToTheStartOfTheSecondRow() {
+        val text = "사랑해 너를 정말로"
+        val style = TextStyle(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold).writing(text)
+        val chords = LineChords(over = listOf(Chord(text.indexOf("정말로"), "G")))
+        val image = shot(220) {
+            Column { ChordedLine(LyricLine(0, text), null, chords, null, style, null, READING_SCALE) }
+        }
+        val words = image.bands(Ink.WORDS, gap = 6)
+        assertEquals("Rows of words $words", 2, words.size)
+        val chord = image.bands(Ink.CHORDS, gap = 6).single()
+        assertTrue("Chord $chord above the second row $words", chord.first > words.first().last && chord.last < words.last().first)
+        val left = image.runs(chord, Ink.CHORDS).first().first
+        val letter = image.runs(words.last(), Ink.WORDS).first().first
+        assertTrue("Chord at $left over the word at $letter", abs(left - letter) < 6)
     }
 
     @Test

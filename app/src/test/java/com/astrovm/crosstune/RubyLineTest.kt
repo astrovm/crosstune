@@ -21,6 +21,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.CompositionLocalProvider
@@ -504,15 +506,16 @@ class RubyLineTest {
     }
 
     @Test
-    @Config(sdk = [26, 34])
+    @Config(sdk = [26, 34, 36])
     fun theBreakBeforeAKoreanWordLeavesItsStudyLinkAndItsLetterSpacingOnTheSameLetters() {
         val text = "사랑해 너를 정말로"
         val word = "정말로"
         val start = text.indexOf(word)
+        val taps = mutableListOf<String>()
         val linked = buildAnnotatedString {
             append(text)
             addStyle(SpanStyle(letterSpacing = 1.sp), start, text.length)
-            addLink(LinkAnnotation.Clickable(word) {}, start, text.length)
+            addLink(LinkAnnotation.Clickable(word) { taps += word }, start, text.length)
         }
         val measured = forWordBreaks(linked)
         assertEquals("정\u2060말\u2060로", measured.spanStyles.single().let { measured.text.substring(it.start, it.end) })
@@ -531,6 +534,11 @@ class RubyLineTest {
         assertEquals(text, shown.text)
         assertEquals(linked.spanStyles, shown.spanStyles)
         assertEquals(linked.getLinkAnnotations(0, text.length), shown.getLinkAnnotations(0, text.length))
+        val line = compose.onNodeWithText(text, useUnmergedTree = true)
+        line.performTouchInput { click(words.getBoundingBox(start - 2).center) }
+        assertTrue(taps.isEmpty())
+        line.performTouchInput { click(words.getBoundingBox(start + 1).center) }
+        assertEquals(listOf(word), taps)
     }
 
     @Test
