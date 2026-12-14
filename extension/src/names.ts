@@ -34,6 +34,8 @@ const featuring = new RegExp(
 );
 
 const EDITION_WORDS = String.raw`original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)`;
+/** Stores often leave the M/V label off a song's name. It can sit between other tags. */
+const videoMark = phoneWords(String.raw`(?<!\s)(?:\s*[(（\[［【〔]\s*M/V\s*[)）\]］】〕]|\s+M/V\b)`, "giu");
 /** The song a film or show opens, ends or plays it in, or its soundtrack. */
 const TIE_IN = String.raw`主[題题][曲歌]|挿入歌|插曲|片[頭头尾]曲|\bOST\b|\btheme\s+song\b`;
 /**
@@ -547,7 +549,7 @@ export function withoutEditionTag(title: string, keepSubtitle = true): string {
   // "Song - 2012 Remaster (Mono)" has two, and a title that's only a tag is left as it is.
   for (;;) {
     // As the app reads it, a wide bracket here is read as a bracket: "Song feat. 나비（NAVi）" keeps "（NAVi）".
-    const unfeatured = withoutGuestsIn(stripped, keepSubtitle, "written");
+    const unfeatured = withoutGuestsIn(stripped, keepSubtitle, "written").replace(videoMark, "");
     const tag = editionTag.exec(unfeatured)?.[0] ?? "";
     if ([...words(tag)].some((word) => OTHER_RECORDING.has(word))) return unfeatured;
     const shorter = unfeatured.replace(editionTag, "");
