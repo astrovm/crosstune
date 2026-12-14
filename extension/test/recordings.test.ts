@@ -442,3 +442,13 @@ test("a slow Spotify page cannot use up YouTube's search time or hide the right 
     assert.equal(net.asked.length, 3);
   }
 });
+
+test("a song's title cannot stand in for a missing artist, even for a self-titled song", async () => {
+  for (const title of ["Live Forever", "AC/DC"]) {
+    const missing = row("Hits", "wrong000000", title);
+    missing.musicResponsiveListItemRenderer.flexColumns.pop();
+    assert.deepEqual(await opens(title, missing), { kind: "missing" }, title);
+    const credited = row("Hits", "vocals00000", title);
+    assert.deepEqual(await opens(title, missing, credited), { kind: "found", url: "https://music.youtube.com/watch?v=vocals00000" });
+  }
+});
