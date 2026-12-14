@@ -605,17 +605,22 @@ internal class MediaSessionPlayback(
 
     /** The last song and state heard together, even when an app gives no queue number (Issue #1348). */
     private class SongClock(
-        private val title: String, metadata: MediaMetadata, val clock: PlaybackClock, state: PlaybackState, private val recommended: Boolean
+        private val title: String, metadata: MediaMetadata, val clock: PlaybackClock,
+        state: PlaybackState, private val recommended: Boolean
     ) {
         private val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()
         private val mediaId = metadata.getString(MediaMetadata.METADATA_KEY_MEDIA_ID)
         val length = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
         private val queueId = state.activeQueueItemId
         private val mode = state.state
-        var reportedAt = 0L
+        private var reportedAt = 0L
         var waiting: PlaybackClock? = null
         var refreshAt: Long? = null
         var waitingForState = false
+
+        fun noteReport(state: PlaybackState?) {
+            reportedAt = state?.lastPositionUpdateTime ?: 0L
+        }
 
         // A player can reuse one ID for a stream, or fill in a blank ID or a missing credit later.
         fun sameSong(next: SongClock): Boolean {
@@ -668,7 +673,8 @@ internal class MediaSessionPlayback(
             songClocks.remove(sessionToken)
             return
         }
-        val next = SongClock(title, metadata, clock, state, MusicService.ofPackage(packageName) == MusicService.SPOTIFY && state.recommends())
+        val recommended = if (MusicService.ofPackage(packageName) == MusicService.SPOTIFY) state.recommends() else false
+        val next = SongClock(title, metadata, clock, state, recommended)
         val was = songClocks[sessionToken]
         if (was == null || acceptsClock(was, next, state)) songClocks[sessionToken] = next
     }
@@ -714,7 +720,7 @@ internal class MediaSessionPlayback(
     /** Which item in its queue the session says it plays, as [reported]: told, so nothing is read; see [playbackArrived]. */
     private fun MediaController.stateArrived(reported: PlaybackState?) = synchronized(queueWatchers) {
         if (sessionToken !in queueWatchers) return@synchronized
-        songClocks[sessionToken]?.reportedAt = reported?.lastPositionUpdateTime ?: 0L
+        songClocks[sessionToken]?.noteReport(reported)
         shared.lengths.heard(sessionToken, reported?.saidClock())
         if (reported == null || reported.activeQueueItemId == MediaSession.QueueItem.UNKNOWN_ID.toLong()) {
             // A repeated state with no number must not make a repeated credit start another wait.

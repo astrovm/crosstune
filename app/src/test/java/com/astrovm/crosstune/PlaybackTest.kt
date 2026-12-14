@@ -2457,6 +2457,28 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [CountedReads.Controller::class])
+    fun aRepeatedStateAfterTheDeadlineDoesNotAskAndroidTwice() {
+        allow()
+        val music = spotify(song.title, song.artist, "Album", 180_000, position = 30_500, at = NOW)
+        val old = music.playbackState
+        shadowOf(sessions).addController(music)
+        val after = MusicMetadata("Next Song", "Another Band")
+        val following = followed(after)
+        music.saysMetadataOf(spotify(after.title, after.artist, "Album", 210_000))
+        CountedReads.reset()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
+        assertEquals(CountedReads.counts(), 1, CountedReads.states.get())
+        assertFalse(following.now().timingKnown)
+        // Read the report once. A deadline left in the past would ask again immediately.
+        CountedReads.reset()
+        shadowOf(music).executeOnPlaybackStateChanged(old)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(CountedReads.counts(), 1, CountedReads.states.get())
+        assertFalse(following.now().timingKnown)
+    }
+
+    @Test
     fun aNewStartDoesNotRewindThePreviousSongWhileItsTitleIsStillShowing() {
         allow()
         sounding()
