@@ -548,6 +548,8 @@ def right_ids(song, results, videos):
     different = {r["id"] for r in results if not fits_album(r)} - ids
     named_only = set()
     for v in videos:
+        if (song.get("id"), v["id"]) in analyze.OTHER_VIDEOS:
+            continue
         if not v["id"] or v["id"] in different or not named(v) or says_another(v, video=True) or not as_long(v, song, VIDEO_LENGTH_MS):
             continue
         if own_channel(v["details"][0], credits + ([] if whole else list(wanted)), whole):

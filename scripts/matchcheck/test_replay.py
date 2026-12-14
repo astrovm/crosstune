@@ -21,6 +21,22 @@ LYRICS_VIDEO = {"id": "Kl5G4bAwpOg", "name": "Lemon - 米津玄師｜歌詞あ�
 
 
 class RightIdsTest(unittest.TestCase):
+    def test_fan_videos_of_bay_city_match_the_measured_album_recording_only(self):
+        # The single is inside the 45-second video window, as are a cover and an edit.
+        album = {"id": 74904069, "artist": "Junko Yagami", "title": "Bay City", "album": "Full Moon", "lengthMs": 281200, "native": []}
+
+        def upload(key, seconds):
+            return {"id": key, "name": "Junko Yagami - Bay City", "details": ["Channel", "20K views"], "lengthMs": seconds * 1000}
+
+        heard = [upload("HNfnjWbO4ds", 275), upload("eZwanyo4FH0", 275), upload("r7a2yhj1ISc", 282)]
+        other = [upload("N48aTRxBspc", 251), upload("cduAOp259J4", 250), upload("kybvFQMnAb8", 278), upload("vP76Cp1apF8", 250)]
+        self.assertEqual([v["id"] for v in heard], replay.right_ids(album, [], heard + other))
+        self.assertEqual([], replay.right_ids(album, [], other))
+        # A different Apple track and a new upload still go through the ordinary checks.
+        single = dict(album, id=260770646, album="Bay City", lengthMs=250373)
+        self.assertEqual(["N48aTRxBspc", "cduAOp259J4"], replay.right_ids(single, [], other[:2]))
+        self.assertEqual(["another"], replay.right_ids(album, [], [upload("another", 281)]))
+
     def test_the_original_recording_and_two_later_releases_can_all_fit_the_length(self):
         # The Apple preview matches the 3:47 recording. Both shorter rows play the same other recording.
         song = {"id": 351093762, "artist": "Lee Sun Hee", "title": "Girl's Attempt", "lengthMs": 226855,

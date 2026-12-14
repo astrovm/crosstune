@@ -248,6 +248,14 @@ RIGHT_BY_EYE = {
 # each other instead (0.980 over 222 s). See Issue #983.
 RIGHT_BY_AUDIO = {(351093762, "bkvbqmto70g")}
 
+# The video's title and length fit but its sound does not establish this recording (Issue #1250).
+# The first two play the single. The cover shares backing music and the edit has no consistent
+# offset against the album. These judgements apply only to this Apple track.
+OTHER_VIDEOS = {
+    (74904069, "N48aTRxBspc"), (74904069, "cduAOp259J4"),
+    (74904069, "kybvFQMnAb8"), (74904069, "vP76Cp1apF8"),
+}
+
 # Both medleys occur in the corpus, so the asked title is part of the checked match.
 RIGHT_MEDLEYS = {
     ("After 5 Crash / Tokyo Tower / Hatsukoi", "After 5 Crash / Tokyo Tower / 初恋 - After 5 Crash / Tokyo Tower / Hatsukoi"),
