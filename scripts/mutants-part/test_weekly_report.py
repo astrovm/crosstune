@@ -31,7 +31,7 @@ class WeeklyReport(unittest.TestCase):
                             path.unlink(missing_ok=True)
                         else:
                             path.write_text(content)
-                    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env, capture_output=True, text=True)
+                    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env, capture_output=True, text=True, check=False)
                     self.assertEqual(result.returncode == 0, failing == unfinished == '', result.stderr)
 
     def run_report(self, present, contents="", jobs="success", parts=(32,), matcher="success", failing="", post="true", unfinished=None):

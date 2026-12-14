@@ -12,8 +12,9 @@ reads as lived. PIT runs verbose, so the log says why it failed. Exits 0 when th
 whatever lived; only a broken run fails.
 
 With --stop-after, PIT is stopped after that many minutes, before the job's own limit cancels it and
-loses everything. What lived is then read from what PIT said as it went, a change it never finished is
-listed with no result, and --unfinished says the part stopped. A part that ends in time leaves it empty.
+loses everything. The weekly plugin names the changes no test reached as soon as PIT assigns tests.
+Read these and changes that started from the log, and take final answers from the report where it got
+that far. List unfinished changes with no result. --unfinished says if the part stopped.
 """
 import argparse
 import contextlib
@@ -62,12 +63,16 @@ def part(lines, k, n):
     return lines[start + slot : end : per_week]
 
 
-def shapes(file=SHAPES):
+def shapes(file=SHAPES, *, stopped=False):
     """Each mutant's Compose shape, by class, method, descriptor, mutator and instruction: (shape, names)."""
     if not file.exists():
         return {}
     found = {}
-    for line in file.read_text(encoding="utf-8").splitlines():
+    data = file.read_bytes()
+    if stopped:
+        # The plugin appends one line per shape. A stop can split the last line even within a character.
+        data = data.rpartition(b"\n")[0]
+    for line in data.decode("utf-8").splitlines():
         clazz, method, desc, mutator, index, shape, names = line.split("\t")
         found[(clazz, method, desc, mutator, index)] = (shape, [name for name in names.split(",") if name])
     return found
@@ -90,27 +95,36 @@ def label(shape, names, status, composed=True):
     return "restart: change a state it reads alone and check the screen follows"
 
 
+def key(m):
+    """A PIT mutation identifier includes all instruction indexes, even when only the first names its Compose shape."""
+    return (m.findtext("mutatedClass"), m.findtext("mutatedMethod"), m.findtext("methodDescription"),
+            m.findtext("mutator"), tuple(e.text for e in m.findall("indexes/index")))
+
+
 def lived(report, shapes_file=SHAPES):
+    return tally(ET.parse(report).getroot(), shapes_file)
+
+
+def tally(mutations, shapes_file, *, stopped=False):
     """What no test killed, "File.kt:12  survived: description", by file and line, and how many changes there were.
     Anything but KILLED counts: a change that ran out of memory or broke the run was not caught either, and
     must not vanish from the list while the job says success. A change to what Compose wrote is named by
     its shape, with what test would kill it."""
-    mutations = ET.parse(report).getroot()
-    known = shapes(shapes_file)
+    known = shapes(shapes_file, stopped=stopped)
     left = [m for m in mutations if m.get("status") != "KILLED"]
     left.sort(key=lambda m: (m.findtext("sourceFile"), int(m.findtext("lineNumber"))))
 
-    def key(m):
-        return (m.findtext("mutatedClass"), m.findtext("mutatedMethod"), m.findtext("methodDescription"), m.findtext("mutator"), m.findtext("indexes/index"))
+    def shape_key(m):
+        return (*key(m)[:4], m.findtext("indexes/index"))
 
     def site(m):
         return (*key(m)[:3], m.findtext("lineNumber"))
 
     # The restart sites a test reached, killed or not: their check of the scope endRestartGroup gives ran.
-    composed = {site(m) for m in mutations if m.get("status") != "NO_COVERAGE" and known.get(key(m), ("",))[0] == "RESTART"}
+    composed = {site(m) for m in mutations if m.get("status") != "NO_COVERAGE" and known.get(shape_key(m), ("",))[0] == "RESTART"}
 
     def compose(m):
-        found = known.get(key(m))
+        found = known.get(shape_key(m))
         return f" (Compose {label(*found, m.get('status'), site(m) in composed)})" if found else ""
 
     rows = [
@@ -124,11 +138,33 @@ def lived(report, shapes_file=SHAPES):
 # minion tells it and as PIT's own process notes it.
 CHANGE = (r"MutationIdentifier \[location=Location \[clazz=(?P<clazz>[^,\]]+), method=(?P<method>[^,\]]+), "
           r"methodDesc=(?P<desc>[^\]]*)\], indexes=\[(?P<indexes>[^\]]*)\], mutator=(?P<mutator>[^\]]+)\]")
-RUNNING = re.compile(r"Running mutation MutationDetails \[id=(?P<id>" + CHANGE + r"), filename=(?P<file>[^,]+), "
-                     r"block=\[[^\]]*\], lineNumber=(?P<line>\d+), description=(?P<description>.*?), testsInOrder=")
+DETAILS = re.compile(r"(?P<action>No coverage for|Running) mutation MutationDetails \[id=(?P<id>" + CHANGE + r"), filename=(?P<file>[^,]+), "
+                     r"block=\[(?P<blocks>[^\]]*)\], lineNumber=(?P<line>\d+), description=(?P<description>.*?), testsInOrder=")
 DETECTED = re.compile(r"(?P<id>" + CHANGE + r") (?:detected = )?(?P<status>[A-Z_]+)\b")
 # How long a stopped run's processes get to end before they're killed.
 GRACE_SECONDS = 30
+
+
+def completed(report):
+    """A stopped part can end in the middle of a record. Keep every whole mutation before that."""
+    if report.exists():
+        with report.open("rb") as stream, contextlib.suppress(ET.ParseError):
+            for _, node in ET.iterparse(stream):
+                if node.tag == "mutation":
+                    yield node
+
+
+def logged(match, status):
+    """Read a verbose log entry into the same fields as a mutation in PIT's XML."""
+    item = ET.Element("mutation", status=status)
+    for tag, field in [("sourceFile", "file"), ("lineNumber", "line"), ("description", "description"),
+                       ("mutatedClass", "clazz"), ("mutatedMethod", "method"), ("methodDescription", "desc"), ("mutator", "mutator")]:
+        ET.SubElement(item, tag).text = match[field]
+    for tag, field in [("block", "blocks"), ("index", "indexes")]:
+        group = ET.SubElement(item, field)
+        for number in match[field].split(","):
+            ET.SubElement(group, tag).text = number.strip()
+    return item
 
 
 class Progress:
@@ -136,27 +172,25 @@ class Progress:
     memory, or was still running when the part stopped: no test was seen to catch it either."""
 
     def __init__(self):
-        self.started = {}
+        self.details = {}
         self.ended = {}
 
     def read(self, line):
-        running = RUNNING.search(line)
-        if running:
-            self.started[running["id"]] = running
+        entry = DETAILS.search(line)
+        if entry:
+            self.details[entry["id"]] = entry
+            if entry["action"] == "No coverage for":
+                self.ended[entry["id"]] = "NO_COVERAGE"
         detected = DETECTED.search(line)
         if detected:
             self.ended[detected["id"]] = detected["status"]
 
     def lived(self):
-        """What no test was seen to kill, as lived() lists it, and how many changes PIT started."""
-        left = [(m, self.ended.get(key, "NO_RESULT")) for key, m in self.started.items() if self.ended.get(key) != "KILLED"]
-        left.sort(key=lambda found: (found[0]["file"], int(found[0]["line"])))
-        rows = [
-            f"{m['file']}:{m['line']}  {status.lower().replace('_', ' ')}: {m['description']} [class={m['clazz']} "
-            f"method={m['method']}{m['desc']} mutator={m['mutator']} index={m['indexes']}]"
-            for m, status in left
-        ]
-        return rows, len(self.started)
+        """The final report for each change wins over an earlier attempt by a minion."""
+        changes = [logged(m, self.ended.get(identifier, "NO_RESULT")) for identifier, m in self.details.items()]
+        found = {key(m): m for m in changes}
+        found.update((key(m), m) for m in completed(REPORT))
+        return tally(list(found.values()), SHAPES, stopped=True)
 
 
 def run_for(command, seconds):
@@ -241,8 +275,8 @@ def main(argv=None):
             rows, total = stopped.lived()
             # Stopped while it still gathered coverage, PIT hasn't yet said which tests failed before any change.
             left_out = failing(FAILING) if FAILING.exists() else []
-            unfinished = (f"Part {args.k} of {args.n} stopped at its time limit of {args.stop_after:g} minutes, after PIT started "
-                          f"{total} of its changes: the rest have no result, so what lived there is not listed.")
+            unfinished = (f"Part {args.k} of {args.n} stopped at its time limit of {args.stop_after:g} minutes. PIT started or reported "
+                          f"{total} changes. The list may miss other changes, including ones no test reached.")
     for row in rows:
         print(row)
     print(f"{total - len(rows)} of {total} changes caught by a test.")

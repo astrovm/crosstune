@@ -305,6 +305,25 @@ class Run(unittest.TestCase):
         )
     )
 
+    def test_uncovered_changes_are_named_even_when_stopped_in_the_first_class_before_pit_writes_xml(self):
+        details = ("PIT >> FINE : No coverage for mutation MutationDetails [id=MutationIdentifier [location=Location "
+                   "[clazz=song.Lyrics, method=notCalled, methodDesc=(I)I], indexes=[5], mutator=org.pitest.Math], "
+                   "filename=Words.java, block=[0], lineNumber=3, description=replaced addition, testsInOrder=[]]")
+        progress = mutants_part.Progress()
+        progress.read(details)
+        progress.read(details)
+        progress.read(details.replace("indexes=[5]", "indexes=[5, 6]"))
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "mutations.xml"
+            report.touch()
+            with mock.patch.object(mutants_part, "REPORT", report), mock.patch.object(mutants_part, "SHAPES", report.with_suffix(".tsv")):
+                rows, total = progress.lived()
+        self.assertEqual(total, 2)
+        self.assertEqual(len(rows), 2)
+        self.assertIn("Words.java:3  no coverage: replaced addition", rows[0])
+        self.assertIn("index=5 block=0]", rows[0])
+        self.assertIn("index=5,6 block=0]", rows[1])
+
     def test_a_stopped_part_includes_uncovered_changes_and_combines_the_report_with_its_last_log_entries(self):
         progress = mutants_part.Progress()
         for line in self.VERBOSE.splitlines():
@@ -326,6 +345,10 @@ class Run(unittest.TestCase):
 <mutation status="KILLED"><sourceFile>A.kt</sourceFi""")
             shapes.write_text("pkg.A\tread\t([I)V\torg.pitest.Remove\t17\tRESTART\t\n"
                               "pkg.A\tread\t([I)V\torg.pitest.Boundary\t5\tREMEMBER\tclock\n")
+            with shapes.open("ab") as output:
+                output.write(b"pkg.A\tread\t\xe3")
+            with self.assertRaises(UnicodeDecodeError):
+                mutants_part.shapes(shapes)
             with mock.patch.object(mutants_part, "REPORT", report), mock.patch.object(mutants_part, "SHAPES", shapes):
                 rows, total = progress.lived()
         self.assertEqual(total, 4)
@@ -355,7 +378,7 @@ class Run(unittest.TestCase):
         # Stopped before PIT said which tests failed before any change, it names none.
         self.assertEqual((root / "failing.txt").read_text(), "")
         said = unfinished.read_text()
-        self.assertIn("Part 0 of 1 stopped at its time limit of 0.03 minutes, after PIT started 3 of its changes", said)
+        self.assertIn("Part 0 of 1 stopped at its time limit of 0.03 minutes. PIT started or reported 3 changes", said)
         self.assertIn(said.strip(), out)
 
     def test_a_part_that_ends_in_time_is_read_from_its_report_and_not_unfinished(self):
@@ -444,8 +467,8 @@ class Run(unittest.TestCase):
         # Killed after the grace, long before PIT's own minute.
         self.assertGreater(ended - stopping, 1.5)
         self.assertLess(ended - started, 30)
-        self.assertIn("Part 0 of 1 stopped at its time limit of 0.01 minutes, after PIT started 0 of its changes: the rest "
-                      "have no result, so what lived there is not listed.", said)
+        self.assertIn("Part 0 of 1 stopped at its time limit of 0.01 minutes. PIT started or reported 0 changes. "
+                      "The list may miss other changes, including ones no test reached.", said)
 
     def test_a_part_that_breaks_while_pit_runs_leaves_no_timer_to_hold_the_job_open(self):
         # A line PIT prints that the part can't read ends it with an error. A timer still waiting must not keep the job
