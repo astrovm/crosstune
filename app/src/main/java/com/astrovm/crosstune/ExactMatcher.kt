@@ -2340,8 +2340,8 @@ internal class ExactMatcher(
      */
     private inner class NamedOtherwise(private val rows: List<Row>, private val videos: List<Row>, private val names: Names) {
         /**
-         * The kanji of each of the song's names, simplified, as 恋 is 戀. Before Android 10 they can't be, so none are
-         * known: 恋爱 would read as another name than 戀愛.
+         * The kanji of each of the song's names, simplified, as 恋 is 戀, and as Japan writes them, as 桜 is 櫻. Before
+         * Android 10 they can't be, so none are known: 恋爱 would read as another name than 戀愛.
          */
         private val kanjiNames by lazy {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) emptyList() else names.titles.map(::kanjiOf).filter(Set<Char>::isNotEmpty)
@@ -2393,23 +2393,51 @@ internal class ExactMatcher(
         private fun readsOtherwise(row: Row): Boolean = words.isNotEmpty() && row.name.any(Readings::isKana) && readBeside && !readsLike(row)
 
         /**
-         * Whether the row's reading has a word of the song's, even run into the next, ナツマツリ as "natsumatsuri", or with a
+         * Whether the row's reading has a word of the song's as whole words, "yozorano" in 夜空の, "yozora no", or with a
          * vowel held, 東京 as "toukyou" for "Tokyo": it may still be the song, so only another row's word as it's typed
-         * says otherwise.
+         * says otherwise. A word run into the next is found by reading the row cut where kanji meet kanji or katakana
+         * katakana: ナツ and マツリ in ナツマツリ, 祭りの夜 in 夏祭りの夜. "ame" in カメラ, "kamera", or "nomi" in 夜のみち, "yoru
+         * no michi", is no word of it, nor "hana" in 話, "hanashi", or "ame" in ため, "tame".
          */
         private fun readsLike(row: Row): Boolean {
-            val read = SongNames.wordList(reading(row.name)).joinToString("")
-            val short = shortVowels(read)
-            return words.any { it in read || shortVowels(it) in short }
+            val read = SongNames.wordList(reading(row.name))
+            val joined = read.joinToString("")
+            return words.any { word ->
+                spells(word, read) ||
+                    (word in joined || shortVowels(word) in shortVowels(joined)) && halves(row.name).any { spells(word, SongNames.wordList(reading(it))) }
+            }
         }
 
         private fun reading(name: String): String = readings.getOrPut(name) { Readings.of(listOf(name), Script.JAPANESE).single().typed }
     }
 
-    private fun kanjiOf(name: String): Set<Char> = Readings.simplified(name).filter(Readings::isHan).toSet()
+    /** The kanji of [name], simplified, each as Japan writes it where Japan's form is another: [JAPANS_FORMS]. */
+    private fun kanjiOf(name: String): Set<Char> = Readings.simplified(name).filter(Readings::isHan).map { JAPANS_FORMS[it] ?: it }.toSet()
 
     /** Romanized Japanese with each long vowel written short: "toukyou" as "tokyo", "tawaa" as "tawa". */
     private fun shortVowels(read: String): String = read.replace("ou", "o").replace(LONG_VOWEL, "$1")
+
+    /** Whether [word] is some of [read]'s words whole, one after another, or is once each is written with its long vowels short. */
+    private fun spells(word: String, read: List<String>): Boolean = joins(word, read) || joins(shortVowels(word), read.map(::shortVowels))
+
+    /** Whether [word] is some of [read]'s words whole, one after another: "yozorano" in "yozora no", not "nomi" in "yoru no michi". */
+    private fun joins(word: String, read: List<String>): Boolean = read.indices.any { from ->
+        var end = 0
+        read.subList(from, read.size).asSequence().takeWhile { end < word.length && word.startsWith(it, end) }.forEach { end += it.length }
+        end == word.length
+    }
+
+    /**
+     * [name] cut in two wherever two kanji or two katakana meet: 夏 and 祭りの夜, ナツ and マツリ. Kana written in hiragana
+     * isn't cut, as はなし for "hana" or ため for "ame", nor where kana meets kanji, as のみち after 夜.
+     */
+    private fun halves(name: String): List<String> =
+        (1 until name.length).filter { sameRun(name[it - 1], name[it]) }.flatMap { listOf(name.take(it), name.drop(it)) }
+
+    private fun sameRun(one: Char, next: Char): Boolean =
+        Readings.isHan(one) && Readings.isHan(next) || isKatakana(one) && isKatakana(next)
+
+    private fun isKatakana(char: Char): Boolean = Character.UnicodeBlock.of(char) == Character.UnicodeBlock.KATAKANA
 
     private fun rowsBesideAnArtistVideo(
         rows: List<Row>, videos: List<Row>, names: Names, recording: RequestedRecording, metadata: MusicMetadata
@@ -3931,6 +3959,15 @@ internal class ExactMatcher(
         private const val READ_WORD = 3
 
         private val LONG_VOWEL = Regex("([aiueo])\\1")
+
+        /**
+         * Kanji China and Japan simplified apart, China's form, and an old form as China simplifies it, each before Japan's:
+         * 樱, as China simplifies 櫻, is 桜, 气 is 気 and 龙 竜. Only these tables say a kanji is another's form: two
+         * said alike, as 季 and 記, or 注 and 駐, are other kanji.
+         */
+        private val JAPANS_FORMS: Map<Char, Char> by lazy {
+            Readings.NEW_FORMS.mapKeys { (old, _) -> Readings.simplified("$old").first() } + Readings.JAPANS_KANJI
+        }
 
         /** How far a video ChatGPT picks may be from the song's length, as a video may open or end with more. */
         const val PICKED_VIDEO_LENGTH_MS = 45_000L
