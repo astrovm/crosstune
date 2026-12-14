@@ -468,6 +468,23 @@ class PlaybackTest {
     }
 
     @Test
+    fun aLateCreditCannotStartAnotherWaitAfterItsLastWatcherLeaves() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Previous", "Previous", recommended = false)
+        offered()
+        val callbacks = followers(music)
+        collecting.single().cancel()
+        shadowOf(Looper.getMainLooper()).idle()
+        val name = "Kira • Recommended for you"
+        val next = nextSpotifySong("Next", name, "Kira", recommended = false)
+        shadowOf(music).setMetadata(next.metadata)
+        callbacks.forEach { it.onMetadataChanged(next.metadata) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(name, offered().last()?.metadata?.artist)
+    }
+
+    @Test
     fun spotifyCreditIsReleasedByAnUnmarkedStateOrAReplacementSong() {
         allow()
         sounding()
@@ -524,6 +541,177 @@ class PlaybackTest {
     }
 
     @Test
+    fun theUnmarkedStateBelongsToTheNextArtistEvenWhenTheClocksReadAlike() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val name = "Kira • Recommended for you"
+        val next = nextSpotifySong("Next Song", name, "Kira", recommended = false)
+        shadowOf(next).setPlaybackState(PlaybackState.Builder(music.playbackState).setExtras(null).build())
+        val seen = offered()
+        music.saysStateOf(next)
+        music.saysMetadataOf(music)
+        assertEquals("Daft Punk", playback.nowPlaying()?.named?.artist)
+        assertTrue(seen.all { it?.named?.artist == "Daft Punk" })
+        music.saysMetadataOf(next)
+        assertEquals(name, seen.last()?.named?.artist)
+        assertEquals(42_000L, seen.last()?.offsetMs)
+        assertEquals(emptySet<String>(), recommendedWords().known())
+    }
+
+    @Test
+    fun anOldMarkCannotStayOnTheNextArtistsWholeName() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val name = "Kira • Recommended for you"
+        val next = nextSpotifySong("Next Song", name, "Kira", recommended = false)
+        val seen = offered()
+        music.saysMetadataOf(next)
+        music.saysStateOf(music)
+        music.saysStateOf(next)
+        assertEquals(name, seen.last()?.named?.artist)
+        assertEquals(name, playback.nowPlaying()?.named?.artist)
+        assertEquals(0L, seen.last()?.offsetMs)
+    }
+
+    @Test
+    fun anUnmatchedMarkDoesNotShortenThePreviousArtistsWholeName() {
+        allow()
+        sounding()
+        val name = "Kira • Recommended for you"
+        val music = spotifyRecommends(name, "Kira", recommended = false)
+        val next = nextSpotifySong("Genesis", "Justice • Recommended for you", "Justice", recommended = true)
+        val seen = offered()
+        music.saysStateOf(next)
+        music.saysMetadataOf(music)
+        music.saysMetadataOf(next)
+        assertEquals(listOf(name, "Justice"), seen.map { it?.named?.artist }.distinct())
+        assertEquals(emptySet<String>(), recommendedWords().known())
+    }
+
+    @Test
+    fun aNewMarkAloneDoesNotShortenThePreviousArtistsWholeName() {
+        allow()
+        sounding()
+        val name = "Kira • Recommended for you"
+        val music = spotifyRecommends(name, "Kira", recommended = false)
+        val next = nextSpotifySong("Genesis", "Justice • Recommended for you", "Justice", recommended = true)
+        shadowOf(next).setPlaybackState(PlaybackState.Builder(next.playbackState)
+            .setState(PlaybackState.STATE_PLAYING, 42_000, 1f, PLAYED_AT).build())
+        val seen = offered()
+        music.saysStateOf(next)
+        assertEquals(name, playback.nowPlaying()?.named?.artist)
+        music.saysMetadataOf(next)
+        assertEquals(listOf(name, "Justice"), seen.map { it?.named?.artist }.distinct())
+        assertEquals(42_000L, seen.last()?.offsetMs)
+        assertEquals(emptySet<String>(), recommendedWords().known())
+    }
+
+    @Test
+    fun aMarkForTheSongAlreadyOnScreenIsAcceptedAtTheFirstDeadline() {
+        allow()
+        sounding()
+        val name = "Daft Punk • Recommended for you"
+        val music = spotifyRecommends(name, "Daft Punk", recommended = false)
+        val seen = offered()
+        says(music, name, "Daft Punk")
+        music.saysStateOf(music)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
+        music.saysStateOf(music)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(499))
+        assertEquals(name, seen.last()?.named?.artist)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals("Daft Punk", seen.last()?.named?.artist)
+    }
+
+    @Test
+    @Config(shadows = [CountedReads.Controller::class])
+    fun aMarkWithNoLabelToRemoveNeedsNoExtraRead() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk", "Daft Punk", recommended = false)
+        val seen = offered()
+        says(music, "Daft Punk", "Daft Punk")
+        music.saysStateOf(music)
+        CountedReads.reset()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
+        assertEquals(CountedReads.counts(), 0, CountedReads.states.get())
+        assertEquals("Daft Punk", seen.last()?.named?.artist)
+    }
+
+    @Test
+    fun thePreviousSpotifyCreditSurvivesTheWaitForANewTitle() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val next = nextSpotifySong("Genesis", "Justice", "Justice", recommended = false)
+        val seen = offered()
+        music.saysStateOf(next)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
+        assertEquals("Daft Punk", playback.nowPlaying()?.named?.artist)
+        assertTrue(seen.all { it?.named?.artist == "Daft Punk" })
+        music.saysMetadataOf(next)
+        assertEquals("Justice", seen.last()?.named?.artist)
+    }
+
+    @Test
+    fun spotifyCanStopGivingAPositionBeforeItChangesTheArtist() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val seen = offered()
+        val unknown = PlaybackState.Builder(music.playbackState).setExtras(null)
+            .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f, NOW).build()
+        shadowOf(music).executeOnPlaybackStateChanged(unknown)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Daft Punk", seen.last()?.named?.artist)
+        assertEquals("Daft Punk", playback.nowPlaying()?.named?.artist)
+        assertNull(seen.last()?.offsetMs)
+    }
+
+    @Test
+    fun aCreditFirstSeenWithoutAPositionKeepsItsMarkUntilTheNextItem() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val unknown = PlaybackState.Builder(music.playbackState)
+            .setState(PlaybackState.STATE_PLAYING, PlaybackState.PLAYBACK_POSITION_UNKNOWN, 1f, NOW).build()
+        shadowOf(music).setPlaybackState(unknown)
+        val seen = offered()
+        music.saysMetadataOf(music)
+        assertEquals("Daft Punk", seen.last()?.named?.artist)
+        shadowOf(music).executeOnPlaybackStateChanged(PlaybackState.Builder(unknown).setExtras(null).build())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Daft Punk", seen.last()?.named?.artist)
+        assertNull(seen.last()?.offsetMs)
+    }
+
+    @Test
+    fun correctingTheCaseOfTheTitleKeepsTheCreditThatWasAlreadyMarked() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val seen = offered()
+        val same = MediaMetadata.Builder(music.metadata).putString(MediaMetadata.METADATA_KEY_TITLE, "TECHNOLOGIC").build()
+        shadowOf(music).executeOnMetadataChanged(same)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("TECHNOLOGIC", seen.last()?.named?.title)
+        assertEquals("Daft Punk", seen.last()?.named?.artist)
+    }
+
+    @Test
+    fun aRepeatedTitleDoesNotHideAnUnmarkedArtistsWholeName() {
+        allow()
+        sounding()
+        val name = "Kira • Recommended for you"
+        val music = spotifyRecommends(name, "Kira", recommended = false)
+        val seen = offered()
+        music.saysMetadataOf(music)
+        assertEquals(listOf(name), seen.map { it?.named?.artist }.distinct())
+    }
+
+    @Test
     fun spotifyCreditAfterTwoStaleMarksStaysWholeInRecentAndWhilePlaying() {
         allow()
         sounding()
@@ -573,6 +761,7 @@ class PlaybackTest {
         music.saysMetadataOf(nextSpotifySong("Technologic", name, "Kira", recommended = true))
         assertNull(seen.last())
         assertEquals(name, playback.recording(MusicMetadata("Technologic", name))?.artist)
+        assertNull(playback.recording(MusicMetadata("Technologic", "Another artist")))
         assertEquals(emptySet<String>(), heardWords())
     }
 
@@ -1556,6 +1745,188 @@ class PlaybackTest {
     }
 
     @Test
+    fun theQueueRemembersASeekEvenIfNobodyWasFollowingThatSong() {
+        allow()
+        val music = queuedYouTubeSong(song.title, 76, 42_000)
+        val next = queuedYouTubeSong("Next Song", 27, 0)
+        shadowOf(sessions).addController(music)
+        val future = followed(MusicMetadata("Next Song", song.artist))
+        music.saysStateOf(queuedYouTubeSong(song.title, 76, 55_000))
+        music.saysStateOf(next)
+        val previous = followed()
+        assertEquals(155_000L, previous.now().clock.positionAt(NOW))
+        music.saysMetadataOf(music)
+        assertEquals(0L, previous.now().clock.positionMs)
+        music.saysMetadataOf(next)
+        assertTrue(future.now().timingKnown)
+        assertEquals(PlaybackClock(0, PLAYED_AT), future.now().clock)
+    }
+
+    @Test
+    fun twoQueueChangesWithNoListenerForTheCurrentSongKeepTheLastConfirmedClock() {
+        allow()
+        val music = firstQueuedRecording()
+        followed(MusicMetadata("Later", song.artist))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27, 200)
+        music.saysMetadataOf(music)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 28)
+        assertEquals(200L, followed().now().clock.positionAt(NOW))
+    }
+
+    @Test
+    fun aTitleThatAlreadyHasItsStateCannotClaimTheNextQueueItemsClock() {
+        allow()
+        sounding()
+        val music = firstQueuedRecording()
+        val seen = offered()
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27, 16_000)
+        music.saysMetadataOf(spotify("Second", song.artist, "Album", 180_000))
+        assertEquals(16_000L, seen.last()?.offsetMs)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 28, 0))
+        assertEquals(16_000L, playback.nowPlaying()?.offsetMs)
+    }
+
+    @Test
+    fun aConfirmedTitleDoesNotClaimTheNextReportEvenWhenItComesQuickly() {
+        allow()
+        sounding()
+        val music = firstQueuedRecording()
+        val seen = offered()
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27, 16_000)
+        music.saysMetadataOf(spotify("Second", song.artist, "Album", 180_000))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 28, 0)
+        assertEquals(16_000L, seen.last()?.offsetMs)
+        music.saysMetadataOf(spotify("Third", song.artist, "Album", 180_000))
+        assertEquals(0L, seen.last()?.offsetMs)
+    }
+
+    @Test
+    fun aTitleWaitingThroughBufferingStillGetsItsQueueItemsClockStraightAway() {
+        allow()
+        sounding()
+        val music = firstQueuedRecording()
+        val seen = offered()
+        music.saysMetadataOf(spotify("Second", song.artist, "Album", 180_000))
+        music.isAt(PlaybackState.STATE_BUFFERING, NOW, 26, 42_000)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27, 0)
+        assertEquals(0L, seen.last()?.offsetMs)
+    }
+
+    @Test
+    fun aMissingPositionForTheCurrentTitleDoesNotConfirmTheNextQueueItem() {
+        allow()
+        sounding()
+        val music = firstQueuedRecording()
+        val seen = offered()
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27, 16_000)
+        music.saysMetadataOf(spotify("Second", song.artist, "Album", 180_000))
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27, PlaybackState.PLAYBACK_POSITION_UNKNOWN)
+        music.saysMetadataOf(music)
+        assertNull(seen.last()?.offsetMs)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 28, 0))
+        assertEquals(16_000L, playback.nowPlaying()?.offsetMs)
+    }
+
+    @Test
+    fun aNewQueueItemCanBeTheFirstPlayingClockAfterAStop() {
+        allow()
+        val music = queuedYouTubeSong(song.title, 76, 42_000)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_STOPPED, PLAYED_AT, 76, 42_000))
+        val next = queuedYouTubeSong("Next Song", 27, 0)
+        shadowOf(sessions).addController(music)
+        val seen = followed(MusicMetadata("Next Song", song.artist))
+        music.saysStateOf(next)
+        music.saysMetadataOf(music)
+        music.saysMetadataOf(next)
+        assertTrue(seen.now().timingKnown)
+        assertEquals(PlaybackClock(0, PLAYED_AT), seen.now().clock)
+    }
+
+    /** Two Spotify recordings with identical display names and lengths. Only their IDs tell them apart. */
+    private fun firstQueuedRecording(position: Long = 42_000) =
+        spotify(song.title, song.artist, "Album", 180_000, id = "spotify:track:first").also {
+            shadowOf(it).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 26, position))
+            shadowOf(sessions).addController(it)
+        }
+
+    private fun MediaController.namesRecordingAt27(track: String) {
+        val item = MediaDescription.Builder().setMediaId(track).setTitle(song.title).build()
+        queues[packageName] = listOf(MediaSession.QueueItem(item, 27))
+    }
+
+    @Test
+    fun aSeekConfirmedByTheQueueDoesNotGiveTheNextRecordingItsClock() {
+        allow()
+        sounding()
+        val music = firstQueuedRecording()
+        val seen = offered()
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27, 17_000)
+        assertEquals(42_000L, seen.last()?.offsetMs)
+        music.namesRecordingAt27("spotify:track:first")
+        music.saysStateOf(music)
+        assertEquals(17_000L, seen.last()?.offsetMs)
+        music.saysMetadataOf(spotify(song.title, song.artist, "Album", 180_000, id = "spotify:track:second"))
+        assertNull(seen.last()?.offsetMs)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 28)
+        assertEquals(0L, seen.last()?.offsetMs)
+    }
+
+    @Test
+    fun theQueueCanConfirmANewRecordingWhenItsTitleArrives() {
+        allow()
+        sounding()
+        val music = firstQueuedRecording()
+        val seen = offered()
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27)
+        val track = "spotify:track:second"
+        music.namesRecordingAt27(track)
+        music.saysMetadataOf(spotify(song.title, song.artist, "Album", 180_000, id = track))
+        assertEquals(0L, seen.last()?.offsetMs)
+        assertTrue(followed().now().timingKnown)
+    }
+
+    @Test
+    fun fillingInABlankMediaIdIsNotTheTitleOfTheNextQueueItem() {
+        allow()
+        sounding()
+        val music = firstQueuedRecording()
+        val seen = offered()
+        music.saysMetadataOf(spotify(song.title, song.artist, "Album", 180_000, id = " "))
+        music.saysMetadataOf(spotify(song.title, song.artist, "Album", 180_000, id = "spotify:track:first"))
+        assertEquals(42_000L, seen.last()?.offsetMs)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27)
+        assertEquals(42_000L, seen.last()?.offsetMs)
+        music.saysMetadataOf(spotify(song.title, song.artist, "Album", 180_000, id = "spotify:track:second"))
+        assertEquals(0L, seen.last()?.offsetMs)
+    }
+
+    @Test
+    fun aRepeatedQueueChangeCanOnlyConfirmOneTitleAndOnlyThroughTheDeadline() {
+        allow()
+        sounding()
+        val music = queuedYouTubeSong(song.title, 76, 42_000)
+        val next = queuedYouTubeSong("Next Song", 27, 0)
+        shadowOf(sessions).addController(music)
+        val seen = offered()
+        music.saysStateOf(next)
+        music.saysMetadataOf(music)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
+        music.saysMetadataOf(next)
+        assertEquals(0L, seen.last()?.offsetMs)
+        music.saysMetadataOf(queuedYouTubeSong("Another Song", 28, 0))
+        assertNull(seen.last()?.offsetMs)
+        val last = queuedYouTubeSong("Last Song", 29, 200)
+        music.saysStateOf(queuedYouTubeSong("Another Song", 28, 100))
+        music.saysStateOf(last)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_000))
+        music.saysStateOf(last)
+        music.saysMetadataOf(music)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(501))
+        music.saysMetadataOf(last)
+        assertNull(seen.last()?.offsetMs)
+    }
+
+    @Test
     fun theBarKeepsThePreviousYouTubeMusicClockUntilTheNewTitleArrives() {
         allow()
         sounding()
@@ -1670,21 +2041,106 @@ class PlaybackTest {
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Next Song", seen.last()?.named?.title)
         assertEquals(42_100L, seen.last()?.offsetMs)
+        // The report named item 27. Give the title of 28 a chance to arrive before using its clock.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
+        assertEquals(0L, seen.last()?.offsetMs)
+    }
+
+    @Test
+    fun theItemAheadOfALateQueueCallbackStillGetsItsOwnClock() {
+        allow()
+        sounding()
+        val music = firstQueuedRecording()
+        val seen = offered()
+        music.saysMetadataOf(spotify("Middle", song.artist, "Album", 180_000))
+        val late = recorded(PlaybackState.STATE_PLAYING, NOW, 27, 0)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 28, 200))
+        shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(late) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(42_000L, seen.last()?.offsetMs)
+        music.saysMetadataOf(spotify("Last Song", song.artist, "Album", 180_000))
+        assertEquals(200L, seen.last()?.offsetMs)
+        assertEquals(PlaybackClock(200, NOW), followed(MusicMetadata("Last Song", song.artist)).now().clock)
+    }
+
+    @Test
+    fun aRepeatedMiddleTitleCannotUseUpTheClockOneItemAheadOfTheReport() {
+        allow()
+        val music = firstQueuedRecording()
+        val following = followed(MusicMetadata("Last Song", song.artist))
+        music.saysMetadataOf(spotify("Middle", song.artist, "Album", 180_000))
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(Duration.ofMillis(1_500))
+        val late = recorded(PlaybackState.STATE_PLAYING, NOW, 27, 0)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 28, 200))
+        shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(late) }
+        shadowOf(Looper.getMainLooper()).idle()
+        music.saysMetadataOf(music)
+        assertNull(following.last())
+        music.saysMetadataOf(spotify("Last Song", song.artist, "Album", 180_000))
+        assertTrue(following.now().timingKnown)
+        assertEquals(PlaybackClock(200, NOW), following.now().clock)
+    }
+
+    @Test
+    fun anOldQueueReportDoesNotPreventTheGetterFromConfirmingTheNewRecording() {
+        allow()
+        sounding()
+        val music = firstQueuedRecording()
+        val seen = offered()
+        val old = music.playbackState
+        music.saysMetadataOf(spotify(song.title, song.artist, "Album", 180_000, id = "spotify:track:second"))
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 27, 0))
+        shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(old) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0L, seen.last()?.offsetMs)
+        assertTrue(followed().now().timingKnown)
+    }
+
+    @Test
+    fun aTitleAndQueueItemFirstReadTogetherDoNotConfirmAnotherTitle() {
+        allow()
+        sounding()
+        val music = firstQueuedRecording()
+        val seen = offered()
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 27, 200))
+        music.saysMetadataOf(spotify("Second", song.artist, "Album", 180_000))
+        assertEquals(200L, seen.last()?.offsetMs)
+        music.saysMetadataOf(spotify("Third", song.artist, "Album", 180_000))
+        assertNull(seen.last()?.offsetMs)
+    }
+
+    @Test
+    fun aReportAheadOfTheGetterCannotConfirmThePreviousRecording() {
+        allow()
+        sounding()
+        val music = firstQueuedRecording()
+        val seen = offered()
+        music.saysMetadataOf(spotify(song.title, song.artist, "Album", 180_000, id = "spotify:track:second"))
+        val next = recorded(PlaybackState.STATE_PLAYING, NOW, 27, 0)
+        shadowOf(music).callbacks.toList().forEach { it.onPlaybackStateChanged(next) }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(seen.last()?.offsetMs)
+        val following = followed()
+        assertFalse(following.now().timingKnown)
+        shadowOf(music).setPlaybackState(next)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
+        assertEquals(0L, seen.last()?.offsetMs)
+        assertTrue(following.now().timingKnown)
+        assertEquals(PlaybackClock(0, NOW), following.now().clock)
     }
 
     @Test
     fun theNextRecordingOfTheSameSongNeverGetsThePreviousQueueItemsClock() {
         allow()
         sounding()
-        val music = spotify(song.title, song.artist, "Album", 180_000, id = "spotify:track:first")
-        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 26, 42_000))
-        shadowOf(sessions).addController(music)
+        val music = firstQueuedRecording()
         val seen = offered()
         val following = followed()
         assertEquals(42_000L, seen.last()?.offsetMs)
         music.saysMetadataOf(spotify(song.title, song.artist, "Album", 180_000, id = "spotify:track:second"))
         assertEquals("com.spotify.music:spotify:track:second", following.now().recording)
         assertFalse(following.now().timingKnown)
+        assertNull(following.now().reportedPositionMs)
         assertNull(seen.last()?.offsetMs)
         music.isAt(PlaybackState.STATE_PLAYING, NOW, 27)
         assertEquals(0L, seen.last()?.offsetMs)
@@ -1693,6 +2149,48 @@ class PlaybackTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
         assertEquals(0L, seen.last()?.offsetMs)
         assertEquals(PlaybackClock(0, NOW), following.now().clock)
+    }
+
+    @Test
+    fun aLostQueueReportDoesNotLendThePreviousRecordingItsClock() {
+        allow()
+        sounding()
+        val music = firstQueuedRecording()
+        val seen = offered()
+        music.saysMetadataOf(spotify(song.title, song.artist, "Album", 180_000, id = "spotify:track:second"))
+        assertNull(seen.last()?.offsetMs)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 27, 0))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
+        assertEquals(0L, seen.last()?.offsetMs)
+        assertEquals(PlaybackClock(0, NOW), followed().now().clock)
+    }
+
+    @Test
+    fun aNewFollowerCanReadTheFirstPositionEvenIfItsQueueCallbackWasLost() {
+        allow()
+        val music = firstQueuedRecording(PlaybackState.PLAYBACK_POSITION_UNKNOWN)
+        val track = "spotify:track:second"
+        followed()
+        music.saysMetadataOf(spotify(song.title, song.artist, "Album", 180_000, id = track))
+        music.namesRecordingAt27(track)
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 27, 0))
+        val seen = followed()
+        assertTrue(seen.now().timingKnown)
+        assertEquals(PlaybackClock(0, NOW), seen.now().clock)
+    }
+
+    @Test
+    fun theFirstTitleCanFollowANewQueueNumberAndAnArtistAlone() {
+        allow()
+        val music = queuedYouTubeSong(song.title, 76, 42_000)
+        shadowOf(music).setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_ARTIST, song.artist).build())
+        shadowOf(sessions).addController(music)
+        val next = queuedYouTubeSong("Next Song", 27, 0)
+        val seen = followed(MusicMetadata("Next Song", song.artist))
+        music.saysStateOf(next)
+        music.saysMetadataOf(next)
+        assertTrue(seen.now().timingKnown)
+        assertEquals(PlaybackClock(0, PLAYED_AT), seen.now().clock)
     }
 
     @Test
