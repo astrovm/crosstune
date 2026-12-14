@@ -443,11 +443,11 @@ Readings.kt:1349-1354 Readings::mixed	1354	changed conditional boundary	1
 Readings.kt:1498-1503 Readings::withGiven	1498	Replaced integer subtraction with addition	2
 Readings.kt:1498-1503 Readings::withGiven	1503	changed conditional boundary	1
 Readings.kt:2205-2205 Readings::shiftedRead	2205	Replaced integer addition with subtraction	1
-Readings.kt:2862-2862 Readings::classical	2862	changed conditional boundary	1
-Readings.kt:2989-2989 Readings::stemOfVerb	2989	changed conditional boundary	1
-Readings.kt:3783-3783 Readings::isKana	3783	changed conditional boundary	1
-Readings.kt:3826-3826 Readings::romaji	3826	Replaced integer addition with subtraction	1
-Readings.kt:3953-3953 Readings::said$lambda$3	3953	changed conditional boundary	1
+Readings.kt:2867-2867 Readings::classical	2867	changed conditional boundary	1
+Readings.kt:2998-2998 Readings::stemOfVerb	2998	changed conditional boundary	1
+Readings.kt:3792-3792 Readings::isKana	3792	changed conditional boundary	1
+Readings.kt:3835-3835 Readings::romaji	3835	Replaced integer addition with subtraction	1
+Readings.kt:3962-3962 Readings::said$lambda$3	3962	changed conditional boundary	1
 Readings.kt:808-808 Readings::ipadicPieces	808	changed conditional boundary	1
 Readings.kt:877-877 Readings::drawnAuxiliaryHead	877	changed conditional boundary	2
 Readings.kt:921-921 Readings::longMarkLookup	921	changed conditional boundary	1

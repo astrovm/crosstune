@@ -3035,6 +3035,30 @@ class ReadingsTest {
     }
 
     @Test
+    fun aNounReadWithTheKanaWrittenAfterItReadsThemOnce() {
+        // IPADIC reads 溺れ死 as おぼれじに and 番付 as ばんづけ, then the に and け written after them again: they end the word
+        // JMdict lists, 溺れ死に おぼれじに. Before する or a particle it's still that noun.
+        val cases = mapOf("溺れ死に" to "おぼれじに", "番付け" to "ばんづけ", "言伝ては" to "ことづては", "溺れ死にする" to "おぼれじにする")
+        fun readings() = Readings.of(cases.keys.toList(), Script.JAPANESE).map { it.reading }
+        val expected = cases.values.toList()
+        assertEquals(listOf(expected, expected), listOf(readings(), TestUniDic.reading { readings() }))
+        fun words() = Readings.words("溺れ死には", Script.JAPANESE).map { Triple(it.text, it.reading, it.lookup) }
+        val split = listOf(Triple("溺れ死に", "おぼれじに", "溺れ死に"), Triple("は", null, "は"))
+        assertEquals(listOf(split, split), listOf(words(), TestUniDic.reading { words() }))
+    }
+
+    @Test
+    fun aCompoundVerbBeforeTaiOrMasuIsTwoVerbs() {
+        // No particle comes before たい or ます, so IPADIC's noun 溺れ死 and particle に are the verbs 溺れ and 死に, as before そう.
+        val cases = mapOf("溺れ死にたい" to "おぼれしにたい", "溺れ死にます" to "おぼれしにます", "溺れ死にそう" to "おぼれしにそう")
+        fun readings() = Readings.of(cases.keys.toList(), Script.JAPANESE).map { it.reading }
+        val expected = cases.values.toList()
+        assertEquals(listOf(expected, expected), listOf(readings(), TestUniDic.reading { readings() }))
+        // たい takes a verb's stem: IPADIC's 繰上 and る don't make 繰 and 上る there, whose る is no stem.
+        assertEquals("くりがみるたい", Readings.of(listOf("繰上るたい"), Script.JAPANESE).single().reading)
+    }
+
+    @Test
     fun noWordOfALineInKanaStartsOnASmallKana() {
         // IPADIC alone splits each of these before a small kana: じ and ゅぎょう, し and ゅくだい, に and っ and き.
         val lines = mapOf(

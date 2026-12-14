@@ -133,7 +133,7 @@ internal object Readings {
      * Use the phrase around colloquial adjectives and verbs, tell a seal from a mark, and recognize かど and まど.
      * Use the month and words such as 付け to tell the first of a month from a day of time.
      * Read old and half-width kana, separate voicing marks and long vowels in lyrics and tapped words.
-     * Keep kana adjectives whole after まじ, before ない and before an explaining んだ.
+     * Keep kana adjectives whole after まじ, before ない and before んだ. Read the kana that end a noun only once.
      */
     const val VERSION = 35
 
@@ -2537,13 +2537,18 @@ internal object Readings {
         return null
     }
 
-    /** A compound noun can hide two verbs before そう, as 溺れ死 and に in 溺れ死にそう. */
+    /**
+     * Before そう, たい or ます, a noun and a particle can stand for two verbs. In 溺れ死にたい, read 溺れ死 and に
+     * as 溺れ and 死に. Only a verb stem can take たい or ます.
+     */
     private fun inflectedCompound(before: Piece, ending: Piece, after: Piece?): Piece? {
-        if (before.kind != "名詞" || !isHan(before.surface.last())) return null
-        if (ending.kind !in GRAMMAR || after?.surface != "そう") return null
+        if (before.kind != "名詞" || !isHan(before.surface.last()) || ending.kind !in GRAMMAR) return null
+        val stemOnly = after?.kind == "助動詞" && after.base in setOf("たい", "ます")
+        if (after?.surface != "そう" && !stemOnly) return null
         val left = tokenizer.knownWord(before.surface.dropLast(1)) ?: return null
         val right = tokenizer.knownWord(before.surface.takeLast(1) + ending.surface) ?: return null
         if (left.partOfSpeechLevel1 != "動詞" || right.partOfSpeechLevel1 != "動詞") return null
+        if (stemOnly && right.conjugationForm != "連用形") return null
         val kana = listOf(left.reading, right.reading).takeIf { parts -> parts.all { it != null && it != "*" } } ?: return null
         return Piece(before.surface + ending.surface, kana.joinToString("") { hiragana(it) }, "動詞", "自立", reader = Reader.RULES)
     }
@@ -2933,6 +2938,10 @@ internal object Readings {
         val runsOn = word.dropLast(1).none { it.kind in GRAMMAR || it.kind in INFLECTED }
         if (!isHan(word[0].surface[0]) || !runsOn) return null
         val surface = word.joinToString("") { it.surface }
+        // IPADIC already reads 溺れ死 as おぼれじに before に. When JMdict gives the whole word 溺れ死に that
+        // same reading, keep it together so the last kana is read only once.
+        val readTwice = table[surface]?.takeIf { word.size > 1 && it == word[0].kana }
+        if (readTwice != null) return Piece(surface, readTwice, word[0].kind, word[0].subkind, reader = Reader.JMDICT)
         val unreadRu = word.any { it.unknown } && surface.drop(1) in setOf("る", "るる")
         if (!listedShape(word, surface, unreadRu)) return null
         val kana = table[surface] ?: conjugated(word, table) ?: return null
