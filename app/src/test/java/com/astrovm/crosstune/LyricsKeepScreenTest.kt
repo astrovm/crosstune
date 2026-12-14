@@ -20,12 +20,18 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -39,6 +45,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /** The screen stays awake while lyrics follow a song that's playing, and sleeps again once they don't. */
@@ -99,6 +106,29 @@ class LyricsKeepScreenTest {
     fun theScreenSleepsWhileAFollowedSongIsPaused() {
         show(state(following(playing = false)))
         assertFalse(screenStaysOn())
+    }
+
+    @Test
+    fun theLastTimedLineCanScrollClearOfThePlayerAndItsTools() {
+        val verses = List(42) { LyricLine(it * 4_000L, "Line $it") }
+        show(state(following(playing = false), verses.joinToString("\n") { it.text }, verses))
+        val list = composeRule.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(verses.lastIndex)
+        val last = composeRule.onNode(hasTestTag(LYRIC_LINE_TAG) and hasText(verses.last().text))
+        val room = list.getBoundsInRoot().bottom - last.getBoundsInRoot().bottom
+        assertEquals("Room below the last timed line in dp", 160f, room.value, 1f)
+    }
+
+    @Test
+    @Config(qualifiers = "w600dp-h800dp")
+    fun aShortTimingHintIsCenteredBesideDone() {
+        show(state(following(playing = false)))
+        val screen = composeRule.activity
+        composeRule.onNodeWithContentDescription(screen.getString(R.string.lyrics_sync)).performClick()
+        val hint = composeRule.onNodeWithText(screen.getString(R.string.lyrics_sync_hint)).getUnclippedBoundsInRoot()
+        val done = composeRule.onNodeWithContentDescription(screen.getString(R.string.lyrics_sync_done)).getUnclippedBoundsInRoot()
+        assertTrue("Expected $hint beside $done", hint.right <= done.left)
+        assertEquals("Center of the timing hint beside Done", (done.top + done.bottom).value / 2, (hint.top + hint.bottom).value / 2, 1f)
     }
 
     @Test
