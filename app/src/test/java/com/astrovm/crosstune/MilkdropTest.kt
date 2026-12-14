@@ -95,7 +95,7 @@ class MilkdropTest {
         return thrown
     }
 
-    @Test
+    @Test(timeout = 25_000)
     fun drawingDoneTheVisualsAreStoppedAndTheSurfaceLetGo() {
         val milkdrop = FakeMilkdrop()
         var released = false
@@ -105,7 +105,7 @@ class MilkdropTest {
         assertTrue(released)
     }
 
-    @Test
+    @Test(timeout = 15_000)
     fun visualsThatFailPartwayAreStoppedAndTheSurfaceLetGo() {
         val milkdrop = FakeMilkdrop(fails = "draw")
         var released = false
