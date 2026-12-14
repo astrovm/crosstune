@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -63,6 +64,7 @@ class ReadingsContextTest {
         assertBothRead(
             listOf(
                 "あるかどいつも曲がる" to ("aru kado itsumo magaru" to "ある=ある|かど=かど|いつも=いつも|曲がる=曲がる"),
+                "誰であるかどいつも知らない" to ("daredearu ka doitsu mo shiranai" to "誰である=誰|か=か|どいつ=どいつ|も=も|知らない=知る"),
                 "田中君のかどいつも" to ("tanakakun no ka doitsu mo" to "田中君=田中|の=の|か=か|どいつ=どいつ|も=も"),
                 "健太君のかどいつも" to ("kentakun no ka doitsu mo" to "健太君=健太|の=の|か=か|どいつ=どいつ|も=も"),
                 "健太くんのかどいつも" to ("kentakun no ka doitsu mo" to "健太くん=健太|の=の|か=か|どいつ=どいつ|も=も")
@@ -77,6 +79,7 @@ class ReadingsContextTest {
             listOf(
                 "それをここでもいい、あそこでもいった。" to ("sore o koko demo ii、 asoko demo itta。" to
                     "それ=それ|を=を|ここ=ここ|でも=でも|いい=いう|あそこ=あそこ|でも=でも|いった=いう"),
+                "それをここでもいい続ける" to ("sore o koko demo iitsuzukeru" to "それ=それ|を=を|ここ=ここ|でも=でも|いい続ける=いう"),
                 "誰でもいい、君でも" to ("dare demo ii、 kimi de mo" to "誰=誰|でも=でも|いい=いい|君=君|で=で|も=も"),
                 "歌を歌う、誰でもいい" to ("uta o utau、 dare demo ii" to "歌=歌|を=を|歌う=歌う|誰=誰|でも=でも|いい=いい")
             )
@@ -189,6 +192,10 @@ class ReadingsContextTest {
                 "それやええ" to ("sore ya ee" to "それ=それ|や=や|ええ=いい"),
                 "犬やええ" to ("inu ya ee" to "犬=犬|や=や|ええ=いい"),
                 "君のはええんだよ" to ("kimi no wa ee nda yo" to "君=君|の=の|は=は|ええ=いい|んだ=ん|よ=よ"),
+                "はええとは言えない" to ("haee to wa ienai" to "はええ=はやい|と=と|は=は|言えない=言える"),
+                "よええんだ" to ("yoee nda" to "よええ=よわい|んだ=ん"),
+                // Only は can come out of a noun here. Keep the name やえ whole.
+                "やええんだ" to ("yae enda" to "やえ=やえ|えんだ=えむ"),
                 "何でもはええとは言えない" to ("nan demo wa ee to wa ienai" to "何=何|でも=でも|は=は|ええ=いい|と=と|は=は|言えない=言える"),
                 "誰でもはええとは言えない" to ("dare demo wa ee to wa ienai" to "誰=誰|でも=でも|は=は|ええ=いい|と=と|は=は|言えない=言える"),
                 "君はええとは言えない" to ("kimi wa ee to wa ienai" to "君=君|は=は|ええ=いい|と=と|は=は|言えない=言える"),
@@ -221,8 +228,13 @@ class ReadingsContextTest {
         assertBothRead(
             listOf(
                 "頭がいたい" to ("atama ga itai" to "頭=頭|が=が|いたい=いたい"),
+                "頭がいたいから" to ("atama ga itai kara" to "頭=頭|が=が|いたい=いたい|から=から"),
+                "頭がいたいけど" to ("atama ga itaikedo" to "頭=頭|が=が|いたいけど=いたい"),
                 "足だけがいたいよ" to ("ashi dake ga itai yo" to "足=足|だけ=だけ|が=が|いたい=いたい|よ=よ"),
-                // A person can want to be somewhere.
+                // The cat can want to stay. Keep いる when the rest leaves that reading open.
+                "猫がいたい場所" to ("neko ga itai basho" to "猫=猫|が=が|いたい=いる|場所=場所"),
+                "猫がいたいけれど" to ("neko ga itaikeredo" to "猫=猫|が=が|いたいけれど=いる"),
+                "猫がいたいと" to ("neko ga itai to" to "猫=猫|が=が|いたい=いる|と=と"),
                 "君がいたい" to ("kimi ga itai" to "君=君|が=が|いたい=いる"),
                 "ここにいたい" to ("koko ni itai" to "ここ=ここ|に=に|いたい=いる")
             )
@@ -268,12 +280,21 @@ class ReadingsContextTest {
                     // The study sheet finds the words in order in the original line, brackets included.
                     assertEquals(line, listOf(0, line.lastIndex), words.map { line.indexOf(it.text) })
                 }
+                // When the brackets cover the vowel too, it belongs to the same tap.
+                val whole = "《${text}え》（${kana}え）"
+                val word = Readings.words(whole, Script.JAPANESE).single()
+                assertEquals(whole, "${text}え", word.text)
+                assertEquals(whole, "${kana}え", word.reading)
+                assertEquals(whole, lookup, word.lookup)
+                assertEquals(whole, listOf(Reader.LYRICS), word.by)
+                assertEquals(whole, Readings.of(listOf(whole), Script.JAPANESE).single().parts.joinToString("") { it.text })
             }
         }
         check()
         TestUniDic.reading(::check)
         assertBothRead(
             listOf(
+                "一人（ひとり）だけ" to ("hitori dake" to "一人=一人|だけ=だけ"),
                 "強ぇ。強（つえ）ぇ" to ("tsuee。 tsuee" to "強ぇ=強い|強=強い|ぇ=ぇ"),
                 "強（つえ）え奴" to ("tsuee yatsu" to "強=強い|え=え|奴=奴"),
                 "君の強（つえ）ぇ声" to ("kimi no tsuee koe" to "君=君|の=の|強=強い|ぇ=ぇ|声=声"),
@@ -307,6 +328,17 @@ class ReadingsContextTest {
     }
 
     @Test
+    fun niNeedsAPlaceBeforeItToChangeTheDictionaryReadingOfItai() {
+        assertBothRead(
+            listOf(
+                "ここに僕がいたいよ" to ("koko ni boku ga itai yo" to "ここ=ここ|に=に|僕=僕|が=が|いたい=いる|よ=よ"),
+                "に僕がいたいよ" to ("ni boku ga itai yo" to "に=に|僕=僕|が=が|いたい=いたい|よ=よ"),
+                "今すぐに君がいたいよ" to ("ima sugu ni kimi ga itai yo" to "今=今|すぐ=すぐ|に=に|君=君|が=が|いたい=いたい|よ=よ")
+            )
+        )
+    }
+
+    @Test
     fun aSealIsSaidWithTheActThatItCertifies() {
         assertBothRead(
             listOf(
@@ -321,6 +353,8 @@ class ReadingsContextTest {
                 "消印" to ("keshiin" to "消印=消印"),
                 "星印" to ("hoshijirushi" to "星印=星印"),
                 "日の丸印" to ("hinomaru jirushi" to "日の丸=日の丸|印=印"),
+                "お守り印" to ("omamori shirushi" to "お守り=お守り|印=印"),
+                "印を押す" to ("shirushi o osu" to "印=印|を=を|押す=押す"),
                 "愛の印" to ("ai no shirushi" to "愛=愛|の=の|印=印")
             )
         )
@@ -336,6 +370,53 @@ class ReadingsContextTest {
             assertEquals("kakuninin to gookakuin", Readings.readAs(reading.parts).romanized)
             val seals = Readings.words(line, Script.JAPANESE).filter { it.text == "印" }
             assertEquals(listOf("いん", "いん"), seals.map { it.lookupKana })
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun aSealReadAsInByTheLyricsStaysSeparateAfterACorrection() {
+        fun check() {
+            val line = "君の印（いん）を押す"
+            val read = Readings.of(listOf(line), Script.JAPANESE)
+            assertEquals("kimi no in o osu", read.single().romanized)
+            val words = Readings.words(line, Script.JAPANESE)
+            assertEquals(listOf("君", "の", "印", "を", "押す"), words.map { it.text })
+            val seal = words.single { it.text == "印" }
+            assertEquals("いん", seal.lookupKana)
+            assertEquals(listOf(Reader.LYRICS), seal.by)
+            for (by in listOf(Reader.SUNG, Reader.USER)) {
+                val fixed = Readings.corrected(read, listOf(ReadingFix(0, "君", "あなた", by))).single()
+                assertEquals(line, fixed.parts.joinToString("") { it.text })
+                assertEquals("anata no in o osu", fixed.romanized)
+                assertEquals("anata no in wo osu", fixed.typed)
+                val shown = Readings.asShown(words, fixed.parts)
+                assertEquals(listOf(by), shown.first().by)
+                assertEquals("あなた", shown.first().reading)
+                assertNull(shown.first().lookupKana)
+                assertEquals(words.drop(1), shown.drop(1))
+            }
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun aSungCheckMarkKeepsTheWordsTheDictionaryFound() {
+        fun check() {
+            val line = "チェック印。"
+            val read = Readings.of(listOf(line), Script.JAPANESE)
+            val fixed = Readings.corrected(read, listOf(ReadingFix(0, "印", "まーく", Reader.SUNG))).single()
+            assertEquals("ちぇっくまーく。", fixed.reading)
+            assertEquals(Ruby("印", "まーく", Reader.SUNG), fixed.parts.single { it.text == "印" })
+            val words = Readings.words(line, Script.JAPANESE)
+            val shown = Readings.asShown(words, fixed.parts)
+            assertEquals(words.map { it.text }, shown.map { it.text })
+            assertEquals(words.map { it.lookup }, shown.map { it.lookup })
+            assertTrue(shown.last().reading.orEmpty().endsWith("まーく"))
+            assertEquals(listOf(Reader.SUNG), shown.last().by)
+            assertNull(shown.last().lookupKana)
         }
         check()
         TestUniDic.reading(::check)
@@ -361,6 +442,8 @@ class ReadingsContextTest {
                 "君のこええ話" to ("kimi no koee hanashi" to "君=君|の=の|こええ=こわい|話=話"),
                 "君のこええよ" to ("kimi no koee yo" to "君=君|の=の|こええ=こわい|よ=よ"),
                 "君のこええんだ" to ("kimi no koee nda" to "君=君|の=の|こええ=こわい|んだ=ん"),
+                "歌うのこええ" to ("utau no koee" to "歌う=歌う|の=の|こええ=こわい"),
+                "のこえぇ" to ("no koee" to "の=の|こえぇ=こわい"),
                 "こええ" to ("koee" to "こええ=こわい"),
                 "こええ話" to ("koee hanashi" to "こええ=こわい|話=話"),
                 "はええよ" to ("haee yo" to "はええ=はやい|よ=よ"),
@@ -379,6 +462,7 @@ class ReadingsContextTest {
     fun aNegativeAfterDemoCanEndFourPiecesAfterEe() {
         assertBothRead(
             listOf(
+                "でもはええとは言えない" to ("demo wa ee to wa ienai" to "でも=でも|は=は|ええ=いい|と=と|は=は|言えない=言える"),
                 "何でもはええもんやあらへん" to ("nan demo wa ee mon ya arahen" to "何=何|でも=でも|は=は|ええ=いい|もん=もん|や=や|あらへん=ある"),
                 "何でもはええってもんやない" to ("nan demo wa ee tte mon ya nai" to "何=何|でも=でも|は=は|ええ=いい|って=って|もん=もん|や=や|ない=ない"),
                 "誰でもはええもんやあらへん" to ("dare demo wa ee mon ya arahen" to "誰=誰|でも=でも|は=は|ええ=いい|もん=もん|や=や|あらへん=ある"),
@@ -429,6 +513,9 @@ class ReadingsContextTest {
                 "ここはにさんのかどいつも" to ("koko wa nisan no kado itsumo" to "ここ=ここ|は=は|にさん=二三|の=の|かど=かど|いつも=いつも"),
                 "にいさんのかどいつも" to ("niisan no ka doitsu mo" to "にいさん=にいさん|の=の|か=か|どいつ=どいつ|も=も"),
                 "いっぱいの愛" to ("ippai no ai" to "いっぱい=いっぱい|の=の|愛=愛"),
+                "いっぱいの愛といって" to ("ippai no ai to itte" to "いっぱい=いっぱい|の=の|愛=愛|と=と|いって=いう"),
+                "いち、に、さん、いっぱいの愛" to ("ichi、 ni、 san、 ippai no ai" to "いち=いち|に=に|さん=さん|いっぱい=いっぱい|の=の|愛=愛"),
+                "にさんの花を君に" to ("nisan no hana o kimi ni" to "にさん=二三|の=の|花=花|を=を|君=君|に=に"),
                 "いっぱいのかどいつか" to ("ippai no kado itsuka" to "いっぱい=いっぱい|の=の|かど=かど|いつか=いつか"),
                 "たくさんのかどいつも" to ("takusan no kado itsumo" to "たくさん=たくさん|の=の|かど=かど|いつも=いつも")
             )
@@ -471,6 +558,8 @@ class ReadingsContextTest {
                 "駅前さんのかどいつも" to ("ekimaesan no kado itsumo" to "駅前さん=駅前|の=の|かど=かど|いつも=いつも"),
                 "お星さんのかどいつも" to ("o hoshisan no kado itsumo" to "お=お|星さん=星|の=の|かど=かど|いつも=いつも"),
                 "店員さんのかどいつも" to ("ten'insan no ka doitsu mo" to "店員さん=店員|の=の|か=か|どいつ=どいつ|も=も"),
+                // A line break can leave the name on the previous line.
+                "さんのかどいつも" to ("san no ka doitsu mo" to "さん=さん|の=の|か=か|どいつ=どいつ|も=も"),
                 "山田さんのかどいつも" to ("yamadasan no ka doitsu mo" to "山田さん=山田|の=の|か=か|どいつ=どいつ|も=も"),
                 "お客さんのかどいつも" to ("okyakusan no ka doitsu mo" to "お客さん=お客|の=の|か=か|どいつ=どいつ|も=も"),
                 "お父さんのかどいつも" to ("otoosan no ka doitsu mo" to "お父さん=お父さん|の=の|か=か|どいつ=どいつ|も=も"),
