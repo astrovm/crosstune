@@ -217,16 +217,25 @@ internal class MainViewModel(
 
             // Played on from behind where it can be; one that only plays in front is brought there for it, covered the same way.
             override fun playPause(song: MusicMetadata, play: Boolean, app: String?, session: Int?) {
-                qobuzNumbers?.off()
-                leftJob?.cancel()
-                resumeJob?.cancel()
-                if (!play) return source.playPause(song, false, app, session)
-                viewModelScope.launchKept({ resumeJob = it }) { playOn(source, song, app, session, mayPlay = { isActive }) }
+                control(source, song, play, app, session)
             }
 
             // Already in front of it, the words of the song just played show there.
             override fun comesBack() = if (!uiState.coveringApp) source.comesBack() else if (uiState.lyricsFor == null) playerLyrics() else Unit
         }
+    }
+
+    /** The bar acts on the phone, even when a TV has the same song. Both must stop any earlier resume. */
+    private fun control(source: PlaybackSource, song: MusicMetadata, play: Boolean, app: String?, session: Int?) {
+        stopResume()
+        if (!play) return source.playPause(song, false, app, session)
+        viewModelScope.launchKept({ resumeJob = it }) { playOn(source, song, app, session, mayPlay = { isActive }) }
+    }
+
+    private fun stopResume() {
+        qobuzNumbers?.off()
+        leftJob?.cancel()
+        resumeJob?.cancel()
     }
 
     private suspend fun playOn(source: PlaybackSource, song: MusicMetadata, app: String?, session: Int?, mayPlay: () -> Boolean) {
@@ -725,10 +734,14 @@ internal class MainViewModel(
     private var pendingPlay = false
 
     /** What was last looked up, and how, for Try again. */
-    private class Request(val input: LinkInput, val openWhenReady: Boolean, val destination: Destination?, val here: Boolean, val play: Boolean = false)
+    private data class Request(
+        val input: LinkInput, val openWhenReady: Boolean, val destination: Destination?, val here: Boolean,
+        /** A Cast command overrides the TV's setting. A normal lookup leaves it alone. */
+        val castPlay: Boolean?
+    )
 
-    /** Set for the next [resolve] alone: the song it finds plays whether or not that is set to be right away, as one cast to this TV does. */
-    private var playOnArrival = false
+    /** Set for the next [resolve] alone. */
+    private var playOnArrival: Boolean? = null
 
     /**
      * The user's choices and which sources Crosstune opens, which are quick to read, so anything
@@ -1096,7 +1109,7 @@ internal class MainViewModel(
 
     fun retry() {
         val request = lastRequest ?: return
-        playOnArrival = request.play
+        playOnArrival = request.castPlay
         val fromAnotherApp = uiState.fromAnotherApp
         resolve(request.input, request.openWhenReady, request.destination, here = request.here)
         // Tried again, a link from another app still goes back there with Back.
@@ -1829,7 +1842,7 @@ internal class MainViewModel(
     /** Pauses the song playing now, or plays it again: as its button shows, playing when its app doesn't say where it is. */
     fun playingNowPlayPause() {
         val bar = onTheBar() ?: return
-        phonePlayback?.playPause(bar.song, bar.following?.clock?.playing == false, bar.app, bar.session)
+        phonePlayback?.let { control(it, bar.song, bar.following?.clock?.playing == false, bar.app, bar.session) }
     }
 
     fun playingNowSkip() {
@@ -1892,11 +1905,11 @@ internal class MainViewModel(
         here: Boolean = false, underPlayer: Boolean = false, keepsWords: Boolean = false, checked: CheckedPlayerSong? = null
     ) {
         val play = playOnArrival
-        playOnArrival = false
+        playOnArrival = null
         cancelContentWork(closesPlayer = !underPlayer, keepsWords = keepsWords)
         lastRequest = Request(input, openWhenReady, destination, here, play)
         pendingOpen = openWhenReady
-        pendingPlay = here && (play || uiState.playsRightAway)
+        pendingPlay = here && (play ?: uiState.playsRightAway)
         // A newer request always wins; the older call is cancelled rather than left to overwrite it.
         fun showLoading() {
             uiState = uiState.copy(
@@ -2641,6 +2654,8 @@ internal class MainViewModel(
             val source = phonePlayback?.takeIf { it.hasAccess() }
             val local = withTimeoutOrNull(APP_ASKED_MS) { source?.follow(song)?.firstOrNull() }
             if (cast.target.value?.name != tv) return@launchKept
+            stopResume()
+            adJob?.cancel()
             if (local?.clock?.playing == true) source?.playPause(song, false)
             casting?.casting(song)
             cast.load(CastSong(song.title, song.artist, link, song.artworkUrl, song.lengthMs))
@@ -2665,13 +2680,12 @@ internal class MainViewModel(
 
     /** Something a phone casting to this TV asks of it. */
     fun castCommand(command: CastCommand) {
-        val playing = uiState.player?.following?.clock?.playing
         when (command) {
-            CastCommand.Play -> if (playing == false) playerPlayPause()
-            CastCommand.Pause -> if (playing == true) playerPlayPause()
+            CastCommand.Play -> setCastPlaying(true)
+            CastCommand.Pause -> setCastPlaying(false)
             CastCommand.Stop -> {
                 val song = uiState.player?.song
-                if (lastRequest?.play == true) clear() else cancelContentWork()
+                if (lastRequest?.castPlay != null) clear() else cancelContentWork()
                 song?.let { playback?.playPause(it, false) }
             }
             is CastCommand.Seek -> playerSeek(command.positionMs)
@@ -2679,6 +2693,27 @@ internal class MainViewModel(
             CastCommand.Previous -> playerSkip(false)
             is CastCommand.Translation -> setTranslation(command.on)
             is CastCommand.Readings -> setReadings(command.on)
+        }
+    }
+
+    private fun setCastPlaying(play: Boolean) {
+        val playing = uiState.player?.following?.clock?.playing ?: return startCast(play)
+        if (playing != play) playerPlayPause() else if (!play) stopResume()
+    }
+
+    /** Before the TV's app reports a clock, Pause still stops the opening, and Play can ask for it again. */
+    private fun startCast(play: Boolean) {
+        val request = lastRequest ?: return
+        if (request.castPlay == null || request.castPlay == play) return
+        // A queued Open belongs to the old request even if another Play arrives before the activity sees it.
+        lastRequest = request.copy(castPlay = play)
+        pendingPlay = play
+        if (!play) {
+            stopResume()
+            handingOver?.cancel()
+            uiState = uiState.copy(playingResult = false)
+        } else if (uiState.result != null) {
+            viewModelScope.launch { handlePendingPlay() }
         }
     }
 
@@ -2873,6 +2908,7 @@ internal class MainViewModel(
     fun closePlayer() {
         // Nor brought back to it, or Crosstune to the app, once an ad's over.
         leftJob?.cancel()
+        resumeJob?.cancel()
         adJob?.cancel()
         // A list plays on, but isn't come back to either.
         playQueue?.leaveBe()
@@ -3071,7 +3107,7 @@ internal class MainViewModel(
     }
 
     private fun castEffectGuard(): (() -> Boolean)? {
-        val request = lastRequest?.takeIf { it.play } ?: return null
+        val request = lastRequest?.takeIf { it.castPlay != null } ?: return null
         // Another LOAD of the same link replaces this request too.
         return { lastRequest === request }
     }
@@ -7147,8 +7183,6 @@ internal class MainViewModel(
         if (!keepsWords) dismissLyrics()
         if (!keepsWords) alongByPhone = false
         if (closesPlayer && !keepsWords) {
-            leftJob?.cancel()
-            resumeJob?.cancel()
             closePlayer()
         }
         cancelTrackWork()
