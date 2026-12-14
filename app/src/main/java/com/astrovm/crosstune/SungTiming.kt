@@ -93,13 +93,18 @@ internal object SungTiming {
         if (written.isEmpty()) return emptyMap()
         val total = written.last().letters + SpokenWords.sungLetters(written.last().text)
         val byLine = written.groupBy { it.line }
+        val end = written.last().written + written.last().text.length
+        // Before the end, an unplaced copy may simply not have been sung yet. A guessed length can't say the song ended.
+        val oneCompletePlay = knownLength && heard.isNotEmpty() && heardOnePlay(heard, lengthMs)
         val candidates = byLine.flatMap { (line, pieces) ->
+            // The song's end bounds the last chorus just as the next heard line bounds an earlier one.
+            val latest = lengthMs - (end - pieces.first().written) * FAST_LETTER_MS
             val expected = lengthMs * (INTRO + (1 - INTRO - OUTRO) * pieces.first().letters / total)
             // Each while alone, as words heard at the end of one and the start of the next weren't sung together.
             val each = stretches.map { stretch ->
                 found(sung(stretch.words, stretch.fromMs, stretch.toMs), pieces)
                     .map { it to it.score - PRIOR * maxOf(0.0, abs(it.ms - expected) / lengthMs - TOLERANCE) }
-                    .filter { (_, support) -> support >= MIN_SUPPORT }
+                    .filter { (match, support) -> support >= MIN_SUPPORT && (!oneCompletePlay || match.ms <= latest) }
             }
             each.withIndex().flatMap { (at, its) ->
                 its.map { (match, support) ->
@@ -110,8 +115,6 @@ internal object SungTiming {
         }
         val firstLetters = byLine.mapValues { (_, its) -> its.first().letters }
         val durations = byLine.mapValues { (_, pieces) -> pieces.sumOf { SpokenWords.sungLetters(it.text) } * LETTER_MS }
-        // Before the end, an unplaced copy may simply not have been sung yet. A guessed length can't say the song ended.
-        val oneCompletePlay = knownLength && heard.isNotEmpty() && heardOnePlay(heard, lengthMs)
         val chain = backed(sure(candidates, byLine.keys.max() + 2, durations, lines.map { SpokenWords.pieces(it) }, if (oneCompletePlay) lines else emptyList()), firstLetters)
         val placed = chain + filled(chain, firstLetters, stretches, byLine)
         return placed.filter { placed -> stretches.any { placed.ms in it.fromMs - EDGE_MS..it.toMs } }.associate { it.line to it.ms }
@@ -463,12 +466,32 @@ internal object SungTiming {
             // Followed back from the end, the pairs come last word first.
             for (from in 0..alike.size - MIN_WORDS) {
                 val selected = alike.dropLast(from)
-                if (!taken.add(selected) || !supported(selected, pieces)) continue
+                if (!taken.add(selected) || !supported(selected, pieces, heard)) continue
                 val match = matched(heard, pieces, score, selected)
-                if (match.score >= MIN_SUPPORT) out += match
+                if (match.score >= MIN_SUPPORT) {
+                    out += match
+                    withOpening(heard, pieces, score, selected.last(), match)?.let(out::add)
+                }
             }
         }
         return out
+    }
+
+    /**
+     * The start of a long line can survive in a separate phrase even when the middle was misheard.
+     * Look for the line's own opening at the start of the preceding phrase. Keep the later match alone
+     * too, so a neighboring line can still claim the earlier phrase.
+     */
+    private fun withOpening(heard: List<HeardPiece>, pieces: List<Written>, score: Array<DoubleArray>, first: Pair<Int, Int>, match: Found): Found? {
+        val (h, w) = first
+        if (heard[h].letterMs == null || heard[h].within != 0 || w < MIN_WORDS || !pieces.first().unique) return null
+        val start = (h - 1 downTo 0).firstOrNull { heard[it].within == 0 } ?: return null
+        if (heard[start].opening || heard[start].letterMs == null) return null
+        val prefix = (0 until MIN_WORDS).map { start + it to it }
+        if (prefix.any { (i, j) -> heard[i].text != pieces[j].text }) return null
+        val opening = matched(heard, pieces, score, prefix.reversed())
+        return Found(opening.ms, opening.score + match.score, opening.words + match.words,
+            opening.heardMs.start..match.heardMs.endInclusive, opening.owned + match.owned)
     }
 
     /** The local match, last pair first. Keep its shorter matches too, so a neighbor can own its own words. */
@@ -487,9 +510,10 @@ internal object SungTiming {
         return pairs
     }
 
-    /** A fragment needs two words with more than one letter; an unspaced syllable is more than one letter sung. */
-    private fun supported(pairs: List<Pair<Int, Int>>, pieces: List<Written>) =
-        pairs.size == pieces.size || pairs.count { (_, w) -> SpokenWords.sungLetters(pieces[w].text) > 1 } >= MIN_WORDS
+    /** A repeated syllable inside one heard word gives a fragment only one clue. A complete line needs no more. */
+    private fun supported(pairs: List<Pair<Int, Int>>, pieces: List<Written>, heard: List<HeardPiece>) =
+        pairs.size == pieces.size || pairs.filter { (_, w) -> SpokenWords.sungLetters(pieces[w].text) > 1 }
+            .distinctBy { (h, _) -> heard[h].wordMs to heard[h].text }.size >= MIN_WORDS
 
     /** The support and span of just these pairs, without charging the words a neighboring line consumes. */
     private fun matched(heard: List<HeardPiece>, pieces: List<Written>, score: Array<DoubleArray>, pairs: List<Pair<Int, Int>>): Found {
@@ -564,8 +588,13 @@ internal object SungTiming {
             }
         }
         // A word in many lines says little of which it is, though a line sung again says nothing against its words; one letter, as "a" or "の", even less.
-        val counts = pieces.groupBy { it.text }.mapValues { (_, its) -> its.map { lines[it.line] }.distinct().size }
-        pieces.forEach { it.weight = (if (it.text.length < 2) SHORT else 1.0) / kotlin.math.sqrt(counts.getValue(it.text).toDouble()) }
+        for (same in pieces.groupBy { it.text }.values) {
+            val count = same.map { lines[it.line] }.distinct().size
+            same.forEach {
+                it.unique = same.size == 1
+                it.weight = (if (it.text.length < 2) SHORT else 1.0) / kotlin.math.sqrt(count.toDouble())
+            }
+        }
         return pieces
     }
 
@@ -607,6 +636,7 @@ internal object SungTiming {
 
     internal class Written(val text: String, val line: Int, val before: Int, val letters: Int, val written: Int) {
         var weight = 1.0
+        var unique = false
     }
 
     // Measured with `scripts/syncreplay/syncreplay.py untimed` on the recordings there: each the one that timed

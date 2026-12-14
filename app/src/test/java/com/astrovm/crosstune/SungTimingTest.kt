@@ -649,6 +649,47 @@ class SungTimingTest {
     }
 
     @Test
+    fun aCompletePlayMustLeaveRoomToSingTheRemainingLines() {
+        val text = listOf("Blue bird flies", "Copper bells ring", "Silver clouds pass")
+        // 13 + 15 + 16 letters at the chain's minimum of 60 ms each.
+        val latest = 20_000L - 44 * 60
+        fun placed(at: Long, known: Boolean = true) = SungTiming.linesMs(text, listOf(heard(0, sungAt(at, text[0]))), 20_000, known)
+        assertEquals(mapOf(0 to latest), placed(latest))
+        assertEquals(emptyMap<Int, Long>(), placed(latest + 1))
+        assertEquals(mapOf(0 to latest + 1), placed(latest + 1, known = false))
+    }
+
+    @Test
+    fun aSyllableRepeatedInsideOneWordCannotBackAnotherFragment() {
+        val text = listOf("あいうえらら", "かきくけこさしす鳥影")
+        fun repeated(word: String) = SungTiming.linesMs(
+            text, listOf(heard(5_000, listOf(word to 12_670L, "山野森川鳥影" to 16_670L))), 40_000,
+        )
+        // Two copies of the same sound tell us less than two different syllables.
+        assertEquals(emptyMap<Int, Long>(), repeated("らら海"))
+        assertEquals(mapOf(0 to 11_280L, 1 to 15_000L), repeated("えら海"))
+    }
+
+    @Test
+    fun twoPhrasesOfOneLineStartAtTheOpeningEvenWhenTheMiddleIsLost() {
+        val text = listOf("さくらのはなびらまう青空に光る星")
+        val second = "青空に光る星" to 18_550L
+        fun first(opening: String) = heard(6_000, listOf(opening to 11_550L, second))
+        val again = heard(16_000, listOf(second, "[Music]" to 21_550L))
+        // Only the first two syllables survive in the first phrase. The second play misses it altogether.
+        val both = first("さくネヌメヨワ")
+        assertEquals(mapOf(0 to 11_000L), SungTiming.linesMs(text, listOf(both), 40_000))
+        assertEquals(mapOf(0 to 11_000L), SungTiming.linesMs(text, listOf(both, again), 40_000))
+        // Without the opening, the earlier sound gives no start for this line.
+        val suffixOnly = mapOf(0 to 15_200L)
+        assertEquals(suffixOnly, SungTiming.linesMs(text, listOf(first("さネヌメヨワ")), 40_000))
+        assertEquals(suffixOnly, SungTiming.linesMs(text, listOf(first("ネくヌメヨワ")), 40_000))
+        // The opening can belong to another line, or its time can be the start of the recording.
+        assertEquals(suffixOnly, SungTiming.linesMs(text + "さく風", listOf(both), 40_000))
+        assertEquals(suffixOnly, SungTiming.linesMs(text, listOf(both.copy(fromMs = 11_000)), 40_000))
+    }
+
+    @Test
     fun aPhraseHeardUpToTheNextWordSaysHowFastTheLettersBeforeItWent() {
         // A made-up line sung slowly, 480 ms a syllable; its first three syllables go unheard, the rest heard as one word.
         val text = listOf("さくらのはなびらまいおちて")

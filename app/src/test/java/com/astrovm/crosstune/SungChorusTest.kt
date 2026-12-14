@@ -43,6 +43,10 @@ class SungChorusTest {
         // The hearing also fits an unplaced copy of the chorus; neither copy is established.
         assertFalse(lines.containsKey(27))
         assertFalse(lines.containsKey(33))
+        // The final run leaves too little song for the written lines after it. Without it the earlier
+        // hearing belongs to the later copy, with room for the remaining lines.
+        assertFalse(lines.containsKey(48))
+        assertEquals(186_310L, lines[46])
     }
 
     @Test
