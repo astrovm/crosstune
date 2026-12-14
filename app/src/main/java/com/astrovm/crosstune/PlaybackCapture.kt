@@ -167,6 +167,8 @@ private object Projections {
                 if (asking === latch) refused()
                 return null
             }
+            // Cancel the timeout for an unclaimed grant. The last listener starts a fresh minute on close.
+            main.removeCallbacks(end)
             users++
             return given
         }
