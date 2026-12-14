@@ -851,10 +851,10 @@ internal class LyricsFinder(
                 before = best(metadata, timeoutMs, tie).orOriginal(metadata, timeoutMs, tie)
                 val answer = before.orNamedInTitle(metadata, timeoutMs)
                 // A title may still name a singer. Only ask for albums once all the searches for words have missed.
-                if (saved.fillingMiss(answer.lyrics) != Lyrics.None) return@withContext answer
-                val artist = tie.albumArtist() ?: return@withContext answer
-                if (saidInstrumental(metadata, Lyrics.None, lookup) != Lyrics.None) return@withContext answer
-                if (wordlessAlbums(artist, timeoutMs)) Best(Lyrics.LikelyInstrumental) else answer
+                val artist = if (saved.fillingMiss(answer.lyrics) == Lyrics.None) tie.albumArtist() else null
+                if (artist != null && saidInstrumental(metadata, Lyrics.None, lookup) == Lyrics.None && wordlessAlbums(artist, timeoutMs)) {
+                    Best(Lyrics.LikelyInstrumental)
+                } else answer
             }
         } ?: before
         val available = saved.fillingMiss(picked.lyrics)
