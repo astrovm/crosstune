@@ -4,7 +4,7 @@
 // romaji table.
 
 import { findObject, list, num, obj, objects, runsText, str, musicVideoTypeIn, type Obj } from "./json.ts";
-import { musicTagRegex, musicVideoSign, trailingVideoNoiseRegex, videoNoiseRegex } from "./captions.ts";
+import { hasMusicTag, musicVideoSign, trailingVideoNoiseRegex, withoutVideoNoise } from "./captions.ts";
 import { same, withoutEditionTag } from "./names.ts";
 import type { ItemType, Metadata } from "./services.ts";
 
@@ -148,7 +148,7 @@ export function beforeItInJapanese(title: string): string | null {
 
 /** A song from a video's title and channel, which often put "Artist - Song" in the title. */
 export function youtubeVideo(title: string, channel: string): Metadata | null {
-  let raw = title.replace(subtitlesTagRegex, "").replace(videoNoiseRegex, "").trim();
+  let raw = withoutVideoNoise(title.replace(subtitlesTagRegex, "")).trim();
   // Removing one suffix can expose another: "Song Official Video HD" or "Song HD (Lyrics)".
   for (;;) {
     const previous = raw;
@@ -191,7 +191,7 @@ export function musicVideo(title: string, channel: string): Metadata | null {
   const song = youtubeVideo(title, channel);
   if (song === null) return null;
   const says = channel.endsWith(" - Topic") || channel.endsWith("VEVO") || musicVideoSign.test(title) || bracketedSongRegex.test(title) ||
-    artistSeparator(title) > 0 || musicTagRegex.test(title) || trailingVideoNoiseRegex.test(title);
+    artistSeparator(title) > 0 || hasMusicTag(title) || trailingVideoNoiseRegex.test(title);
   return says ? song : null;
 }
 
