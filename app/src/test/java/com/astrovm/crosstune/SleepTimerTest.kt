@@ -87,6 +87,36 @@ class SleepTimerTest {
     }
 
     @Test
+    fun aStreamPassingTheLengthOfTheSongIsNotTheEndOfTheSong() {
+        plays(199_000)
+        phone.playing.value = phone.playing.value?.copy(appPackage = "com.ilv.vradio")
+        timer.afterSong(song)
+        passes(30_000)
+        assertTrue(phone.plays.isEmpty())
+        assertEquals(Sleep(), timer.set.value)
+        phone.playing.value = null
+        passes(0)
+        assertEquals(listOf(false), phone.plays)
+        assertNull(timer.set.value)
+    }
+
+    @Test
+    fun itDoesNotCountDownFromAPositionThatCouldBelongToThePreviousSong() {
+        plays(199_000)
+        phone.playing.value = phone.playing.value?.copy(timingKnown = false)
+        timer.afterSong(song)
+        passes(5_000)
+        assertTrue(phone.plays.isEmpty())
+        assertEquals(Sleep(), timer.set.value)
+        plays(198_000)
+        passes(1_499)
+        assertTrue(phone.plays.isEmpty())
+        passes(1)
+        assertEquals(listOf(false), phone.plays)
+        assertNull(timer.set.value)
+    }
+
+    @Test
     fun theSongSkippedOrStoppedPausesWhatPlaysInstead() {
         plays(10_000)
         timer.afterSong(song)

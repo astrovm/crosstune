@@ -5957,6 +5957,28 @@ class PlaybackTest {
     }
 
     @Test
+    fun theSleepTimerWaitsForTheNextRadioSongEvenWhenTheStreamHasOutlastedTheRecording() {
+        allow()
+        sounding()
+        val radio = player("com.ilv.vradio", "VRadio", "Fake Song", "Fake Artist", album = "VRadio",
+            at = NOW, position = 364_000, duration = 540_000)
+        shadowOf(sessions).addController(radio)
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val timer = SleepTimer(playback, scope) { NOW }
+        try {
+            timer.afterSong(MusicMetadata("Fake Song", "Fake Artist", lengthMs = 240_000))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(emptyList<String>(), asked())
+            assertEquals(Sleep(), timer.set.value)
+            radio.radioSays("Other Song", 540_000, position = 365_000, at = NOW)
+            assertEquals(listOf("pause"), asked())
+            assertNull(timer.set.value)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun aRadioKeepsTheLengthOfTheRecordingHeardInTheStream() {
         allow()
         sounding()

@@ -47,7 +47,9 @@ internal class SleepTimer(
                 pauseWhatPlays()
                 return@collectLatest off()
             }
-            // Paused, or of no known length, it waits to hear more.
+            // A stream clock runs across songs. Wait for the title to change there, and for
+            // a song's own position when its title and clock are still arriving separately.
+            if (following.streamClock || !following.timingKnown) return@collectLatest
             val clock = following.clock.takeIf { it.playing } ?: return@collectLatest
             val duration = following.durationMs ?: return@collectLatest
             // A moment before its end, as the app may already be on to the next one at it.
