@@ -249,6 +249,20 @@ class SungWordsTest {
     }
 
     @Test
+    fun aWholeLineShiftCannotBorrowTheWordBeforeABreak() {
+        val lines = listOf(LyricLine(8_000, "Under the stars we go home"))
+        val rest = listOf(
+            HeardWord("the", 8_700), HeardWord("stars", 9_000), HeardWord("we", 9_300),
+            HeardWord("go", 9_600), HeardWord("home", 9_900)
+        )
+        val afterMusic = Sung(0, listOf(HeardWord("Night", 2_400), HeardWord("[Music]", 2_900)) + rest)
+        assertNull(SungAlignment.shiftMs(afterMusic, fromTheStart, lines))
+        assertEquals(mapOf(0 to 8_000L), SungAlignment.linesMs(afterMusic, fromTheStart, lines, 0))
+        val samePhrase = Sung(0, listOf(HeardWord("Other", 8_400)) + rest)
+        assertEquals(0L, SungAlignment.shiftMs(samePhrase, fromTheStart, lines))
+    }
+
+    @Test
     fun theLastWordBeforeMusicCannotStandInForTheFirstOneAfterIt() {
         val lines = listOf(LyricLine(2_000, "Under the stars"))
         val sung = Sung(0, listOf(
