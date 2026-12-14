@@ -4462,7 +4462,7 @@ internal class MainViewModel(
             val shown = LyricsSync.adjust(lines, shownPoints, pace)
             // Heard where lines are sung, so there are words to hear.
             val before = uiState.following ?: return@coroutineScope
-            delay(untilSung(shown, before.clock, heardTo, straightOn) ?: break)
+            delay(untilSung(shown, before.clock, heardTo, straightOn, putInTime) ?: break)
             val playing = uiState.following?.takeIf { playingLinedUp() } ?: return@coroutineScope
             val clock = playing.clock
             singingTries++
@@ -4943,8 +4943,8 @@ internal class MainViewModel(
     private fun placedByShazam() = wordsMs != null && found?.asLongAs(leadLengthMs) == true
 
     /** [untilSung] from where [clock] has the song now. */
-    private fun untilSung(lines: List<LyricLine>, clock: PlaybackClock, after: Long?, straightOn: Boolean = false): Long? =
-        untilSung(lines, clock.positionAt(now()), clock.speed, after, straightOn)
+    private fun untilSung(lines: List<LyricLine>, clock: PlaybackClock, after: Long?, straightOn: Boolean = false, putInTime: Boolean = true): Long? =
+        untilSung(lines, clock.positionAt(now()), clock.speed, after, straightOn, putInTime && clockSure)
 
     /**
      * Whether what [app] plays may be ahead of, or behind, where the words are timed: a video, which
@@ -7544,20 +7544,40 @@ internal class MainViewModel(
         /**
          * How long until what's heard from [here] in the song on, going by at [speed], has lines sung in it;
          * null when no stretch of the song left has enough. Only from [after] on, when the song was heard
-         * up to there, and [straightOn] from there, wherever the lines are timed.
+         * up to there, and [straightOn] from there, wherever the lines are timed. Only [timing] the
+         * song from its start can use the intro to leave room to decode the first recording.
          */
-        internal fun untilSung(lines: List<LyricLine>, here: Long, speed: Float, after: Long?, straightOn: Boolean = false): Long? {
+        internal fun untilSung(lines: List<LyricLine>, here: Long, speed: Float, after: Long?, straightOn: Boolean = false, timing: Boolean = true): Long? {
             val at = maxOf(here, after ?: here)
+            val opening = timing && after == null
             val heardMs = SingingListener.SECONDS * 1000L - SINGING_TAIL_MS
             val starts = lines.filter { it.text.isNotBlank() && it.timeMs + SINGING_LEAD_MS >= at }
             // Heard from just before a line starts, or now, as one just has: a while opening on music alone, the model may hear only that.
             // Less just before, when that's what lets enough lines after it be heard too, so the line isn't left to the next while.
             // A line alone only when it's heard from its start: its words are all that tell it apart, so one already begun may not be placed.
             val from = if (straightOn) at else starts.withIndex().firstNotNullOfOrNull { (index, line) ->
-                val last = if (line.timeMs >= at && SungAlignment.canPlaceAlone(line, lines)) line.timeMs else starts.getOrNull(index + SINGING_LINES - 1)?.timeMs
-                last?.let { maxOf(at, line.timeMs - SINGING_LEAD_MS, it - heardMs + 1).takeIf { from -> from <= maxOf(at, line.timeMs) } }
+                val alone = line.timeMs >= at && SungAlignment.canPlaceAlone(line, lines)
+                val last = if (alone) line.timeMs else starts.getOrNull(index + SINGING_LINES - 1)?.timeMs
+                val lead = if (opening && index == 0 && alone) openingLead(starts, here, speed) else SINGING_LEAD_MS
+                last?.let { maxOf(at, line.timeMs - lead, it - heardMs + 1).takeIf { from -> from <= maxOf(at, line.timeMs) } }
             } ?: return null
             return ((from - here) / speed).toLong()
+        }
+
+        /**
+         * A line timed near the end of the first decode may already be sung by then. When there is
+         * singing after it too, use the intro to make room for that pause between recordings.
+         * Keep the usual start if the first voice check could hear two lines. Giving those seconds
+         * to the intro instead can make the model hear only music and hide the words.
+         */
+        private fun openingLead(starts: List<LyricLine>, here: Long, speed: Float): Long {
+            val from = starts.first().timeMs - SINGING_LEAD_MS
+            if (speed != 1f || here > SURE_START_MS || from - here < OPENING_DECODE_MS) return SINGING_LEAD_MS
+            val second = starts.getOrNull(1) ?: return SINGING_LEAD_MS
+            val next = from + SingingListener.SECONDS * 1_000L + OPENING_DECODE_MS
+            val oneLine = second.timeMs >= from + SingingListener.FIRST_SECONDS * 1_000L
+            val atRisk = oneLine && starts.last().timeMs > next && starts.any { it.timeMs in next - SINGING_LEAD_MS..next }
+            return if (atRisk) SINGING_LEAD_MS + OPENING_DECODE_MS else SINGING_LEAD_MS
         }
 
         /** How long ago the song can have been heard and still line up a video with it. */
@@ -7612,6 +7632,8 @@ internal class MainViewModel(
         const val SINGING_TAIL_MS = 3_000L
         /** How long before a line's timed to start it's heard from, as the words may be timed a little late. */
         const val SINGING_LEAD_MS = 1_500L
+        /** A phone took 5.8 seconds to decode the first recording. Leave room for that while the intro plays. */
+        private const val OPENING_DECODE_MS = 6_000L
         /** Words heard sung less off than this stay as they are: hearing them is about as exact. */
         const val SINGING_NUDGE_MS = 150L
         /** An app saying it plays from no further than this into the song, as it says it, starts it: where it says is sure. */

@@ -168,8 +168,9 @@ class SingingTest {
         noSungReadings: Boolean = false,
         lrcLines: List<String> = lines,
         song: MusicMetadata = MusicMetadata("Demo", "Band"),
+        timesMs: List<Long> = times.map { it * 1_000L },
     ) {
-        val synced = lrcLines.zip(times) { line, at -> "[%02d:%02d.00] %s".format(at / 60, at % 60, line) }.joinToString("\n")
+        val synced = lrcLines.zip(timesMs) { line, at -> "[%02d:%02d.%02d] %s".format(at / 60_000, at / 1_000 % 60, at % 1_000 / 10, line) }.joinToString("\n")
         val duration = seconds?.let { "\"duration\":$it," }.orEmpty()
         fake.handler = { request ->
             FakeSpotify.html(
@@ -544,6 +545,55 @@ class SingingTest {
         // So it's heard from a little later, still before the first line, not from the second.
         passes(1_500)
         waitUntil { singing.hears == 1 && model().uiState.lyricLines[0].timeMs == 3_000L }
+    }
+
+    /** The opening is timed 3.55 s late. Only [clear] lines can be made out in the recording. */
+    private fun delayedOpening(clear: IntRange): List<Long> {
+        lines = listOf(
+            "The lantern by the gate", "Two bells", "Almost home", "Down the hill",
+            "Every river winds through the valley to the sea", "Morning comes",
+        )
+        val times = listOf(19_500L, 27_500, 32_500, 38_500, 43_450, 49_450)
+        lyricsTimedFor(null, timesMs = times)
+        val starts = mutableListOf<Long>()
+        val window = SingingListener.SECONDS * 1_000L
+        // Words outside the recording cannot help place a line.
+        singing.answer = {
+            val now = SystemClock.elapsedRealtime()
+            val from = now - startedAt
+            starts += from
+            val words = clear.flatMap { line ->
+                lines[line].split(' ').mapIndexedNotNull { i, word ->
+                    val at = times[line] - 3_550 + i * 600 - from
+                    if (at in 0 until window) HeardWord(word, at + SungAlignment.HEARD_LATE_MS) else null
+                }
+            }
+            kotlinx.coroutines.delay(window + 5_801)
+            Sung(now, words)
+        }
+        openLyrics()
+        plays()
+        return starts
+    }
+
+    @Test
+    fun aClearOpeningPutsTheNextLineInTimeBeforeItIsSung() {
+        val starts = delayedOpening(0..2)
+        passes(39_800)
+        assertEquals("Capture starts $starts", 39_900L, model().uiState.lyricLines[4].timeMs)
+        assertEquals(2, starts.size)
+        assertTrue(starts[1] + READING_TIMING_MS <= 39_900)
+    }
+
+    @Test
+    fun aLineTimedLateIsHeardWholeWhileTheFirstCaptureTakesSecondsToDecode() {
+        val starts = delayedOpening(4..4)
+        val window = SingingListener.SECONDS * 1_000L
+        passes(70_000)
+        assertEquals("Capture starts $starts", 39_900L, model().uiState.lyricLines[4].timeMs)
+        assertEquals(2, starts.size)
+        assertEquals(window + 5_801, starts[1] - starts[0])
+        assertTrue("Capture starts $starts", starts[1] + READING_TIMING_MS <= 39_900 && starts[1] + window - READING_TIMING_MS >= 45_900)
     }
 
     @Test
@@ -4236,6 +4286,25 @@ class SingingTest {
         plays(positionMs = 500)
         passes(2_000)
         assertEquals(finished, singing.hears)
+    }
+
+    @Test
+    fun aReadingOnlyPassStillStartsJustBeforeTheFirstLine() {
+        MainActivity.uniDicFactory = { _, _ -> null }
+        lines = listOf("明日の予定", "古い箱を開ける", "机の上の時計", "乾いた紙を折る", "花を持って帰る")
+        lyricsTimedFor(null, times = listOf(20, 28, 32, 44, 50), noSungReadings = true)
+        singing.answer = { Sung(SystemClock.elapsedRealtime(), emptyList()) }
+        openLyrics()
+        waitUntil { model().uiState.learning.lines.firstOrNull()?.parts?.firstOrNull()?.reading == "あした" }
+        val sheet = model().uiState.lyricLines
+        assertTrue(SungAlignment.canPlaceAlone(sheet.first(), sheet))
+        SungStore(prefs()).save(checkNotNull(model().uiState.lyricsFor), sheet)
+        plays()
+        passes(18_400)
+        assertEquals(0, singing.hears)
+        passes(200)
+        assertEquals(1, singing.hears)
+        assertEquals(sheet, model().uiState.lyricLines)
     }
 
     @Test
