@@ -7,6 +7,7 @@ import android.media.audiofx.Visualizer
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertArrayEquals
@@ -37,8 +38,12 @@ class MilkdropTest {
     private class FakeMilkdrop(private val opens: Boolean = true, private val fails: String? = null) : Milkdrop {
         val calls = mutableListOf<String>()
         val heard = mutableListOf<List<Byte>>()
+        val opened = CountDownLatch(1)
 
-        override fun open(width: Int, height: Int) = opens.also { calls += "open" }
+        override fun open(width: Int, height: Int) = opens.also {
+            calls += "open"
+            opened.countDown()
+        }
         override fun size(width: Int, height: Int) {
             calls += "size ${width}x$height"
         }
@@ -69,14 +74,20 @@ class MilkdropTest {
         }
     }
 
-    /** [renderer] drawn on a GL thread of its own, sized when [sized], until it ends by itself or, when [finish], is told to; what went wrong on it, if anything. */
-    private fun drawn(renderer: MilkdropRenderer, sized: Boolean, finish: Boolean, released: () -> Unit): Throwable? {
+    /**
+     * [milkdrop] drawn on a GL thread of its own, sized when [sized], until it ends by itself or, when [finish], is told to
+     * once it's started; what went wrong on it, if anything.
+     */
+    private fun drawn(milkdrop: FakeMilkdrop, sized: Boolean, finish: Boolean, released: () -> Unit): Throwable? {
         var thrown: Throwable? = null
-        val thread = GlThread(Any(), renderer, release = released)
+        val thread = GlThread(Any(), renderer(milkdrop), release = released)
         thread.setUncaughtExceptionHandler { _, e -> thrown = e }
         thread.start()
         if (sized) thread.resize(360, 772)
-        if (finish) thread.finish()
+        if (finish) {
+            assertTrue(milkdrop.opened.await(10, TimeUnit.SECONDS))
+            thread.finish()
+        }
         thread.join(10_000)
         assertFalse("the GL thread didn't end", thread.isAlive)
         return thrown
@@ -86,7 +97,7 @@ class MilkdropTest {
     fun drawingDoneTheVisualsAreStoppedAndTheSurfaceLetGo() {
         val milkdrop = FakeMilkdrop()
         var released = false
-        assertNull(drawn(renderer(milkdrop), sized = false, finish = true) { released = true })
+        assertNull(drawn(milkdrop, sized = false, finish = true) { released = true })
         assertEquals("open", milkdrop.calls.first())
         assertEquals("close", milkdrop.calls.last())
         assertTrue(released)
@@ -97,7 +108,7 @@ class MilkdropTest {
         val milkdrop = FakeMilkdrop(fails = "draw")
         var released = false
         // Never told to finish: the failed frame ends it.
-        assertNull(drawn(renderer(milkdrop), sized = true, finish = false) { released = true })
+        assertNull(drawn(milkdrop, sized = true, finish = false) { released = true })
         assertEquals(listOf("draw", "close"), milkdrop.calls.filter { it == "draw" || it == "close" })
         assertTrue(released)
     }
@@ -106,7 +117,7 @@ class MilkdropTest {
     fun visualsThatFailToStopStillLetTheSurfaceGo() {
         val milkdrop = FakeMilkdrop(fails = "close")
         var released = false
-        assertNull(drawn(renderer(milkdrop), sized = false, finish = true) { released = true })
+        assertNull(drawn(milkdrop, sized = false, finish = true) { released = true })
         assertEquals("close", milkdrop.calls.last())
         assertTrue(released)
     }

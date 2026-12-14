@@ -6,6 +6,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -70,11 +71,173 @@ class MilkdropThreadsTest {
         }
     }
 
-    /** Whether [thread] waits, on a lock or for another thread, in GlThread's own run rather than in anything it calls. */
+    /** Whether [thread] waits, on a lock or for another thread, in GlThread itself before it draws, rather than in anything it calls. */
     private fun waitsBeforeDrawing(thread: Thread): Boolean {
         if (thread.state != Thread.State.BLOCKED && thread.state != Thread.State.WAITING) return false
         val own = thread.stackTrace.firstOrNull { frame -> listOf("java.", "jdk.", "kotlin.", "sun.").none(frame.className::startsWith) }
-        return own?.className == GlThread::class.java.name && own.methodName == "run"
+        return own?.className == GlThread::class.java.name && own.methodName != "draw"
+    }
+
+    /** Waits till the thread not in [before] waits for the first one to be done. */
+    private fun waits(before: Set<Thread>) {
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while ((drawingThreads() - before).singleOrNull()?.let(::waitsBeforeDrawing) != true) {
+            check(System.nanoTime() < until) { "The new surface's thread didn't wait for the first one" }
+            Thread.yield()
+        }
+    }
+
+    /** A surface that counts each time it's let go. */
+    private class CountedSurface : SurfaceTexture(0) {
+        val releases = AtomicInteger()
+        val released = CountDownLatch(1)
+
+        override fun release() {
+            super.release()
+            releases.incrementAndGet()
+            released.countDown()
+        }
+    }
+
+    /** What projectM was told, from the first call till the first close and the next draw after it. */
+    private fun untilTheNextDraw(milkdrop: Sessions): List<String> {
+        val calls = mutableListOf<String>()
+        while (calls.lastOrNull() != "draw again") calls += milkdrop.calls.poll(5, TimeUnit.SECONDS) ?: break
+        return calls
+    }
+
+    /**
+     * Android takes the first surface away mid-frame, then gives and takes away [gone] more while that frame's still
+     * drawn, as when the view's moved about quickly, then gives it one to keep.
+     */
+    private fun surfacesComeAndGoMidFrame(gone: Int) {
+        val milkdrop = Sessions()
+        val view = MilkdropView(ApplicationProvider.getApplicationContext(), MilkdropRenderer(milkdrop, { listOf("a") }, { null }))
+        val first = CountedSurface()
+        val passing = List(gone) { CountedSurface() }
+        val kept = CountedSurface()
+        changeWindow {
+            view.onSurfaceTextureAvailable(first, 200, 120)
+            view.onVisibilityAggregated(true)
+        }
+        assertTrue(milkdrop.inTheFirstFrame.await(5, TimeUnit.SECONDS))
+        try {
+            assertFalse(changeWindow { view.onSurfaceTextureDestroyed(first) })
+            for (surface in passing) {
+                val before = drawingThreads()
+                changeWindow {
+                    view.onSurfaceTextureAvailable(surface, 200, 120)
+                    view.onVisibilityAggregated(true)
+                }
+                waits(before)
+                assertFalse(changeWindow { view.onSurfaceTextureDestroyed(surface) })
+                // Gone before its turn came, its thread lets it go at once, not once the first frame's done.
+                assertTrue("A surface taken away while waiting was kept", surface.released.await(5, TimeUnit.SECONDS))
+            }
+            val before = drawingThreads()
+            changeWindow {
+                view.onSurfaceTextureAvailable(kept, 200, 120)
+                view.onVisibilityAggregated(true)
+            }
+            startsOrWaits(milkdrop, before)
+        } finally {
+            milkdrop.letTheFirstFrameEnd.countDown()
+        }
+        // Only the surface kept starts the visuals again; none of those that went first opened them for nothing.
+        assertEquals(listOf("open", "draw", "close", "open", "draw again"), untilTheNextDraw(milkdrop))
+        assertFalse(changeWindow { view.onSurfaceTextureDestroyed(kept) })
+        assertTrue(generateSequence { milkdrop.calls.poll(5, TimeUnit.SECONDS) }.any { it == "close" })
+        assertTrue(kept.released.await(5, TimeUnit.SECONDS))
+        assertTrue(first.released.await(5, TimeUnit.SECONDS))
+        // Each surface let go once, and nothing started after the last was.
+        assertEquals(List(gone + 2) { 1 }, (listOf(first) + passing + kept).map { it.releases.get() })
+        assertTrue(milkdrop.calls.isEmpty())
+    }
+
+    @Test(timeout = 20_000)
+    fun aSurfaceTakenAwayBeforeItsTurnIsLetGoWithoutStartingTheVisuals() = surfacesComeAndGoMidFrame(gone = 1)
+
+    @Test(timeout = 30_000)
+    fun surfacesThatComeAndGoMidFrameLeaveOnlyTheLastToDraw() = surfacesComeAndGoMidFrame(gone = 3)
+
+    @Test(timeout = 20_000)
+    fun aThreadInterruptedWhileWaitingItsTurnLetsItsSurfaceGoAndTheNextOneDraws() {
+        val milkdrop = Sessions()
+        val renderer = MilkdropRenderer(milkdrop, { listOf("a") }, { null })
+        fun thread(released: CountDownLatch) = GlThread(Any(), renderer, release = released::countDown).apply {
+            setUncaughtExceptionHandler { _, _ -> }
+            resize(200, 120)
+        }
+        val firstReleased = CountDownLatch(1)
+        val first = thread(firstReleased).also { it.start() }
+        assertTrue(milkdrop.inTheFirstFrame.await(5, TimeUnit.SECONDS))
+        val interruptedReleased = CountDownLatch(1)
+        val nextReleased = CountDownLatch(1)
+        val next = thread(nextReleased)
+        try {
+            val before = drawingThreads()
+            val interrupted = thread(interruptedReleased).also { it.start() }
+            waits(before)
+            interrupted.interrupt()
+            // Stopped before its turn, it never had the visuals to stop, and its surface goes at once.
+            assertTrue("An interrupted thread kept its surface", interruptedReleased.await(5, TimeUnit.SECONDS))
+            interrupted.join(5_000)
+            assertFalse(interrupted.isAlive)
+            next.start()
+        } finally {
+            first.finish()
+            milkdrop.letTheFirstFrameEnd.countDown()
+        }
+        assertEquals(listOf("open", "draw", "close", "open", "draw again"), untilTheNextDraw(milkdrop))
+        next.finish()
+        assertTrue(nextReleased.await(5, TimeUnit.SECONDS))
+        assertTrue(firstReleased.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test(timeout = 20_000)
+    fun aThreadThatStopsDrawingAbruptlyStillHandsTheVisualsOn() {
+        val milkdrop = Sessions()
+        milkdrop.letTheFirstFrameEnd.countDown()
+        val renderer = MilkdropRenderer(milkdrop, { listOf("a") }, { null })
+        val firstReleased = CountDownLatch(1)
+        val nextReleased = CountDownLatch(1)
+        // Out of sight, the first waits between frames, where only an interruption, or an Error, ends it otherwise than finishing.
+        val first = GlThread(Any(), renderer, release = firstReleased::countDown).apply {
+            setUncaughtExceptionHandler { _, _ -> }
+            resize(200, 120)
+            pause(true)
+        }
+        val next = GlThread(Any(), renderer, release = nextReleased::countDown).apply { resize(200, 120) }
+        first.start()
+        assertEquals("open", milkdrop.calls.poll(5, TimeUnit.SECONDS))
+        val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (first.state != Thread.State.WAITING) {
+            check(System.nanoTime() < until) { "The first thread didn't wait between frames: ${first.state}" }
+            Thread.yield()
+        }
+        val before = drawingThreads()
+        next.start()
+        waits(before)
+        first.interrupt()
+        assertTrue(firstReleased.await(5, TimeUnit.SECONDS))
+        // Its visuals stopped, it's done with them, so the next one starts its own.
+        assertEquals(listOf("close", "open", "draw"), List(3) { milkdrop.calls.poll(5, TimeUnit.SECONDS) })
+        next.finish()
+        assertTrue(nextReleased.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test(timeout = 20_000)
+    fun aThreadToldToFinishBeforeItStartsNeverStartsTheVisuals() {
+        val milkdrop = Sessions()
+        val released = AtomicInteger()
+        val thread = GlThread(Any(), MilkdropRenderer(milkdrop, { listOf("a") }, { null }), release = { released.incrementAndGet() })
+        thread.resize(200, 120)
+        thread.finish()
+        thread.start()
+        thread.join(5_000)
+        assertFalse(thread.isAlive)
+        assertEquals(1, released.get())
+        assertTrue(milkdrop.calls.isEmpty())
     }
 
     @Test(timeout = 20_000)

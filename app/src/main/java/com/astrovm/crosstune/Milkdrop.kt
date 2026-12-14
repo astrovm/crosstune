@@ -491,6 +491,12 @@ internal class MilkdropRenderer(
     /** How many pixels across and down it draws at now, in a view [width] by [height]. */
     fun drawnSize(width: Int, height: Int) = drawn(width, size) to drawn(height, size)
 
+    /** Held by each [GlThread] given it, which waits here both for its turn to draw and to be told to finish. */
+    internal val threads = ReentrantLock()
+    internal val threadsChanged = threads.newCondition()
+    /** Whether a [GlThread] draws it now, which only one does at a time. */
+    internal var drawing = false
+
     private var benching = bench
     private var benchFrames = 0
     private val benched = mutableListOf<Pair<String, Int>>()
@@ -997,9 +1003,10 @@ internal class GlThread(
     private val release: () -> Unit = {},
     private val frames: FrameSizes? = null
 ) : Thread("Milkdrop") {
-    private val lock = ReentrantLock()
-    /** Told whenever the size, a pause or finishing changes, which the thread waits on between frames. */
-    private val changed = lock.newCondition()
+    /** Shared with the other threads given [renderer], so waiting for its turn, one hears of being told to finish. */
+    private val lock = renderer.threads
+    /** Told whenever a size, a pause, finishing or whose turn it is changes, which the threads wait on. */
+    private val changed = renderer.threadsChanged
     private var width = 0
     private var height = 0
     private var sized = false
@@ -1024,12 +1031,33 @@ internal class GlThread(
         changed.signalAll()
     }
 
-    override fun run() = try {
-        // One thread draws [renderer] at a time. A view given a new surface before the last one's thread is done
-        // with its frame waits for that thread to stop the visuals, rather than having it stop the new ones.
-        synchronized(renderer) { draw() }
+    override fun run() {
+        try {
+            // One thread draws [renderer] at a time. A view given a new surface before the last one's thread is done
+            // with its frame waits for that thread to stop the visuals, rather than having it stop the new ones.
+            if (takeTurn()) drawInTurn()
+        } finally {
+            release()
+        }
+    }
+
+    /** Waits till no other thread draws [renderer]; told to finish first, it lets its surface go without starting it. */
+    private fun takeTurn() = lock.withLock {
+        while (!done && renderer.drawing) changed.await()
+        if (!done) renderer.drawing = true
+        !done
+    }
+
+    /** Draws, then gives the next thread its turn, however drawing ends. */
+    private fun drawInTurn() = try {
+        draw()
     } finally {
-        release()
+        passTurn()
+    }
+
+    private fun passTurn() = lock.withLock {
+        renderer.drawing = false
+        changed.signalAll()
     }
 
     private fun draw() {
