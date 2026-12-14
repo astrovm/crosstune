@@ -378,9 +378,8 @@ function withoutGuestsIn(title: string, keepSubtitle: boolean, guestNames: boole
   // Styled letters can occupy two positions in the title. Keep the original offsets of the words we read.
   const starts: number[] = [];
   const letters = title.replace(/(?![a-z])[\p{L}．]/giu, (letter, at: number) => {
-    const plain = letter.normalize("NFKC");
-    if (plain.length !== 1) return letter;
-    if (letter.length === 2) starts.push(at - starts.length);
+    const plain = narrowLetter(letter);
+    if (plain.length < letter.length) starts.push(at - starts.length);
     return plain;
   });
   const read = guestNames && /[（［）］]/.test(letters) ? guestBracketsOnly(letters) : letters;
@@ -458,15 +457,16 @@ const LONGEST_WORD = 10;
 /** Whether the wide bracket at [open], of [kind], holds a take or an edition up to its own close, with no bracket between. */
 function namesRecordingIn(read: string, open: number, kind: number): boolean {
   let close = open + 1;
-  while (close < read.length && !readsAsGuestBracket(read.charAt(close))) close++;
+  while (close < read.length && !GUEST_BRACKETS.includes(narrowLetter(read.charAt(close)))) close++;
   if (read.charAt(close) !== WIDE_CLOSES.charAt(kind)) return false;
   const tag = `(${read.slice(open + 1, close)})`;
   return saysTake(tag) || editionTag.exec(tag)?.index === 0;
 }
 
-/** Whether [letter] reads as a bracket the guest reader reads, as the app reads a title in NFKC: "﹙" as "(", "⑴" as "(1)". */
-function readsAsGuestBracket(letter: string): boolean {
-  return [...letter.normalize("NFKC")].some((each) => GUEST_BRACKETS.includes(each));
+/** Like Android's NarrowText, read "﹙" as "(" but keep "⑴" whole. Expanding it would invent a pair of brackets. */
+function narrowLetter(letter: string): string {
+  const plain = letter.normalize("NFKC");
+  return plain.length === 1 ? plain : letter;
 }
 
 /** Whether a tag says it's a take, as the app's takesInTags reads one without an unclear live. */

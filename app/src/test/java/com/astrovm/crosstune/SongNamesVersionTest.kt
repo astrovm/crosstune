@@ -70,6 +70,7 @@ class SongNamesVersionTest {
             "Song ft. X（Remix）", "Song feat. X （Live）", "Song ft. X［Remix］", "Song ft. X（ライブ）", "Song ft. X（Remastered 2011）",
             "Song ｆｔ． X（Remix）", "Song 𝐟𝐞𝐚𝐭. X（Live）", "Song ft. X（Remix） - Remastered 2011", "Song ft. X - Remastered（Live）",
             "Song ft. 나비（NAVi）（Remix）", "Song) ft. X（Remix）",
+            "Song ft. X（Live ﹙2011﹚）", "Song ft. X（Live ⑴）",
             "Fake Song feat. 나비（NAVi）", "Song ｆｔ． 나비（NAVi）", "Song ft. X［Alias］", "Song ft. X（Live Forever）",
             // Only a bracket of its own kind closes it, with no other between, and only a wide one of those shapes.
             "Song ft. X（Remix", "Song ft. X［Remix）", "Song ft. X（Re(mix）", "Song ft. X﹙Remix﹚", "Song ft. X（Remastered—2011）",
@@ -83,6 +84,7 @@ class SongNamesVersionTest {
                 "Song ｆｔ． X（Remix）" to "Song（Remix）", "Song 𝐟𝐞𝐚𝐭. X（Live）" to "Song（Live）",
                 "Song ft. X（Remix） - Remastered 2011" to "Song（Remix） - Remastered 2011", "Song ft. X - Remastered（Live）" to "Song（Live）",
                 "Song ft. 나비（NAVi）（Remix）" to "Song（Remix）", "Song) ft. X（Remix）" to "Song)（Remix）",
+                "Song ft. X（Live ﹙2011﹚）" to "Song", "Song ft. X（Live ⑴）" to "Song（Live ⑴）",
                 "Fake Song feat. 나비（NAVi）" to "Fake Song", "Song ｆｔ． 나비（NAVi）" to "Song", "Song ft. X［Alias］" to "Song",
                 "Song ft. X（Live Forever）" to "Song",
                 "Song ft. X（Remix" to "Song", "Song ft. X［Remix）" to "Song", "Song ft. X（Re(mix）" to "Song(mix）",

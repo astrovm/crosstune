@@ -212,8 +212,8 @@ test("a take or an edition in wide brackets ends a guest written out, and anothe
     // Spaces after a wide bracket are read past for a guest marker, up to the end of the name.
     "Song （ feat. Guest） Live": "Song Live", "Song ft. A（  feat. B） Live": "Song Live", "Song ft. X（ Remix）": "Song（ Remix）",
     "Song（ Remix）": "Song（ Remix）", "Song（ ": "Song（ ", "Song ft. X（ ": "Song",
-    // A letter NFKC reads as a bracket is one between, as the app reads the title in NFKC.
-    "Song ft. X（Live ﹙2011﹚）": "Song", "Song ft. X（Live ⑴）": "Song",
+    // A small bracket is a bracket. The single character ⑴ stays a number when finding where the guest ends.
+    "Song ft. X（Live ﹙2011﹚）": "Song", "Song ft. X（Live ⑴）": "Song（Live ⑴）",
   };
   assert.deepEqual(Object.fromEntries(Object.keys(read).map((title) => [title, withoutFeaturing(title)])), read);
   // The edition cut reads a wide bracket as the ASCII one, as before: there a guest ends at any.
