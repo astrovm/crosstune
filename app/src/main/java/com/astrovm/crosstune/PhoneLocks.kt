@@ -5,17 +5,18 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-/** An unlock can hide a lock that happened while an app waited to play or come back. */
+/** A lock followed by an unlock, Home or Recent apps cancels a return already in progress. */
 internal fun PlaybackSource.unlockGuard(): () -> Boolean {
     val atStart = lockCount()
     val startedUnlocked = unlocked()
     return { startedUnlocked && unlocked() && lockCount() == atStart }
 }
 
-/** One counter for the app, even if the player and list have separate playback sources. */
+/** The player and the list must both notice when someone leaves during a wait. */
 internal class PhoneLocks private constructor(context: Context) {
     private val versions = AtomicLong()
 
@@ -25,13 +26,17 @@ internal class PhoneLocks private constructor(context: Context) {
             val events = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
                 // Dismissing the lock screen can be the only sign of a lock while the screen stayed on.
                 addAction(Intent.ACTION_USER_PRESENT)
+                addAction(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS)
             }
-            // Both actions can only come from Android, so no receiver permission is needed.
-            context.registerReceiver(object : BroadcastReceiver() {
+            val receiver = object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.action == FloatingLyricsService.CLOSE_SYSTEM_DIALOGS &&
+                        intent.getStringExtra(FloatingLyricsService.CLOSE_REASON) !in FloatingLyricsService.LEFT_THE_APP
+                    ) return
                     versions.incrementAndGet()
                 }
-            }, events)
+            }
+            ContextCompat.registerReceiver(context, receiver, events, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
     }
 

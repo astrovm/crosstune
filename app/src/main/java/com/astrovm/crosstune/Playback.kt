@@ -341,7 +341,7 @@ internal interface PlaybackSource : AutoCloseable {
     /** Whether the phone is in use, its screen on and unlocked, so an app [openSong] opens comes to the front now. */
     fun unlocked(): Boolean
 
-    /** A number that changes when the phone locks, even if it is already unlocked again when asked. */
+    /** Changes when the phone locks or the user leaves through Home or Recent apps during a wait. */
     fun lockCount(): Long
 
     /** Whether the phone has no PIN, pattern or password, so its screen turned on is all it takes to use it. */
