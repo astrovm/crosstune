@@ -163,4 +163,17 @@ class JTotalWidthsTest {
     fun aChordPastTheWordsEndGoesAtTheEnd() {
         assertEquals(3, landsOn("abcdef", "あĲb"))
     }
+
+    @Test
+    fun aLongRowOfChordsStillEndsPastTheLastWord() {
+        // A page with missing breaks can fit this many full-width spaces in the response.
+        val words = "朝の風が吹く"
+        assertEquals(words.length, landsOn("　".repeat(1_100_000), words))
+    }
+
+    @Test
+    fun theEndOfALongLineCannotComeBackAroundToItsFirstChord() {
+        // One column is just short of halfway across the first kana, however many follow.
+        assertEquals(0, landsOn("a", "あ".repeat(2_100_000)))
+    }
 }

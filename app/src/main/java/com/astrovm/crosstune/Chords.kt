@@ -349,8 +349,8 @@ internal object ChordSheets {
                 result += SheetLine(withoutTags(line), emptyList())
                 continue
             }
-            val chords = mutableListOf<Pair<Int, String>>()
-            var column = 0
+            val chords = mutableListOf<Pair<Long, String>>()
+            var column = 0L
             var from = 0
             // The opening tag stayed on the previous line, so this one starts at the chord's name.
             splitChord.find(line)?.let { split ->
@@ -381,8 +381,8 @@ internal object ChordSheets {
      * their measured widths. MS Gothic has no narrow forms, so the browser trims no full-width
      * bracket or stop beside another. A letter outside the Basic Multilingual Plane is one letter, not two halves.
      */
-    private fun columns(text: String, monospace: Boolean): Int {
-        var total = 0
+    private fun columns(text: String, monospace: Boolean): Long {
+        var total = 0L // A single row can exceed Int.MAX_VALUE in thousandths of a column.
         var index = 0
         while (index < text.length) {
             total += widthAt(text, index, monospace)
@@ -401,11 +401,11 @@ internal object ChordSheets {
      * equally near on the page. If their starts coincide, as a zero-width mark's does, keep the first.
      * A chord past all the letters goes at the end of the line.
      */
-    private fun letterAt(words: String, column: Int, monospace: Boolean): Int {
+    private fun letterAt(words: String, column: Long, monospace: Boolean): Int {
         var best = 0
-        var bestStart = 0
-        var bestDistance = Int.MAX_VALUE
-        var start = 0
+        var bestStart = 0L
+        var bestDistance = Long.MAX_VALUE
+        var start = 0L
         var index = 0
         while (true) {
             val distance = abs(start - column)
