@@ -2,7 +2,7 @@
 // same two names are the same song here and there. Left out: what only the app's fallbacks need
 // (loose matching for queues, kanji, names in another script, covers).
 
-import { videoCaptionWord, WORD_EDGE } from "./captions.ts";
+import { phoneWords, videoCaptionWord, WORD_EDGE } from "./captions.ts";
 import { str } from "./json.ts";
 
 const leadingArticle = /^the\s+/i;
@@ -49,9 +49,8 @@ const IN_TAG = String.raw`(?:(?!\s[-–]\s|\s—|(?<![\s(（\[［【〔])—)[^(
  * whole "Album Version" or "Original", or what film or show it's the song of. "Live",
  * "Acoustic" or "Remix" are other recordings, so they stay.
  */
-const editionTag = new RegExp(
+const editionTag = phoneWords(
   String.raw`(?:\s+[-–]\s+|\s*—+\s*|\s*[(（\[［【〔])\s*(?:${EDITION_WORDS}|${IN_TAG}*\b(?:remaster(?:ed|iz(?:ed|ado|ada))?|mono|stereo)\b${IN_TAG}*|${IN_TAG}*(?:${TIE_IN})${IN_TAG}*)\s*[)）\]］】〕]?$`,
-  "i",
 );
 
 /** Words in a tag that make it another recording, though it also says it's remastered or in mono. */

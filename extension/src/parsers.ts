@@ -103,8 +103,8 @@ function spotifyExplicit(trackList: unknown): boolean | undefined {
 
 // Video titles often carry release noise such as "(Official Video)" or "[Lyrics]".
 const bracketedSongRegex = /^(.*?)\s*[「『]([^」』]+)[」』].*$/;
-/** What a title may end on after its song: "- Lyrics |HD|", a bare "HD" or "4K". */
-const trailingQualityRegex = /(?:\s*[|\-–]\s*lyrics?\s*(?:\|?\s*(?:hd|4k)\s*\|?)?|\s+(?:full\s+)?(?:hd|hq|4k))\s*$/i;
+/** A video title may end in "Lyrics", "- Lyrics |HD|", "HD" or "4K". */
+const trailingQualityRegex = /(?<!\s)(?:(?:\s*[|\-–]\s*|\s+)lyrics?(?:\s*\|?\s*(?:hd|4k)\s*\|?)?|\s+(?:full\s+)?(?:hd|hq|4k))\s*$/i;
 /** A subtitles tag and what follows it, "Song // Sub Español + Lyrics // Video Oficial". */
 const subtitlesTagRegex = /\s*(?:\/\/|\|\|?)\s*sub\.?\s*(?:esp|español).*$/i;
 /** A track number before "Artist - Song" on an album upload, "07 - Song - Artist" but not "2814 - Song". */

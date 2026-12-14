@@ -11,7 +11,7 @@ const BEFORE = `(?!${MARK})${WORD_LETTER}${MARK}*`;
 export const WORD_EDGE = `(?!${MARK})(?:(?=${WORD_LETTER})(?<!${BEFORE})|(?!${WORD_LETTER})(?<=${BEFORE}))`;
 
 /** [pattern] with its word edges and word letters read as the app's are on a phone. */
-function phoneWords(pattern: string, flags = "iu"): RegExp {
+export function phoneWords(pattern: string, flags = "iu"): RegExp {
   return new RegExp(pattern.replaceAll(String.raw`\b`, WORD_EDGE).replaceAll(String.raw`\w`, WORD_LETTER), flags);
 }
 
