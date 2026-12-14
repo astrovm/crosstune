@@ -205,7 +205,7 @@ internal data class Following(
     val session: Int = 0,
     /** The session is still getting ready to play, not paused by the user. */
     val loading: Boolean = false,
-    /** Where the player is before a timing correction moves [clock] to the song's position. */
+    /** The player's own position when the song still needs placing, or a correction moved [clock]. */
     val reportedPositionMs: Long? = null
 )
 
@@ -506,15 +506,15 @@ internal class MediaSessionPlayback(
         return songsRead.of(Triple(title, artist, musicVideo))
     }
 
-    /** Each session's number, by its token; see [SessionNumbers]. */
-    private val sessionNumbers = sessionNumbersOf(context)
+    private val observed = ObservedSessions.of(context)
+    private val sessionNumbers = observed.numbers
 
     private val sessions: MediaSessionManager = context.getSystemService(MediaSessionManager::class.java)
     private val shared = SharedSessions.of(context)
     private val audio: AudioManager = context.getSystemService(AudioManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     /** The clock each Android media session last fell behind on. */
-    private val late = ConcurrentHashMap<MediaSession.Token, LateClock>()
+    private val late = observed.late
     private val notedClocks = ConcurrentHashMap<String, NotedClock>()
     // A session can publish the next item's clock before its name. Only compare IDs while it is watched.
     private data class QueueMetadata(
@@ -523,7 +523,7 @@ internal class MediaSessionPlayback(
     ) {
         fun confirmed(id: Long) = QueueMetadata(id, item, clock)
     }
-    private val queueMetadata = ConcurrentHashMap<MediaSession.Token, QueueMetadata>()
+    private val queueMetadata = observed.metadata
     private val queueGraceMs = 1_500L
 
     /** Evidence shared by every screen watching a session, even one waiting for a different song. */
@@ -541,10 +541,10 @@ internal class MediaSessionPlayback(
             item = current
         }
     }
-    private val queueWatchers = mutableMapOf<MediaSession.Token, Watch>()
+    private val queueWatchers = observed.watchers
     /** Playback history of each watched YouTube Music session, guarded by [queueWatchers]. */
-    private val adEnds = mutableMapOf<MediaSession.Token, YouTubeMusicAdEnd>()
-    private val restarts = ConcurrentHashMap<MediaSession.Token, Long>()
+    private val adEnds = observed.adEnds
+    private val restarts = observed.restarts
 
     private fun watchQueue(controller: MediaController) = synchronized(queueWatchers) {
         val token = controller.sessionToken
@@ -656,17 +656,27 @@ internal class MediaSessionPlayback(
         private val mode = state.state
         private val updatedAt = state.lastPositionUpdateTime
         private var titleDue = Long.MIN_VALUE
+        var queueTitleDue: Long? = null
         var waiting: PlaybackClock? = null
         var refreshAt: Long? = null
         var waitingForState = false
 
         fun titleConfirmed() {
             titleDue = Long.MIN_VALUE
+            queueTitleDue = null
         }
 
         // Repeating the old title can release the queue display. It doesn't use up the new
         // state when the actual title follows. Only a change starts the interval.
         fun beforeTitle(was: SongClock, queueMatches: Boolean, until: Long) {
+            // A number can change on the very same position report, as a paused song is
+            // renumbered. A new position too can mean the next item, even if the app
+            // repeats the old title before it sends the new one.
+            queueTitleDue = when {
+                queueId == was.queueId -> was.queueTitleDue
+                queueMatches || updatedAt == was.updatedAt && clock.positionMs == was.clock.positionMs -> null
+                else -> until
+            }
             titleDue = when {
                 recommended != was.recommended -> until
                 queueId == was.queueId -> was.titleDue
@@ -854,7 +864,7 @@ internal class MediaSessionPlayback(
                 val watch = queueWatchers.getValue(it.sessionToken)
                 listOfNotNull(queueMetadata[it.sessionToken]?.takeIf { entry -> entry.waitingId != null }?.waitingAt?.plus(queueGraceMs),
                     watch.waitingForMark,
-                    watch.song?.refreshAt,
+                    watch.song?.refreshAt, watch.song?.queueTitleDue,
                     adEnds[it.sessionToken]?.waitingSince?.plus(AD_END_MS))
             }.filter { it > after }.minOrNull()
         }
@@ -873,6 +883,7 @@ internal class MediaSessionPlayback(
                 if (id != null && time - previous.waitingAt >= queueGraceMs) previous.confirmed(id) else previous
             }
             val song = watch.song
+            if (song?.queueTitleDue?.let { time >= it } == true) song.queueTitleDue = null
             if (song?.refreshAt?.let { time >= it } == true) {
                 // With no new title, accept a replay. With no new state, check once for a lost
                 // callback, but never give the next song its predecessor's clock.
@@ -915,6 +926,27 @@ internal class MediaSessionPlayback(
         // Each follower has its own timer to cancel. Those due together share one read from Android.
         refresh = Runnable { shared.soon(due) }
         return refresh
+    }
+
+    /**
+     * The timer and the screen use different playback sources. They must agree on the session's
+     * number and on which song owns its clock, even if the timer joins between the two reports.
+     * The last follower to leave clears the watch, whichever source started it.
+     */
+    private class ObservedSessions {
+        val numbers = SessionNumbers(SESSIONS_KEPT)
+        val late = ConcurrentHashMap<MediaSession.Token, LateClock>()
+        val watchers = mutableMapOf<MediaSession.Token, Watch>()
+        val metadata = ConcurrentHashMap<MediaSession.Token, QueueMetadata>()
+        val adEnds = mutableMapOf<MediaSession.Token, YouTubeMusicAdEnd>()
+        val restarts = ConcurrentHashMap<MediaSession.Token, Long>()
+
+        companion object {
+            private val apps = WeakHashMap<Context, ObservedSessions>()
+            fun of(context: Context): ObservedSessions = synchronized(apps) {
+                apps.getOrPut(context.applicationContext) { ObservedSessions() }
+            }
+        }
     }
 
     private fun queueClock(controller: MediaController, state: PlaybackState, reported: PlaybackClock, matches: Boolean, at: Long): PlaybackClock =
@@ -1793,6 +1825,9 @@ internal class MediaSessionPlayback(
         val playing = playing(controller)
         val song = playing?.metadata ?: controller.named() ?: return null
         val id = controller.playbackStateNow?.activeQueueItemId?.takeIf { it != MediaSession.QueueItem.UNKNOWN_ID.toLong() }
+        // A playlist can stop or renumber itself on a mismatched pair. Wait for both halves
+        // when an app uses numbers. A genuinely unnumbered list still follows the title.
+        if (id != null && controller.waitingForQueueItem()) return null
         val queue = SessionReads.queue(controller, queueOf).orEmpty()
         val previous = queue.getOrNull(queue.indexOfFirst { it.queueId == id } - 1)?.queueId
         val state = controller.playbackStateNow?.state
@@ -1900,6 +1935,11 @@ internal class MediaSessionPlayback(
             ?.let { MusicMetadata(it, metadataNow?.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty()) }
 
     private fun MediaController.waitingClock() = synchronized(queueWatchers) { queueWatchers[sessionToken]?.song?.waiting }
+
+    private fun MediaController.waitingForQueueItem() = synchronized(queueWatchers) {
+        val song = queueWatchers[sessionToken]?.song
+        song != null && (song.waitingForState || song.queueTitleDue != null)
+    }
 
     /** Only the song's own pause or stop can mark the end of a playlist. */
     private fun MediaController.ended(): Boolean {
@@ -2117,6 +2157,7 @@ internal class MediaSessionPlayback(
 
     /** The songs after the one [controller] plays, in its queue; none when it doesn't say where in it it is. */
     private fun upNext(controller: MediaController): List<Queued> {
+        if (controller.waitingForQueueItem()) return emptyList()
         val queue = SessionReads.queue(controller, queueOf).orEmpty()
         val at = queue.indexOfFirst { it.queueId == controller.playbackStateNow?.activeQueueItemId }
         if (at < 0) return emptyList()
@@ -2244,6 +2285,9 @@ private const val VRADIO = "com.ilv.vradio"
 
 internal val Following.streamClock: Boolean get() = appPackage == VRADIO
 
+/** A first tap can place a stream or a video on its own clock. An ad or a pending song has no place to mark. */
+internal val Following.canSyncLine: Boolean get() = !ad && (timingKnown || reportedPositionMs != null)
+
 /** The stream length can identify a session, but only a link or a hearing can say how long its song is. */
 internal val MusicMetadata.songDurationMs: Long? get() = if (playedBy == VRADIO) null else lengthMs
 
@@ -2264,18 +2308,6 @@ private const val SONGS_READ_KEPT = 32
 
 /** How many sessions keep their numbers: more than a phone has apps playing at once. */
 private const val SESSIONS_KEPT = 32
-
-/** Each app's session numbers, by its application; see [sessionNumbersOf]. */
-private val sessionNumbersByApp = WeakHashMap<Context, SessionNumbers>()
-
-/**
- * The session numbers of all of [context]'s app, not one numbering for each [MediaSessionPlayback]: the player
- * hands its number on to the sleep timer, which follows with one of its own, and a number from another
- * numbering named no app there, so the timer paused at once.
- */
-private fun sessionNumbersOf(context: Context): SessionNumbers = synchronized(sessionNumbersByApp) {
-    sessionNumbersByApp.getOrPut(context.applicationContext) { SessionNumbers(SESSIONS_KEPT) }
-}
 
 /**
  * Each session's number, by its token, the same in every follow of it; see [Following.session]. Only the [kept]

@@ -1756,14 +1756,19 @@ class PlaybackTest {
         }
     }
 
+    private fun playlistUpdates(music: MediaController): List<AppPlays?> {
+        val seen = mutableListOf<AppPlays?>()
+        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.plays(music.packageName).collect { seen += it } }
+        shadowOf(Looper.getMainLooper()).idle()
+        return seen
+    }
+
     @Test
     fun thePlaylistHearsANewNumberWhenNoNewTitleComes() {
         allow()
         val music = queuedYouTubeSong("First Song", 26, 60_000)
         shadowOf(sessions).addController(music)
-        val seen = mutableListOf<AppPlays?>()
-        collecting += CoroutineScope(Dispatchers.Unconfined).launch { playback.plays(music.packageName).collect { seen += it } }
-        shadowOf(Looper.getMainLooper()).idle()
+        val seen = playlistUpdates(music)
         assertEquals(26L, seen.last()?.queueId)
         music.saysStateOf(queuedYouTubeSong("First Song", 51, 0))
         music.saysMetadataOf(music)
@@ -1771,6 +1776,18 @@ class PlaybackTest {
         assertEquals(listOf(26L), seen.mapNotNull { it?.queueId }.distinct())
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
         assertEquals(51L, seen.last()?.queueId)
+    }
+
+    @Test
+    fun aMatchingRecordingConfirmsTheNewNumberWithoutWaitingForAnotherTitle() {
+        allow()
+        val music = firstQueuedRecording()
+        val seen = playlistUpdates(music)
+        music.isAt(PlaybackState.STATE_PLAYING, NOW, 27, 17_000)
+        assertEquals(listOf(26L), seen.mapNotNull { it?.queueId }.distinct())
+        music.namesRecordingAt27("spotify:track:first")
+        music.saysStateOf(music)
+        assertEquals(27L, seen.last()?.queueId)
     }
 
     @Test

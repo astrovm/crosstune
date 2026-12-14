@@ -2514,9 +2514,9 @@ private fun lineTap(
     onSyncLine: (Int) -> Unit,
     onSeekLyrics: (Long) -> Unit
 ): (() -> Unit)? = when {
-    line == null || !line.heard -> null
-    syncing -> ({ onSyncLine(index) })
-    following?.canSeek == true && following.timingKnown -> ({ onSeekLyrics(line.timeMs) })
+    line == null || !line.heard || following == null -> null
+    syncing -> if (following.canSyncLine) ({ onSyncLine(index) }) else null
+    following.canSeek && following.timingKnown -> ({ onSeekLyrics(line.timeMs) })
     else -> null
 }
 

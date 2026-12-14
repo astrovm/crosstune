@@ -52,8 +52,11 @@ internal class SleepTimer(
             if (following.streamClock || !following.timingKnown) return@collectLatest
             val clock = following.clock.takeIf { it.playing } ?: return@collectLatest
             val duration = following.durationMs ?: return@collectLatest
+            // With no earlier observer, the first position can still belong to a longer song.
+            val position = clock.positionAt(now())
+            if (position > duration) return@collectLatest
             // A moment before its end, as the app may already be on to the next one at it.
-            delay(((duration - clock.positionAt(now())) / clock.speed).toLong() - SONG_END_EARLY_MS)
+            delay(((duration - position) / clock.speed).toLong() - SONG_END_EARLY_MS)
             playback.playPause(song, false, app, following.session)
             off()
         }
