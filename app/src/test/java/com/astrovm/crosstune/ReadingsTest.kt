@@ -428,7 +428,7 @@ class ReadingsTest {
         val cases = listOf(
             "頭がいてえ" to ("atama ga itee" to "頭=頭|が=が|いてえ=いたい"),
             "頭がいてえよ" to ("atama ga itee yo" to "頭=頭|が=が|いてえ=いたい|よ=よ"),
-            "頭がいたい" to ("atama ga itai" to "頭=頭|が=が|いたい=いる"),
+            "頭がいたい" to ("atama ga itai" to "頭=頭|が=が|いたい=いたい"),
             // The skull, before what a noun takes, and the word in kanji.
             "頭がい骨" to ("zugaikotsu" to "頭がい骨=頭がい骨"),
             "頭蓋骨" to ("zugaikotsu" to "頭蓋骨=頭蓋骨")
@@ -693,8 +693,8 @@ class ReadingsTest {
         "待てどいつも" to ("matedo itsumo" to "待てど=待つ|いつも=いつも"),
         // After a word's other kana, ど ends it: the window, always, and the corner, always, where か can't be a particle
         // at the start of the line.
-        "まどいつも" to ("mado itsumo" to "まど=ま|いつも=いつも"),
-        "かどいつも" to ("ka do itsumo" to "か=か|ど=ど|いつも=いつも")
+        "まどいつも" to ("mado itsumo" to "まど=まど|いつも=いつも"),
+        "かどいつも" to ("kado itsumo" to "かど=かど|いつも=いつも")
     ))
 
     @Test
@@ -1047,7 +1047,7 @@ class ReadingsTest {
             "助けてくれえ" to "助けて=助ける|くれ=くれる|え=え", "見ていてえ" to "見て=見る|いて=いる|え=え",
             // A particle after a noun, before a word: ええ, good.
             "俺よ、ええ" to "俺=俺|よ=よ|ええ=ええ",
-            "犬やええ" to "犬=犬|や=や|え=え|え=え",
+            "犬やええ" to "犬=犬|や=や|ええ=いい",
             // An interjection drawn out: huh?
             "あれえ？" to "あれ=あれ|え=え", "あれー" to "あれー=あれー",
             // A noun the dictionary read, drawn out: candy, not 甘え.
