@@ -2343,7 +2343,7 @@ internal class ExactMatcher(
         abroad.singleOrNull { disco.allows(it) && catalogParenthesizedName(it, names) }?.let { return it }
         abroad.singleOrNull { disco.allows(it) && repeatsSourceTitle(it.name, metadata.title) }?.let { return it }
         val shorterList = lengthOnly(abroad.takeUnless { hasNamedTake(rows, names, recording) }.orEmpty(), rows, videos, names)
-        return (videoNamesSong(metadata, abroad, videos, names) ?: anotherScriptRecording(shorterList, recording, names))?.takeIf { disco.allows(it) }
+        return (videoNamesSong(metadata, abroad, videos, names) ?: anotherScriptRecording(shorterList, recording, names, metadata.linkLengthMs))?.takeIf { disco.allows(it) }
     }
 
     /**
@@ -2851,7 +2851,7 @@ internal class ExactMatcher(
         if (video) row.titles.any { keepsRequestedRecording(wanted, it, "", row.details.first(), fullName = row.name) }
         else keepsRequestedRecording(wanted, row.name, row.album, row.details.first())
 
-    private fun anotherScriptRecording(rows: List<Row>, recording: RequestedRecording, names: Names): Row? {
+    private fun anotherScriptRecording(rows: List<Row>, recording: RequestedRecording, names: Names, sourceLength: Long?): Row? {
         // A numbered song needs a known name with that part. A candidate can add a recording note after its number.
         if (recording.part != null) return rows.firstOrNull { row ->
             val part = numberedPartBeforeNotes(row.name)
@@ -2862,8 +2862,25 @@ internal class ExactMatcher(
             val base = SongNames.bareTitle(first.name)
             return rows.singleOrNull { keepsRequestedRecording(recording, it) && SongNames.bareTitle(it.name) == base }
         }
-        return sourceEdition(rows.filter { sameDisplayedRows(listOf(first, it)) }, names.sourceExplicit)
+        val chosen = takeAsLongAsLink(first, rows, sourceLength) ?: first
+        return sourceEdition(rows.filter { sameDisplayedRows(listOf(chosen, it)) }, names.sourceExplicit)
     }
+
+    /**
+     * Rows known only by their artist and length that share a name in another script are takes of one song, as "소녀의 기도"
+     * and "A girl's prayer (소녀의 기도)" are (Issue #983). A row shows its length to the second, so a take within a second
+     * of the link is its recording, and the first, further off, another one: not the first for coming first.
+     */
+    private fun takeAsLongAsLink(first: Row, rows: List<Row>, sourceLength: Long?): Row? {
+        val source = sourceLength ?: return null
+        if (withinMs(first.lengthMs, source, SHOWN_LENGTH_MS)) return null
+        val names = otherScriptNames(first)
+        return rows.firstOrNull { row -> withinMs(row.lengthMs, source, SHOWN_LENGTH_MS) && otherScriptNames(row).any(names::contains) }
+    }
+
+    /** The row's names in another script, as a whole and each half: "소녀의 기도" of "A girl's prayer (소녀의 기도)". */
+    private fun otherScriptNames(row: Row): Set<String> =
+        (row.titles + parenthesizedAlias(row.name)?.toList().orEmpty()).filter(::namedInAnotherScript).map(SongNames::normalize).toSet()
 
     /** An artist's video can name a store recording both ways, when its album and length also match. */
     private fun videoNamesSong(metadata: MusicMetadata, rows: List<Row>, videos: List<Row>, names: Names): Row? {
@@ -4029,6 +4046,9 @@ internal class ExactMatcher(
         /** How far another release of a song, e.g. a remaster or a video's, may be from its length. */
         const val SAME_LENGTH_MS = 8_000L
 
+        /** How far a row's length, shown to the second, may be from the recording's, rounded either way. */
+        private const val SHOWN_LENGTH_MS = 1_000L
+
         /** The fewest letters of a word a reading shares with a title to say something: not "no", "wa" or "ga". */
         private const val READ_WORD = 3
 
@@ -4058,8 +4078,10 @@ internal class ExactMatcher(
 /** How long the link says its song is, if it says: a length of 0 is a link that didn't. */
 private val MusicMetadata.linkLengthMs: Long? get() = lengthMs?.takeIf { it > 0 }
 
-private fun sameRecordingLength(time: Long?, wanted: Long): Boolean =
-    time != null && kotlin.math.abs(time - wanted) <= SAME_RECORDING_LENGTH_MS
+private fun sameRecordingLength(time: Long?, wanted: Long): Boolean = withinMs(time, wanted, SAME_RECORDING_LENGTH_MS)
+
+/** [time] is known and no more than [ms] from [wanted]. */
+private fun withinMs(time: Long?, wanted: Long, ms: Long): Boolean = time != null && kotlin.math.abs(time - wanted) <= ms
 
 /** The artists of [credit] before its guests: "Band" of "Band feat. Guest", "112" of "112 feat. Guest". */
 private fun leadArtists(credit: String): Set<String> = SongNames.artists(SongNames.withoutGuests(credit))
