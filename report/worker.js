@@ -70,9 +70,9 @@ const NETWORK_A_DAY = { user: 10, found: 70, kept: 200 };
 /**
  * The most reports of each kind kept from one day (UTC), whoever sent them: the last wall when many networks send at
  * once. Each kind has its own share, and a sender can claim any kind, so a flood fills one share and the others hold.
- * Each is over 100 times its real peak, 3 and 22 a day, and kept timings take 15 phones' first starts. Measured on
- * local D1, the worst day, every share kept from networks of their own, 1000 refusals for each reason, and the daily
- * clear-out deleting a day as full, writes about 64,000 rows, inside the 100,000 D1's free plan writes a day.
+ * The first two are over 100 times their real peaks of 3 and 22. The third fits 15 phones' backlogs of small
+ * timings. Bigger ones may take several days. The daily byte count goes on the row already written for that day,
+ * so keeping a report still writes two counts (limits.sql).
  */
 const SHARE_A_DAY = { user: 500, found: 2500, kept: 3000 };
 
@@ -86,13 +86,20 @@ const SHARE_A_DAY = { user: 500, found: 2500, kept: 3000 };
 const FOR_FIRSTS = { user: SHARE_A_DAY.user / 2 };
 
 /**
- * The most bytes of reports of each kind the table holds, as limits.sql counts them, so one kind's flood can't fill it
- * for the others. Real reports count about 200 bytes, so a kind's day share kept every day for the 180 days a report
- * is kept takes 19, 77 and 96 MB: honest use never meets these. A flood of the biggest reports the Worker takes fills
- * one in 1 to 2 days. On disk the table is about 1.03 times what's counted, so the 350 MB in all stays under the
- * 500 MB a database may hold on Cloudflare's free plan.
+ * Each kind's share of the table, in the bytes limits.sql counts. Spend at most a 200th each UTC day. Just before
+ * the daily clear-out, 180 days of reports can span parts of 182 dates. That leaves 18 days' room for older data
+ * or late clear-outs. The table limit still holds if there's more than that when the Worker changes.
  */
 const SHARE_BYTES = { user: 50_000_000, found: 150_000_000, kept: 150_000_000 };
+const BUDGET_DAYS = 200;
+
+/**
+ * Every place has room for an ordinary report, even after a flood of large ones. Only the bytes above that count
+ * against the rest of the day's room (125000, 125000 and 150000 bytes). Tiny reports can't add to it. Keep half
+ * of that room for each network's first of the kind, enough for another 48 KiB report even when storing its timing
+ * makes it bigger. These sizes must match limits.sql. Nothing new is counted against a network.
+ */
+const ORDINARY_BYTES = { user: 250, found: 250, kept: 200 };
 
 /** The kinds, in the order the limits are named. */
 const KINDS = ["user", "found", "kept"];
@@ -112,43 +119,55 @@ const COLUMNS =
 const VALUES = 1 + COLUMNS.split(",").length;
 
 /**
+ * Count the values about to go in, as limits.sql does. The timing JSON can grow when we put it in order. SQLite
+ * writes an integral REAL speed with ".0" when cast to bytes. The id, always ASCII, also goes in its index.
+ */
+function storedBytes(values, report) {
+  const utf8 = new TextEncoder();
+  const size = values.reduce((sum, value) => value === null ? sum : sum + utf8.encode(value).length, 64);
+  return size + (Number.isInteger(report.speed) ? 2 : 0) + (report.id?.length ?? 0);
+}
+
+/**
  * The bytes of [kind] the table holds, how many came in on the day bound at [day], and how many the network bound at
  * [key] sent that day, as limits.sql keeps them. Each reads one row, never the reports.
  */
 const heldOf = (kind) => `coalesce((SELECT n FROM report_counts WHERE key = 'bytes:${kind}'), 0)`;
 const dayOf = (kind, day) => `coalesce((SELECT n FROM report_counts WHERE key = ?${day} || ':${kind}'), 0)`;
+const extraOf = (kind, day) => `coalesce((SELECT extra_bytes FROM report_counts WHERE key = ?${day} || ':${kind}'), 0)`;
 const sentOf = (key) => `coalesce((SELECT n FROM network_days WHERE key = ?${key}), 0)`;
 /** Whether the table has the report with the id bound at [id]: never for one without, as NULL equals nothing. */
 const storedOf = (id) => `EXISTS (SELECT 1 FROM reports WHERE report_id = ?${id})`;
 
-/** How many of a kind's day any network may take, before only its first of the day is kept: see [FOR_FIRSTS]. */
-const openOf = (kind) => SHARE_A_DAY[kind] - (FOR_FIRSTS[kind] ?? 0);
-
 /**
- * Why a report of each kind is turned away, if it is: 'kept_full' or 'day_full' for its kind's share, 'network' when
- * its network sent its day's, 'day_full' too when only the places kept for a network's first are left and its network
- * sent one, else null; or 'stored' when the table has it already, which is answered as kept, as it was. Bound to the
- * day, the network's key, its number for the kind and the report's id. Read once before anything is written, so a
- * report turned away costs a refusal's write at most, and no count; and again in the batch that keeps a report, to
- * say why it wasn't kept.
+ * The same decision before writing, in the insert itself and after a race. Both statements bind the limits
+ * right after the report id. A stored id comes first, even on a full day. A report that fits its ordinary
+ * place can still go in when all the extra bytes have gone.
  */
+function reason(kind, id) {
+  const day = id + 1;
+  const key = id + 2;
+  const most = id + 3;
+  const size = id + 4;
+  const ordinary = ORDINARY_BYTES[kind];
+  const extra = SHARE_BYTES[kind] / BUDGET_DAYS - SHARE_A_DAY[kind] * ordinary;
+  return `CASE WHEN ${storedOf(id)} THEN 'stored' ` +
+    `WHEN ${heldOf(kind)} + ?${size} > ${SHARE_BYTES[kind]} THEN 'kept_full' ` +
+    `WHEN ${dayOf(kind, day)} >= ${SHARE_A_DAY[kind]} THEN 'day_full' ` +
+    `WHEN ${sentOf(key)} >= ?${most} THEN 'network' ` +
+    (kind in FOR_FIRSTS ? `WHEN ${dayOf(kind, day)} >= ${SHARE_A_DAY[kind] - FOR_FIRSTS[kind]} AND ${sentOf(key)} > 0 THEN 'day_full' ` : "") +
+    `WHEN ${extraOf(kind, day)} + max(0, ?${size} - ${ordinary}) > ` +
+    `CASE WHEN ?${size} > ${ordinary} AND ${sentOf(key)} > 0 THEN ${extra / 2} ELSE ${extra} END THEN 'day_full' END`;
+}
+
 const CHECK = Object.fromEntries(KINDS.map((kind) => [kind,
-  `SELECT CASE WHEN ${storedOf(4)} THEN 'stored' WHEN ${heldOf(kind)} >= ${SHARE_BYTES[kind]} THEN 'kept_full' WHEN ${dayOf(kind, 1)} >= ${SHARE_A_DAY[kind]} THEN 'day_full' ` +
-  `WHEN ${sentOf(2)} >= ?3 THEN 'network' ` +
-  (kind in FOR_FIRSTS ? `WHEN ${dayOf(kind, 1)} >= ${openOf(kind)} AND ${sentOf(2)} > 0 THEN 'day_full' ` : "") +
-  "END AS why",
+  `SELECT ${reason(kind, 1)} AS why`,
 ]));
 
-/**
- * A report of each kind put in the table, with when it came in, unless the table has it already (its id is the last
- * value), or that would take its kind past its share of the table or the day, or its network past its day's, or into
- * the places kept for a network's first when its network sent one. It leaves out exactly what CHECK names, so a report
- * not kept always has a reason.
- */
+/** The id is the last value of the report itself. Only the limits use the four values after it. */
 const INSERT = Object.fromEntries(KINDS.map((kind) => [kind,
   `INSERT INTO reports (at, ${COLUMNS}) SELECT ${Array.from({ length: VALUES }, (_, i) => `?${i + 1}`).join(", ")} ` +
-  `WHERE NOT ${storedOf(VALUES)} AND ${heldOf(kind)} < ${SHARE_BYTES[kind]} AND ${dayOf(kind, VALUES + 1)} < ${SHARE_A_DAY[kind]} AND ${sentOf(VALUES + 2)} < ?${VALUES + 3}` +
-  (kind in FOR_FIRSTS ? ` AND (${dayOf(kind, VALUES + 1)} < ${openOf(kind)} OR ${sentOf(VALUES + 2)} = 0)` : ""),
+  `WHERE ${reason(kind, VALUES)} IS NULL`,
 ]));
 
 /**
@@ -204,19 +223,20 @@ export default {
     const kind = kindOf(report.problem);
     const key = await networkDayKey(env.NETWORK_KEY, day, kind, networkOf(address));
     const most = NETWORK_A_DAY[kind];
-    const check = () => env.DB.prepare(CHECK[kind]).bind(day, key, most, report.id);
+    const values = [
+      at, report.version, report.android, report.title, report.artist, report.app,
+      report.timed, report.synced, report.sung, report.lengthMs, report.source, report.timing, report.comment, report.problem,
+      report.appPackage, report.speed, report.leadMs, report.earlyMs, report.timingLog, report.recording,
+      report.line, report.word, report.shown, report.reader, report.language, report.right, report.id,
+    ];
+    const limits = [day, key, most, storedBytes(values, report)];
+    const check = () => env.DB.prepare(CHECK[kind]).bind(report.id, ...limits);
     const why = (await check().first())?.why;
     if (why) return turnAway(env, day, kind, why);
     // Reports in flight at once can all read room above. The batch is one transaction: the report goes in only if
     // there is still room, its network is counted only if it went in, and the last statement reads why it didn't.
     const [kept, , after] = await env.DB.batch([
-      env.DB.prepare(INSERT[kind]).bind(
-        at, report.version, report.android, report.title, report.artist, report.app,
-        report.timed, report.synced, report.sung, report.lengthMs, report.source, report.timing, report.comment, report.problem,
-        report.appPackage, report.speed, report.leadMs, report.earlyMs, report.timingLog, report.recording,
-        report.line, report.word, report.shown, report.reader, report.language, report.right, report.id,
-        day, key, most
-      ),
+      env.DB.prepare(INSERT[kind]).bind(...values, ...limits),
       env.DB.prepare(COUNT_NETWORK).bind(key, day),
       check(),
     ]);

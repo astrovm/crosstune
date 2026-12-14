@@ -116,8 +116,8 @@ test("an insert binds one value for each column it names", async () => {
   const marks = named[2].split(",").map((part) => part.trim());
   assert.equal(columns.length, REPORT_VALUES);
   assert.deepEqual(marks, columns.map((_, i) => `?${i + 1}`));
-  // Then the day, the network's key and its number for the kind, which only the limits read.
-  assert.equal(e.saved[0].bound.length, REPORT_VALUES + 3);
+  // Then the day, the network's key, its number for the kind and the report's size, which only the limits read.
+  assert.equal(e.saved[0].bound.length, REPORT_VALUES + 4);
   assert.equal(columns[0], "at");
   assert.equal(columns[19], "recording");
   assert.deepEqual(columns.slice(20), ["lyric_line", "word", "reading_shown", "reader", "language", "right_reading", "report_id"]);
@@ -146,6 +146,9 @@ test("anything else is turned away, and nothing kept", async () => {
 
 test("too much is turned away before it's read", async () => {
   const e = env();
+  const declared = post(song, { headers: { "Content-Length": String(48 * 1024 + 1) } });
+  assert.equal((await worker.fetch(declared, e)).status, 413);
+  assert.equal(declared.bodyUsed, false);
   const big = { ...song, comment: "x".repeat(60 * 1024) };
   assert.equal((await worker.fetch(post(big), e)).status, 413);
   // Even when it says it's small.
@@ -397,14 +400,15 @@ test("an IPv6 sender is counted by its /64, and an IPv4 one by its whole address
  * [slow], each statement waits for the next turn of the event loop before it runs, and its answer for the one after,
  * as one to D1 waits on the network: reports sent at once then run their statements in between each other's.
  */
-function realEnv({ slow = false, failing = () => false } = {}) {
+function realEnv({ slow = false, failing = () => false, clock = false } = {}) {
   const db = new DatabaseSync(":memory:");
   for (const file of ["schema.sql", "limits.sql"]) db.exec(readFileSync(new URL(`./${file}`, import.meta.url), "utf8"));
   const statements = [];
   const execute = (sql, values) => {
     if (failing(sql)) throw new Error("D1_ERROR: a made-up failure");
     statements.push({ sql, values });
-    const prepared = db.prepare(sql);
+    // The retention replay puts SQLite's clock on the same day as the Worker's. SQLite still does the date math.
+    const prepared = db.prepare(clock ? sql.replaceAll("'now'", `'${new Date().toISOString().slice(0, 19).replace("T", " ")}'`) : sql);
     if (prepared.columns().length > 0) return { results: prepared.all(...values), meta: { changes: 0 } };
     return { results: [], meta: { changes: Number(prepared.run(...values).changes) } };
   };
@@ -426,10 +430,10 @@ function realEnv({ slow = false, failing = () => false } = {}) {
  * [count] made-up reports about [problem] put in the table as if they came in [ago] ("-1 days"), counted as the
  * Worker's are, each with a comment of [size] characters.
  */
-function fill(e, count, ago = "+0 seconds", problem = null, size = 0) {
+function fill(e, count, ago = "+0 seconds", problem = null, size = 0, now = "now") {
   e.db.prepare(
-    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO reports (version, at, problem, comment) SELECT 'made-up', datetime('now', ?), ?, nullif(substr(hex(zeroblob(?)), 1, ?), '') FROM n"
-  ).run(count, ago, problem, Math.ceil(size / 2), size);
+    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO reports (version, at, problem, comment) SELECT 'made-up', datetime(?, ?), ?, nullif(substr(hex(zeroblob(?)), 1, ?), '') FROM n"
+  ).run(count, now, ago, problem, Math.ceil(size / 2), size);
 }
 
 const MB = 1_000_000;
@@ -438,14 +442,15 @@ const yesterday = () => new Date(Date.now() - 86400000).toISOString().slice(0, 1
 const rows = (e) => Number(e.db.prepare("SELECT COUNT(*) AS n FROM reports").get().n);
 const counted = (e, key) => e.db.prepare("SELECT n FROM report_counts WHERE key = ?").get(key)?.n ?? 0;
 const bytes = (e, kind) => counted(e, `bytes:${kind}`);
+const extraBytes = (e, kind, day = today()) => e.db.prepare("SELECT extra_bytes FROM report_counts WHERE key = ?").get(`${day}:${kind}`)?.extra_bytes ?? 0;
 const refusals = (e) => Object.fromEntries(e.db.prepare("SELECT why, n FROM refusals").all().map((it) => [it.why, it.n]));
 const networkDays = (e) => Number(e.db.prepare("SELECT count(*) AS n FROM network_days").get().n);
 /**
  * Every count the Worker asks, as limits.sql keeps them, and as it takes them again from the table: the bytes of each
  * kind, today's and yesterday's. Older days wait for the daily clear-out.
  */
-const ASKED = "n != 0 AND (key LIKE 'bytes:%' OR key >= date('now', '-1 day'))";
-const counts = (e) => e.db.prepare(`SELECT key, n FROM report_counts WHERE ${ASKED} ORDER BY key`).all().map((it) => `${it.key}=${it.n}`);
+const ASKED = "(n != 0 OR extra_bytes != 0) AND (key LIKE 'bytes:%' OR key >= date('now', '-1 day'))";
+const counts = (e) => e.db.prepare(`SELECT key, n, extra_bytes FROM report_counts WHERE ${ASKED} ORDER BY key`).all().map((it) => `${it.key}=${it.n}+${it.extra_bytes}`);
 const recounted = (e) => {
   const copy = new DatabaseSync(":memory:");
   copy.exec(readFileSync(new URL("./schema.sql", import.meta.url), "utf8"));
@@ -515,9 +520,9 @@ test("the table holds at most 50 MB of what people send, counted to the byte, an
   while ((answer = await worker.fetch(from(anotherNetwork()), e)).status === 204) sent++;
   assert.equal(answer.headers.get("X-Crosstune-Refused"), "full");
   assert.ok(sent > 0);
-  // Kept until the table held 50 MB, and not one more.
+  // The last report that would still fit went in. The next would put it over 50 MB.
   const held = bytes(e, "user");
-  assert.ok(held >= 50 * MB && held - (held - most * biggest) / sent < 50 * MB, String(held));
+  assert.ok(held <= 50 * MB && held + (held - most * biggest) / sent > 50 * MB, String(held));
   assert.deepEqual(refusals(e), { "kept_full:user": 1 });
   // The other kinds have their own.
   assert.equal((await worker.fetch(from(anotherNetwork(), found), e)).status, 204);
@@ -531,10 +536,14 @@ test("the app's finds and the timings kept from before hold 150 MB each of the t
   for (const [body, kind] of [[found, "found"], [keptTiming, "kept"]]) {
     const e = realEnv();
     hold(e, kind, 150 * MB - 1);
+    assert.equal((await worker.fetch(from(anotherNetwork(), body), e)).status, 429);
+    const size = 64 + 19 + body.version.length + body.problem.length + body.song.title.length + body.song.artist.length;
+    hold(e, kind, 150 * MB - size);
     assert.equal((await worker.fetch(from(anotherNetwork(), body), e)).status, 204, kind);
+    assert.equal(bytes(e, kind), 150 * MB);
     const refused = await worker.fetch(from(anotherNetwork(), body), e);
     assert.equal(refused.headers.get("X-Crosstune-Refused"), "full", kind);
-    assert.deepEqual(refusals(e), { [`kept_full:${kind}`]: 1 });
+    assert.deepEqual(refusals(e), { [`kept_full:${kind}`]: 2 });
     // What people send has its own.
     assert.equal((await worker.fetch(from(anotherNetwork()), e)).status, 204, kind);
   }
@@ -550,6 +559,29 @@ test("what's counted is what the reports take in the database, so the shares, 35
     assert.ok(ratio > 0.9 && ratio < 1.1, `${count} reports of ${size}: ${ratio}`);
     assert.ok(350 * MB * ratio < 500 * MB);
   }
+});
+
+test("reports just over half a SQLite page mixed with tiny reports cannot borrow unused bytes", async () => {
+  const e = realEnv();
+  // Two of the larger rows won't fit on a 4096-byte page. Letting small reports buy more of them can take
+  // over 500 MB on disk in 182 days even when the values themselves add up to less than 350 MB.
+  const large = 2110;
+  const days = 3;
+  for (const { kind, problem, places, daily, ordinary } of shares) {
+    const most = Math.floor((daily - places * ordinary) / (large - ordinary));
+    const bare = 64 + 19 + "made-up".length + (problem?.length ?? 0);
+    for (let i = 0; i < days; i++) {
+      fill(e, most, `-${i} day`, problem, large - bare);
+      fill(e, places - most - 1, `-${i} day`, problem, 110 - bare);
+    }
+    assert.equal(extraBytes(e, kind), most * (large - ordinary));
+    assert.equal((await worker.fetch(from(anotherNetwork(), sized(problem, large)), e)).status, 429);
+    assert.equal((await worker.fetch(from(anotherNetwork(), sized(problem, ordinary)), e)).status, 204);
+  }
+  const pages = e.db.prepare("PRAGMA page_count").get().page_count;
+  const size = e.db.prepare("PRAGMA page_size").get().page_size;
+  assert.ok(pages * size * 182 / days < 500 * MB);
+  e.db.close();
 });
 
 test("reports deleted by hand make room at once: the counts are exact", async () => {
@@ -587,6 +619,22 @@ test("a report's day, kind or size changed by hand moves its counts", () => {
   assert.deepEqual(counts(e), recounted(e));
 });
 
+test("a large report edited or deleted by hand moves both its bytes and its day's extra bytes", () => {
+  const e = realEnv();
+  fill(e, 1, "+0 seconds", null, 2000);
+  assert.equal(extraBytes(e, "user"), bytes(e, "user") - 250);
+  e.db.exec("UPDATE reports SET at = datetime('now', '-1 day'), problem = 'kept_timing', title = '夜'");
+  assert.equal(extraBytes(e, "user"), 0);
+  assert.equal(extraBytes(e, "kept", yesterday()), bytes(e, "kept") - 200);
+  assert.deepEqual(counts(e), recounted(e));
+  e.db.exec("UPDATE reports SET comment = NULL");
+  assert.equal(extraBytes(e, "kept", yesterday()), 0);
+  e.db.exec("UPDATE reports SET problem = 'sung_off', timing_log = '🎶' || hex(zeroblob(1000))");
+  assert.equal(extraBytes(e, "found", yesterday()), bytes(e, "found") - 250);
+  e.db.exec("DELETE FROM reports");
+  assert.deepEqual(counts(e), []);
+});
+
 test("the table's kinds are the Worker's, for every problem", () => {
   const e = realEnv();
   const problems = [null, "wrong_reading", "no_lyrics", "no_timing", "timed_by_hand", "sung_off", "no_chords", "kept_timing", "made_up"];
@@ -601,11 +649,13 @@ test("the table's kinds are the Worker's, for every problem", () => {
 
 test("limits.sql takes the counts from the table, and running it again changes nothing", () => {
   const e = realEnv();
+  fill(e, 1, "-2 days", "kept_timing", 800);
   fill(e, 3, "-1 days");
   fill(e, 2, "+0 seconds", "no_lyrics");
   const right = counts(e);
-  e.db.exec("UPDATE report_counts SET n = 77");
   e.db.exec("INSERT INTO report_counts (key, n) VALUES ('bytes:made-up', 5)");
+  assert.equal(e.db.prepare("SELECT extra_bytes FROM report_counts WHERE key = 'bytes:made-up'").get().extra_bytes, 0);
+  e.db.exec("UPDATE report_counts SET n = 77, extra_bytes = 77");
   const sql = readFileSync(new URL("./limits.sql", import.meta.url), "utf8");
   e.db.exec(sql);
   e.db.exec(sql);
@@ -613,7 +663,8 @@ test("limits.sql takes the counts from the table, and running it again changes n
   assert.equal(counted(e, `${yesterday()}:user`), 3);
   assert.equal(counted(e, `${today()}:found`), 2);
   assert.equal(counted(e, "bytes:made-up"), 0);
-  assert.equal(rows(e), 5);
+  assert.equal(e.db.prepare("SELECT extra_bytes FROM report_counts WHERE key = date('now', '-2 days') || ':kept'").get().extra_bytes, 0);
+  assert.equal(rows(e), 6);
   // The counts are set over what's there, never deleted and made again, so no statement can meet a row it made.
   assert.ok(!/DELETE FROM report_counts/i.test(sql));
   assert.match(sql, /ON CONFLICT \(key\) DO UPDATE SET n = excluded\.n/);
@@ -688,11 +739,12 @@ test("reports that race for the day's last place leave no network's count behind
 
 test("reports that race for the table's last bytes are turned away for the table, not the day", async () => {
   const e = realEnv({ slow: true });
-  hold(e, "user", 50 * MB - 1);
-  const answers = await Promise.all(Array.from({ length: 60 }, () => worker.fetch(from(anotherNetwork()), e)));
+  hold(e, "user", 50 * MB - 200);
+  const answers = await Promise.all(Array.from({ length: 60 }, () => worker.fetch(from(anotherNetwork(), sized(null, 200)), e)));
   assert.equal(answers.filter((it) => it.status === 204).length, 1);
   assert.ok(answers.filter((it) => it.status === 429).every((it) => it.headers.get("X-Crosstune-Refused") === "full"));
   assert.equal(networkDays(e), 1);
+  assert.equal(bytes(e, "user"), 50 * MB);
   assert.deepEqual(refusals(e), { "kept_full:user": 59 });
 });
 
@@ -785,51 +837,232 @@ function biggest(problem) {
   return body;
 }
 
-test("a flood of the biggest reports shuts a kind's table in 2 or 3 days, and it stays shut until the flood ages out (Issue #958)", async (t) => {
-  // Each day an honest report of the kind comes first, from a network of its own; then the flood sends the biggest
-  // reports from networks of its own until the day is full. How many days it takes until the honest one is turned away.
-  const day = 86400000;
-  const start = Math.floor((Date.now() - 190 * day) / day) * day;
-  t.mock.timers.enable({ apis: ["Date"], now: start });
-  for (const [problem, kind, days] of [[null, "user", 3], ["no_lyrics", "found", 2], ["kept_timing", "kept", 2]]) {
+const shares = [
+  { kind: "user", problem: null, places: 500, ordinary: 250, daily: 250000, table: 50 * MB, large: 2 },
+  { kind: "found", problem: "no_lyrics", places: 2500, ordinary: 250, daily: 750000, table: 150 * MB, large: 2 },
+  { kind: "kept", problem: "kept_timing", places: 3000, ordinary: 200, daily: 750000, table: 150 * MB, large: 3 },
+];
+
+/** A report that takes exactly [size] bytes in the table, including the row, timestamp, version and both copies of its id. */
+function sized(problem, size, id) {
+  const body = { version: "v", problem, id };
+  let left = size - 64 - 19 - 1 - (problem?.length ?? 0) - 2 * (id?.length ?? 0);
+  if (left > 2000) {
+    left -= 2;
+    body.song = { title: "T", artist: "A", log: "😀".repeat(Math.floor(left / 4)) };
+    left %= 4;
+  }
+  return { ...body, comment: "x".repeat(left) };
+}
+
+/** Five existing reports that together take [extra] bytes over their ordinary places. */
+function spend(e, { problem, ordinary }, extra) {
+  const comment = ordinary - 64 - 19 - "made-up".length - (problem?.length ?? 0);
+  const each = Math.floor(extra / 5);
+  fill(e, 4, "+0 seconds", problem, comment + each);
+  fill(e, 1, "+0 seconds", problem, comment + extra - 4 * each);
+}
+
+/** Exactly 48 KiB in transit. The stored JSON spells out the numbers and adds "line":null to every point. */
+function expanded(problem, id = ID) {
+  const body = withId({ version: "v", problem, comment: "", song: {
+    title: "T", artist: "A", log: "😀".repeat(8192),
+    timing: Array.from({ length: 300 }, () => ({ timedMs: 10000000, heardMs: 10000000 })),
+  } }, id);
+  const data = JSON.stringify(body).replaceAll("10000000", "1e7");
+  const room = 48 * 1024 - Buffer.byteLength(data);
+  return data.replace('"comment":""', `"comment":"${"😀".repeat(Math.floor(room / 4))}${"x".repeat(room % 4)}"`);
+}
+
+test("admission measures the normalized row as SQLite stores it, even when it grows past 48 KiB", async () => {
+  const speeds = [0.001, 1, 1.1, 15.99, 16].map((speed) => withId({ ...timing, song: { ...timing.song, speed } }));
+  for (const body of [song, withId(reading), withId(kept), ...speeds, ...shares.map(({ problem }) => expanded(problem))]) {
     const e = realEnv();
-    const honest = (body = { version: "2.25.0", problem, song: { title: "Demo", artist: "Band" } }) => worker.fetch(from(anotherNetwork(), body), e);
-    const big = biggest(problem);
-    let flooded = 0;
-    t.mock.timers.setTime(start);
-    for (;;) {
-      t.mock.timers.setTime(start + flooded * day);
-      const answer = await honest();
-      if (answer.status !== 204) {
-        // Turned away for the table, not the day: no flood came yet today.
-        const today = new Date().toISOString().slice(0, 10);
-        assert.deepEqual(e.db.prepare("SELECT why, n FROM refusals WHERE day = ?").all(today).map((it) => `${it.why}=${it.n}`), [`kept_full:${kind}=1`]);
-        break;
-      }
-      let network = anotherNetwork();
-      let fresh = true;
-      for (;;) {
-        const sent = await worker.fetch(from(network, big), e);
-        if (sent.status === 204) {
-          fresh = false;
-          continue;
-        }
-        if (fresh && sent.headers.get("X-Crosstune-Refused") === "full") break;
-        network = anotherNetwork();
-        fresh = true;
-      }
-      flooded++;
+    const data = typeof body === "string" ? body : JSON.stringify(body);
+    const { kind, ordinary } = shares.find(({ kind }) => kind === kindOf(JSON.parse(data).problem));
+    assert.equal((await worker.fetch(from(anotherNetwork(), data), e)).status, 204);
+    const size = bytes(e, kind);
+    const insert = e.statements.find((it) => it.sql.startsWith("INSERT INTO reports "));
+    assert.equal(insert.values.at(-1), size);
+    assert.equal(extraBytes(e, kind), Math.max(0, size - ordinary));
+    if (typeof body === "string") {
+      assert.equal(Buffer.byteLength(data), 48 * 1024);
+      assert.ok(size > 55000);
+      const other = expanded(JSON.parse(data).problem, "1b4e28ba-2fa1-41d2-883f-0016d3cca427");
+      assert.equal((await worker.fetch(from(anotherNetwork(), other), e)).status, 204);
+      assert.equal(bytes(e, kind), 2 * size);
     }
-    assert.equal(flooded, days, kind);
-    // A week after the flood stopped, still shut.
-    t.mock.timers.setTime(start + (days + 7) * day);
-    assert.equal((await honest()).headers.get("X-Crosstune-Refused"), "full", kind);
-    // Open again only once the daily clear-out deletes it, 180 days on: D1's clock is the real one, 190 days on.
-    t.mock.timers.setTime(start + 190 * day);
-    await worker.scheduled({}, e);
-    assert.equal(rows(e), 0, kind);
-    assert.equal((await honest()).status, 204, kind);
+    assert.deepEqual(counts(e), recounted(e));
     e.db.close();
+  }
+});
+
+test("large timing reports from one network leave room for a first 48 KiB report and can retry at midnight", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2030-01-01T23:59:59Z") });
+  const long = {
+    ...timing, comment: "c".repeat(2000),
+    song: { ...timing.song, log: "x".repeat(8000), timing: Array.from({ length: 20 }, () => ({ line: "x".repeat(300), timedMs: 1, heardMs: 2 })) },
+  };
+  for (const [body, number] of [[{ ...long, problem: null }, 3], [long, 3], [kept, 5]]) {
+    const e = realEnv();
+    const send = (i) => worker.fetch(from("203.0.113.7", withId(body, ID.slice(0, -1) + i)), e);
+    for (let i = 0; i < number; i++) assert.equal((await send(i)).status, 204);
+    assert.equal((await send(number)).status, 429);
+    assert.equal((await worker.fetch(from("203.0.114.7", expanded(body.problem)), e)).status, 204);
+    assert.equal((await send(0)).status, 204);
+    assert.equal(rows(e), number + 1);
+    t.mock.timers.setTime(Date.now() + 1000);
+    assert.equal((await send(number)).status, 204);
+    assert.equal(rows(e), number + 2);
+    t.mock.timers.setTime(Date.now() + 86399000);
+    e.db.close();
+  }
+});
+
+test("every report field contributes the same bytes on insert, update, delete and recount", async () => {
+  const e = realEnv();
+  const body = withId({ ...reading, comment: "日", song: { ...timing.song, recording: "SPOTIFY:one" } });
+  assert.equal((await worker.fetch(from(anotherNetwork(), body), e)).status, 204);
+  const full = counts(e);
+  assert.equal(extraBytes(e, "user"), bytes(e, "user") - 250);
+  assert.deepEqual(full, recounted(e));
+  e.db.exec("UPDATE reports SET at = at");
+  assert.deepEqual(counts(e), full);
+  e.db.exec("DELETE FROM reports");
+  assert.deepEqual(counts(e), []);
+  for (const { problem, kind, ordinary } of shares) {
+    fill(e, 1, "+0 seconds", problem);
+    fill(e, 1, "+0 seconds", problem, 1900);
+    e.db.exec("UPDATE reports SET title = hex(zeroblob(1000))");
+    assert.equal(extraBytes(e, kind), bytes(e, kind) - 2 * ordinary);
+    e.db.exec("UPDATE reports SET title = NULL");
+    assert.equal(extraBytes(e, kind), 64 + 19 + "made-up".length + (problem?.length ?? 0) + 1900 - ordinary);
+    e.db.exec("DELETE FROM reports");
+    assert.deepEqual(counts(e), []);
+  }
+});
+
+test("after a flood of the biggest reports every day, each kind still takes the next day's reports (Issue #958)", async (t) => {
+  const day = 86400000;
+  const start = Date.parse("2030-01-01T04:17:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now: start });
+  for (const { kind, problem, places, ordinary, daily, table, large } of shares) {
+    const e = realEnv({ clock: true });
+    // Leave the headroom for old reports in use throughout, even after they would have aged out.
+    const old = table - 182 * daily;
+    hold(e, kind, old);
+    const big = biggest(problem);
+    const send = (size) => worker.fetch(from(anotherNetwork(), sized(problem, size)), e);
+    const comment = ordinary - 64 - 19 - "made-up".length - (problem?.length ?? 0);
+    for (let i = 0; i < 184; i++) {
+      // Start exactly at the clear-out. On every later day fill the day a second *before* it.
+      const cron = start + i * day;
+      t.mock.timers.setTime(i === 0 ? cron : cron - 1000);
+      const before = bytes(e, kind);
+      assert.equal((await send(ordinary)).status, 204, `${kind} day ${i}`);
+      assert.equal(await flood(e, big), large, kind);
+      assert.equal(counted(e, `${today()}:${kind}`), 1 + large);
+      // Use the last extra byte, then all the ordinary places left. The final report goes through the Worker too.
+      const left = places - 1 - large;
+      const spare = daily - (bytes(e, kind) - before) - left * ordinary;
+      assert.equal((await send(ordinary + spare)).status, 204);
+      assert.equal((await send(ordinary + 1)).status, 429);
+      fill(e, left - 2, "+0 seconds", problem, comment, new Date().toISOString());
+      assert.equal((await send(ordinary)).status, 204);
+      assert.equal(bytes(e, kind) - before, daily);
+      assert.equal(counted(e, `${today()}:${kind}`), places);
+      assert.ok(bytes(e, kind) <= table);
+      if (i === 181) assert.equal(bytes(e, kind), table); // parts of 182 UTC dates at once
+      t.mock.timers.setTime(cron);
+      await worker.scheduled({}, e);
+      if (i === 180) assert.equal(rows(e), 181 * places); // exactly 180 days old still stays
+      if (i >= 181) assert.equal(rows(e), 180 * places);
+      e.statements.length = 0;
+    }
+    assert.equal(e.db.prepare("SELECT count(*) AS n FROM refusals WHERE why LIKE 'kept_full:%'").get().n, 0);
+    t.mock.timers.setTime(start + 365 * day);
+    await worker.scheduled({}, e);
+    assert.equal(rows(e), 0);
+    assert.equal(bytes(e, kind), old);
+    assert.equal((await send(ordinary)).status, 204);
+    e.db.close();
+  }
+});
+
+test("large reports leave ordinary places and half the extra bytes for networks' first reports", async () => {
+  for (const share of shares) {
+    const { kind, problem, places, ordinary, daily } = share;
+    const extra = daily - places * ordinary;
+    const e = realEnv();
+    const send = (address, size) => worker.fetch(from(address, sized(problem, size)), e);
+    spend(e, share, extra / 2 - 1);
+    const one = "203.0.113.1";
+    assert.equal((await send(one, 200)).status, 204);
+    assert.equal((await send("203.0.113.2", ordinary + 1)).status, 204); // exactly half
+    const start = e.statements.length;
+    const refused = await send(one, ordinary + 1);
+    assert.equal(refused.status, 429, kind);
+    assert.equal(refused.headers.get("X-Crosstune-Refused"), "full");
+    assert.deepEqual(e.statements.slice(start).map((it) => it.sql.split(" ")[0]), ["SELECT", "INSERT"]);
+    assert.equal((await send(one, ordinary)).status, 204);
+    assert.equal((await send("2001:db8:a:1::1", ordinary + 1)).status, 204);
+    assert.equal((await send("2001:db8:a:2::1", ordinary + 1)).status, 429);
+    spend(e, share, extra / 2 - 2);
+    assert.equal((await send(anotherNetwork(), ordinary + 2)).status, 429);
+    assert.equal((await send(anotherNetwork(), ordinary + 1)).status, 204); // last byte
+    assert.equal((await send(one, ordinary)).status, 204); // a repeat that needs none of the reserved bytes
+    assert.equal((await send(anotherNetwork(), 200)).status, 204);
+    assert.equal((await send(anotherNetwork(), ordinary + 1)).status, 429); // tiny reports buy no extra bytes
+    assert.deepEqual(refusals(e), { [`day_full:${kind}`]: 4 });
+    assert.deepEqual(counts(e), recounted(e));
+  }
+});
+
+test("a race for the last extra byte charges one network, and a stored retry pays nothing", async () => {
+  for (const share of shares) {
+    const { kind, problem, places, ordinary, daily } = share;
+    const e = realEnv({ slow: true });
+    spend(e, share, daily - places * ordinary - 1);
+    const send = (i) => worker.fetch(from(anotherNetwork(), sized(problem, ordinary + 1, ID.slice(0, -2) + String(i).padStart(2, "0"))), e);
+    const before = changed(e);
+    const answers = await Promise.all(Array.from({ length: 20 }, (_, i) => send(i)));
+    const winner = answers.findIndex((it) => it.status === 204);
+    assert.ok(winner >= 0);
+    assert.equal(answers.filter((it) => it.status === 429).length, 19);
+    assert.ok(e.statements.filter((it) => it.sql.startsWith("INSERT INTO reports ")).length > 1);
+    assert.equal((await send(winner)).status, 204);
+    assert.equal(networkDays(e), 1);
+    assert.equal(rows(e), 6);
+    assert.equal(changed(e) - before, 4 + 19);
+    assert.deepEqual(refusals(e), { [`day_full:${kind}`]: 19 });
+  }
+});
+
+test("even with every extra byte spent, the last 250 ordinary user reports still go to firsts", async () => {
+  const e = realEnv();
+  spend(e, shares[0], 125000);
+  fill(e, 244);
+  const sender = "203.0.113.7";
+  const send = (address) => worker.fetch(from(address, sized(null, 250)), e);
+  assert.equal((await send(sender)).status, 204);
+  assert.equal((await send(sender)).status, 429);
+  for (let i = 0; i < 250; i++) assert.equal((await send(anotherNetwork())).status, 204);
+  assert.equal((await send(anotherNetwork())).status, 429);
+  assert.equal(rows(e), 500);
+  assert.equal(networkDays(e), 251);
+  assert.deepEqual(refusals(e), { "day_full:user": 2 });
+});
+
+test("a race on a shared network can spend only its first report from the second half of the extra bytes", async () => {
+  for (const share of shares) {
+    const { problem, places, ordinary, daily } = share;
+    const e = realEnv({ slow: true });
+    spend(e, share, (daily - places * ordinary) / 2);
+    const answers = await Promise.all(Array.from({ length: 10 }, (_, i) => worker.fetch(from(`2001:db8:4:${i}::1`, sized(problem, ordinary + 1)), e)));
+    assert.equal(answers.filter((it) => it.status === 204).length, 1);
+    assert.equal(answers.filter((it) => it.status === 429).length, 9);
+    assert.equal(networkDays(e), 1);
+    assert.equal((await worker.fetch(from("2001:db8:5::1", sized(problem, ordinary + 1)), e)).status, 204);
   }
 });
 
@@ -971,6 +1204,62 @@ test("a flood from many networks writes the networks of the reports kept, and at
   assert.deepEqual(refusals(e), { "day_full:user": 1000 });
   // Each report kept: its network, itself and two counts. Each refusal past 1000 changes nothing.
   assert.equal(changed(e) - before, 500 * 4 + 1000);
+});
+
+test("a full day of 200-byte reports with ids, refusals and cleanup fits the D1 write budget", async (t) => {
+  const e = realEnv({ clock: true });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2030-07-01T04:17:00Z") });
+  const places = shares.reduce((sum, share) => sum + share.places, 0);
+  const before = changed(e);
+  let sent = 0;
+  for (const { kind, problem, places } of shares) {
+    for (let i = 0; i < places; i++) {
+      const id = ID.slice(0, -4) + String(++sent).padStart(4, "0");
+      assert.equal((await worker.fetch(from(anotherNetwork(), sized(problem, 200, id)), e)).status, 204);
+    }
+    assert.equal(bytes(e, kind), places * 200);
+    assert.equal(extraBytes(e, kind), 0);
+    e.statements.length = 0;
+  }
+  const kept = changed(e) - before;
+  assert.equal(kept, 4 * places); // one report, two counts and its network
+  assert.equal(networkDays(e), places);
+  // Age the whole day, with the date counts gone as on a daily clear-out. Include three stale date counts
+  // and ten expired refusal totals. A single clear-out can span two busy dates when reports straddle 04:17.
+  e.db.exec(`UPDATE reports SET at = datetime('${today()} 04:17:00', '-181 days');
+    DELETE FROM report_counts WHERE key < date('${today()}', '-1 day');
+    UPDATE report_counts SET key = date('${today()}', '-2 days') || substr(key, 11) WHERE key NOT LIKE 'bytes:%';
+    UPDATE network_days SET day = date('${today()}', '-1 day');`);
+  const reasons = ["no_key", ...shares.flatMap(({ kind }) => ["network", "day_full", "kept_full"].map((why) => `${why}:${kind}`))];
+  const expired = e.db.prepare("INSERT INTO refusals VALUES (date(?, '-181 days'), ?, 1000)");
+  for (const why of reasons) expired.run(today(), why);
+  e.db.exec("SAVEPOINT clear");
+  const after = changed(e);
+  await worker.scheduled({}, e);
+  const cleared = changed(e) - after;
+  assert.equal(cleared, 3 * places + 3 + reasons.length); // the report, table bytes, network, then the old counts
+  assert.equal(rows(e), 0);
+  // SQLite total_changes() omits indexes. Budget a write to both indexes on each insert and delete, and
+  // every reason up to 1000, as in PR #955. With NETWORK_KEY set there can be no no_key refusals.
+  const indexes = e.db.prepare("SELECT count(*) AS n FROM pragma_index_list('reports')").get().n;
+  const writes = kept + cleared + 2 * places * indexes + reasons.length * 1000;
+  assert.equal(writes, 76013);
+  // Yesterday's clear-out kept reports exactly 180 days old. Today's can also take every report from
+  // the following date if they came in before 04:17. The network counts still expire one date at a time.
+  e.db.exec(`ROLLBACK TO clear;
+    INSERT INTO reports (at, version, problem, comment, report_id)
+      SELECT datetime(at, '+1 day', '-1 second'), version, problem, comment, '1' || substr(report_id, 2) FROM reports;
+    DELETE FROM report_counts WHERE key < date('${today()}', '-2 days');`);
+  assert.equal(rows(e), 2 * places);
+  const again = changed(e);
+  await worker.scheduled({}, e);
+  const clearedBoth = changed(e) - again;
+  assert.equal(clearedBoth, cleared + 2 * places);
+  assert.equal(rows(e), 0);
+  const withKey = kept + clearedBoth + 3 * places * indexes + (reasons.length - 1) * 1000;
+  assert.equal(withKey, 99013);
+  assert.ok(withKey < 100000);
+  e.db.close();
 });
 
 test("the daily clear-out forgets past days' networks, old day counts and old refusals", async () => {
@@ -1158,6 +1447,49 @@ function beforeIds() {
 
 /** The triggers on the reports, each as SQLite keeps it. */
 const triggers = (e) => e.db.prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' ORDER BY name").all().map((row) => ({ ...row }));
+
+test("daily bytes upgrade counts existing reports, preserves retries and leaves the old limits working until migration", async (t) => {
+  const e = realEnv();
+  const migration = readFileSync(new URL("./migrations/0002_daily_bytes.sql", import.meta.url), "utf8");
+  const limits = readFileSync(new URL("./limits.sql", import.meta.url), "utf8");
+  const send = (body) => worker.fetch(from("203.0.113.7", body), e);
+  const report = sized(null, 250, ID);
+  assert.equal((await send(report)).status, 204);
+  spend(e, shares[0], 125001);
+  fill(e, 1, "-1 day", "kept_timing", 1000);
+  fill(e, 1, "-3 days", "no_lyrics", 2000);
+  const before = counts(e);
+  const networks = e.db.prepare("SELECT * FROM network_days").all();
+  // The old counts table has only key and n. A trigger stands in for the old Worker's triggers.
+  e.db.exec(`DROP TRIGGER report_counted; DROP TRIGGER report_uncounted; DROP TRIGGER report_recounted;
+    ALTER TABLE report_counts DROP COLUMN extra_bytes;
+    CREATE TRIGGER report_counted AFTER INSERT ON reports BEGIN
+      UPDATE report_counts SET n = n + 1 WHERE key = date(NEW.at) || ':user';
+    END;`);
+  const old = triggers(e);
+  assert.throws(() => e.db.exec(limits), /no such column: extra_bytes/);
+  assert.deepEqual(triggers(e), old);
+  e.db.exec("BEGIN");
+  e.db.exec(migration);
+  assert.equal(extraBytes(e, "user"), 0);
+  e.db.exec(limits);
+  assert.deepEqual(counts(e), before);
+  e.db.exec("ROLLBACK");
+  assert.deepEqual(triggers(e), old);
+  e.db.exec(migration);
+  e.db.exec(limits);
+  e.db.exec(limits);
+  assert.throws(() => e.db.exec(migration), /duplicate column name: extra_bytes/);
+  assert.deepEqual(counts(e), before);
+  assert.deepEqual(e.db.prepare("SELECT * FROM network_days").all(), networks);
+  assert.equal(rows(e), 8);
+  assert.equal((await send(report)).status, 204);
+  assert.equal((await send(sized(null, 200))).status, 429);
+  assert.deepEqual(refusals(e), { "day_full:user": 1 });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 86400000 });
+  assert.equal((await send(sized(null, 200))).status, 204);
+  assert.equal(rows(e), 9);
+});
 
 test("limits.sql run before migrations/0001_report_id.sql stops before it drops anything, and the triggers there keep counting", () => {
   const e = beforeIds();
