@@ -91,8 +91,8 @@ class SessionReadsTest {
         .apply { if (cover != null) putBitmap(MediaMetadata.METADATA_KEY_ART, Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888).apply { eraseColor(cover) }) }
         .build()
 
-    private fun state(state: Int, position: Long) =
-        PlaybackState.Builder().setState(state, position, 1f, PLAYED_AT).setActions(PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_NEXT).build()
+    private fun state(state: Int, position: Long, at: Long = PLAYED_AT) =
+        PlaybackState.Builder().setState(state, position, 1f, at).setActions(PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_NEXT).build()
 
     private fun <T> collect(flow: kotlinx.coroutines.flow.Flow<T>): MutableList<T> {
         val seen = java.util.concurrent.CopyOnWriteArrayList<T>()
@@ -165,7 +165,7 @@ class SessionReadsTest {
     fun atTheQueueDeadlineAllSevenFollowersReadTheSessionsOnce() {
         val followers = followingSpotify()
         fun report(id: Long, position: Long) {
-            val now = PlaybackState.Builder(state(PlaybackState.STATE_PLAYING, position)).setActiveQueueItemId(id).build()
+            val now = PlaybackState.Builder(state(PlaybackState.STATE_PLAYING, position, NOW)).setActiveQueueItemId(id).build()
             shadowOf(followers.spotify).setPlaybackState(now)
             shadowOf(followers.spotify).executeOnPlaybackStateChanged(now)
             idle()

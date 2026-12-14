@@ -4026,6 +4026,12 @@ class ListeningTest {
         assertEquals(LANTERNS, HistoryStore(prefs()).load().first().metadata.title)
     }
 
+    // The new title shows while its words are still loading. Following starts once they arrive.
+    private fun waitForHeardVersion(title: String) = waitUntil(TIMEOUT_MS) {
+        val shown = controllerModel().uiState
+        shown.lyricsFor?.title == title && shown.following != null
+    }
+
     @Test
     fun aRemixerAloneDoesNotCloseStudyButTwoHearingsFollowingTheRemixDoChangeTheWords() {
         val hearing = FakeHearing()
@@ -4044,7 +4050,7 @@ class ListeningTest {
         assertTrue(keptWordsOf(LANTERNS, asked))
         followTo(43_000)
         hearing.song(remix, 12.0, artist = "DJ Moth", lengthMs = 336_000)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == remix }
+        waitForHeardVersion(remix)
         assertEquals("DJ Moth", controllerModel().uiState.lyricsFor?.artist)
         assertTrue("The remix is ${followedAt()} ms in", followedAt() in 12_000..19_999)
     }
@@ -4064,7 +4070,7 @@ class ListeningTest {
         assertTrue(keptWordsOf(LANTERNS, asked))
         followTo(42_000)
         hearing.song(remix, 12.0, lengthMs = 336_000)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == remix }
+        waitForHeardVersion(remix)
         assertTrue("The remix is ${followedAt()} ms in", followedAt() in 12_000..19_999)
     }
 
@@ -4086,7 +4092,7 @@ class ListeningTest {
         waitUntil(TIMEOUT_MS) { hearing.listens >= 13 }
         assertTrue(keptWordsOf(LANTERNS, asked))
         hearing.song(live, 6.0, "park", lengthMs = 302_000)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == live }
+        waitForHeardVersion(live)
         assertTrue(followedAt() in 6_000..15_000)
     }
 
@@ -4101,7 +4107,7 @@ class ListeningTest {
         assertTrue(keptWordsOf(LANTERNS, asked))
         assertTrue("The original is ${followedAt()} ms in", followedAt() < 50_000)
         hearing.song(guest, 81.0, lengthMs = 336_000)
-        waitUntil(TIMEOUT_MS) { controllerModel().uiState.lyricsFor?.title == guest }
+        waitForHeardVersion(guest)
         assertTrue(followedAt() >= 81_000)
     }
 
