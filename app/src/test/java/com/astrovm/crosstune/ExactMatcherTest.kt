@@ -1607,6 +1607,13 @@ class ExactMatcherTest {
             assertNull(find(link, single))
             assertEquals(albumUrl, find(link, album))
             assertEquals(singleUrl, find(link.copy(album = "黄昏のBAY CITY"), single, mix))
+            assertEquals(singleUrl, find(link.copy(album = "黄昏のBAY CITY (Deluxe Edition)"), single, mix))
+            assertEquals(singleUrl, find(link.copy(album = "黄昏のBAY CITY (Deluxe)"), single, mix))
+            assertEquals(singleUrl, find(link.copy(album = "黄昏のBAY CITY (Remastered 2024)"), single, mix))
+            assertEquals(singleUrl, find(link.copy(album = "tasogare no bay city (Deluxe)"), single, mix))
+            assertNull(find(link.copy(album = "Full Moon (Deluxe Edition)"), single, mix))
+            assertNull(find(link.copy(album = "黄昏のBAY CITY (Live)"), single, mix))
+            assertNull(find(link.copy(album = "黄昏のBAY CITY (Deluxe Live)"), single, mix))
             assertEquals(singleUrl, find(link.copy(album = link.title), single, mix))
             assertEquals(singleUrl, find(link.copy(album = null), single, mix))
             assertEquals(singleUrl, find(link.copy(lengthMs = 250_373), single, mix))
@@ -1644,6 +1651,64 @@ class ExactMatcherTest {
             assertNull(find(row("Song (Disco Mix)", "other000000", artist = "Other Band")))
             assertNull(find(row("Song (Live) (Disco Mix)", "other000000")))
             assertNull(find(row("Song (Club Mix)", "other000000")))
+        }
+    }
+
+    @Test
+    fun aDiscoMixWithTheOriginalSingleInBothLanguagesKeepsTheRequestedRelease() {
+        val song = MusicMetadata("Lemon", "米津玄師", album = "Lemon (Disco Mix)")
+        val single = localizedRow("Kenshi Yonezu", "single00000")
+        val mix = localizedRow("Kenshi Yonezu", "original000", time = "7:27")
+        val native = localizedRow(song.artist, "original000", song.album, "7:27")
+        val plain = localizedRow(song.artist, "single00000")
+        val found = ExactMatcher.Match.Found("https://music.youtube.com/watch?v=original000")
+        fun find(english: List<String>, japanese: List<String>) =
+            localizedMatch(song, english, mapOf("ja" to japanese), emptyStores = true)
+        assertEquals(found, find(listOf(single, mix), listOf(plain, native)))
+        assertEquals(found, find(listOf(mix, single), listOf(native, plain)))
+        assertEquals(ExactMatcher.Match.Missing, find(listOf(single, mix), listOf(plain)))
+        val second = localizedRow("Kenshi Yonezu", "second00000", time = "7:27")
+        val other = localizedRow(song.artist, "second00000", song.album, "7:27")
+        assertEquals(ExactMatcher.Match.Missing, find(listOf(second, mix), listOf(native, other)))
+    }
+
+    @Test
+    fun aDiscoTitleNamedOnTheSongDoesNotNeedRepeatingOnItsVideo() = runBlocking {
+        val title = "Song (Disco Version)"
+        val song = MusicMetadata(title, "Band", lengthMs = 300_000)
+        val row = youTubeMusicRow(title, "Band • Album • 7:27", videoId = "disco000000")
+        val video = youTubeMusicRow("Band - Song", "Band • 1K views • 7:27", videoId = "disco000000")
+        val found = "https://music.youtube.com/watch?v=disco000000"
+        namesAndTabs(songs = listOf(row))
+        assertEquals(found, matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        namesAndTabs(songs = listOf(row), videos = listOf(video))
+        assertEquals(found, matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+    }
+
+    @Test
+    fun aDiscoTitleInAnotherSpellingAtTheRightLengthBeatsAnEditAtTheWrongLength() = runBlocking {
+        val song = MusicMetadata("Song (Disco Version)", "Band", lengthMs = 447_000)
+        val short = youTubeMusicRow(song.title, "Band • Album • 3:30", videoId = "short000000")
+        val mix = youTubeMusicRow("Song (Disco Mix)", "Band • Album • 7:27", videoId = "mix00000000")
+        for (rows in listOf(listOf(short, mix), listOf(mix, short))) {
+            namesAndTabs(songs = rows)
+            assertEquals("https://music.youtube.com/watch?v=mix00000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        }
+    }
+
+    @Test
+    fun aDiscoTitleWithoutBracketsNeedsTheMixToo() = runBlocking {
+        val plain = youTubeMusicRow("Song", "Band • Album • 7:27", videoId = "plain000000")
+        val mix = youTubeMusicRow("Song (Disco Mix)", "Band • Album • 7:27", videoId = "mix00000000")
+        for (title in listOf("Song: Disco Version", "Song Disco Version")) {
+            val song = MusicMetadata(title, "Band", lengthMs = 447_000)
+            val picker = ExactMatcher(fake.client(), "US", pick = { _, choices, _ -> choices.indexOfFirst { it.isNotBlank() } })
+            namesAndTabs(songs = listOf(plain))
+            assertNull(picker.find(MusicService.YOUTUBE_MUSIC, song))
+            namesAndTabs(songs = listOf(mix))
+            assertEquals("https://music.youtube.com/watch?v=mix00000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+            namesAndTabs(songs = listOf(youTubeMusicRow(title, "Band • Album • 7:27", videoId = "named000000")))
+            assertEquals("https://music.youtube.com/watch?v=named000000", matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
         }
     }
 
