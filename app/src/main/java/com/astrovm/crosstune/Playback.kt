@@ -52,6 +52,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.transform
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -1117,7 +1118,7 @@ internal class MediaSessionPlayback(
             }
             pick(controllers)
             // Started while a session waits, as on an ad's end, it's told when the wait's over too.
-            scheduleQueueRefresh(watched, refreshQueue)
+            guard.act { scheduleQueueRefresh(watched, refreshQueue) }
         }
         var listed: List<MediaController> = emptyList()
         // The sessions there are now, as Android tells: an app's session gone is let go of, as reading them does. Not once this
@@ -1813,6 +1814,9 @@ internal class MediaSessionPlayback(
         }
     }
 
+    /** A session between two reports is still playing. A lookup must wait for its choice or an actual stop. */
+    private data class ActiveSong(val confirmed: AppPlays?)
+
     override fun plays(app: String): Flow<AppPlays?> = changes {
         runCatching { activeSessions() }.getOrNull().orEmpty()
             .filter { sameApp(app, it.packageName, context::hasApp) }
@@ -1824,20 +1828,26 @@ internal class MediaSessionPlayback(
                     // names "Thriller" by "Michael Jackson" with no album, as it does any video.
                     ?.let { appPlays(it, ended) }
             }
+    }.transform { active ->
+        if (active == null) emit(null) else active.confirmed?.let { emit(it) }
     }
 
-    private fun appPlays(controller: MediaController, ended: Boolean): AppPlays? {
+    private fun appPlays(controller: MediaController, ended: Boolean): ActiveSong? {
         val playing = playing(controller)
         val song = playing?.metadata ?: controller.named() ?: return null
-        val id = controller.playbackStateNow?.activeQueueItemId?.takeIf { it != MediaSession.QueueItem.UNKNOWN_ID.toLong() }
-        // A playlist can stop or renumber itself on a mismatched pair. Wait for both halves
-        // when an app uses numbers. A genuinely unnumbered list still follows the title.
-        if (id != null && controller.waitingForQueueItem()) return null
+        val number = controller.playbackStateNow?.activeQueueItemId?.takeIf { it != MediaSession.QueueItem.UNKNOWN_ID.toLong() }
+        // A playlist can stop or renumber itself on a mismatched pair. If the number never
+        // arrives, follow the title as we do for a player that doesn't number its songs.
+        val id = if (number == null) null else when (controller.queueReport()) {
+            QueueReport.WAIT -> return ActiveSong(null)
+            QueueReport.TITLE_ONLY -> null
+            QueueReport.READY -> number
+        }
         val queue = SessionReads.queue(controller, queueOf).orEmpty()
         val previous = queue.getOrNull(queue.indexOfFirst { it.queueId == id } - 1)?.queueId
         val state = controller.playbackStateNow?.state
-        return AppPlays(song, id, ended, previous, playing = !ended && state == PlaybackState.STATE_PLAYING,
-            session = sessionNumbers.of(controller.sessionToken), ad = playing?.ad ?: false, paused = state == PlaybackState.STATE_PAUSED)
+        return ActiveSong(AppPlays(song, id, ended, previous, playing = !ended && state == PlaybackState.STATE_PLAYING,
+            session = sessionNumbers.of(controller.sessionToken), ad = playing?.ad ?: false, paused = state == PlaybackState.STATE_PAUSED))
     }
 
     override fun adUpdates(app: String): Flow<Boolean> = changes {
@@ -1941,9 +1951,18 @@ internal class MediaSessionPlayback(
 
     private fun MediaController.waitingClock() = synchronized(queueWatchers) { queueWatchers[sessionToken]?.song?.waiting }
 
-    private fun MediaController.waitingForQueueItem() = synchronized(queueWatchers) {
+    private enum class QueueReport { READY, WAIT, TITLE_ONLY }
+
+    /** A player can correct a title without repeating the state. The queue can resume while the clock stays unknown. */
+    private fun MediaController.queueReport() = synchronized(queueWatchers) {
         val song = queueWatchers[sessionToken]?.song
-        song != null && (song.waitingForState || song.queueTitleDue != null)
+        when {
+            song == null -> QueueReport.READY
+            song.queueTitleDue != null -> QueueReport.WAIT
+            !song.waitingForState -> QueueReport.READY
+            song.refreshAt != null -> QueueReport.WAIT
+            else -> QueueReport.TITLE_ONLY
+        }
     }
 
     /** Only the song's own pause or stop can mark the end of a playlist. */
@@ -1967,9 +1986,14 @@ internal class MediaSessionPlayback(
         val guard = ObserverGuard { isActive }
         fun update() { trySend(SessionReads.together(read)) }
         val refreshQueue = queueRefresh(guard, { watched.map { it.first } }, ::update)
+        fun updateQueue() {
+            update()
+            // A lookup can finish on this report and stop the list, closing both observers before update returns.
+            guard.act { scheduleQueueRefresh(watched.map { it.first }, refreshQueue) }
+        }
         // What the sessions say is read once all they said with it is told: see SharedSessions.soon.
         val told = Runnable { guard.act(::update) }
-        val moved = Runnable { guard.act { update(); scheduleQueueRefresh(watched.map { it.first }, refreshQueue) } }
+        val moved = Runnable { guard.act(::updateQueue) }
         val coverChanges = launch { covers.updates.collect { shared.soon(told) } }
         fun watch(controllers: List<MediaController>) = guard.act {
             val before = watched
@@ -1998,8 +2022,7 @@ internal class MediaSessionPlayback(
                     override fun onQueueChanged(queue: MutableList<MediaSession.QueueItem>?) = shared.soon(told)
                 }
             }
-            update()
-            scheduleQueueRefresh(watched.map { it.first }, refreshQueue)
+            updateQueue()
         }
         var listed: List<MediaController> = emptyList()
         val relisted = Runnable { watch(listed.readable()) }
@@ -2162,7 +2185,7 @@ internal class MediaSessionPlayback(
 
     /** The songs after the one [controller] plays, in its queue; none when it doesn't say where in it it is. */
     private fun upNext(controller: MediaController): List<Queued> {
-        if (controller.waitingForQueueItem()) return emptyList()
+        if (controller.queueReport() == QueueReport.WAIT) return emptyList()
         val queue = SessionReads.queue(controller, queueOf).orEmpty()
         val at = queue.indexOfFirst { it.queueId == controller.playbackStateNow?.activeQueueItemId }
         if (at < 0) return emptyList()

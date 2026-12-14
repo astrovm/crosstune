@@ -46,6 +46,7 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.SimpleBasePlayer
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -1749,8 +1750,13 @@ class PlaybackTest {
             assertEquals(tracks.last().title, seen.last()?.song?.title)
             assertEquals(27L, seen.last()?.queueId)
             assertEquals(26L, seen.last()?.previousId)
-            assertEquals(listOf("First Song" to 26L, "Second Song" to 27L),
-                seen.filterNotNull().map { it.song.title to it.queueId }.distinct())
+            val expected = buildList {
+                add("First Song" to 26L)
+                // The title is safe on its own when the number takes longer than the grace period.
+                if (titleFirst) add("Second Song" to null)
+                add("Second Song" to 27L)
+            }
+            assertEquals(expected, seen.filterNotNull().map { it.song.title to it.queueId }.distinct())
         } finally {
             scope.cancel()
         }
@@ -1764,16 +1770,143 @@ class PlaybackTest {
     }
 
     @Test
+    fun spotifyCanNameItsNextSongDuringTheLookupForOurs() = duringSpotifyLookup(titleFirst = true, opens = true) {
+        saysStateOf(it)
+    }
+
+    @Test
+    fun spotifyCanNumberItsNextSongDuringTheLookupForOurs() = duringSpotifyLookup(titleFirst = false, opens = true) {
+        saysMetadataOf(it)
+    }
+
+    @Test
+    fun aDifferentChoiceInSpotifyDuringTheLookupStillWins() = duringSpotifyLookup(titleFirst = true, opens = false) {
+        isAt(PlaybackState.STATE_PLAYING, NOW, 83)
+    }
+
+    @Test
+    fun aPauseInSpotifyDuringTheLookupStillWins() = duringSpotifyLookup(titleFirst = true, opens = false) {
+        isAt(PlaybackState.STATE_PAUSED, NOW, 27)
+    }
+
+    @Test
+    fun aStopInSpotifyDuringTheLookupStillWins() = duringSpotifyLookup(titleFirst = false, opens = false) {
+        isAt(PlaybackState.STATE_STOPPED, NOW, 27)
+    }
+
+    @Test
+    fun losingSpotifyDuringTheLookupStopsTheList() = duringSpotifyLookup(titleFirst = true, opens = false) {
+        shadowOf(sessions).clearControllers()
+    }
+
+    @Test
+    fun theFirstSongInANewSessionCanFinishItsLastObserver() {
+        allow()
+        for (playlist in listOf(true, false)) {
+            shadowOf(sessions).clearControllers()
+            val music = queuedYouTubeSong("First Song", 26, 60_000)
+            val reader = CoroutineScope(Dispatchers.Unconfined).launch {
+                if (playlist) playback.plays(music.packageName).first { it != null }
+                else playback.follow(MusicMetadata("First Song", song.artist)).first { it != null }
+            }
+            collecting += reader
+            shadowOf(Looper.getMainLooper()).idle()
+            assertFalse(reader.isCompleted)
+            shadowOf(sessions).addController(music)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(reader.isCompleted)
+            assertFalse(reader.isCancelled)
+            assertTrue(shadowOf(music).callbacks.isEmpty())
+        }
+    }
+
+    /** The lookup finishes between Spotify's two reports, half a second apart. */
+    private fun duringSpotifyLookup(titleFirst: Boolean, opens: Boolean, finish: MediaController.(MediaController) -> Unit) {
+        allow()
+        sounding()
+        val tracks = listOf("First Song", "Our Song", "Last Song").map { MusicMetadata(it, "Fake Band") }
+        val music = spotify(tracks.first().title, "Fake Band", "Album", 180_000, id = "spotify:track:first")
+        val other = spotify("Album Song", "Fake Band", "Album", 120_000, id = "spotify:track:album")
+        shadowOf(music).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 26, 60_000))
+        shadowOf(other).setPlaybackState(recorded(PlaybackState.STATE_PLAYING, NOW, 27, 0))
+        val opened = mutableListOf<Pair<String, String>>()
+        val source = object : PlaybackSource by playback {
+            override fun openSong(app: String, link: String) = opened.add(app to link)
+        }
+        val scope = CoroutineScope(Dispatchers.Unconfined)
+        val file = File(app.noBackupFilesDir, "play_queue.json")
+        val lookup = CompletableDeferred<String>()
+        val asked = mutableListOf<MusicMetadata>()
+        val queue = PlayQueue(source, { _, _ -> null }, { _, track -> asked += track; lookup.await() }, file, scope, Dispatchers.Unconfined)
+        val link = "https://open.spotify.com/track/ours"
+        try {
+            runBlocking { queue.play(tracks, MusicService.SPOTIFY, music.packageName, 1, tracks.take(1)) }
+            shadowOf(sessions).addController(music)
+            shadowOf(Looper.getMainLooper()).idle()
+            queue.skipping(source).skip(tracks.first(), true)
+            assertEquals(listOf(tracks[1]), asked)
+            if (titleFirst) music.saysMetadataOf(other) else music.saysStateOf(other)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+            lookup.complete(link)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+            assertTrue("The list stopped between Spotify's reports", file.exists())
+            assertTrue("The link opened before Spotify finished reporting its choice", opened.isEmpty())
+            music.finish(other)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(if (opens) listOf(music.packageName to link) else emptyList(), opened)
+            assertEquals(opens, file.exists())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun aTitleChangeWithoutANewStateReleasesTheQueueButNeverTheOldClock() {
+        allow()
+        val music = queuedYouTubeSong("First Song", 26, 60_000)
+        queues[music.packageName] = listOf("First Song", "Next Song").mapIndexed { index, title ->
+            MediaSession.QueueItem(MediaDescription.Builder().setTitle(title).build(), 26L + index)
+        }
+        shadowOf(sessions).addController(music)
+        val seen = playlistUpdates(music)
+        val renamed = followed(MusicMetadata("New Name", song.artist))
+        music.saysMetadataOf(queuedYouTubeSong("New Name", 26, 60_000))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_499))
+        assertEquals(emptyList<Queued>(), renamed.now().upNext)
+        assertEquals(listOf("First Song"), seen.mapNotNull { it?.song?.title }.distinct())
+        music.saysMetadataOf(music)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals("New Name", seen.last()?.song?.title)
+        assertNull(seen.last()?.queueId)
+        assertNull(seen.last()?.previousId)
+        assertEquals(listOf("Next Song"), renamed.now().upNext.map { it.title })
+        assertFalse(renamed.now().timingKnown)
+        assertNull(renamed.now().reportedPositionMs)
+        assertFalse(renamed.now().canSyncLine)
+        assertEquals("New Name", playlistUpdates(music).last()?.song?.title)
+        music.saysStateOf(queuedYouTubeSong("New Name", 27, 1_000))
+        assertEquals(27L, seen.last()?.queueId)
+        assertEquals(26L, seen.last()?.previousId)
+        assertTrue(renamed.now().timingKnown)
+        assertEquals(1_000L, renamed.now().clock.positionMs)
+    }
+
+    @Test
     fun thePlaylistHearsANewNumberWhenNoNewTitleComes() {
         allow()
         val music = queuedYouTubeSong("First Song", 26, 60_000)
         shadowOf(sessions).addController(music)
+        val other = spotify("Another Song", "Fake Band", "Album", 180_000, position = 20_000, at = NOW)
+        shadowOf(sessions).addController(other)
         val seen = playlistUpdates(music)
         assertEquals(26L, seen.last()?.queueId)
+        // Refreshing the other session first must leave this one waiting for its own deadline.
+        other.saysMetadataOf(spotify("Later Song", "Fake Band", "Album", 120_000))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
         music.saysStateOf(queuedYouTubeSong("First Song", 51, 0))
         music.saysMetadataOf(music)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_499))
-        assertEquals(listOf(26L), seen.mapNotNull { it?.queueId }.distinct())
+        assertEquals(listOf(26L), seen.map { it?.queueId }.distinct())
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
         assertEquals(51L, seen.last()?.queueId)
     }
