@@ -217,11 +217,11 @@ private fun isOpeningCredit(line: String): Boolean {
 private fun headingLines(lines: List<String>, song: MusicMetadata): Int {
     val titles = setOf(song.title, SongNames.bareTitle(SongNames.narrowName(song.title))).map(::nameKey)
     val artist = nameKey(song.artist)
-    val names = lines.filter { it.isNotEmpty() }.take(2).map(::nameKey).toSet()
+    val names = lines.filter { it.isNotEmpty() }.take(2).map(::nameKey).sorted()
     val first = lines.firstOrNull() ?: return 0
     var at = 0
     when {
-        titles.any { names == setOf(it, artist) } -> repeat(2) { while (lines[at].isEmpty()) at++; at++ }
+        titles.any { names == listOf(it, artist).sorted() } -> repeat(2) { while (lines[at].isEmpty()) at++; at++ }
         isHeading(first, song) -> {
             at++
             // A guest, under it: "（feat. Dwele）".
