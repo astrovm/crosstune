@@ -1710,6 +1710,18 @@ class ExactMatcherTest {
     }
 
     @Test
+    fun aDifferentDiscoLabelCannotReplaceARejectedEditUnlessItFitsTheLink() = runBlocking {
+        val song = MusicMetadata("Song (Disco Version)", "Band", lengthMs = 447_000)
+        val other = youTubeMusicRow("Song (Disco Mix)", "Band • Album • 3:40", videoId = "other000000")
+        val live = youTubeMusicRow(song.title, "Band • Live at the Park • 3:30", videoId = "stage000000")
+        val long = youTubeMusicRow(song.title, "Band • Album • 15:00", videoId = "long0000000")
+        for (edit in listOf(live, long)) {
+            namesAndTabs(songs = listOf(edit, other))
+            assertNull(matcher("US").find(MusicService.YOUTUBE_MUSIC, song))
+        }
+    }
+
+    @Test
     fun aDiscoTitleWithoutBracketsNeedsTheMixToo() = runBlocking {
         val plain = youTubeMusicRow("Song", "Band • Album • 7:27", videoId = "plain000000")
         val mix = youTubeMusicRow("Song (Disco Mix)", "Band • Album • 7:27", videoId = "mix00000000")
