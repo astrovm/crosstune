@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { appleMusic, deezer, soundCloud, spotify, spotifyAlbum, tidal, youtube } from "../src/parsers.ts";
+import { appleMusic, deezer, musicVideo, soundCloud, spotify, spotifyAlbum, tidal, youtube } from "../src/parsers.ts";
 import { embedOf, fixture } from "./support.ts";
 
 test("a Spotify embed page names the song, its artist and its length", () => {
@@ -43,6 +43,22 @@ test("a dash after a guest can identify the recording in a video title", () => {
     const song = { title, artist: "Band", type: "track" };
     assert.deepEqual(youtube({ title, author_name: "Band" }), song);
     assert.deepEqual(youtube({ title: "Band - " + title, author_name: "Label" }), song);
+  }
+});
+
+test("a word in another script can continue a name inside a video title", () => {
+  for (const title of ["Clip (Official髭男dism)", "Clip [MVティザー]", "Clip (Officialвидео)", "Clip (HD限定)", "曲Official Video", "花Music Video"]) {
+    assert.deepEqual(youtube({ title, author_name: "Channel" }), { title, artist: "Channel", type: "track" });
+  }
+  assert.equal(youtube({ title: "Clip (MV) [HD] Official Video", author_name: "Channel" })?.title, "Clip");
+});
+
+test("a word that only starts or ends like a video label does not identify a song", () => {
+  for (const title of ["Official髭男dism", "Clip [MVティザー]", "Clip (ЖVideoclip)", "曲Official Video", "花Music Video"]) {
+    assert.equal(musicVideo(title, "Channel"), null, title);
+  }
+  for (const title of ["曲 (公式)", "曲 [MV]", "曲 Official Video", "曲 (Videoclip)"]) {
+    assert.deepEqual(musicVideo(title, "Channel"), { title: "曲", artist: "Channel", type: "track" });
   }
 });
 
