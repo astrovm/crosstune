@@ -768,9 +768,10 @@ internal object MetadataParsers {
      * artist, "Artist- Song", as uploads often have it; not at one inside a name, as "Jay-Z".
      */
     private fun artistSeparatorRange(title: String): IntRange? {
-        val spaced = artistSeparator(title)
+        val credit = creditDashes(title)
+        val spaced = credit.indexOfAny(SPACED_DASHES)
         if (spaced > 0) return spaced until spaced + SEPARATOR_WIDTH
-        return gluedDash.matchesIn(title).singleOrNull()?.range
+        return gluedDash.matchesIn(credit).singleOrNull()?.range
     }
 
     /** A dash after a name's last letter and before a space, "Artist- Song"; one in a name has none after it. */
@@ -782,20 +783,21 @@ internal object MetadataParsers {
     private const val TOPIC = " - Topic"
 
     /** Where "Artist - Song" splits, but not at a dash inside brackets: "NOFX [Reggae & Ska - 2014 Mixtape]" is one name. */
-    private fun artistSeparator(title: String): Int {
+    private fun artistSeparator(title: String): Int = creditDashes(title).indexOfAny(SPACED_DASHES)
+
+    /** Hide dashes inside a note from both ways of finding the artist. Keep offsets into the original title. */
+    private fun creditDashes(title: String): String {
+        val credit = StringBuilder(title)
         var depth = 0
         for (at in title.indices) {
             when (title[at]) {
-                '[', '(' -> depth++
-                ']', ')' -> depth = (depth - 1).coerceAtLeast(0)
+                in TitleDelimiters.versionOpens -> depth++
+                in TitleDelimiters.versionCloses -> depth = (depth - 1).coerceAtLeast(0)
+                in TitleDelimiters.DASHES -> if (depth != 0) credit[at] = '_'
             }
-            if (depth == 0 && dashes.any { title.startsWith(it, at) }) return at
         }
-        return -1
+        return credit.toString()
     }
-
-    /** A hyphen, or the en or em dash some apps write, as NewPipe does "Queen – Bohemian Rhapsody", each as wide. */
-    private val dashes = listOf(" - ", " – ", " — ")
 
     /** YouTube's page data: from its `{` to the first `};</script>` after it, what's between read as main read it. */
     internal val youtubeData = PageParts(phoneRegex("""var ytInitialData = \{"""), phoneRegex("""\};</script>"""), tagEnd = null)

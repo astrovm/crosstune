@@ -4,7 +4,7 @@
 // romaji table.
 
 import { findObject, list, num, obj, objects, runsText, str, musicVideoTypeIn, type Obj } from "./json.ts";
-import { hasMusicTag, musicVideoSign, trailingVideoNoiseRegex, withoutVideoNoise } from "./captions.ts";
+import { hasMusicTag, musicVideoSign, TAG_CLOSES, TAG_OPENS, trailingVideoNoiseRegex, withoutVideoNoise } from "./captions.ts";
 import { same, withoutEditionTag } from "./names.ts";
 import type { ItemType, Metadata } from "./services.ts";
 
@@ -114,18 +114,22 @@ const paddedTrackRegex = /^0\d\s+/;
 const danglingDashRegex = /\s+[-–]\s*$/;
 
 /** A hyphen, or the en or em dash some apps write, each as wide. */
-const DASHES = [" - ", " – ", " — "];
+const spacedDash = / [-–—] /;
+const gluedDash = /(?<=[\p{L}\p{N}.])[-–—]\s+(?=\S)/gu;
 
 /** Where "Artist - Song" splits, but not at a dash inside brackets: "NOFX [Reggae & Ska - 2014 Mixtape]" is one name. */
-function artistSeparator(title: string): number {
+function artistSeparator(title: string, allowGlued = false): number {
   let depth = 0;
-  for (let at = 0; at < title.length; at++) {
-    const letter = title[at];
-    if (letter === "[" || letter === "(") depth++;
-    else if (letter === "]" || letter === ")") depth = Math.max(0, depth - 1);
-    if (depth === 0 && DASHES.some((dash) => title.startsWith(dash, at))) return at;
-  }
-  return -1;
+  const credit = title.split("").map((letter) => {
+    if (TAG_OPENS.includes(letter)) depth++;
+    else if (TAG_CLOSES.includes(letter)) depth = Math.max(0, depth - 1);
+    return depth && "-–—".includes(letter) ? "_" : letter;
+  }).join("");
+  const spaced = credit.search(spacedDash);
+  if (!allowGlued || spaced > 0) return spaced;
+  // Only a single "Artist- Song" split is unambiguous. By itself it does not identify a music video.
+  const [first, second] = credit.matchAll(gluedDash);
+  return first && !second ? first.index : -1;
 }
 
 const japaneseLetter = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
@@ -171,11 +175,11 @@ export function youtubeVideo(title: string, channel: string): Metadata | null {
   // Read past a wide video label when checking for an edition. Keep the label on the displayed title.
   const read = withoutVideoNoise(raw, true);
   const untagged = withoutEditionTag(read, false);
-  const tagOnly = untagged !== read && !DASHES.some((dash) => untagged.includes(dash));
-  const separator = channel.endsWith(" - Topic") || tagOnly ? -1 : artistSeparator(raw);
+  const tagOnly = untagged !== read && !spacedDash.test(untagged);
+  const separator = channel.endsWith(" - Topic") || tagOnly ? -1 : artistSeparator(raw, true);
   if (separator <= 0) return { title: raw, artist: author, type: "track" };
   const left = raw.slice(0, separator).trim();
-  const right = raw.slice(separator + 3).trim();
+  const right = raw.slice(separator + (raw[separator] === " " ? 3 : 1)).trim();
   // "Song - Artist" when the artist is the channel and the left isn't: "Luz - Ciro y los Persas".
   if (author !== "" && same((right.split(" - ")[0] ?? "").trim(), author) && !same(left, author)) {
     return { title: left, artist: author, type: "track" };
