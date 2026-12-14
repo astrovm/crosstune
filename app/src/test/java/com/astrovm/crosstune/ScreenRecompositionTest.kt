@@ -2,6 +2,7 @@ package com.astrovm.crosstune
 
 import android.content.res.Configuration
 import android.net.Uri
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
@@ -22,13 +23,17 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.requestFocus
@@ -296,5 +301,21 @@ class ScreenRecompositionTest {
         compose.onNodeWithText(string(R.string.lyrics_songs_like)).performScrollTo().performClick()
         assertEquals(listOf(withCover), asked)
         assertEquals(listOf("artist"), calls)
+    }
+
+    @Test
+    fun translatedWordsThatGainTimesLeaveTheTimedLinesRoomBelowTheLast() {
+        val verses = List(42) { LyricLine(it * 4_000L, "Line $it") }
+        val paused = Following(PlaybackClock(1_700, SystemClock.elapsedRealtime(), playing = false), "Spotify", canSeek = true)
+        // Translated, the words show line by line before they have times, in the list that stays as they gain them.
+        var state by mutableStateOf(
+            UiState(lyricsFor = song, lyrics = verses.joinToString("\n") { it.text }, learning = Learning(translation = true), following = paused, canFollowApps = true)
+        )
+        compose.setContent { CrosstuneTheme { LyricsScreen(state, ScreenActions()) } }
+        compose.runOnIdle { state = state.copy(lyricLines = verses) }
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(verses.lastIndex)
+        val last = compose.onNode(hasTestTag(LYRIC_LINE_TAG) and hasText(verses.last().text))
+        assertEquals("Room below the last timed line in dp", 160f, (list.getBoundsInRoot().bottom - last.getBoundsInRoot().bottom).value, 1f)
     }
 }
