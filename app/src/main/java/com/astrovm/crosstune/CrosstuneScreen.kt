@@ -1939,8 +1939,9 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
             if (losesTool) focus.focusOn(MAIN_FOCUS)
         }
         RemoteBackAfterMatch(state, buttons, focus)
-        BoxWithConstraints {
-            MainButton(buttons.first(), state, actions, onMainButtonShown, constraints.maxWidth)
+        // Only the width matters here. A change in the room left above the keyboard leaves the label alone.
+        LineRoom(Modifier, Alignment.TopStart) {
+            MainButton(buttons.first(), state, actions, onMainButtonShown)
         }
         QueueProgress(state.queueProgress)
         if (destination != state.defaultDestination) {
@@ -2174,13 +2175,13 @@ private class Tool(
  * end opens the apps to pick from for just this result.
  */
 @Composable
-private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions, onShown: (Boolean) -> Unit, width: Int) {
+private fun MainButton(main: MainAction, state: UiState, actions: ScreenActions, onShown: (Boolean) -> Unit) {
     val press = rememberPress()
     val labelStyle = MaterialTheme.typography.labelLarge
     // The app picker, divider, padding, icon and gap used to leave 21 dp for "Play all" in a split screen.
     // When even the smallest label would be cut off, let it have the width under its icon.
     val widthOf = rememberTextWidth()
-    val beside = with(LocalDensity.current) { width - (72.dp + 1.dp + 48.dp + 24.dp + ButtonDefaults.IconSpacing).roundToPx() }
+    val beside = with(LocalDensity.current) { lineRoom - (72.dp + 1.dp + 48.dp + 24.dp + ButtonDefaults.IconSpacing).roundToPx() }
     val compact = widthOf(main.label, labelStyle.copy(fontSize = 8.sp)) > beside
     // While it can't be pressed, the whole button is grey as any disabled one is. The app can still be picked.
     val ink = if (main.enabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface

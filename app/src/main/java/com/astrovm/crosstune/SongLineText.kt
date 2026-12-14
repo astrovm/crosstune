@@ -51,6 +51,7 @@ internal fun SongLineText(
 }
 
 @Composable
+@NonRestartableComposable
 private fun KoreanLine(text: AnnotatedString, style: TextStyle, maxLines: Int, content: @Composable (AnnotatedString) -> Unit) {
     val draw: @Composable () -> Unit = {
         val width = lineRoom

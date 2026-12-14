@@ -138,6 +138,7 @@ private class MarkedValuePolicy(private val oneLine: Int) : MultiContentMeasureP
 
 /** A value in the largest size that keeps its words whole. Screen readers get the original text, not its layout hints. */
 @Composable
+@NonRestartableComposable
 internal fun FittedValueText(value: String, style: TextStyle, room: Int) {
     FittedWords(value, style.copy(color = MaterialTheme.colorScheme.primary), room, Modifier.testTag(MENU_VALUE_TAG))
 }
@@ -146,7 +147,7 @@ internal fun FittedValueText(value: String, style: TextStyle, room: Int) {
 internal fun needsKoreanBreaks(text: String) =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA && text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL }
 
-// The menu value or the Korean label owns the restart scope. Both cache their measurements here.
+// The measured label or menu row owns the restart scope. Both cache their measurements here.
 @Composable
 @NonRestartableComposable
 private fun FittedWords(value: String, style: TextStyle, room: Int, modifier: Modifier) {

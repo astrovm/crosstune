@@ -102,6 +102,17 @@ class LyricsKeepScreenTest {
     }
 
     @Test
+    fun anOfferForTheRecordingGoesAwayWhenTheWordsAreTimedByEar() {
+        val player = following(playing = false)
+        var shown by mutableStateOf(state(player).copy(lyricsOffTake = true))
+        composeRule.setContent { CrosstuneTheme { LyricsScreen(shown, ScreenActions()) } }
+        val hint = composeRule.onNodeWithText(composeRule.activity.getString(R.string.lyrics_sync_hint))
+        hint.assertExists()
+        shown = shown.copy(lyricsTimedByEar = true, lyricsOffTake = false)
+        hint.assertDoesNotExist()
+    }
+
+    @Test
     fun aTimingOfferWaitsForTheSongAfterAMarkedAd() {
         val player = following(playing = false)
         var shown by mutableStateOf(state(player.copy(ad = true)).copy(lyricsOffTake = true))

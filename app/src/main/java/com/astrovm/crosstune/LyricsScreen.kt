@@ -2630,6 +2630,7 @@ private enum class TimingPrompt { AUTOMATIC, MANUAL }
  * Reset puts them back as they were found, once any line was moved.
  */
 @Composable
+@NonRestartableComposable
 private fun SyncStrip(synced: Boolean, automatic: Boolean, actions: ScreenActions, onDone: () -> Unit) {
     Strip(R.string.lyrics_sync_hint, centered = true, reason = if (automatic) R.string.lyrics_sync_reason else null) {
         IconButton(onClick = { actions.onNudgeSync(-NUDGE_MS) }) {
@@ -2653,6 +2654,7 @@ private fun FollowOffer(actions: ScreenActions, fixing: Boolean, onDismiss: () -
 /** A strip over the words: what it [says], and its tools beside that, [centered] on it or a little apart. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+@NonRestartableComposable
 private fun Strip(@StringRes says: Int, centered: Boolean, @StringRes reason: Int? = null, tools: @Composable RowScope.() -> Unit) {
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -3788,6 +3790,7 @@ private fun Examples(asking: Asking<List<Example>>) {
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+@NonRestartableComposable
 private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTab: (SongTab) -> Unit, onReport: () -> Unit, onSongsLike: () -> Unit, onDismiss: () -> Unit, opener: RemoteTarget, reportButton: RemoteTarget) {
     val margin = 24.dp
     ScreenSheet(onDismiss, opener) {
