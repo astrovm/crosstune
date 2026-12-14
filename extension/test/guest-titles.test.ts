@@ -3,6 +3,30 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { anotherAlbumTake, withoutEditionTag, withoutFeaturing } from "../src/names.ts";
 
+test("a guest marker stops at a word boundary in every script", () => {
+  for (const title of ["Song (ftの Artist)", "Song (ＦＴの Artist)", "Song 【featё Artist】", "Song （featuring한 Artist）"]) {
+    assert.equal(withoutFeaturing(title), title);
+    assert.equal(withoutEditionTag(title), title);
+  }
+  // A name in wide brackets can belong to the preceding guest.
+  assert.equal(withoutFeaturing("Song ft. A （ftの Artist）"), "Song");
+  assert.equal(withoutEditionTag("Song ft. A （ftの Artist）"), "Song （ftの Artist）");
+});
+
+test("a word ending in ft beside another script leaves the order of cuts alone", () => {
+  for (const name of ["Giftを", "Swiftな", "Song 𝐟𝐞𝐚𝐭な"]) {
+    assert.equal(withoutEditionTag(name + " (feat. A (feat. B) - Remastered)"), name + " (feat. A");
+  }
+});
+
+test("the small full stop and the one dot leader mark a guest like the wide full stop", () => {
+  for (const dot of ["﹒", "․", "．"]) {
+    assert.equal(withoutFeaturing("Song ft" + dot + " A"), "Song");
+    assert.equal(withoutEditionTag("Song (ft" + dot + " Artist)"), "Song");
+  }
+  assert.equal(withoutFeaturing("Song ft。 A"), "Song ft。 A");
+});
+
 test("a wide bracket of a guest's name leaves a take after it in its own bracket", () => {
   // The name's bracket never closes, so it can't stand for the take's either.
   assert.equal(withoutFeaturing("Song ft. X（Y ［Remix］"), "Song ［Remix］");
