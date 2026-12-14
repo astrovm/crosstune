@@ -18,6 +18,7 @@ import android.os.Looper
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.test.core.app.ApplicationProvider
+import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -161,6 +162,31 @@ class SessionReadsTest {
     }
 
     @Test
+    fun atTheQueueDeadlineAllSevenFollowersReadTheSessionsOnce() {
+        val followers = followingSpotify()
+        fun report(id: Long, position: Long) {
+            val now = PlaybackState.Builder(state(PlaybackState.STATE_PLAYING, position)).setActiveQueueItemId(id).build()
+            shadowOf(followers.spotify).setPlaybackState(now)
+            shadowOf(followers.spotify).executeOnPlaybackStateChanged(now)
+            idle()
+        }
+        report(10, 42_250)
+        report(11, 1_200)
+        // Wait for a title that never arrives. Until the deadline, the old title keeps its old clock.
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_499))
+        assertEquals(42_250L, followers.followed.last()?.clock?.positionMs)
+        CountedReads.reset()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1))
+        assertEquals(1_200L, followers.followed.last()?.clock?.positionMs)
+        val counts = CountedReads.counts()
+        println("A queue deadline: $counts")
+        assertTrue(counts, CountedReads.active.get() <= 1)
+        assertTrue(counts, CountedReads.metadata.get() <= 2)
+        assertTrue(counts, CountedReads.states.get() <= 2)
+        assertTrue(counts, CountedReads.routes.get() <= 2)
+    }
+
+    @Test
     fun aBurstOfWhatAnAppSaysIsReadOnceForAllTheFollowers() {
         val followers = followingSpotify()
         val audio = app.getSystemService(AudioManager::class.java)
@@ -220,7 +246,13 @@ class SessionReadsTest {
             idle()
         }
         assertTrue(followers.home.last()?.metadata?.artworkUrl.let { it != null && it != before })
-        // Saved, it's shown as each follower reads what plays again, then as Spotify says where it is, not read again.
+        // One read for the change and one once the new cover is ready, regardless of the number of followers.
+        val saved = CountedReads.counts()
+        println("A new song and its saved cover: $saved")
+        assertTrue(saved, CountedReads.active.get() <= 2)
+        assertTrue(saved, CountedReads.metadata.get() <= 4)
+        assertTrue(saved, CountedReads.states.get() <= 4)
+        // Saying where it is doesn't read the cover again.
         val moved = state(PlaybackState.STATE_PLAYING, 42_250)
         shadowOf(followers.spotify).setPlaybackState(moved)
         shadowOf(followers.spotify).executeOnPlaybackStateChanged(moved)
