@@ -1937,8 +1937,15 @@ private fun ResultCard(result: MusicMetadata, state: UiState, actions: ScreenAct
         }
         QueueProgress(state.queueProgress)
         if (destination != state.defaultDestination) {
-            TextButton(onClick = actions.onMakeDefault, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text(stringResource(R.string.make_default_named, destination.label()))
+            TextButton(
+                onClick = actions.onMakeDefault,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                shape = RoundedCornerShape(24.dp)
+            ) {
+                SettingLabel(
+                    stringResource(R.string.make_default_named, destination.label()),
+                    style = MaterialTheme.typography.labelLarge.copy(textAlign = TextAlign.Center)
+                )
             }
         }
         ResultToolsRow(result, state, destination, destinationReady, buttons, actions)

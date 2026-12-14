@@ -74,7 +74,9 @@ import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.dialog
@@ -263,6 +265,8 @@ private val MOVES = setOf(FocusDirection.Up, FocusDirection.Down, FocusDirection
 @Composable
 private fun InOverlay(overlays: Overlays, opener: RemoteTarget?, content: @Composable () -> Unit) {
     val latest = rememberUpdatedState(content)
+    val touch = LocalSheetsDrag.current
+    val input = LocalInputModeManager.current
     DisposableEffect(overlays) {
         val overlay = Overlay(latest, opener ?: overlays.shown.lastOrNull()?.focus ?: overlays.screen)
         overlays.shown.add(overlay)
@@ -270,7 +274,8 @@ private fun InOverlay(overlays: Overlays, opener: RemoteTarget?, content: @Compo
         // like the song picker, which so has the last word. Gone with the screen it was over, when it's that that put it away.
         onDispose {
             overlays.shown.remove(overlay)
-            overlays.gone(overlay)
+            // After a tap on the cover, focusing the screen would open the keyboard in its first text field.
+            if (!touch || input.inputMode == InputMode.Keyboard) overlays.gone(overlay)
         }
     }
 }

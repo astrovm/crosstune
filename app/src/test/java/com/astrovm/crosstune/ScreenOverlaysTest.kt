@@ -145,6 +145,14 @@ class ScreenOverlaysTest {
     }
 
     @Test
+    fun usingKeysOnTheCoverReturnsFocusFromTheMenu() {
+        menu(inside = true, touch = true)
+        compose.onNodeWithText("Copy link").performClick()
+        compose.onNodeWithText("Copy link").assertDoesNotExist()
+        compose.onNodeWithText("Show menu").assertIsFocused()
+    }
+
+    @Test
     fun theActivityMenuStaysAPopup() {
         menu(inside = false, touch = true)
         handle.assertDoesNotExist()
