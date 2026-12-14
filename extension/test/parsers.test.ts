@@ -48,6 +48,27 @@ test("the artist still has a dash when the song ends with a remaster", () => {
   }
 });
 
+test("a dash inside a recording note does not name the artist", () => {
+  for (const title of ["Song （Live - 2011）", "Song ［Take – 2］", "Song 〔Acoustic — 2008〕", "Song 【Live- 2011】", "Song (Live- 2011)"]) {
+    assert.deepEqual(youtube({ title, author_name: "Band" }), { title, artist: "Band", type: "track" });
+    assert.equal(musicVideo(title, "Band"), null);
+  }
+  for (const artist of ["Band 【Mail - New】", "Band 【Mix [Acoustic - 2010] – May】"]) {
+    assert.deepEqual(musicVideo(artist + " - Song", "Label"), { title: "Song", artist, type: "track" });
+  }
+  assert.deepEqual(youtube({ title: "Band- Song 【Live- 2020】", author_name: "Label" }),
+    { title: "Song 【Live- 2020】", artist: "Band", type: "track" });
+  assert.deepEqual(youtube({ title: "Band - 【HD】Song", author_name: "Label" }),
+    { title: "【HD】Song", artist: "Band", type: "track" });
+  assert.deepEqual(youtube({ title: "Band- Song- Again", author_name: "Label" }),
+    { title: "Band- Song- Again", artist: "Label", type: "track" });
+  assert.deepEqual(youtube({ title: "Artist- Song", author_name: "Band - Topic" }),
+    { title: "Artist- Song", artist: "Band", type: "track" });
+  assert.equal(musicVideo("Band- Song", "Label"), null);
+  assert.equal(musicVideo("Concert 【公式】", "Label"), null);
+  assert.equal(musicVideo("Concert (公式)", "Label")?.title, "Concert");
+});
+
 test("a wide video label stays on the title without hiding the edition", () => {
   for (const label of ["【4K】", "（Official Video）", "［HD］", "〔MV〕", "【HD（4K）】", "【4K）", "〔4K】", "【4K】〔HD〕"]) {
     const title = "Song - Remastered 2011 " + label;

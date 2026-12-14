@@ -13,6 +13,21 @@ import java.util.Base64
 class MetadataParsersTest {
 
     @Test
+    fun aDashInsideARecordingNoteDoesNotNameTheArtist() {
+        for (title in listOf("Song （Live - 2011）", "Song ［Take – 2］", "Song 〔Acoustic — 2008〕", "Song 【Live- 2011】", "Song (Live- 2011)")) {
+            assertEquals(title, MusicMetadata(title, "Band"), MetadataParsers.youtubeVideo(title, "Band"))
+            assertNull(title, MetadataParsers.musicVideo(title, "Band"))
+        }
+        for (credit in listOf("Band 【Mail - New】", "Band 【Mix [Acoustic - 2010] – May】")) {
+            assertEquals(MusicMetadata("Song", credit), MetadataParsers.musicVideo("$credit - Song", "Label"))
+        }
+        assertEquals(MusicMetadata("Song 【Live- 2020】", "Band"), MetadataParsers.youtubeVideo("Band- Song 【Live- 2020】", "Label"))
+        assertEquals(MusicMetadata("【HD】Song", "Band"), MetadataParsers.youtubeVideo("Band - 【HD】Song", "Label"))
+        assertEquals(MusicMetadata("Band- Song- Again", "Label"), MetadataParsers.youtubeVideo("Band- Song- Again", "Label"))
+        assertEquals(MusicMetadata("Artist- Song", "Band"), MetadataParsers.youtubeVideo("Artist- Song", "Band - Topic"))
+    }
+
+    @Test
     fun trackLinksKeepAlbumNamesAndDistinguishInstrumentalAlbums() {
         for ((album, instrumental) in listOf("Fixture Album" to null, "Fixture Album (Instrumentals)" to "Fixture Album (Instrumentals)")) {
             val apple = json("""{"results":[{"trackName":"Song","artistName":"Artist","collectionName":"$album"}]}""")
