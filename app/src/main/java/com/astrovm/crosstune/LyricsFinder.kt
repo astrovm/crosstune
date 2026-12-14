@@ -849,7 +849,7 @@ internal class LyricsFinder(
         val picked = withTimeoutOrNull(totalTimeoutMs) {
             withContext(lookup + matching) {
                 before = best(metadata, timeoutMs, tie).orOriginal(metadata, timeoutMs, tie)
-                val answer = before.orNamedInTitle(metadata, timeoutMs)
+                val answer = before.orEmbeddedCredit(metadata, timeoutMs)
                 // A title may still name a singer. Only ask for albums once all the searches for words have missed.
                 val artist = if (saved.fillingMiss(answer.lyrics) == Lyrics.None) tie.albumArtist() else null
                 if (artist != null && saidInstrumental(metadata, Lyrics.None, lookup) == Lyrics.None && wordlessAlbums(artist, timeoutMs)) {
@@ -1221,19 +1221,26 @@ internal class LyricsFinder(
     private suspend fun Best.orOriginal(metadata: MusicMetadata, timeoutMs: Long, tie: ArtistTie): Best =
         if (lyrics is Lyrics.None || lyrics is Lyrics.Instrumental || lyrics is Lyrics.LikelyInstrumental) original(metadata, timeoutMs, tie)?.let(::Best) ?: this else this
 
-    /**
-     * With no words under the names given, the words of the song a video's title names by itself, when
-     * its channel isn't the artist: "Artist Song" by a fan's channel, or a label's "Song | Singer | Film".
-     */
-    private suspend fun Best.orNamedInTitle(metadata: MusicMetadata, timeoutMs: Long): Best {
+    /** A video title or a player's artist field can name both the song and the singer. */
+    private suspend fun Best.orEmbeddedCredit(metadata: MusicMetadata, timeoutMs: Long): Best {
         if (lyrics !is Lyrics.None) return this
         if (RecordingKey.localFile(metadata)) LabelTitles.videoFileNames(metadata.title)?.let { (artist, title) ->
             val named = metadata.copy(title = title, artist = artist)
             return fromVideoFileTitle(named, timeoutMs)?.let(::Best) ?: this
         }
         val names = withTimeoutOrNull(timeoutMs) { namedInTitle(metadata) }
-        val found = names?.let { anywhere(it, timeoutMs) as? Lyrics.Found } ?: labelSong(metadata, timeoutMs)
+        val found = names?.let { anywhere(it, timeoutMs) as? Lyrics.Found }
+            ?: labelSong(metadata, timeoutMs)
+            ?: afterRepeatedTitle(metadata, timeoutMs)
         return found?.let(::Best) ?: this
+    }
+
+    /** A dash can belong to the artist. Try "Song - Singer" only after the full credit failed. */
+    private suspend fun afterRepeatedTitle(metadata: MusicMetadata, timeoutMs: Long): Lyrics.Found? {
+        val credit = MetadataParsers.creditedSong(metadata.artist) ?: return null
+        if (credit.title != metadata.title || credit.artist.equals("Topic", ignoreCase = true)) return null
+        if (MetadataParsers.noArtist(credit.artist) || SongNames.artists(credit.artist).isEmpty()) return null
+        return anywhere(metadata.copy(artist = credit.artist), timeoutMs) as? Lyrics.Found
     }
 
     /** Only LRCLIB answers naming both fields in full may lend words to a video-named local file. */

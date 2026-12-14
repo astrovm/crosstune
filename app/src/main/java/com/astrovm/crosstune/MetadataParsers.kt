@@ -559,6 +559,10 @@ internal object MetadataParsers {
      */
     private fun songInArtist(title: String, artist: String): MusicMetadata? {
         if (title.isBlank() || title.codePoints().anyMatch(Character::isLetterOrDigit)) return null
+        return creditedSong(artist)
+    }
+
+    internal fun creditedSong(artist: String): MusicMetadata? {
         // Trimmed, a spaced dash has a name on each side of it.
         val named = artist.trim()
         val dash = artistSeparator(named).takeIf { it != -1 } ?: return null

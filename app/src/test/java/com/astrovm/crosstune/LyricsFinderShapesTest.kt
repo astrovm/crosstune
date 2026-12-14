@@ -92,8 +92,8 @@ class LyricsFinderShapesTest {
 
     @Test
     fun anUnrelatedCreditOrRecordingNoteIsNotASinger() {
-        for ((credit, artist) in listOf("夜空 - 星の声" to "星の声", "星の声" to "歌手") +
-            listOf("Topic", "Live", "Unknown Artist", "群星").map { "夜空色 - $it" to it }) {
+        for ((credit, artist) in listOf("夜空 - 星の声" to "星の声", "星の声" to "歌手", "夜空色 – Topic" to "Topic") +
+            listOf("Topic", "Live", "Unknown Artist", "群星", "♪").map { "夜空色 - $it" to it }) {
             onlyUnder(artist)
             assertEquals(credit, Lyrics.None, lookUp(doubledTitle.copy(artist = credit)))
             assertTrue(credit, fake.requestedUrls.none { it.toHttpUrl().queryParameter("s") == "夜空色 $artist" })
