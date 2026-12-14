@@ -34,7 +34,7 @@ class WeeklyReport(unittest.TestCase):
                     result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env, capture_output=True, text=True, check=False)
                     self.assertEqual(result.returncode == 0, failing == unfinished == '', result.stderr)
 
-    def run_report(self, present, contents="", jobs="success", parts=(32,), matcher="success", failing="", post="true", unfinished=None):
+    def run_report(self, present, contents="", jobs="success", parts=(32,), matcher="success", failing="", post="true", unfinished="", duplicate=False):
         workflow = (ROOT / '.github/workflows/mutants-weekly.yml').read_text()
         step = workflow.split('      - name: List what lived in the open issue\n', 1)[1]
         script = step.split('        run: |\n', 1)[1]
@@ -72,6 +72,8 @@ if args[:2] in (["issue", "create"], ["issue", "comment"]):
                     (file.parent / 'failing.txt').write_text(failing)
                 if unfinished is not None:
                     (file.parent / 'unfinished.txt').write_text(unfinished)
+                    if duplicate:
+                        (file.parent.parent / 'unfinished.txt').write_text(unfinished)
             env = {**os.environ, 'PATH': f"{root / 'bin'}:{os.environ['PATH']}",
                    'PARTS': json.dumps(list(parts)), 'JOBS': jobs, 'MATCHER': matcher, 'RUN': 'https://example.invalid/run',
                    'GITHUB_STEP_SUMMARY': str(root / 'summary'), 'GH_REPO': 'example/repo',
@@ -157,6 +159,23 @@ if args[:2] in (["issue", "create"], ["issue", "comment"]):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(LOST_32, summary)
 
+    def test_a_part_needs_exactly_one_file_that_says_whether_it_finished(self):
+        for missing in (True, False):
+            with self.subTest(missing=missing):
+                row = 'Example.kt:3  survived: boundary'
+                result, summary = self.run_report((32,), row + '\n', unfinished=None if missing else '', duplicate=not missing)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('Cannot tell whether part 32 finished', summary)
+                self.assertIn('Cannot tell whether part 32 finished', self.posted)
+                self.assertIn(row, self.posted)
+                self.assertNotIn('Every change in these parts was caught', summary)
+
+    def test_a_failed_job_with_empty_result_files_still_reaches_the_issue(self):
+        result, summary = self.run_report((32,), jobs='failure')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('At least one part failed', summary)
+        self.assertIn('At least one part failed', self.posted)
+
     def test_a_branch_run_reports_in_its_summary_alone(self):
         result, summary = self.run_report((32,), 'Example.kt:3  survived: boundary\n', post='false')
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -168,6 +187,30 @@ if args[:2] in (["issue", "create"], ["issue", "comment"]):
         result, _ = self.run_report((32,))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.posted, '')
+
+
+class MatcherRun(unittest.TestCase):
+    def test_every_weekly_pull_request_runs_the_whole_matcher_once_in_required_ci(self):
+        weekly = (ROOT / '.github/workflows/mutants-weekly.yml').read_text()
+        ci = (ROOT / '.github/workflows/ci.yml').read_text()
+        paths = weekly.split('  pull_request:\n    paths:\n', 1)[1].split('\n\n', 1)[0]
+        files = [line.strip().removeprefix('- ').replace('**', 'folder/code') for line in paths.splitlines()]
+        self.assertIn('scripts/mutants-part/folder/code', files)
+        script = ci.split('      - id: filter\n', 1)[1].split('        run: |\n', 1)[1].split('\n\n', 1)[0]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            gh = root / 'gh'
+            gh.write_text('#!/bin/sh\nprintf "%s\\n" "$FILES"\n')
+            gh.chmod(0o755)
+            output = root / 'output'
+            env = {**os.environ, 'PATH': f"{root}:{os.environ['PATH']}", 'PR': '1', 'GITHUB_OUTPUT': str(output)}
+            matcher = 'app/src/main/java/com/astrovm/crosstune/ExactMatcher.kt'
+            for changes in [*files, matcher, matcher + '\n' + files[0], 'README.md']:
+                with self.subTest(changes=changes):
+                    output.write_text('')
+                    subprocess.run(['bash', '-eo', 'pipefail', '-c', script], env={**env, 'FILES': changes}, check=True, capture_output=True)
+                    self.assertIn('matcher=false' if changes == 'README.md' else 'matcher=true', output.read_text().splitlines())
+        self.assertIn("  matcher:\n    if: github.event_name != 'pull_request'\n    uses: ./.github/workflows/matcher.yml", weekly)
 
 
 class PickTheParts(unittest.TestCase):

@@ -7,7 +7,7 @@ name: Mutants weekly
 # "Missed mutants" issue, for follow-up PRs. It never blocks anything.
 #
 # A pull request that changes this workflow, its scripts or the PIT filter runs the script's tests,
-# one real part and the full matcher run below, so a broken setup shows before Saturday.
+# one real part here and the full matcher in CI, so a broken setup shows before Saturday.
 #
 # Each week, MatcherCasesTest runs in full too: its whole matrix and all its made-up searches, of
 # which CI runs one in 20 unless a pull request changes the matcher, the test or what main opened.
@@ -141,6 +141,7 @@ jobs:
           if-no-files-found: ignore
 
   matcher:
+    if: github.event_name != 'pull_request'
     uses: ./.github/workflows/matcher.yml
 
   report:
@@ -189,7 +190,10 @@ jobs:
             cat "${files[0]}" >> all-lived.txt
             # A part stopped at its time limit lists only what it got to.
             mapfile -t stopped < <(find "results/mutants-part-$part" -type f -name unfinished.txt 2>/dev/null)
-            if [ "${#stopped[@]}" -gt 0 ] && [ -s "${stopped[0]}" ]; then
+            if [ "${#stopped[@]}" -ne 1 ]; then
+              echo "**Cannot tell whether part $part finished.** Found ${#stopped[@]} completion files. Run this part again." >> unfinished.md
+              echo >> unfinished.md
+            elif [ -s "${stopped[0]}" ]; then
               printf '**%s**\n\n' "$(cat "${stopped[0]}")" >> unfinished.md
             fi
             if [ -s "${failing[0]}" ]; then
@@ -236,10 +240,10 @@ jobs:
           # A lost part is a finding too: it must reach the issue even when nothing lived. So is a test left out, and
           # a part that stopped before it tried every change.
           has_findings=false
-          if [ -n "$lived" ] || [ -n "$missing_parts" ] || [ -s failing.md ] || [ -s unfinished.md ] || [ "$MATCHER" != success ]; then has_findings=true; fi
+          if [ -n "$lived" ] || [ -n "$missing_parts" ] || [ -s failing.md ] || [ -s unfinished.md ] || [ "$MATCHER" != success ] || [ "$JOBS" != success ]; then has_findings=true; fi
           if [ "$POST" = true ]; then
             scripts/mutants-post.sh report.md "$has_findings"
           else
             echo "A run on $REF, not main: its report is the run's summary, not the issue."
           fi
-          [ -z "$missing_parts" ] && [ ! -s failing.md ] && [ ! -s unfinished.md ] && [ "$MATCHER" = success ]
+          [ -z "$missing_parts" ] && [ ! -s failing.md ] && [ ! -s unfinished.md ] && [ "$MATCHER" = success ] && [ "$JOBS" = success ]
