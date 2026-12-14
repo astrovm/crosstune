@@ -362,12 +362,72 @@ class PlaybackTest {
         (playback.whatPlays() as WhatPlays.Named).song.named
         says(music, "Justice • Recommended for you", "Justice")
         (playback.whatPlays() as WhatPlays.Named).song.named
-        // Spotify goes on to a song it wasn't asked to pick by an artist with a "•" in the name, and says the new song
-        // before it takes the mark off (Issue #1410): the name's second half is cut once, but never believed.
-        says(music, "Kira • Lumen", "Kira")
-        assertEquals("Kira", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        // Two metadata changes before the old recommendation mark goes away. Recent must not
+        // take a part shared by two names as a new translation of Spotify's words (Issue #1410).
+        for (name in listOf("Kira", "Nova")) {
+            says(music, "$name • Lumen", name)
+            assertEquals("$name • Lumen", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        }
         assertEquals(setOf("Recommended for you"), recommendedWords().known())
-        assertEquals(setOf("Lumen"), heardWords())
+        assertEquals(emptySet<String>(), heardWords())
+    }
+
+    @Test
+    fun recommendationWordsBelongToTheStateThatMarkedTheSong() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        val offered = offered()
+        assertEquals("Daft Punk", offered.last()?.metadata?.artist)
+        fun metadata(name: String, albumArtist: String) {
+            shadowOf(music).setMetadata(MediaMetadata.Builder(music.metadata).putString(MediaMetadata.METADATA_KEY_ARTIST, name)
+                .putString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST, albumArtist).build())
+            shadowOf(music).executeOnMetadataChanged(music.metadata)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        metadata("Kira • Lumen", "Kira")
+        assertEquals("Kira • Lumen", offered.last()?.metadata?.artist)
+        // Only a new state can vouch for a new recommendation label.
+        metadata("Maya • Te recomendamos esto", "Maya")
+        assertEquals("Maya • Te recomendamos esto", offered.last()?.metadata?.artist)
+        shadowOf(music).executeOnPlaybackStateChanged(music.playbackState)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Maya", offered.last()?.metadata?.artist)
+        assertEquals(setOf("Recommended for you", "Te recomendamos esto"), heardWords())
+        assertEquals(emptySet<String>(), recommendedWords().known())
+    }
+
+    @Test
+    fun theStartOfAnArtistNameIsNotACreditAndNoMarkLeavesWordsAlone() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Lumen", "Daft")
+        assertEquals("Daft Punk • Lumen", (playback.whatPlays() as WhatPlays.Named).song.named.artist)
+        says(music, "Kira • Lumen", "Kira", recommended = false)
+        assertEquals("Kira • Lumen", playback.nowPlaying()?.named?.artist)
+        assertEquals(emptySet<String>(), heardWords())
+        says(music, "Maya • Te recomendamos esto", "Maya")
+        assertEquals("Maya", playback.nowPlaying()?.named?.artist)
+    }
+
+    @Test
+    fun wordsHeardFromTwoDifferentArtistsAlsoNameRecommendationsOnACompilation() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Daft Punk • Recommended for you", "Daft Punk")
+        assertEquals("Daft Punk", playback.nowPlaying()?.named?.artist)
+        says(music, "Justice • Recommended for you", "Justice")
+        assertEquals("Justice", playback.nowPlaying()?.named?.artist)
+        for (album in listOf("Various Artists", "Daft Punk", null)) {
+            says(music, "Pharrell Williams, Daft Punk • Recommended for you", album)
+            assertEquals("Pharrell Williams, Daft Punk", playback.nowPlaying()?.named?.artist)
+        }
+        // Even a known label can be part of a real name. An exact album artist or an unmarked state keeps it.
+        val literal = "Kira • Recommended for you"
+        says(music, literal, literal)
+        assertEquals(literal, playback.nowPlaying()?.named?.artist)
+        says(music, literal, "Kira", recommended = false)
+        assertEquals(literal, playback.nowPlaying()?.named?.artist)
     }
 
     private fun recommendedWords() = RecommendedWords(app.getSharedPreferences(MainViewModel.PREFERENCES_NAME, Context.MODE_PRIVATE))
