@@ -2290,6 +2290,57 @@ class PlaybackTest {
         shadowOf(it).setPlaybackState(PlaybackState.Builder(it.playbackState).setState(PlaybackState.STATE_BUFFERING, position, 0f, at).build())
     }
 
+    /** Spotify on the Samsung gave the other half of a song change within half a second (Issue #1348). */
+    @Test
+    fun aNewTitleDoesNotStartWhereThePreviousSongPaused() {
+        allow()
+        sounding()
+        val music = spotify(song.title, song.artist, "After Hours", 31_000)
+        shadowOf(music).setPlaybackState(PlaybackState.Builder(music.playbackState)
+            .setState(PlaybackState.STATE_PAUSED, 30_500, 0f, NOW - 500).build())
+        shadowOf(sessions).addController(music)
+        val after = MusicMetadata("Next Song", "Another Band")
+        val next = spotify(after.title, after.artist, "Another Album", 180_000, at = NOW, id = "spotify:track:next")
+        val seen = offered()
+        val following = followed(after)
+        music.saysMetadataOf(next)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        val waiting = checkNotNull(following.last())
+        assertEquals(0L, waiting.clock.positionMs)
+        assertFalse(waiting.clock.playing)
+        assertFalse(waiting.timingKnown)
+        assertTrue(waiting.loading)
+        assertNull(seen.last())
+        assertEquals(0L, playback.matching(after).single().following?.clock?.positionMs)
+        music.saysStateOf(next)
+        assertEquals(PlaybackClock(0, NOW), following.last()?.clock)
+        assertEquals(true, following.last()?.timingKnown)
+        assertEquals(0L, seen.last()?.offsetMs)
+    }
+
+    @Test
+    fun aNewStartDoesNotRewindThePreviousSongWhileItsTitleIsStillShowing() {
+        allow()
+        sounding()
+        val music = spotify(song.title, song.artist, "After Hours", 31_000).buffering(30_500, NOW - 500)
+        shadowOf(sessions).addController(music)
+        val seen = offered()
+        val before = followed()
+        val after = MusicMetadata("Next Song", "Another Band")
+        val following = followed(after)
+        val next = spotify(after.title, after.artist, "Another Album", 180_000, at = NOW, id = "spotify:track:next")
+        music.saysStateOf(next)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
+        assertEquals(PlaybackClock(30_500, NOW - 500, playing = false), before.last()?.clock)
+        assertNull(seen.last()?.offsetMs)
+        assertNull(playback.nowPlaying()?.offsetMs)
+        music.saysMetadataOf(next)
+        assertNull(before.last())
+        assertEquals(PlaybackClock(0, NOW), following.last()?.clock)
+        assertEquals(after.title, seen.last()?.metadata?.title)
+        assertEquals(0L, seen.last()?.offsetMs)
+    }
+
     /**
      * Spotify says an ad's metadata and its state apart, either first. The Samsung's log, read four times a second, saw
      * each song and ad end buffering for about a second, then what came next say both within a quarter second; once,
@@ -2313,14 +2364,14 @@ class PlaybackTest {
         music.saysStateOf(ad)
         assertNull(seen.last())
         assertNull(following.last())
-        // The next song's name, with the ad's state at its end: not shown till it plays. Followed meanwhile, it's where
-        // the ad stopped, paused, as any song is where the one before stopped till its own state comes.
+        // The next song waits at the start. The ad's final position is no place in that song.
         music.saysStateOf(spotifyAd().buffering(24_059, PLAYED_AT + 48_000))
         val followingAfter = followed(after)
         val next = spotify(after.title, after.artist, "Fake Album", 31_000, position = 101, at = PLAYED_AT + 54_000)
         music.saysMetadataOf(next)
         assertNull(seen.last())
-        assertEquals(PlaybackClock(24_059, PLAYED_AT + 48_000, playing = false), followingAfter.last()?.clock)
+        assertEquals(0L, followingAfter.last()?.clock?.positionMs)
+        assertEquals(false, followingAfter.last()?.timingKnown)
         music.saysStateOf(next)
         assertEquals(101L, seen.last()?.offsetMs)
         assertEquals(PlaybackClock(101, PLAYED_AT + 54_000), followingAfter.last()?.clock)
@@ -2336,12 +2387,12 @@ class PlaybackTest {
         shadowOf(sessions).addController(music)
         val seen = offered()
         val following = followed(before)
-        // The ad's state, with the song's name: still the song, where the ad is, as any song is when the next one's
-        // state comes first. Then the ad's name: no song.
+        // The ad's state cannot rewind the song that just ended. Then the ad's name: no song.
         val ad = spotifyAd(at = PLAYED_AT + 24_000)
         music.saysStateOf(ad)
         assertEquals(before.title, seen.last()?.metadata?.title)
-        assertEquals(PlaybackClock(105, PLAYED_AT + 24_000), following.last()?.clock)
+        assertEquals(PlaybackClock(223_000, PLAYED_AT + 23_000, playing = false), following.last()?.clock)
+        assertNull(seen.last()?.offsetMs)
         music.saysMetadataOf(ad)
         assertNull(seen.last())
         assertNull(following.last())
