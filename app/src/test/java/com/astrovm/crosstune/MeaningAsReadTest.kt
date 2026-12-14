@@ -107,6 +107,24 @@ class MeaningAsReadTest {
     }
 
     @Test
+    fun aStoreAndAChillAreTranslatedAsNouns() {
+        google = { query ->
+            when (query) {
+                "store" -> "almacenar"
+                "a store" -> "una tienda"
+                "chill" -> "enfriar"
+                "a chill" -> "un escalofrío"
+                else -> error(query)
+            }
+        }
+        assertEquals("una tienda", lookUp(Word("店", reading = "みせ"))?.meaning)
+        assertEquals("una tienda", lookUp(Word("店", reading = "てん"))?.meaning)
+        assertEquals("un escalofrío", lookUp(Word("寒気", reading = "さむけ"))?.meaning)
+        assertEquals(listOf("a store", "a store", "a chill"), asked)
+        assertEquals("a chill", lookUp(Word("寒気", reading = "さむけ"), language = "en")?.meaning)
+    }
+
+    @Test
     fun twoReadingsOfOneWordKeepTheirOwnMeaningsInOneCache() {
         assertEquals("<mark, symbol, badge>", lookUp(Word("印", reading = "しるし"), cache = "shared.json")?.meaning)
         assertEquals("<stamp, seal impression, mudra (symbolic hand gesture)>", lookUp(Word("印", reading = "いん"), cache = "shared.json")?.meaning)
