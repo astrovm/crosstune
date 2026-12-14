@@ -106,6 +106,9 @@ const KINDS = ["user", "found", "kept"];
 
 /** How many refusals for each reason a day are counted: past it, a refusal costs no write. */
 const MAX_REFUSALS = 1000;
+// A missing key also logs an error on every request. Leave room for a cleanup spanning two dates
+// even if the key goes missing for part of a busy day.
+const MAX_KEY_REFUSALS = 100;
 
 /** What every version of the app sends a report as, OkHttp's "application/json; charset=utf-8", with or without the charset. */
 const JSON_TYPE = /^application\/json\s*(;\s*charset=utf-8\s*)?$/i;
@@ -177,8 +180,8 @@ const INSERT = Object.fromEntries(KINDS.map((kind) => [kind,
  */
 const COUNT_NETWORK = "INSERT INTO network_days (key, day, n) SELECT ?1, ?2, 1 WHERE changes() = 1 ON CONFLICT (key) DO UPDATE SET n = n + 1";
 
-/** One more report turned away on its day, for the reason given, up to [MAX_REFUSALS]. */
-const REFUSE = `INSERT INTO refusals (day, why, n) VALUES (?, ?, 1) ON CONFLICT (day, why) DO UPDATE SET n = n + 1 WHERE n < ${MAX_REFUSALS}`;
+/** One more report turned away on its day, up to the limit for that reason. */
+const REFUSE = `INSERT INTO refusals (day, why, n) VALUES (?, ?, 1) ON CONFLICT (day, why) DO UPDATE SET n = n + 1 WHERE n < ?`;
 
 /** What the daily clear-out deletes: reports past the days they're kept, then the counts no one asks anymore. */
 const CLEAR_OUT = [
@@ -217,7 +220,7 @@ export default {
     const { at, day } = momentOf(new Date());
     if (!env.NETWORK_KEY) {
       console.error("NETWORK_KEY isn't set: no report is kept until it is (wrangler secret put NETWORK_KEY)");
-      await refuse(env, day, "no_key");
+      await refuse(env, day, "no_key", MAX_KEY_REFUSALS);
       return refused(503, "no_key");
     }
     const kind = kindOf(report.problem);
@@ -285,9 +288,9 @@ function refused(code, why) {
   return new Response(null, { status: code, headers: { "X-Crosstune-Refused": why } });
 }
 
-/** Counts a report turned away on [day] for [why], up to [MAX_REFUSALS]. */
-async function refuse(env, day, why) {
-  await env.DB.prepare(REFUSE).bind(day, why).run();
+/** Counts a report turned away on [day] for [why], up to [limit]. */
+async function refuse(env, day, why, limit = MAX_REFUSALS) {
+  await env.DB.prepare(REFUSE).bind(day, why, limit).run();
 }
 
 /**

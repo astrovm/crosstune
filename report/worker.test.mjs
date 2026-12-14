@@ -1161,7 +1161,24 @@ test("without NETWORK_KEY nothing is kept, the log says why, and the refusal is 
   assert.deepEqual(refusals(e), { no_key: 1 });
 });
 
-test("refusals are counted up to 1000 a day for each reason, then cost no write", async () => {
+test("a missing network key is logged every time but costs at most 100 writes a day", async (t) => {
+  const e = { ...realEnv(), NETWORK_KEY: undefined };
+  const said = t.mock.method(console, "error", () => {});
+  e.db.exec("INSERT INTO refusals (day, why, n) VALUES (date('now'), 'no_key', 99)");
+  const before = changed(e);
+  for (let i = 0; i < 3; i++) {
+    const reply = await worker.fetch(from(anotherNetwork()), e);
+    assert.equal(reply.status, 503);
+    assert.equal(reply.headers.get("X-Crosstune-Refused"), "no_key");
+  }
+  assert.equal(said.mock.calls.length, 3);
+  assert.deepEqual(refusals(e), { no_key: 100 });
+  assert.equal(changed(e) - before, 1);
+  assert.equal(rows(e), 0);
+  e.db.close();
+});
+
+test("refusals at a report limit are counted up to 1000 a day for each reason, then cost no write", async () => {
   const e = realEnv();
   fill(e, 500);
   e.db.exec("INSERT INTO refusals (day, why, n) VALUES (date('now'), 'day_full:user', 998)");
@@ -1240,10 +1257,12 @@ test("a full day of 200-byte reports with ids, refusals and cleanup fits the D1 
   assert.equal(cleared, 3 * places + 3 + reasons.length); // the report, table bytes, network, then the old counts
   assert.equal(rows(e), 0);
   // SQLite total_changes() omits indexes. Budget a write to both indexes on each insert and delete, and
-  // every reason up to 1000, as in PR #955. With NETWORK_KEY set there can be no no_key refusals.
+  // each report limit up to 1000. A key outage can happen even on a day all the reports get through.
   const indexes = e.db.prepare("SELECT count(*) AS n FROM pragma_index_list('reports')").get().n;
-  const writes = kept + cleared + 2 * places * indexes + reasons.length * 1000;
-  assert.equal(writes, 76013);
+  const reportLimits = (reasons.length - 1) * 1000;
+  const outage = 100;
+  const writes = kept + cleared + 2 * places * indexes + reportLimits + outage;
+  assert.equal(writes, 75113);
   // Yesterday's clear-out kept reports exactly 180 days old. Today's can also take every report from
   // the following date if they came in before 04:17. The network counts still expire one date at a time.
   e.db.exec(`ROLLBACK TO clear;
@@ -1256,9 +1275,10 @@ test("a full day of 200-byte reports with ids, refusals and cleanup fits the D1 
   const clearedBoth = changed(e) - again;
   assert.equal(clearedBoth, cleared + 2 * places);
   assert.equal(rows(e), 0);
-  const withKey = kept + clearedBoth + 3 * places * indexes + (reasons.length - 1) * 1000;
+  const withKey = kept + clearedBoth + 3 * places * indexes + reportLimits;
   assert.equal(withKey, 99013);
-  assert.ok(withKey < 100000);
+  assert.equal(withKey + outage, 99113);
+  assert.ok(withKey + outage < 100000);
   e.db.close();
 });
 
