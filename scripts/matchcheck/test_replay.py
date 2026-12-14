@@ -13,7 +13,8 @@ import collect
 import replay
 
 # Lemon, as Apple's US store names it, and Japan's; with rows YouTube Music gave for "Lemon 米津玄師" (issue #1103).
-LEMON = {"title": "Lemon", "artist": "Kenshi Yonezu", "native": [{"store": "JP", "title": "Lemon", "artist": "米津玄師", "album": "Lemon - Single"}]}
+LEMON = {"id": 1, "title": "Lemon", "artist": "Kenshi Yonezu",
+         "native": [{"store": "JP", "trackId": 1, "title": "Lemon", "artist": "米津玄師", "album": "Lemon - Single"}]}
 SONG = {"id": "3NNhrqHZqlI", "name": "Lemon", "details": ["Kenshi Yonezu", "Lemon", "4:17"]}
 OWN_VIDEO = {"id": "SX_ViT4Ra7k", "name": "Lemon", "details": ["Kenshi Yonezu", "1B views", "4:35"]}
 LYRICS_VIDEO = {"id": "Kl5G4bAwpOg", "name": "Lemon - 米津玄師｜歌詞あり", "details": ["J -KARAOKE", "3.7M views", "4:20"]}
@@ -42,7 +43,7 @@ class RightIdsTest(unittest.TestCase):
         song = {"title": "Song", "artist": "ＡＣ／ＤＣ", "native": []}
         row = {"id": "row", "name": "Song", "details": ["AC/DC", "Studio", "4:00"]}
         self.assertEqual(["row"], replay.right_ids(song, [row], []))
-        self.assertEqual(["row"], replay.right_ids(dict(song, artist="Other", native=[dict(song, store="JP")]), [row], []))
+        self.assertEqual(["row"], replay.right_ids(dict(song, id=7, artist="Other", native=[dict(song, store="JP", trackId=7)]), [row], []))
         self.assertEqual(["row"], replay.right_ids(dict(song, artist="Ａ／Ｂ"), [dict(row, details=["B", "Studio", "4:00"])], []))
 
     def test_an_album_can_name_the_rows_recording_even_when_the_title_does_not(self):
@@ -197,6 +198,42 @@ class RightIdsTest(unittest.TestCase):
         self.assertNotEqual(collect.recording_key(us[0]), collect.recording_key(us[2]))
         self.assertNotEqual(collect.recording_key(us[0]), collect.recording_key(us[3]))
 
+    def test_only_the_requested_track_can_supply_a_regional_title_credit_or_version(self):
+        native = {"store": "JP", "trackId": 7, "title": "本物の歌", "artist": "歌手", "album": "ヒット"}
+        other = dict(native, trackId=8, title="偽の歌", artist="別人")
+        song = {"id": 7, "title": "Song", "artist": "Singer", "lengthMs": 180_000, "native": [
+            other, native, dict(other, store="KR", title="Song (Live)"), dict(other, store="TW", title="古い歌", trackId=None),
+        ]}
+        right = {"id": "right", "name": "本物の歌", "details": ["歌手", "Hits", "3:00"], "lengthMs": 180_000}
+        rows = [right, dict(right, id="title", name="偽の歌"), dict(right, id="old", name="古い歌"),
+                dict(right, id="credit", name="Song", details=["別人", "Hits", "3:00"]),
+                dict(right, id="version", name="Song (Live)")]
+        self.assertEqual(["right"], replay.right_ids(song, rows, []))
+        self.assertEqual(["right"], replay.right_ids(song, [], rows))
+        self.assertEqual(["right"], replay.right_ids(dict(song, native=list(reversed(song["native"]))), rows, []))
+        self.assertEqual(["right"], replay.right_ids(dict(song, native=[native, dict(other, trackId=7)]), rows, []))
+        korean = dict(native, store="KR", title="진짜 노래", artist="가수")
+        second = dict(right, id="second", name="진짜 노래", details=["가수", "Hits", "3:00"])
+        self.assertEqual(["right", "second"], replay.right_ids(dict(song, native=[native, korean]), [right, second], []))
+        self.assertEqual([], replay.right_ids(dict(song, id=None), rows, []))
+        legacy = {"title": "Song", "artist": "Singer", "native": [{"store": "JP", "title": "本物の歌", "artist": "歌手"}]}
+        self.assertEqual([], replay.right_ids(legacy, [right], []))
+
+    def test_a_matching_half_of_a_bilingual_title_cannot_hide_another_part(self):
+        song = {"id": 7, "title": "Song", "artist": "Singer", "native": []}
+        row = {"id": "right", "name": "本物の歌 - Song", "details": ["Singer", "Hits", "3:00"]}
+        for title in ("偽の歌 Pt.2 - Song", "Song — Part 2", "Song (Pt. 2)", "別の歌 Ｐａｒｔ２ – Song"):
+            other = dict(row, id="wrong", name=title)
+            self.assertEqual(["right"], replay.right_ids(song, [other, row], []), title)
+            self.assertEqual([], replay.right_ids(song, [], [other]), title)
+        part = dict(song, title="Song (Part 2)")
+        self.assertEqual(["right"], replay.right_ids(part, [dict(row, name="歌 Pt.2 - Song (Part 2)")], []))
+        self.assertEqual([], replay.right_ids(part, [dict(row, name="Song (Part 1)")], []))
+        self.assertEqual([], replay.right_ids(part, [row], []))
+        self.assertEqual(["right"], replay.right_ids(song, [dict(row, name="Apartment 2 - Song")], []))
+        named = dict(song, native=[{"store": "JP", "trackId": 7, "title": "歌 Pt.2", "artist": "歌手"}])
+        self.assertEqual(["right"], replay.right_ids(named, [dict(row, name="歌 Pt.2 - Song")], []))
+
     def test_a_fans_lyrics_video_is_wrong_where_the_song_is_there(self):
         self.assertEqual(["3NNhrqHZqlI", "SX_ViT4Ra7k"], replay.right_ids(LEMON, [SONG], [OWN_VIDEO, LYRICS_VIDEO]))
 
@@ -311,7 +348,7 @@ class RightIdsTest(unittest.TestCase):
     def test_only_a_result_named_as_the_links_own_title_says_the_credit_is_one_name(self):
         # As the matcher's first pass: a result named as a store names the song, "別", isn't one it reads as the song's
         # name, so it says nothing of the credit, and the "Ann" result the matcher opens stays right.
-        song = {"title": "Song", "artist": "Ann/Bea", "native": [{"store": "JP", "title": "別", "artist": "Ann/Bea"}]}
+        song = {"id": 7, "title": "Song", "artist": "Ann/Bea", "native": [{"store": "JP", "trackId": 7, "title": "別", "artist": "Ann/Bea"}]}
         ann = {"id": "ann00000000", "name": "Song", "details": ["Ann", "Album", "3:00"]}
         other = {"id": "betsu000000", "name": "別", "details": ["Ann/Bea", "Album", "3:00"]}
         self.assertEqual(["ann00000000", "betsu000000"], replay.right_ids(song, [ann, other], []))
@@ -668,7 +705,8 @@ class PrepareTest(unittest.TestCase):
 
     def test_regional_tracks_keep_their_ids_and_an_old_capture_cannot_prove_a_match(self):
         with tempfile.TemporaryDirectory() as out:
-            [legacy] = LEMON["native"]
+            legacy = dict(LEMON["native"][0])
+            del legacy["trackId"]
             native = [dict(legacy, trackId=8), dict(legacy, trackId=7, title="レモン"), dict(legacy, store="KR")]
             song = dict(LEMON, id=7, artistId=42, album="Lemon", lengthMs=255_000, editionsMs=[255_000, 260_000],
                         query="Lemon Kenshi Yonezu", native=native)

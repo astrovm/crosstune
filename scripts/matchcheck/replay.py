@@ -462,11 +462,24 @@ def as_long(row, song, tolerance):
     return not wanted or length is None or abs(length - wanted) <= tolerance
 
 
+def part_numbers(title):
+    """Both halves of a bilingual title can name the same part, as in "歌 Pt.2 - Song (Part 2)"."""
+    return set(re.findall(r"(?<![a-z0-9])(?:pt|part)\.?\s*(\d+)\b", analyze.composed(title)))
+
+
 def right_ids(song, results, videos):
     """The videoIds of the song results and videos that are the song: named so, and as long as its recording, as a
     1:35 TV edit is no 4:56 recording, whatever its name."""
-    native = {analyze.bare(n["title"]) for n in song["native"]} | {analyze.normalize(n["title"]) for n in song["native"]}
-    credits = [song["artist"], *(n["artist"] for n in song["native"])]
+    # A capture groups tracks by artist and duration. A lookup gives the first matching ID in each store.
+    regional = {}
+    for track in song["native"]:
+        if track.get("trackId") and track["trackId"] == song.get("id"):
+            regional.setdefault(track["store"], track)
+    titles = [song["title"], *(n["title"] for n in regional.values())]
+    names = {analyze.normalize(t) for t in titles}
+    bare = {analyze.bare(t) for t in titles}
+    credits = [song["artist"], *(n["artist"] for n in regional.values())]
+    numbers = [part_numbers(title) for title in titles]
     source_title = title_takes(song["title"])
     source_release = album_takes(song.get("album", ""), song["title"], song.get("artist", ""), release=True) - ({"studio"} if source_title else set())
     source_takes = (source_title | source_release) or {"studio"}
@@ -485,18 +498,13 @@ def right_ids(song, results, videos):
     def parts(row):
         return analyze.title_names(row["name"]) + [p for p in QUOTED.split(row["name"]) if p.strip()]
 
-    def titled(row):
-        # Named as the link's own title, in one of the names the row's title holds.
-        return any(analyze.normalize(n) == analyze.normalize(song["title"]) or analyze.bare(n) == analyze.bare(song["title"]) for n in parts(row))
-
     def named(row):
-        return titled(row) or any(analyze.bare(n) in native or analyze.normalize(n) in native for n in parts(row))
+        # Named as the link's own title, in one of the names the row's title holds.
+        return any(analyze.normalize(n) in names or analyze.bare(n) in bare for n in parts(row))
 
     def says_another(row):
         # What the song's names say together is no other version: "(シングルver.)" for "(Single Version)", as the matcher has it.
-        # The names the matcher is served: the first a store gave, as one lookup gives one.
-        titles = [song["title"]] + list({n["store"]: n["title"] for n in reversed(song["native"])}.values())
-        return analyze.says_another_version_of(row["name"], titles, song["artist"])
+        return part_numbers(row["name"]) not in numbers or analyze.says_another_version_of(row["name"], titles, song["artist"])
 
     # A result that is the song, credited to all of its artist, says the credit is one name, as the matcher reads it: then a
     # result by a part of it, "DC" for "AC/DC", is another's (Issue #1474). Only one the matcher would open says so: one
