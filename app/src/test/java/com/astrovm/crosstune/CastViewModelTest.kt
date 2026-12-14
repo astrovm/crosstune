@@ -781,22 +781,112 @@ class CastViewModelTest {
 
     @Test
     fun aQueuedCastOpeningExpiresOnPauseEvenWhenPlayFollowsIt() {
-        val service = MusicService.YOUTUBE_MUSIC
-        shadowOf(app.packageManager).installPackage(installedApp(service.packageName, "YouTube Music"))
-        prefs().edit().putString("default_target", service.name).commit()
-        fake.handler = { request -> FakeSpotify.html(request, """{"title":"Hush","author_name":"Band"}""") }
-        val model = model(null, FakeCast(), Phone.TV)
-        model.refreshSystemState()
-        model.setCanFloatOverApps(true)
-        val link = "https://music.youtube.com/watch?v=castDemo123"
-        model.castLoad(CastSong("Hush", "Band", link))
+        val model = loadingTv(null)
         until("queued the first opening") { model.uiState.canPlayResult && !model.uiState.playingResult }
         model.castCommand(CastCommand.Pause)
         model.castCommand(CastCommand.Play)
         val delivered = effects(model)
         until("queued a fresh opening") { delivered.any { it is Effect.Open } }
         idle()
-        assertEquals(link, delivered.filterIsInstance<Effect.Open>().single().url)
+        assertEquals("https://music.youtube.com/watch?v=castDemo123", delivered.filterIsInstance<Effect.Open>().single().url)
+    }
+
+    private fun loadingTv(playback: PlaybackSource?): MainViewModel {
+        val service = MusicService.YOUTUBE_MUSIC
+        shadowOf(app.packageManager).installPackage(installedApp(service.packageName, "YouTube Music"))
+        prefs().edit().putString("default_target", service.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, """{"title":"Hush","author_name":"Band"}""") }
+        val model = model(playback, FakeCast(), Phone.TV)
+        model.refreshSystemState()
+        model.setCanFloatOverApps(true)
+        model.castLoad(CastSong("Hush", "Band", "https://music.youtube.com/watch?v=castDemo123"))
+        return model
+    }
+
+    @Test
+    fun aPauseAloneDiscardsTheOpenWaitingForTheActivity() {
+        val model = loadingTv(null)
+        until("queued the opening") { model.uiState.canPlayResult && !model.uiState.playingResult }
+        model.castCommand(CastCommand.Pause)
+        val delivered = effects(model)
+        idle()
+        assertTrue(delivered.filterIsInstance<Effect.Open>().isEmpty())
+        model.castCommand(CastCommand.Play)
+        until("opened on request") { delivered.any { it is Effect.Open } }
+    }
+
+    @Test
+    fun aDeliveredOpeningIsNotRepeatedBeforeTheAppCanReportPlayback() {
+        val model = loadingTv(null)
+        val delivered = effects(model)
+        until("delivered the opening") { delivered.any { it is Effect.Open } }
+        model.castCommand(CastCommand.Pause)
+        model.castCommand(CastCommand.Play)
+        idle()
+        assertEquals(1, delivered.filterIsInstance<Effect.Open>().size)
+    }
+
+    @Test
+    fun aNewLoadOfTheSameSongDoesNotInheritAnEarlierPause() {
+        val playback = FakePlayback().apply { access = true }
+        val model = loadingTv(playback)
+        until("first request") { playback.songsAsked.size == 1 }
+        model.castCommand(CastCommand.Pause)
+        model.castLoad(CastSong("Hush", "Band", "https://music.youtube.com/watch?v=castDemo123"))
+        until("second request") { playback.songsAsked.size == 2 }
+        playback.playing.value = following().copy(app = "YouTube Music", appPackage = MusicService.YOUTUBE_MUSIC.packageName)
+        until("playing again") { model.castTv?.playing == true }
+        assertTrue(playback.plays.isEmpty())
+    }
+
+    @Test
+    fun aPausedFirstClockAndALaterLocalPlayNeedNoOtherPause() {
+        val playback = FakePlayback().apply { access = true }
+        val model = loadingTv(playback)
+        until("asking for the song") { playback.songsAsked.size == 1 }
+        model.castCommand(CastCommand.Pause)
+        val clock = following(false).copy(app = "YouTube Music", appPackage = MusicService.YOUTUBE_MUSIC.packageName)
+        playback.playing.value = clock
+        until("first report") { model.uiState.player?.following != null }
+        playback.playing.value = clock.copy(clock = clock.clock.copy(playing = true))
+        until("played locally") { model.castTv?.playing == true }
+        assertTrue(playback.plays.isEmpty())
+    }
+
+    @Test
+    fun aPauseAsTheRequestedSongStartsReachesTheAppOnceItCanPause() = lateClock(background = true, playAgain = false)
+
+    @Test
+    fun aPauseAfterOpeningTheSongReachesTheAppOnceItCanPause() = lateClock(background = false, playAgain = false)
+
+    @Test
+    fun playingAgainBeforeTheClockArrivesDoesNotStartTheSongTwice() = lateClock(background = true, playAgain = true)
+
+    @Test
+    fun playingAgainAfterTheAppOpensDoesNotOpenItTwice() = lateClock(background = false, playAgain = true)
+
+    private fun lateClock(background: Boolean, playAgain: Boolean) {
+        val playback = FakePlayback().apply {
+            access = true
+            startsInBackground = background
+        }
+        val model = loadingTv(playback)
+        until("the app was asked to play") { playback.songsAsked.isNotEmpty() || playback.opened.isNotEmpty() }
+        assertNotNull(model.uiState.player)
+        assertNull(model.uiState.player?.following)
+        model.castCommand(CastCommand.Pause)
+        model.castCommand(CastCommand.Pause)
+        if (playAgain) model.castCommand(CastCommand.Play)
+        idle()
+        assertFalse(model.uiState.playingResult)
+        assertEquals(1, playback.songsAsked.size + playback.opened.size)
+        val clock = following().copy(app = "YouTube Music", appPackage = MusicService.YOUTUBE_MUSIC.packageName)
+        playback.playing.value = clock
+        idle()
+        if (playAgain) assertTrue(playback.plays.isEmpty()) else assertEquals(listOf(false), playback.plays.toList())
+        playback.playing.value = clock.copy(clock = clock.clock.copy(positionMs = 2000L))
+        idle()
+        assertEquals(if (playAgain) 0 else 1, playback.plays.size)
     }
 
     @Test
