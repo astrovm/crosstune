@@ -944,12 +944,16 @@ class LyricsFinderTest {
             val own = """{"results":[{"trackId":300,"trackName":"Song (Shamisen Cover)","artistName":"Trio"}]}"""
             when {
                 request.url.queryParameter("term") == "Song (Shamisen Cover) Trio" -> FakeSpotify.html(request, own)
+                request.url.queryParameter("term") == "Song Trio" -> FakeSpotify.html(request, own.replace(" (Shamisen Cover)", ""))
                 request.url.queryParameter("term") == "Song" -> FakeSpotify.html(request, """{"results":[$songs]}""")
                 request.url.toString() == "${LyricsFinder.APPLE_MUSIC_SONG_URL}300" -> FakeSpotify.html(request, ownCredits)
                 request.url.toString() == "${LyricsFinder.APPLE_MUSIC_SONG_URL}100" -> FakeSpotify.html(request, """{"name":"First Writer","roleNames":["Songwriter"]}""")
                 else -> lrclib(request)
             }
         }
+        // With the same five to two split but no cover label, even a shared writer could mean a different song.
+        assertEquals(Lyrics.None, found(cover.copy(title = "Song")))
+        assertTrue(fake.requestedUrls.none { it.startsWith(LyricsFinder.APPLE_MUSIC_SONG_URL) })
         assertEquals(Lyrics.Found("La la la", source = "lrclib, the original's"), found(cover))
         // Written by others, it covers someone else's song of that name.
         ownCredits = """{"name":"Another Writer","roleNames":["Songwriter"]}"""
