@@ -231,6 +231,9 @@ class AppleAlbumTest {
         assertEquals(found(MusicService.DEEZER, THREE), match(single.copy(explicit = null), source))
         fake.requestedUrls.clear()
         overrides["apple-$SECOND"] = """{"results":[]}"""
+        // A link without a storefront looks in the US, just like an explicit US link.
+        assertEquals(found(MusicService.DEEZER, TWO), match(single, source.copy(region = "us")))
+        assertEquals(emptyList<String>(), lookups().map { it.queryParameter("country") })
         assertEquals(found(MusicService.DEEZER, THREE), match(single, source.copy(region = "ar")))
         assertEquals(listOf("ar", "ar"), lookups().map { it.queryParameter("country") })
         assertEquals(found(MusicService.DEEZER, TWO), match(single, source))
