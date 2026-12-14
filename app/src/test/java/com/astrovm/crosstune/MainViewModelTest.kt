@@ -5774,6 +5774,50 @@ class MainViewModelTest {
     }
 
     @Test
+    fun theLyricsButtonsLeaveAPositionHeardWithNoPlayerAlone() {
+        fake.handler = { request -> FakeSpotify.html(request, if (request.url.host == "lrclib.net") timed else "") }
+        val finder = LyricsFinder(fake.inlineClient(), "test", Dispatchers.Unconfined, busyPauseMs = 0, matching = Dispatchers.Unconfined)
+        val model = model(lyricsFinder = finder, listener = ScriptedEars(heardNow(), heardNow()))
+        model.listen(lyrics = true)
+        until("following the song heard") { model.uiState.following != null }
+        val heard = checkNotNull(model.uiState.following)
+        assertTrue(heard.clock.playing)
+        assertNull(heard.app)
+        model.playPause()
+        model.seekLyrics(20_000)
+        idle()
+        assertEquals(heard, model.uiState.following)
+    }
+
+    @Test
+    fun theLyricsButtonsWaitForAnAppEvenWhenTheMicrophoneKnowsThePosition() {
+        val playback = FakePlayback()
+        val model = lyricsModel(playback, app = null, listener = ScriptedEars(heardNow()))
+        assertNull(model.uiState.following)
+        model.playPause()
+        model.listenAlong()
+        idle()
+        val heard = checkNotNull(model.uiState.following)
+        assertNull(heard.app)
+        assertTrue(heard.clock.playing)
+        model.playPause()
+        model.seekLyrics(20_000)
+        assertTrue(playback.plays.isEmpty())
+        assertTrue(playback.seeks.isEmpty())
+        // The session can resume before it tells us where to seek in the new song.
+        playback.playing.value = following(playing = false).copy(timingKnown = false, session = 42)
+        idle()
+        assertFalse(checkNotNull(model.uiState.following).timingKnown)
+        model.seekLyrics(20_000)
+        model.playPause()
+        idle()
+        assertTrue(playback.seeks.isEmpty())
+        assertEquals(listOf(true), playback.plays)
+        assertEquals(listOf("com.spotify"), playback.playedApps)
+        assertEquals(listOf(42), playback.playedSessions)
+    }
+
+    @Test
     fun repeatingAnotherLineStopsRepeatingTheOneBefore() {
         val playback = FakePlayback()
         val model = lyricsModel(playback)

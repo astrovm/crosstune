@@ -5536,12 +5536,20 @@ internal class MainViewModel(
         uiState = uiState.copy(theme = theme)
     }
 
-    /** Moves the music app playing the song to a line of its words. */
-    fun seekLyrics(positionMs: Long) {
+    /** The words can follow a song heard through the microphone even with no player to ask. */
+    private fun withLyricsPlayback(action: (PlaybackSource, MusicMetadata, Following) -> Unit) {
         val song = uiState.lyricsFor ?: return
-        if (uiState.following?.let { it.canSeek && it.timingKnown } != true) return
-        playback?.seekTo(song, inApp(positionMs))
-        movedOn(uiState.following?.appPackage)
+        val following = uiState.following ?: return
+        val source = playback ?: return
+        action(source, song, following)
+    }
+
+    /** Moves the music app playing the song to a line of its words. */
+    fun seekLyrics(positionMs: Long) = withLyricsPlayback { source, song, app ->
+        if (app.canSeek && app.timingKnown) {
+            source.seekTo(song, inApp(positionMs))
+            movedOn(app.appPackage)
+        }
     }
 
     /**
@@ -5575,10 +5583,8 @@ internal class MainViewModel(
      * Plays or pauses the song in the music app the words follow: that app's session, as the player and the bar ask it, rather than
      * any app with the song, which may be another, or a session of the same app that isn't the one playing (Issue #1522).
      */
-    fun playPause() {
-        val song = uiState.lyricsFor ?: return
-        val app = uiState.following?.takeIf { it.app != null } ?: return
-        playback?.playPause(song, !app.clock.playing, app.appPackage, app.session)
+    fun playPause() = withLyricsPlayback { source, song, app ->
+        if (app.app != null) source.playPause(song, !app.clock.playing, app.appPackage, app.session)
     }
 
     /** All the words [deltaMs] later in the song (earlier, when it's negative), for a song heard a little off. */
