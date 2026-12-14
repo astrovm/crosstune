@@ -1613,6 +1613,40 @@ class ExactMatcherTest {
         }
     }
 
+    /** The same recording label in another spelling is evidence. The picker cannot supply a missing label. */
+    @Test
+    fun aDiscoTitleKeepsItsRecordingEvenWhenThePickerWouldTakeTheFirstAnswer() = runBlocking {
+        fun row(label: String, id: String, artist: String = "Band", time: String = "7:27") =
+            youTubeMusicRow(label, "$artist • Album • $time", videoId = id)
+        val mix = row("Song (Disco Mix)", "mix00000000")
+        val version = row("Song (Disco Version)", "version0000")
+        val live = row("Song (Live)", "live0000000")
+        val plain = row("Song", "plain000000")
+        val japanese = row("Song (ディスコ版)", "japan000000")
+        for (length in listOf(447_000L, null)) {
+            val song = MusicMetadata("Song (Disco Version)", "Band", lengthMs = length)
+            suspend fun find(vararg songs: String, asked: Boolean = false, videos: List<String> = emptyList()): String? {
+                namesAndTabs(songs = songs.toList(), videos = videos)
+                val picker = ExactMatcher(fake.client(), "US", pick = { _, choices, _ ->
+                    if (asked) choices.indexOfFirst { it.isNotBlank() } else null
+                })
+                return picker.find(MusicService.YOUTUBE_MUSIC, song)
+            }
+            assertNull(find(live, asked = true))
+            assertNull(find(plain))
+            assertNull(find(plain, asked = true))
+            assertNull(find(videos = listOf(youTubeMusicRow("Band - Song (Live)", "Band • 1K views • 7:27", videoId = "live0000000")), asked = true))
+            assertEquals("https://music.youtube.com/watch?v=mix00000000", find(mix))
+            assertEquals("https://music.youtube.com/watch?v=japan000000", find(japanese))
+            assertEquals("https://music.youtube.com/watch?v=mix00000000", find(plain, mix))
+            assertEquals("https://music.youtube.com/watch?v=version0000", find(mix, version))
+            assertNull(find(row("Other (Disco Mix)", "other000000")))
+            assertNull(find(row("Song (Disco Mix)", "other000000", artist = "Other Band")))
+            assertNull(find(row("Song (Live) (Disco Mix)", "other000000")))
+            assertNull(find(row("Song (Club Mix)", "other000000")))
+        }
+    }
+
     @Test
     fun aLocalizedCreditOnlyProvesTheSameSongId() {
         val song = MusicMetadata("Lemon", "米津玄師", lengthMs = 256_000)
