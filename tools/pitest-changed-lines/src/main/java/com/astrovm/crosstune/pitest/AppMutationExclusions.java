@@ -330,7 +330,7 @@ final class AppMutationExclusions {
         place("SungTiming.kt", "SungTiming", "distinctWordStarts$app", 452, "pieces.filter { it.text == word.text && it.text.length > 1 &", "c648af6c954a"),
         place("SungTiming.kt", "SungTiming", "found", 466, "for (i in 1..n) for (j in 1..m) {", "46d29b2ff7a9"),
         place("SungTiming.kt", "SungTiming", "foundAgainInstead", 225, "other.heardAgain && if (other.line == placed.line) elsewhere", "0fc2e05dd2fe"),
-        place("SungTiming.kt", "SungTiming", "likeness", 659, 662, "for (i in 1..heard.length) {", "for (j in 1..written.length) {", "5dfff7bfd99c"),
+        place("SungTiming.kt", "SungTiming", "likeness", 667, 670, "for (i in 1..heard.length) {", "for (j in 1..written.length) {", "5dfff7bfd99c"),
         place("SungTiming.kt", "SungTiming", "starting", 269, 274, "for (line in lines - 2 downTo 0) {", "if (sorted[k].line >= line) continue", "ab3dbbede3e5"),
         place("SungTiming.kt", "SungTiming", "traced", 515, 516, "abs(best[i][j] - best[i - 1][j - 1] - score[i - 1][j - 1]) <", "abs(best[i][j] - best[i - 1][j] + SKIP_HEARD) < 1e-9 -> i--", "653121cdf818"),
         place("SungTiming.kt", "SungTiming$ChainScores", "better", 371, "a >= 0 && (b < 0 || weights[a] > weights[b] || weights[a] ==", "be347e516493"),
@@ -630,7 +630,7 @@ final class AppMutationExclusions {
                 // With one word heard or written no two pairs line up, and a line needs two, so found's loops may skip it.
                 case "found" -> line == 466;
                 // Words likeness compares have two letters at least.
-                case "likeness" -> line == 659 || line == 662;
+                case "likeness" -> line == 667 || line == 670;
                 // Another line than this one is before it or after it, never at it.
                 case "foundAgainInstead" -> line == 225 && index == 84;
                 // A pass at line -1 finds nothing there, and every candidate is past it. A candidate's place at its own

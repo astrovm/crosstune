@@ -616,8 +616,18 @@ internal object SungTiming {
         var told = false
         var rest: Long? = null
         var previousLetterMs: Long? = null
-        val sections = mutableListOf<List<HeardPiece>>()
+        val sections = mutableListOf<MutableList<HeardPiece>>()
         var section = mutableListOf<HeardPiece>()
+        var afterShortCue = false
+        fun finishSection() {
+            // A match can skip words next to a cue. Check the whole phrase on each side
+            // so only words with their own times can bridge a short rest.
+            if (afterShortCue && separatelyTimed(section) && separatelyTimed(sections.last())) {
+                sections.last().addAll(section)
+            } else {
+                sections += section
+            }
+        }
         words.forEachIndexed { index, (text, ms) ->
             val sound = told || text.startsWith('[') || text.startsWith('(')
             told = sound && !text.endsWith(']') && !text.endsWith(')')
@@ -635,21 +645,19 @@ internal object SungTiming {
             previousLetterMs = heard.firstOrNull()?.letterMs
             if (heard.isEmpty()) return@forEachIndexed
             val since = rest
-            if (since != null && section.isNotEmpty() && breaksLine(section.last(), heard.first(), ms - since)) {
-                sections += section
+            if (since != null && section.isNotEmpty()) {
+                finishSection()
                 section = mutableListOf()
+                afterShortCue = ms - since < MUSIC_BREAK_MS
             }
             rest = null
             section.addAll(heard)
         }
-        if (section.isNotEmpty()) sections += section
+        if (section.isNotEmpty()) finishSection()
         return sections
     }
 
-    // Only separately timed words can span a short cue. Never join two phrases whose syllable
-    // times we guessed, or borrow the start of a phrase from before an instrumental break.
-    private fun breaksLine(before: HeardPiece, after: HeardPiece, restMs: Long) =
-        before.letterMs != null || after.letterMs != null || restMs >= MUSIC_BREAK_MS
+    private fun separatelyTimed(phrase: List<HeardPiece>) = phrase.none { it.letterMs != null }
 
     /** How alike a word heard and one written sound: 1 the same, 0 nothing alike, by the letters one needs changed to make the other. */
     private fun likeness(heard: String, written: String): Double {
