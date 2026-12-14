@@ -79,8 +79,8 @@ final class AppMutationExclusions {
         place("AndroidPictures.kt", "ComposableSingletons$AndroidPicturesKt", "lambda__1093355589$lambda$0", 172, "Box(contentAlignment = Alignment.Center) { AppLogo(size = 20", "7e23ff3a2ca4"),
         place("AndroidPictures.kt", "ComposableSingletons$AndroidPicturesKt", "lambda__1704756082$lambda$0", 277, "leading = { AndroidAppIcon() }", "8b007b019ac9"),
         place("BorrowedTimings.kt", "BorrowedTimings", "timeAt", 110, 113, "val after = anchors.indexOfFirst { it.first > at }", "after < 0 -> (lastTime + (at - lastAt) * perLetter).toLong()", "377194ee4b69"),
-        place("CardTypesPanel.kt", "ComposableSingletons$CardTypesPanelKt", "lambda__329694060$lambda$0", 173, "Box(Modifier.size(40.dp), contentAlignment = Alignment.Cente", "e71a9802bfff"),
-        place("CardTypesPanel.kt", "ComposableSingletons$CardTypesPanelKt", "lambda__2123388960$lambda$0", 167, 168, "AppIcon(R.drawable.ic_edit, contentDescription = null, modif", "Spacer(Modifier.width(8.dp))", "79c26755ff03"),
+        place("CardTypesPanel.kt", "ComposableSingletons$CardTypesPanelKt", "lambda_1469252700$lambda$0", 173, "Box(Modifier.size(40.dp), contentAlignment = Alignment.Cente", "e71a9802bfff"),
+        place("CardTypesPanel.kt", "ComposableSingletons$CardTypesPanelKt", "lambda__1234963824$lambda$0", 167, 168, "AppIcon(R.drawable.ic_edit, contentDescription = null, modif", "Spacer(Modifier.width(8.dp))", "79c26755ff03"),
         place("ChatGptSignInService.kt", "ChatGptSignInService$Companion", "stop", 39, "fun stop(context: Context) = context.stopService(Intent(cont", "4e7587410019"),
         place("Choices.kt", "ChoicesKt", "PackageIcon-rAjV9yQ", 53, 59, "internal fun PackageIcon(packageName: String, size: Dp = 32.", "}", "81d44c90d973"),
         place("Choices.kt", "ChoicesKt", "appsToStop", 72, "val known = seen.split(',').filter { it.isNotEmpty() }", "3b060e8b48d1"),
@@ -849,7 +849,7 @@ final class AppMutationExclusions {
     private static boolean cardKindDecoration(String owner, String method, String change) {
         // The glyphs beside Fix reading and New kind, and the space after the first. Their words and taps stay in scope.
         return owner.equals("com/astrovm/crosstune/ComposableSingletons$CardTypesPanelKt") &&
-            (method.equals("lambda__2123388960$lambda$0") || method.equals("lambda__329694060$lambda$0")) &&
+            (method.equals("lambda__1234963824$lambda$0") || method.equals("lambda_1469252700$lambda$0")) &&
             (appIcon(change) || change.equals(CALL + "androidx/compose/foundation/layout/SpacerKt::Spacer"));
     }
 
