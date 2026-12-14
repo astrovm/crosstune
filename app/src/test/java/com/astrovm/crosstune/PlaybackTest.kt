@@ -1081,6 +1081,45 @@ class PlaybackTest {
     }
 
     @Test
+    fun aQueueRenumberingShowsASeekAsSoonAsTheActiveItemNamesTheSameRecording() {
+        allow()
+        sounding()
+        val track = "spotify:track:original"
+        val music = player("com.spotify.music", "Spotify", song.title, song.artist, art = mapOf(MediaMetadata.METADATA_KEY_MEDIA_ID to track))
+        fun state(id: Long, position: Long) = PlaybackState.Builder()
+            .setState(PlaybackState.STATE_PLAYING, position, 1f, NOW)
+            .setActiveQueueItemId(id).setActions(PlaybackState.ACTION_SEEK_TO).build()
+        fun item(id: Long, mediaId: String?) =
+            MediaSession.QueueItem(MediaDescription.Builder().setMediaId(mediaId).setTitle(song.title).build(), id)
+        shadowOf(music).setPlaybackState(state(5, 42_000))
+        shadowOf(sessions).addController(music)
+        val seen = offered()
+        val following = followed()
+        fun report(position: Long, vararg queue: MediaSession.QueueItem) {
+            queues[music.packageName] = queue.toList()
+            shadowOf(music).setPlaybackState(state(4, position))
+            shadowOf(music).executeOnPlaybackStateChanged(music.playbackState)
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        // The queue still names item 5, or the next item is another recording with the same title.
+        report(0, item(5, track))
+        assertEquals(42_000L, seen.last()?.offsetMs)
+        report(100, item(4, "spotify:track:another"))
+        assertEquals(42_000L, following.last()?.clock?.positionMs)
+        report(200, item(4, null))
+        assertEquals(42_000L, seen.last()?.offsetMs)
+        // The same recording twice could be the next item starting, not a seek.
+        report(300, item(5, track), item(4, track))
+        assertEquals(42_000L, following.last()?.clock?.positionMs)
+        report(120_000, item(4, track), item(6, "spotify:track:next"))
+        assertEquals(120_000L, seen.last()?.offsetMs)
+        assertEquals(120_000L, following.last()?.clock?.positionMs)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_500))
+        assertEquals(120_000L, following.last()?.clock?.positionMs)
+    }
+
+    @Test
     fun youtubeMusicMetadataArrivingAfterItsNewQueueIdRestoresTheClock() {
         allow()
         sounding()
