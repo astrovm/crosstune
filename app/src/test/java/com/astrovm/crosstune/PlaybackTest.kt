@@ -5957,6 +5957,7 @@ class PlaybackTest {
     }
 
     @Test
+    @Config(shadows = [AppAsked::class])
     fun theSleepTimerWaitsForTheNextRadioSongEvenWhenTheStreamHasOutlastedTheRecording() {
         allow()
         sounding()
