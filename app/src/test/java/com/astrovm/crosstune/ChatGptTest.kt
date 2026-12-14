@@ -1370,6 +1370,23 @@ class ChatGptTest {
     }
 
     @Test
+    fun keepingASongOfflineAlsoKeepsAnAlreadyCachedRestoration() {
+        val chat = signedIn()
+        val kept = File(folder.root, "kept.json")
+        fun openTutor(cache: String) = ChatGptTutor(chat, LookupCache(File(folder.root, cache), Dispatchers.Unconfined, pinnedFile = kept))
+        val tutor = openTutor("answers.json")
+        val lines = listOf("kimi")
+        answering("""["君"]""")
+        assertEquals(listOf("君"), runBlocking { tutor.fromRomaji(aSong, lines) })
+        assertEquals(listOf("君"), runBlocking(Pinning("song")) { tutor.fromRomaji(aSong, lines) })
+
+        // Restart offline after Android has cleared the ordinary cache.
+        openAi.reply = { throw IOException("offline") }
+        assertEquals(listOf("君"), runBlocking { openTutor("empty.json").fromRomaji(aSong, lines) })
+        assertEquals(1, openAi.asked.size)
+    }
+
+    @Test
     fun lineBreaksAroundAWholeRestoredVerseAreTrimmed() {
         val tutor = tutor()
         answering(JSONArray(listOf(" \r\n君\n", "\n歌\r\n ")).toString())
