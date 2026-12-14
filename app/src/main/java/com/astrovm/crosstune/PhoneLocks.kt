@@ -23,20 +23,26 @@ internal class PhoneLocks private constructor(context: Context) {
     init {
         // A TV has no lock screen. Keep its existing check for whether it is in use.
         if (!context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)) {
-            val events = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
+            val lockEvents = IntentFilter(Intent.ACTION_SCREEN_OFF).apply {
                 // Dismissing the lock screen can be the only sign of a lock while the screen stayed on.
                 addAction(Intent.ACTION_USER_PRESENT)
-                addAction(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS)
             }
-            val receiver = object : BroadcastReceiver() {
+            // Only Android can send these. System UI need not have Crosstune's private permission.
+            context.registerReceiver(object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
-                    if (intent.action == FloatingLyricsService.CLOSE_SYSTEM_DIALOGS &&
-                        intent.getStringExtra(FloatingLyricsService.CLOSE_REASON) !in FloatingLyricsService.LEFT_THE_APP
-                    ) return
                     versions.incrementAndGet()
                 }
+            }, lockEvents)
+            // On older phones other apps can also ask to close system dialogs.
+            val leftTheApp = object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.getStringExtra(FloatingLyricsService.CLOSE_REASON) in FloatingLyricsService.LEFT_THE_APP) {
+                        versions.incrementAndGet()
+                    }
+                }
             }
-            ContextCompat.registerReceiver(context, receiver, events, ContextCompat.RECEIVER_NOT_EXPORTED)
+            val dialogs = IntentFilter(FloatingLyricsService.CLOSE_SYSTEM_DIALOGS)
+            ContextCompat.registerReceiver(context, leftTheApp, dialogs, ContextCompat.RECEIVER_NOT_EXPORTED)
         }
     }
 
