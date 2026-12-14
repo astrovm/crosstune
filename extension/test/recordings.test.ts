@@ -202,6 +202,10 @@ test("a version in East Asian brackets after the guest still names the recording
     });
     assert.equal(withoutEditionTag(title), `Song${tag}`);
   }
+  assert.equal(withoutEditionTag("Song ft. Rae【2019 Remaster】"), "Song");
+  assert.equal(withoutEditionTag("Song【feat. Rae】〔Live〕"), "Song〔Live〕");
+  assert.equal(withoutEditionTag("Song（ｆｔ． Rae）【Live】 — 2019 Remaster"), "Song【Live】");
+  assert.equal(withoutEditionTag("Song〔Live; 2019 Remaster〕"), "Song〔Live; 2019 Remaster〕");
 });
 
 const spotify = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
