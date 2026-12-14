@@ -221,6 +221,18 @@ class SungWordsTest {
     }
 
     @Test
+    fun aPhraseOnEitherSideOfTheMusicCannotSupplyHalfALineEach() {
+        val lines = listOf(
+            LyricLine(1_000, "春あいうえ"), LyricLine(2_400, "夏かきくけ"), LyricLine(3_800, "間"),
+            LyricLine(8_800, "秋さしすせ"), LyricLine(10_200, "冬")
+        )
+        // The only matches for the second line are か before the rest and け after it.
+        val sung = Sung(0, listOf(HeardWord("らあいうえりかぬ", 2_400), HeardWord("[Music]", 4_640), HeardWord("ぬけるさしすせ", 9_640)))
+        assertNull(SungAlignment.shiftMs(sung, fromTheStart, lines))
+        assertFalse(1 in SungAlignment.linesMs(sung, fromTheStart, lines, 1_112L))
+    }
+
+    @Test
     fun thePhraseMustAgreeWithTheShiftWhereItReachesTheNextLine() {
         val first = HeardWord("らあいうえりかきくけ", SungAlignment.HEARD_LATE_MS)
         val sung = Sung(0, listOf(first, HeardWord("るさしすせ", first.atMs + 2_800)))

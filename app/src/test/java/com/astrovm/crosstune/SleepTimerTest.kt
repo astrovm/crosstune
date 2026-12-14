@@ -165,6 +165,22 @@ class SleepTimerTest {
     }
 
     @Test
+    fun whenAStationChangesSongTheTimerPausesThatSessionEvenIfAnotherPlaysTheSameSong() {
+        plays(10_000)
+        timer.afterSong(song)
+        val next = MusicMetadata("Next song", "Band")
+        // The radio can have two streams. The one that just named the song comes first in whatPlays.
+        phone.onThePhone = Heard.Song(next, null, app = "com.ilv.vradio", session = 42)
+        phone.playing.value = null
+        passes(0)
+        assertEquals(listOf(false), phone.plays)
+        assertEquals(listOf(next), phone.playedSongs)
+        assertEquals(listOf("com.ilv.vradio"), phone.playedApps)
+        assertEquals(listOf(42), phone.playedSessions)
+        assertNull(timer.set.value)
+    }
+
+    @Test
     fun afterSoManyMinutesAnAdIsPausedInItsApp() {
         // Spotify's free plan plays an ad between songs: no song to pause by name, so its app is paused.
         phone.playsAd = "com.spotify.music"
