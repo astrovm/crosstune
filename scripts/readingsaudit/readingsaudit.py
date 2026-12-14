@@ -318,6 +318,11 @@ def reading_meanings(words):
                 if not senses:
                     continue
                 glosses = list(dict.fromkeys(s["gloss"][0]["text"] for s in senses[:MEANING_SENSES]))
+                # Asked alone, these nouns came back as verbs: 店 became "almacenar" in Spanish.
+                # A second gloss already gives context. Keep verbs and uncountable nouns as written.
+                if (len(glosses) == 1 and glosses[0] in {"chill", "sign", "store"}
+                        and {"n", "n-suf"}.intersection(senses[0].get("partOfSpeech", []))):
+                    glosses[0] = "a " + glosses[0]
                 key = (written, hiragana(kana["text"]))
                 common = bool(kanji.get("common") and kana.get("common"))
                 if key not in best or (not common, order) < (not best[key][0], best[key][1]):
@@ -336,7 +341,8 @@ def meanings_header(date, version):
             f"# through jmdict-simplified {version}. Licensed under CC BY-SA 4.0, {CC_BY_SA_URL}",
             f"# as the Group's licence asks, {EDRDG_LICENCE_URL}",
             "# Changed: only written forms with two or more common readings that are different words, each reading with",
-            f"# the first gloss of each of its first {MEANING_SENSES} senses, tab-separated. For a word's meaning by the reading shown.",
+            f"# the first gloss of each of its first {MEANING_SENSES} senses, tab-separated. A few lone nouns have an added",
+            "# article to keep a translator from reading them as verbs. For a word's meaning by the reading shown.",
             "# Made by scripts/readingsaudit/readingsaudit.py oldkana."]
 
 
