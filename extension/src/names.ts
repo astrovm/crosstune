@@ -30,10 +30,10 @@ const TIE_IN = String.raw`主[題题][曲歌]|挿入歌|插曲|片[頭头尾]曲
 /**
  * A letter of a tag: none of a bracket, nor the dash before another part of the name. An em dash, or a run
  * of them as Chinese writes a dash, sets a part apart however it's spaced, "Song—Remastered 2011", as the
- * app reads an edition. One right after the spaces that start the tag is a letter of it, "（ — 2011 Remaster",
- * as the app reads it once those spaces are read.
+ * app reads an edition. One right after the bracket or the spaces that start the tag is a letter of it,
+ * "（—2011 Remaster" or "（ — 2011 Remaster", as the app reads it once those spaces are read.
  */
-const IN_TAG = String.raw`(?:(?!\s[-–]\s|\s—|(?<!\s)—)[^()（）\[\]［］【】〔〕])`;
+const IN_TAG = String.raw`(?:(?!\s[-–]\s|\s—|(?<![\s(（\[［【〔])—)[^()（）\[\]［］【】〔〕])`;
 
 /**
  * A trailing tag that names no other recording: "Remastered 2012" and "Mono" anywhere in it, a
@@ -370,28 +370,28 @@ export function words(title: string): Set<string> {
  * or an edition, "Song ft. X（Remix）", as the app reads it.
  */
 export function withoutFeaturing(title: string, keepSubtitle = true): string {
-  return withoutGuestsIn(title, keepSubtitle, true);
+  return withoutGuestsIn(title, keepSubtitle, "guestNames");
 }
 
-/** [title] without its guests; with [guestNames], wide brackets read as the app's guest reader reads them. */
-function withoutGuestsIn(title: string, keepSubtitle: boolean, guestNames: boolean): string {
-  // Styled letters can occupy two positions in the title. Keep the original offsets of the words we read.
-  const starts: number[] = [];
-  const letters = title.replace(/(?![a-z])[\p{L}．]/giu, (letter, at: number) => {
-    const plain = narrowLetter(letter);
-    if (plain.length < letter.length) starts.push(at - starts.length);
-    return plain;
-  });
-  const read = guestNames && /[（［）］]/.test(letters) ? guestBracketsOnly(letters) : letters;
-  let extra = 0;
-  function original(at: number) {
-    while ((starts[extra] ?? Infinity) < at) extra++;
-    return at + extra;
-  }
+/**
+ * How [withoutGuestsIn] reads a guest's marker and brackets: in plain letters, with wide brackets as the app's guest
+ * reader reads them; in plain letters, "ｆｔ．" as "ft."; or as written, so a marker is one only in plain letters.
+ */
+type GuestReading = "guestNames" | "plain" | "written";
+
+/** [title] without its guests, read as [reading] says. */
+function withoutGuestsIn(title: string, keepSubtitle: boolean, reading: GuestReading): string {
+  // Read in plain letters even as written, so "ftＡ" is no marker, as a phone's word edge reads it.
+  const { letters, original, notPlain } = plainLetters(title);
+  const read = reading === "guestNames" && /[（［）］]/.test(letters) ? guestBracketsOnly(letters) : letters;
   let kept = "";
   let from = 0;
   featuring.lastIndex = 0;
   for (let match = featuring.exec(read); match !== null; match = featuring.exec(read)) {
+    if (reading === "written" && markedOtherwise(read, match.index + match[0].search(/f/i), notPlain)) {
+      featuring.lastIndex = match.index + 1;
+      continue;
+    }
     kept += title.slice(from, original(match.index));
     const guest = str(match[1]);
     const dash = /\s+[-–—－]\s/u.exec(guest);
@@ -406,6 +406,62 @@ function withoutGuestsIn(title: string, keepSubtitle: boolean, guestNames: boole
     featuring.lastIndex = end;
   }
   return kept + title.slice(from);
+}
+
+/** A letter that isn't a plain one, "𝐟", "ｆ" or "é", and the wide full stop, "．". */
+const NOT_PLAIN = /(?![a-z])[\p{L}．]/giu;
+
+interface PlainLetters {
+  letters: string;
+  /** Where in the title a place of [letters] is, asked from the start on: styled letters can take two places in it. */
+  original: (at: number) => number;
+  /** The places of [letters] that the title writes otherwise than in plain letters, as "ｆ" or "é": no marker's. */
+  notPlain: ReadonlySet<number>;
+}
+
+/** [title] in plain letters, and where each of them is in [title], so the words read keep their places as written. */
+function plainLetters(title: string): PlainLetters {
+  const starts: number[] = [];
+  const notPlain = new Set<number>();
+  const letters = title.replace(NOT_PLAIN, (letter, at: number) => {
+    const plain = narrowLetter(letter);
+    notPlain.add(at - starts.length);
+    if (plain.length < letter.length) starts.push(at - starts.length);
+    return plain;
+  });
+  let extra = 0;
+  function original(at: number) {
+    while ((starts[extra] ?? Infinity) < at) extra++;
+    return at + extra;
+  }
+  return { letters, original, notPlain };
+}
+
+/**
+ * Whether the guest's marker at [at] in [read], up to where its word ends, or its full stop after it, takes a place of
+ * [notPlain]. Read as written, the app takes a marker only with its own full stop, "ft. A", or in brackets with any,
+ * "(ft． A)": that one went before any tag, though, as its full stop is written otherwise.
+ */
+function markedOtherwise(read: string, at: number, notPlain: ReadonlySet<number>): boolean {
+  const end = at + read.slice(at).search(/\W|$/);
+  for (let place = at; place <= end; place++) if (notPlain.has(place)) return true;
+  return false;
+}
+
+/**
+ * Whether [title] has a guest's marker, or the full stop after one, in styled or wide letters, "ｆｔ．" or "𝐟𝐞𝐚𝐭.", as the
+ * app's withoutEditionTag looks for one: wherever a word ends on "feat", "ft" or "featuring".
+ */
+function marksGuestWide(title: string): boolean {
+  const { letters, notPlain } = plainLetters(title);
+  return [...letters.matchAll(/(?:feat|ft|featuring)\b/gi)].some((marker) => markedOtherwise(letters, marker.index, notPlain));
+}
+
+/** [title] without each guest read in plain letters, one inside another too, or all of [title] if that leaves none of it. */
+function withoutPlainGuests(title: string, keepSubtitle: boolean): string {
+  let kept = title;
+  for (let cut = withoutGuestsIn(title, keepSubtitle, "plain"); cut !== kept; cut = withoutGuestsIn(kept, keepSubtitle, "plain")) kept = cut;
+  return kept.trim() === "" ? title : kept;
 }
 
 const WIDE_OPENS = "（［";
@@ -447,7 +503,8 @@ function guestBracketsOnly(read: string): string {
 /** Whether a guest marker starts at [from] in [read], or after the spaces there. */
 function opensGuest(read: string, from: number): boolean {
   let at = from;
-  while (at < read.length && space.test(read.charAt(at))) at++;
+  // Past the end there's no letter, "", and so no space.
+  while (space.test(read.charAt(at))) at++;
   return /^(?:feat|ft|featuring)\b/i.test(read.slice(at, at + LONGEST_WORD));
 }
 
@@ -476,11 +533,10 @@ function saysTake(tag: string): boolean {
 
 /**
  * Whether [tag], what follows a guest's dash, is an edition and the last tag before a bracket. Any dash
- * reads as a hyphen there, "ft. X － Album Version (Live)", and a second one starts another tag, as in the app.
+ * reads as a hyphen there, "ft. X － Album Version (Live)", so a second one between spaces starts another tag, as in
+ * the app: an edition's letters never read past one.
  */
 function editionBeforeBracket(tag: string): boolean {
-  const rest = tag.trimStart().slice(1);
-  if (/\s[-–—－]\s/u.test(rest)) return false;
   return editionTag.exec(` -${tag.replace(/[—－]/gu, "-")}`)?.index === 0 && ![...words(tag)].some((word) => OTHER_RECORDING.has(word));
 }
 
@@ -490,11 +546,13 @@ function editionBeforeBracket(tag: string): boolean {
  * their tags.
  */
 export function withoutEditionTag(title: string, keepSubtitle = true): string {
-  let stripped = title;
+  // As the app reads it, a guest marked in styled or wide letters, "Song ｆｔ． A", goes before any tag. What's left is
+  // read as written, so a tag cut later leaves such a guest, "Song ｆｔ． A —Remastered）", and frees one in plain letters.
+  let stripped = marksGuestWide(title) ? withoutPlainGuests(title, keepSubtitle) : title;
   // "Song - 2012 Remaster (Mono)" has two, and a title that's only a tag is left as it is.
   for (;;) {
     // As the app reads it, a wide bracket here is read as a bracket: "Song feat. 나비（NAVi）" keeps "（NAVi）".
-    const unfeatured = withoutGuestsIn(stripped, keepSubtitle, false);
+    const unfeatured = withoutGuestsIn(stripped, keepSubtitle, "written");
     const tag = editionTag.exec(unfeatured)?.[0] ?? "";
     if ([...words(tag)].some((word) => OTHER_RECORDING.has(word))) return unfeatured;
     const shorter = unfeatured.replace(editionTag, "");
