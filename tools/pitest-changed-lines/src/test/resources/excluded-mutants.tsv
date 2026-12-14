@@ -260,8 +260,8 @@ LyricsScreen.kt:1369-1369 LyricsScreenKt::fadedAtEdges	1369	replaced return valu
 LyricsScreen.kt:1489-1489 ComposableSingletons$LyricsScreenKt::lambda__2020745791$lambda$0	1489	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:1686-1686 LyricsScreenKt::SizeSlider	1686	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:1734-1734 LyricsScreenKt::StudyMenu$lambda$1	1734	removed call to androidx/compose/material3/DividerKt::HorizontalDivider-9IZ8Weo	1
-LyricsScreen.kt:1798-1798 LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$0	1798	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$0	1
-LyricsScreen.kt:1818-1818 LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$2	1818	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$17$0$1$0$2	1
+LyricsScreen.kt:1798-1798 LyricsScreenKt::ChooseLinesSheet$lambda$16$0$1$0$0	1798	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$16$0$1$0$0	1
+LyricsScreen.kt:1818-1818 LyricsScreenKt::ChooseLinesSheet$lambda$16$0$1$0$2	1818	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChooseLinesSheet$lambda$16$0$1$0$2	1
 LyricsScreen.kt:2114-2114 LyricsScreenKt::ListenAlongButton$lambda$1	2114	replaced long return with 0 for com/astrovm/crosstune/LyricsScreenKt::ListenAlongButton$lambda$1	1
 LyricsScreen.kt:2119-2122 LyricsScreenKt::ListenAlongButton$lambda$3$0	2119	negated conditional	1
 LyricsScreen.kt:2119-2122 LyricsScreenKt::ListenAlongButton$lambda$3$0	2120	removed call to androidx/compose/ui/graphics/GraphicsLayerScope::setScaleX	1

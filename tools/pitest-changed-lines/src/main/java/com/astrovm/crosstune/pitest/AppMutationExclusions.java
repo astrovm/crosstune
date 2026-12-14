@@ -163,8 +163,8 @@ final class AppMutationExclusions {
         place("LyricsScreen.kt", "ComposableSingletons$LyricsScreenKt", "lambda__584632552$lambda$0", 3818, "AppIcon(R.drawable.ic_queue_music, contentDescription = null", "7a6d019473da"),
         place("LyricsScreen.kt", "LyricsScreenKt", "BreathingButton$lambda$0", 2139, "val breath by transition.animateFloat(1f, 0.35f, infiniteRep", "c3ef9e2795db"),
         place("LyricsScreen.kt", "LyricsScreenKt", "BreathingButton$lambda$2$0$0$0", 2142, "Icon(painterResource(icon), contentDescription = stringResou", "d3be53198c32"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$17$0$1$0$0", 1798, "items(lines, key = { \"line|${it.text}\" }) { line ->", "225758778e56"),
-        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$17$0$1$0$2", 1818, "items(others, key = { \"kept|${it.text}|${it.line}\" }) { save", "9d179e8c41a5"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$16$0$1$0$0", 1798, "items(lines, key = { \"line|${it.text}\" }) { line ->", "225758778e56"),
+        place("LyricsScreen.kt", "LyricsScreenKt", "ChooseLinesSheet$lambda$16$0$1$0$2", 1818, "items(others, key = { \"kept|${it.text}|${it.line}\" }) { save", "9d179e8c41a5"),
         place("LyricsScreen.kt", "LyricsScreenKt", "ChordedLine$lambda$14$0", 3003, 3011, "val places = layout?.let { chordPlaces(chords.over, labels.m", "}", "87c68657a311"),
         place("LyricsScreen.kt", "LyricsScreenKt", "LineAction$lambda$1", 3604, "leadingIcon = { AppIcon(icon, contentDescription = null, mod", "faa9939688da"),
         place("LyricsScreen.kt", "LyricsScreenKt", "ListenAlongButton$lambda$1", 2114, "val background by animateColorAsState(if (listening) Materia", "87c936f58f4b"),
@@ -794,7 +794,7 @@ final class AppMutationExclusions {
         // colors of a lit tool or a menu row's value. Each tool's selected state, description and action stay in scope.
         if (BAR_TOOL_LOOKS.contains(method)) return true;
         // The lines' rows keep nothing of their own, as the sheet holds what's checked, so their keys change nothing.
-        return (method.equals("ChooseLinesSheet$lambda$17$0$1$0$0") || method.equals("ChooseLinesSheet$lambda$17$0$1$0$2")) &&
+        return (method.equals("ChooseLinesSheet$lambda$16$0$1$0$0") || method.equals("ChooseLinesSheet$lambda$16$0$1$0$2")) &&
             change.equals("replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::" + method);
     }
 

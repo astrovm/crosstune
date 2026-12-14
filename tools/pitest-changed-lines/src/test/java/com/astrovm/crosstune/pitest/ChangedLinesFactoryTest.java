@@ -126,7 +126,7 @@ public class ChangedLinesFactoryTest {
     public void theLinesToChooseKeepTheirWordsAndTheSongsName() {
         String screen = "com/astrovm/crosstune/LyricsScreenKt";
         String file = "LyricsScreen.kt";
-        String sheet = "ChooseLinesSheet$lambda$17";
+        String sheet = "ChooseLinesSheet$lambda$16";
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, sheet, "removed call to com/astrovm/crosstune/ComponentsKt::CoverArt-942rkJo")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, sheet, "removed call to androidx/compose/material3/TextKt::Text-Nvy7gAk")));
         assertFalse(AppMutationExclusions.matches(changedCall(screen, file, sheet, "Replaced integer subtraction with addition")));
