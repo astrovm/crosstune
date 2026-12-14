@@ -140,25 +140,19 @@ private class MarkedValuePolicy(private val oneLine: Int) : MultiContentMeasureP
 @Composable
 @NonRestartableComposable
 internal fun FittedValueText(value: String, style: TextStyle, room: Int) {
-    FittedWords(value, style.copy(color = MaterialTheme.colorScheme.primary), room, Modifier.testTag(MENU_VALUE_TAG))
+    val valueStyle = style.copy(color = MaterialTheme.colorScheme.primary)
+    val measurer = rememberTextMeasurer()
+    val fontScale = LocalDensity.current.fontScale
+    val (drawn, fitted) = remember(value, valueStyle, room, measurer, fontScale) {
+        val measured = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || needsKoreanBreaks(value)) joinValueWords(value) else value
+        fitWords(value, measured, valueStyle, room, fontScale, measurer)
+    }
+    Text(text = drawn, style = fitted, modifier = Modifier.testTag(MENU_VALUE_TAG))
 }
 
 // Android 13 introduced phrase breaks, but older versions with that option still split Korean words.
 internal fun needsKoreanBreaks(text: String) =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA && text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL }
-
-// The measured label or menu row owns the restart scope. Both cache their measurements here.
-@Composable
-@NonRestartableComposable
-private fun FittedWords(value: String, style: TextStyle, room: Int, modifier: Modifier) {
-    val measurer = rememberTextMeasurer()
-    val fontScale = LocalDensity.current.fontScale
-    val (drawn, fitted) = remember(value, style, room, measurer) {
-        val measured = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || needsKoreanBreaks(value)) joinValueWords(value) else value
-        fitWords(value, measured, style, room, fontScale, measurer)
-    }
-    Text(text = drawn, style = fitted, modifier = modifier)
-}
 
 private fun fitWords(
     value: String,
@@ -259,8 +253,9 @@ internal fun SettingLabel(text: String, style: TextStyle, modifier: Modifier = M
 private fun KoreanLabel(text: String, style: TextStyle, modifier: Modifier) {
     val measurer = rememberTextMeasurer()
     val fontScale = LocalDensity.current.fontScale
-    val widths = remember(text, style, measurer) {
-        val measured = joinValueWords(text)
+    // Ask for space and draw the label with the same word breaks and text measurer.
+    val measured = remember(text) { joinValueWords(text) }
+    val widths = remember(text, style, measurer, fontScale) {
         LabelWidths(
             word = text.split(' ').fold(0) { widest, word -> maxOf(widest, measurer.measure(word, style).size.width) },
             whole = measurer.measure(text, style).size.width,
@@ -273,7 +268,11 @@ private fun KoreanLabel(text: String, style: TextStyle, modifier: Modifier) {
     }
     Layout(modifier = modifier, measurePolicy = widths, content = {
         BoxWithConstraints(propagateMinConstraints = true) {
-            FittedWords(text, style, constraints.maxWidth, Modifier)
+            val room = constraints.maxWidth
+            val (drawn, fitted) = remember(text, style, room, measurer, fontScale) {
+                fitWords(text, measured, style, room, fontScale, measurer)
+            }
+            Text(text = drawn, style = fitted)
         }
     })
 }
