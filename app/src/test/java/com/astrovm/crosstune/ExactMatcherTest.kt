@@ -2431,6 +2431,8 @@ class ExactMatcherTest {
         checkOrder(mapOf(video to localized + state(audio, "VIDEO"), audio to song), video)
         checkOrder(mapOf(video to localized + state(video, "AUDIO"), audio to song), video)
         checkOrder(mapOf(video to localized, audio to song), video)
+        checkOrder(mapOf(audio to song, video to localized), audio)
+        checkOrder(mapOf(video to localized), video)
     }
 
     @Test
@@ -2577,10 +2579,11 @@ class ExactMatcherTest {
             fake.inlineClient(), "AR", Dispatchers.Unconfined, LookupCache(directory.resolve("answers"), Dispatchers.Unconfined),
             missingForMs = 1_800_000, now = { now }
         )
-        spotifyKnows(listOf(video, audio), mapOf(
+        val pages = mutableMapOf(
             video to spotifyPage(track.title, "Ella Langley · Be Her · Music video · 2026", 218),
             audio to spotifyPage(track.title, "Ella Langley · Be Her · Song · 2026", 217)
-        ))
+        )
+        spotifyKnows(listOf(video, audio), pages)
         val answer = fake.handler
         var unavailable = audio
         fake.handler = { request ->
@@ -2598,6 +2601,14 @@ class ExactMatcherTest {
             assertEquals(expected(audio), first.lookForList(MusicService.SPOTIFY, track))
             now += 30_000
             unavailable = audio
+            assertEquals(expected(audio), matcher().lookForList(MusicService.SPOTIFY, track))
+            // When the audio page fails, an unfamiliar kind with no track data cannot displace the saved audio.
+            pages[video] = spotifyPage(track.title, "Ella Langley · Be Her · Videoclip · 2026", 218)
+            now += 30_000
+            assertEquals(expected(audio), matcher().lookForList(MusicService.SPOTIFY, track))
+            // Nor can a song of another length.
+            pages[video] = spotifyPage(track.title, "Ella Langley · Be Her · Song · 2026", 310)
+            now += 30_000
             assertEquals(expected(audio), matcher().lookForList(MusicService.SPOTIFY, track))
         } finally {
             directory.deleteRecursively()

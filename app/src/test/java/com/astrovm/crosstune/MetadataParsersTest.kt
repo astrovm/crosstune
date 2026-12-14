@@ -1165,13 +1165,15 @@ class MetadataParsersTest {
     fun aSpotifySongPageWithoutItsDescriptionLeavesTheKindToThePagesData() {
         val id = "3n3Ppam7vgaVa1iaRUc9Lp"
         val url = "https://open.spotify.com/track/$id"
-        fun page(kind: String?) = FakeSpotify.trackPage("Mr. Brightside", null) + kind?.let {
-            val state = """{"entities":{"items":{"spotify:track:$id":{"mediaType":"$it"}}}}"""
+        fun page(kind: String?, track: String = id) = FakeSpotify.trackPage("Mr. Brightside", null) + kind?.let {
+            val state = """{"entities":{"items":{"spotify:track:$track":{"mediaType":"$it"}}}}"""
             """<script id="initialState" type="text/plain">${Base64.getEncoder().encodeToString(state.toByteArray())}</script>"""
         }.orEmpty()
         val song = MetadataParsers.spotifyTrack(page(null), id, url)
         assertEquals(MusicMetadata("Mr. Brightside", "", url = url), song?.song)
-        assertEquals(false, song?.video)
+        assertNull(song?.video)
+        assertNull(checkNotNull(MetadataParsers.spotifyTrack(page("AUDIO", "other"), id, url)).video)
+        assertNull(checkNotNull(MetadataParsers.spotifyTrack(page("UNKNOWN"), id, url)).video)
         assertEquals(true, MetadataParsers.spotifyTrack(page("VIDEO"), id, url)?.video)
         assertEquals(false, MetadataParsers.spotifyTrack(page("AUDIO"), id, url)?.video)
     }

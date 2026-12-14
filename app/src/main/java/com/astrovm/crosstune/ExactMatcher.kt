@@ -1428,8 +1428,9 @@ internal class ExactMatcher(
             listOfNotNull(apis.spotifySong(id)).filter { accepts(it.song) }
         }
         // Keep duration and whole-credit checks ahead of the preference for audio, and service order within each group.
-        val tracks = pages.flatMap { it.getOrNull().orEmpty() }.sortedBy { it.video }
-        val audio = tracks.filter { !it.video && asLong(song, it.song) { track -> track.lengthMs } }.map { it.song.url }
+        val tracks = pages.flatMap { it.getOrNull().orEmpty() }.sortedBy { it.video == true }
+        // An unknown kind can open in service order. Only confirmed audio can replace a saved link during an outage.
+        val audio = tracks.filter { it.video == false && asLong(song, it.song) { track -> track.lengthMs } }.map { it.song.url }
         val failures = pages.mapNotNull { it.exceptionOrNull() }
         return SpotifyPages(tracks.map { it.song }, failures.firstOrNull(::rateLimited) ?: failures.firstOrNull(), audio)
     }

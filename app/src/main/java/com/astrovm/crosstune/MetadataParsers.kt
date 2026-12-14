@@ -241,7 +241,8 @@ internal object MetadataParsers {
      */
     fun spotify(html: String, type: ItemType): MusicMetadata? = spotify(html, type, openGraphTags(html))
 
-    internal class SpotifyTrack(val song: MusicMetadata, val video: Boolean)
+    /** [video] is false for confirmed audio and null when the page doesn't say. */
+    internal class SpotifyTrack(val song: MusicMetadata, val video: Boolean?)
 
     /** ListenBrainz can list the music video before the song. Both use Spotify track links. */
     fun spotifyTrack(html: String, id: String, url: String): SpotifyTrack? {
@@ -253,7 +254,11 @@ internal object MetadataParsers {
         val video = when (kind) {
             "Music video" -> true
             "Song" -> false
-            else -> spotifyEntities(html)?.optJSONObject("spotify:track:$id")?.optString("mediaType") == "VIDEO"
+            else -> when (spotifyEntities(html)?.optJSONObject("spotify:track:$id")?.optString("mediaType")) {
+                "VIDEO" -> true
+                "AUDIO" -> false
+                else -> null
+            }
         }
         return SpotifyTrack(song.copy(url = url), video)
     }
