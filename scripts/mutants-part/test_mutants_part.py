@@ -305,6 +305,37 @@ class Run(unittest.TestCase):
         )
     )
 
+    def test_a_stopped_part_includes_uncovered_changes_and_combines_the_report_with_its_last_log_entries(self):
+        progress = mutants_part.Progress()
+        for line in self.VERBOSE.splitlines():
+            progress.read(line)
+        with tempfile.TemporaryDirectory() as directory:
+            report = Path(directory) / "mutations.xml"
+            shapes = Path(directory) / "shapes.tsv"
+            # No minion starts index 17. Both the XML and the minion name index 7. Stop in the next record.
+            report.write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<mutations partial="true">
+<mutation status="NO_COVERAGE"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.A</mutatedClass>
+<mutatedMethod>read</mutatedMethod><methodDescription>([I)V</methodDescription><mutator>org.pitest.Remove</mutator>
+<lineNumber>4</lineNumber><indexes><index>17</index></indexes><blocks><block>2</block></blocks>
+<description>removed call to updateScope</description></mutation>
+<mutation status="SURVIVED"><sourceFile>A.kt</sourceFile><mutatedClass>pkg.A</mutatedClass>
+<mutatedMethod>read</mutatedMethod><methodDescription>([I)V</methodDescription><mutator>org.pitest.Negate</mutator>
+<lineNumber>2</lineNumber><indexes><index>7</index></indexes><blocks><block>0</block></blocks>
+<description>negated conditional</description></mutation>
+<mutation status="KILLED"><sourceFile>A.kt</sourceFi""")
+            shapes.write_text("pkg.A\tread\t([I)V\torg.pitest.Remove\t17\tRESTART\t\n"
+                              "pkg.A\tread\t([I)V\torg.pitest.Boundary\t5\tREMEMBER\tclock\n")
+            with mock.patch.object(mutants_part, "REPORT", report), mock.patch.object(mutants_part, "SHAPES", shapes):
+                rows, total = progress.lived()
+        self.assertEqual(total, 4)
+        self.assertEqual(len(rows), 3)
+        self.assertIn("A.kt:1  no result: changed conditional boundary (Compose remember keys clock", rows[0])
+        self.assertIn("index=5 block=0]", rows[0])
+        self.assertIn("A.kt:2  survived: negated conditional", rows[1])
+        self.assertIn("A.kt:4  no coverage: removed call to updateScope (Compose restart: no test reaches this path", rows[2])
+        self.assertIn("index=17 block=2]", rows[2])
+
     def test_a_part_at_its_time_limit_is_stopped_and_lists_what_it_got_to(self):
         unfinished = Path(tempfile.mkdtemp()) / "unfinished.txt"
         self.addCleanup(shutil.rmtree, unfinished.parent, ignore_errors=True)
@@ -317,8 +348,8 @@ class Run(unittest.TestCase):
         self.assertIn("detected = SURVIVED", out)
         self.assertIn("Stopping PIT at the part's time limit, 0.03 minutes.", out.splitlines())
         self.assertEqual((root / "lived.txt").read_text().splitlines(), [
-            "A.kt:1  no result: changed conditional boundary [class=pkg.A method=read([I)V mutator=org.pitest.Boundary index=5]",
-            "A.kt:2  survived: negated conditional [class=pkg.A method=read([I)V mutator=org.pitest.Negate index=7]",
+            "A.kt:1  no result: changed conditional boundary [class=pkg.A method=read([I)V mutator=org.pitest.Boundary index=5 block=0]",
+            "A.kt:2  survived: negated conditional [class=pkg.A method=read([I)V mutator=org.pitest.Negate index=7 block=0]",
         ])
         self.assertIn("1 of 3 changes caught by a test.", out)
         # Stopped before PIT said which tests failed before any change, it names none.

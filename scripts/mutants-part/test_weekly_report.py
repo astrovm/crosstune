@@ -13,6 +13,27 @@ LOST_32 = '**No results from part 32, so its mutants are not listed.** Rerun the
 
 
 class WeeklyReport(unittest.TestCase):
+    def test_the_pull_request_fails_when_its_one_part_skips_a_test_or_stops_early(self):
+        # Only non-PR runs have a report job to check these files. Run the PR step itself.
+        workflow = (ROOT / '.github/workflows/mutants-weekly.yml').read_text()
+        step = workflow.split('      - name: Check the pull request finished its part\n', 1)
+        self.assertEqual(len(step), 2)
+        check = step[1].split('\n\n', 1)[0]
+        self.assertIn("if: github.event_name == 'pull_request'", check)
+        script = check.split('        run: |\n', 1)[1]
+        with tempfile.TemporaryDirectory() as directory:
+            env = {**os.environ, 'RUNNER_TEMP': directory}
+            for failing, unfinished in (('', ''), ('A.test', ''), ('', 'Part 0 stopped'), (None, ''), ('', None)):
+                with self.subTest(failing=failing, unfinished=unfinished):
+                    for file, content in [('failing.txt', failing), ('unfinished.txt', unfinished)]:
+                        path = Path(directory) / file
+                        if content is None:
+                            path.unlink(missing_ok=True)
+                        else:
+                            path.write_text(content)
+                    result = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], env=env, capture_output=True, text=True)
+                    self.assertEqual(result.returncode == 0, failing == unfinished == '', result.stderr)
+
     def run_report(self, present, contents="", jobs="success", parts=(32,), matcher="success", failing="", post="true", unfinished=None):
         workflow = (ROOT / '.github/workflows/mutants-weekly.yml').read_text()
         step = workflow.split('      - name: List what lived in the open issue\n', 1)[1]
