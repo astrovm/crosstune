@@ -62,7 +62,7 @@ internal class SleepTimer(
     /** Pauses what plays first, a song or what names none, e.g. a radio station, even cast to a speaker: music to sleep to. */
     private fun pauseWhatPlays() {
         when (val first = playback.whatPlays()) {
-            is WhatPlays.Named -> playback.playPause(first.song.metadata, false)
+            is WhatPlays.Named -> playback.playPause(first.song.metadata, false, first.song.app, first.song.session)
             is WhatPlays.Nameless -> if (first.playing.reportsState) playback.playPause(first.playing.played, false, first.playing.app, first.playing.session)
             // An ad names no song to pause by: its app is paused, which stops what plays after it too.
             is WhatPlays.Ad -> playback.pauseApp(first.app)
