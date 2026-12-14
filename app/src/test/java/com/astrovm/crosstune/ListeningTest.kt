@@ -4072,6 +4072,27 @@ class ListeningTest {
     }
 
     @Test
+    fun aRemixTenSecondsAwayDoesNotCountAsTheFirstOfTwoFarHearings() {
+        val hearing = FakeHearing()
+        versionsWords(hearing, 36.0)
+        val asked = fake.requestedUrls.size
+        val remix = MusicMetadata("$LANTERNS (Night Remix)", "Band", lengthMs = 336_000)
+        fun hearBehind(gapMs: Long) {
+            val at = SystemClock.elapsedRealtime()
+            val shown = checkNotNull(controllerModel().uiState.following).clock.positionAt(at)
+            hearing.next.trySend(Heard.Song(remix, null, shown - gapMs, at))
+        }
+
+        hearBehind(10_000)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 5 }
+        hearBehind(10_001)
+        waitUntil(TIMEOUT_MS) { hearing.listens >= 6 }
+        assertTrue(keptWordsOf(LANTERNS, asked))
+        hearBehind(10_001)
+        waitForHeardVersion(remix.title)
+    }
+
+    @Test
     fun aRemixAfterADashByTheSameBandStillNeedsTwoHearingsAndThenChangesTheWords() = confirmRemix("Night Remix")
 
     @Test
