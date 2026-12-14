@@ -890,6 +890,110 @@ class CastViewModelTest {
     }
 
     @Test
+    fun aPauseWhileTheAppWaitsForPlaybackReachesItsFirstPlayingClock() = whileStarting(playAgain = false)
+
+    @Test
+    fun playingAgainDuringTheStartWaitDoesNotSendAnotherRequest() = whileStarting(playAgain = true)
+
+    private fun whileStarting(playAgain: Boolean) {
+        val playback = FakePlayback().apply { access = true }
+        val answer = CompletableDeferred<Unit>()
+        val source = object : PlaybackSource by playback {
+            override suspend fun playSong(song: MusicMetadata, app: String?, link: String?, mustStart: Boolean, orLastPlayed: Boolean): Boolean {
+                val sent = playback.playSong(song, app, link, mustStart, orLastPlayed)
+                if (sent && mustStart) answer.await()
+                return sent
+            }
+        }
+        val model = loadingTv(source)
+        until("the app has the request") { playback.songsAsked.size == 1 }
+        model.castCommand(CastCommand.Pause)
+        if (playAgain) model.castCommand(CastCommand.Play)
+        answer.complete(Unit)
+        idle()
+        val clock = following().copy(app = "YouTube Music", appPackage = MusicService.YOUTUBE_MUSIC.packageName)
+        playback.playing.value = clock
+        until("the app reports playback") { model.uiState.player?.following?.clock?.playing == true }
+        assertEquals(1, playback.songsAsked.size)
+        assertTrue(playback.opened.isEmpty())
+        assertEquals(if (playAgain) emptyList<Boolean>() else listOf(false), playback.plays.toList())
+    }
+
+    @Test
+    fun aPauseBeforeBufferingWaitsForTheSong() = whileLoading(ad = false, pauseFirst = true)
+
+    @Test
+    fun aPauseDuringBufferingWaitsForTheSong() = whileLoading(ad = false, pauseFirst = false)
+
+    @Test
+    fun aPauseBeforeAnAdWaitsForTheSong() = whileLoading(ad = true, pauseFirst = true)
+
+    @Test
+    fun aPauseDuringAnAdWaitsForTheSong() = whileLoading(ad = true, pauseFirst = false)
+
+    @Test
+    fun aPauseWhileTheSongBuffersAgainWaitsForTheSong() = whileLoading(ad = false, pauseFirst = false, started = true)
+
+    @Test
+    fun aPauseDuringAMidSongAdWaitsForTheSong() = whileLoading(ad = true, pauseFirst = false, started = true)
+
+    @Test
+    fun playAfterPausingAMidSongAdDoesNotAskForTheSongTwice() =
+        whileLoading(ad = true, pauseFirst = false, started = true, resume = true)
+
+    private fun whileLoading(ad: Boolean, pauseFirst: Boolean, started: Boolean = false, resume: Boolean = false) {
+        val playback = FakePlayback().apply { access = true }
+        val model = loadingTv(playback)
+        until("the song was requested") { playback.songsAsked.size == 1 }
+        val clock = following().copy(app = "YouTube Music", appPackage = MusicService.YOUTUBE_MUSIC.packageName)
+        if (started) {
+            playback.playing.value = clock
+            until("the app first plays the song") { model.uiState.player?.following == clock }
+        }
+        if (pauseFirst) model.castCommand(CastCommand.Pause)
+        val loading = clock.copy(clock = clock.clock.copy(playing = false), loading = !ad, ad = ad)
+        playback.playing.value = loading
+        until("buffering or an ad") { model.uiState.player?.following == loading }
+        if (!pauseFirst) model.castCommand(CastCommand.Pause)
+        if (resume) model.castCommand(CastCommand.Play)
+        val expected = if (resume) emptyList<Boolean>() else listOf(false)
+        idle()
+        assertEquals(1, playback.songsAsked.size)
+        assertTrue(playback.plays.isEmpty())
+        playback.playing.value = clock
+        until("the song starts") { model.uiState.player?.following == clock }
+        assertEquals(expected, playback.plays.toList())
+        playback.playing.value = clock.copy(clock = clock.clock.copy(positionMs = 2000L))
+        idle()
+        assertEquals(expected, playback.plays.toList())
+    }
+
+    @Test
+    fun pausingWhileTheAppChecksThatPlaybackLastsStopsTheFallbackOpening() {
+        val playback = FakePlayback().apply { access = true }
+        val answer = CompletableDeferred<Boolean>()
+        val source = object : PlaybackSource by playback {
+            override suspend fun playSong(song: MusicMetadata, app: String?, link: String?, mustStart: Boolean, orLastPlayed: Boolean): Boolean {
+                playback.playSong(song, app, link, mustStart, orLastPlayed)
+                return answer.await()
+            }
+        }
+        val model = loadingTv(source)
+        until("the app was asked") { playback.songsAsked.size == 1 }
+        val clock = following().copy(app = "YouTube Music", appPackage = MusicService.YOUTUBE_MUSIC.packageName)
+        playback.playing.value = clock
+        until("the song starts") { model.castTv?.playing == true }
+        model.castCommand(CastCommand.Pause)
+        playback.playing.value = clock.copy(clock = clock.clock.copy(playing = false))
+        // The app did not stay playing because the listener paused it.
+        answer.complete(false)
+        idle()
+        assertEquals(listOf(false), playback.plays.toList())
+        assertTrue(playback.opened.isEmpty())
+        assertFalse(model.uiState.playingResult)
+    }
+
+    @Test
     fun aPauseAsTheRequestedSongStartsReachesTheAppOnceItCanPause() = lateClock(background = true, playAgain = false)
 
     @Test
