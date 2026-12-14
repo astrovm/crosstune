@@ -604,7 +604,7 @@ internal class MediaSessionPlayback(
     }
 
     /** The last title and clock heard together, even when an app gives no queue number (Issue #1348). */
-    private class SongClock(val title: String, val clock: PlaybackClock) {
+    private class SongClock(val title: String, val clock: PlaybackClock, val length: Long) {
         var waiting: PlaybackClock? = null
         var waitForTitleUntil: Long? = null
 
@@ -617,7 +617,7 @@ internal class MediaSessionPlayback(
      * A jump to the start can be a seek, a replay or the next song. Show a possible seek in the
      * middle straight away. Keep the old clock too, in case a new title follows.
      */
-    private fun SongClock.sawStart(state: PlaybackState, next: PlaybackClock, length: Long): Boolean {
+    private fun SongClock.sawStart(state: PlaybackState, next: PlaybackClock): Boolean {
         if (state.activeQueueItemId != MediaSession.QueueItem.UNKNOWN_ID.toLong() || next.positionMs >= queueGraceMs) return false
         val before = clock.positionAt(next.atMs)
         if (before - next.positionMs <= ENDED_WITHIN_MS) return false
@@ -643,16 +643,18 @@ internal class MediaSessionPlayback(
             return
         }
         val was = songClocks[sessionToken]
+        val length = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION)
         if (was != null && title != was.title) {
             // A queue number already waiting for its title has the new clock.
             if (!newState && was.continues(clock) && queueMetadata[sessionToken]?.waitingId == null) {
                 was.waiting = PlaybackClock(0, clock.atMs, playing = false)
                 return
             }
-        } else if (was != null && was.sawStart(state, clock, metadata.getLong(MediaMetadata.METADATA_KEY_DURATION))) {
+        } else if (was != null && length == was.length && was.sawStart(state, clock)) {
+            // A different length under the same name can already be the song after a YouTube ad.
             return
         }
-        songClocks[sessionToken] = SongClock(title, clock)
+        songClocks[sessionToken] = SongClock(title, clock, length)
     }
 
     /** Read what's current. A callback can arrive after the getter has gone on to a newer start. */

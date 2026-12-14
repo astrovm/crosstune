@@ -2370,10 +2370,13 @@ class PlaybackTest {
     fun aJumpThatCouldBeASeekMayStillGetANewTitle() {
         allow()
         sounding()
-        val music = player("com.example.music", "Music", song.title, song.artist, position = 30_500, at = NOW, duration = 180_000)
+        val music = player("com.example.music", "Music", song.title, song.artist, album = "After Hours",
+            position = 30_500, at = NOW, duration = 180_000)
         shadowOf(sessions).addController(music)
         val seen = offered()
-        val next = player("com.example.music", "Music", "Next Song", "Another Band", position = 0, at = NOW, duration = 210_000)
+        assertEquals(30_500L, seen.last()?.offsetMs)
+        val next = player("com.example.music", "Music", "Next Song", "Another Band", album = "Another Album",
+            position = 0, at = NOW, duration = 210_000)
         music.saysStateOf(next)
         assertEquals(0L, seen.last()?.offsetMs)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(500))
