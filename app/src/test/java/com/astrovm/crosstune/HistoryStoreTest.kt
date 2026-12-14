@@ -81,8 +81,7 @@ class HistoryStoreTest {
         val versions = kinds.map { type ->
             targets.associate { target ->
                 target.key to when (type) {
-                    ItemType.ALBUM -> if (target.matchService == MusicService.TIDAL) MATCH_VERSION else albumsVersion
-                    ItemType.PLAYLIST -> albumsVersion
+                    ItemType.ALBUM, ItemType.PLAYLIST -> if (target.matchService == MusicService.TIDAL) tidalAlbumsVersion else albumsVersion
                     ItemType.TRACK -> when (target.matchService) {
                         MusicService.YOUTUBE_MUSIC, MusicService.YOUTUBE -> YOUTUBE_SEARCH_MATCH_VERSION
                         MusicService.TIDAL -> MATCH_VERSION
@@ -350,14 +349,19 @@ class HistoryStoreTest {
     }
 
     @Test
-    fun tidalPlaylistsKeptAtAnAlbumsVersionStay() {
-        // A playlist is looked up as an album, by name, but TIDAL looks for no edition of it: an album's version is current.
+    fun tidalPlaylistsFoundAsAlbumsAreCheckedAgainForTheirBarcode() {
         val found = PreparedLink("https://tidal.com/browse/album/1", true, true)
         val playlist = entry(1, ItemType.PLAYLIST, MusicService.SOUNDCLOUD).copy(destinationLinks = mapOf(MusicService.TIDAL.name to found))
         store.replace(listOf(playlist))
         val stored = org.json.JSONArray(preferences.getString(HistoryStore.KEY_HISTORY, null))
-        assertEquals(albumsVersion, stored.getJSONObject(0).getJSONObject("destinations").getJSONObject(MusicService.TIDAL.name).getInt("matcher"))
+        val destination = stored.getJSONObject(0).getJSONObject("destinations").getJSONObject(MusicService.TIDAL.name)
+        assertEquals(tidalAlbumsVersion, destination.getInt("matcher"))
         assertEquals(playlist, HistoryStore(preferences).load().single())
+        destination.put("matcher", 32)
+        preferences.edit { putString(HistoryStore.KEY_HISTORY, stored.toString()) }
+        val older = HistoryStore(preferences).load().single().destinationLinks.getValue(MusicService.TIDAL.name)
+        assertEquals(32, older.olderMatcher)
+        assertEquals(found.url, older.url)
     }
 
     @Test

@@ -679,13 +679,14 @@ class AlbumEditionTest {
             cache.put("$previous|edition|false|$UPC_CLEAN$kind", EXPLICIT.url)
         }
         assertEquals(CLEAN, runBlocking { matcher.lookFor(MusicService.TIDAL, clean) })
-        // A playlist looked up as an album keeps its version. A TIDAL song from before recording codes is looked up again.
+        // An empty set looked up as an album shares the verified answer, even if it had an old one of its own.
         runBlocking {
-            cache.put("$before|edition|null|$kind", EXPLICIT.url)
+            cache.put("$before|edition|false|$UPC_CLEAN$kind", EXPLICIT.url)
             cache.put("find@29|TIDAL|TRACK|DNA.|Kendrick Lamar|", "https://tidal.com/browse/track/1")
         }
-        assertEquals(EXPLICIT, runBlocking { remembered.lookFor(MusicService.TIDAL, unsaid.copy(type = ItemType.PLAYLIST, tracks = emptyList())) })
+        assertEquals(CLEAN, runBlocking { remembered.lookFor(MusicService.TIDAL, clean.copy(type = ItemType.PLAYLIST, tracks = emptyList())) })
         assertTrue(again.requestedUrls.isEmpty())
+        // A TIDAL song from before recording codes is looked up again.
         assertEquals(ExactMatcher.Match.Failed, runBlocking { remembered.lookFor(MusicService.TIDAL, MusicMetadata("DNA.", "Kendrick Lamar")) })
         assertTrue(again.requestedUrls.any { it.toHttpUrl().encodedPath == "/search/track" })
     }

@@ -691,6 +691,22 @@ class SungTimingTest {
     }
 
     @Test
+    fun aBreakInTheSingingKeepsTwoWeakPhrasesApart() {
+        val text = listOf("さくらのはなびらまう青空に光る星")
+        for (gap in listOf("[Music]", "(Music)", "♪")) {
+            val song = heard(6_000, listOf("さくネヌメヨワ" to 11_550L, gap to 13_550L, "青空ネヌメヨワ" to 23_550L))
+            assertEquals(gap, emptyMap<Int, Long>(), SungTiming.linesMs(text, listOf(song), 40_000))
+        }
+    }
+
+    @Test
+    fun twoDifferentSyllablesInAFragmentStillNeedANeighborWhenOneIsRepeated() {
+        val line = listOf("あいうえららる")
+        val fragment = heard(5_000, listOf("ららる海" to 12_670L))
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(line, listOf(fragment), 40_000))
+    }
+
+    @Test
     fun twoPhrasesOfOneLineStartAtTheOpeningEvenWhenTheMiddleIsLost() {
         val text = listOf("さくらのはなびらまう青空に光る星")
         val second = "青空に光る星" to 18_550L

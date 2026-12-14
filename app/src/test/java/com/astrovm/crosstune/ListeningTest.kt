@@ -4050,11 +4050,16 @@ class ListeningTest {
     }
 
     @Test
-    fun aRemixAfterADashByTheSameBandStillNeedsTwoHearingsAndThenChangesTheWords() {
+    fun aRemixAfterADashByTheSameBandStillNeedsTwoHearingsAndThenChangesTheWords() = confirmRemix("Night Remix")
+
+    @Test
+    fun aRemixAfterADashCanNameTheRecordSizeWithoutBeingAnotherPart() = confirmRemix("12 Inch Remix")
+
+    private fun confirmRemix(cut: String) {
         val hearing = FakeHearing()
         versionsWords(hearing, 36.0)
         val asked = fake.requestedUrls.size
-        val remix = "$LANTERNS - Night Remix"
+        val remix = "$LANTERNS - $cut"
         hearing.heard(remix, 6.0, listens = 5, lengthMs = 336_000)
         assertTrue(keptWordsOf(LANTERNS, asked))
         followTo(42_000)
