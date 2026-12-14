@@ -378,9 +378,9 @@ internal object Readings {
                 add(amount)
                 var end = words.next().end
                 while (end < amount.end) end = words.next().end
-                if (end > amount.end) {
-                    tokenizer.tokenize(text.substring(amount.end, end)).mapTo(this) { ipadicPiece(line, it, amount.end) }
-                }
+                if (end == amount.end) continue
+                val rest = text.substring(amount.end, end)
+                tokenizer.tokenize(rest).mapTo(this) { ipadicPiece(line, it, amount.end) }
             }
         }
     }
@@ -1790,8 +1790,9 @@ internal object Readings {
     /** Look back for a noun marked by を without copying the whole clause for each candidate. */
     private fun objectInClause(ahead: List<Piece>): Boolean {
         var marked = false
-        for (at in ahead.indices.reversed()) {
-            val piece = ahead[at]
+        var at = ahead.lastIndex
+        while (at >= 0) {
+            val piece = ahead[at--]
             if (endsObjectClause(piece)) return false
             if (marked && piece.kind == "名詞") return true
             marked = piece.surface == "を" && piece.kind == "助詞"
@@ -2139,10 +2140,9 @@ internal object Readings {
     /** The noun and the え of [noun], a noun drawn out by a small ぇ, read here as え: うめ and え for うめぇ. */
     private fun drawnBySmallE(noun: Piece): List<Piece>? {
         if (noun.surface != noun.base + "え") return null
-        return listOf(
-            Piece(noun.base, noun.kana.dropLast(1), noun.kind, noun.subkind, end = noun.end - 1),
-            Piece("え", "え", "フィラー", "*", end = noun.end, reader = Reader.RULES)
-        )
+        val base = Piece(noun.base, noun.kana.dropLast(1), noun.kind, noun.subkind)
+        val vowel = Piece("え", "え", "フィラー", "*", end = noun.end, reader = Reader.RULES)
+        return listOf(base, vowel)
     }
 
     private fun shiftedMayStart(previous: Piece?): Boolean {
