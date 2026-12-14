@@ -1,6 +1,7 @@
 package com.astrovm.crosstune
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import androidx.compose.runtime.mutableStateOf
 import androidx.test.core.app.ApplicationProvider
@@ -23,6 +24,7 @@ import org.robolectric.shadows.ShadowLog
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalCoroutinesApi::class)
 class PracticeTimingTest {
+    private val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("practice-timing", Context.MODE_PRIVATE)
     private val app = MusicService.TIDAL.packageName
     private val line = SavedLine("Night sky", title = "Demo", artist = "Band", startMs = 10_000, endMs = 15_000)
     private val screen = mutableStateOf(UiState(savedLines = listOf(line)))
@@ -35,7 +37,6 @@ class PracticeTimingTest {
     ): PracticeCards {
         if (hear) screen.value = screen.value.copy(cardTypes = listOf(HEAR_IT.copy(on = true)))
         playback.clock = { currentTime }
-        val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("practice-timing", Context.MODE_PRIVATE)
         return PracticeCards(
             screen, this, source, ExactMatcher(FakeSpotify().inlineClient(), "AR"), SavedLinesStore(prefs),
             AppTraitsStore(prefs, playback.clock), playback.clock, playback.clock, newPlayer = newPlayer, clockLog = PracticeClockLog(true)
@@ -181,6 +182,32 @@ class PracticeTimingTest {
         assertEquals(listOf(10_000L, 10_000L), playback.seeks)
         assertEquals(LineSound.NONE, sound)
         assertTrue(app in playback.pausedApps)
+    }
+
+    @Test
+    fun turningDuringTheFirstSeekPlaysTheLineAndReportsItBeforeSavingTheSeek() = runTest {
+        playback.playing.value = ready
+        val cards = cards()
+        val traits = AppTraitsStore(prefs, playback.clock)
+        val seen = mutableListOf<LineSound?>()
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            if (traits.of(app).seeks == true) seen += sound
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        try {
+            cards.start(null, null)
+            delay(75)
+            assertEquals(listOf(false), playback.plays)
+            assertEquals(LineSound.LOADING, sound)
+            cards.turn()
+            advanceUntilIdle()
+            // Recording the successful seek can take time. The card must already say the line is playing.
+            assertEquals(LineSound.PLAYING, seen.firstOrNull())
+            assertEquals(listOf(false, true, false), playback.plays)
+            assertEquals(LineSound.PLAYED, sound)
+        } finally {
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        }
     }
 
     @Test
