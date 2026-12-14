@@ -614,16 +614,14 @@ internal object SungTiming {
 
     /** The model can mark the accompaniment between two sung words, even bracketing each word with notes. */
     private fun sung(words: List<Pair<String, Long>>, fromMs: Long, toMs: Long): HeardSections {
-        var told = false
+        val cues = SoundCues()
         var rest: Long? = null
         var previousLetterMs: Long? = null
         val sections = HeardSections()
         var section = mutableListOf<HeardPiece>()
         var afterShortCue = false
         words.forEachIndexed { index, (text, ms) ->
-            val sound = told || text.startsWith('[') || text.startsWith('(')
-            told = sound && !text.endsSound()
-            if (sound || text == "♪") {
+            if (cues.includes(text)) {
                 if (rest == null) rest = ms
                 previousLetterMs = null
                 return@forEachIndexed
@@ -648,8 +646,6 @@ internal object SungTiming {
         if (section.isNotEmpty()) sections.add(section, afterShortCue)
         return sections
     }
-
-    private fun String.endsSound() = endsWith(']') || endsWith(')')
 
     private class HeardSections {
         // Fills count each word once, even when matching can try it on either side of a cue.
@@ -790,4 +786,15 @@ internal object SungTiming {
     /** About how long a line takes to sing, a letter written at a time, at an everyday pace, and a moment more it stays lit after. */
     private const val SUNG_LETTER_MS = 120L
     private const val LINGER_MS = 1_000L
+}
+
+/** The model can spread a sound like "(upbeat music)" across several words. Read them in order. */
+internal class SoundCues {
+    private var inside = false
+
+    fun includes(text: String): Boolean {
+        val sound = inside || text.startsWith('[') || text.startsWith('(')
+        inside = sound && !text.endsWith(']') && !text.endsWith(')')
+        return sound || text == "♪"
+    }
 }

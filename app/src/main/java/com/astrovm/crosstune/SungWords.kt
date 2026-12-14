@@ -77,11 +77,9 @@ internal data class Sung(val startedAtMs: Long, val words: List<HeardWord>, val 
     /** When, into what was heard, the first word's sung, not just the sound the model tells of, as "[MUSIC]", "(upbeat music)" or "♪"; null when none is. */
     val voiceAtMs: Long?
         get() {
-            var told = false
+            val cues = SoundCues()
             return words.firstOrNull { word ->
-                val sound = told || word.text.startsWith('[') || word.text.startsWith('(')
-                told = sound && !word.text.endsWith(']') && !word.text.endsWith(')')
-                !sound && word.text.any { it.isLetterOrDigit() }
+                !cues.includes(word.text) && word.text.any { it.isLetterOrDigit() }
             }?.atMs
         }
 
@@ -402,8 +400,12 @@ internal object SungAlignment {
         // A rest can stretch the last syllables of a phrase past the next line. Keep any shift the
         // word starts tell us, even one found further away, before trying the syllables instead.
         val shift = near(heard, timed, starts)?.first ?: far(heard, timed, starts)
-        if (shift != null || pieces.none { it.ms != it.wordMs }) return shift
-        return near(heard, timed, heard.map { it.second }, phrases = pieces)?.first
+        if (shift != null) return shift
+        // Syllable times are estimates. Fragments on either side of music must stand on their own.
+        return pieces.groupBy { it.section }.values.firstNotNullOfOrNull { section ->
+            if (section.none { it.ms != it.wordMs }) null
+            else near(section.map { it.text to it.ms }, timed, section.map { it.ms }, phrases = section)?.first
+        }
     }
 
     /**
@@ -424,7 +426,8 @@ internal object SungAlignment {
      * told where it starts, stays [shiftMs] off.
      */
     fun linesMs(sung: Sung, songAt: (Long) -> Long, lines: List<LyricLine>, shiftMs: Long): Map<Int, Long> {
-        val heard = heardPieces(sung, songAt).map { it.text to it.ms - HEARD_LATE_MS }
+        val pieces = heardPieces(sung, songAt)
+        val heard = pieces.map { it.text to it.ms - HEARD_LATE_MS }
         if (heard.isEmpty()) return emptyMap()
         val from = heard.first().second - LINE_OFF_MS
         val to = latestMs(heard) + LINE_OFF_MS
@@ -433,12 +436,14 @@ internal object SungAlignment {
         val timed = near.flatMap { line -> wordsOf(lines[line], null, line) }
         val pairs = matched(heard.map { it.first }, timed.map { it.text })
         val matchedHeard = pairs.map { it.first }.toSet()
-        return pairs.groupBy { (_, t) -> timed[t].line }.mapNotNull { (line, its) ->
+        return pairs.groupBy { (_, t) -> timed[t].line }.mapNotNull { (line, matches) ->
+            // Keep the order across repeated lines, but count only words sung together for each one.
+            val its = matches.groupBy { (h) -> pieces[h].section }.values.maxBy { it.size }
             val startMs = if (lines[line].words.isNotEmpty()) {
                 val offs = its.mapNotNull { (h, t) -> timed[t].ms?.let { heard[h].second - it } }
                 offs.takeIf { it.size >= 2 }?.sorted()?.let { it[it.size / 2] + lines[line].timeMs }
             } else {
-                prefixStart(its, timed, heard, matchedHeard)
+                prefixStart(its, timed, heard, matchedHeard, pieces[its.first().first].section)
             } ?: return@mapNotNull (line to lines[line].timeMs + shiftMs).takeIf { its.size >= 2 }
             val off = startMs - lines[line].timeMs - shiftMs
             if (abs(off) > LINE_OFF_MS) null else line to lines[line].timeMs + shiftMs + if (abs(off) >= OWN_LINE_MS) off else 0L
@@ -453,12 +458,13 @@ internal object SungAlignment {
         return support >= MIN_WORDS && lines.none { it !== line && matched(heard, pieces(it.text)).size * FAR_CLEARLY >= support }
     }
 
-    private fun prefixStart(its: List<Pair<Int, Int>>, timed: List<Word>, heard: List<Pair<String, Long>>, matchedHeard: Set<Int>): Long? {
+    private fun prefixStart(its: List<Pair<Int, Int>>, timed: List<Word>, heard: List<Pair<String, Long>>, matchedHeard: Set<Int>, from: Int): Long? {
         val (h, t) = its.first()
         val before = t - timed.indexOfFirst { it.line == timed[t].line }
         // A pair: the next word of the line heard right after.
         val pair = its.getOrNull(1) == (h + 1 to t + 1) && heard[h + 1].second - heard[h].second < PAIR_MS
-        return heard.getOrNull(h - before)?.second?.takeIf { pair && before <= MAX_MISHEARD && (h - before until h).none { it in matchedHeard } }
+        if (h - before < from) return null
+        return heard[h - before].second.takeIf { pair && before <= MAX_MISHEARD && (h - before until h).none { it in matchedHeard } }
     }
 
     private fun distinctLineShift(heard: List<Pair<String, Long>>, near: List<LyricLine>, timed: List<Word>, pairs: List<Pair<Int, Int>>, lines: List<LyricLine>): Long? {
@@ -467,7 +473,7 @@ internal object SungAlignment {
             if (!distinctLine(its.map { (h) -> heard[h].first }, near[line], lines)) return@mapNotNull null
             val known = its.mapNotNull { (h, t) -> timed[t].ms?.let { (heard[h].second - it) to line } }
             val shift = agreed(known, AGREE_MS) { it.size * 2 > known.size }
-                ?: prefixStart(its, timed, heard, used)?.minus(near[line].timeMs)
+                ?: prefixStart(its, timed, heard, used, 0)?.minus(near[line].timeMs)
             shift?.let { it to line }
         }
         return agreed(shifts, AGREE_MS) { it.size * 2 > shifts.size }
@@ -583,7 +589,7 @@ internal object SungAlignment {
     private fun pieces(text: String) = SpokenWords.pieces(text)
 
     /** A piece of a word heard: where it's sung, about, and where its word starts, by the song's clock. */
-    private class Heard(val text: String, val ms: Long, val wordMs: Long, val word: Int)
+    private class Heard(val text: String, val ms: Long, val wordMs: Long, val word: Int, val section: Int)
 
     /**
      * The pieces of the words in [sung], each where it's sung by [songAt]'s clock. The speech model hears a Japanese
@@ -591,13 +597,24 @@ internal object SungAlignment {
      * the last word's a letter each [SungTiming.LETTER_MS], as nothing heard after it says how long it went on.
      * A word's other pieces are all at its start.
      */
-    private fun heardPieces(sung: Sung, songAt: (Long) -> Long): List<Heard> = sung.words.flatMapIndexed { index, word ->
-        val ms = songAt(sung.startedAtMs + word.atMs)
-        val its = pieces(word.text)
-        val untilMs = sung.words.getOrNull(index + 1)?.let { songAt(sung.startedAtMs + it.atMs) } ?: (ms + its.sumOf { SpokenWords.sungLetters(it) } * SungTiming.LETTER_MS)
-        val letterMs = SpokenWords.phraseLetterMs(its, ms, untilMs) ?: 0L
-        var before = 0
-        its.map { piece -> Heard(piece, ms + before * letterMs, ms, index).also { before += SpokenWords.sungLetters(piece) } }
+    private fun heardPieces(sung: Sung, songAt: (Long) -> Long): List<Heard> = buildList {
+        val cues = SoundCues()
+        var section = 0
+        sung.words.forEachIndexed { index, word ->
+            if (cues.includes(word.text)) {
+                section = size
+                return@forEachIndexed
+            }
+            val ms = songAt(sung.startedAtMs + word.atMs)
+            val its = pieces(word.text)
+            val untilMs = sung.words.getOrNull(index + 1)?.let { songAt(sung.startedAtMs + it.atMs) } ?: (ms + its.sumOf { SpokenWords.sungLetters(it) } * SungTiming.LETTER_MS)
+            val letterMs = SpokenWords.phraseLetterMs(its, ms, untilMs) ?: 0L
+            var before = 0
+            for (piece in its) {
+                add(Heard(piece, ms + before * letterMs, ms, index, section))
+                before += SpokenWords.sungLetters(piece)
+            }
+        }
     }
 
     /** Which of [heard] match which of [timed], in order, as many as can: index pairs. */

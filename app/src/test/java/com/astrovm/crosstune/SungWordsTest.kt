@@ -218,6 +218,8 @@ class SungWordsTest {
         val phrase = HeardWord("らあいうえりかきくけるさしすせ", 1_000 + SungAlignment.HEARD_LATE_MS)
         // Sung at 280 ms a syllable, guessed at 224 ms. The middle guess is three syllables in.
         assertEquals(168L, SungAlignment.shiftMs(Sung(0, listOf(phrase)), fromTheStart, lines))
+        val intro = listOf(HeardWord("声", 0), HeardWord("(upbeat", 400), HeardWord("music)", 800))
+        assertEquals(168L, SungAlignment.shiftMs(Sung(0, intro + phrase), fromTheStart, lines))
     }
 
     @Test
@@ -227,9 +229,22 @@ class SungWordsTest {
             LyricLine(8_800, "秋さしすせ"), LyricLine(10_200, "冬")
         )
         // The only matches for the second line are か before the rest and け after it.
-        val sung = Sung(0, listOf(HeardWord("らあいうえりかぬ", 2_400), HeardWord("[Music]", 4_640), HeardWord("ぬけるさしすせ", 9_640)))
-        assertNull(SungAlignment.shiftMs(sung, fromTheStart, lines))
-        assertFalse(1 in SungAlignment.linesMs(sung, fromTheStart, lines, 1_112L))
+        for (cue in listOf("[Music]", "♪", "(upbeat music)")) {
+            val sung = Sung(0, listOf(HeardWord("らあいうえりかぬ", 2_400), HeardWord(cue, 4_640), HeardWord("ぬけるさしすせ", 9_640)))
+            assertNull(cue, SungAlignment.shiftMs(sung, fromTheStart, lines))
+            assertFalse(cue, 1 in SungAlignment.linesMs(sung, fromTheStart, lines, 1_112L))
+        }
+    }
+
+    @Test
+    fun theLastWordBeforeMusicCannotStandInForTheFirstOneAfterIt() {
+        val lines = listOf(LyricLine(2_000, "Under the stars"))
+        val sung = Sung(0, listOf(
+            HeardWord("Night", 1_850), HeardWord("[Music]", 2_000),
+            HeardWord("the", 2_800), HeardWord("stars", 3_100)
+        ))
+        // The pair confirms the line. Only the written time tells where it starts.
+        assertEquals(mapOf(0 to 2_000L), SungAlignment.linesMs(sung, fromTheStart, lines, 0))
     }
 
     @Test
