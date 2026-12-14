@@ -2332,7 +2332,7 @@ private fun PlainLyrics(words: String, scale: Float, centered: Boolean) {
             LineRoom(Modifier.fillMaxWidth(), Alignment.TopStart) {
                 val seen = lineRoom
                 SideEffect { room = seen }
-                Text(line.text, style = rememberFittingStyle(line), modifier = Modifier.fillMaxWidth())
+                SongLineText(line.text, style = rememberFittingStyle(line), modifier = Modifier.fillMaxWidth())
             }
         }
     }
@@ -2833,7 +2833,7 @@ private fun LineWords(
         SungWords(words, sung, style)
     } else {
         // A gap with no words, e.g. a solo, is a note rather than an empty line.
-        Text(text = text.ifBlank { "♪" }, style = style, color = MaterialTheme.colorScheme.onSurface)
+        SongLineText(text = text.ifBlank { "♪" }, style = style, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -2852,7 +2852,7 @@ private fun LineInstead(line: LyricLine, instead: String, nextMs: Long?, chords:
     val moved = chords?.takeUnless { it.isEmpty }?.let { ChordSheets.onto(it, line.text, instead, parts) }
     // No readings go over them, so how big those would be doesn't matter.
     if (moved != null) ChordedLine(LyricLine(line.timeMs, instead), nextMs, moved, null, style, null, READING_SCALE)
-    else Text(instead, style = style, color = MaterialTheme.colorScheme.onSurface)
+    else SongLineText(instead, style = style, color = MaterialTheme.colorScheme.onSurface)
 }
 
 /** What helps read a line, under it: its Latin letters, and its translation, as switched on. */
@@ -2861,11 +2861,11 @@ private fun LineHelps(help: LineHelp?, instead: String?, style: TextStyle, look:
     val small = MaterialTheme.typography.bodyLarge.copy(fontSize = style.fontSize * 0.62f, lineHeight = style.lineHeight * 0.62f, textAlign = style.textAlign)
     // Shown in them already, they'd say it twice.
     if (help?.romanized == true) help.latin?.takeIf { it.isNotBlank() && it != instead }?.let {
-        Text(it, style = rememberFittingStyle(it, small), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SongLineText(it, style = rememberFittingStyle(it, small), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     help?.translation?.let {
         val translated = MaterialTheme.typography.bodyLarge.copy(fontSize = TRANSLATION_SIZE * help.translationScale * look.translation, lineHeight = TRANSLATION_LINE * help.translationScale * look.translation, textAlign = style.textAlign)
-        Text(it, style = rememberFittingStyle(it, translated), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 2.dp))
+        SongLineText(it, style = rememberFittingStyle(it, translated), color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 2.dp))
     }
 }
 
@@ -2940,7 +2940,7 @@ private fun sungText(words: List<TimedWord>, sung: Int): AnnotatedString {
 @Composable
 private fun SungWords(words: List<TimedWord>, following: Following, style: TextStyle) {
     val sung = rememberWhilePlaying(following, words, { at -> SyncedLyrics.nextAfter(words.map { it.timeMs }, at) }) { SyncedLyrics.wordsSungBy(words, it) }
-    Text(sungText(words, sung ?: 0), style = style)
+    SongLineText(sungText(words, sung ?: 0), style = style)
 }
 
 /** How bright the words of the line being sung are before they're sung. */
@@ -2963,7 +2963,7 @@ internal fun ChordedLine(line: LyricLine, nextMs: Long?, chords: LineChords, fol
     if (chords.before.isNotEmpty()) Text(chords.before.joinToString("   "), style = chordStyle)
     val text = line.text.ifBlank { "♪" }
     if (chords.over.isEmpty()) {
-        if (ruby != null) RubyLine(ruby, style, readingScale) else Text(text, style = style, color = MaterialTheme.colorScheme.onSurface)
+        if (ruby != null) RubyLine(ruby, style, readingScale) else SongLineText(text, style = style, color = MaterialTheme.colorScheme.onSurface)
         return
     }
     // Only words timed one by one say when a chord's played closely enough to light it.
@@ -2983,7 +2983,7 @@ internal fun ChordedLine(line: LyricLine, nextMs: Long?, chords: LineChords, fol
     val shown = chordedWords(line, text, written, ruby, now?.second)
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    Text(
+    SongLineText(
         shown,
         // Room over each row of the words for the chords played on it, and the readings.
         style = style.copy(lineHeight = LocalDensity.current.stacked(style, listOfNotNull(chordStyle, over.takeIf { ruby != null })), lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Bottom, LineHeightStyle.Trim.None)),
@@ -3100,7 +3100,7 @@ internal fun RubyLine(
     val placer = remember(parts, over, style, scale, measurer) { ReadingsPlacer(parts, over, readingFloor(style, scale), measurer) }
     // The words as laid out: read only as they're laid out, drawn and told to tests, so a line laid out again isn't composed again.
     var words by remember { mutableStateOf<TextLayoutResult?>(null) }
-    Text(
+    SongLineText(
         text,
         style = style,
         color = color,
@@ -3168,7 +3168,7 @@ internal fun rowShifts(read: Set<Int>, rows: Int, room: Float): List<Float> {
  * This style for [text]: Japanese told to be Japanese, which Android then breaks between phrases,
  * at their spaces, rather than inside a word, and draws with Japan's shapes of kanji. Korean told to
  * be Korean and broken by phrase, which keeps its spaced words whole from Android 16, where it's
- * otherwise broken between any two syllables; before, Android breaks it as it did.
+ * otherwise broken between any two syllables. On older releases [SongLineText] supplies the breaks.
  */
 internal fun TextStyle.writing(text: String): TextStyle = when {
     text.any(Readings::isKana) -> copy(localeList = LocaleList("ja"), lineBreak = LineBreak.Heading)
@@ -3624,14 +3624,14 @@ private fun TappableLine(text: String, words: List<Word>, picked: Word?, onPick:
     }
     // As wide as the line is laid out, so one with a word wider than that is made smaller to keep the word whole.
     LineRoom(Modifier, Alignment.TopStart) {
-        Text(line, style = rememberFittingStyle(text, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold).writing(text)), modifier = Modifier.testTag(STUDY_LINE_TAG))
+        SongLineText(line, style = rememberFittingStyle(text, MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold).writing(text)), modifier = Modifier.testTag(STUDY_LINE_TAG))
     }
 }
 
 /** [text] in [style], or smaller where a word of it is wider than the width it's laid out in, so the word is whole. */
 @Composable
 private fun FittedText(text: String, style: TextStyle, color: Color) {
-    LineRoom(Modifier, Alignment.TopStart) { Text(text, style = rememberFittingStyle(text, style), color = color) }
+    LineRoom(Modifier, Alignment.TopStart) { SongLineText(text, style = rememberFittingStyle(text, style), color = color) }
 }
 
 /** [word] as a link to its meaning: underlined, or standing out in [highlight] once [picked]; in [focused] while the remote's on it. */

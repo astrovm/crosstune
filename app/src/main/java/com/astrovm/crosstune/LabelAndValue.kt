@@ -143,7 +143,7 @@ internal fun FittedValueText(value: String, style: TextStyle, room: Int) {
 }
 
 // Android 13 introduced phrase breaks, but older versions with that option still split Korean words.
-private fun needsKoreanBreaks(text: String) =
+internal fun needsKoreanBreaks(text: String) =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA && text.codePoints().anyMatch { Character.UnicodeScript.of(it) == Character.UnicodeScript.HANGUL }
 
 // The menu value or the Korean label owns the restart scope. Both cache their measurements here.
@@ -182,7 +182,10 @@ private fun fitWords(
  * on a new line without moving the character offsets Android uses for accessibility,
  * while keeping the original paragraph direction across synthetic breaks.
  */
-internal fun valueAtBreaks(value: String, measured: String, lines: TextLayoutResult): AnnotatedString = buildAnnotatedString {
+internal fun valueAtBreaks(value: String, measured: String, lines: TextLayoutResult): AnnotatedString =
+    valueAtBreaks(AnnotatedString(value), measured, lines)
+
+internal fun valueAtBreaks(value: AnnotatedString, measured: String, lines: TextLayoutResult): AnnotatedString = buildAnnotatedString {
     append(value)
     var start = 0
     var paragraphStart = 0

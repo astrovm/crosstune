@@ -183,7 +183,7 @@ private fun LineHelp.floatingLayers(first: String, hasRuby: Boolean, wordsScale:
 
 @Composable
 private fun Line(text: String, lit: Boolean, scale: Float, ink: Color, outline: Shadow?, coming: Boolean = false) {
-    Text(text, style = rememberFittingStyle(text, lineStyle(lit, scale, outline)), color = ink.copy(alpha = if (lit) 1f else if (coming) COMING_ALPHA else DIM_ALPHA), modifier = Modifier.fillMaxWidth())
+    SongLineText(text, style = rememberFittingStyle(text, lineStyle(lit, scale, outline)), color = ink.copy(alpha = if (lit) 1f else if (coming) COMING_ALPHA else DIM_ALPHA), modifier = Modifier.fillMaxWidth())
 }
 
 @Composable

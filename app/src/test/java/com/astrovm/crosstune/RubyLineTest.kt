@@ -1,5 +1,9 @@
 package com.astrovm.crosstune
 
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.intl.LocaleList
@@ -497,6 +501,52 @@ class RubyLineTest {
         assertEquals(listOf("사랑해 너를 ", "정말로"), rows)
         val readings = node.config[ReadingsDrawn].map { it.label.layoutInput.text.text to it.row }
         assertEquals(listOf("saranghae neoreul" to 0, "jeongmallo" to 1), readings)
+    }
+
+    @Test
+    @Config(sdk = [26, 34])
+    fun theBreakBeforeAKoreanWordLeavesItsStudyLinkAndItsLetterSpacingOnTheSameLetters() {
+        val text = "사랑해 너를 정말로"
+        val word = "정말로"
+        val start = text.indexOf(word)
+        val linked = buildAnnotatedString {
+            append(text)
+            addStyle(SpanStyle(letterSpacing = 1.sp), start, text.length)
+            addLink(LinkAnnotation.Clickable(word) {}, start, text.length)
+        }
+        val measured = forWordBreaks(linked)
+        assertEquals("정\u2060말\u2060로", measured.spanStyles.single().let { measured.text.substring(it.start, it.end) })
+        val style = TextStyle(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold).writing(text)
+        val drawn = mutableListOf<TextLayoutResult>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                LineRoom(Modifier.width(220.dp), Alignment.TopStart) {
+                    SongLineText(linked, style, onTextLayout = { drawn += it })
+                }
+            }
+        }
+        val words = drawn.last()
+        val shown = words.layoutInput.text
+        assertEquals(start, words.getLineStart(1))
+        assertEquals(text, shown.text)
+        assertEquals(linked.spanStyles, shown.spanStyles)
+        assertEquals(linked.getLinkAnnotations(0, text.length), shown.getLinkAnnotations(0, text.length))
+    }
+
+    @Test
+    @Config(sdk = [26, 34, 36])
+    fun aPlainKoreanLineBreaksAtTheSameSpaceAsOneWithReadings() {
+        val text = "사랑해 너를 정말로"
+        val card = TextStyle(fontSize = 36.sp, lineHeight = 44.sp, fontWeight = FontWeight.Bold).writing(text)
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                Box(Modifier.width(220.dp)) { SongLineText(text, card) }
+            }
+        }
+        val node = compose.onNodeWithText(text).fetchSemanticsNode()
+        val layouts = mutableListOf<TextLayoutResult>()
+        assertTrue(requireNotNull(node.config[SemanticsActions.GetTextLayoutResult].action)(layouts))
+        assertEquals(text.indexOf("정말로"), layouts.single().getLineStart(1))
     }
 
     @Test
