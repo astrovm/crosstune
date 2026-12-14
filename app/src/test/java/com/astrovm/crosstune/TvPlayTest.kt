@@ -535,6 +535,25 @@ class TvPlayTest {
     }
 
     @Test
+    fun selectingTheSongResetsTheRemoteEvenIfItLeftThePlayerOnTheLyricsPreview() {
+        launch()
+        composeRule.onRoot().performKeyInput { pressKey(Key.ShiftLeft) }
+        val words = composeRule.onNode(hasText(string(R.string.lyrics_button)) and hasClickAction())
+        words.requestFocus()
+        words.performKeyInput { pressKey(Key.DirectionCenter) }
+        waitUntil { onWords() && shown("Demo two") }
+        selectTheWordsSong()
+        // Leave the remote on the line in the player, where Back would normally return it.
+        val preview = composeRule.onNode(hasContentDescription(string(R.string.lyrics_button)) and hasClickAction())
+        preview.requestFocus()
+        preview.assertIsFocused()
+        preview.performKeyInput { pressKey(Key.DirectionCenter) }
+        waitUntil { onWords() && !onPlayer() }
+        selectTheWordsSong()
+        composeRule.onNode(hasContentDescription(string(R.string.lyrics_play)) and hasClickAction()).assertIsFocused()
+    }
+
+    @Test
     fun onATvTheSongOverTheWordsOfWhatPlaysGoesDownToItsPlayerOnPauseAndBackComesBackUp() {
         launch()
         val floating = playCovered()
