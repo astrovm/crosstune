@@ -26,6 +26,23 @@ class ReadingsContextTest {
     private fun kanaOf(line: String) = Readings.of(listOf(line), Script.JAPANESE).single().kana
 
     @Test
+    fun theSameAdjectiveCanEndTheLineOrDescribeWhatFollows() {
+        fun checkAdjective(line: String, text: String, adjective: String) {
+            val word = Readings.words(line, Script.JAPANESE).single { it.text == text }
+            assertEquals(line, adjective, word.lookup)
+            assertTrue(line, kanaOf(line).contains(text))
+        }
+        fun check() {
+            for (line in listOf("ほんまかわええ", "超かわええ", "君かわええ", "めっちゃかわええなあ")) {
+                checkAdjective(line, "かわええ", "かわいい")
+            }
+            for (line in listOf("君はあめえ話", "君はあめえ子")) checkAdjective(line, "あめえ", "あまい")
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
     fun aSealAfterAnActInKanjiIsIn() {
         // A seal stamped for an act: 確認印 and 合格印, as JMdict's 訂正印 and 受領印 read.
         val cases = listOf(

@@ -104,6 +104,18 @@ class MeaningAsReadTest {
     }
 
     @Test
+    fun aPoliteReferenceInTheMiddleOfTheLineStillNamesAPerson() {
+        val lines = listOf("私はあの方（かた）にお礼を言う", "まず、この方（かた）から", "君もその方（かた）を知っている", "先生はどの方（かた）ですか")
+        for (line in lines) {
+            val tapped = Readings.words(line, Script.JAPANESE).single { it.text == "方" }
+            assertEquals(line, "かた", tapped.reading)
+            assertEquals(line, "person; direction; method of", lookUp(tapped, "en", line = line)?.meaning)
+            assertEquals(line, "<person, direction, method of>", lookUp(tapped, line = line)?.meaning)
+        }
+        assertEquals(List(lines.size) { "person, direction, method of" }, asked)
+    }
+
+    @Test
     fun aLineThatHasGoneCannotBorrowAnotherLinesClueToTheMeaning() {
         val word = Word("方", "かた")
         val remaining = "あの方にお礼を言う"
@@ -117,7 +129,7 @@ class MeaningAsReadTest {
         val direction = "direction; side (of an argument, etc.); type"
         assertEquals(direction, lookUp(Word("方", "ほう"), "en", line = "あの方を見る")?.meaning)
         val undecided = "direction; person; method of"
-        for (line in listOf("東の方", "あの方と北の方", "方", "生まれてこの方", "書き方を知る")) {
+        for (line in listOf("東の方", "あの方と北の方", "方", "生まれてこの方", "十年この方", "ここの方が近い", "書き方を知る")) {
             assertEquals(line, undecided, lookUp(Word("方", "かた"), "en", line = line)?.meaning)
         }
         assertTrue(asked.isEmpty())
