@@ -92,6 +92,9 @@ class ReadingsContextTest {
             listOf(
                 "おせえかも" to ("osee kamo" to "おせえ=おそい|かも=かも"),
                 "いてえまま" to ("itee mama" to "いてえ=いたい|まま=まま"),
+                // After よ, ねえ asks for agreement. It doesn't negate a verb.
+                "すげえよねえ" to ("sugee yo nee" to "すげえ=すごい|よ=よ|ねえ=ねえ"),
+                "すげえとは言えない" to ("sugee to wa ienai" to "すげえ=すごい|と=と|は=は|言えない=言える"),
                 "頭がいてえと思った" to ("atama ga itee to omotta" to "頭=頭|が=が|いてえ=いたい|と=と|思った=思う"),
                 "いてえと思う" to ("itee to omou" to "いてえ=いたい|と=と|思う=思う")
             )
@@ -327,6 +330,9 @@ class ReadingsContextTest {
                 "ここには足だけがいたいよ" to ("koko ni wa ashi dake ga itai yo" to "ここ=ここ|に=に|は=は|足=足|だけ=だけ|が=が|いたい=いたい|よ=よ"),
                 "君の頭だけがいたい" to ("kimi no atama dake ga itai" to "君=君|の=の|頭=頭|だけ=だけ|が=が|いたい=いたい"),
                 "足だけがいてえ" to ("ashi dake ga itee" to "足=足|だけ=だけ|が=が|いてえ=いたい"),
+                // When the subject is on the previous line, neither が nor だけ tells us what hurts.
+                "がいたい" to ("ga itai" to "が=が|いたい=いる"),
+                "だけがいたい" to ("dake ga itai" to "だけ=だけ|が=が|いたい=いる"),
                 "頭がいたいんだ" to ("atama ga itai nda" to "頭=頭|が=が|いたい=いたい|んだ=ん")
             )
         )
@@ -523,6 +529,17 @@ class ReadingsContextTest {
                 "にさんの花を君に" to ("nisan no hana o kimi ni" to "にさん=二三|の=の|花=花|を=を|君=君|に=に"),
                 "いっぱいのかどいつか" to ("ippai no kado itsuka" to "いっぱい=いっぱい|の=の|かど=かど|いつか=いつか"),
                 "たくさんのかどいつも" to ("takusan no kado itsumo" to "たくさん=たくさん|の=の|かど=かど|いつも=いつも")
+            )
+        )
+    }
+
+    @Test
+    fun theNoAfterAnAmountCanStartTheNextWord() {
+        // Without the に after のどか and the ました after のり, IPADIC sees のど (throat) and the noun のり.
+        assertBothRead(
+            listOf(
+                "雲がにさんのどかに浮かぶ" to ("kumo ga nisan nodoka ni ukabu" to "雲=雲|が=が|にさん=二三|のどか=のどか|に=に|浮かぶ=浮かぶ"),
+                "客がにさんのりました" to ("kyaku ga nisan norimashita" to "客=客|が=が|にさん=二三|のりました=のる")
             )
         )
     }
