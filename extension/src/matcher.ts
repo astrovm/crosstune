@@ -199,7 +199,8 @@ async function findOnDeezer(metadata: Metadata, apis: Apis): Promise<string | un
   });
   const ranked = byLengthAndCredit(metadata, named, (result) => num(result["duration"]) * 1000,
     (row) => str(obj(row["artist"])?.["name"]), (row) => linkTo(str(row["link"]), "deezer") !== null);
-  const found = await appleEdition(metadata, ranked, apis) ?? ranked[0];
+  const codes: AlbumCodes = new Map();
+  const found = await appleEdition(metadata, ranked, apis, codes) ?? ranked.find((row) => codes.get(num(row["id"])) !== null);
   return found === undefined ? undefined : (linkTo(str(found["link"]), "deezer") ?? undefined);
 }
 
@@ -427,17 +428,18 @@ async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreacha
   const together = metadata.upc !== undefined || bandName(metadata.artist) !== undefined || named.some((row) => wholeArtist(deezerArtist(row)) === whole);
   const first = (row: Obj) => !together || creditsArtist(deezerArtist(row), whole);
   const asked = new Map<string, Promise<Obj | undefined>>();
-  const under = async (album: Obj, codes: Map<number, string>) => {
+  const under = async (album: Obj, codes: AlbumCodes) => {
     const id = num(album["id"]);
-    const upc = codes.get(id) ?? await barcode(id, apis);
-    if (upc === "") return undefined;
+    const saved = codes.get(id);
+    const upc = saved === undefined ? await barcode(id, apis) : saved;
+    if (!upc) return undefined;
     const answer = asked.get(upc) ?? albumOnTidal(metadata, upc, apis, together);
     asked.set(upc, answer);
     return answer;
   };
   const search = async (rows: Obj[]) => {
     const candidates = editionFirst(rows, metadata.explicit).slice(0, TIDAL_CODES);
-    const codes = new Map<number, string>();
+    const codes: AlbumCodes = new Map();
     const preferred = await appleEdition(metadata, candidates, apis, codes);
     if (preferred !== undefined) {
       const release = await under(preferred, codes);
@@ -448,6 +450,9 @@ async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreacha
   return await search(named.filter(first)) ?? search(named.filter((row) => !first(row)));
 }
 
+// Deezer can open a release without a barcode (""). Only a removed album (null) must be skipped.
+type AlbumCodes = Map<number, string | null>;
+
 async function barcode(id: number, apis: Apis): Promise<string> {
   return code((await apis.deezer(`album/${id}`))?.["upc"]);
 }
@@ -457,7 +462,7 @@ async function barcode(id: number, apis: Apis): Promise<string> {
  * A barcode can name several Apple collections, and several barcodes can name the same collection.
  * Keep the order in either case. TIDAL reuses the barcodes, including missing ones.
  */
-async function appleEdition(metadata: Metadata, rows: Obj[], apis: Apis, codes = new Map<number, string>()): Promise<Obj | undefined> {
+async function appleEdition(metadata: Metadata, rows: Obj[], apis: Apis, codes: AlbumCodes): Promise<Obj | undefined> {
   const source = metadata.appleAlbum;
   const first = rows[0];
   if (source === undefined || metadata.explicit === undefined || first === undefined) return undefined;
@@ -473,15 +478,16 @@ async function appleEdition(metadata: Metadata, rows: Obj[], apis: Apis, codes =
       codes.set(id, await barcode(id, apis));
     } catch (error) {
       if (!(error instanceof DeezerError && error.noData)) throw error;
-      codes.set(id, "");
+      codes.set(id, null);
     }
   }));
-  const barcodes = [...new Set(codes.values())].filter((value) => /^(?:[0-9]{8}|[0-9]{12,14})$/.test(value));
+  const barcodes = [...new Set(codes.values())].filter((value): value is string => value !== null && /^(?:[0-9]{8}|[0-9]{12,14})$/.test(value));
   if (barcodes.length < 2) return undefined;
   const answers = await Promise.all(barcodes.map(async (upc) => {
     const query = new URLSearchParams({ upc, country: source.country ?? "us" });
     const answer = obj(await apis.getJson(`https://itunes.apple.com/lookup?${query}`));
-    const results = list(answer?.["results"]);
+    if (answer === undefined) throw new Unreachable("Invalid Apple lookup response");
+    const results = list(answer["results"]);
     const only = obj(results[0]);
     if (results.length !== 1 || only?.["wrapperType"] !== "collection") return "";
     const id = str(only["collectionId"]);
@@ -500,7 +506,12 @@ function code(value: unknown): string {
 /** TIDAL's album under the barcode [upc] that's the album by its name and artist: of the link's edition first, then the most played. */
 async function albumOnTidal(metadata: Metadata, upc: string, apis: Apis, together: boolean): Promise<Obj | undefined> {
   const credit = (item: Obj) => objects(item["artists"]).map((artist) => str(artist["name"])).join(", ");
-  const albums = mostPlayed(await apis.tidalAlbumsByUpc(upc)).filter((item) => hasTidalId(item) && matches(metadata, str(item["title"]), credit(item)));
+  // TIDAL can add a leading zero to a UPC. A different barcode rules out the result even if it is more popular.
+  const albums = mostPlayed(await apis.tidalAlbumsByUpc(upc)).filter((item) => {
+    const listed = code(item["upc"]);
+    return (listed === "" || listed.replace(/^0+/, "") === upc.replace(/^0+/, "")) &&
+      hasTidalId(item) && matches(metadata, str(item["title"]), credit(item));
+  });
   const named = together ? albums.filter((item) => creditsArtist(credit(item), wholeArtist(metadata.artist))) : byWholeCredit(metadata, albums, credit);
   // A stable sort, so each rank keeps the most played first.
   return named.sort((a, b) => editionRank(metadata, a) - editionRank(metadata, b))[0];

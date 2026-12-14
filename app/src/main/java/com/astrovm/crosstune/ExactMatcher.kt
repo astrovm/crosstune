@@ -144,10 +144,11 @@ internal fun matchVersion(service: MusicService?, type: ItemType, link: MusicLin
 }
 
 /**
- * TIDAL finds a song's or album's edition, so with the link's unread, as when its service failed, it isn't looked for yet. Nor is
- * an older matcher's answer opened then: it was found before editions counted, so it may be the other edition (Issue #1368).
+ * TIDAL needs the link's edition, as does Deezer for an Apple album. While the source is down, an old
+ * match may open the wrong edition, and a new one would save that mistake after the source recovers.
  */
-internal fun waitsForEdition(target: MusicService?, metadata: MusicMetadata): Boolean = target == MusicService.TIDAL && metadata.editionUnread
+internal fun waitsForEdition(target: MusicService?, metadata: MusicMetadata, link: MusicLink?): Boolean =
+    metadata.editionUnread && (target == MusicService.TIDAL || link.checksAppleAlbum(target))
 
 /**
  * Finds a direct link to the same item using services' key-less search APIs: Apple's iTunes
@@ -315,7 +316,7 @@ internal class ExactMatcher(
         val item = if (maybeAlbum) metadata.copy(type = ItemType.ALBUM) else metadata
         // Other apps need an account to search, so there's nothing to look up or remember.
         if (!canMatchExactly(target, item.type)) return Lookup(Match.Missing)
-        if (waitsForEdition(target, item)) return Lookup(Match.Failed)
+        if (waitsForEdition(target, item, link)) return Lookup(Match.Failed)
         // A playlist may be looked for as an album, but it keeps its own match version.
         val key = cacheKey("find", target, item, link, versionType = metadata.type)
         val apple = link.takeIf { it.checksAppleAlbum(target) }
@@ -705,10 +706,13 @@ internal class ExactMatcher(
             matches(metadata, result.optString("title").ifEmpty { result.optString("name") }, artist(result))
         }, opens = { asLong(metadata, it, ::durationMs) && it.optString("link").linkTo(MusicService.DEEZER) != null }, artist = ::artist)
         val ranked = asLongFirst(metadata, named, ::durationMs)
+        val codes = mutableMapOf<Long, String?>()
         val preferred = apple?.let { source ->
-            appleEdition(source, metadata, ranked.filter { it.optString("link").linkTo(MusicService.DEEZER) != null })?.album
+            appleEdition(source, metadata, ranked.filter { it.optString("link").linkTo(MusicService.DEEZER) != null }, codes)?.album
         }
-        return (preferred ?: ranked.firstOrNull())?.let { it.optString("link").linkTo(MusicService.DEEZER) }
+        // Only a confirmed removal rules out a search hit. Deezer can still open an album without a barcode.
+        val found = preferred ?: ranked.firstOrNull { codes.getOrDefault(it.optLong("id"), "") != null }
+        return found?.let { it.optString("link").linkTo(MusicService.DEEZER) }
     }
 
     /** An album link must name the same edition and lead artist, and one release must fit those credits. */
@@ -1026,13 +1030,14 @@ internal class ExactMatcher(
             return firstFound(candidates, ::albumShape, { editionRank(metadata, it) }, failed) { album ->
                 val id = album.optLong("id")
                 val upc = if (id in codes) codes[id] else barcode(id)
-                upc?.let { under(it) }
+                upc?.takeIf(String::isNotEmpty)?.let { under(it) }
             }
         }
         return onTidal(deezer.named) ?: onTidal(deezer.others)
     }
 
-    private suspend fun barcode(id: Long): String? = deezer("album/$id").code("upc")
+    // An album without a code gives "". A null in the codes map means Deezer says the album itself is gone.
+    private suspend fun barcode(id: Long): String = deezer("album/$id").code("upc").orEmpty()
 
     private class AppleRelease(val album: JSONObject, val upc: String)
 
@@ -1042,7 +1047,7 @@ internal class ExactMatcher(
      * Keep the order in either case. TIDAL reuses the barcodes, including missing ones.
      */
     private suspend fun appleEdition(
-        apple: MusicLink?, metadata: MusicMetadata, rows: List<JSONObject>, codes: MutableMap<Long, String?> = mutableMapOf()
+        apple: MusicLink?, metadata: MusicMetadata, rows: List<JSONObject>, codes: MutableMap<Long, String?>
     ): AppleRelease? {
         if (apple == null || metadata.explicit == null) return null
         val first = rows.firstOrNull() ?: return null
@@ -1097,7 +1102,15 @@ internal class ExactMatcher(
 
     /** TIDAL's albums under the barcode [upc] that are the album by its name and artist, the most played first. */
     private suspend fun albumsOnTidal(metadata: MusicMetadata, upc: String): List<JSONObject> =
-        mostPlayed(apis.tidalAlbumsByUpc(upc)).filter { hasTidalId(it) && matches(metadata, it.optString("title"), tidalArtists(it)) }
+        mostPlayed(apis.tidalAlbumsByUpc(upc)).filter {
+            hasTidalId(it) && sameBarcode(it, upc) && matches(metadata, it.optString("title"), tidalArtists(it))
+        }
+
+    /** TIDAL sometimes pads a UPC with a zero. If it gives a different code, popularity cannot make that the same release. */
+    private fun sameBarcode(album: JSONObject, upc: String): Boolean {
+        val listed = album.code("upc") ?: return true
+        return listed.trimStart('0') == upc.trimStart('0')
+    }
 
     /** Of TIDAL's [albums], the one of the link's edition first, then the most played. */
     private fun ofEdition(metadata: MusicMetadata, albums: List<JSONObject>): JSONObject? = albums.minByOrNull { editionRank(metadata, it) }
