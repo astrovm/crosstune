@@ -493,9 +493,12 @@ def right_ids(song, results, videos):
             album -= {"studio"}
         return album <= source_takes
 
-    def by_eye(row):
-        return (song["artist"], row["name"]) in analyze.RIGHT_BY_EYE or (
-            song["artist"] == "Toshiki Kadomatsu" and (song["title"], row["name"]) in analyze.RIGHT_MEDLEYS)
+    def checked(row):
+        return (
+            (song.get("id"), row["id"]) in analyze.RIGHT_BY_AUDIO
+            or (song["artist"], row["name"]) in analyze.RIGHT_BY_EYE
+            or (song["artist"] == "Toshiki Kadomatsu" and (song["title"], row["name"]) in analyze.RIGHT_MEDLEYS)
+        )
 
     def parts(row):
         return analyze.title_names(row["name"]) + [p for p in QUOTED.split(row["name"]) if p.strip()]
@@ -507,10 +510,10 @@ def right_ids(song, results, videos):
     def says_another(row, *, video=False):
         # What the song's names say together is no other version: "(シングルver.)" for "(Single Version)", as the matcher has it.
         found = part_numbers(row["name"])
-        if source_numbers and not found and not video and len(row["details"]) > 1:
-            # A plain "Song" can be the track on "Song (Part 2)". A video has no album column.
-            if same_name(row["details"][1], song["title"]) and same_name(row["name"], analyze.bare_title(song["title"])):
-                found = source_numbers
+        # A plain "Song" can be the track on "Song (Part 2)". A video has no album column.
+        if (source_numbers and not found and not video and len(row["details"]) > 1
+                and same_name(row["details"][1], song["title"]) and same_name(row["name"], analyze.bare_title(song["title"]))):
+            found = source_numbers
         return found not in numbers or analyze.says_another_version_of(row["name"], titles, song["artist"])
 
     # A result that is the song, credited to all of its artist, says the credit is one name, as the matcher reads it: then a
@@ -538,9 +541,9 @@ def right_ids(song, results, videos):
         credit = row["details"][0]
         return whole is None or whole_name(whole) in credited(credit, whole) or not leads_in_one_script(credited(without_guests(credit)), {whole_name(whole)})
 
-    # Checked by eye, it's the song, whatever its name says: "(Directors Edit Version)" for "(Director's Edit Version)".
+    # A checked recording can have another name, e.g. "(Directors Edit Version)" for "(Director's Edit Version)".
     ids = {r["id"] for r in results if r["id"] and fits_album(r) and as_long(r, song, SONG_LENGTH_MS) and (
-        by_eye(r) or (named(r) and shares_lead(r["details"][0]) and by_whole(r) and not says_another(r)))}
+        checked(r) or (named(r) and shares_lead(r["details"][0]) and by_whole(r) and not says_another(r)))}
     # A recording whose album says it is another take does not become right in the videos tab.
     different = {r["id"] for r in results if not fits_album(r)} - ids
     named_only = set()

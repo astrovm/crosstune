@@ -239,10 +239,14 @@ RIGHT_BY_EYE = {
     # Named the same, with the Latin name after a dash, which the halves split up.
     ("Kenshi Yonezu", "烏 - Raven - Karasu - Raven"),
     ("Keisuke Kuwata & Yumi Matsutoya", "Kissin' Christmas (クリスマスだからじゃない) 2023 - Kissin' Christmas (Christmas Dakarajanai) 2023"),
-    # Korea's names for the songs the stores give only in Latin letters.
+    # The Korean title where the stores give only a Latin name.
     ("Lee Sun Hee", "아! 옛날이여"),
-    ("Lee Sun Hee", "A girl's pray (소녀의 기도)"),
 }
+
+# The artist and translated title fit more than one recording. Only this pair of IDs was checked by sound.
+# The Apple preview matches the 3:47 row (correlation 0.981 over 29.95 s). The 3:44 and 3:45 rows match
+# each other instead (0.980 over 222 s). See Issue #983.
+RIGHT_BY_AUDIO = {(351093762, "bkvbqmto70g")}
 
 # Both medleys occur in the corpus, so the asked title is part of the checked match.
 RIGHT_MEDLEYS = {

@@ -21,6 +21,20 @@ LYRICS_VIDEO = {"id": "Kl5G4bAwpOg", "name": "Lemon - 米津玄師｜歌詞あ�
 
 
 class RightIdsTest(unittest.TestCase):
+    def test_the_original_recording_and_two_later_releases_can_all_fit_the_length(self):
+        # The Apple preview matches the 3:47 recording. Both shorter rows play the same other recording.
+        song = {"id": 351093762, "artist": "Lee Sun Hee", "title": "Girl's Attempt", "lengthMs": 226855,
+                "native": [{"store": "JP", "trackId": 351093762, "artist": "イ・ソニ", "title": "乙女の祈り"}]}
+        original = {"id": "bkvbqmto70g", "name": "소녀의 기도", "details": ["이선희", "이선희 골든", "3:47"], "lengthMs": 227000}
+        others = [
+            {"id": "SsAFS8_5-2E", "name": "A girl's prayer (소녀의 기도)", "details": ["Lee Sun Hee", "Destiny", "3:45"], "lengthMs": 225000},
+            {"id": "Y8GaG8VS1mY", "name": "A girl's pray (소녀의 기도)", "details": ["Lee Sun Hee", "Love", "3:44"], "lengthMs": 224000},
+        ]
+        self.assertEqual(["bkvbqmto70g"], replay.right_ids(song, others + [original], []))
+        self.assertEqual([], replay.right_ids(song, others, []))
+        self.assertEqual([], replay.right_ids(dict(song, id=7), [original], []))
+        self.assertEqual([], replay.right_ids(song, [dict(original, id="another")], []))
+
     def test_an_article_on_a_known_band_needs_no_confirming_row(self):
         self.assertEqual("The AC/DC", replay.whole_credit("The AC/DC", []))
         self.assertEqual(set(), replay.credited("!!!"))
