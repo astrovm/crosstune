@@ -84,6 +84,23 @@ class CardTypesPanelTest {
     private var replays = 0
     private lateinit var back: OnBackPressedDispatcher
 
+    @Test
+    fun changingWhoSavesTheCardsKeepsTheEditorOpenAndUsesTheNewAction() {
+        var actions by mutableStateOf(ScreenActions(onCardTypesChange = { _, _ -> error("Used the old action") }))
+        composeRule.setContent {
+            CrosstuneTheme { CardTypesPanel(japanese, DEFAULT_CARD_TYPES, false, actions, onClose = {}) }
+        }
+        val read = string(R.string.card_type_read)
+        composeRule.onNodeWithContentDescription("$read, ${string(R.string.card_type_edit)}").performClick()
+        composeRule.runOnIdle {
+            actions = ScreenActions(onCardTypesChange = { list, save -> if (save) changes += list })
+        }
+        composeRule.onNode(hasSetTextAction()).performTextReplacement("Read aloud")
+        composeRule.runOnIdle {
+            assertEquals(listOf(READ_IT.copy(name = "Read aloud"), HEAR_IT, TRANSLATE_IT), changes.last())
+        }
+    }
+
     private fun show(line: SavedLine = japanese, turned: Boolean = false, caughtUp: Boolean = false, sound: LineSound = LineSound.NONE, learning: Learning = Learning()) {
         state = UiState(
             practice = if (caughtUp) Practice() else Practice(queue = listOf(line), total = 2, done = 0, turned = turned, sound = sound),
