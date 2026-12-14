@@ -659,7 +659,12 @@ class CastViewModelTest {
     }
 
     @Test
-    fun stoppingACastWhileItResumesAnAppPreventsTheFallbackOpening() {
+    fun stoppingACastWhileItResumesAnAppPreventsTheFallbackOpening() = interruptResume(CastCommand.Stop)
+
+    @Test
+    fun aPauseWhileTheTvAsksForAResumeStopsTheFallbackOpening() = interruptResume(CastCommand.Pause)
+
+    private fun interruptResume(command: CastCommand) {
         val service = MusicService.YOUTUBE_MUSIC
         shadowOf(app.packageManager).installPackage(installedApp(service.packageName, "YouTube Music"))
         prefs().edit().putString("default_target", service.name).commit()
@@ -683,15 +688,115 @@ class CastViewModelTest {
 
         model.castLoad(incoming)
         until("asked the app to resume") { holding.isCompleted }
-        model.castCommand(CastCommand.Stop)
+        model.castCommand(command)
         answer.complete(false)
         idle()
-        assertNull(model.castTv)
+        if (command == CastCommand.Stop) assertNull(model.castTv)
+        else assertEquals(song.title, model.castTv?.title)
         assertTrue(playback.broughtToFront.isEmpty())
 
         model.castLoad(incoming)
         until("brought the app forward for the next cast") { playback.broughtToFront.isNotEmpty() }
         assertEquals(listOf(song), playback.broughtToFront.toList())
+    }
+
+    @Test
+    fun thePhoneBarCanResumeAnAppThatOnlyPlaysInFront() {
+        val playback = FakePlayback().apply { startsInBackground = false }
+        val model = playingModel(playback, FakeCast(), playing = false)
+        model.playingNowPlayPause()
+        idle()
+        assertEquals(listOf(song), playback.broughtToFront.toList())
+    }
+
+    @Test
+    fun handingOffToATvEndsTheWatchForAnAppThatStopsOnReturn() {
+        val service = MusicService.SPOTIFY
+        shadowOf(app.packageManager).installPackage(installedApp(service.packageName, "Spotify"))
+        prefs().edit().putString("default_target", service.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, FakeSpotify.trackPage("Hush", "Band · Song · 1987")) }
+        val playback = FakePlayback().apply { access = true }
+        val cast = FakeCast().apply { around.value = true }
+        val model = model(playback, cast)
+        model.refreshSystemState()
+        idle()
+        model.onUrlChange("https://open.spotify.com/track/4PTG3Z6ehGkBFwjybzWkR8")
+        model.resolveTypedInput()
+        until("ready to play") { model.uiState.canPlayResult && !model.uiState.isLoading }
+        model.playResult()
+        until("opened Spotify") { playback.opened.isNotEmpty() }
+        playback.playing.value = following().copy(appPackage = service.packageName)
+        idle()
+        shadowOf(Looper.getMainLooper()).idleFor(SONG_HELD_MS, TimeUnit.MILLISECONDS)
+        until("came back to Crosstune") { playback.cameBack == 1 }
+        model.cast()
+        cast.target.value = CastTarget("Living room")
+        until("handed off") { cast.loaded.isNotEmpty() }
+        playback.playing.value = following(playing = false).copy(appPackage = service.packageName)
+        idle()
+        assertEquals(listOf(false), playback.plays.toList())
+        assertEquals(0, playback.resumeAttempts)
+    }
+
+    @Test
+    fun pausingACastDuringLookupLeavesTheSongReadyToPlay() = pauseDuringLookup(resumeEarly = false)
+
+    @Test
+    fun theLastPlayWhileLookingUpACastTakesEffectOnce() = pauseDuringLookup(resumeEarly = true)
+
+    private fun pauseDuringLookup(resumeEarly: Boolean) {
+        val service = MusicService.YOUTUBE_MUSIC
+        shadowOf(app.packageManager).installPackage(installedApp(service.packageName, "YouTube Music"))
+        prefs().edit().putString("default_target", service.name).commit()
+        val started = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        fake.handler = { request ->
+            started.countDown()
+            check(answer.await(10, TimeUnit.SECONDS))
+            FakeSpotify.html(request, """{"title":"Hush","author_name":"Band"}""")
+        }
+        val model = model(null, FakeCast(), Phone.TV)
+        model.refreshSystemState()
+        model.setCanFloatOverApps(true)
+        val effects = effects(model)
+        val link = "https://music.youtube.com/watch?v=castDemo123"
+        try {
+            model.castLoad(CastSong("Hush", "Band", link))
+            until("asked for the song") { started.count == 0L }
+            model.castCommand(CastCommand.Pause)
+            model.castCommand(CastCommand.Pause)
+            if (resumeEarly) model.castCommand(CastCommand.Play)
+        } finally {
+            answer.countDown()
+        }
+        until("looked up the paused song") { model.uiState.canPlayResult && !model.uiState.isLoading }
+        idle()
+        if (!resumeEarly) {
+            assertTrue(effects.filterIsInstance<Effect.Open>().isEmpty())
+            model.castCommand(CastCommand.Play)
+        }
+        until("opened the requested song") { effects.any { it is Effect.Open } }
+        assertEquals(link, effects.filterIsInstance<Effect.Open>().single().url)
+    }
+
+    @Test
+    fun aQueuedCastOpeningExpiresOnPauseEvenWhenPlayFollowsIt() {
+        val service = MusicService.YOUTUBE_MUSIC
+        shadowOf(app.packageManager).installPackage(installedApp(service.packageName, "YouTube Music"))
+        prefs().edit().putString("default_target", service.name).commit()
+        fake.handler = { request -> FakeSpotify.html(request, """{"title":"Hush","author_name":"Band"}""") }
+        val model = model(null, FakeCast(), Phone.TV)
+        model.refreshSystemState()
+        model.setCanFloatOverApps(true)
+        val link = "https://music.youtube.com/watch?v=castDemo123"
+        model.castLoad(CastSong("Hush", "Band", link))
+        until("queued the first opening") { model.uiState.canPlayResult && !model.uiState.playingResult }
+        model.castCommand(CastCommand.Pause)
+        model.castCommand(CastCommand.Play)
+        val delivered = effects(model)
+        until("queued a fresh opening") { delivered.any { it is Effect.Open } }
+        idle()
+        assertEquals(link, delivered.filterIsInstance<Effect.Open>().single().url)
     }
 
     @Test
