@@ -188,6 +188,51 @@ class LabelTitlesTest {
     }
 
     @Test
+    fun aFourthCreditCanNameTheSingerThroughTheFilmAlbum() {
+        fun row(title: String, artist: String, id: String): String {
+            fun column(text: String) = """{"musicResponsiveListItemFlexColumnRenderer":{"text":{"runs":[{"text":"$text"}]}}}"""
+            val details = "$artist • Copper Sky • 3:40"
+            return """{"musicResponsiveListItemRenderer":{"flexColumns":[${column(title)},${column(details)}],"playlistItemData":{"videoId":"$id"}}}"""
+        }
+        val client = fake.inlineClient()
+        val matcher = ExactMatcher(client, country = "US")
+        val finder = LyricsFinder(client, "test", busyPauseMs = 0, youTubeMusicSong = { song ->
+            matcher.find(MusicService.YOUTUBE_MUSIC, song)?.substringAfter("watch?v=")
+        })
+        fun words(video: MusicMetadata, artists: String, rows: List<String>): Lyrics {
+            fake.handler = { request ->
+                val url = request.url
+                val answer = when {
+                    url.host == "lrclib.net" -> "[]"
+                    url.host == "music.163.com" -> """{"result":{"songs":[]}}"""
+                    url.host == "itunes.apple.com" && url.queryParameter("entity") == "song" && url.queryParameter("term") == "Silver Kite Mira Vale" ->
+                        """{"results":[{"trackId":7,"trackName":"Silver Kite","artistName":"$artists","collectionName":"Copper Sky","trackTimeMillis":220000}]}"""
+                    url.encodedPath == "/youtubei/v1/search" && sent(request).optString("params") == YouTubeMusicApi.SONGS ->
+                        """{"contents":[${rows.joinToString(",")}]}"""
+                    url.encodedPath == "/youtubei/v1/next" -> """{"browseId":"MPLYt_${sent(request).getString("videoId")}"}"""
+                    url.encodedPath == "/youtubei/v1/browse" ->
+                        page(if (sent(request).getString("browseId") == "MPLYt_film") sung else listOf("Wrong recording" to 0L))
+                    else -> """{"results":[]}"""
+                }
+                FakeSpotify.html(request, answer)
+            }
+            return runBlocking { finder.lyricsOf(video) }
+        }
+        // Only the film album credits the fourth name on the upload together with the singer on YouTube Music.
+        val others = listOf(row("Silver Kite", "Lake Choir", "other"), row("Silver Kite (Remix)", "Cloud Harbor", "remix"))
+        val songs = others + row("Silver Kite", "Cloud Harbor", "film")
+        val both = "Mira Vale & Cloud Harbor"
+        val credits = " | Copper Sky | First Actor | Second Actor | Mira Vale | Director"
+        for (first in listOf("Full Video: Silver Kite", "Silver Kite 8K Video")) {
+            val video = checkNotNull(MetadataParsers.youtubeVideo(first + credits, "Fake Label"))
+            assertEquals(first, Lyrics.None, words(video, "Mira Vale", songs))
+            assertEquals(first, Lyrics.None, words(video, both, others))
+            val found = words(video, both, songs) as? Lyrics.Found
+            assertEquals(first, sung, found?.lines?.map { it.text to it.timeMs })
+        }
+    }
+
+    @Test
     fun aVideosQualityComesAfterTheUploadWords() {
         val finder = finder(mapOf(("Fake Song" to "Fake Singer") to sung))
         val title = "Fake Song Full Video Song 4k 60fps | Fake Film | First Actor | Second Actor | Fake Singer"
