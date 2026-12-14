@@ -504,9 +504,15 @@ def right_ids(song, results, videos):
         # Named as the link's own title, in one of the names the row's title holds.
         return any(analyze.normalize(n) in names or analyze.bare(n) in bare for n in parts(row))
 
-    def says_another(row):
+    def says_another(row, *, video=False):
         # What the song's names say together is no other version: "(シングルver.)" for "(Single Version)", as the matcher has it.
-        return part_numbers(row["name"]) not in numbers or analyze.says_another_version_of(row["name"], titles, song["artist"])
+        found = part_numbers(row["name"])
+        if source_numbers and not found and not video:
+            # A plain "Song" can be the track on "Song (Part 2)". A video has no album column.
+            album = (row["details"][1:2] or [""])[0]
+            if same_name(album, song["title"]) and same_name(row["name"], analyze.bare_title(song["title"])):
+                found = source_numbers
+        return found not in numbers or analyze.says_another_version_of(row["name"], titles, song["artist"])
 
     # A result that is the song, credited to all of its artist, says the credit is one name, as the matcher reads it: then a
     # result by a part of it, "DC" for "AC/DC", is another's (Issue #1474). Only one the matcher would open says so: one
@@ -540,7 +546,7 @@ def right_ids(song, results, videos):
     different = {r["id"] for r in results if not fits_album(r)} - ids
     named_only = set()
     for v in videos:
-        if not v["id"] or v["id"] in different or not named(v) or says_another(v) or not as_long(v, song, VIDEO_LENGTH_MS):
+        if not v["id"] or v["id"] in different or not named(v) or says_another(v, video=True) or not as_long(v, song, VIDEO_LENGTH_MS):
             continue
         if own_channel(v["details"][0], credits + ([] if whole else list(wanted)), whole):
             ids.add(v["id"])

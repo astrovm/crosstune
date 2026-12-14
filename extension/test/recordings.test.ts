@@ -197,6 +197,9 @@ test("a subtitle after a guest distinguishes two parts of the same song", async 
   const other = row("Hits", "wrong000000", "Song feat. Rae - Part 2");
   assert.deepEqual(await opens(title, row("Hits 1", "wrong000000", "Song feat. Rae - Part 2")), { kind: "missing" });
   assert.equal(sameRecording("Song (Pt. 1)", "Song", "Hits Pt. 1"), false);
+  assert.equal(sameRecording(title, "Song (Part 2)", "Song (Part 1)"), false);
+  assert.equal(sameRecording(title, "Song", "Song (Part 1)"), true);
+  assert.equal(sameRecording("Song (Pt. 1)", "Song (Remastered)", "Song - Pt. 1"), true);
   assert.equal(sameRecording(title, "Song - Part 2 (Remix 1)", "Hits"), false);
   assert.equal(sameRecording(title, "Song (Part 1) (Remastered)", "Hits"), true);
   assert.equal(sameRecording("Song (Pt. 1) (Live)", "Song - Pt. 1", "Hits (Live)"), true);
@@ -206,6 +209,15 @@ test("a subtitle after a guest distinguishes two parts of the same song", async 
     });
   }
   assert.deepEqual(await opens(title, other), { kind: "missing" });
+});
+
+test("a track's explicit flag never selects a different Deezer release", async () => {
+  const link = "https://www.deezer.com/track/14408104";
+  const song = { title: "Song", artist: { name: "Band" }, link, explicit_lyrics: true };
+  const rows = [song, { ...song, link: "https://www.deezer.com/track/1234", explicit_lyrics: false }];
+  const net = internet([["https://api.deezer.com/search/track", JSON.stringify({ data: rows })]]);
+  const track = { type: "track", title: "Song", artist: "Band", explicit: false } as const;
+  assert.deepEqual(await lookFor("deezer", track, new Apis(net.fetch, "US")), { kind: "found", url: link });
 });
 
 test("a version in East Asian brackets after the guest still names the recording", async () => {

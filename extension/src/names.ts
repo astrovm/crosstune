@@ -589,19 +589,24 @@ export function sameVersion(title: string, candidate: string, album = ""): boole
   if (same(title, candidate)) return true;
   const named = withoutEditionTag(title).trim();
   const bare = bareTitle(named);
-  if (bare === named || titleKey(bare) !== titleKey(bareTitle(withoutEditionTag(candidate)))) return false;
+  const song = withoutEditionTag(candidate);
+  if (titleKey(bare) !== titleKey(bareTitle(song))) return false;
   // What the tags say, "(Remix)", has to be said there too.
   const version = writtenWords(named.slice(bare.length));
   if (version.length === 0) return false;
   const track = writtenWords(candidate);
-  // The album can say "Live", but "Hits 1" cannot turn "Part 2" into "Part 1".
-  const parts = new Set(numberedParts(track));
   const said = new Set([...track, ...writtenWords(album)]);
-  return numberedParts(version).every((part) => parts.has(part)) && version.every((word) => said.has(word));
+  if (!version.every((word) => said.has(word))) return false;
+  // "Song" on "Song (Part 2)" can leave the part to the album. "Hits 1" cannot change a track's part.
+  const parts = new Set(numberedParts(track));
+  return numberedParts(version).every((part) => parts.has(part)) || (titleKey(bare) === titleKey(song) && same(named, album));
 }
 
 function numberedParts(words: string[]): string[] {
-  return words.slice(0, -1).flatMap((label, i) => label === "pt" || label === "part" ? [`${label} ${words[i + 1]}`] : []);
+  return words.flatMap((number, i) => {
+    const label = words[i - 1];
+    return label === "pt" || label === "part" ? [`${label} ${number}`] : [];
+  });
 }
 
 /** How much of a name has to be there for it to count as inside another: "Randy" in "Randy Nota Loca". */

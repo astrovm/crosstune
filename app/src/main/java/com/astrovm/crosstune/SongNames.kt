@@ -662,12 +662,14 @@ internal object SongNames {
         if (same(title, candidate)) return true
         val named = withoutEditionTag(title).trim()
         val bare = bareTitle(named)
-        if (bare == named || !sameName(bare, bareTitle(withoutEditionTag(candidate)))) return false
+        val song = withoutEditionTag(candidate)
+        if (bare == named || !sameName(bare, bareTitle(song))) return false
         // What the tags say, "(Remix)", has to be said there too.
         val version = wordList(named.removePrefix(bare))
         val track = wordList(candidate)
-        // The album can say "Live", but "Hits 1" cannot make "Part 2" the requested "Part 1".
-        return version.isNotEmpty() && parts(track).containsAll(parts(version)) && (track.toSet() + words(album)).containsAll(version)
+        if (version.isEmpty() || !(track.toSet() + words(album)).containsAll(version)) return false
+        // "Song" on "Song (Part 2)" can leave the part to the album. "Hits 1" cannot change a track's part.
+        return parts(track).containsAll(parts(version)) || sameName(bare, song) && same(named, album)
     }
 
     private fun parts(words: List<String>) = words.zipWithNext().filter { (label) -> label == "pt" || label == "part" }.toSet()

@@ -251,6 +251,17 @@ class RightIdsTest(unittest.TestCase):
         lead = dict(row, details=["Alpha", "Hits", "3:00"])
         self.assertEqual(["right"], replay.right_ids(song, [lead], []))
 
+    def test_only_the_songs_own_album_can_give_a_plain_track_its_part(self):
+        song = {"title": "Song (Part 2)", "artist": "Singer", "native": []}
+        row = {"id": "right", "name": "Song", "details": ["Singer", "Song (Part 2)", "3:00"]}
+        self.assertEqual(["right"], replay.right_ids(song, [row], []))
+        self.assertEqual([], replay.right_ids(song, [], [row]))
+        self.assertEqual([], replay.right_ids(song, [dict(row, name="Song (Part 1)")], []))
+        self.assertEqual([], replay.right_ids(song, [dict(row, name="歌 - Song")], []))
+        for album in ("Hits 2", "Hits (Part 2)", "Song (Part 1)", "Song (Part 2) Extra"):
+            self.assertEqual([], replay.right_ids(song, [dict(row, details=["Singer", album])], []), album)
+        self.assertEqual([], replay.right_ids(song, [dict(row, details=["Singer"])], []))
+
     def test_a_fans_lyrics_video_is_wrong_where_the_song_is_there(self):
         self.assertEqual(["3NNhrqHZqlI", "SX_ViT4Ra7k"], replay.right_ids(LEMON, [SONG], [OWN_VIDEO, LYRICS_VIDEO]))
 
