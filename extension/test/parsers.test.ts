@@ -53,6 +53,18 @@ test("a word in another script can continue a name inside a video title", () => 
   assert.equal(youtube({ title: "Clip (MV) [HD] Official Video", author_name: "Channel" })?.title, "Clip");
 });
 
+test("a mark before a video label belongs to the previous letter or punctuation", () => {
+  for (const mark of ["\u200d", "\u064e", "\u3099", "\uff9e", "\u09be", "\u00ad"]) {
+    const label = `Clip (${mark}MV)`;
+    assert.equal(youtube({ title: label, author_name: "Channel" })?.title, "Clip", label);
+    assert.equal(musicVideo(label, "Channel")?.title, "Clip", label);
+    for (const title of [`Clip (é${mark}${mark}MV)`, `Clip [MV${mark}]`]) {
+      assert.equal(youtube({ title, author_name: "Channel" })?.title, title);
+      assert.equal(musicVideo(title, "Channel"), null, title);
+    }
+  }
+});
+
 test("a word that only starts or ends like a video label does not identify a song", () => {
   for (const title of ["Official髭男dism", "Clip [MVティザー]", "Clip (ЖVideoclip)", "曲Official Video", "花Music Video"]) {
     assert.equal(musicVideo(title, "Channel"), null, title);
