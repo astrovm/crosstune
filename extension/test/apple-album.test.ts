@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Apis } from "../src/apis.ts";
 import { lookFor } from "../src/matcher.ts";
+import { sameVersion } from "../src/names.ts";
 import { decide } from "../src/destination.ts";
 import { fixture, internet } from "./support.ts";
 
@@ -58,7 +59,63 @@ const [a, b] = clocks.search.data;
 const reverse = (net: ReturnType<typeof releases>) => net.asked.filter((url) => url.startsWith(`${apple}?upc=`));
 const details = (net: ReturnType<typeof releases>) => net.asked.filter((url) => url.startsWith(`${deezer}/album/`));
 
+test("Deezer picks the clean single before looking for a barcode tie", async () => {
+  const album = { ...a, id: 303445, record_type: "album", link: "https://www.deezer.com/album/303445" };
+  const explicit = { ...a, explicit_lyrics: true };
+  for (const rows of [[album, explicit, b], [explicit, album, b], [b, explicit, album], [explicit, b], [{ ...a, explicit_lyrics: undefined }, b]]) {
+    const net = releases([search(rows)]);
+    assert.deepEqual(await open("deezer", net), found("deezer", two));
+    assert.deepEqual(details(net), []);
+    assert.deepEqual(reverse(net), []);
+  }
+  // The link still names a single when the only single has the other edition.
+  const onlySingle = releases([search([album, explicit])]);
+  assert.deepEqual(await open("deezer", onlySingle), found("deezer", three));
+  assert.deepEqual(details(onlySingle), []);
+});
+
+test("a sign can be the album's entire title before an edition label", async () => {
+  const source = { results: [{ ...clocks[two].results[0], collectionName: "÷ (Deluxe) - Single" }] };
+  const album = { ...a, title: "÷ (Deluxe)", record_type: "album" };
+  const other = { ...b, title: "+ (Deluxe)" };
+  const net = releases([[`${apple}?id=`, JSON.stringify(source)], search([album, other])]);
+  assert.deepEqual(await open("deezer", net), found("deezer", three));
+  assert.deepEqual(details(net), []);
+});
+
+test("the title's signs distinguish editions only when they are the whole name", () => {
+  const titles = ["÷", "+", "×", "=", "−", "++"];
+  for (const title of titles) {
+    for (const other of titles) {
+      assert.equal(sameVersion(title, other), title === other);
+      assert.equal(sameVersion(`${title} (Deluxe)`, `${other} [Deluxe]`), title === other);
+      assert.equal(sameVersion(`${title} (Deluxe)`, `${other} (Deluxe Edition)`), title === other);
+    }
+  }
+  assert.equal(sameVersion("+ + (Deluxe)", "++ (Deluxe)"), true);
+  assert.equal(sameVersion("÷ (Deluxe)", "Deluxe"), false);
+  assert.equal(sameVersion("Deluxe", "÷ (Deluxe)"), false);
+  assert.equal(sameVersion("AC/DC (Deluxe)", "ACDC Deluxe"), true);
+  assert.equal(sameVersion("P!nk (Deluxe)", "Pink Deluxe"), false);
+  assert.equal(sameVersion("A + B", "AB"), true);
+});
+
 for (const target of services) {
+  test(`${target} prefers the requested edition across song counts of the same single or EP`, async () => {
+    for (const [suffix, kind] of [["Single", "single"], ["EP", "ep"]]) {
+      for (const explicit of [true, false]) {
+        const source = { ...clocks[two].results[0], collectionName: `Clocks - ${suffix}`, collectionExplicitness: explicit ? "explicit" : "cleaned" };
+        const rows = [{ ...a, record_type: kind, explicit_lyrics: !explicit }, { ...b, record_type: kind, explicit_lyrics: explicit }];
+        const net = releases([
+          [`${apple}?id=`, JSON.stringify({ results: [source] })], search(rows),
+          [`${tidal}?upc=${second}&`, JSON.stringify({ items: [{ ...clocks[second].items[0], explicit }] })],
+        ]);
+        assert.deepEqual(await open(target, net), found(target, two));
+        assert.deepEqual(reverse(net), []);
+      }
+    }
+  });
+
   test(`${target} checks each tied release only once, even if song counts or search order change`, async () => {
     const net = releases([search([b, { ...a, nb_tracks: b.nb_tracks }])]);
     assert.deepEqual(await open(target, net, three), found(target, three));
@@ -134,7 +191,7 @@ for (const target of services) {
 
   test(`${target} needs a tie at the top, of the same kind and explicitness, before asking Apple`, async () => {
     for (const rows of [[a], [a, { ...b, record_type: "album" }], [a, { ...b, explicit_lyrics: true }],
-      [{ ...a, explicit_lyrics: true }, b], [a, { ...b, artist: { name: "Someone Else" } }], [a, a],
+      [a, { ...b, artist: { name: "Someone Else" } }], [a, a],
       [{ ...a, record_type: " " }, { ...b, record_type: " " }],
       [{ ...a, record_type: "" }, { ...b, record_type: "" }], [{ ...a, record_type: null }, { ...b, record_type: null }]]) {
       const net = releases([search(rows)]);
@@ -143,9 +200,11 @@ for (const target of services) {
       if (target === "deezer") assert.equal(net.asked.length, 2);
     }
     const unknown = { results: [{ ...clocks[two].results[0], collectionExplicitness: "unknown" }] };
-    const net = releases([[`${apple}?id=`, JSON.stringify(unknown)]]);
-    assert.deepEqual(await open(target, net), found(target, three));
-    assert.deepEqual(reverse(net), []);
+    for (const rows of [[a, b], [a, { ...b, explicit_lyrics: undefined }]]) {
+      const net = releases([[`${apple}?id=`, JSON.stringify(unknown)], search(rows)]);
+      assert.deepEqual(await open(target, net), found(target, three));
+      assert.deepEqual(reverse(net), []);
+    }
     const url = target === "deezer" ? "https://www.deezer.com/search/Clocks%20Coldplay" : "https://listen.tidal.com/search?q=Clocks%20Coldplay";
     assert.deepEqual(await open(target, releases([search([])])), { kind: "go", how: "search", url });
   });

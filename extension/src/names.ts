@@ -348,8 +348,8 @@ export function words(title: string): Set<string> {
   return new Set(wordList(title));
 }
 
-/** Leave the recording labels intact, including ones that also say when it was remastered. */
-export function withoutFeaturing(title: string, keepRecording = true): string {
+/** A spaced dash ends a guest's name even when what follows is a subtitle, as in "Song feat. Rae - Part 1". */
+export function withoutFeaturing(title: string, keepSubtitle = true): string {
   // Styled letters can occupy two positions in the title. Keep the original offsets of the words we read.
   const starts: number[] = [];
   const read = title.replace(/(?![a-z])[\p{L}．]/giu, (letter, at: number) => {
@@ -369,7 +369,7 @@ export function withoutFeaturing(title: string, keepRecording = true): string {
     kept += title.slice(from, original(match.index));
     const guest = str(match[1]);
     const dash = /\s+[-–—－]\s/u.exec(guest);
-    const suffix = keepRecording && dash !== null && takesInTags(guest.slice(dash.index)).size !== 0 ? guest.length - dash.index : 0;
+    const suffix = keepSubtitle && dash !== null ? guest.length - dash.index : 0;
     from = original(match.index + match[0].length - suffix);
   }
   return kept + title.slice(from);
@@ -380,11 +380,11 @@ export function withoutFeaturing(title: string, keepRecording = true): string {
  * "Song (Live; 2013 Remaster)" and "Song - Stereo MC's Remix" are other recordings, so they keep
  * their tags.
  */
-export function withoutEditionTag(title: string, keepRecording = true): string {
+export function withoutEditionTag(title: string, keepSubtitle = true): string {
   let stripped = title;
   // "Song - 2012 Remaster (Mono)" has two, and a title that's only a tag is left as it is.
   for (;;) {
-    const unfeatured = withoutFeaturing(stripped, keepRecording);
+    const unfeatured = withoutFeaturing(stripped, keepSubtitle);
     const tag = editionTag.exec(unfeatured)?.[0] ?? "";
     if ([...words(tag)].some((word) => OTHER_RECORDING.has(word))) return unfeatured;
     const shorter = unfeatured.replace(editionTag, "");
@@ -469,6 +469,15 @@ function withoutGuests(credit: string): string {
   return leadGuestStart.test(rest) ? "" : rest;
 }
 
+/** A service can credit just the guest. Where both list several artists, a shared guest cannot identify the lead. */
+export function shareArtist(one: string, other: string): boolean {
+  const ours = artists(one);
+  const theirs = artists(other);
+  if (ours.size === 1 || theirs.size === 1) return [...theirs].some((name) => ours.has(name));
+  const leads = artists(withoutLeadGuests(one.normalize("NFKC")));
+  return [...artists(withoutLeadGuests(other.normalize("NFKC")))].some((name) => leads.has(name));
+}
+
 /** The credit before its guests as one name, including signs such as the slash in AC/DC. */
 export function wholeArtist(credit: string): string {
   return normalize(withoutLeadGuests(credit.normalize("NFKC")).replace(leadingArticle, ""));
@@ -540,9 +549,16 @@ export function leadArtist(credit: string): string | undefined {
   return key !== "" && key !== normalize(credit) ? lead : undefined;
 }
 
+/** When the title itself is only signs, they distinguish "÷ (Deluxe)" from "+ (Deluxe)". */
+function titleKey(title: string): string {
+  const bare = bareTitle(title);
+  const signs = normalize(bare) === "" ? bare.replace(/\s/g, "") : "";
+  return signs + normalize(title);
+}
+
 /** The same name, whatever punctuation, spacing, accents or case write it. */
 export function same(one: string, other: string): boolean {
-  return normalize(withoutEditionTag(one)) === normalize(withoutEditionTag(other));
+  return titleKey(withoutEditionTag(one)) === titleKey(withoutEditionTag(other));
 }
 
 /** The name without what it adds in brackets or after a dash: "Song (2018 Remix) (2024 Remaster)" is "Song". */
@@ -564,7 +580,7 @@ export function sameVersion(title: string, candidate: string, album = ""): boole
   if (same(title, candidate)) return true;
   const named = withoutEditionTag(title).trim();
   const bare = bareTitle(named);
-  if (bare === named || normalize(bare) !== normalize(bareTitle(withoutEditionTag(candidate)))) return false;
+  if (bare === named || titleKey(bare) !== titleKey(bareTitle(withoutEditionTag(candidate)))) return false;
   // What the tags say, "(Remix)", has to be said there too.
   const version = new Set(writtenWords(named.slice(bare.length)));
   if (version.size === 0) return false;

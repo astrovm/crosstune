@@ -1895,6 +1895,34 @@ test("an Apple Music link is looked up in the storefront it came from", async ()
   assert.match(net.asked[0] ?? "", /lookup\?id=1773293184&country=ar$/);
 });
 
+test("a shared guest cannot stand in for two different lead artists", async () => {
+  const source = "Alpha featuring Bea";
+  const pick = (artist: string, ...names: string[]) => {
+    const results = names.map((artistName, index) => ({
+      trackName: "Song", artistName, trackViewUrl: `https://music.apple.com/album/song/${index + 1}`,
+    }));
+    return run(TRACK, "applemusic", internet([
+      [TRACK_EMBED, spotifyEmbed("Song", artist)],
+      ["https://itunes.apple.com/search", JSON.stringify({ results })],
+    ]));
+  };
+  const exact = (id: number) => ({ kind: "go", how: "exact", url: `https://music.apple.com/album/song/${id}` });
+  for (const other of ["Beta feat. Bea", "Beta (ft. Bea)", "Beta ［ｆｅａｔ． Bea］", "Beta, Bea"]) {
+    for (const right of ["Alpha, Bea", source, "Alpha", "Alpha & Bea"]) {
+      assert.deepEqual(await pick(source, other, right), exact(2));
+    }
+    assert.deepEqual(await pick(source, other), {
+      kind: "go", how: "search", url: "https://music.apple.com/search?term=Song%20Alpha%20featuring%20Bea",
+    });
+  }
+  // Some services list the song under the guest's name alone.
+  assert.deepEqual(await pick("Bea", source), exact(1));
+  assert.deepEqual(await pick(source, "Bea"), exact(1));
+  assert.deepEqual(await pick("Alpha, Bea", "Beta feat. Bea", source), exact(2));
+  assert.deepEqual(await pick("Alpha （ＦＴ． Bea）", "Beta featuring Bea", "Alpha, Bea"), exact(2));
+  assert.deepEqual(await pick("Alpha & Charlie feat. Bea", "Charlie feat. Dawn"), exact(1));
+});
+
 test("a band credit cannot open a song by half the band", async () => {
   const pick = async (artist: string, names: string[]) => {
     const results = names.map((artistName, index) => ({ trackName: "Song", artistName, trackViewUrl: `https://music.apple.com/album/song/${index + 1}` }));

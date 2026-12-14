@@ -14,7 +14,7 @@ import {
 } from "./apis.ts";
 import { Unreachable } from "./http.ts";
 import { list, num, obj, objects, str, type Obj } from "./json.ts";
-import { artists, bandName, creditsArtist, sameRecording, sameVersion, wholeArtist } from "./names.ts";
+import { bandName, creditsArtist, sameRecording, sameVersion, shareArtist, wholeArtist } from "./names.ts";
 import { serviceFor, searchQuery, type ItemType, type Metadata, type Service } from "./services.ts";
 
 /** What looking for something came to: found, not there, or no answer, e.g. offline, which says neither. */
@@ -71,17 +71,11 @@ export function canMatchExactly(target: Service, type: ItemType): boolean {
   return !((target === "spotify" || target === "youtube") && type !== "track");
 }
 
-/** Whether [name] is one of [metadata]'s artists, e.g. the account an upload is on. */
-function sameArtist(metadata: Metadata, name: string): boolean {
-  const wanted = artists(metadata.artist);
-  return [...artists(name)].some((artist) => wanted.has(artist));
-}
-
 function matches(metadata: Metadata, name: string, artist: string, album?: string): boolean {
   const named = album === undefined ? sameVersion(metadata.title, name) : sameRecording(metadata.title, name, album, metadata.album);
   if (!named) return false;
   if (metadata.type === "artist") return true;
-  return sameArtist(metadata, artist);
+  return shareArtist(metadata.artist, artist);
 }
 
 /** A known band, or a playable result naming the whole credit, rules out results by just part of it. */
@@ -421,8 +415,8 @@ async function findAlbumOnTidal(metadata: Metadata, apis: Apis): Promise<string 
  * editionFirst: an explicit and a clean edition go by one name, and Deezer lists DAMN.'s explicit one first, which
  * opened for its clean link. TIDAL says which edition it has too, see editionRank, but only among albums of one shape
  * next to each other: a single of the album's name, or its deluxe edition, is another release, even of the link's
- * edition. [failed] is a lookup that failed before, as of the link's own barcode. Unlike the app, the extension doesn't
- * know how many songs the link's album has, so Deezer's order across shapes stays.
+ * edition. Apple Music can name a single or EP, so try that kind and edition first, across song counts.
+ * [failed] is a lookup that failed before, as of the link's own barcode.
  */
 async function tidalAlbumByName(metadata: Metadata, apis: Apis, failed: Unreachable | undefined): Promise<Obj | undefined> {
   const named = (await apis.deezerSearch("album", searchQuery(metadata))).filter((row) => deezerCandidate(metadata, row));
@@ -530,11 +524,15 @@ function editionRank(metadata: Metadata, album: Obj): number {
   return typeof explicit === "boolean" ? RANK_IF_NONE_FAILED : 1;
 }
 
-/** Prefer the single or EP Apple names before comparing the barcodes of tied releases. */
+/** Apple names the kind and edition, even when two singles have different numbers of songs. */
 function releaseKindFirst(albums: Obj[], metadata: Metadata): Obj[] {
   const kind = metadata.releaseType;
   if (kind === undefined) return albums;
-  return [...albums].sort((a, b) => Number(a["record_type"] !== kind) - Number(b["record_type"] !== kind));
+  const rank = (album: Obj) => {
+    if (album["record_type"] !== kind) return 2;
+    return Number(metadata.explicit !== undefined && album["explicit_lyrics"] !== metadata.explicit);
+  };
+  return [...albums].sort((a, b) => rank(a) - rank(b));
 }
 
 /**
@@ -769,7 +767,7 @@ async function findOnSpotify(metadata: Metadata, apis: Apis, timeoutMs: number):
 async function findOnSoundCloud(metadata: Metadata, apis: Apis): Promise<string | undefined> {
   const band = bandName(metadata.artist);
   const owned = (user: Obj | undefined) => user !== undefined && (user["verified"] === true ||
-    (band ? creditsArtist(str(user["username"]), wholeArtist(band)) : sameArtist(metadata, str(user["username"]))));
+    (band ? creditsArtist(str(user["username"]), wholeArtist(band)) : shareArtist(metadata.artist, str(user["username"]))));
   const link = (row: Obj) => linkTo(str(row["permalink_url"]), "soundcloud");
   const query = searchQuery(metadata);
   if (metadata.type === "artist") {

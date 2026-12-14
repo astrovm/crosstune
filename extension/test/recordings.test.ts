@@ -167,15 +167,27 @@ test("a tagged album identifies another recording even when the row has a plain 
 });
 
 test("a guest before a spaced dash leaves the recording label and its spelling intact", () => {
-  for (const suffix of [" - Live", " - Remix", "  – Ｌｉｖｅ", "　－　Ｒｅｍｉｘ", " — Live (2019 Remaster)"]) {
+  for (const suffix of [" - Live", " - Remix", "  – Ｌｉｖｅ", "　－　Ｒｅｍｉｘ", " — Live (2019 Remaster)", " - Part 1", "  —  Finale"]) {
     for (const guest of ["feat. A", "ｆｔ． A-B", "𝐟𝐞𝐚𝐭. 𝐀"]) {
       assert.equal(withoutFeaturing(`𝐒ｏｎｇ ${guest}${suffix}`), `𝐒ｏｎｇ${suffix}`);
     }
   }
   assert.equal(withoutEditionTag("Song feat. A - Remix"), "Song - Remix");
   assert.equal(withoutEditionTag("Song feat. A - Live"), "Song - Live");
+  assert.equal(withoutEditionTag("Song feat. A - Part 1 - 2019 Remaster"), "Song - Part 1");
   assert.equal(withoutFeaturing("Song ft. A -B"), "Song");
   assert.equal(withoutFeaturing("Song ft. A- B"), "Song");
+});
+
+test("a subtitle after a guest distinguishes two parts of the same song", async () => {
+  const title = "Song feat. Rae - Part 1";
+  const other = row("Hits", "wrong000000", "Song feat. Rae - Part 2");
+  for (const name of [title, "Song - Part 1", "Song (feat. Rae) - Part 1"]) {
+    assert.deepEqual(await opens(title, other, row("Hits", "right000000", name)), {
+      kind: "found", url: "https://music.youtube.com/watch?v=right000000",
+    });
+  }
+  assert.deepEqual(await opens(title, other), { kind: "missing" });
 });
 
 const spotify = "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT";
@@ -290,8 +302,10 @@ test("a whole concert label identifies a show, a word in a name does not", () =>
     assert.equal(anotherAlbumTake(name, "Song"), false, name);
   }
   assert.equal(anotherAlbumTake("MTV Unplugged (Karaoke)", "Song (Karaoke)"), false);
-  assert.equal(withoutFeaturing("Song ft. A - Side B"), "Song");
-  assert.equal(withoutFeaturing("Song ft. A【Live】 - Remaster"), "Song");
+  assert.equal(withoutFeaturing("Song ft. A - Side B"), "Song - Side B");
+  assert.equal(withoutFeaturing("Song ft. A - Side B", false), "Song");
+  assert.equal(withoutFeaturing("Song ft. A【Live】 - Remaster"), "Song - Remaster");
+  assert.equal(withoutEditionTag("Song ft. A【Live】 - Remaster"), "Song");
   assert.equal(withoutFeaturing("Song ft.  - Live"), "Song");
 });
 
