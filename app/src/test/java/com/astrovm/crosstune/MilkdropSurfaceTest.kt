@@ -91,6 +91,26 @@ class MilkdropSurfaceTest {
     }
 
     @Test(timeout = 20_000)
+    fun interruptingAThreadBetweenFramesFreesItsWindowBeforeReleasingTheSurface() {
+        var closedAtRelease: List<String>? = null
+        val thread = GlThread(surface, renderer, release = {
+            closedAtRelease = Windows.closed.toList()
+            surface.release()
+        })
+        thread.pause(true)
+        thread.start()
+        assertEquals("open", nextCall())
+        thread.interrupt()
+        thread.join(5_000)
+        assertFalse(thread.isAlive)
+        assertFalse(renderer.threads.isLocked)
+        assertEquals("close", nextCall())
+        assertEquals(listOf("unbind", "surface", "context", "display"), closedAtRelease)
+        assertEquals(0L, released.count)
+        assertTrue(thread.isInterrupted)
+    }
+
+    @Test(timeout = 20_000)
     fun itDrawsAtTheSurfaceSizeOrTheRequestedSizeWhenAndroidDoesNotKnowIt() {
         Windows.waitForVisibility = true
         val view = MilkdropView(ApplicationProvider.getApplicationContext(), renderer)
