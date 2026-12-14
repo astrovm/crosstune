@@ -352,8 +352,7 @@ internal object Readings {
     private fun goodAfterDemo(pieces: List<Piece>): List<Piece> = pieces.mapIndexed { at, piece ->
         val saidIi = piece.surface == "いい" && piece.base == "いう"
         if (!saidIi || pieces.getOrNull(at - 1)?.surface != "でも") return@mapIndexed piece
-        val ends = pieces.getOrNull(at + 1)?.surface?.none(Char::isLetterOrDigit) ?: true
-        if (ends && !objectInClause(pieces.subList(0, at))) {
+        if (pieces.getOrNull(at + 1).isPause() && !objectInClause(pieces.subList(0, at))) {
             Piece(piece.surface, piece.kana, "形容詞", "自立", "いい", piece.spoken, piece.end, reader = Reader.RULES)
         } else piece
     }
@@ -396,11 +395,11 @@ internal object Readings {
      */
     private fun cornerOrWindow(pieces: List<Piece>): List<Piece> = buildList {
         for (piece in pieces) {
-            val stem = lastOrNull()?.surface?.takeIf { it == "か" || it == "ま" }
-            val starts = getOrNull(lastIndex - 1)?.surface?.any(Char::isLetterOrDigit) != true
+            val stem = lastOrNull()?.takeIf { it.surface == "か" || it.surface == "ま" }
+            val starts = getOrNull(lastIndex - 1).isPause()
             val afterVerb = piece.surface == "ど" && piece.subkind == "接続助詞"
             if (stem != null && starts && afterVerb) {
-                val noun = stem + piece.surface
+                val noun = stem.surface + piece.surface
                 set(lastIndex, Piece(noun, noun, "名詞", "一般", end = piece.end, reader = Reader.RULES))
             } else add(piece)
         }
@@ -537,6 +536,9 @@ internal object Readings {
         val word = getOrNull(at - 2)?.surface?.any(Char::isLetterOrDigit) == true
         return before == null || before.surface.none(Char::isLetterOrDigit) || (before.kind == "助詞" && word)
     }
+
+    /** A mark, a space or either end of the line. */
+    private fun Piece?.isPause() = this == null || surface.none(Char::isLetterOrDigit)
 
     /** The tokenizer can make a single name out of repeated katakana calls. */
     private fun repeatedKatakanaNanDa(pieces: List<Piece>): List<Piece> = buildList {
@@ -2015,7 +2017,7 @@ internal object Readings {
     /** A noun after a possessor's の, at a pause or before a particle that marks it as a noun. */
     private fun followsPossessor(ahead: List<Piece>, next: Piece?): Boolean {
         if (ahead.lastOrNull()?.surface != "の" || ahead.getOrNull(ahead.lastIndex - 1)?.isNoun != true) return false
-        return next == null || next.surface.none(Char::isLetterOrDigit) || placeBefore(next) == Place.ARGUMENT
+        return next.isPause() || placeBefore(next) == Place.ARGUMENT
     }
 
     /**
@@ -3311,7 +3313,7 @@ internal object Readings {
             val text = word.joinToString("") { if (typed) it.typed else it.said }
             // A word that ends on っ doubles the consonant that starts the next, so they're one: いっ and しゅん are isshun.
             // Not across a space the line has, あっ あっ, nor before a vowel, あっあっ: there it only cuts the word short.
-            val touching = before != null && index[before] == index[first]?.minus(1)
+            val touching = before != null && index.getValue(before) == index.getValue(first) - 1
             // Join the seal to the act. On a keyboard ん before い still needs its apostrophe, kakunin'in.
             val seal = first.surface == "印" && first.kana == "いん" && first.reader == Reader.RULES
             val continues = touching && (first.drawsOut(before) || (typed && seal) || doublesConsonant(pending, text))
@@ -3328,8 +3330,8 @@ internal object Readings {
     private val COMBINING = setOf('\u3099', '\u309a')
 
     // A vowel after a reading in brackets, or a repeated cry where each あ has its own combining mark.
-    private fun Piece.drawsOut(before: Piece?) =
-        (reader == Reader.LYRICS && surface in DRAWN_E) || (before?.strained() == true && strained())
+    private fun Piece.drawsOut(before: Piece) =
+        (reader == Reader.LYRICS && surface in DRAWN_E) || (before.strained() && strained())
 
     private fun Piece.strained() = surface.lastOrNull() in COMBINING && surface.dropLast(1).lastOrNull() == kana.lastOrNull()
 
