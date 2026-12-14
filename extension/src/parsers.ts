@@ -4,7 +4,7 @@
 // romaji table.
 
 import { findObject, list, num, obj, objects, runsText, str, musicVideoTypeIn, type Obj } from "./json.ts";
-import { MUSIC_TAG_WORDS, trailingVideoNoiseRegex } from "./captions.ts";
+import { musicTagRegex, musicVideoSign, trailingVideoNoiseRegex, videoNoiseRegex } from "./captions.ts";
 import { same, withoutEditionTag } from "./names.ts";
 import type { ItemType, Metadata } from "./services.ts";
 
@@ -103,7 +103,6 @@ function spotifyExplicit(trackList: unknown): boolean | undefined {
 
 // Video titles often carry release noise such as "(Official Video)" or "[Lyrics]".
 const bracketedSongRegex = /^(.*?)\s*[「『]([^」』]+)[」』].*$/;
-const videoNoiseRegex = new RegExp(String.raw`\s*[(\[][^)\]]*(?:${MUSIC_TAG_WORDS}|\b(?:video|subtitulado|sub\.?\s*esp\w*|sub\.?\s+español|hd|hq|4k)\b)[^)\]]*[)\]]`, "gi");
 /** What a title may end on after its song: "- Lyrics |HD|", a bare "HD" or "4K". */
 const trailingQualityRegex = /(?:\s*[|\-–]\s*lyrics?\s*(?:\|?\s*(?:hd|4k)\s*\|?)?|\s+(?:full\s+)?(?:hd|hq|4k))\s*$/i;
 /** A subtitles tag and what follows it, "Song // Sub Español + Lyrics // Video Oficial". */
@@ -182,9 +181,6 @@ export function youtubeVideo(title: string, channel: string): Metadata | null {
   const song = beforeItInJapanese(right) ?? right;
   return { title: removeSurrounding(song.replace(paddedTrackRegex, ""), '"').trim(), artist: left, type: "track" };
 }
-
-const musicTagRegex = new RegExp(String.raw`\s*[(\[][^)\]]*(?:${MUSIC_TAG_WORDS})[^)\]]*[)\]]`, "i");
-const musicVideoSign = /\b(official|lyrics?|visuali[sz]er|mv|m\/v|audio|music\s+video|remaster(ed)?|remix|feat\.|ft\.)(\b|\s|$)/i;
 
 /**
  * A video that says it's music, read as its song: "Artist - Song", "Artist「Song」", a tag like
