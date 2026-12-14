@@ -704,10 +704,12 @@ internal class ExactMatcher(
         val named = byWholeCredit(metadata, searchDeezer(metadata).filter { result ->
             matches(metadata, result.optString("title").ifEmpty { result.optString("name") }, artist(result))
         }, opens = { asLong(metadata, it, ::durationMs) && it.optString("link").linkTo(MusicService.DEEZER) != null }, artist = ::artist)
-        val ranked = if (apple == null) asLongFirst(metadata, named, ::durationMs) else releaseKindFirst(named, metadata)
+        // Rank only the releases we can check. A later row can still open if all three have been removed.
+        val ranked = if (apple == null) asLongFirst(metadata, named, ::durationMs)
+            else releaseKindFirst(named.take(TIDAL_CODES), metadata) + named.drop(TIDAL_CODES)
         val codes = mutableMapOf<Long, String?>()
         val preferred = apple?.let { source ->
-            appleEdition(source, metadata, ranked.filter { it.optString("link").linkTo(MusicService.DEEZER) != null }, codes)?.album
+            appleEdition(source, metadata, ranked.take(TIDAL_CODES).filter { it.optString("link").linkTo(MusicService.DEEZER) != null }, codes)?.album
         }
         // Only a confirmed removal rules out a search hit. Deezer can still open an album without a barcode.
         val found = preferred ?: ranked.firstOrNull { codes.getOrDefault(it.optLong("id"), "") != null }
