@@ -282,6 +282,21 @@ class ChatGptTest {
     }
 
     @Test
+    fun anIncompleteSignInDoesNotKeepTheAccountOrItsTokens() {
+        val chatGpt = chatGpt()
+        val complete = openAi.tokenAnswer
+        openAi.tokenAnswer = { 200 to JSONObject(openAi.tokens()).apply { remove("expires_in") }.toString() }
+        assertEquals(ChatGptSignInResult.FAILED, signIn(chatGpt))
+        assertNull(runBlocking { chatGpt.email() })
+        assertNull(runBlocking { chatGpt.accessToken() })
+
+        openAi.tokenAnswer = complete
+        assertEquals(ChatGptSignInResult.SIGNED_IN, signIn(chatGpt))
+        assertEquals("dynamic_agent_client", openAi.authorize.queryParameter("client_id"))
+        assertNull(openAi.authorize.queryParameter("login_hint"))
+    }
+
+    @Test
     fun aBrowserThatNeverComesBackRunsOutOfTime() {
         assertEquals(ChatGptSignInResult.FAILED, signIn(timeoutMs = 1_500) { null })
     }
@@ -439,6 +454,19 @@ class ChatGptTest {
         assertNull(runBlocking { chatGpt.email() })
         // The registration stays, for signing in again.
         assertEquals("oaiapp_1", saved().getString("client_id"))
+    }
+
+    @Test
+    fun anIncompleteRenewalLeavesBothTokensUsable() {
+        val chatGpt = signedIn()
+        val complete = openAi.tokenAnswer
+        openAi.tokenAnswer = { 200 to """{"access_token":"unfinished","refresh_token":"also unfinished"}""" }
+        assertNull(runBlocking { chatGpt.accessToken(renew = true) })
+        assertEquals("access-1", runBlocking { chatGpt.accessToken() })
+
+        openAi.tokenAnswer = complete
+        assertEquals("access-2", runBlocking { chatGpt.accessToken(renew = true) })
+        assertEquals("refresh-1", tokenForms().last()["refresh_token"])
     }
 
     @Test

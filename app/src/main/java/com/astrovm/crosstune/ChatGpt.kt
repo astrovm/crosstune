@@ -288,11 +288,12 @@ internal class ChatGpt(
         val idToken = response.getString("id_token")
         val claims = verified(idToken, registration, nonce) ?: return ChatGptSignInResult.FAILED
         // The registration is the account's: signed in again, it must be the same account.
-        if (account.has(SUBJECT) && account.getString(SUBJECT) != claims.getString("sub")) return ChatGptSignInResult.FAILED
+        val subject = claims.getString("sub")
+        if (account.has(SUBJECT) && account.getString(SUBJECT) != subject) return ChatGptSignInResult.FAILED
         tokens.withLock {
-            account.put(CLIENT_ID, registration).put(SUBJECT, claims.getString("sub")).put(EMAIL, claims.optString("email")).put(ID_TOKEN, idToken)
             val usesPlan = PLAN_SCOPE in response.optString("scope").split(" ")
             if (usesPlan) keep(account, response) else forget(account)
+            account.put(CLIENT_ID, registration).put(SUBJECT, subject).put(EMAIL, claims.optString("email")).put(ID_TOKEN, idToken)
             if (usesPlan) account.remove(DECLINED) else account.put(DECLINED, true)
             write(account)
             if (usesPlan) ChatGptSignInResult.SIGNED_IN else ChatGptSignInResult.DECLINED
@@ -367,10 +368,12 @@ internal class ChatGpt(
     }
 
     private fun keep(account: JSONObject, response: JSONObject) {
-        account.put(ACCESS_TOKEN, response.getString("access_token"))
-            // A renewal may leave the refresh token as it was.
-            .put(REFRESH_TOKEN, response.optString("refresh_token").ifEmpty { account.getString(REFRESH_TOKEN) })
-            .put(EXPIRES_AT, now() + response.getLong("expires_in") * 1000)
+        // An incomplete reply must leave the account and both tokens as they were.
+        val access = response.getString(ACCESS_TOKEN)
+        // A renewal may leave the refresh token as it was.
+        val refresh = response.optString(REFRESH_TOKEN).ifEmpty { account.getString(REFRESH_TOKEN) }
+        val expiresAt = now() + response.getLong("expires_in") * 1000
+        account.put(ACCESS_TOKEN, access).put(REFRESH_TOKEN, refresh).put(EXPIRES_AT, expiresAt)
     }
 
     private fun forget(account: JSONObject) {
