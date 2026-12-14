@@ -13,6 +13,13 @@ test("a guest marker stops at a word boundary in every script", () => {
   assert.equal(withoutEditionTag("Song ft. A （ftの Artist）"), "Song （ftの Artist）");
 });
 
+test("a guest marker cannot end a word just before a formatting character", () => {
+  for (const title of ["Song (ft\u00ad Artist)", "Song (feat\u0601 Artist)", "Song【ＦＴ\u200b Artist】"]) {
+    assert.equal(withoutFeaturing(title), title);
+    assert.equal(withoutEditionTag(title), title);
+  }
+});
+
 test("a styled digit after a guest marker belongs to the same word", () => {
   assert.equal(withoutFeaturing("Song ft. A （featuring𝟐 Artist）"), "Song");
   assert.equal(withoutFeaturing("Song (ft² Artist)"), "Song (ft² Artist)");
