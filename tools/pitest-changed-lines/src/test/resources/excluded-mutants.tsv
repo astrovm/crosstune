@@ -301,7 +301,7 @@ LyricsScreen.kt:3002-3010 LyricsScreenKt::ChordedLine$lambda$14$0	3002	Replaced 
 LyricsScreen.kt:3002-3010 LyricsScreenKt::ChordedLine$lambda$14$0	3010	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::ChordedLine$lambda$14$0	1
 LyricsScreen.kt:3130-3130 LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	3130	replaced return value with null for com/astrovm/crosstune/LyricsScreenKt::RubyLine_jA1GFJw$lambda$7$0	1
 LyricsScreen.kt:3603-3603 LyricsScreenKt::LineAction$lambda$1	3603	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-LyricsScreen.kt:3817-3817 ComposableSingletons$LyricsScreenKt::lambda__736348084$lambda$0	3817	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
+LyricsScreen.kt:3817-3817 ComposableSingletons$LyricsScreenKt::lambda__584632552$lambda$0	3817	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:4101-4101 LyricsScreenKt::SongsNamed	4101	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 LyricsScreen.kt:459-459 LyricsScreenKt$LyricsScreen$12$1$2$1$1::invokeSuspend	459	Replaced integer addition with subtraction	1
 LyricsScreen.kt:465-465 LyricsScreenKt$LyricsScreen$12$1$3$1::invoke-ZmokQxo	465	Replaced integer addition with subtraction	1
