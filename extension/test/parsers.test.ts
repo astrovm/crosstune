@@ -46,6 +46,29 @@ test("a dash after a guest can identify the recording in a video title", () => {
   }
 });
 
+test("video labels inside a credit or a recording note leave no unmatched brackets", () => {
+  const song = (title: string) => youtube({ title, author_name: "Band" })?.title;
+  for (const title of ["Song (feat. A (M/V))", "Song [(EP) 公式]", "Song [Lyrics (Band)]", "Song ((HD)) [HQ]"]) {
+    assert.equal(song(title), "Song", title);
+  }
+  assert.equal(song("Song (feat. A (M/V)) - Remastered"), "Song - Remastered");
+  assert.equal(song("Song (Subtitle [HQ]) (Live)"), "Song (Live)");
+  assert.equal(song("Song [Session (Live)]"), "Song [Session (Live)]");
+  assert.equal(musicVideo("Song [(EP) 公式]", "Band")?.title, "Song");
+  assert.equal(musicVideo("Song (Live [HD])", "Band"), null);
+});
+
+test("out-of-order brackets keep the first closing bracket as the end of a label", () => {
+  const song = (title: string) => youtube({ title, author_name: "Band" })?.title;
+  assert.equal(song("Song (HD]"), "Song");
+  assert.equal(song("Song (Lyrics()"), "Song");
+  assert.equal(song("Song [Video :(] (feat. X) :)"), "Song (feat. X) :)");
+  assert.equal(song("Song (Live [HD]) (Lyrics()"), "Song)");
+  assert.equal(song("Song (M/V)]"), "Song]");
+  assert.equal(song("Song (HD) [Unfinished"), "Song [Unfinished");
+  assert.equal(song("Song [(] Official)"), "Song [(] Official)");
+});
+
 test("a final Lyrics label can follow a space without a dash", () => {
   for (const title of ["Song Lyrics", "Song Lyric HD", "Song Lyrics |4K|", "Song - Lyrics HD", "Song Official Video Lyrics"]) {
     assert.equal(youtube({ title, author_name: "Band" })?.title, "Song", title);
