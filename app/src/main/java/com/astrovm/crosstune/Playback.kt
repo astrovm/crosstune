@@ -883,7 +883,7 @@ internal class MediaSessionPlayback(
                 if (id != null && time - previous.waitingAt >= queueGraceMs) previous.confirmed(id) else previous
             }
             val song = watch.song
-            if (song?.queueTitleDue?.let { time >= it } == true) song.queueTitleDue = null
+            song?.expireQueueTitle(time)
             if (song?.refreshAt?.let { time >= it } == true) {
                 // With no new title, accept a replay. With no new state, check once for a lost
                 // callback, but never give the next song its predecessor's clock.
@@ -897,6 +897,11 @@ internal class MediaSessionPlayback(
                 history.expire(time)
             }
         }
+    }
+
+    private fun SongClock.expireQueueTitle(time: Long) {
+        val deadline = queueTitleDue ?: return
+        if (time >= deadline) queueTitleDue = null
     }
 
     private class ObserverGuard(private val active: () -> Boolean) {
