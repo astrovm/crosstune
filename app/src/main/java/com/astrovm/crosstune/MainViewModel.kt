@@ -4057,7 +4057,7 @@ internal class MainViewModel(
      */
     private fun keepInTime() {
         val shown = uiState.lyricsFor ?: return
-        uiState = uiState.copy(following = inSong(appFollowing) ?: heardFollowing(shown), lyricsOffTake = timedForAnother(shown))
+        uiState = uiState.copy(following = appFollowing?.let(::inSong) ?: heardFollowing(shown), lyricsOffTake = timedForAnother(shown))
         hearSinging()
     }
 
@@ -4767,7 +4767,7 @@ internal class MainViewModel(
 
     /** What the app plays followed again as [inSong] has it now, as whether the lines are known to be in time changed. */
     private fun followAgain() {
-        uiState = uiState.copy(following = inSong(appFollowing) ?: uiState.following)
+        uiState = uiState.copy(following = appFollowing?.let(::inSong) ?: uiState.following)
     }
 
     private fun mayKeepPending() = syncPoints.isEmpty() && !keptByHand && !timedByHand
@@ -4995,8 +4995,8 @@ internal class MainViewModel(
      * while it's being lined up, it goes by the last hearing. With no singing heard where the words
      * are timed, and none found yet, no line's shown sung.
      */
-    private fun inSong(app: Following?): Following? {
-        if (app == null || !app.timingKnown) return app
+    private fun inSong(app: Following): Following {
+        if (!app.timingKnown) return app
         if (uiState.lyricsTimedByEar) return byEar(app)
         val placed = leadTaken(app)
         // A stream or video can have a real player position before we know the song's place in it.
@@ -5080,7 +5080,8 @@ internal class MainViewModel(
         // While waiting for a title, a jump to zero holds the song's last position. Leaving
         // the song confirms that stop. A zero with unknown timing is still waiting for a position.
         if (!last.timingKnown && last.clock.positionMs == 0L) return null
-        val placed = inSong(last.copy(timingKnown = true))?.takeIf { it.canSyncLine } ?: return null
+        val placed = inSong(last.copy(timingKnown = true))
+        if (!placed.canSyncLine) return null
         val at = now()
         return PlaybackClock(placed.clock.positionAt(at), at, playing = false)
     }
@@ -5098,7 +5099,7 @@ internal class MainViewModel(
         if (playing?.let(::mayGuessLead) == true && guessedLeadMs == null) guessLead(playing, song)
         calibrateIfNeeded(playing)
         // What the app plays tells whether the words are timed for it.
-        uiState = uiState.copy(following = inSong(playing) ?: heardFollowing(song) ?: left?.let { Following(it, app = null, canSeek = false) }, lyricsOffTake = timedForAnother(song), lyricLines = if (shownPoints.isEmpty()) uiState.lyricLines else linesFrom(song, shownPoints))
+        uiState = uiState.copy(following = playing?.let(::inSong) ?: heardFollowing(song) ?: left?.let { Following(it, app = null, canSeek = false) }, lyricsOffTake = timedForAnother(song), lyricLines = if (shownPoints.isEmpty()) uiState.lyricLines else linesFrom(song, shownPoints))
         hearSinging()
     }
 
@@ -5567,7 +5568,9 @@ internal class MainViewModel(
     fun syncLine(index: Int) {
         val song = uiState.lyricsFor ?: return
         val line = foundLines.getOrNull(index)?.takeIf { it.heard } ?: return
-        val position = uiState.following?.takeIf { it.canSyncLine }?.clock?.positionAt(now()) ?: return
+        val following = uiState.following ?: return
+        if (!following.canSyncLine) return
+        val position = following.clock.positionAt(now())
         val stream = waitingStream
         if (stream != null) {
             // The first tap places the song in this stream. Keep any corrections to the words themselves.

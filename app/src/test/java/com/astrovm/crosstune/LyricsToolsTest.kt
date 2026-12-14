@@ -36,6 +36,7 @@ import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -596,6 +597,21 @@ class LyricsToolsTest {
 
     private fun waitingForPosition() =
         Following(PlaybackClock(0, SystemClock.elapsedRealtime(), playing = false), "Music", canSeek = true, timingKnown = false, loading = true)
+
+    @Test
+    fun losingThePlayerDuringAnAdLeavesNoSongPositionToSave() {
+        openLyrics()
+        val song = checkNotNull(model().uiState.lyricsFor)
+        val words = model().uiState.lyricLines
+        val ad = waitingForPosition().copy(timingKnown = true, loading = false, ad = true)
+        playback.playing.value = ad
+        waitUntil { model().uiState.following?.ad == true }
+        playback.playing.value = null
+        waitUntil { model().uiState.following?.app == null }
+        assertNull(model().uiState.following)
+        composeRule.runOnIdle { model().syncLine(1) }
+        assertEquals(emptyList<SyncPoint>(), LyricsSyncStore(prefs()).load(song, words))
+    }
 
     @Test
     fun aSyncTapAlreadyOnItsWayCannotSaveTheWaitingClockAsZero() {
