@@ -136,7 +136,7 @@ class MatcherNamedOtherwiseTest {
         // カメラ reads "kamera", one word, with "ame" inside it: it's not read as "Ame", so it's ruled out beside 雨の夜.
         assertEquals(null, find("Ame Story", 242_760, listOf(rain, song("カメラ", "camera00000", "4:00"))))
         assertEquals(null, find("Ame Story", 242_760, listOf(song("カメラ", "camera00000", "4:00"), rain)))
-        // 名前を呼ぶよ reads "namae wo yobu yo": "ame" is only inside "namae", and 名 alone isn't read as it.
+        // 名前を呼ぶよ reads "namae wo yobu yo". Neither the full reading nor either half of 名前 gives "ame".
         assertEquals(null, find("Ame Story", 242_760, listOf(rain, song("名前を呼ぶよ", "name0000000", "4:00"))))
         // 夜のみち reads "yoru no michi": "nomi" runs from one word into the middle of the next, beside 風になる, "kaze ni naru".
         assertEquals(null, find("Nomi Kaze", 242_760, listOf(song("夜のみち", "road0000000", "4:02"), wind)))

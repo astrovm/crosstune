@@ -2393,11 +2393,11 @@ internal class ExactMatcher(
         private fun readsOtherwise(row: Row): Boolean = words.isNotEmpty() && row.name.any(Readings::isKana) && readBeside && !readsLike(row)
 
         /**
-         * Whether the row's reading has a word of the song's as whole words, "yozorano" in 夜空の, "yozora no", or with a
-         * vowel held, 東京 as "toukyou" for "Tokyo": it may still be the song, so only another row's word as it's typed
-         * says otherwise. A word run into the next is found by reading the row cut where kanji meet kanji or katakana
-         * katakana: ナツ and マツリ in ナツマツリ, 祭りの夜 in 夏祭りの夜. "ame" in カメラ, "kamera", or "nomi" in 夜のみち, "yoru
-         * no michi", is no word of it, nor "hana" in 話, "hanashi", or "ame" in ため, "tame".
+         * A possible match can join whole words ("yozora no" for "yozorano") or shorten vowels ("toukyou" for
+         * "Tokyo"). Only a word read as typed in another row can rule this row out. The dictionary sometimes joins
+         * words, so try reading the parts on either side of a break between two kanji or two katakana, as in
+         * ナツ and マツリ in ナツマツリ. This keeps "ame" inside "kamera" and "nomi" across "yoru no michi" from
+         * counting as whole words.
          */
         private fun readsLike(row: Row): Boolean {
             val read = SongNames.wordList(reading(row.name))
