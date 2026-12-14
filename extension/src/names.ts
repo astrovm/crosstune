@@ -235,10 +235,9 @@ function otherTakesOf(tag: string): Set<string> {
 
 function isLiveTag(tag: string): boolean {
   const list = dropLeadingDigits(wordList(tag));
-  const first = list[0];
+  const [first, following] = list;
   if (LIVE_WORDS.has(str(first))) {
-    if (first !== "live" || list.length === 1) return true;
-    const following = list[1] ?? "";
+    if (first !== "live" || following === undefined) return true;
     if (LIVE_NOTE_WORDS.has(following) || isDigits(following) || otherTakesOf(tag).size > 0) return true;
   }
   if (LIVE_PAIRS.has(list.slice(0, 2).join(""))) return true;
