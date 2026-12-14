@@ -403,6 +403,9 @@ object CompileNote {
     // The compile's settings that change the classes it writes, one a line, an unset one empty.
     fun settings(task: org.jetbrains.kotlin.gradle.tasks.KotlinCompile): Provider<String> {
         val options = task.compilerOptions
+        // Compose gives the stability file's absolute path. The build cache can restore this note
+        // in another checkout, so name files here as inputs() does. It still hashes their contents.
+        val checkout = task.project.rootDir.path + File.separator
         val parts: List<Provider<String>> = listOf(
             options.freeCompilerArgs.map { "freeCompilerArgs=$it" },
             options.optIn.map { "optIn=$it" },
@@ -415,7 +418,11 @@ object CompileNote {
             options.moduleName.map { "moduleName=$it" },
             task.kotlinJavaToolchain.javaVersion.map { "jdk=$it" },
             task.pluginOptions.map { configs ->
-                "plugins=" + configs.flatMap { config -> config.allOptions().flatMap { (plugin, options) -> options.map { "$plugin:${it.key}=${it.value}" } } }.sorted()
+                "plugins=" + configs.flatMap { config ->
+                    config.allOptions().flatMap { (plugin, options) ->
+                        options.map { "$plugin:${it.key}=${it.value.removePrefix(checkout)}" }
+                    }
+                }.sorted()
             },
         )
         return parts.map { it.orElse("") }.reduce { all, part -> all.zip(part) { a, b -> "$a\n$b" } }
