@@ -554,7 +554,7 @@ internal object SungAlignment {
     }
 
     /** When the latest of [heard] is heard: a phrase spread over the time it's sung can go on past the next word heard. */
-    private fun latestMs(heard: List<Heard>) = heard.maxOf { it.ms }
+    private fun latestMs(heard: List<Heard>) = heard.fold(heard.first().ms) { latest, piece -> maxOf(latest, piece.ms) }
 
     /** Where most of [shifts], each with its line, agree within [within] ms; null when they're too few to tell, or split. */
     private fun agreed(shifts: List<Pair<Long, Int>>, within: Long, enough: (List<Pair<Long, Int>>) -> Boolean): Long? {
