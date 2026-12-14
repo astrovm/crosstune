@@ -4682,6 +4682,26 @@ class ListeningTest {
     }
 
     @Test
+    fun aNewTitleConfirmsWhereThePreviousSongStoppedBeforeItsPlayerJumpedToZero() {
+        val phone = FakePlayback().apply { access = true }
+        MainActivity.playbackFactory = { phone }
+        demoWords(FakeHearing())
+        val end = Following(PlaybackClock(39_000, SystemClock.elapsedRealtime(), playing = false), "Music", canSeek = false)
+        phone.playing.value = end
+        waitUntil(TIMEOUT_MS) { lit("Demo two") && described(string(R.string.lyrics_following_app, "Music")) }
+        // The player reported the next song's zero before its title. The old position is held until the title arrives.
+        val held = end.copy(timingKnown = false, loading = true)
+        phone.playing.value = held
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.following == held }
+        phone.playing.value = null
+        waitUntil(TIMEOUT_MS) { controllerModel().uiState.following?.app == null }
+        val stopped = checkNotNull(controllerModel().uiState.following).clock
+        assertFalse(stopped.playing)
+        assertEquals(39_000L, stopped.positionMs)
+        waitUntil(TIMEOUT_MS) { lit("Demo two") }
+    }
+
+    @Test
     fun theWordsStopWhereTheAppStopped() {
         val phone = FakePlayback().apply {
             access = true

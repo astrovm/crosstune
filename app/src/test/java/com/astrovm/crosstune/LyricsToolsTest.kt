@@ -556,21 +556,42 @@ class LyricsToolsTest {
         openLyrics()
         startSync()
         fun lineAction() = line("Demo two").fetchSemanticsNode().config[SemanticsActions.OnClick].label
+        fun tapWhileWaiting() {
+            line("Demo two").performClick()
+            passes(1)
+            assertFalse(shown(string(R.string.lyrics_save_line)))
+            assertTrue(described(string(R.string.lyrics_sync_done)))
+            assertEquals(10_000L, model().uiState.lyricLines[1].timeMs)
+            assertEquals(null, lineAction())
+        }
         waitUntil { lineAction() == string(R.string.lyrics_sync_line) }
         val waiting = waitingForPosition()
         playback.playing.value = waiting
         waitUntil { model().uiState.following == waiting }
-        assertEquals(string(R.string.lyrics_study_line), lineAction())
+        tapWhileWaiting()
         // The timing tools stay open across an ad, but an ad's zero is not the song's position either.
         playback.playing.value = waiting.copy(timingKnown = true, loading = false, ad = true)
         waitUntil { model().uiState.following?.ad == true }
-        assertEquals(string(R.string.lyrics_study_line), lineAction())
+        tapWhileWaiting()
         playback.playing.value = waiting.copy(timingKnown = true, loading = false)
         waitUntil { lineAction() == string(R.string.lyrics_sync_line) }
         line("Demo two").performClick()
         composeRule.waitForIdle()
         assertEquals(0L, model().uiState.lyricLines[1].timeMs)
         assertTrue(playback.seeks.isEmpty())
+    }
+
+    @Test
+    fun holdingALineStillOpensItToStudyWhileTimingWaitsForThePlayer() {
+        phone = Phone.OTHER
+        openLyrics()
+        startSync()
+        val waiting = waitingForPosition()
+        playback.playing.value = waiting
+        waitUntil { model().uiState.following == waiting }
+        line("Demo two").performTouchInput { longClick() }
+        passes(1)
+        assertTrue(shown(string(R.string.lyrics_save_line)))
     }
 
     private fun waitingForPosition() =
