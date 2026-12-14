@@ -1717,7 +1717,7 @@ internal object Readings {
         if (text.startsWith("くれ") && subject == null) return false
         if (modifiesNoun(text, first, after.firstOrNull())) return true
         val starts = before == null || before.subkind == "代名詞" || (first.kind != "名詞" && subject != null && !isPerson(subject))
-        return starts && (phraseEnds(after) || (first.kind == "動詞" && goesOn(after.first())))
+        return starts && (phraseEnds(after) || (first.kind == "動詞" && goesOn(after)))
     }
 
     /** A noun right after [text], bar the ん and の that explain, and a noun said long, あめーちょうだい, candy. */
@@ -1730,9 +1730,16 @@ internal object Readings {
     /** The ん or の of あめえんだ and おせえのか, a noun to the dictionary. */
     private fun explains(piece: Piece) = piece.surface in setOf("ん", "の") && piece.subkind == "非自立"
 
-    /** What an adjective goes on with but a command can't: an explaining ん or の, or a clause's から, けど or し. */
-    private fun goesOn(next: Piece) =
-        explains(next) || (next.kind == "助詞" && next.subkind == "接続助詞" && next.surface in setOf("から", "けど", "し"))
+    /**
+     * What an adjective goes on with but a command can't: an explaining ん or の, a clause's から, けど or し, かも, まま,
+     * and と before 思う, what's thought: おせえかも, いてえまま, いてえと思った.
+     */
+    private fun goesOn(after: List<Piece>): Boolean {
+        val next = after.first()
+        return explains(next) || (next.kind == "助詞" && next.subkind == "接続助詞" && next.surface in setOf("から", "けど", "し")) ||
+            (next.kind == "助詞" && next.surface == "かも") || (next.kind == "名詞" && next.surface == "まま") ||
+            (next.kind == "助詞" && next.surface == "と" && after.getOrNull(1)?.base == "思う")
+    }
 
     private fun shiftedNoun(surface: String): Piece? {
         if (surface.length < 3 || surface.last() !in "えー" || surface.any(::isHan)) return null
@@ -1944,7 +1951,8 @@ internal object Readings {
         // The particles split after the adjective first: after 抑え, the よ of おせえよな reads as the verb 抑えよ. One IPADIC
         // lacks, うざい, takes them as 高い does.
         val adjective = kanaAdjective(prefix)?.let { "高い" } ?: rootAdjective(prefix)?.base
-        val suffix = listOfNotNull(adjective, shiftedNoun(prefix)?.base)
+        // A root the dictionary reads as a verb too, いたい as い and たい, takes them as 高い does: いてえと思う.
+        val suffix = listOfNotNull(adjective, adjective?.let { "高い" }, shiftedNoun(prefix)?.base).distinct()
             .firstNotNullOfOrNull { adjectiveParticles(pieces, end, it, inLine = true, cut = cut) } ?: return null
         val particles = suffix.second.map { token ->
             Piece(token.surface, hiragana(token.reading), token.partOfSpeechLevel1, token.partOfSpeechLevel2, token.baseForm, reader = Reader.RULES)
