@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -31,6 +32,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -122,6 +124,24 @@ class ScreenOverlaysTest {
         compose.onNodeWithText("Copy link").assertDoesNotExist()
         assertEquals(1, confirmed)
         assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun tappingAnAppInTheCoverDoesNotStartTypingInTheLinkField() {
+        compose.setContent {
+            CrosstuneTheme {
+                WithOverlays(inside = true, overlays = rememberOverlays { false }, touch = true) {
+                    TextField("Link", {})
+                    ScreenMenu(alert, { alert = false }) {
+                        DropdownMenuItem(text = { Text("SoundCloud") }, onClick = { alert = false })
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Link").assertIsNotFocused()
+        compose.onNodeWithText("SoundCloud").performTouchInput { click() }
+        compose.onNodeWithText("SoundCloud").assertDoesNotExist()
+        compose.onNodeWithText("Link").assertIsNotFocused()
     }
 
     @Test

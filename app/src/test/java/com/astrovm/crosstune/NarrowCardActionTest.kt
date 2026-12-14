@@ -69,6 +69,25 @@ class NarrowCardActionTest {
     }
 
     @Test
+    fun makingThePickedAppTheDefaultKeepsItsWholeNameInTheButton() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val state = UiState(
+            link = MusicLink(MusicService.SPOTIFY, ItemType.TRACK, "1", "https://open.spotify.com/track/1"),
+            result = MusicMetadata("First", "Band"),
+            selectedDestination = Destination.Service(MusicService.SOUNDCLOUD)
+        )
+        var picked = 0
+        compose.setContent {
+            CrosstuneTheme { CrosstuneScreen(state, ScreenActions(onMakeDefault = { picked++ })) }
+        }
+        val offer = app.getString(R.string.make_default_named, app.getString(R.string.target_soundcloud))
+        val button = compose.onNode(hasText(offer) and hasClickAction()).performScrollTo().assertIsDisplayed()
+        assertWhole(offer, "default app")
+        button.performClick()
+        assertEquals(1, picked)
+    }
+
+    @Test
     fun playlistActionsKeepAllTheirWordsBesideTheAppPicker() {
         val app = ApplicationProvider.getApplicationContext<Context>()
         val url = "https://open.spotify.com/playlist/1"
