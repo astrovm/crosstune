@@ -250,8 +250,15 @@ public class ExcludedLinesTest {
         try (Stream<Path> files = Files.walk(classes)) {
             for (Path file : (Iterable<Path>) files.filter(it -> it.toString().endsWith(".class"))::iterator) {
                 String name = classes.relativize(file).toString().replace(".class", "").replace('\\', '/');
+                // Check the coverage selection against every mutation PIT can make of the compiled app,
+                // including the ones no exclusion applies to.
+                Set<String> covered = ChangedLinesFactory.sourceLines(Files.readAllBytes(file));
                 for (MutationDetails mutation : mutater.findMutations(ClassName.fromString(name))) {
                     mutants++;
+                    if (mutation.getLineNumber() > 0) {
+                        String row = name.substring(0, name.lastIndexOf('/') + 1) + mutation.getFilename() + ":" + mutation.getLineNumber();
+                        assertTrue(name + " misses " + row, covered.contains(row));
+                    }
                     if (!AppMutationExclusions.matches(mutation)) continue;
                     int length = lengths.computeIfAbsent(mutation.getFilename(), source -> lines(app.resolve(source)));
                     if (mutation.getLineNumber() < 1 || mutation.getLineNumber() > length) continue;
