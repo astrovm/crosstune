@@ -13,6 +13,17 @@ test("a guest marker stops at a word boundary in every script", () => {
   assert.equal(withoutEditionTag("Song ft. A （ftの Artist）"), "Song （ftの Artist）");
 });
 
+test("the M/V label can sit between the guest and the edition", () => {
+  for (const title of ["Song M/V", "Song (M/V)", "Song【m/v】", "Song〔 M/V 〕", "Song［M/V］", "Song（M/V）",
+    "Song (feat. A) M/V (Remastered)", "Song M/V [M/V]", "Song (feat. A (M/V)) - Remastered"]) {
+    assert.equal(withoutEditionTag(title), "Song", title);
+  }
+  for (const title of ["M/V", "(M/V)", "Song M/Video", "Song M/V曲", "SongM/V", "Song「M/V」"]) {
+    assert.equal(withoutEditionTag(title), title);
+  }
+  assert.equal(withoutEditionTag("Song M/V (Live)"), "Song (Live)");
+});
+
 test("an edition word inside a longer name stays in the title", () => {
   for (const tag of ["Remasteredれ", "ΩRemaster", "한Mono", "Stereo\u0301", "映像OST", "Theme Song集"]) {
     const title = "Song (" + tag + ")";
