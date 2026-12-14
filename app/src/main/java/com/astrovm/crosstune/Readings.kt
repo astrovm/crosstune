@@ -133,6 +133,7 @@ internal object Readings {
      * Use the phrase around colloquial adjectives and verbs, tell a seal from a mark, and recognize かど and まど.
      * Use the month and words such as 付け to tell the first of a month from a day of time.
      * Read old and half-width kana, separate voicing marks and long vowels in lyrics and tapped words.
+     * Keep kana adjectives whole after まじ, before ない and before an explaining んだ.
      */
     const val VERSION = 35
 
@@ -1857,12 +1858,12 @@ internal object Readings {
     }
 
     /** A colloquial adjective JMdict writes in kana and IPADIC lacks, said as written: まじうざい is まじ うざい, not まじう ざい. */
-    private fun kanaAdjective(surface: String): Piece? =
-        if (surface in shiftedKanaAdjectives && tokenizer.knownWord(surface)?.partOfSpeechLevel1 != "形容詞") {
-            Piece(surface, surface, "形容詞", "自立", surface, reader = Reader.RULES)
-        } else null
-
-    private fun shiftedAdjective(surface: String): Piece? = kanaAdjective(surface) ?: rootAdjective(surface)
+    private fun kanaAdjective(surface: String, next: Piece?): Piece? {
+        // Before ない, うざく is the adjective うざい. On its own it can be a noun.
+        val base = if (surface.endsWith('く') && next?.base == "ない") surface.dropLast(1) + "い" else surface
+        if (base !in shiftedKanaAdjectives || tokenizer.knownWord(base)?.partOfSpeechLevel1 == "形容詞") return null
+        return Piece(surface, surface, "形容詞", "自立", base, reader = Reader.RULES, baseKana = base)
+    }
 
     /** The adjective a shifted [surface] says, from the roots its ending can come from. */
     private fun rootAdjective(surface: String): Piece? {
@@ -2023,7 +2024,7 @@ internal object Readings {
      */
     private fun shiftedWord(text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>): Piece? {
         if (originalShiftedWordStays(text, span, ahead, after)) return null
-        val adjective = shiftedAdjective(text)
+        val adjective = kanaAdjective(text, after.firstOrNull()) ?: rootAdjective(text)
         // 君のこええ is a voice drawn out. Keep こわい in こええ, 君のこええ話 and 君のこええよ.
         if (adjective?.base == "こわい" && followsPossessor(ahead, after.firstOrNull())) {
             return Piece(text, text, "名詞", "一般", "声", end = span.last().end, reader = Reader.RULES, baseKana = "こえ")
@@ -2061,6 +2062,24 @@ internal object Readings {
     private data class ShiftedMatch(val end: Int, val word: Piece, val particles: List<Piece> = emptyList())
 
     /**
+     * IPADIC can take the first kana of an adjective for part of まじき, or split まじ itself into ま and じき.
+     * Read まじ separately only with a whole kana adjective after it. Keep the verb in もいだ and もいで.
+     */
+    private fun shiftedSpan(
+        text: String, span: List<Piece>, ahead: List<Piece>, after: List<Piece>, end: Int, particles: List<Piece> = emptyList()
+    ): ShiftedMatch? {
+        if (text.startsWith("まじ")) {
+            val next = after.firstOrNull()
+            val adjective = kanaAdjective(text.drop(2), next) ?: return null
+            if (next?.surface in setOf("だ", "で")) return null
+            val maji = Piece("まじ", "まじ", "副詞", "一般", reader = Reader.RULES)
+            return ShiftedMatch(end, maji, listOf(adjective) + particles)
+        }
+        val word = shiftedWord(text, span, ahead, after) ?: return null
+        return ShiftedMatch(end, word, particles)
+    }
+
+    /**
      * [text] and the first kana of the piece at [end], or its first two, with the particles the rest of it starts: the え of
      * えんだ in すげえんだ, and the ざい of ざいよ in まじうざいよ.
      */
@@ -2073,7 +2092,7 @@ internal object Readings {
         val prefix = text + pieces[end].surface.take(cut)
         // The particles split after the adjective first: after 抑え, the よ of おせえよな reads as the verb 抑えよ. One IPADIC
         // lacks, うざい, takes them as 高い does.
-        val adjective = kanaAdjective(prefix)?.let { "高い" } ?: rootAdjective(prefix)?.base
+        val adjective = kanaAdjective(prefix.removePrefix("まじ"), next = null)?.let { "高い" } ?: rootAdjective(prefix)?.base
         // A root the dictionary reads as a verb too, いたい as い and たい, takes them as 高い does: いてえと思う.
         val suffix = listOfNotNull(adjective, adjective?.let { "高い" }, shiftedNoun(prefix)?.base).distinct()
             .firstNotNullOfOrNull { adjectiveParticles(pieces, end, it, inLine = true, cut = cut) } ?: return null
@@ -2084,8 +2103,7 @@ internal object Readings {
         particleAndEe(prefix, pieces[at], pieces.subList(0, at), after)?.let { (particle, ee) ->
             return ShiftedMatch(end + suffix.first, particle, listOf(ee) + particles)
         }
-        val word = shiftedWord(prefix, pieces.subList(at, end + 1), pieces.subList(0, at), after) ?: return null
-        return ShiftedMatch(end + suffix.first, word, particles)
+        return shiftedSpan(prefix, pieces.subList(at, end + 1), pieces.subList(0, at), after, end + suffix.first, particles)
     }
 
     /**
@@ -2107,8 +2125,7 @@ internal object Readings {
         val drawn = end == at && first.kind == "名詞" && first.base != first.surface
         // A noun drawn out stays, あめー, but one drawn out by a small ぇ, うめぇ, is read as the noun and え, as うめえ is.
         val span = if (drawn) drawnBySmallE(first) ?: return null else pieces.subList(at, end + 1)
-        val word = shiftedWord(text, span, pieces.subList(0, at), pieces.nextPieces(end + 1, EE_CONTEXT)) ?: return null
-        return ShiftedMatch(end + 1, word)
+        return shiftedSpan(text, span, pieces.subList(0, at), pieces.nextPieces(end + 1, EE_CONTEXT), end + 1)
     }
 
     /** The noun and the え of [noun], a noun drawn out by a small ぇ, read here as え: うめ and え for うめぇ. */
@@ -2127,8 +2144,15 @@ internal object Readings {
         return !predicate || previous?.surface == "まじ" || adjectivalAdverb
     }
 
+    /** Leave まじ to the dictionary unless it would join the word before it as an auxiliary. */
+    private fun separateMaji(first: Piece, previous: Piece?): Boolean {
+        if (first.surface != "まじ") return false
+        return first.kind != "助動詞" || previous == null || previous.kind == "助詞" || previous.surface.isBlank()
+    }
+
     private fun shiftedMatch(pieces: List<Piece>, at: Int): ShiftedMatch? {
-        if (!shiftedMayStart(pieces.getOrNull(at - 1))) return null
+        val previous = pieces.getOrNull(at - 1)
+        if (!shiftedMayStart(previous) || separateMaji(pieces[at], previous)) return null
         var text = ""
         var found: ShiftedMatch? = null
         for (end in at until minOf(at + 4, pieces.size)) {
@@ -2245,12 +2269,19 @@ internal object Readings {
             // The tokens that end where the suffix does, if one does.
             val count = all.runningFold(0) { at, token -> at + token.surface.length }.indexOf(word.length + suffix.length)
             val tokens = all.take(count.coerceAtLeast(0))
-            if (tokens.firstOrNull()?.surface == word && tokens.drop(1).all(::followsShiftedWord)) {
-                found = index + 1 to tokens.drop(1)
+            if (tokens.firstOrNull()?.surface != word) continue
+            val tail = tokens.drop(1)
+            if (tail.all(::followsShiftedWord) || (index == 0 && explanatoryEnding(tail))) {
+                found = index + 1 to tail
             }
         }
         return found
     }
+
+    /** The same piece can hold both the explaining ん or の and its copula, as ざいんだ in うざいんだ. */
+    private fun explanatoryEnding(tail: List<com.atilika.kuromoji.ipadic.Token>) =
+        tail.size >= 2 && tail[0].surface in setOf("ん", "の") && tail[1].surface in setOf("だ", "です") &&
+            tail.drop(2).all(::followsShiftedWord)
 
     /**
      * What can follow a word the rest of its piece starts: a particle; the ん or の that explains, すげえんだ, as the
