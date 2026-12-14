@@ -240,6 +240,51 @@ class ReadingsContextTest {
     }
 
     @Test
+    fun eeEndingThePhraseAfterTheCopulaDeIsIi() {
+        // The dictionaries split ええ into two fillers after this で, which they tag as だ. It's いい, as after the particle で.
+        assertBothRead(
+            listOf(
+                "静かでええ" to ("shizukade ee" to "静かで=静か|ええ=いい"),
+                "好きでええ" to ("sukide ee" to "好きで=好き|ええ=いい"),
+                "楽でええ" to ("rakude ee" to "楽で=楽|ええ=いい"),
+                "元気でええ" to ("genkide ee" to "元気で=元気|ええ=いい"),
+                "そのままでええ" to ("sonomamade ee" to "そのままで=そのまま|ええ=いい"),
+                "一人でええ" to ("hitoride ee" to "一人で=一人|ええ=いい"),
+                "綺麗でええ" to ("kireede ee" to "綺麗で=綺麗|ええ=いい"),
+                "君はそのままでええ" to ("kimi wa sonomamade ee" to "君=君|は=は|そのままで=そのまま|ええ=いい"),
+                "好きでええ、好きでええ" to ("sukide ee、 sukide ee" to "好きで=好き|ええ=いい|好きで=好き|ええ=いい"),
+                // Where the dictionaries take ええ for the adjective already, or で for the particle, nothing changes.
+                "これでええ" to ("kore de ee" to "これ=これ|で=で|ええ=いい"),
+                "飲んでええ" to ("nonde ee" to "飲んで=飲む|ええ=いい"),
+                "静かでええよ" to ("shizukade ee yo" to "静かで=静か|ええ=いい|よ=よ"),
+                "静かでええ人" to ("shizukade ee hito" to "静かで=静か|ええ=いい|人=人"),
+                "静かでええ。" to ("shizukade ee。" to "静かで=静か|ええ=いい"),
+                // After a mark, or first, ええ is yes; ええと is the filler, and ねえ is ない.
+                "静かで、ええ" to ("shizukade、 ee" to "静かで=静か|ええ=ええ"),
+                "ええ、静かで" to ("ee、 shizukade" to "ええ=ええ|静かで=静か"),
+                "静かでええと" to ("shizukade e eto" to "静かで=静か|え=え|えと=えと"),
+                "静かでねえ" to ("shizukadenee" to "静かでねえ=静か")
+            )
+        )
+    }
+
+    @Test
+    fun aReadingTheUserGivesKeepsEeAfterTheCopulaDeAsIi() {
+        fun check() {
+            val line = "本気でええ"
+            val read = Readings.of(listOf(line), Script.JAPANESE)
+            val fixed = Readings.corrected(read, listOf(ReadingFix(0, "本気", "まじ", Reader.USER))).single()
+            assertEquals("majide ee", fixed.romanized)
+            val shown = Readings.asShown(Readings.words(line, Script.JAPANESE), fixed.parts)
+            assertEquals(listOf("本気で", "ええ"), shown.map { it.text })
+            assertEquals(listOf(Reader.USER), shown.first().by)
+            assertEquals("いい", shown.last().lookup)
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
     fun aShiftedAdjectiveDrawnOutWithASmallEIsTheAdjective() {
         assertBothRead(
             listOf(

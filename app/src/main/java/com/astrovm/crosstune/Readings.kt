@@ -1914,8 +1914,11 @@ internal object Readings {
         return past?.kind == "助動詞" && past.base == "た" && span.drop(2).all { it.kind in setOf("助詞", "フィラー") }
     }
 
-    /** IPADIC can tag や as Kansai's だ, as in 君やええ. It still leaves room for ええ. */
-    private fun Piece.allowsEe() = kind == "助詞" || (surface == "や" && kind == "助動詞")
+    /**
+     * IPADIC can tag や as Kansai's だ, as in 君やええ, and で as だ joining what follows, as in 静かでええ (quiet, and that's
+     * fine). Either still leaves room for ええ.
+     */
+    private fun Piece.allowsEe() = kind == "助詞" || (surface in setOf("や", "で") && kind == "助動詞")
 
     /**
      * よ, は or や before ええ, as in 友よええ歌 and 母はええ人, where the word before makes it a particle, unless
