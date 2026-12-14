@@ -130,6 +130,63 @@ class MatcherNamedOtherwiseTest {
     }
 
     @Test
+    fun aWordReadInsideAnotherOrAcrossTwoIsNotReadAsTheTitle() {
+        val rain = song("雨の夜", "rain0000000", "3:59")
+        val wind = song("風になる", "wind0000000", "4:07")
+        // カメラ reads "kamera", one word, with "ame" inside it: it's not read as "Ame", so it's ruled out beside 雨の夜.
+        assertEquals(null, find("Ame Story", 242_760, listOf(rain, song("カメラ", "camera00000", "4:00"))))
+        assertEquals(null, find("Ame Story", 242_760, listOf(song("カメラ", "camera00000", "4:00"), rain)))
+        // 名前を呼ぶよ reads "namae wo yobu yo": "ame" is only inside "namae", and 名 alone isn't read as it.
+        assertEquals(null, find("Ame Story", 242_760, listOf(rain, song("名前を呼ぶよ", "name0000000", "4:00"))))
+        // 夜のみち reads "yoru no michi": "nomi" runs from one word into the middle of the next, beside 風になる, "kaze ni naru".
+        assertEquals(null, find("Nomi Kaze", 242_760, listOf(song("夜のみち", "road0000000", "4:02"), wind)))
+        // 話のつづき reads "hanashi no tsuzuki": "hana" begins 話's word but isn't 話, and ためいき's "tame" ends in "ame" in kana.
+        assertEquals(null, find("Hana Kaze", 242_760, listOf(song("話のつづき", "story000000", "4:02"), wind)))
+        assertEquals(null, find("Ame Kaze", 242_760, listOf(song("ためいき", "sigh0000000", "4:02"), wind)))
+        // Whole words are still read, alone or one after another: 花のみち for "Hana", 雨のうた for "Ame", 夜空のイヤリング,
+        // "yozora no iyaringu", for "Yozorano".
+        assertEquals(WATCH + "flower00000", find("Hana Kaze", 242_760, listOf(song("花のみち", "flower00000", "4:02"), wind)))
+        assertEquals(WATCH + "rain0000000", find("Ame Kaze", 242_760, listOf(song("雨のうた", "rain0000000", "4:02"), wind)))
+        assertEquals(WATCH + "earring0000", find("Yozorano Kaze", 242_760, listOf(song("夜空のイヤリング", "earring0000", "4:02"), wind)))
+        // So is a word run into the next where kanji meet kanji or katakana katakana: ナツマツリ for "Matsuri", in ナツマツリの夜
+        // too, 夏祭りの夜 for "Matsurino", and トーキョーマツリ, "tookyoomatsuri", for "Tokyo" with its long vowels.
+        assertEquals(WATCH + "festival000", find("Matsuri Story", 242_760, listOf(song("ナツマツリ", "festival000", "4:02"), song("祭りの夜", "night000000", "4:07"))))
+        assertEquals(WATCH + "festival000", find("Matsuri Story", 242_760, listOf(song("ナツマツリの夜", "festival000", "4:02"), song("祭りの夜", "night000000", "4:07"))))
+        assertEquals(WATCH + "festival000", find("Matsurino Kaze", 242_760, listOf(song("夏祭りの夜", "festival000", "4:02"), wind)))
+        assertEquals(WATCH + "festival000", find("Tokyo Kaze", 242_760, listOf(song("トーキョーマツリ", "festival000", "4:02"), wind)))
+        // 恋心 reads "koigokoro", one word, but 恋 alone is "koi"; 千本桜, "senbonzakura", has 千本, "senbon".
+        assertEquals(WATCH + "heart000000", find("Koi Kaze", 242_760, listOf(song("恋心のうた", "heart000000", "4:02"), wind)))
+        assertEquals(WATCH + "cherry00000", find("Senbon Kaze", 242_760, listOf(song("千本桜のうた", "cherry00000", "4:02"), wind)))
+    }
+
+    @Test
+    fun aKanjiWrittenTheOldWayOrAsChinaSimplifiesItIsTheSameKanji() {
+        // 櫻 is 桜 and 氣 is 気 as Japan wrote them before 1946. Simplifying makes 櫻 樱 and 氣 气, not 桜 or 気, but Japan's
+        // table of old forms says each is the other: the row may be the song.
+        assertEquals(WATCH + "sakura00000", find(LIFETIME, 263_760, listOf(song("桜", "sakura00000", "4:23")), listOf(video("櫻", "named000000", "4:06")), native = "櫻"))
+        assertEquals(WATCH + "spirit00000", find(LIFETIME, 263_760, listOf(song("氣", "spirit00000", "4:23")), listOf(video("気", "named000000", "4:06")), native = "気"))
+        // 樱 is 櫻 as China simplifies it, so it's 桜 too, either way round; and 竜 is how Japan writes 龍, which China writes 龙.
+        assertEquals(WATCH + "sakura00000", find(LIFETIME, 263_760, listOf(song("樱", "sakura00000", "4:23")), listOf(video("桜", "named000000", "4:06")), native = "桜"))
+        assertEquals(WATCH + "sakura00000", find(LIFETIME, 263_760, listOf(song("桜", "sakura00000", "4:23")), listOf(video("樱", "named000000", "4:06")), native = "樱"))
+        assertEquals(WATCH + "dragon00000", find(LIFETIME, 263_760, listOf(song("竜", "dragon00000", "4:23")), listOf(video("龍", "named000000", "4:06")), native = "龍"))
+        // Traditional and simplified are still one: 愛 and 爱, 戰 and 战, and Japan's 戦 beside either.
+        assertEquals(WATCH + "love0000000", find(LIFETIME, 263_760, listOf(song("爱", "love0000000", "4:23")), listOf(video("愛", "named000000", "4:06")), native = "愛"))
+        assertEquals(WATCH + "war00000000", find(LIFETIME, 263_760, listOf(song("战", "war00000000", "4:23")), listOf(video("戰", "named000000", "4:06")), native = "戰"))
+        assertEquals(WATCH + "war00000000", find(LIFETIME, 263_760, listOf(song("戦", "war00000000", "4:23")), listOf(video("战", "named000000", "4:06")), native = "战"))
+        // Once another row is ruled out, it's still one that shares a kanji with the song's name.
+        assertEquals(WATCH + "sakura00000", find(LIFETIME, 263_760, listOf(song("共同渡過", "other000000", "4:23"), song("桜", "sakura00000", "4:22")),
+            listOf(video("櫻", "named000000", "4:06")), native = "櫻"))
+        // Said alike is no form of the other: 飴 and 雨 are both "ame" in Japanese, 滝 and 龍 "long" in Mandarin, and 季 and 記,
+        // or 注 and 駐, "ki" and "ji", or "chuu" and "zhu", in both.
+        assertEquals(WATCH + "named000000", find(LIFETIME, 263_760, listOf(song("飴", "candy000000", "4:23")), listOf(video("雨", "named000000", "4:06")), native = "雨"))
+        assertEquals(WATCH + "named000000", find(LIFETIME, 263_760, listOf(song("滝", "falls000000", "4:23")), listOf(video("龍", "named000000", "4:06")), native = "龍"))
+        assertEquals(WATCH + "named000000", find(LIFETIME, 263_760, listOf(song("季", "season00000", "4:23")), listOf(video("記", "named000000", "4:06")), native = "記"))
+        assertEquals(WATCH + "named000000", find(LIFETIME, 263_760, listOf(song("駐", "stay0000000", "4:23")), listOf(video("注", "named000000", "4:06")), native = "注"))
+        // 鹰 is 鷹 simplified, another kanji than 樱, though Mandarin says both "ying".
+        assertEquals(WATCH + "named000000", find(LIFETIME, 263_760, listOf(song("鹰", "hawk0000000", "4:23")), listOf(video("樱", "named000000", "4:06")), native = "樱"))
+    }
+
+    @Test
     fun aRowAStoreThatFailedCouldNameIsNotRuledOut() {
         // Japan's store could have named the song as the row does, in kanji or in kana: it isn't ruled out.
         val other = song("共同渡過", "other000000", "4:23")
