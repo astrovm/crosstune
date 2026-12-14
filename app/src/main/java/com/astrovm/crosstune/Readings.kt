@@ -130,6 +130,7 @@ internal object Readings {
      * keep digits except where their sound changes, and keep a word's sound when another reading is corrected.
      * 35 to look up a kana verb before だり that IPADIC splits as another verb, つかんだり as つかむ, not つく, and read
      * colloquial adjectives after a subject that ends in だけ or の, 足だけがいてえ and 走るのがおせえ.
+     * Use the phrase around colloquial adjectives and verbs, tell a seal from a mark, and recognize かど and まど.
      * Use the month and words such as 付け to tell the first of a month from a day of time.
      * Read old and half-width kana, separate voicing marks and long vowels in lyrics and tapped words.
      */
@@ -309,15 +310,19 @@ internal object Readings {
             val piece = pieces[at]
             val next = pieces.getOrNull(at + 1)
             val subject = markedSubject(this)
-            val after = pieces.drop(at + 2).take(3)
             if (piece.surface == "い" && piece.base == "いる" && next?.surface == "たい" && next.kind == "助動詞" && subject != null &&
-                !isPerson(subject) && subject.surface !in PERSON_WORDS && (phraseEnds(after) || goesOn(after))
+                !isPerson(subject) && subject.surface !in PERSON_WORDS && completesPredicate(pieces.nextPieces(at + 2, 3))
             ) {
                 add(Piece("いたい", "いたい", "形容詞", "自立", "いたい", end = next.end, reader = Reader.RULES))
                 at += 2
             } else add(pieces[at++])
         }
     }
+
+    private fun completesPredicate(after: List<Piece>) = phraseEnds(after) || goesOn(after)
+
+    // Looking just past a word mustn't copy the rest of a long line for each word.
+    private fun List<Piece>.nextPieces(start: Int, count: Int) = subList(start, minOf(size, start + count))
 
     /**
      * いい after でも, ending a phrase, is the adjective: 誰でもいい is "anyone is fine". IPADIC takes it there for the verb
@@ -1982,7 +1987,7 @@ internal object Readings {
         val particles = suffix.second.map { token ->
             Piece(token.surface, hiragana(token.reading), token.partOfSpeechLevel1, token.partOfSpeechLevel2, token.baseForm, reader = Reader.RULES)
         }
-        val after = particles + pieces.drop(end + suffix.first).take(3)
+        val after = particles + pieces.nextPieces(end + suffix.first, 3)
         particleAndEe(prefix, pieces[at], pieces.subList(0, at), after)?.let { (particle, ee) ->
             return ShiftedMatch(end + suffix.first, particle, listOf(ee) + particles)
         }
@@ -2009,7 +2014,7 @@ internal object Readings {
         val drawn = end == at && first.kind == "名詞" && first.base != first.surface
         // A noun drawn out stays, あめー, but one drawn out by a small ぇ, うめぇ, is read as the noun and え, as うめえ is.
         val span = if (drawn) drawnBySmallE(first) ?: return null else pieces.subList(at, end + 1)
-        val word = shiftedWord(text, span, pieces.subList(0, at), pieces.drop(end + 1).take(3)) ?: return null
+        val word = shiftedWord(text, span, pieces.subList(0, at), pieces.nextPieces(end + 1, 3)) ?: return null
         return ShiftedMatch(end + 1, word)
     }
 
@@ -2122,7 +2127,7 @@ internal object Readings {
         val nounAfter = next?.kind == "名詞" && next.surface.any(Char::isLetter)
         val afterParticle = (before?.kind == "助詞" || (before?.surface == "や" && before.kind == "助動詞")) &&
             before.surface in setOf("は", "が", "も", "で", "でも", "や") &&
-            phraseEnds(pieces.drop(at + length).take(3))
+            phraseEnds(pieces.nextPieces(at + length, 3))
         return nounAfter || afterParticle
     }
 
@@ -2135,11 +2140,10 @@ internal object Readings {
     ): Pair<Int, List<com.atilika.kuromoji.ipadic.Token>>? {
         val suffix = StringBuilder()
         var found: Pair<Int, List<com.atilika.kuromoji.ipadic.Token>>? = null
-        val following = pieces.drop(start)
-        val candidates = following.take(8).takeWhile { it.surface.all(Char::isLetter) }
+        val candidates = pieces.nextPieces(start, 8).takeWhile { it.surface.all(Char::isLetter) }
         for ((index, piece) in candidates.withIndex()) {
             suffix.append(if (index == 0) piece.surface.drop(cut) else piece.surface)
-            val rest = if (inLine) following.drop(index + 1).take(4).joinToString("") { it.surface } else ""
+            val rest = if (inLine) pieces.nextPieces(start + index + 1, 4).joinToString("") { it.surface } else ""
             val all = tokenizer.tokenize(word + suffix + rest)
             // The tokens that end where the suffix does, if one does.
             val count = all.runningFold(0) { at, token -> at + token.surface.length }.indexOf(word.length + suffix.length)
