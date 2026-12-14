@@ -611,9 +611,10 @@ internal object SungTiming {
         return pieces
     }
 
-    /** Each stretch of singing between sounds the model reports. A phrase cannot continue across a music break. */
+    /** The model can mark the accompaniment between two sung words, even bracketing each word with notes. */
     private fun sung(words: List<Pair<String, Long>>, fromMs: Long, toMs: Long): List<List<HeardPiece>> {
         var told = false
+        var rest: Long? = null
         var previousLetterMs: Long? = null
         val sections = mutableListOf<List<HeardPiece>>()
         var section = mutableListOf<HeardPiece>()
@@ -621,8 +622,7 @@ internal object SungTiming {
             val sound = told || text.startsWith('[') || text.startsWith('(')
             told = sound && !text.endsWith(']') && !text.endsWith(')')
             if (sound || text == "♪") {
-                if (section.isNotEmpty()) sections += section
-                section = mutableListOf()
+                if (rest == null) rest = ms
                 previousLetterMs = null
                 return@forEachIndexed
             }
@@ -633,11 +633,23 @@ internal object SungTiming {
                 previousLetterMs = previousLetterMs
             )
             previousLetterMs = heard.firstOrNull()?.letterMs
+            if (heard.isEmpty()) return@forEachIndexed
+            val since = rest
+            if (since != null && section.isNotEmpty() && breaksLine(section.last(), heard.first(), ms - since)) {
+                sections += section
+                section = mutableListOf()
+            }
+            rest = null
             section.addAll(heard)
         }
         if (section.isNotEmpty()) sections += section
         return sections
     }
+
+    // Only separately timed words can span a short cue. Never join two phrases whose syllable
+    // times we guessed, or borrow the start of a phrase from before an instrumental break.
+    private fun breaksLine(before: HeardPiece, after: HeardPiece, restMs: Long) =
+        before.letterMs != null || after.letterMs != null || restMs >= MUSIC_BREAK_MS
 
     /** How alike a word heard and one written sound: 1 the same, 0 nothing alike, by the letters one needs changed to make the other. */
     private fun likeness(heard: String, written: String): Double {
@@ -680,6 +692,9 @@ internal object SungTiming {
 
     /** Lines between two found this close together, in one while heard, are put between them. */
     private const val FILL_MS = 8_000L
+
+    /** A gap at least this long after a music cue separates even individually timed words. */
+    private const val MUSIC_BREAK_MS = 4_000L
 
     /**
      * A line in the best chain is sure only if the best without it, found this near where it is, weighs

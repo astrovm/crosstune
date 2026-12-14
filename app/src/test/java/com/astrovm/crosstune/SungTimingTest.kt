@@ -710,9 +710,20 @@ class SungTimingTest {
         assertEquals(start, placed(listOf("♪" to 11_550L, "♪" to 11_550L), 13_910L))
         assertEquals(start, placed(listOf("[MÚSICA]" to 11_550L), 15_070L))
         // A second marker doesn't start a new rest.
-        val rest = listOf("(soft" to 11_550L, "music)" to 13_550L, "♪" to 14_550L)
+        val rest = listOf("(soft" to 11_550L, "music)" to 13_550L, "♪" to 14_550L, "..." to 14_880L)
         assertEquals(start, placed(rest, 15_549L))
         assertEquals(emptyMap<Int, Long>(), placed(rest, 15_550L))
+    }
+
+    @Test
+    fun aPhraseWithGuessedSyllableTimesCannotBridgeEvenAShortMusicCue() {
+        val cue = listOf("[Music]" to 12_550L)
+        val start = listOf("Blue" to 11_550L, "lanterns" to 11_830L)
+        val end = listOf("shine" to 13_550L, "tonight" to 13_970L)
+        val before = heard(6_000, listOf("ネヌメヨワ青空" to 11_550L), cue, end)
+        val after = heard(6_000, start, cue, listOf("青空ネヌメヨワ" to 13_550L))
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(listOf("見上げる青空 shine tonight"), listOf(before), 40_000))
+        assertEquals(emptyMap<Int, Long>(), SungTiming.linesMs(listOf("Blue lanterns 青空に光る星"), listOf(after), 40_000))
     }
 
     @Test
