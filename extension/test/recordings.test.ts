@@ -212,6 +212,8 @@ test("a take or an edition in wide brackets ends a guest written out, and anothe
     // Spaces after a wide bracket are read past for a guest marker, up to the end of the name.
     "Song （ feat. Guest） Live": "Song Live", "Song ft. A（  feat. B） Live": "Song Live", "Song ft. X（ Remix）": "Song（ Remix）",
     "Song（ Remix）": "Song（ Remix）", "Song（ ": "Song（ ", "Song ft. X（ ": "Song",
+    // A letter NFKC reads as a bracket is one between, as the app reads the title in NFKC.
+    "Song ft. X（Live ﹙2011﹚）": "Song", "Song ft. X（Live ⑴）": "Song",
   };
   assert.deepEqual(Object.fromEntries(Object.keys(read).map((title) => [title, withoutFeaturing(title)])), read);
   // The edition cut reads a wide bracket as the ASCII one, as before: there a guest ends at any.
@@ -289,6 +291,25 @@ test("after an em dash, a year or the word a mark goes with can lead a note, and
     "Song—Love2019", "Song—2live", "Song—livex",
     // Only the first word owns a version, after an apostrophe.
     "Song—Taylors Version", "Song—Taylor s Version", "Song—'s Version", "Song—Taylor Swift's Version",
+  ];
+  assert.deepEqual(words.map(bareTitle), words);
+});
+
+test("after an em dash, a quoted place it's from, a caption or a language's version is a note, as in the app", () => {
+  const notes = {
+    'Song—From "Movie"': "Song", "Song—From 'Movie'": "Song", "Song—Letra": "Song", "Song—Video Oficial": "Song",
+    "Song—Letra Oficial": "Song", "曲—公式": "曲", "Song—Videoclip": "Song", "Song—VideoOficial": "Song",
+    "Song—Spanish Version": "Song", "Song—English Ver": "Song", "Song—Japanese Version 2": "Song", "Song—Español Version": "Song",
+    "Song—Spanish Radio Version": "Song", "Song—SpanishVersion": "Song", "Song—Spanishversion2": "Song", "Song—SpanishVersion12": "Song", "Song—Spanish Version2": "Song",
+    "Song—FrenchVersion": "Song", "Song—English Version𝟐": "Song", "Song—Live𝟐𝟎𝟏𝟗": "Song",
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(notes).map((title) => [title, bareTitle(title)])), notes);
+  const words = [
+    // A place it's from is quoted, and a caption is one of its own words.
+    "Song—From Movie", "Song—Movie 'From'", "Song—Officially", "Song—Letras",
+    // A language's version starts with the language and ends with the version, with only known words or languages between.
+    "Song—Hate Version", "Song—Version Spanish", "Song—Spanish Hate Version", "Song—Spanish", "Song—Spanish Radio", "Song—Hateversion", "Song—Englishver", "Song—English 2Version",
+    "Song—Radio Spanish Version", "Song—EnglishClassic", "Song—Undefined Version",
   ];
   assert.deepEqual(words.map(bareTitle), words);
 });

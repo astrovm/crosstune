@@ -4,6 +4,7 @@
 // romaji table.
 
 import { findObject, list, num, obj, objects, runsText, str, musicVideoTypeIn, type Obj } from "./json.ts";
+import { MUSIC_TAG_WORDS, trailingVideoNoiseRegex } from "./captions.ts";
 import { same, withoutEditionTag } from "./names.ts";
 import type { ItemType, Metadata } from "./services.ts";
 
@@ -102,10 +103,7 @@ function spotifyExplicit(trackList: unknown): boolean | undefined {
 
 // Video titles often carry release noise such as "(Official Video)" or "[Lyrics]".
 const bracketedSongRegex = /^(.*?)\s*[「『]([^」』]+)[」』].*$/;
-const MUSIC_TAG_WORDS = String.raw`\b(?:official|oficial|officiel|offiziell\w*|ufficiale|oficjalny|resmi|videoclip|videoclipe|clipe|audio|lyrics?|letra|visuali[sz]er|mv|m/v)\b|клип|официальн|رسمي|كليب|公式|官方|歌詞|歌词|가사|뮤직비디오`;
 const videoNoiseRegex = new RegExp(String.raw`\s*[(\[][^)\]]*(?:${MUSIC_TAG_WORDS}|\b(?:video|subtitulado|sub\.?\s*esp\w*|sub\.?\s+español|hd|hq|4k)\b)[^)\]]*[)\]]`, "gi");
-/** The same said without brackets at the end, "Song Official Music Video", maybe after a "|" or a dash. */
-const trailingVideoNoiseRegex = /\s*(?:[|\-–]\s*)?\b(?:official\s+(?:music\s+|lyric\s+)?(?:video|audio|visuali[sz]er)|lyric\s+video|music\s+video|animated\s+video|video\s*oficial|video\s*clip(?:\s+oficial)?|audio\s+oficial)\s*$/i;
 /** What a title may end on after its song: "- Lyrics |HD|", a bare "HD" or "4K". */
 const trailingQualityRegex = /(?:\s*[|\-–]\s*lyrics?\s*(?:\|?\s*(?:hd|4k)\s*\|?)?|\s+(?:full\s+)?(?:hd|hq|4k))\s*$/i;
 /** A subtitles tag and what follows it, "Song // Sub Español + Lyrics // Video Oficial". */

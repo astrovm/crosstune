@@ -2,6 +2,7 @@
 // same two names are the same song here and there. Left out: what only the app's fallbacks need
 // (loose matching for queues, kanji, names in another script, covers).
 
+import { videoCaptionWord } from "./captions.ts";
 import { str } from "./json.ts";
 
 const leadingArticle = /^the\s+/i;
@@ -457,10 +458,15 @@ const LONGEST_WORD = 10;
 /** Whether the wide bracket at [open], of [kind], holds a take or an edition up to its own close, with no bracket between. */
 function namesRecordingIn(read: string, open: number, kind: number): boolean {
   let close = open + 1;
-  while (close < read.length && !GUEST_BRACKETS.includes(read.charAt(close))) close++;
+  while (close < read.length && !readsAsGuestBracket(read.charAt(close))) close++;
   if (read.charAt(close) !== WIDE_CLOSES.charAt(kind)) return false;
   const tag = `(${read.slice(open + 1, close)})`;
   return saysTake(tag) || editionTag.exec(tag)?.index === 0;
+}
+
+/** Whether [letter] reads as a bracket the guest reader reads, as the app reads a title in NFKC: "﹙" as "(", "⑴" as "(1)". */
+function readsAsGuestBracket(letter: string): boolean {
+  return [...letter.normalize("NFKC")].some((each) => GUEST_BRACKETS.includes(each));
 }
 
 /** Whether a tag says it's a take, as the app's takesInTags reads one without an unclear live. */
@@ -762,29 +768,89 @@ const NOTE_DESCRIPTORS = new Set(["alternate", "akustik", "acustica", "club", "s
 /** How a note credits the song's own singer before naming them, "originally by Q". */
 const NOTE_CREDITS = ["in the style of", "made famous by", "originally performed by", "originally by", "made popular by", "cover of"]
   .map((credit) => credit.split(" "));
-/** The marks a word may be made of with digits, "カバーlive" or "2live", by their first letter. */
+/** The marks a word may be made of with digits, "カバーlive" or "live2", by their first letter. */
 const NOTE_MARK_STARTS = new Map<string, string[]>();
 for (const mark of NOTE_MARKS) NOTE_MARK_STARTS.set(mark.charAt(0), [...NOTE_MARK_STARTS.get(mark.charAt(0)) ?? [], mark]);
 
+/** A word of a note: letters and digits, with the marks written on them. */
+const NOTE_WORD = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
+/** What a note in a language ends on, "Spanish Version", once the digits after it go. */
+const VERSION_LABELS = new Set(["version", "ver"]);
+
 /**
  * Whether [text] is a note of a recording, as the app reads one written out: a mark first, or after a year or the word
- * it goes with ("en vivo", "a cappella"), then only marks, digits and qualifiers, or a place, "Live at Wembley".
+ * it goes with ("en vivo", "a cappella"), then only marks, digits and qualifiers, or a place, "Live at Wembley". Or a
+ * credit, "originally by Q" or where it's from, quoted, "From "Movie"", or a version, "Club Mix", "Taylor's Version" or
+ * "Spanish Version".
  */
 function isRecordingNote(text: string): boolean {
-  const found = [...text.matchAll(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu)];
+  const found = [...text.matchAll(NOTE_WORD)];
   const tokens = found.map((token) => normalize(token[0]));
-  const known = (token: string) => isNoteMark(token) || allDigits(token) || NOTE_QUALIFIERS.has(token);
   const lead = noteLead(tokens);
   // A place needs nothing after it: as the last word, it's known like every word before it.
-  if (lead >= 0 && (tokens.every(known) || NOTE_PLACES.has(str(tokens[lead + 1])))) return true;
+  if (lead >= 0 && (tokens.every(knownNoteWord) || NOTE_PLACES.has(str(tokens[lead + 1])))) return true;
   if (NOTE_CREDITS.some((credit) => credit.length < tokens.length && credit.every((word, at) => tokens[at] === word))) return true;
+  if (tokens[0] === "from" && /['"]/.test(text)) return true;
   const ending = tokens.findLastIndex((token) => !allDigits(token));
+  return describesVersion(text, found, tokens, ending) || isLanguageVersion(tokens, ending);
+}
+
+function knownNoteWord(token: string): boolean {
+  return isNoteMark(token) || allDigits(token) || NOTE_QUALIFIERS.has(token);
+}
+
+/** Whether [tokens], read from [found] in [text], end at [ending] on a version a descriptor or their first word says. */
+function describesVersion(text: string, found: RegExpExecArray[], tokens: string[], ending: number): boolean {
   if (ending <= 0 || !NOTE_ENDS.has(str(tokens[ending]))) return false;
   // A descriptor and what it ends on, with only known words: "Club Mix", "Alternate Take 2".
-  if (NOTE_DESCRIPTORS.has(str(tokens[0])) && tokens.every(known)) return true;
+  if (NOTE_DESCRIPTORS.has(str(tokens[0])) && tokens.every(knownNoteWord)) return true;
   // "Taylor's Version": a version its first word owns, with only known words after.
   const owner = found.findLastIndex((match, at) => at <= ending && tokens[at] === "s" && "'’".includes(text.charAt(match.index - 1)));
-  return owner === 1 && tokens.slice(2).every(known);
+  return owner === 1 && tokens.slice(2).every(knownNoteWord);
+}
+
+/** Whether [tokens] start with a language and end at [ending] on its version, with only languages and known words between. */
+function isLanguageVersion(tokens: string[], ending: number): boolean {
+  if (ending <= 0 || !VERSION_LABELS.has(withoutDigitsAtEnd(str(tokens[ending])))) return false;
+  const languages = noteLanguages();
+  return languages.has(str(tokens[0])) && tokens.every((token) => knownNoteWord(token) || languages.has(token));
+}
+
+/** Whether [word] is a language's version written as one word, "SpanishVersion". */
+function isLanguageVersionWord(word: string): boolean {
+  const label = withoutDigitsAtEnd(word);
+  return label.endsWith("version") && noteLanguages().has(label.slice(0, -"version".length));
+}
+
+function withoutDigitsAtEnd(word: string): string {
+  const letters = [...word];
+  while (/\p{Nd}/u.test(str(letters.at(-1)))) letters.pop();
+  return letters.join("");
+}
+
+let languageWords: Set<string> | undefined;
+
+/** The words of each language's name, in English and in its own, "spanish" and "espanol": read once, when a note needs them. */
+function noteLanguages(): Set<string> {
+  languageWords ??= namedLanguageWords();
+  return languageWords;
+}
+
+/** The words of the name of each language with a two-letter code, as the app reads ISO's: the runtime names them, so no list is kept. */
+function namedLanguageWords(): Set<string> {
+  const english = new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
+  const letters = "abcdefghijklmnopqrstuvwxyz";
+  const words = new Set<string>();
+  for (const first of letters) {
+    for (const second of letters) {
+      const code = first + second;
+      const name = english.of(code);
+      if (name === undefined) continue;
+      const own = str(new Intl.DisplayNames([code], { type: "language", fallback: "none" }).of(code));
+      for (const match of `${name} ${own}`.matchAll(NOTE_WORD)) words.add(normalize(match[0]));
+    }
+  }
+  return words;
 }
 
 function allDigits(word: string): boolean {
@@ -800,19 +866,23 @@ function noteLead(tokens: string[]): number {
   return (/^\p{Nd}{4}$/u.test(first) || paired) && isNoteMark(next) ? 1 : -1;
 }
 
-/** Whether [word] is a mark, or marks and digits written together, "カバーlive". */
+/** A digit right where it's looked for, all of it: one written as "𝟐" takes two places. */
+const DIGIT_AT = /\p{Nd}/uy;
+
+/** Whether [word] is a mark, a caption's word, "Letra", marks and digits written together, "カバーlive", or a language's version, "SpanishVersion". */
 function isNoteMark(word: string): boolean {
   if (word === "" || allDigits(word)) return false;
-  if (NOTE_MARKS.has(word)) return true;
-  if (!NOTE_MARK_STARTS.has(word.charAt(0))) return false;
+  if (NOTE_MARKS.has(word) || videoCaptionWord(word)) return true;
+  if (!NOTE_MARK_STARTS.has(word.charAt(0))) return isLanguageVersionWord(word);
   const reached = new Uint8Array(word.length + 1);
   reached[0] = 1;
   for (let at = 0; at < word.length; at++) {
     if (reached[at] !== 1) continue;
-    if (/\p{Nd}/u.test(word.charAt(at))) reached[at + 1] = 1;
+    DIGIT_AT.lastIndex = at;
+    if (DIGIT_AT.test(word)) reached[DIGIT_AT.lastIndex] = 1;
     for (const mark of NOTE_MARK_STARTS.get(word.charAt(at)) ?? []) if (word.startsWith(mark, at)) reached[at + mark.length] = 1;
   }
-  return reached[word.length] === 1;
+  return reached[word.length] === 1 || isLanguageVersionWord(word);
 }
 
 /** Where the last tag in the name up to [end] starts, with the spaces before it: in brackets, or after a dash. */
