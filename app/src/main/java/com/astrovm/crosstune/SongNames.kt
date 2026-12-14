@@ -122,14 +122,25 @@ internal object SongNames {
             else -> title.spacesStart(bracket, guest)
         }
         if (context != GuestIn.TITLE) return end
-        // Read only a guest we can cut. Looking to a stray closing bracket from every "ft." would cost time squared.
-        val text = title.letters(guest until end)
-        val dash = text.indices.firstOrNull { (text[it] in TitleDelimiters.DASHES || text[it] == '－') && isBetweenSpaces(text, it) } ?: return end
+        val dash = title.guestDash(guest, end) ?: return end
         // A bracket can hide the edition from the end check, as in "ft. X - Remastered (Live)".
-        // Cut that edition with the guest, but keep a part number or another recording.
-        if (bracket < title.end && editionBeforeBracket(text.substring(dash + 1))) return end
-        return title.spacesStart(title.after(guest, dash), guest)
+        // A second dash starts another tag. Stop there so each guest reads at most one tag ahead.
+        if (bracket < title.end && title.guestDash(title.spacesEnd(dash + 1), end) == null && editionBeforeBracket(title.letters(dash + 1 until end))) return end
+        return title.spacesStart(dash, guest)
     }
+
+    private fun CutTitle.guestDash(after: Int, until: Int): Int? {
+        var at = next(after + 1)
+        while (at < until) {
+            val following = next(at + 1)
+            if (this[at] in GUEST_DASHES && following < until &&
+                isPatternSpace(this[previous(at - 1)]) && isPatternSpace(this[following])) return at
+            at = following
+        }
+        return null
+    }
+
+    private const val GUEST_DASHES = TitleDelimiters.DASHES + "－"
 
     private fun editionBeforeBracket(tag: String) =
         editionTag.matches(" -$tag") && words(tag).none { it in OTHER_RECORDING }
@@ -653,9 +664,13 @@ internal object SongNames {
         val bare = bareTitle(named)
         if (bare == named || !sameName(bare, bareTitle(withoutEditionTag(candidate)))) return false
         // What the tags say, "(Remix)", has to be said there too.
-        val version = words(named.removePrefix(bare))
-        return version.isNotEmpty() && (words(candidate) + words(album)).containsAll(version)
+        val version = wordList(named.removePrefix(bare))
+        val track = wordList(candidate)
+        // The album can say "Live", but "Hits 1" cannot make "Part 2" the requested "Part 1".
+        return version.isNotEmpty() && parts(track).containsAll(parts(version)) && (track.toSet() + words(album)).containsAll(version)
     }
+
+    private fun parts(words: List<String>) = words.zipWithNext().filter { (label) -> label == "pt" || label == "part" }.toSet()
 
     /**
      * The song a cover covers, when its title says it's one: "Song (Cyberpunk Shamisen Cover)", "Song -

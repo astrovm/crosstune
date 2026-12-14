@@ -88,6 +88,20 @@ class AlbumEditionTest {
     private fun onTidal(link: String, matcher: ExactMatcher = ExactMatcher(fake.client(), "US")): ExactMatcher.Match =
         runBlocking { matcher.lookFor(MusicService.TIDAL, metadata(link)) }
 
+    @Test
+    fun aCleanAppleAlbumOpensItsCleanDeezerEditionWhenExplicitComesFirst() = runBlocking {
+        val matcher = ExactMatcher(fake.client(), "US", cache = LookupCache(folder.newFile(), Dispatchers.Unconfined))
+        for ((source, album) in listOf(APPLE_CLEAN to DEEZER_CLEAN, APPLE_EXPLICIT to DEEZER_EXPLICIT)) {
+            val url = "https://music.apple.com/us/album/damn/$source"
+            val item = metadata(url)
+            val expected = ExactMatcher.Match.Found("https://www.deezer.com/album/$album")
+            val link = (MusicLinks.parse(url) as LinkInput.Link).link
+            assertEquals(expected, matcher.lookup(MusicService.DEEZER, item, link = link).match)
+            // The same metadata can come from a saved song without a source URL. Its edition still matters to the cache.
+            assertEquals(expected, matcher.lookFor(MusicService.DEEZER, item.copy(url = null)))
+        }
+    }
+
     private fun asked(path: String) = fake.requestedUrls.filter { it.toHttpUrl().encodedPath == path }
 
     @Test

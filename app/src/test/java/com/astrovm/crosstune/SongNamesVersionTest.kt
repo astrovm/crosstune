@@ -103,6 +103,16 @@ class SongNamesVersionTest {
     }
 
     @Test
+    fun anAlbumNumberCannotSupplyTheSongsPart() {
+        val requested = "Song feat. Rae - Part 1"
+        assertFalse(SongNames.sameVersion(requested, "Song feat. Rae - Part 2", "Hits 1"))
+        assertFalse(SongNames.sameVersion("Song (Pt. 1)", "Song", "Hits Pt. 1"))
+        assertFalse(SongNames.sameVersion(requested, "Song - Part 2 (Remix 1)", "Hits"))
+        assertTrue(SongNames.sameVersion(requested, "Song (Part 1) (Remastered)", "Hits"))
+        assertTrue(SongNames.sameVersion("Song (Pt. 1) (Live)", "Song - Pt. 1", "Live"))
+    }
+
+    @Test
     fun aVersionSaidOtherwiseIsTheSameVersion() {
         val remix = "Twilight Bay City (Remix)"
         assertTrue(SongNames.sameVersion(remix, "Twilight Bay City (Remix)"))

@@ -178,7 +178,7 @@ class CutTitleTest {
     }
 
     /** Main's loop, keeping subtitles after a guest. Its patterns read the whole title again on each pass. */
-    private object MainLoop {
+    internal object MainLoop {
         private val featuring = phoneRegex(
             """\s*[(\[]\s*(?:feat|ft|featuring)\b[^()\[\]]*[)\]]|(?<!\d)\s+(?:feat\.?|ft\.?|featuring)\s+([^()\[\]]*?)(?=\s*[(\[]|$)""",
             RegexOption.IGNORE_CASE
@@ -195,25 +195,30 @@ class CutTitleTest {
 
         private val dash = phoneRegex("""\s+[-–—]\s""")
 
-        fun withoutFeaturing(title: String) = buildString {
+        fun withoutFeaturing(title: String, original: Boolean = false) = buildString {
+            // Find markers in plain text but keep each letter, including brackets, as it was written.
+            val plain = TitleFuzz.plainGuests(title) ?: title
+            val read = if (original) plain else plain.replace('【', '[').replace('〔', '[').replace('】', ']').replace('〕', ']')
             var from = 0
             while (true) {
-                val match = featuring.find(title, from) ?: break
+                val match = featuring.find(read, from) ?: break
                 append(title, from, match.range.first)
+                from = match.range.last + 1
+                if (original) continue
                 val guest = match.groupValues[1]
                 val suffix = dash.find(guest)?.let { guest.substring(it.range.first) }.orEmpty()
-                from = match.range.last + 1
                 // A plain edition followed by a bracket goes with the guest, e.g. "ft. X - Remastered (Live)".
                 val plainEdition = editionTag.matches(suffix.replace('—', '-')) && SongNames.words(suffix).none { it in otherRecording }
-                if (!plainEdition || title.drop(from).isBlank()) from -= suffix.length
+                val bracketFollows = read.indexOfAny(charArrayOf('(', '['), from) >= 0
+                if (!plainEdition || !bracketFollows) from -= suffix.length
             }
             append(title, from, title.length)
         }
 
-        fun withoutEditionTag(title: String): String {
+        fun withoutEditionTag(title: String, original: Boolean = false): String {
             var stripped = title
             while (true) {
-                val unfeatured = withoutFeaturing(stripped).replace(videoMark, "")
+                val unfeatured = withoutFeaturing(stripped, original).replace(videoMark, "")
                 val tag = editionTag.find(unfeatured)?.value.orEmpty()
                 if (SongNames.words(tag).any { it in otherRecording }) return unfeatured
                 val shorter = unfeatured.replace(editionTag, "")

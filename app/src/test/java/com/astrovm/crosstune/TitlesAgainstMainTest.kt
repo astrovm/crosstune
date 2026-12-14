@@ -117,6 +117,19 @@ class TitlesAgainstMainTest {
     }
 
     @Test
+    fun theGuestRuleChecksBothEndsOfTheChange() {
+        val rule = BETTER.single { it.name == "a guest ends at a subtitle or a bracket" }
+        val title = "Song ft. Guest - Part 1"
+        assertTrue(rule.applies(reading(title, here = "Song - Part 1", main = "Song")))
+        assertFalse(rule.applies(reading(title, here = "Song - Part 2", main = "Song")))
+        assertFalse(rule.applies(reading(title, here = "Song - Part 1", main = "Other")))
+        assertTrue(rule.applies(reading("Song【ft. X】", here = "Song", main = "Song【ft. X】")))
+        assertTrue(rule.applies(reading("Song ft. X【Live】", here = "Song【Live】", main = "Song")))
+        assertFalse(rule.applies(reading("Song ft. X【Live】", here = "Song", main = "Song")))
+        assertFalse(rule.applies(reading("Song【Live】", here = "Song【Live】", main = "Song【Live】")))
+    }
+
+    @Test
     fun aWideGuestIsBetterOnlyWhereMainCutItsPlainForm() {
         val rule = BETTER.single { it.name == "a guest marked in wide letters is cut" }
         // "ｆｅａｔｈｅｒ" is no marker, wide or plain: a cut of it is no cut main made, so it reads worse.
@@ -247,6 +260,12 @@ class TitlesAgainstMainTest {
         }
 
         val BETTER = listOf(
+            // Require the old pattern to reproduce main and the new pattern to reproduce the entire new title.
+            Better("a guest ends at a subtitle or a bracket", setOf("featuring", "withoutEditionTag")) { reading ->
+                fun expected(original: Boolean) = if (reading.field == "featuring") CutTitleTest.MainLoop.withoutFeaturing(reading.title, original)
+                    else CutTitleTest.MainLoop.withoutEditionTag(reading.title, original)
+                reading.here() != reading.main() && reading.main() == expected(true) && reading.here() == expected(false)
+            },
             Better("a recording after a guest stays", setOf("featuring", "withoutEditionTag"), ::keepsRecording),
             Better("a player's empty trailing field", setOf("playerSong")) { reading ->
                 reading.here() == withoutEmptyPlayerField(reading.main.whole("playerSong"))

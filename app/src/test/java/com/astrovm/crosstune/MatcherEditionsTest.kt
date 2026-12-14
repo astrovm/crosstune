@@ -88,6 +88,9 @@ class MatcherEditionsTest {
         val alias = listOf(row("Song - 偽の歌", "Artist • Album • 4:00", "alias000000"))
         assertEquals("alias000000", opens(song.copy(lengthMs = 120_000), alias, emptyList(), "", deezerSong))
         assertEquals(null, opens(song.copy(lengthMs = 119_999), alias, emptyList(), "", deezerSong))
+        // Even a second catalogue listing the same long recording cannot change the link's length.
+        assertEquals(null, opens(song.copy(lengthMs = 90_000), alias, emptyList(), explicitAtApple, deezerSong))
+        assertEquals("alias000000", opens(song.copy(lengthMs = 120_000), alias, emptyList(), explicitAtApple, deezerSong))
         val part = listOf(row("偽の歌 Pt.2 - Song", "Artist • Album • 4:00", "part2000000"))
         assertEquals(null, opens(song, part, emptyList(), "", deezerSong))
         // An incompatible namesake, missing artist or zero duration first does not hide a compatible edit.

@@ -30,6 +30,7 @@ internal object LongTitleInputs {
             "(feat. a (M/V".repeat(length / 15) + "))".repeat(length / 15),
             "(feat. a".repeat(length / 18) + ")".repeat(length / 18) + " x".repeat(length / 4) + " - Remastered".repeat(length / 52),
             "Song ft. a" + " - Remaster)".repeat(length / 12),
+            "Song" + " ft. a - Remaster".repeat(length / 17) + " (Live)",
             // The same with no tag: where the last look for one started holds, as no cut takes a letter after it.
             "(feat. a".repeat(length / 18) + ")".repeat(length / 18) + " x".repeat(length / 4),
             // The ninth review's: on a phone a look along the title each cover, tag or dash took time squared.

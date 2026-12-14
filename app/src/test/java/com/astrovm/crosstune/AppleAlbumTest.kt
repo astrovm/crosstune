@@ -212,7 +212,8 @@ class AppleAlbumTest {
     fun onlyTiesAtTheTopWithinOneKindAndEditionNeedProof() {
         val other = row(1).put("artist", JSONObject().put("name", "Someone Else"))
         for (target in targets) {
-            for (rows in listOf(listOf(row(0)), listOf(row(0), row(1).put("record_type", "album")),
+            for (rows in listOf(listOf(row(0)), listOf(row(0).put("explicit_lyrics", true)),
+                listOf(row(0), row(1).put("record_type", "album")),
                 listOf(row(0), row(1).put("explicit_lyrics", true)),
                 listOf(row(0), other), listOf(row(0), row(0)), listOf(row(0).put("record_type", ""), row(1).put("record_type", "")))) {
                 fake.requestedUrls.clear()

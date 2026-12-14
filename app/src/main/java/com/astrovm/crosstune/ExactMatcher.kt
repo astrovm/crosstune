@@ -483,6 +483,8 @@ internal class ExactMatcher(
     private fun editionKey(target: MusicService?, metadata: MusicMetadata): List<String> = when {
         target == MusicService.SPOTIFY -> listOf("edition", metadata.explicit.toString(), metadata.isrc.orEmpty(), metadata.album.orEmpty())
         isTidalSong(target, metadata.type) -> listOf("edition", metadata.explicit.toString(), metadata.isrc.orEmpty())
+        target == MusicService.DEEZER && metadata.type == ItemType.ALBUM ->
+            listOf("edition", metadata.explicit.toString(), metadata.releaseType.orEmpty())
         isTidalAlbum(target, metadata.type) -> listOfNotNull("edition", metadata.explicit.toString(), metadata.upc.orEmpty(), metadata.releaseType?.let { "kind=$it" })
         else -> emptyList()
     }
@@ -705,8 +707,8 @@ internal class ExactMatcher(
             matches(metadata, result.optString("title").ifEmpty { result.optString("name") }, artist(result))
         }, opens = { asLong(metadata, it, ::durationMs) && it.optString("link").linkTo(MusicService.DEEZER) != null }, artist = ::artist)
         // Rank only the releases we can check. A later row can still open if all three have been removed.
-        val ranked = if (apple == null) asLongFirst(metadata, named, ::durationMs)
-            else releaseKindFirst(named.take(TIDAL_CODES), metadata) + named.drop(TIDAL_CODES)
+        val ranked = if (metadata.type != ItemType.ALBUM) asLongFirst(metadata, named, ::durationMs)
+            else rankedReleases(named.take(TIDAL_CODES), metadata) + named.drop(TIDAL_CODES)
         val codes = mutableMapOf<Long, String?>()
         val preferred = apple?.let { source ->
             appleEdition(source, metadata, ranked.take(TIDAL_CODES).filter { it.optString("link").linkTo(MusicService.DEEZER) != null }, codes)?.album
@@ -1089,9 +1091,10 @@ internal class ExactMatcher(
      * it says which, see [editionFirst]. Services count and name one release apart, as Apple says DAMN. has 15 songs where
      * Deezer's has 14, and calls an EP without " - EP" in its name an album, so neither moves an album ahead.
      */
-    private fun tidalCandidates(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
-        return editionFirst(releaseKindFirst(albums, metadata), metadata.explicit).take(TIDAL_CODES)
-    }
+    private fun tidalCandidates(albums: List<JSONObject>, metadata: MusicMetadata) = rankedReleases(albums, metadata).take(TIDAL_CODES)
+
+    private fun rankedReleases(albums: List<JSONObject>, metadata: MusicMetadata) =
+        editionFirst(releaseKindFirst(albums, metadata), metadata.explicit)
 
     /** Apple names a single or an EP even when Deezer lists a full album of that name first. */
     private fun releaseKindFirst(albums: List<JSONObject>, metadata: MusicMetadata): List<JSONObject> {
@@ -1399,7 +1402,8 @@ internal class ExactMatcher(
             pages.failure?.takeIf(::rateLimited)?.let { throw it }
             named(artistsSongs(artist.await().getOrThrow()))
         }
-        val url = asLongAs(metadata, found) { it.lengthMs }?.url
+        val close = found.filter { asLong(metadata, it) { song -> song.lengthMs } }
+        val url = pages.preferred(close.ifEmpty { found })
         if (url != null) return pages.answer(url)
         pages.failure?.let { throw it }
         val collaboration = spotifyCollaboration(metadata, lastCall)
@@ -1416,8 +1420,18 @@ internal class ExactMatcher(
         }.mapNotNull { it.url?.let(MusicLinks::linkFor)?.url }.distinct().singleOrNull()
     }
 
-    private class SpotifyPages(val songs: List<MusicMetadata>, val failure: Throwable?, private val audio: List<String?>) {
-        fun answer(url: String?) = Answer(url, lasting = failure == null, matchedAudio = url in audio)
+    private class SpotifyPages(tracks: List<MetadataParsers.SpotifyTrack>, val failure: Throwable?, private val matchedAudio: List<String?>) {
+        val songs = tracks.map { it.song }
+        private val video = tracks.associate { it.song.url to it.video }
+
+        /** Keep the first eligible result unless Spotify confirms both a video and its audio alternative. */
+        fun preferred(eligible: List<MusicMetadata>): String? {
+            val first = eligible.firstOrNull()?.url
+            if (video[first] != true) return first
+            return eligible.mapNotNull { it.url }.firstOrNull { video[it] == false } ?: first
+        }
+
+        fun answer(url: String?) = Answer(url, lasting = failure == null, matchedAudio = url in matchedAudio)
     }
 
     private suspend fun spotifyPages(
@@ -1428,11 +1442,11 @@ internal class ExactMatcher(
             listOfNotNull(apis.spotifySong(id)).filter { accepts(it.song) }
         }
         // Keep duration and whole-credit checks ahead of the preference for audio, and service order within each group.
-        val tracks = pages.flatMap { it.getOrNull().orEmpty() }.sortedBy { it.video == true }
+        val tracks = pages.flatMap { it.getOrNull().orEmpty() }
         // An unknown kind can open in service order. Only confirmed audio can replace a saved link during an outage.
         val audio = tracks.filter { it.video == false && asLong(song, it.song) { track -> track.lengthMs } }.map { it.song.url }
         val failures = pages.mapNotNull { it.exceptionOrNull() }
-        return SpotifyPages(tracks.map { it.song }, failures.firstOrNull(::rateLimited) ?: failures.firstOrNull(), audio)
+        return SpotifyPages(tracks, failures.firstOrNull(::rateLimited) ?: failures.firstOrNull(), audio)
     }
 
     /** Deezer lists one artist on a playlist, even when two made the recording. Check the track before asking again. */
@@ -1443,7 +1457,7 @@ internal class ExactMatcher(
         // A solo page cannot open this collaboration, so it must not start the cutoff for other pages.
         val pages = spotifyPages(song.copy(artist = full), lastCall) { matchesCollaboration(song, other, it) }
         // Only a second lead has the song on their artist page. Don't search every contributor's catalogue.
-        val url = if (pages.songs.isNotEmpty()) pages.songs.first().url else if (role == "Main") {
+        val url = if (pages.songs.isNotEmpty()) pages.preferred(pages.songs) else if (role == "Main") {
             pages.failure?.takeIf(::rateLimited)?.let { throw it }
             artistsSongs(spotifyArtistId(other)).firstOrNull { matchesCollaboration(song, other, it) }?.url
         } else null
@@ -1899,7 +1913,7 @@ internal class ExactMatcher(
         }
     }
 
-    private fun compatibleEdit(length: Long, source: Long) = length - source <= maxOf(source, SAME_LENGTH_MS)
+    private fun compatibleEdit(length: Long, source: Long?) = source == null || length - source <= maxOf(source, SAME_LENGTH_MS)
 
     /** The song's other take, live where the link's isn't or the other way round, as long as the link. */
     private fun otherTakeFits(row: Row, live: Boolean, sourceLength: Long, title: String) =
@@ -3062,7 +3076,7 @@ internal class ExactMatcher(
     private fun deezerLength(metadata: MusicMetadata, results: List<JSONObject>): Long? {
         fun artist(row: JSONObject) = row.optJSONObject("artist")?.optString("name").orEmpty()
         val source = metadata.linkLengthMs
-        fun length(row: JSONObject) = row.positiveLong("duration")?.times(1000)?.takeIf { source == null || compatibleEdit(it, source) }
+        fun length(row: JSONObject) = row.positiveLong("duration")?.times(1000)?.takeIf { compatibleEdit(it, source) }
         val songs = results.filter { matches(metadata, MetadataParsers.deezerTitle(it), artist(it)) }
         return byWholeCredit(metadata, songs, { length(it) != null }, ::artist).firstNotNullOfOrNull(::length)
     }
@@ -3134,7 +3148,7 @@ internal class ExactMatcher(
         val album = result.optJSONObject("album")?.optString("title").orEmpty()
         val length = durationMs(result)
         if (credit?.optLong("id") != artistId || variousArtists(artist)) return null
-        if (length <= 0) return null
+        if (length <= 0 || !compatibleEdit(length, metadata.linkLengthMs)) return null
         if (SongNames.saysAnotherVersion(title, metadata.title, metadata.artist) || SongNames.saysAnotherVersion(album, metadata.title, metadata.artist)) return null
         if (!SongNames.same(metadata.title, title) || lengths.none { sameRecordingLength(length, it) }) return null
         return DeezerName(title, artist, length, album)

@@ -2417,11 +2417,18 @@ class ExactMatcherTest {
         checkOrder(mapOf(audio to song, video to clip), audio)
         checkOrder(mapOf(video to clip), video)
         checkOrder(mapOf(video to clip, audio to page("Song", 310)), video)
+        // If neither length fits, compare the two fallback results on the same terms.
+        checkOrder(mapOf(video to page("Music video", 309), audio to page("Song", 310)), audio)
         // A record called Music Video is still a song. Leave same-kind results in service order.
         val album = spotifyPage(track.title, "Ella Langley · Music Video · Song · 2026", 218)
         checkOrder(mapOf(video to album, audio to song), video)
         // A page in another language names its type in the track entity.
         val localized = page("Videoclip", 218)
+        val unknown = "7z7d9sC2HStXlCU8q2HfFF"
+        checkOrder(mapOf(video to clip, unknown to localized, audio to song), audio)
+        checkOrder(mapOf(video to clip, unknown to localized), video)
+        checkOrder(mapOf(unknown to localized, video to clip, audio to song), unknown)
+        checkOrder(mapOf(video to clip, unknown to localized), video)
         fun state(id: String, kind: String): String {
             val json = """{"entities":{"items":{"spotify:track:$id":{"mediaType":"$kind"}}}}"""
             val encoded = java.util.Base64.getEncoder().encodeToString(json.toByteArray())
