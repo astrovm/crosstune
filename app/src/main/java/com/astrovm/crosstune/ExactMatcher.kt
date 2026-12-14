@@ -1937,7 +1937,15 @@ internal class ExactMatcher(
         if (!mightNameArtist && !(saysLive(metadata.title) && rowIsLive(row))) return false
         if (requestedRecording(metadata.title).part == null && numberedPartBeforeNotes(row.name) != null) return false
         if (names.linkedEdition?.let { it.live != rowIsLive(row) } == true) return false
+        if (unprovedSingle(row, metadata, names)) return false
         return !ambiguous || namesTitleInRow(row, names) && !rowIsLive(row)
+    }
+
+    /** Without a length to compare, a single named for the song cannot prove a different album's recording. */
+    private fun unprovedSingle(row: Row, metadata: MusicMetadata, names: Names): Boolean {
+        val album = metadata.album?.takeIf(String::isNotBlank) ?: return false
+        if (metadata.linkLengthMs != null || names.lengthsMs.isNotEmpty() || sameAlbum(album, metadata.title)) return false
+        return sameAlbum(row.album, row.name) && !sameAlbum(row.album, album)
     }
 
     private fun pickerNamesDifferentSongTake(row: Row, names: Names): Boolean {
