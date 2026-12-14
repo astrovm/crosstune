@@ -425,6 +425,42 @@ class CastViewModelTest {
     }
 
     @Test
+    fun clearingTheSongBeforeTheTvConnectsCancelsTheHandoff() {
+        val cast = FakeCast()
+        val playback = FakePlayback()
+        val model = playingModel(playback, cast)
+        val effects = effects(model)
+        model.cast()
+        idle()
+        assertTrue(effects.contains(Effect.ChooseTv))
+        model.clear()
+        cast.target.value = CastTarget("Bedroom")
+        idle()
+        assertEquals("Bedroom", model.uiState.castingTo)
+        assertTrue(cast.loaded.isEmpty())
+        assertTrue(playback.plays.isEmpty())
+        assertNull(model.uiState.player)
+    }
+
+    @Test
+    fun clearingTheSongWhileThePhoneAppAnswersCancelsTheHandoff() {
+        val cast = FakeCast().apply { target.value = CastTarget("Bedroom") }
+        val playback = FakePlayback()
+        val model = playingModel(playback, cast)
+        val ready = CompletableDeferred<Unit>()
+        playback.said = ready
+        model.cast()
+        idle()
+        assertTrue(cast.loaded.isEmpty())
+        model.clear()
+        ready.complete(Unit)
+        idle()
+        assertTrue(cast.loaded.isEmpty())
+        assertTrue(playback.plays.isEmpty())
+        assertNull(model.uiState.player)
+    }
+
+    @Test
     fun disconnectingWhileThePhoneAppIsSlowCancelsTheHandoff() {
         val playback = FakePlayback()
         val cast = FakeCast().apply { target.value = CastTarget("Living room", tv) }
