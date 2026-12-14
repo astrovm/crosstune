@@ -1738,6 +1738,7 @@ private fun StudyMenu(open: Boolean, state: UiState, actions: ScreenActions, onC
 
 /** The lines of the song whose words show, to choose which to learn; practised after when [practise]. */
 @Composable
+@NonRestartableComposable
 private fun ChooseLinesSheet(song: MusicMetadata, state: UiState, actions: ScreenActions, practise: Boolean, opener: RemoteTarget, onDismiss: () -> Unit) {
     // Use the same cover as the lyrics header, even when only the player has found it.
     val texts = state.lyricLines.map { it.text }.ifEmpty { state.lyrics.lines() }
@@ -3790,11 +3791,10 @@ private fun Examples(asking: Asking<List<Example>>) {
 @Composable
 @NonRestartableComposable
 private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTab: (SongTab) -> Unit, onReport: () -> Unit, onSongsLike: () -> Unit, onDismiss: () -> Unit, opener: RemoteTarget, reportButton: RemoteTarget) {
-    val margin = 24.dp
     ScreenSheet(onDismiss, opener) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = margin, end = margin, bottom = margin)
+            modifier = Modifier.verticalScroll(rememberScrollState()).padding(start = SONG_SHEET_MARGIN, end = SONG_SHEET_MARGIN, bottom = SONG_SHEET_MARGIN)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SongNames(state, Modifier.weight(1f))
@@ -3802,7 +3802,7 @@ private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTa
                 IconButton(onClick = onReport, modifier = Modifier.remoteTarget(reportButton)) { AppIcon(R.drawable.ic_feedback, contentDescription = stringResource(R.string.report_problem)) }
             }
             val above = remember { TabsAbove() }
-            SongTabs(tab, onTab, margin, above)
+            SongTabs(tab, onTab, above)
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth().upToTabsBeside(above, tab, LocalLayoutDirection.current == LayoutDirection.Rtl)
@@ -3824,30 +3824,30 @@ private fun SongSheet(state: UiState, actions: ScreenActions, tab: SongTab, onTa
 }
 
 /**
- * The sheet's tabs, each a third of the row between the [margin]s, as fixed tabs are, where every word fits its third with the room Material
+ * The sheet's tabs, each a third of the row between the sheet margins, as fixed tabs are, where every word fits its third with the room Material
  * leaves around it. At a big font in a narrow window, where one doesn't, they scroll instead ([ScrollingTabs]), rather than break a word a
  * letter a line. Fixed tabs also let the remote go from what's under them straight up to the tab at either side, which a row that scrolls
  * doesn't: it's one group to the remote, as wide as the sheet.
  */
 @Composable
-private fun SongTabs(tab: SongTab, onTab: (SongTab) -> Unit, margin: Dp, above: TabsAbove) {
+private fun SongTabs(tab: SongTab, onTab: (SongTab) -> Unit, above: TabsAbove) {
     val labels = SongTab.entries.map { stringResource(it.label) }
     // As Material draws a tab's word.
     val style = MaterialTheme.typography.titleSmall
     val measurer = rememberTextMeasurer()
     val words = remember(labels, style, measurer) { labels.map { measurer.measure(it, style).size.width } }
-    BoxWithConstraints(Modifier.overMargins(margin)) {
+    BoxWithConstraints(Modifier.overMargins(SONG_SHEET_MARGIN)) {
         val density = LocalDensity.current
         val around = with(density) { TAB_WORD_PADDING.roundToPx() } * 2
-        val third = (constraints.maxWidth - with(density) { margin.roundToPx() } * 2) / labels.size
+        val third = (constraints.maxWidth - with(density) { SONG_SHEET_MARGIN.roundToPx() } * 2) / labels.size
         val fixed = words.all { it + around <= third }
         SideEffect { above.scrolls = !fixed }
         if (fixed) {
-            PrimaryTabRow(selectedTabIndex = tab.ordinal, containerColor = Color.Transparent, modifier = Modifier.padding(horizontal = margin)) {
+            PrimaryTabRow(selectedTabIndex = tab.ordinal, containerColor = Color.Transparent, modifier = Modifier.padding(horizontal = SONG_SHEET_MARGIN)) {
                 labels.forEachIndexed { index, label -> Tab(selected = index == tab.ordinal, onClick = { onTab(SongTab.entries[index]) }, text = { Text(label) }) }
             }
         } else {
-            ScrollingTabs(tab, onTab, labels, words, around, margin, row = constraints.maxWidth, above)
+            ScrollingTabs(tab, onTab, labels, words, around, row = constraints.maxWidth, above)
         }
     }
 }
@@ -3858,12 +3858,13 @@ private fun SongTabs(tab: SongTab, onTab: (SongTab) -> Unit, margin: Dp, above: 
  * shows the row goes on. A word wider than that is made smaller to fit. The tab shown is in the middle of the row.
  */
 @Composable
-private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<String>, words: List<Int>, around: Int, margin: Dp, row: Int, above: TabsAbove) {
+@NonRestartableComposable
+private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<String>, words: List<Int>, around: Int, row: Int, above: TabsAbove) {
     val density = LocalDensity.current
     val scroll = rememberScrollState()
     val widest = (row - with(density) { TAB_PEEK.roundToPx() } * 2).coerceAtLeast(0)
     val widths = words.map { minOf(it + around, widest) }
-    val middle = with(density) { margin.roundToPx() } + widths.take(tab.ordinal).sum() + widths[tab.ordinal] / 2
+    val middle = with(density) { SONG_SHEET_MARGIN.roundToPx() } + widths.take(tab.ordinal).sum() + widths[tab.ordinal] / 2
     // In the middle as Material puts it when it's chosen; and again whenever the row or the tabs change width under it, as the window does
     // in split screen, which Material doesn't follow.
     LaunchedEffect(middle, scroll.viewportSize) { scroll.animateScrollTo(middle - scroll.viewportSize / 2) }
@@ -3871,8 +3872,8 @@ private fun ScrollingTabs(tab: SongTab, onTab: (SongTab) -> Unit, labels: List<S
         selectedTabIndex = tab.ordinal,
         scrollState = scroll,
         containerColor = Color.Transparent,
-        edgePadding = margin,
-        divider = { HorizontalDivider(Modifier.padding(horizontal = margin)) },
+        edgePadding = SONG_SHEET_MARGIN,
+        divider = { HorizontalDivider(Modifier.padding(horizontal = SONG_SHEET_MARGIN)) },
         minTabWidth = 0.dp,
         // It reaches the screen's edges, where Android's back swipe starts: a swipe along it scrolls it, rather than closing the sheet.
         modifier = Modifier.systemGestureExclusion()
@@ -3910,6 +3911,8 @@ private fun Modifier.upToTabsBeside(above: TabsAbove, shown: SongTab, rtl: Boole
 
 /** Which way along the tabs each side's key goes, as a language read left to right lays them out. */
 private val SIDE_STEPS = mapOf(Key.DirectionLeft to -1, Key.DirectionRight to 1)
+
+private val SONG_SHEET_MARGIN = 24.dp
 
 /** The room Material leaves at each side of a tab's word. */
 private val TAB_WORD_PADDING = 16.dp
