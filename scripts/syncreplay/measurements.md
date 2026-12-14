@@ -1416,3 +1416,61 @@ The same 25 songs. These scripts ran outside the repo, on what `untimed` and `pr
 
    Made for speech, it hears little singing over music. With whisper, it trades a missed stretch for a false
    one. 32 ms of CPU for each second of sound on mr; not timed on a phone, as it doesn't help.
+
+### A Chinese song for the phrase spread (Issue #1386), 2026-12-14
+
+`SpokenWords.phraseLetterMs` spreads a phrase of Han letters too, and no Chinese song was in the set. Now
+我醒著做夢 by Jacky Cheung (Mandarin, `mYKxODIM-Bc`, 243 s) is. Its words came from LRCLIB (7963046, the
+"Wake Up Dreaming" album, 243 s, traditional characters), one of the sources the app looks in, as `set` runs
+the app's search through Gradle. Truth is whisper medium's, on the voice Demucs separated: 16 of its 28 lines,
+mostly within 0.2 s of LRCLIB's own times; LRCLIB's times are never scored against. The language came out `zh`.
+whisper tiny hears it mostly in traditional characters, and often a whole line or more as one word (31 letters
+once), which is what the spread is for.
+
+"Head" is `a1e0ab94`, "main" `8b872a74`. "No Han" is the same `SungTiming.kt` with Han taken out of
+`phraseLetter`, so a Chinese phrase isn't spread, as Korean isn't. Columns as in the tables above.
+
+`untimed`, one play (from 0) and two (`--again 12000`). Main's lines within 1.0 s are now in `untimed-main.json` too:
+
+| Try | Plays | Heard | Within 1.0 s | Off | > 3 s | Wrong | Worst |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Main | one | 12 | 2 | 0 | 0 | 0 | +0.4 s |
+| Main, no Han | one | 12 | 2 | 0 | 0 | 0 | +0.2 s |
+| Head | one | 12 | 2 | 0 | 0 | 0 | +0.4 s |
+| Head, no Han | one | 12 | 2 | 0 | 0 | 0 | +0.2 s |
+| Main | two | 16 | 5 | 2 | 0 | 2 | -2.6 s |
+| Main, no Han | two | 16 | 5 | 2 | 1 | 2 | -3.7 s |
+| Head | two | 16 | 5 | 2 | 0 | 2 | -2.6 s |
+| Head, no Han | two | 16 | 5 | 2 | 1 | 2 | -3.7 s |
+
+Head and main put every line with a truth in the same place. Spread, the two lines off on two plays are nearer:
++1.6 s and -2.6 s, against +2.7 s and -3.7 s. The line at +0.4 s on one play is +0.2 s without, both within 0.5 s.
+Lines with no truth aren't scored. Held only to LRCLIB's times, which aren't independent, the spread puts two of
+them 1.4 s late on two plays, against 2.4 s without; on one play, head leaves one dark that main puts 0.5 s early
+and head without Han 0.7 s late.
+
+The timed path uses the spread only in `SungAlignment`, where a phrase's letters are placed. `all` replays the
+whole app through Gradle, which this measurement didn't run. Instead, `SungAlignment` from each `SungWords.kt`,
+with each `SungTiming.kt`, was compiled with kotlinc and given every while heard: 8 s from every 2 s and 20 s
+from every 4 s, 187 in all, with the song's clock right, against LRCLIB's times. "Moved" is a while that moves
+the lines; "lines placed" are those it puts by their own words.
+
+| Try | Moved | Lines placed | Within 0.3 s | Within 0.5 s | > 3 s off |
+|---|---:|---:|---:|---:|---:|
+| Main | 11 | 15 | 9 | 10 | 3 |
+| Main, no Han | 11 | 15 | 9 | 10 | 4 |
+| Head | 10 | 14 | 9 | 10 | 2 |
+| Head, no Han | 10 | 14 | 9 | 10 | 3 |
+
+1. The spread changes three whiles, the 20 s ones from 144, 148 and 152 s. Each moves the lines early by mistake
+   either way, putting the line sung at 158.5 s early, but by less when spread: 8.1 s,
+   2.5 s and 4.2 s, against 14.3 s, 8.0 s and 5.6 s. Nothing else changes.
+2. Head leaves out a move main makes, 5.6 s early, from the 20 s while at 85 s. That comes from the rest of head,
+   not the spread.
+3. So the spread is no worse on this song than main or than no spread, timed or not: leaving Chinese out isn't called for.
+4. Moves made by mistake still happen with the spread. Whether the app then keeps them, with what it checks
+   before showing a move, only a replay through Gradle (`all --songs mYKxODIM-Bc`) shows.
+
+Prep on 1 CPU in a 1880 MiB container: Demucs 458 s, truth 322 s, hearing 104 s (20 s) and 56 s (8 s). Demucs
+grew past 1880 MiB at 43% and was killed. With `MALLOC_ARENA_MAX=1 MALLOC_MMAP_THRESHOLD_=65536
+MALLOC_TRIM_THRESHOLD_=131072`, which only change how memory is handed back, it stayed between 1.3 and 1.85 GB.
