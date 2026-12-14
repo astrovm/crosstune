@@ -192,6 +192,90 @@ test("a guest before a spaced dash leaves the recording label and its spelling i
   assert.equal(withoutFeaturing("Song ft. A- B"), "Song");
 });
 
+test("a take or an edition in wide brackets ends a guest written out, and another name goes with the guest, as in the app", () => {
+  const read = {
+    "Song ft. X（Remix）": "Song（Remix）", "Song feat. X （Live）": "Song （Live）", "Song ft. X［Remix］": "Song［Remix］",
+    "Song ft. X（ライブ）": "Song（ライブ）", "Song ft. X（Remastered 2011）": "Song（Remastered 2011）",
+    "Song ｆｔ． X（Remix）": "Song（Remix）", "Song 𝐟𝐞𝐚𝐭. X（Live）": "Song（Live）",
+    "Song ft. X（Remix） - Remastered 2011": "Song（Remix） - Remastered 2011", "Song ft. X - Remastered（Live）": "Song（Live）",
+    "Song ft. 나비（NAVi）（Remix）": "Song（Remix）", "Song) ft. X（Remix）": "Song)（Remix）",
+    "Fake Song feat. 나비（NAVi）": "Fake Song", "Song ｆｔ． 나비（NAVi）": "Song", "Song ft. X［Alias］": "Song",
+    "Song ft. X（Live Forever）": "Song",
+    // Only a bracket of its own kind closes it, with no other between, and only a wide one of those shapes.
+    "Song ft. X（Remix": "Song", "Song ft. X［Remix）": "Song", "Song ft. X（Re(mix）": "Song(mix）",
+    "Song ft. X﹙Remix﹚": "Song", "Song ft. X（Remastered—2011）": "Song",
+    // Inside a bracket, a wide one is the guest's, whatever it holds.
+    "Song【feat. 나비（NAVi）】": "Song", "Song（feat. 나비（NAVi））": "Song", "Song (feat. X（Remix）)": "Song",
+    "Song ft. A (Live ft. B（Remix）)": "Song (Live ft. B（Remix）)",
+    // A wide bracket that closes none is the guest's too.
+    "Song ft. X）": "Song", "Song (feat. X）": "Song (feat. X）",
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(read).map((title) => [title, withoutFeaturing(title)])), read);
+  // The edition cut reads a wide bracket as the ASCII one, as before: there a guest ends at any.
+  assert.equal(withoutEditionTag("Song ft. X（Remix）"), "Song（Remix）");
+  assert.equal(withoutEditionTag("Fake Song feat. 나비（NAVi）"), "Fake Song（NAVi）");
+  assert.equal(withoutEditionTag("Song ft. X（Remastered 2011）"), "Song");
+});
+
+test("a guest's dash and what follows it read as in the app", () => {
+  const read = {
+    // Any dash after a guest reads as a hyphen for the edition before a bracket, and a second one starts another tag.
+    "Song ft. X － Album Version (Live)": "Song (Live)", "Love ft. 后来 － Album Version【Instrumental】": "Love【Instrumental】",
+    "Song ft. X — Remastered—2011 (Live)": "Song (Live)", "Song ft. X - Remastered — Live (Mono)": "Song - Remastered — Live (Mono)",
+    "Song ft. X - Remastered － Live (Mono)": "Song - Remastered － Live (Mono)",
+    // What's left at the dash is read for guests again.
+    "Song ft. A - Hate ［Official Video］ ft. B": "Song - Hate ［Official Video］", "X ｆｔ． 나비 – Hate ［Official Video］ ft. A B": "X – Hate ［Official Video］",
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(read).map((title) => [title, withoutFeaturing(title)])), read);
+  // An em dash right after the spaces that start a tag is a letter of it; within the tag, it ends it however it's spaced.
+  const editions = {
+    "Song ( — 2011 Remaster)": "Song", "나비 ft. Song（ — 2011 Remaster": "나비",
+    "Song (Remastered — 2011)": "Song (Remastered — 2011)", "Song (Remastered —2011)": "Song (Remastered —2011)",
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(editions).map((title) => [title, withoutEditionTag(title)])), editions);
+});
+
+test("an em dash sets a tag apart however it's spaced only where a note of the recording or an edition follows it, as in the app", () => {
+  const read = {
+    "Love—Hate": "Love—Hate", "Rock—Paper—Scissors": "Rock—Paper—Scissors", "Live—Evil": "Live—Evil", "Love —Hate": "Love —Hate",
+    "Love— Hate": "Love— Hate", "Love—Hate (Live)": "Love—Hate", "Love—Hate—Live": "Love—Hate",
+    "Song—Live": "Song", "Song —Live": "Song", "Song— Live": "Song", "Song—Remastered 2011—Live": "Song",
+    "Song—Live (Remix)": "Song", "Song—Live at Wembley": "Song", "Song—Album Version": "Song", "Song—主題歌": "Song",
+    "Song (Live)—Remastered 2011": "Song",
+    // An em dash that joins words is a letter of the name, so the tag before it is read, and a trailing one hides none.
+    "Song - Live—": "Song", "Song - Love—Hate": "Song",
+    // A note of marks and the words that go with them, as the app reads it, "Part 2" or "Official Video", but not every take.
+    "Song—Part 2": "Song", "Song—Extended Mix": "Song", "Song—Official Video": "Song", "Song—Radio Edit": "Song", "Song—ライブ": "Song",
+    "Song—Off Vocal": "Song—Off Vocal", "Song—TV Size": "Song—TV Size", "A B feat. Hate——Part 2": "A B feat. Hate",
+    "Song—Club Mix": "Song", "Song—originally by Q": "Song", "Song—Taylor's Version": "Song", "Song—Hate Mix": "Song—Hate Mix",
+    // Chinese writes a dash as two em dashes: the tag starts at the first.
+    "后来——Live": "后来", "Song——Live": "Song", "Song —— Live": "Song", "Song——Remastered 2011": "Song",
+    // A title that's only a tag, or a dash of its own, stays whole.
+    "—Intro": "—Intro", "——Live": "——Live", "—Remastered 2011": "—Remastered 2011", "Song—": "Song—", "Song —": "Song —",
+    "Rock–Paper": "Rock–Paper", "1984–85": "1984–85", "Song –Live": "Song –Live", "Song– Live": "Song– Live", "": "",
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(read).map((title) => [title, bareTitle(title)])), read);
+  const editions = ["Song—Remastered 2011", "Song —Remastered", "Song— Mono", "Song—Original", "Song——Remastered 2011", "Song—2011 Remaster"];
+  assert.deepEqual(editions.map((title) => withoutEditionTag(title)), editions.map(() => "Song"));
+  // With spaces before a run of them, the spaces go with the tag, and what's before it is read for another.
+  const spaced = {
+    "Song —— Remastered 2011": "Song", "Live —— Album Version": "Live",
+    "Hate ~ Remastered 2011 [Radio Edit] —— Original": "Hate ~ Remastered 2011", "X —— Radio Edit — Live —— Original": "X —— Radio Edit — Live",
+  };
+  assert.deepEqual(Object.fromEntries(Object.keys(spaced).map((title) => [title, withoutEditionTag(title)])), spaced);
+  for (const title of ["Song—Live", "Song—Remastered—Live", "—Remastered 2011", "Love—Hate", "Song (Remastered—2011)"]) {
+    assert.equal(withoutEditionTag(title), title);
+  }
+});
+
+test("a full-width hyphen sets no tag apart, as in the app, though it still ends a guest", () => {
+  for (const title of ["Song － Remastered 2011", "Song － Live", "Song (Live) － Remastered 2011", "Song － Part 2"]) {
+    assert.equal(withoutEditionTag(title), title);
+    assert.equal(bareTitle(title), title);
+  }
+  assert.equal(withoutFeaturing("Song feat. A － Live"), "Song － Live");
+});
+
 test("a subtitle after a guest distinguishes two parts of the same song", async () => {
   const title = "Song feat. Rae - Part 1";
   const other = row("Hits", "wrong000000", "Song feat. Rae - Part 2");

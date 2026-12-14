@@ -26,8 +26,13 @@ const featuring = /\s*[(（\[［【〔]\s*(?:feat|ft|featuring)\b[^()（）\[\]�
 const EDITION_WORDS = String.raw`original|(?:album|single|short|original|radio)\s+(?:version|edit|mix)`;
 /** The song a film or show opens, ends or plays it in, or its soundtrack. */
 const TIE_IN = String.raw`主[題题][曲歌]|挿入歌|插曲|片[頭头尾]曲|\bOST\b|\btheme\s+song\b`;
-/** A letter of a tag: none of a bracket, nor the dash before another part of the name. */
-const IN_TAG = String.raw`(?:(?!\s[-–—－]\s)[^()（）\[\]［］【】〔〕])`;
+/**
+ * A letter of a tag: none of a bracket, nor the dash before another part of the name. An em dash, or a run
+ * of them as Chinese writes a dash, sets a part apart however it's spaced, "Song—Remastered 2011", as the
+ * app reads an edition. One right after the spaces that start the tag is a letter of it, "（ — 2011 Remaster",
+ * as the app reads it once those spaces are read.
+ */
+const IN_TAG = String.raw`(?:(?!\s[-–]\s|\s—|(?<!\s)—)[^()（）\[\]［］【】〔〕])`;
 
 /**
  * A trailing tag that names no other recording: "Remastered 2012" and "Mono" anywhere in it, a
@@ -35,7 +40,7 @@ const IN_TAG = String.raw`(?:(?!\s[-–—－]\s)[^()（）\[\]［］【】〔�
  * "Acoustic" or "Remix" are other recordings, so they stay.
  */
 const editionTag = new RegExp(
-  String.raw`(?:\s+[-–—－]\s+|\s*[(（\[［【〔])\s*(?:${EDITION_WORDS}|${IN_TAG}*\b(?:remaster(?:ed|iz(?:ed|ado|ada))?|mono|stereo)\b${IN_TAG}*|${IN_TAG}*(?:${TIE_IN})${IN_TAG}*)\s*[)）\]］】〕]?$`,
+  String.raw`(?:\s+[-–]\s+|\s*—+\s*|\s*[(（\[［【〔])\s*(?:${EDITION_WORDS}|${IN_TAG}*\b(?:remaster(?:ed|iz(?:ed|ado|ada))?|mono|stereo)\b${IN_TAG}*|${IN_TAG}*(?:${TIE_IN})${IN_TAG}*)\s*[)）\]］】〕]?$`,
   "i",
 );
 
@@ -330,8 +335,17 @@ export function sameRecording(title: string, candidate: string, album: string, s
     (albumNotes(str(sourceAlbum), title).size > 0 && sameVersion(candidate, title, release(str(sourceAlbum), title)));
 }
 
-/** What a name adds at its end, in brackets or after a dash: "(2018 Remix)", "[Live]", " - Remastered". */
-const trailingTag = /(?:[(（\[［【〔][^()（）\[\]［］【】〔〕]*[)）\]］】〕]|\s[-–—－]\s[^-–—－]*)$/;
+/** The brackets a name's tag is written in, as the app reads them, and the dashes that set one apart. */
+const TAG_OPENS = "([【〔（［";
+const TAG_CLOSES = ")]】〕）］";
+const DASHES = "-–—";
+const EM_DASH = "—";
+const space = /\s/;
+
+/** Whether [letter] is one of [set]: never what's read past either end of a name, "". */
+function oneOf(set: string, letter: string): boolean {
+  return letter !== "" && set.includes(letter);
+}
 
 /** Letters and digits only, no marks and no case: "Édition" and "Edition" are one word. */
 export function normalize(text: string): string {
@@ -348,16 +362,26 @@ export function words(title: string): Set<string> {
   return new Set(wordList(title));
 }
 
-/** A spaced dash ends a guest's name even when what follows is a subtitle, as in "Song feat. Rae - Part 1". */
+/**
+ * A spaced dash ends a guest's name even when what follows is a subtitle, as in "Song feat. Rae - Part 1".
+ * A wide bracket after the marker is part of the guest's name, "feat. 나비（NAVi）", unless it holds a take
+ * or an edition, "Song ft. X（Remix）", as the app reads it.
+ */
 export function withoutFeaturing(title: string, keepSubtitle = true): string {
+  return withoutGuestsIn(title, keepSubtitle, true);
+}
+
+/** [title] without its guests; with [guestNames], wide brackets read as the app's guest reader reads them. */
+function withoutGuestsIn(title: string, keepSubtitle: boolean, guestNames: boolean): string {
   // Styled letters can occupy two positions in the title. Keep the original offsets of the words we read.
   const starts: number[] = [];
-  const read = title.replace(/(?![a-z])[\p{L}．]/giu, (letter, at: number) => {
+  const letters = title.replace(/(?![a-z])[\p{L}．]/giu, (letter, at: number) => {
     const plain = letter.normalize("NFKC");
     if (plain.length !== 1) return letter;
     if (letter.length === 2) starts.push(at - starts.length);
     return plain;
   });
+  const read = guestNames && /[（［）］]/.test(letters) ? guestBracketsOnly(letters) : letters;
   let extra = 0;
   function original(at: number) {
     while ((starts[extra] ?? Infinity) < at) extra++;
@@ -365,7 +389,8 @@ export function withoutFeaturing(title: string, keepSubtitle = true): string {
   }
   let kept = "";
   let from = 0;
-  for (const match of read.matchAll(featuring)) {
+  featuring.lastIndex = 0;
+  for (let match = featuring.exec(read); match !== null; match = featuring.exec(read)) {
     kept += title.slice(from, original(match.index));
     const guest = str(match[1]);
     const dash = /\s+[-–—－]\s/u.exec(guest);
@@ -373,15 +398,83 @@ export function withoutFeaturing(title: string, keepSubtitle = true): string {
     if (keepSubtitle && dash !== null) {
       const tag = guest.slice(dash.index);
       // A bracket can hide the edition from the end check, as in "ft. X - Remastered (Live)".
-      if (end === read.length || !editionBeforeBracket(tag)) end -= tag.length;
+      if (end === read.length || !editionBeforeBracket(guest.slice(dash.index + dash[0].length - 1))) end -= tag.length;
     }
     from = original(end);
+    // What's left at a dash is read for guests again, "X ft. A - Hate (Video) ft. B", as the app reads it.
+    featuring.lastIndex = end;
   }
   return kept + title.slice(from);
 }
 
+const WIDE_OPENS = "（［";
+const WIDE_CLOSES = "）］";
+const GUEST_OPENS = "([【〔";
+const GUEST_CLOSES = ")]】〕";
+const GUEST_BRACKETS = GUEST_OPENS + GUEST_CLOSES + WIDE_OPENS + WIDE_CLOSES;
+/** What a wide bracket of a guest's name is read as: no bracket, nor a space or a letter of a word. */
+const NAME_BRACKET = "\uE000";
+
+/**
+ * [read] with each wide bracket that's part of a guest's name read as none: all but one that opens a guest,
+ * "（feat. Guest）", and one outside every bracket that holds a take or an edition, "（Remix）", with the ones
+ * that close them. Each letter is read for one bracket at most.
+ */
+function guestBracketsOnly(read: string): string {
+  const opened: boolean[] = [];
+  // How many of the brackets the guest reader reads are open here: within one, a wide bracket is the guest's.
+  let depth = 0;
+  let kept = "";
+  for (let at = 0; at < read.length; at++) {
+    const letter = read.charAt(at);
+    const kind = WIDE_OPENS.indexOf(letter);
+    let shown = true;
+    if (kind >= 0) {
+      shown = opensGuest(read, at + 1) || (depth === 0 && namesRecordingIn(read, at, kind));
+      opened.push(shown);
+    } else if (WIDE_CLOSES.includes(letter)) {
+      shown = opened.pop() === true;
+    }
+    kept += shown ? letter : NAME_BRACKET;
+    if (!shown) continue;
+    if (kind >= 0 || GUEST_OPENS.includes(letter)) depth++;
+    else if (depth > 0 && GUEST_BRACKETS.includes(letter)) depth--;
+  }
+  return kept;
+}
+
+/** Whether a guest marker starts at [from] in [read], or after the spaces there. */
+function opensGuest(read: string, from: number): boolean {
+  let at = from;
+  while (at < read.length && space.test(read.charAt(at))) at++;
+  return /^(?:feat|ft|featuring)\b/i.test(read.slice(at, at + LONGEST_WORD));
+}
+
+/** The most letters [opensGuest] reads: "featuring" and the one after it. */
+const LONGEST_WORD = 10;
+
+/** Whether the wide bracket at [open], of [kind], holds a take or an edition up to its own close, with no bracket between. */
+function namesRecordingIn(read: string, open: number, kind: number): boolean {
+  let close = open + 1;
+  while (close < read.length && !GUEST_BRACKETS.includes(read.charAt(close))) close++;
+  if (read.charAt(close) !== WIDE_CLOSES.charAt(kind)) return false;
+  const tag = `(${read.slice(open + 1, close)})`;
+  return saysTake(tag) || editionTag.exec(tag)?.index === 0;
+}
+
+/** Whether a tag says it's a take, as the app's takesInTags reads one without an unclear live. */
+function saysTake(tag: string): boolean {
+  return tagsOf(tag.normalize("NFKC")).some((each) => otherTakesOf(each).size > 0 || isLiveTag(each));
+}
+
+/**
+ * Whether [tag], what follows a guest's dash, is an edition and the last tag before a bracket. Any dash
+ * reads as a hyphen there, "ft. X － Album Version (Live)", and a second one starts another tag, as in the app.
+ */
 function editionBeforeBracket(tag: string): boolean {
-  return editionTag.exec(tag)?.index === 0 && ![...words(tag)].some((word) => OTHER_RECORDING.has(word));
+  const rest = tag.trimStart().slice(1);
+  if (/\s[-–—－]\s/u.test(rest)) return false;
+  return editionTag.exec(` -${tag.replace(/[—－]/gu, "-")}`)?.index === 0 && ![...words(tag)].some((word) => OTHER_RECORDING.has(word));
 }
 
 /**
@@ -393,7 +486,8 @@ export function withoutEditionTag(title: string, keepSubtitle = true): string {
   let stripped = title;
   // "Song - 2012 Remaster (Mono)" has two, and a title that's only a tag is left as it is.
   for (;;) {
-    const unfeatured = withoutFeaturing(stripped, keepSubtitle);
+    // As the app reads it, a wide bracket here is read as a bracket: "Song feat. 나비（NAVi）" keeps "（NAVi）".
+    const unfeatured = withoutGuestsIn(stripped, keepSubtitle, false);
     const tag = editionTag.exec(unfeatured)?.[0] ?? "";
     if ([...words(tag)].some((word) => OTHER_RECORDING.has(word))) return unfeatured;
     const shorter = unfeatured.replace(editionTag, "");
@@ -570,14 +664,173 @@ export function same(one: string, other: string): boolean {
   return titleKey(withoutEditionTag(one)) === titleKey(withoutEditionTag(other));
 }
 
-/** The name without what it adds in brackets or after a dash: "Song (2018 Remix) (2024 Remaster)" is "Song". */
+/**
+ * The name without what it adds in brackets or after a dash: "Song (2018 Remix) (2024 Remaster)" is "Song".
+ * A dash sets a tag apart between spaces, and an em dash also unspaced where a note of the recording or an
+ * edition follows it, "Song—Live", as the app reads it: it joins two words otherwise, "Love—Hate". Each tag goes in turn,
+ * read from where each bracket and dash before a place is, so a long name is read once.
+ */
 export function bareTitle(title: string): string {
-  let bare = title.trim();
+  const text = title.trim();
+  const marks = trailingMarks(text);
+  let end = text.length;
   for (;;) {
-    const shorter = bare.replace(trailingTag, "").trim();
-    if (shorter === bare || shorter === "") return bare;
-    bare = shorter;
+    const start = tagStart(text, marks, end);
+    if (start === undefined) break;
+    const kept = spacesStart(text, start);
+    if (kept === 0) break;
+    end = kept;
   }
+  return text.slice(0, end);
+}
+
+interface TrailingMarks {
+  /** The last bracket before each place, or -1. */
+  bracket: Int32Array;
+  /** The last dash before each place, an em dash that joins words aside, or -1. */
+  dash: Int32Array;
+}
+
+function trailingMarks(text: string): TrailingMarks {
+  // What an em dash sets apart is read up to the next dash or bracket that opens, so each letter is read for one at most.
+  const stop = new Int32Array(text.length + 1).fill(text.length);
+  for (let at = text.length - 1; at >= 0; at--) {
+    const letter = text.charAt(at);
+    stop[at] = oneOf(DASHES, letter) || oneOf(TAG_OPENS, letter) ? at : stop[at + 1] ?? text.length;
+  }
+  const marks = { bracket: new Int32Array(text.length + 1), dash: new Int32Array(text.length + 1) };
+  let bracket = -1;
+  let dash = -1;
+  for (let at = 0; at < text.length; at++) {
+    marks.bracket[at] = bracket;
+    marks.dash[at] = dash;
+    const letter = text.charAt(at);
+    if (oneOf(TAG_OPENS, letter) || oneOf(TAG_CLOSES, letter)) bracket = at;
+    if (oneOf(DASHES, letter) && !joinsWords(text, at, stop[at + 1] ?? text.length)) dash = at;
+  }
+  marks.bracket[text.length] = bracket;
+  marks.dash[text.length] = dash;
+  return marks;
+}
+
+/** Whether the dash at [at] is an em dash that joins two words: unspaced on a side, with no note or edition up to [stop]. */
+function joinsWords(text: string, at: number, stop: number): boolean {
+  if (text.charAt(at) !== EM_DASH) return false;
+  const spaced = space.test(text.charAt(at - 1)) && space.test(text.charAt(at + 1));
+  return !spaced && !namesRecording(text.slice(at + 1, stop));
+}
+
+/** Whether [text], after a dash, says which recording it is, as the app reads a note: "Live at Wembley", or an edition. */
+function namesRecording(text: string): boolean {
+  return isRecordingNote(text) || editionTag.test(` - ${text}`);
+}
+
+/**
+ * Words a note of a recording is made of, as the app's RecordingNotes reads them: a version word, "Live" or "Remix",
+ * a word of how it's released, "Remastered" or "Video", or a mark another script writes them with, "ライブ".
+ */
+const NOTE_MARKS = new Set([
+  ...["cover", "covers", "covered", "karaoke", "unplugged", "mtv", "session", "sessions", "concert", "tour", "remix", "mix",
+    "instrumental", "inst", "acoustic", "acustico", "piano", "pianos", "guitar", "guitars", "bass", "drum", "drums", "chords", "tab",
+    "tabs", "tutorial", "lesson", "practice", "reaction", "slowed", "reverb", "sped", "nightcore", "8d", "demo", "medley", "mashup",
+    "amv", "mmd", "ver", "tribute", "ktv", "acapella", "acappella", "cappella", "capella", "8bit", "orgel", "musicbox",
+    "live", "vivo", "directo", "part", "pt", "reprise", "interlude", "extended", "explicit", "clean", "original", "album", "single",
+    "radio", "mono", "stereo", "remaster", "remastered", "recorded", "stripped", "vip", "mv", "version", "audio", "video",
+    "visualizer", "visualiser", "official", "lyric", "lyrics", "animated", "hd", "hq", "4k"],
+  ...["カラオケ", "弾き語り", "歌ってみた", "演奏してみた", "弾いてみた", "叩いてみた", "ピアノ", "ギター", "カバー", "メドレー", "練習",
+    "オルゴール", "アカペラ", "翻唱", "伴奏", "伴唱", "卡拉ok", "커버", "노래방", "ライブ", "라이브"],
+].map(normalize));
+/** Words a note may also have once it starts with a mark, "Live at Wembley" or "Off Vocal Version". */
+const NOTE_QUALIFIERS = new Set([
+  "a", "en", "ao", "re", "at", "in", "of", "by", "from", "the", "and", "to", "with", "version", "ver", "edit", "record", "original",
+  "album", "single", "short", "radio", "recorded", "stripped", "alternate", "extended", "take", "s", "up", "off", "vocal", "full",
+  "music", "clip", "club", "studio", "acustica", "akustik",
+]);
+/** A word after a note's first that says where it was played, "Live at Wembley": what follows needs no mark. */
+const NOTE_PLACES = new Set(["at", "in", "from", "by", "of"]);
+/** What a note made of a descriptor ends on, "Club Mix" or "Alternate Take". */
+const NOTE_ENDS = new Set(["version", "ver", "mix", "take", "edit", "recorded"]);
+const NOTE_DESCRIPTORS = new Set(["alternate", "akustik", "acustica", "club", "studio"]);
+/** How a note credits the song's own singer before naming them, "originally by Q". */
+const NOTE_CREDITS = ["in the style of", "made famous by", "originally performed by", "originally by", "made popular by", "cover of"]
+  .map((credit) => credit.split(" "));
+/** The marks a word may be made of with digits, "カバーlive" or "2live", by their first letter. */
+const NOTE_MARK_STARTS = new Map<string, string[]>();
+for (const mark of NOTE_MARKS) NOTE_MARK_STARTS.set(mark.charAt(0), [...NOTE_MARK_STARTS.get(mark.charAt(0)) ?? [], mark]);
+
+/**
+ * Whether [text] is a note of a recording, as the app reads one written out: a mark first, or after a year or the word
+ * it goes with ("en vivo", "a cappella"), then only marks, digits and qualifiers, or a place, "Live at Wembley".
+ */
+function isRecordingNote(text: string): boolean {
+  const found = [...text.matchAll(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu)];
+  const tokens = found.map((token) => normalize(token[0]));
+  const known = (token: string) => isNoteMark(token) || allDigits(token) || NOTE_QUALIFIERS.has(token);
+  const lead = noteLead(tokens);
+  if (lead >= 0 && (tokens.every(known) || lead + 2 < tokens.length && NOTE_PLACES.has(str(tokens[lead + 1])))) return true;
+  if (NOTE_CREDITS.some((credit) => credit.length < tokens.length && credit.every((word, at) => tokens[at] === word))) return true;
+  const ending = tokens.findLastIndex((token) => !allDigits(token));
+  if (ending <= 0 || !NOTE_ENDS.has(str(tokens[ending]))) return false;
+  // A descriptor and what it ends on, with only known words: "Club Mix", "Alternate Take 2".
+  if (NOTE_DESCRIPTORS.has(str(tokens[0])) && tokens.every(known)) return true;
+  // "Taylor's Version": a version its first word owns, with only known words after.
+  const owner = tokens.findLastIndex((token, at) => at <= ending && token === "s" && "'’".includes(text.charAt((found[at]?.index ?? 0) - 1)));
+  return owner === 1 && tokens.slice(2).every(known);
+}
+
+function allDigits(word: string): boolean {
+  return /^\p{Nd}+$/u.test(word);
+}
+
+/** Where [tokens]' note starts: its first, a mark, or a mark after a year or the word it goes with. -1 where none. */
+function noteLead(tokens: string[]): number {
+  const [first = "", next = ""] = tokens;
+  if (isNoteMark(first)) return 0;
+  const paired = (first === "en" || first === "ao") && next === "vivo" || first === "a" && (next === "cappella" || next === "capella") ||
+    first === "re" && next === "recorded" || first === "music" && next === "video";
+  return (/^\p{Nd}{4}$/u.test(first) || paired) && isNoteMark(next) ? 1 : -1;
+}
+
+/** Whether [word] is a mark, or marks and digits written together, "カバーlive". */
+function isNoteMark(word: string): boolean {
+  if (word === "" || allDigits(word)) return false;
+  if (NOTE_MARKS.has(word)) return true;
+  if (!NOTE_MARK_STARTS.has(word.charAt(0))) return false;
+  const reached = new Uint8Array(word.length + 1);
+  reached[0] = 1;
+  for (let at = 0; at < word.length; at++) {
+    if (reached[at] !== 1) continue;
+    if (/\p{Nd}/u.test(word.charAt(at))) reached[at + 1] = 1;
+    for (const mark of NOTE_MARK_STARTS.get(word.charAt(at)) ?? []) if (word.startsWith(mark, at)) reached[at + mark.length] = 1;
+  }
+  return reached[word.length] === 1;
+}
+
+/** Where the last tag in the name up to [end] starts, with the spaces before it: in brackets, or after a dash. */
+function tagStart(text: string, marks: TrailingMarks, end: number): number | undefined {
+  const open = oneOf(TAG_CLOSES, text.charAt(end - 1)) ? marks.bracket[end - 1] ?? -1 : -1;
+  const inBrackets = oneOf(TAG_OPENS, text.charAt(open)) ? spacesStart(text, open) : Infinity;
+  const dash = marks.dash[end] ?? -1;
+  // An em dash needs no spaces, only something after it.
+  const after = dash < end - 1 ? text.charAt(dash + 1) : "";
+  const setsApart = dash > 0 && (space.test(text.charAt(dash - 1)) && space.test(after) || text.charAt(dash) === EM_DASH && after !== "");
+  const afterDash = setsApart ? spacesStart(text, emDashesStart(text, dash)) : Infinity;
+  if (afterDash < inBrackets) return afterDash;
+  return inBrackets < Infinity ? inBrackets : undefined;
+}
+
+/** Where the run of spaces that ends at [at] starts. */
+function spacesStart(text: string, at: number): number {
+  let start = at;
+  while (start > 0 && space.test(text.charAt(start - 1))) start--;
+  return start;
+}
+
+/** The first of the em dashes that end at [dash], one after another, as Chinese writes a dash: "——". */
+function emDashesStart(text: string, dash: number): number {
+  let first = dash;
+  while (first > 0 && text.charAt(first - 1) === EM_DASH) first--;
+  return first;
 }
 
 /**

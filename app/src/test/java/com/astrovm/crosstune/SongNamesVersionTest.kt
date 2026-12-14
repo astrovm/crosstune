@@ -41,6 +41,66 @@ class SongNamesVersionTest {
     }
 
     @Test
+    fun anyDashAfterAGuestReadsAsAHyphenForTheEditionBeforeABracket() {
+        // A second dash starts another tag, and what's left at the dash is read for guests again. The browser extension
+        // reads these alike.
+        val read = listOf(
+            "Song ft. X － Album Version (Live)", "Love ft. 后来 － Album Version【Instrumental】", "Song ft. X — Remastered—2011 (Live)",
+            "Song ft. X - Remastered — Live (Mono)", "Song ft. X - Remastered － Live (Mono)", "Song ft. A - Hate ［Official Video］ ft. B",
+        ).associateWith(SongNames::withoutFeaturing)
+        assertEquals(
+            mapOf(
+                "Song ft. X － Album Version (Live)" to "Song (Live)", "Love ft. 后来 － Album Version【Instrumental】" to "Love【Instrumental】",
+                "Song ft. X — Remastered—2011 (Live)" to "Song (Live)", "Song ft. X - Remastered — Live (Mono)" to "Song - Remastered — Live (Mono)",
+                "Song ft. X - Remastered － Live (Mono)" to "Song - Remastered － Live (Mono)",
+                "Song ft. A - Hate ［Official Video］ ft. B" to "Song - Hate ［Official Video］",
+            ),
+            read,
+        )
+        // An em dash right after the spaces that start a tag is a letter of it; within the tag, it ends it however it's spaced.
+        assertEquals("Song", SongNames.withoutEditionTag("Song ( — 2011 Remaster)"))
+        assertEquals("Song (Remastered —2011)", SongNames.withoutEditionTag("Song (Remastered —2011)"))
+    }
+
+    @Test
+    fun aTakeOrAnEditionInWideBracketsEndsAGuestWrittenOutAndAnotherNameIsTheGuests() {
+        // As "(Remix)" does, a wide bracket that says which recording it is ends a guest written out before it, whatever
+        // letters mark the guest. One that names no recording is the guest's other name, and goes with the guest.
+        val read = listOf(
+            "Song ft. X（Remix）", "Song feat. X （Live）", "Song ft. X［Remix］", "Song ft. X（ライブ）", "Song ft. X（Remastered 2011）",
+            "Song ｆｔ． X（Remix）", "Song 𝐟𝐞𝐚𝐭. X（Live）", "Song ft. X（Remix） - Remastered 2011", "Song ft. X - Remastered（Live）",
+            "Song ft. 나비（NAVi）（Remix）", "Song) ft. X（Remix）",
+            "Fake Song feat. 나비（NAVi）", "Song ｆｔ． 나비（NAVi）", "Song ft. X［Alias］", "Song ft. X（Live Forever）",
+            // Only a bracket of its own kind closes it, with no other between, and only a wide one of those shapes.
+            "Song ft. X（Remix", "Song ft. X［Remix）", "Song ft. X（Re(mix）", "Song ft. X﹙Remix﹚", "Song ft. X（Remastered—2011）",
+            // Inside a bracket, a wide one is the guest's, whatever it holds.
+            "Song【feat. 나비（NAVi）】", "Song（feat. 나비（NAVi））", "Song (feat. X（Remix）)", "Song ft. A (Live ft. B（Remix）)",
+        ).associateWith(SongNames::withoutFeaturing)
+        assertEquals(
+            mapOf(
+                "Song ft. X（Remix）" to "Song（Remix）", "Song feat. X （Live）" to "Song （Live）", "Song ft. X［Remix］" to "Song［Remix］",
+                "Song ft. X（ライブ）" to "Song（ライブ）", "Song ft. X（Remastered 2011）" to "Song（Remastered 2011）",
+                "Song ｆｔ． X（Remix）" to "Song（Remix）", "Song 𝐟𝐞𝐚𝐭. X（Live）" to "Song（Live）",
+                "Song ft. X（Remix） - Remastered 2011" to "Song（Remix） - Remastered 2011", "Song ft. X - Remastered（Live）" to "Song（Live）",
+                "Song ft. 나비（NAVi）（Remix）" to "Song（Remix）", "Song) ft. X（Remix）" to "Song)（Remix）",
+                "Fake Song feat. 나비（NAVi）" to "Fake Song", "Song ｆｔ． 나비（NAVi）" to "Song", "Song ft. X［Alias］" to "Song",
+                "Song ft. X（Live Forever）" to "Song",
+                "Song ft. X（Remix" to "Song", "Song ft. X［Remix）" to "Song", "Song ft. X（Re(mix）" to "Song(mix）",
+                "Song ft. X﹙Remix﹚" to "Song", "Song ft. X（Remastered—2011）" to "Song",
+                "Song【feat. 나비（NAVi）】" to "Song", "Song（feat. 나비（NAVi））" to "Song", "Song (feat. X（Remix）)" to "Song",
+                "Song ft. A (Live ft. B（Remix）)" to "Song (Live ft. B（Remix）)",
+            ),
+            read,
+        )
+        // The edition cut reads a wide bracket as the ASCII one, as before: there a guest ends at any.
+        assertEquals("Song（Remix）", SongNames.withoutEditionTag("Song ft. X（Remix）"))
+        assertEquals("Fake Song（NAVi）", SongNames.withoutEditionTag("Fake Song feat. 나비（NAVi）"))
+        assertEquals("Song", SongNames.withoutEditionTag("Song ft. X（Remastered 2011）"))
+        // A credit's guest keeps what follows it in a wide bracket, a take's name or not: "（Remix）" may be another name.
+        assertEquals("Fake Band", SongNames.withoutGuests("Fake Band feat. Corvo（Remix）"))
+    }
+
+    @Test
     fun editionTagsReadWideAndStyledGuestsAndKeepTheSongsOwnLetters() {
         for (guest in listOf("（ｆｅａｔ． Guest）", "(𝐟𝐞𝐚𝐭. Guest)", "［ＦＴ． Guest］", "𝐟𝐞𝐚𝐭. Guest")) {
             assertEquals(guest, "Ｓｏｎｇ", SongNames.withoutEditionTag("Ｓｏｎｇ $guest (2019 Remaster)"))
@@ -271,6 +331,10 @@ class SongNamesVersionTest {
             // An em dash that joins words is a letter of the name, so the tag before it is read as main read it, and a
             // trailing one hides none.
             "Song - Live—", "Song - Love—Hate",
+            // A note is marks and the words that go with them, "Part 2" or "Official Video", not every take the takes reader
+            // finds: the browser extension reads these alike.
+            "Song—Part 2", "Song—Extended Mix", "Song—Official Video", "Song—ライブ", "Song—Off Vocal", "Song—TV Size",
+            "Song—Club Mix", "Song—originally by Q", "Song—Taylor's Version", "Song—Hate Mix",
             // Chinese writes a dash as two em dashes: the tag starts at the first.
             "后来——Live", "Song——Live", "Song —— Live", "Song——Remastered 2011",
         ).associateWith(SongNames::bareTitle)
@@ -280,12 +344,20 @@ class SongNamesVersionTest {
                 "Love— Hate" to "Love— Hate", "Love—Hate (Live)" to "Love—Hate", "Love—Hate—Live" to "Love—Hate",
                 "Song—Live (Remix)" to "Song", "Song—Live at Wembley" to "Song", "Song—Album Version" to "Song", "Song—主題歌" to "Song",
                 "Song - Live—" to "Song", "Song - Love—Hate" to "Song",
+                "Song—Part 2" to "Song", "Song—Extended Mix" to "Song", "Song—Official Video" to "Song", "Song—ライブ" to "Song",
+                "Song—Off Vocal" to "Song—Off Vocal", "Song—TV Size" to "Song—TV Size",
+                "Song—Club Mix" to "Song", "Song—originally by Q" to "Song", "Song—Taylor's Version" to "Song", "Song—Hate Mix" to "Song—Hate Mix",
                 "后来——Live" to "后来", "Song——Live" to "Song", "Song —— Live" to "Song", "Song——Remastered 2011" to "Song",
             ),
             read,
         )
         // The edition cut reads the double dash the same way.
         assertEquals("Song", SongNames.withoutEditionTag("Song——Remastered 2011"))
+        // With spaces before the run, they go with the tag too, and what's before it is read for another.
+        assertEquals("Song", SongNames.withoutEditionTag("Song —— Remastered 2011"))
+        assertEquals("Live", SongNames.withoutEditionTag("Live —— Album Version"))
+        assertEquals("Hate ~ Remastered 2011", SongNames.withoutEditionTag("Hate ~ Remastered 2011 [Radio Edit] —— Original"))
+        assertEquals("X —— Radio Edit — Live", SongNames.withoutEditionTag("X —— Radio Edit — Live —— Original"))
         val releases = mapOf(
             "Love—Hate isn't Love" to !SongNames.releasesOfOneSong(MusicMetadata("Love—Hate", "Band"), MusicMetadata("Love", "Band")),
             "Love—Hate is Love-Hate" to SongNames.releasesOfOneSong(MusicMetadata("Love—Hate", "Band"), MusicMetadata("Love-Hate", "Band")),

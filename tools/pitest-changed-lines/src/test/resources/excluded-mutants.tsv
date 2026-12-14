@@ -485,27 +485,27 @@ SmallKanaTokenizer.kt:310-312 SmallKanaTokenizer::crossingWord	310	Replaced inte
 SmallKanaTokenizer.kt:310-312 SmallKanaTokenizer::crossingWord	311	Replaced integer subtraction with addition	1
 SmallKanaTokenizer.kt:310-312 SmallKanaTokenizer::crossingWord	312	Replaced integer subtraction with addition	1
 SmallKanaTokenizer.kt:326-326 SmallKanaTokenizer::adjectiveCrossing	326	Replaced integer addition with subtraction	1
-SongNames.kt:1221-1221 SongNames::wordsMatch	1221	changed conditional boundary	1
-SongNames.kt:1247-1247 SongNames::titleWordsMatch	1247	changed conditional boundary	1
-SongNames.kt:1297-1297 SongNames::addNote	1297	changed conditional boundary	1
-SongNames.kt:1351-1365 SongNames$RecordingNotes::<init>	1351	negated conditional	1
-SongNames.kt:1351-1365 SongNames$RecordingNotes::<init>	1352	negated conditional	1
-SongNames.kt:1351-1365 SongNames$RecordingNotes::<init>	1365	changed conditional boundary	1
-SongNames.kt:1357-1357 SongNames$RecordingNotes::languageUnknown_delegate$lambda$0	1357	Replaced integer addition with subtraction	1
-SongNames.kt:1376-1376 SongNames$RecordingNotes::<init>	1376	Replaced integer addition with subtraction	1
-SongNames.kt:158-158 SongNames::beginsWith	158	replaced boolean return with true for com/astrovm/crosstune/SongNames::beginsWith	1
-SongNames.kt:1421-1421 SongNames$RecordingNotes::location	1421	Replaced integer addition with subtraction	1
-SongNames.kt:1421-1421 SongNames$RecordingNotes::location	1421	changed conditional boundary	1
-SongNames.kt:1426-1426 SongNames$RecordingNotes::descriptor	1426	changed conditional boundary	1
-SongNames.kt:1440-1440 SongNames$RecordingNotes::language	1440	changed conditional boundary	1
-SongNames.kt:1744-1744 SongNames::bracketedGuestEnd	1744	changed conditional boundary	1
-SongNames.kt:1764-1764 SongNames::firstListArtist	1764	changed conditional boundary	1
-SongNames.kt:266-270 SongNames::mayNameEdition	266	changed conditional boundary	1
-SongNames.kt:266-270 SongNames::mayNameEdition	267	negated conditional	1
-SongNames.kt:266-270 SongNames::mayNameEdition	268	changed conditional boundary	3
-SongNames.kt:266-270 SongNames::mayNameEdition	270	replaced boolean return with true for com/astrovm/crosstune/SongNames::mayNameEdition	1
-SongNames.kt:341-341 SongNames::isSign	341	changed conditional boundary	1
-SongNames.kt:1048-1048 SongNames$TrailingMarks::<init>	1048	changed conditional boundary	2
+SongNames.kt:1252-1252 SongNames::wordsMatch	1252	changed conditional boundary	1
+SongNames.kt:1278-1278 SongNames::titleWordsMatch	1278	changed conditional boundary	1
+SongNames.kt:1328-1328 SongNames::addNote	1328	changed conditional boundary	1
+SongNames.kt:1382-1396 SongNames$RecordingNotes::<init>	1382	negated conditional	1
+SongNames.kt:1382-1396 SongNames$RecordingNotes::<init>	1383	negated conditional	1
+SongNames.kt:1382-1396 SongNames$RecordingNotes::<init>	1396	changed conditional boundary	1
+SongNames.kt:1388-1388 SongNames$RecordingNotes::languageUnknown_delegate$lambda$0	1388	Replaced integer addition with subtraction	1
+SongNames.kt:1407-1407 SongNames$RecordingNotes::<init>	1407	Replaced integer addition with subtraction	1
+SongNames.kt:187-187 SongNames::beginsWith	187	replaced boolean return with true for com/astrovm/crosstune/SongNames::beginsWith	1
+SongNames.kt:1452-1452 SongNames$RecordingNotes::location	1452	Replaced integer addition with subtraction	1
+SongNames.kt:1452-1452 SongNames$RecordingNotes::location	1452	changed conditional boundary	1
+SongNames.kt:1457-1457 SongNames$RecordingNotes::descriptor	1457	changed conditional boundary	1
+SongNames.kt:1471-1471 SongNames$RecordingNotes::language	1471	changed conditional boundary	1
+SongNames.kt:1775-1775 SongNames::bracketedGuestEnd	1775	changed conditional boundary	1
+SongNames.kt:1795-1795 SongNames::firstListArtist	1795	changed conditional boundary	1
+SongNames.kt:295-299 SongNames::mayNameEdition	295	changed conditional boundary	1
+SongNames.kt:295-299 SongNames::mayNameEdition	296	negated conditional	1
+SongNames.kt:295-299 SongNames::mayNameEdition	297	changed conditional boundary	3
+SongNames.kt:295-299 SongNames::mayNameEdition	299	replaced boolean return with true for com/astrovm/crosstune/SongNames::mayNameEdition	1
+SongNames.kt:370-370 SongNames::isSign	370	changed conditional boundary	1
+SongNames.kt:1079-1079 SongNames$TrailingMarks::<init>	1079	changed conditional boundary	2
 SongRecognizers.kt:13-13 SongRecognizer::getPackageName	13	replaced return value with "" for com/astrovm/crosstune/SongRecognizer::getPackageName	1
 SongRecognizers.kt:60-60 RecognizeSongActivity::onCreate	60	removed call to android/app/Activity::onCreate	1
 SungTiming.kt:225-225 SungTiming::foundAgainInstead	225	changed conditional boundary	1

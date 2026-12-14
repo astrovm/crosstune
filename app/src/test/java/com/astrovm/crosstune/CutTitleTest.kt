@@ -195,10 +195,11 @@ class CutTitleTest {
 
         private val dash = phoneRegex("""\s+[-–—]\s""")
 
-        fun withoutFeaturing(title: String, original: Boolean = false) = buildString {
+        /** [asBrackets] reads more letters as brackets, each in its place, past the original loop. */
+        fun withoutFeaturing(title: String, original: Boolean = false, asBrackets: (String) -> String = { it }) = buildString {
             // Find markers in plain text but keep each letter, including brackets, as it was written.
             val plain = if (original) title else TitleFuzz.plainGuests(title) ?: title
-            val read = if (original) plain else plain.replace('【', '[').replace('〔', '[').replace('】', ']').replace('〕', ']')
+            val read = if (original) plain else asBrackets(plain.replace('【', '[').replace('〔', '[').replace('】', ']').replace('〕', ']'))
             var from = 0
             while (true) {
                 val match = featuring.find(read, from) ?: break

@@ -52,7 +52,7 @@ internal object SongNames {
         // Read as written, it has no wide bracket to put back, and the cut text is the text kept.
         val asWritten = narrow.read === text
         // A guest is cut only between characters as a person sees them: never a mark from its letter.
-        val read = if (asWritten) text else guestBracketsOnly(narrow)
+        val read = if (asWritten) text else guestBracketsOnly(narrow, takes = context == GuestIn.TITLE)
         // A title can put the take after the guest in 【】 or 〔〕. An artist credit can put the guest's other name there.
         val cut = if (context == GuestIn.TITLE) CutTitle(read, TitleDelimiters.guestOpens, TitleDelimiters.guestCloses)
         else CutTitle(read, TitleDelimiters.tagOpens, TitleDelimiters.tagCloses)
@@ -67,26 +67,55 @@ internal object SongNames {
     /**
      * [narrow]'s reading with each bracket it made of a wide one written as in its text again, but one that opens a guest,
      * "（ｆｅａｔ． Guest）", and the one that closes it. A wide bracket after the marker is part of the guest's name,
-     * "feat. 나비（NAVi）", which is cut with it, as before wide letters were read. No character NFKC reads as a bracket
-     * takes two letters, so each one put back takes the one place it was read in.
+     * "feat. 나비（NAVi）", which is cut with it, as before wide letters were read. Given [takes], as a title's guest is read,
+     * one outside every bracket that [namesRecordingIn] says holds a take or an edition stays a bracket too, so it ends the
+     * guest written out before it, as "(Remix)" does: "Song ft. X（Remix）" is "Song（Remix）". No character NFKC reads as a
+     * bracket takes two letters, so each one put back takes the one place it was read in.
      */
-    private fun guestBracketsOnly(narrow: NarrowText): String {
+    private fun guestBracketsOnly(narrow: NarrowText, takes: Boolean): String {
         val read = narrow.read
         val letters = read.toCharArray()
         val opened = ArrayDeque<Boolean>()
+        // How many of the brackets the guest reader reads are open here: within one, a wide bracket is the guest's.
+        var depth = 0
         for (at in letters.indices) {
             val bracket = letters[at]
             val written = narrow.text[narrow.start(at)]
-            if (bracket == written) continue
-            val wraps = when (bracket) {
-                in TitleDelimiters.tagOpens -> opensGuest(read, at + 1).also(opened::addLast)
-                in TitleDelimiters.tagCloses -> opened.removeLastOrNull() == true
+            val wraps = when {
+                bracket == written -> true
+                bracket in TitleDelimiters.tagOpens ->
+                    (opensGuest(read, at + 1) || takes && depth == 0 && namesRecordingIn(narrow, at)).also(opened::addLast)
+                bracket in TitleDelimiters.tagCloses -> opened.removeLastOrNull() == true
                 else -> true
             }
             if (!wraps) letters[at] = written
+            if (letters[at] in TitleDelimiters.guestOpens) depth++
+            if (letters[at] in TitleDelimiters.guestCloses && depth > 0) depth--
         }
         return String(letters)
     }
+
+    /**
+     * Whether the wide bracket [narrow] reads at [open], "（" or "［", holds a take, "（Remix）" or "（ライブ）", or an edition,
+     * "（Remastered 2011）", up to the one of its kind that closes it, with no bracket between. Read up to the next bracket, so
+     * each letter is read for one bracket at most.
+     */
+    private fun namesRecordingIn(narrow: NarrowText, open: Int): Boolean {
+        val kind = WIDE_OPENS.indexOf(narrow.text[narrow.start(open)])
+        if (kind < 0) return false
+        val read = narrow.read
+        var close = open + 1
+        while (close < read.length && read[close] !in GUEST_BRACKETS) close++
+        if (close == read.length || narrow.text[narrow.start(close)] != WIDE_CLOSES[kind]) return false
+        val tag = "(" + read.substring(open + 1, close) + ")"
+        return Takes.takesInTags(SongNames.narrow(tag), includeUnclearLive = false).isNotEmpty() ||
+            editionTag.matches(asEditionReads(tag, IntArray(tag.length)).first)
+    }
+
+    /** The wide brackets a guest's name can hold, which a take or an edition is written in too, and how each closes. */
+    private const val WIDE_OPENS = "（［"
+    private const val WIDE_CLOSES = "）］"
+    private val GUEST_BRACKETS = TitleDelimiters.guestOpens + TitleDelimiters.guestCloses
 
     /** Whether a guest marker starts at [from] in [read], or after the spaces there. */
     private fun opensGuest(read: String, from: Int): Boolean {
@@ -411,7 +440,9 @@ internal object SongNames {
             look = tag
             val range = tag.tag
             if (range != null && words(cut.letters(range)).any { it in OTHER_RECORDING }) return cut.toString()
-            if (range != null) cut.cut(range.first, range.last + 1)
+            // An em dash after another reads as one with the spaces it lacks, so a tag can start at the dash past the spaces
+            // before it, "Song —— Remastered 2011": those spaces go with the tag, as they do before one dash.
+            if (range != null) cut.cut(cut.spacesStart(range.first), range.last + 1)
             if (cut.cuts == pass || cut.isBlank()) return cut.before(pass)
         }
     }

@@ -117,6 +117,20 @@ class TitlesAgainstMainTest {
     }
 
     @Test
+    fun aTakeInWideBracketsEndsAGuestOnlyWhereItsOwnReadingSaysSo() {
+        val rule = BETTER.single { it.name == TAKE_ENDS_GUEST }
+        assertTrue(rule.applies(reading("Song ft. X（Remix）", here = "Song（Remix）", main = "Song")))
+        assertTrue(rule.applies(reading("Song ft. X［Remastered 2011］ - Live", here = "Song［Remastered 2011］ - Live", main = "Song")))
+        // The bracket stays as it was written, and main's reading is main's loop's.
+        assertFalse(rule.applies(reading("Song ft. X（Remix）", here = "Song(Remix)", main = "Song")))
+        assertFalse(rule.applies(reading("Song ft. X（Remix）", here = "Song（Remix）", main = "Other")))
+        // Another name is the guest's, and so is one in a bracket.
+        assertFalse(rule.applies(reading("Fake Song feat. 나비（NAVi）", here = "Fake Song（NAVi）", main = "Fake Song")))
+        assertFalse(rule.applies(reading("Song (feat. X（Remix）)", here = "Song (（Remix）)", main = "Song")))
+        assertFalse(rule.applies(reading("Song ft. X（Remix", here = "Song（Remix", main = "Song")))
+    }
+
+    @Test
     fun theGuestRuleChecksBothEndsOfTheChange() {
         val rule = BETTER.single { it.name == "a guest ends at a subtitle or a bracket" }
         val title = "Song ft. Guest - Part 1"
@@ -242,6 +256,39 @@ class TitlesAgainstMainTest {
             """(?<!\d)\s+((?:ft\.?|feat\.?|featuring)\s+[^()\[\]]*?)(\s+[-–—]\s+[^()\[\]]*)""", RegexOption.IGNORE_CASE
         )
 
+        const val TAKE_ENDS_GUEST = "a take or an edition in wide brackets ends a guest"
+
+        /**
+         * [read] with each wide bracket outside every other, up to its own close with none between, read as an ASCII one where
+         * it holds a take, "（Remix）", or an edition, "（Remastered 2011）". Another name in one, "（NAVi）", stays wide.
+         */
+        private fun takesAsBrackets(read: String): String {
+            val letters = read.toCharArray()
+            var depth = 0
+            for (at in letters.indices) {
+                val kind = WIDE_OPENS.indexOf(letters[at])
+                val close = if (kind >= 0 && depth == 0) read.indexOfAny(ALL_BRACKETS, at + 1) else -1
+                if (close > at && read[close] == WIDE_CLOSES[kind] && namesRecording(read.substring(at + 1, close))) {
+                    letters[at] = ASCII_OPENS[kind]
+                    letters[close] = ASCII_CLOSES[kind]
+                }
+                when (letters[at]) {
+                    in ASCII_OPENS -> depth++
+                    in ASCII_CLOSES -> if (depth > 0) depth--
+                }
+            }
+            return String(letters)
+        }
+
+        private fun namesRecording(tag: String) = Takes.takesInTags(SongNames.narrow("($tag)"), includeUnclearLive = false).isNotEmpty() ||
+            SongNames.withoutEditionTag("Song ($tag)") == "Song"
+
+        private const val WIDE_OPENS = "（［"
+        private const val WIDE_CLOSES = "）］"
+        private const val ASCII_OPENS = "(["
+        private const val ASCII_CLOSES = ")]"
+        private val ALL_BRACKETS = (WIDE_OPENS + WIDE_CLOSES + ASCII_OPENS + ASCII_CLOSES).toCharArray()
+
         /** "Song feat. A - Live" keeps exactly what "Song - Live" keeps. */
         private fun keepsRecording(reading: Reading): Boolean {
             // The plain variant has the same offsets but also narrows brackets before a guest.
@@ -267,6 +314,13 @@ class TitlesAgainstMainTest {
                 reading.here() != reading.main() && reading.main() == expected(true) && reading.here() == expected(false)
             },
             Better("a recording after a guest stays", setOf("featuring", "withoutEditionTag"), ::keepsRecording),
+            // "Song ft. X（Remix）" is "Song（Remix）", as "Song ft. X (Remix)" is: a wide bracket outside every other that holds a
+            // take or an edition ends a guest written out before it, where main read it as part of the guest's name. Main's loop
+            // reproduces main, and with only those brackets read as ASCII ones, the whole new reading.
+            Better(TAKE_ENDS_GUEST, setOf("featuring")) { reading ->
+                reading.here() != reading.main() && reading.main() == CutTitleTest.MainLoop.withoutFeaturing(reading.title, original = true) &&
+                    reading.here() == CutTitleTest.MainLoop.withoutFeaturing(reading.title, asBrackets = ::takesAsBrackets)
+            },
             Better("a player's empty trailing field", setOf("playerSong")) { reading ->
                 reading.here() == withoutEmptyPlayerField(reading.main.whole("playerSong"))
             },
