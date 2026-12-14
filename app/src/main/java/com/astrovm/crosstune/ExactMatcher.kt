@@ -1739,10 +1739,11 @@ internal class ExactMatcher(
         fun creditOf(row: Row) = if (isSong) row.details.first() else row.details.getOrNull(1).orEmpty()
         fun matching(loose: Boolean, otherLabel: Boolean) =
             items.mapNotNull { item -> found(item, loose, otherLabel)?.let { it to row(item) } }
-        val matched = matching(false, false).ifEmpty {
-            // A recording named exactly as in the link beats another spelling of the same disco label.
-            if (disco.title != null) matching(false, true) else emptyList()
-        }
+        val spelled = matching(false, false)
+        // Prefer the link's own label. If only a shorter edit carries it, try the other spellings too.
+        val matched = if (disco.title != null && spelled.none { fitsReleaseLength(it.second, metadata.linkLengthMs) }) {
+            matching(false, true)
+        } else spelled
         // A row that could open, credited to all of the link's artist, says it's one name: then a row by a part of it is another's.
         fun wholeIn(rows: List<Pair<String, Row>>) =
             wholeCredit(metadata, rows.filter { fitsReleaseLength(it.second, metadata.linkLengthMs) && disco.allows(it.second) }.map { creditOf(it.second) })
@@ -1950,8 +1951,17 @@ internal class ExactMatcher(
     /** Without a length to compare, a single named for the song cannot prove a different album's recording. */
     private fun unprovedSingle(row: Row, metadata: MusicMetadata, names: Names): Boolean {
         val album = metadata.album?.takeIf(String::isNotBlank) ?: return false
-        if (metadata.linkLengthMs != null || names.lengthsMs.isNotEmpty() || sameAlbum(album, metadata.title)) return false
-        return sameAlbum(row.album, row.name) && !sameAlbum(row.album, album)
+        if (metadata.linkLengthMs != null || names.lengthsMs.isNotEmpty() || !sameAlbum(row.album, row.name)) return false
+        return !titleTrack(album, metadata.title) && !titleTrack(album, row.name)
+    }
+
+    /** The store may add an edition to the album alone. A different take such as "(Live)" still matters. */
+    private fun titleTrack(album: String, song: String): Boolean {
+        if (albumNames.any { named -> sameAlbum(named(album), named(song)) }) return true
+        val bare = SongNames.bareTitle(album)
+        if (!sameAlbum(bare, song)) return false
+        val note = SongNames.normalize(album.trim().removePrefix(bare))
+        return note == "deluxe" || note == "deluxeedition"
     }
 
     private fun pickerNamesDifferentSongTake(row: Row, names: Names): Boolean {
@@ -2070,11 +2080,7 @@ internal class ExactMatcher(
                 val original = candidates[local.id] ?: return@filter false
                 fitsLocalizedSong(local.row, metadata, names, recording, disco) && localizedCredit(metadata.artist, original, local)
             }
-            if (proved.isNotEmpty()) {
-                val id = proved.map { it.id }.toSet().singleOrNull() ?: return null
-                val original = candidates.getValue(id).row
-                return id.takeIf { proved.any { disco.allowsLocalized(original, it.row) } }
-            }
+            if (proved.isNotEmpty()) return disco.localizedId(candidates, proved)
         }
         return null
     }
@@ -2732,26 +2738,33 @@ internal class ExactMatcher(
     /** A disco note can rule out opening its row, not using it as evidence. */
     private inner class DiscoRequest(metadata: MusicMetadata) {
         val named = metadata.requestsDisco()
-        val title = metadata.title.takeIf { metadata.type == ItemType.TRACK && Takes.namesDisco(it) }?.let { albumKey(it, disco = true) }
+        val title = metadata.title.takeIf { metadata.type == ItemType.TRACK && Takes.requestsDisco(it) }
+            ?.let { albumKey(it, disco = true) }?.takeIf(String::isNotEmpty)
         val album = metadata.album?.takeIf(Takes::requestsDisco)?.let { albumKey(it, disco = true) }
         private val length = metadata.linkLengthMs
 
-        fun sameTitle(name: String) = Takes.namesDisco(name) && albumKey(name, disco = true) == title
+        fun sameTitle(name: String) = Takes.requestsDisco(name) && albumKey(name, disco = true) == title
 
         fun namesAlbum(name: String) = Takes.requestsDisco(name) && albumKey(name, disco = true) == album
 
-        /** The same ID in another language can name the requested mix. It must still be the same length. */
-        fun allowsLocalized(original: Row, local: Row): Boolean {
-            if (album == null) return allows(original) && allows(local)
-            val time = original.lengthMs ?: return false
-            return sameRecordingLength(local.lengthMs, time) && namesAlbum(local.album)
+        /** A native reply can list the single too. Only IDs on the requested mix count towards ambiguity. */
+        fun localizedId(originals: Map<String, LocalizableRow>, proved: List<LocalizableRow>): String? {
+            if (album != null) {
+                val mixes = proved.filter { local ->
+                    val time = originals.getValue(local.id).row.lengthMs ?: return@filter false
+                    namesAlbum(local.row.album) && sameRecordingLength(local.row.lengthMs, time)
+                }
+                return mixes.map { it.id }.distinct().singleOrNull()
+            }
+            val id = proved.map { it.id }.distinct().singleOrNull() ?: return null
+            return id.takeIf { allows(originals.getValue(id).row) && proved.any { allows(it.row) } }
         }
 
         fun marked(row: Row, video: Boolean = false): Boolean =
             Takes.namesDisco(row.name) || !video && Takes.namesDisco(row.album)
 
         fun allows(row: Row, video: Boolean = false): Boolean {
-            if (title != null) return marked(row, video)
+            if (title != null) return marked(row, video) || Takes.requestsDisco(row.name)
             if (named) return true
             if (!marked(row, video)) return true
             val wanted = length ?: return false
@@ -2772,7 +2785,7 @@ internal class ExactMatcher(
         }
 
         /** A song row whose own video, the same ID on the Videos tab, says it's a disco take the link isn't. */
-        fun markedAsVideo(row: Row, videos: List<Row>): Boolean = videos.any { it.id == row.id && !allows(it, video = true) }
+        fun markedAsVideo(row: Row, videos: List<Row>): Boolean = !named && videos.any { it.id == row.id && !allows(it, video = true) }
     }
 
     private class RequestedRecording(val live: Boolean, val part: NumberedPart?, val title: String, val arrangement: Set<Takes.Take>?)
