@@ -255,6 +255,7 @@ class RightIdsTest(unittest.TestCase):
         song = {"title": "Song (Part 2)", "artist": "Singer", "native": []}
         row = {"id": "right", "name": "Song", "details": ["Singer", "Song (Part 2)", "3:00"]}
         self.assertEqual(["right"], replay.right_ids(song, [row], []))
+        self.assertEqual(["right"], replay.right_ids(song, [dict(row, details=["Singer", "Song (Part 2)"])], []))
         self.assertEqual([], replay.right_ids(song, [], [row]))
         self.assertEqual([], replay.right_ids(song, [dict(row, name="Song (Part 1)")], []))
         self.assertEqual([], replay.right_ids(song, [dict(row, name="歌 - Song")], []))

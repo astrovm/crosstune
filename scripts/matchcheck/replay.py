@@ -507,10 +507,9 @@ def right_ids(song, results, videos):
     def says_another(row, *, video=False):
         # What the song's names say together is no other version: "(シングルver.)" for "(Single Version)", as the matcher has it.
         found = part_numbers(row["name"])
-        if source_numbers and not found and not video:
+        if source_numbers and not found and not video and len(row["details"]) > 1:
             # A plain "Song" can be the track on "Song (Part 2)". A video has no album column.
-            album = (row["details"][1:2] or [""])[0]
-            if same_name(album, song["title"]) and same_name(row["name"], analyze.bare_title(song["title"])):
+            if same_name(row["details"][1], song["title"]) and same_name(row["name"], analyze.bare_title(song["title"])):
                 found = source_numbers
         return found not in numbers or analyze.says_another_version_of(row["name"], titles, song["artist"])
 
