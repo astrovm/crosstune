@@ -62,7 +62,7 @@
   "privacy_link": "隐私政策",
   "language_label": "语言",
   "privacy_title": "Crosstune 隐私政策",
-  "updated": "最后更新：2026年12月12日",
+  "updated": "最后更新：2026年12月13日",
   "short_h2": "简要说明",
   "short_items": [
     "没有账号、广告或数据分析。",
@@ -108,7 +108,7 @@
     ],
     [
       "p",
-      "如果在 Apple 的地区商店搜索失败或找不到匹配的歌曲，Crosstune 可能会将歌名和艺人姓名发送给 Apple 的美国商店。"
+      "如果在 Apple 的地区商店搜索失败或找不到匹配的歌曲，Crosstune 可能会将歌名和艺人姓名发送给 Apple 的美国商店。如果 Deezer 或 TIDAL 上有多个版本可能与 Apple Music 的专辑匹配，应用和浏览器扩展可能会向 Apple 发送从 Deezer 获取的各版本条形码以及 Apple 商店的国家或地区代码。"
     ],
     [
       "p",

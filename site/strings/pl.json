@@ -62,7 +62,7 @@
   "privacy_link": "Polityka prywatności",
   "language_label": "Język",
   "privacy_title": "Polityka prywatności Crosstune",
-  "updated": "Ostatnia aktualizacja: 12 grudnia 2026",
+  "updated": "Ostatnia aktualizacja: 13 grudnia 2026",
   "short_h2": "W skrócie",
   "short_items": [
     "Bez konta, reklam i analityki.",
@@ -108,7 +108,7 @@
     ],
     [
       "p",
-      "Jeśli wyszukiwanie w regionalnym sklepie Apple się nie powiedzie lub nie da wyniku, Crosstune może wysłać tytuł utworu i nazwę wykonawcy do amerykańskiego sklepu Apple."
+      "Jeśli wyszukiwanie w regionalnym sklepie Apple się nie powiedzie lub nie da wyniku, Crosstune może wysłać tytuł utworu i nazwę wykonawcy do amerykańskiego sklepu Apple. Gdy do albumu z Apple Music pasuje kilka wydań w Deezerze lub TIDAL-u, aplikacja i rozszerzenie przeglądarki mogą wysłać do Apple kody kreskowe tych wydań z Deezera oraz kod kraju sklepu Apple."
     ],
     [
       "p",

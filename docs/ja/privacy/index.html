@@ -39,7 +39,7 @@
 <main>
 <p><a href="/ja/">← Crosstune</a></p>
 <h1>Crosstune プライバシーポリシー</h1>
-<p>最終更新日: 2026年12月12日</p>
+<p>最終更新日: 2026年12月13日</p>
 <div class="short">
 <h2>概要</h2>
 <ul>
@@ -60,7 +60,7 @@
 <h2>リンクを開く</h2>
 <p>リンクの曲を調べるため、Crosstune はリンク元のサービス (Spotify、YouTube、YouTube Music、Apple Music、Deezer、TIDAL、SoundCloud、Bandcamp、Audiomack、Presto Music、Shazam、Google) の公開ページまたは公開 API を読み取り、カバー画像を読み込みます。ほかのアプリで開くため、タイトルとアーティストをそのアプリの検索に送ります。その検索で確信が持てないときは、Apple と Deezer の検索にも送ります。アーティストを特定するため、Deezer にアーティスト名だけを送ることもあります。TIDAL の場合は代わりに Deezer の検索に送り、TIDAL には曲の ISRC かアルバムのバーコードを送ります。Deezer で決まらない TIDAL のアーティストについては、MusicBrainz にアーティストのリンクのアドレスを送り、続けて録音を探すためにそのアーティストの MusicBrainz ID を送ります。TIDAL にはそれらの録音の ISRC を最大 3 件送ります。「すべて再生」と「シャッフル」は各曲に対して同じことを行い、YouTube は見つかった動画からプレイリストを作ります。入力した曲名は Deezer と Apple の検索に送られます。自分で追加した開き先には、設定したアドレスの中で検索語が渡されます。 Presto Music でアルバムを探すために、Android アプリはアルバムのタイトルとアーティストを Presto Music の検索 API に送信します。 同じ録音か確認するため、検索結果の曲名とアーティストを Apple に送ることもあります。 アーティストの別名を確認するため、MusicBrainz にアーティスト名を送ることがあります。</p>
 <p>Android アプリは Spotify で曲を探すとき、曲名とアーティスト名を ListenBrainz に送ります。Deezer の曲の場合は、元の曲の ID を Deezer に送って全員の名前を取得し、曲名と両方の名前を ListenBrainz に送ることがあります。Spotify のアーティストページを探すために、アーティスト名、続いてそのアーティストの MusicBrainz ID を MusicBrainz に送ることがあります。もう一人のメインアーティストについても同様です。アルバムを探すために曲名とアーティスト名を MusicBrainz に送ることもあります。録音コード（ISRC）は端末上で照合し、一致した録音の MusicBrainz ID を MusicBrainz に送り返して各リリースへのリンクを取得します。アプリは Spotify の曲、アーティスト、アルバムの公開ページを読み込みます。</p>
-<p>Apple の地域別ストアで検索に失敗したり、一致する曲が見つからなかったりした場合、Crosstune は曲名とアーティスト名を Apple の米国ストアに送ることがあります。</p>
+<p>Apple の地域別ストアで検索に失敗したり、一致する曲が見つからなかったりした場合、Crosstune は曲名とアーティスト名を Apple の米国ストアに送ることがあります。Apple Music のアルバムに該当する版が Deezer や TIDAL に複数ある場合、アプリとブラウザ拡張機能は、Deezer から取得した各版のバーコードと Apple のストアの国コードを Apple に送ることがあります。</p>
 <p>YouTube や YouTube Music で同じ曲を探すとき、Android アプリは、ほかの地域で Apple が曲名やアーティスト名をどう表記しているかを確認することがあります。Apple に送るのは、Apple Music の曲の ID とストアの国コード（JP、KR、TW、HK、CN、US）です。それでもアーティスト名を確認できない場合は、曲の ID の代わりに Apple Music のアーティスト ID を、その名前と同じ文字体系を使うストアの国コード（JP、KR、TW、HK、CN）とともに送ることがあります。</p>
 <h2>歌詞、コード、翻訳</h2>
 <p>曲のタイトルとアーティストは、歌詞のために LRCLIB、YouTube Music、NetEase Cloud Music、Letras、Genius に、コードのために Ultimate Guitar、Cifra Club、LaCuerda、U-FRET、J-Total、ChordWiki に、カバー曲の原曲を探すために Apple に、日本語の曲の読みのために UtaTen に送られます。翻訳する行は Google Translate か MyMemory に送られ、意味を調べた単語はそれらか Wiktionary に送られます。ChatGPT にサインインしているときは、意味を調べた単語がその行と一緒に OpenAI に送られます。ChatGPT を使っていないとき、またはその回答が空か失敗したときは、表示された読みでアプリの辞書にある日本語の単語は、代わりにその読みの英語の意味として翻訳サービスに送られます。ほかの単語はこれまでどおり送られます。これはアプリの言語ではなく、翻訳先の言語で決まります。英語に翻訳するときはその単語について翻訳サービスに何も送られず、日本語に翻訳するときはこれまでどおり送られます。すでにあなたの言語になっている歌詞は送られません。読みはスマートフォン上で作られます。ChordWiki は非表示のブラウザページで開かれ、スクリプトが実行され、アプリのブラウザストレージに Cookie が保存されることがあり、Cloudflare や Google に接続することもあります。Maven Central の日本語辞書は従量制でないネットワークのときに一度だけダウンロードされ、Hugging Face の音声モデルは従量制でないネットワークのとき、または希望すれば従量制ネットワークで一度だけダウンロードされます。</p>

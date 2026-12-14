@@ -62,7 +62,7 @@
   "privacy_link": "Privacy policy",
   "language_label": "Language",
   "privacy_title": "Crosstune Privacy Policy",
-  "updated": "Last updated: December 12, 2026",
+  "updated": "Last updated: December 13, 2026",
   "short_h2": "In short",
   "short_items": [
     "No account, ads or analytics.",
@@ -108,7 +108,7 @@
     ],
     [
       "p",
-      "When Apple's regional search finds no match or fails, Crosstune can send the title and artist to Apple's US store."
+      "When Apple's regional search finds no match or fails, Crosstune can send the title and artist to Apple's US store. When an Apple Music album could match several editions on Deezer or TIDAL, the app and browser extension may send Apple each edition’s barcode from Deezer and the Apple store’s country code."
     ],
     [
       "p",

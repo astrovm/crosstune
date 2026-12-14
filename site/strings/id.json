@@ -62,7 +62,7 @@
   "privacy_link": "Kebijakan privasi",
   "language_label": "Bahasa",
   "privacy_title": "Kebijakan Privasi Crosstune",
-  "updated": "Terakhir diperbarui: 12 Desember 2026",
+  "updated": "Terakhir diperbarui: 13 Desember 2026",
   "short_h2": "Singkatnya",
   "short_items": [
     "Tanpa akun, iklan, atau analitik.",
@@ -108,7 +108,7 @@
     ],
     [
       "p",
-      "Jika pencarian di toko regional Apple gagal atau tidak menemukan lagu yang cocok, Crosstune dapat mengirim judul dan nama artis ke toko Apple di AS."
+      "Jika pencarian di toko regional Apple gagal atau tidak menemukan lagu yang cocok, Crosstune dapat mengirim judul dan nama artis ke toko Apple di AS. Jika beberapa edisi di Deezer atau TIDAL cocok dengan album di Apple Music, aplikasi dan ekstensi browser dapat mengirimkan kode batang edisi tersebut dari Deezer beserta kode negara toko Apple ke Apple."
     ],
     [
       "p",
