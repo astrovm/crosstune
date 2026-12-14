@@ -11,6 +11,10 @@ internal object TitleDelimiters {
     internal val tagCloses = CLOSES.take(2)
     internal val tagDashes = DASHES.take(2)
 
+    // The guest reader has already narrowed （） and ［］ where they open and close a guest.
+    internal val guestOpens = tagOpens + "【〔"
+    internal val guestCloses = tagCloses + "】〕"
+
     /**
      * The brackets a version, an edition or a guest is written in after a song's name: "Song (Live)", "Song（Live）",
      * "Song【Remix】", "Song〔Live〕". Not 「」, which Japanese quotes a name in, inside a name: "曲「カバー」" is no cover.
