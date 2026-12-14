@@ -2536,8 +2536,12 @@ internal class MainViewModel(
 
     private var playerJob: Job? = null
 
+    /** YouTube can name an ad first and give just the video's title when the song comes back. */
+    private class BeforeAd(val song: MusicMetadata, val untilMs: Long = SystemClock.elapsedRealtime() + ADS_MS)
+
     /** Opens the player on [song], asked of [app] at [link], and follows it there as it plays; [unnamed] when it names no song. */
-    private fun openPlayer(song: MusicMetadata, app: String?, link: String? = null, played: Boolean = false, unnamed: Unnamed? = null, session: Int? = unnamed?.session, wordsBackUntilMs: Long? = null) {
+    private fun openPlayer(song: MusicMetadata, app: String?, link: String? = null, played: Boolean = false, unnamed: Unnamed? = null, session: Int? = unnamed?.session,
+                           wordsBackUntilMs: Long? = null, beforeAd: BeforeAd? = null) {
         // The app may be on another song as it's asked, which isn't the one it goes on to play.
         val over = playback?.takeIf { !played && it.hasAccess() }?.nowPlaying()?.takeIf { sameApp(app, it.app, interception::isInstalled) }?.metadata
         val stationApp = unnamed?.takeUnless { it.reportsState }?.let { it.label ?: it.app }
@@ -2545,7 +2549,7 @@ internal class MainViewModel(
             player = PlayerState(song, app, link, played = played, over = over, songless = unnamed != null, stationAppLabel = stationApp, session = session, wordsBackUntilMs = wordsBackUntilMs),
             canFollowApps = playback?.hasAccess() == true
         )
-        followPlayer()
+        followPlayer(beforeAd)
         peekWords()
     }
 
@@ -2586,7 +2590,7 @@ internal class MainViewModel(
      * Follows the player's song in its app. Once it played, the next song the app plays takes over,
      * as the words do; not in practice, which moves the app from song to song.
      */
-    private fun followPlayer() {
+    private fun followPlayer(beforeAd: BeforeAd? = null) {
         playerJob?.cancel()
         playerJob = null
         val opened = uiState.player ?: return
@@ -2609,7 +2613,7 @@ internal class MainViewModel(
                 val next = playing?.takeIf { (played || startedAsked(it, player.app, player.over, player.link)) && following == null && uiState.practice == null && !sameSong(it.metadata, song) }
                 // In the app that plays it, which may not be the one the song before played in.
                 if (next != null) return@collect openNext(player, next)
-                if (tookUpUnnamed(unnamed, playing, following, played, song)) return@collect
+                if (tookUpUnnamed(unnamed, playing, following, played, player, beforeAd)) return@collect
                 val previous = lastClock
                 if (following != null) lastClock = following.clock
                 val shown = following?.let { playerFollowing(song, it, previous) }
@@ -2670,11 +2674,16 @@ internal class MainViewModel(
      * no transport to follow, even if it has the same title or another session can still be [following].
      * Only in the player's own app, only when no named song is [playing], and not when YouTube names [song] by its title alone.
      */
-    private fun tookUpUnnamed(unnamed: Unnamed?, playing: Heard.Song?, following: Following?, played: Boolean, song: MusicMetadata): Boolean {
+    private fun tookUpUnnamed(unnamed: Unnamed?, playing: Heard.Song?, following: Following?, played: Boolean, player: PlayerState, beforeAd: BeforeAd?): Boolean {
         val next = unnamedNext(unnamed, playing, played) ?: return false
-        if (stillOnSong(next, following, song) || namesByTitleAlone(next, song)) return false
-        // Two ads in a row still give the words back after them.
-        openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = uiState.player?.wordsBackUntilMs)
+        if (stillOnSong(next, following, player.song) || namesByTitleAlone(next, player.song)) return false
+        if (beforeAd != null && SystemClock.elapsedRealtime() <= beforeAd.untilMs && namesByTitleAlone(next, beforeAd.song)) {
+            openNext(player, Heard.Song(beforeAd.song, null, app = next.app))
+        } else {
+            // A second ad must not replace the song we can go back to or start its wait again.
+            val previous = beforeAd ?: player.song.takeUnless { it.unnamed }?.let { BeforeAd(it) }
+            openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = player.wordsBackUntilMs, beforeAd = previous)
+        }
         return true
     }
 
@@ -5239,7 +5248,7 @@ internal class MainViewModel(
         if (namesByTitleAlone(next, song)) return
         delay(NAMELESS_NEXT_MS)
         // The user can float the words or start practice during the wait.
-        if (!wordsFloat && uiState.practice == null) leaveWordsFor(next)
+        if (!wordsFloat && uiState.practice == null) leaveWordsFor(next, song)
     }
 
     /** What [watchNext] watches: where the song shown is in its [app], the song [playing] first, or what names none, and a station's [queued] song. */
@@ -5251,8 +5260,9 @@ internal class MainViewModel(
      * that took it up already, see [tookUpUnnamed], is opened on it again all the same, to know the words left from it.
      * They come back when that app names a song within [ADS_MS], see [followPlayer].
      */
-    private fun leaveWordsFor(next: Unnamed) {
-        openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = SystemClock.elapsedRealtime() + ADS_MS)
+    private fun leaveWordsFor(next: Unnamed, song: MusicMetadata) {
+        val previous = BeforeAd(song)
+        openPlayer(next.played, next.app, played = true, unnamed = next, wordsBackUntilMs = previous.untilMs, beforeAd = previous)
         dismissLyrics()
     }
 
