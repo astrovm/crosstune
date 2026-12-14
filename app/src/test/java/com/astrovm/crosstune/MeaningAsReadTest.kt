@@ -117,11 +117,19 @@ class MeaningAsReadTest {
                 else -> error(query)
             }
         }
-        assertEquals("una tienda", lookUp(Word("店", reading = "みせ"))?.meaning)
+        val store = Word("店", reading = "みせ")
+        // Seed the old translation under the same reading. The new question has its own cache entry.
+        ReadingMeanings.goBy(mapOf("店" to mapOf("みせ" to listOf("store"))))
+        assertEquals("almacenar", lookUp(store, cache = "store.json")?.meaning)
+        ReadingMeanings.goBy(null)
+        assertEquals("una tienda", lookUp(store, cache = "store.json")?.meaning)
+        assertEquals("una tienda", lookUp(store, cache = "store.json")?.meaning)
         assertEquals("una tienda", lookUp(Word("店", reading = "てん"))?.meaning)
         assertEquals("un escalofrío", lookUp(Word("寒気", reading = "さむけ"))?.meaning)
-        assertEquals(listOf("a store", "a store", "a chill"), asked)
+        turnedAway = true
         assertEquals("a chill", lookUp(Word("寒気", reading = "さむけ"), language = "en")?.meaning)
+        assertEquals(listOf("store", "a store", "a store", "a chill"), asked)
+        assertTrue(myMemoryAsked.isEmpty())
     }
 
     @Test
