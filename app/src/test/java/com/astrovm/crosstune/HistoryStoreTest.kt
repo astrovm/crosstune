@@ -838,6 +838,21 @@ class HistoryStoreTest {
     }
 
     @Test
+    fun aRecommendationMustHaveACreditAndTheAlbumMustNameTheWholeLeadToTeachRecent() {
+        val label = "Recommended for you"
+        for ((artist, album) in listOf(" • $label" to " ", "Daft Punk • $label" to "Daft", "Solo • $label" to " ")) {
+            assertEquals(artist, words.credit(artist, album, label))
+        }
+        assertEquals(emptySet<String>(), words.known())
+        assertEquals("Justice", words.credit("Justice • $label", "Justice", label))
+        assertEquals(emptySet<String>(), words.known())
+        assertEquals("Daft Punk", words.credit("Daft Punk • $label", "Daft Punk", label))
+        assertEquals(setOf(label), words.known())
+        stored(savedWithSpotifysWords("Kira • Lumen"), savedWithSpotifysWords("Nova • Lumen", "Another Song"))
+        assertEquals(listOf("Kira • Lumen", "Nova • Lumen"), store.load().map { it.metadata.artist })
+    }
+
+    @Test
     fun aSongSpotifyPickedSavedWithItsWordsReadsAsItsArtistAloneOnceTheWordsAreBelieved() {
         stored(savedWithSpotifysWords())
         // Nothing saved tells the words from the artist until Spotify says them again on songs it marks.

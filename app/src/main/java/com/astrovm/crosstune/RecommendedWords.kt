@@ -47,6 +47,22 @@ internal class RecommendedWords(private val preferences: SharedPreferences) {
         preferences.edit { putString(KEY, json.toString()) }
     }
 
+    /**
+     * The credit before Spotify's [words]. A new label must follow the album artist or a credit they
+     * lead. After two independent artists confirm the label, it also works on compilations and on
+     * guest appearances where the album artist comes second (Issue #1405).
+     */
+    fun credit(artist: String, album: String?, words: String): String {
+        if (artist == album) return artist
+        val cut = artist.substringBeforeLast(SPOTIFY_WORDS_AFTER)
+        if (cut.isBlank()) return artist
+        if (words in known()) return cut
+        if (album.isNullOrBlank()) return artist
+        if (cut != album && !cut.startsWith(album + SPOTIFY_WORDS_AFTER) && SongNames.leadArtist(cut) != album) return artist
+        seen(words, album)
+        return cut
+    }
+
     /** Every set of words believed to be Spotify's. */
     fun known(): Set<String> = kept().believed.toSet()
 

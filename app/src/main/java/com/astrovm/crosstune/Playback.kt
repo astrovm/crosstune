@@ -473,23 +473,24 @@ internal class MediaSessionPlayback(
         }
     }
 
-    /**
-     * Who sings what [metadata] is of. Spotify names a song it picked by itself, after an album ends, "Daft Punk •
-     * Recommended for you", in the phone's language, and marks it [RECOMMENDATION]. On the one song measured, by one
-     * artist, its album artist was "Daft Punk" alone (Issue #1341). So the part after the last " • " is cut only from a
-     * song marked so, and only when what's left still starts with the album artist: an artist with a "•" in the name
-     * stays whole. A song whose first artist isn't the album artist keeps the words (Issue #1405).
-     */
+    // Spotify sends the metadata and the recommendation mark separately. After the next name arrives,
+    // the old mark can't teach Recent a different label such as the "Lumen" in "Kira • Lumen" (Issue #1410).
+    private val markedWords = ConcurrentHashMap<MediaSession.Token, String>()
+
     private fun MediaController.artistOf(metadata: MediaMetadata, artist: String): String {
-        // Another app's extras: before Android 13 the first read unparcels them all, and one of a class Crosstune doesn't
-        // have throws, which would end the flow that asked.
-        val recommended = runCatching { playbackStateNow?.extras?.getBoolean(RECOMMENDATION) }.getOrNull() == true
-        val alone = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)?.takeIf { it.isNotBlank() }
-        if (!recommended || alone == null) return artist
-        val cut = artist.substringBeforeLast(SPOTIFY_WORDS_AFTER, "").takeIf { it.startsWith(alone) } ?: return artist
-        // The words are Spotify's own, in the phone's language: Recent takes the same off songs saved before (Issue #1415).
-        recommendedWords.seen(artist.substringAfterLast(SPOTIFY_WORDS_AFTER), alone)
-        return cut
+        // Reading extras can unpack an app's own classes, which aren't available here.
+        val marked = runCatching { playbackStateNow?.extras?.getBoolean(RECOMMENDATION) }.getOrNull() == true
+        if (!marked) {
+            markedWords.remove(sessionToken)
+            return artist
+        }
+        val words = artist.substringAfterLast(SPOTIFY_WORDS_AFTER, "")
+        // The state can also arrive first, while the old artist has no suffix.
+        if (words.isBlank()) return artist
+        val previous = markedWords.putIfAbsent(sessionToken, words)
+        if (previous != null && previous != words) return artist
+        val album = metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
+        return recommendedWords.credit(artist, album, words)
     }
 
     private fun MediaController.songName(title: String, artist: String): MusicMetadata? {
@@ -612,6 +613,7 @@ internal class MediaSessionPlayback(
     /** Which item in its queue the session says it plays, as [reported]: told, so nothing is read; see [adStateArrived]. */
     private fun MediaController.stateArrived(reported: PlaybackState?) = synchronized(queueWatchers) {
         if (sessionToken !in queueWatchers) return@synchronized
+        markedWords.remove(sessionToken)
         shared.lengths.heard(sessionToken, reported?.saidClock())
         if (reported == null || reported.activeQueueItemId == MediaSession.QueueItem.UNKNOWN_ID.toLong()) {
             queueMetadata.remove(sessionToken)
@@ -1514,6 +1516,7 @@ internal class MediaSessionPlayback(
     private fun activeSessions(): List<MediaController> = SessionReads.active { sessions.getActiveSessions(listener).readable() }.also { controllers ->
         val active = controllers.map { it.sessionToken }.toSet()
         late.keys.retainAll(active)
+        markedWords.keys.retainAll(active)
         covers.retainSessions(active)
         modes.retain(active)
         shared.lengths.retain(active)

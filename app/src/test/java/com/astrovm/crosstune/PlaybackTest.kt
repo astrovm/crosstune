@@ -411,6 +411,22 @@ class PlaybackTest {
     }
 
     @Test
+    fun aMarkBeforeTheNewMetadataHasNoLabelUntilTheCreditArrives() {
+        allow()
+        sounding()
+        val music = spotifyRecommends("Previous", "Previous")
+        assertEquals("Previous", playback.nowPlaying()?.named?.artist)
+        says(music, "Previous •  ", "Previous")
+        assertEquals("Previous •", playback.nowPlaying()?.named?.artist?.trim())
+        says(music, "Guest • Recommended for you", null)
+        assertEquals("Guest • Recommended for you", playback.nowPlaying()?.named?.artist)
+        assertEquals(emptySet<String>(), heardWords())
+        says(music, "Solo • Recommended for you", "Solo")
+        assertEquals("Solo", playback.nowPlaying()?.named?.artist)
+        assertEquals(setOf("Recommended for you"), heardWords())
+    }
+
+    @Test
     fun wordsHeardFromTwoDifferentArtistsAlsoNameRecommendationsOnACompilation() {
         allow()
         sounding()
