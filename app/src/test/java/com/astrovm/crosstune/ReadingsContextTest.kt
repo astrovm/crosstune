@@ -144,4 +144,254 @@ class ReadingsContextTest {
             )
         )
     }
+
+    @Test
+    fun aSmallEDoesNotChangeTheDictionaryReadingOfAnotherWord() {
+        fun check() {
+            val opened = Readings.words("扉が開いた", Script.JAPANESE).last()
+            assertEquals("開く", opened.lookup)
+            assertEquals("ひらく", opened.lookupKana)
+            for (line in listOf("扉が開いた", "君が溢した")) {
+                val words = Readings.words(line, Script.JAPANESE)
+                for (adjective in listOf("強ぇ", "痛ぇ", "すげぇ")) {
+                    val before = "$adjective。$line"
+                    val after = "$line。$adjective"
+                    assertEquals(before, words, Readings.words(before, Script.JAPANESE).takeLast(words.size))
+                    assertEquals(after, words, Readings.words(after, Script.JAPANESE).take(words.size))
+                }
+            }
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun theWordToTapStopsAtTheReadingInBrackets() {
+        fun check() {
+            for ((text, kana, lookup) in listOf(Triple("強", "つえ", "強い"), Triple("痛", "いて", "痛い"))) {
+                for (brackets in listOf("（$kana）", "($kana)")) {
+                    val line = "$text${brackets}ぇ"
+                    val reading = Readings.of(listOf(line), Script.JAPANESE).single()
+                    assertEquals(line, line, reading.parts.joinToString("") { it.text })
+                    assertEquals(line, "${kana}ぇ", reading.reading)
+                    assertEquals(line, Readings.romaji("${kana}ぇ"), reading.romanized)
+                    assertEquals(line, reading.romanized, Readings.readAs(reading.parts).romanized)
+                    val words = Readings.words(line, Script.JAPANESE)
+                    assertEquals(line, listOf(text, "ぇ"), words.map { it.text })
+                    assertEquals(line, listOf(lookup, "ぇ"), words.map { it.lookup })
+                    assertEquals(line, kana, words.first().reading)
+                    assertEquals(line, listOf(Reader.LYRICS), words.first().by)
+                    // The study sheet finds the words in order in the original line, brackets included.
+                    assertEquals(line, listOf(0, line.lastIndex), words.map { line.indexOf(it.text) })
+                }
+            }
+        }
+        check()
+        TestUniDic.reading(::check)
+        assertBothRead(
+            listOf(
+                "強ぇ。強（つえ）ぇ" to ("tsuee。 tsuee" to "強ぇ=強い|強=強い|ぇ=ぇ"),
+                "強（つえ）え奴" to ("tsuee yatsu" to "強=強い|え=え|奴=奴"),
+                "君の強（つえ）ぇ声" to ("kimi no tsuee koe" to "君=君|の=の|強=強い|ぇ=ぇ|声=声"),
+                "悲（かな）しい。強ぇ" to ("kanashii。 tsuee" to "悲しい=悲しい|強ぇ=強い")
+            )
+        )
+    }
+
+    @Test
+    fun dakeDoesNotHideWhoWantsToBeThereOrWhatHurts() {
+        assertBothRead(
+            listOf(
+                "ここには僕だけがいたい" to ("koko ni wa boku dake ga itai" to "ここ=ここ|に=に|は=は|僕=僕|だけ=だけ|が=が|いたい=いる"),
+                "ここには僕だけがいたいよ" to ("koko ni wa boku dake ga itai yo" to "ここ=ここ|に=に|は=は|僕=僕|だけ=だけ|が=が|いたい=いる|よ=よ"),
+                "となりには君がいたいよ" to ("tonari ni wa kimi ga itai yo" to "となり=となり|に=に|は=は|君=君|が=が|いたい=いる|よ=よ"),
+                // Without a place, 君がいたいよ can be a judgment about the person. Keep the dictionary's adjective.
+                "君がいたいよ" to ("kimi ga itai yo" to "君=君|が=が|いたい=いたい|よ=よ"),
+                "母だけがいたい" to ("haha dake ga itai" to "母=母|だけ=だけ|が=が|いたい=いる"),
+                "君だけがいたい" to ("kimi dake ga itai" to "君=君|だけ=だけ|が=が|いたい=いる"),
+                "僕たちだけがいたい" to ("bokutachi dake ga itai" to "僕たち=僕|だけ=だけ|が=が|いたい=いる"),
+                "僕一人だけがいたい" to ("boku hitori dake ga itai" to "僕=僕|一人=一人|だけ=だけ|が=が|いたい=いる"),
+                "兄さんだけがいたい" to ("niisan dake ga itai" to "兄さん=兄さん|だけ=だけ|が=が|いたい=いる"),
+                "田中君だけがいたい" to ("tanakakun dake ga itai" to "田中君=田中|だけ=だけ|が=が|いたい=いる"),
+                "足だけがいたい" to ("ashi dake ga itai" to "足=足|だけ=だけ|が=が|いたい=いたい"),
+                "ここには足だけがいたいよ" to ("koko ni wa ashi dake ga itai yo" to "ここ=ここ|に=に|は=は|足=足|だけ=だけ|が=が|いたい=いたい|よ=よ"),
+                "君の頭だけがいたい" to ("kimi no atama dake ga itai" to "君=君|の=の|頭=頭|だけ=だけ|が=が|いたい=いたい"),
+                "足だけがいてえ" to ("ashi dake ga itee" to "足=足|だけ=だけ|が=が|いてえ=いたい"),
+                "頭がいたいんだ" to ("atama ga itai nda" to "頭=頭|が=が|いたい=いたい|んだ=ん")
+            )
+        )
+    }
+
+    @Test
+    fun aSealIsSaidWithTheActThatItCertifies() {
+        assertBothRead(
+            listOf(
+                "確認印" to ("kakuninin" to "確認=確認|印=印"),
+                "合格印" to ("gookakuin" to "合格=合格|印=印"),
+                "確認印！合格印。" to ("kakuninin！ gookakuin。" to "確認=確認|印=印|合格=合格|印=印"),
+                "確認 印" to ("kakunin shirushi" to "確認=確認|印=印"),
+                "確認印（しるし）" to ("shirushi" to "確認印=確認"),
+                "書類に確認印を押す" to ("shorui ni kakuninin o osu" to "書類=書類|に=に|確認=確認|印=印|を=を|押す=押す"),
+                "合格印をもらった" to ("gookakuin o moratta" to "合格=合格|印=印|を=を|もらった=もらう"),
+                "承認印" to ("shounin'in" to "承認印=承認印"),
+                "消印" to ("keshiin" to "消印=消印"),
+                "星印" to ("hoshijirushi" to "星印=星印"),
+                "日の丸印" to ("hinomaru jirushi" to "日の丸=日の丸|印=印"),
+                "愛の印" to ("ai no shirushi" to "愛=愛|の=の|印=印")
+            )
+        )
+    }
+
+    @Test
+    fun aSealKeepsItsMeaningAndKeyboardSpelling() {
+        fun check() {
+            val line = "確認印と合格印"
+            val reading = Readings.of(listOf(line), Script.JAPANESE).single()
+            assertEquals("kakuninin to gookakuin", reading.romanized)
+            assertEquals("kakunin'in to goukakuin", reading.typed)
+            assertEquals("kakuninin to gookakuin", Readings.readAs(reading.parts).romanized)
+            val seals = Readings.words(line, Script.JAPANESE).filter { it.text == "印" }
+            assertEquals(listOf("いん", "いん"), seals.map { it.lookupKana })
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun theVoiceBelongsToSomeoneButTheAdjectiveStillDescribesANoun() {
+        fun check() {
+            assertEquals("きみのこええ", Readings.of(listOf("君のこええ"), Script.JAPANESE).single().reading)
+            assertEquals("こえ", Readings.words("君のこええ", Script.JAPANESE).last().lookupKana)
+        }
+        check()
+        TestUniDic.reading(::check)
+        assertBothRead(
+            listOf(
+                "君のこええ" to ("kimi no koee" to "君=君|の=の|こええ=声"),
+                "君のこええ！" to ("kimi no koee！" to "君=君|の=の|こええ=声"),
+                "彼のこええ" to ("kare no koee" to "彼=彼|の=の|こええ=声"),
+                "君のこえぇ" to ("kimi no koee" to "君=君|の=の|こえぇ=声"),
+                "君のこえー" to ("kimi no koee" to "君=君|の=の|こえー=声"),
+                "君のこええが好き" to ("kimi no koee ga suki" to "君=君|の=の|こええ=声|が=が|好き=好き"),
+                "あなたのこええを聞いた" to ("anata no koee o kiita" to "あなた=あなた|の=の|こええ=声|を=を|聞いた=聞く"),
+                "君のこええ話" to ("kimi no koee hanashi" to "君=君|の=の|こええ=こわい|話=話"),
+                "君のこええよ" to ("kimi no koee yo" to "君=君|の=の|こええ=こわい|よ=よ"),
+                "君のこええんだ" to ("kimi no koee nda" to "君=君|の=の|こええ=こわい|んだ=ん"),
+                "こええ" to ("koee" to "こええ=こわい"),
+                "こええ話" to ("koee hanashi" to "こええ=こわい|話=話"),
+                "はええよ" to ("haee yo" to "はええ=はやい|よ=よ"),
+                "よええ" to ("yoee" to "よええ=よわい"),
+                "母はええ人" to ("haha wa ee hito" to "母=母|は=は|ええ=いい|人=人"),
+                "かっけえ" to ("kakkee" to "かっけえ=かっこいい"),
+                "うめー" to ("umee" to "うめー=うまい"),
+                "つえー" to ("tsuee" to "つえー=つよい"),
+                "あめーちょうだい" to ("amee choodai" to "あめー=あめ|ちょうだい=ちょうだい"),
+                "なめー" to ("namee" to "なめー=なめ")
+            )
+        )
+    }
+
+    @Test
+    fun aNegativeAfterDemoCanEndFourPiecesAfterEe() {
+        assertBothRead(
+            listOf(
+                "何でもはええもんやあらへん" to ("nan demo wa ee mon ya arahen" to "何=何|でも=でも|は=は|ええ=いい|もん=もん|や=や|あらへん=ある"),
+                "何でもはええってもんやない" to ("nan demo wa ee tte mon ya nai" to "何=何|でも=でも|は=は|ええ=いい|って=って|もん=もん|や=や|ない=ない"),
+                "誰でもはええもんやあらへん" to ("dare demo wa ee mon ya arahen" to "誰=誰|でも=でも|は=は|ええ=いい|もん=もん|や=や|あらへん=ある"),
+                "いつでもはええとは言えない" to ("itsu demo wa ee to wa ienai" to "いつ=いつ|でも=でも|は=は|ええ=いい|と=と|は=は|言えない=言える"),
+                "どこでもはええとは言えない" to ("doko demo wa ee to wa ienai" to "どこ=どこ|でも=でも|は=は|ええ=いい|と=と|は=は|言えない=言える"),
+                "いつでもはええもんな" to ("itsu demo haee mon na" to "いつ=いつ|でも=でも|はええ=はやい|もん=もん|な=な"),
+                "やええ" to ("yaee" to "やええ=やわい"),
+                "足のはええんだ" to ("ashi no wa ee nda" to "足=足|の=の|は=は|ええ=いい|んだ=ん"),
+                "足のはええ奴" to ("ashi no haee yatsu" to "足=足|の=の|はええ=はやい|奴=奴")
+            )
+        )
+    }
+
+    @Test
+    fun aQuestionWordBeforeDemoAllowsATopicWhenEeIsNegated() {
+        // IPADIC gives 何 and 色 where UniDic gives 何色. They agree on what follows でも.
+        fun check() {
+            val line = "何色でもはええもんやあらへん"
+            val after = Readings.words(line, Script.JAPANESE).dropWhile { it.text != "でも" }
+            assertEquals(listOf("でも", "は", "いい", "もん", "や", "ある"), after.map { it.lookup })
+        }
+        check()
+        TestUniDic.reading(::check)
+        assertBothRead(
+            listOf(
+                "どうでもはええわけやない" to ("doo demo wa ee wake ya nai" to "どう=どう|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+                "いずれでもはええわけやない" to ("izure demo wa ee wake ya nai" to "いずれ=いずれ|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+                "何者でもはええわけやない" to ("nanimono demo wa ee wake ya nai" to "何者=何者|でも=でも|は=は|ええ=いい|わけ=わけ|や=や|ない=ない"),
+                "いずれでもはええとは言えない" to ("izure demo wa ee to wa ienai" to "いずれ=いずれ|でも=でも|は=は|ええ=いい|と=と|は=は|言えない=言える"),
+                "何者でもはええよ" to ("nanimono demo haee yo" to "何者=何者|でも=でも|はええ=はやい|よ=よ"),
+                "いずれでもはええよ" to ("izure demo haee yo" to "いずれ=いずれ|でも=でも|はええ=はやい|よ=よ"),
+                "どうでもはええよ" to ("doo demo haee yo" to "どう=どう|でも=でも|はええ=はやい|よ=よ"),
+                "何でもはええもんや。ない" to ("nan demo haee mon'ya。 nai" to "何=何|でも=でも|はええ=はやい|もんや=もん|ない=ない")
+            )
+        )
+    }
+
+    @Test
+    fun aQuantityCanDescribeACorner() {
+        assertBothRead(
+            listOf(
+                "少しのかどいつも" to ("sukoshi no kado itsumo" to "少し=少し|の=の|かど=かど|いつも=いつも"),
+                "ぎょうさんのかどいつも" to ("gyoosan no kado itsumo" to "ぎょうさん=ぎょうさん|の=の|かど=かど|いつも=いつも"),
+                "にさんのかどいつも" to ("nisan no kado itsumo" to "にさん=二三|の=の|かど=かど|いつも=いつも"),
+                "いっぱいのかどいつも" to ("ippai no kado itsumo" to "いっぱい=いっぱい|の=の|かど=かど|いつも=いつも"),
+                "少しのかどいつも曲がる" to ("sukoshi no kado itsumo magaru" to "少し=少し|の=の|かど=かど|いつも=いつも|曲がる=曲がる"),
+                "にさんの花" to ("nisan no hana" to "にさん=二三|の=の|花=花"),
+                "ここはにさんのかどいつも" to ("koko wa nisan no kado itsumo" to "ここ=ここ|は=は|にさん=二三|の=の|かど=かど|いつも=いつも"),
+                "にいさんのかどいつも" to ("niisan no ka doitsu mo" to "にいさん=にいさん|の=の|か=か|どいつ=どいつ|も=も"),
+                "いっぱいの愛" to ("ippai no ai" to "いっぱい=いっぱい|の=の|愛=愛"),
+                "いっぱいのかどいつか" to ("ippai no kado itsuka" to "いっぱい=いっぱい|の=の|かど=かど|いつか=いつか"),
+                "たくさんのかどいつも" to ("takusan no kado itsumo" to "たくさん=たくさん|の=の|かど=かど|いつも=いつも")
+            )
+        )
+    }
+
+    @Test
+    fun turningStillPointsToTheCornerAfterAnAmountOrAThingWithSan() {
+        fun check() {
+            for (owner in listOf("少し", "ぎょうさん", "にさん", "いっぱい", "お日さん", "お月さん", "お疲れさん", "駅前さん")) {
+                val line = "${owner}のかどいつも曲がる"
+                val words = Readings.words(line, Script.JAPANESE)
+                assertEquals(line, listOf("の", "かど", "いつも", "曲がる"), words.takeLast(4).map { it.lookup })
+            }
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun aQuestionMuchLaterDoesNotUndoTheTurnAtThisCorner() {
+        val turn = "君のかどいつも曲がる"
+        val line = turn + "、次の角を過ぎて、駅の前の小さな店で帰り道を聞く"
+        fun check() {
+            val corner = Readings.words(turn, Script.JAPANESE)
+            assertEquals(listOf("君", "の", "かど", "いつも", "曲がる"), corner.map { it.text })
+            assertEquals(corner.map { it.lookup }, Readings.words(line, Script.JAPANESE).take(corner.size).map { it.lookup })
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
+    fun sanCanFollowAThingAsWellAsAPerson() {
+        assertBothRead(
+            listOf(
+                "お日さんのかどいつも" to ("o hisan no kado itsumo" to "お=お|日さん=日|の=の|かど=かど|いつも=いつも"),
+                "お月さんのかどいつも" to ("o tsukisan no kado itsumo" to "お=お|月さん=月|の=の|かど=かど|いつも=いつも"),
+                "お疲れさんのかどいつも" to ("o tsukaresan no kado itsumo" to "お=お|疲れさん=疲れ|の=の|かど=かど|いつも=いつも"),
+                "駅前さんのかどいつも" to ("ekimaesan no kado itsumo" to "駅前さん=駅前|の=の|かど=かど|いつも=いつも"),
+                "お星さんのかどいつも" to ("o hoshisan no kado itsumo" to "お=お|星さん=星|の=の|かど=かど|いつも=いつも"),
+                "店員さんのかどいつも" to ("ten'insan no ka doitsu mo" to "店員さん=店員|の=の|か=か|どいつ=どいつ|も=も"),
+                "山田さんのかどいつも" to ("yamadasan no ka doitsu mo" to "山田さん=山田|の=の|か=か|どいつ=どいつ|も=も"),
+                "お客さんのかどいつも" to ("okyakusan no ka doitsu mo" to "お客さん=お客|の=の|か=か|どいつ=どいつ|も=も"),
+                "お父さんのかどいつも" to ("otoosan no ka doitsu mo" to "お父さん=お父さん|の=の|か=か|どいつ=どいつ|も=も"),
+                "太郎くんのかどいつも" to ("tarookun no ka doitsu mo" to "太郎くん=太郎|の=の|か=か|どいつ=どいつ|も=も")
+            )
+        )
+    }
 }
