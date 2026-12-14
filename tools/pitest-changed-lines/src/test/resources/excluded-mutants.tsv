@@ -104,9 +104,9 @@ CrosstuneScreen.kt:1791-1791 ComposableSingletons$CrosstuneScreenKt::lambda_6037
 CrosstuneScreen.kt:1863-1863 CrosstuneScreenKt::ErrorCard$lambda$1	1863	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:2064-2064 CrosstuneScreenKt::ResultMissingBanner$lambda$0	2064	removed call to androidx/compose/foundation/layout/BoxKt::Box	1
 CrosstuneScreen.kt:2571-2571 ComposableSingletons$CrosstuneScreenKt::lambda__521640490$lambda$0	2571	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
-CrosstuneScreen.kt:2729-2729 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2729	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:263-263 ScreenActions::_init_$lambda$37	263	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$37	1
 CrosstuneScreen.kt:265-265 ScreenActions::_init_$lambda$39	265	replaced boolean return with true for com/astrovm/crosstune/ScreenActions::_init_$lambda$39	1
+CrosstuneScreen.kt:2729-2729 ComposableSingletons$CrosstuneScreenKt::lambda_1205451222$lambda$0	2729	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:2817-2817 ComposableSingletons$CrosstuneScreenKt::lambda__1712586204$lambda$0	2817	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneScreen.kt:2898-2898 CrosstuneScreenKt::DestinationPicker$lambda$1	2898	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 CrosstuneWidget.kt:310-310 CrosstuneWidgetKt::WidgetContent$lambda$0$0	310	removed call to androidx/glance/layout/SpacerKt::Spacer	1
@@ -347,13 +347,13 @@ Milkdrop.kt:82-83 NativeMilkdrop::start	83	negated conditional	1
 Milkdrop.kt:82-83 NativeMilkdrop::start	83	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::start	1
 Milkdrop.kt:82-83 NativeMilkdrop::start	83	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop::start	1
 Milkdrop.kt:89-89 NativeMilkdrop::size	89	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeResize	1
+Milkdrop.kt:911-911 MilkdropView::onVisibilityAggregated	911	removed call to android/view/TextureView::onVisibilityAggregated	1
 Milkdrop.kt:92-92 NativeMilkdrop::show	92	replaced boolean return with false for com/astrovm/crosstune/NativeMilkdrop::show	1
 Milkdrop.kt:92-92 NativeMilkdrop::show	92	replaced boolean return with true for com/astrovm/crosstune/NativeMilkdrop::show	1
-Milkdrop.kt:911-911 MilkdropView::onVisibilityAggregated	911	removed call to android/view/TextureView::onVisibilityAggregated	1
 Milkdrop.kt:93-93 NativeMilkdrop::hear	93	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeHear	1
-Milkdrop.kt:94-94 NativeMilkdrop::draw	94	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDraw	1
 Milkdrop.kt:939-939 MilkdropBehind::surfaceCreated$lambda$0	939	replaced boolean return with false for com/astrovm/crosstune/MilkdropBehind::surfaceCreated$lambda$0	1
 Milkdrop.kt:939-939 MilkdropBehind::surfaceCreated$lambda$0	939	replaced boolean return with true for com/astrovm/crosstune/MilkdropBehind::surfaceCreated$lambda$0	1
+Milkdrop.kt:94-94 NativeMilkdrop::draw	94	removed call to com/astrovm/crosstune/NativeMilkdrop::nativeDraw	1
 Milkdrop.kt:958-958 MilkdropBehind::onVisibilityAggregated	958	removed call to android/view/SurfaceView::onVisibilityAggregated	1
 Motion.kt:100-100 MotionKt::slideAway	100	removed call to androidx/compose/animation/ContentTransform::setTargetContentZIndex	1
 Motion.kt:100-100 MotionKt::slideAway$lambda$0	100	Replaced integer division with multiplication	1
@@ -431,6 +431,8 @@ PracticeScreen.kt:535-546 PracticeScreenKt::Done$lambda$0	536	removed call to an
 PracticeScreen.kt:535-546 PracticeScreenKt::Done$lambda$0	546	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 PracticeScreen.kt:557-557 PracticeScreenKt::Done$lambda$1$1$0$0	557	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 RadioGarden.kt:181-181 RadioGarden::isKana	181	changed conditional boundary	1
+Readings.kt:1023-1026 Readings::okurigana	1023	changed conditional boundary	2
+Readings.kt:1023-1026 Readings::okurigana	1026	changed conditional boundary	1
 Readings.kt:1144-1144 Readings::writtenToday	1144	Replaced integer addition with subtraction	1
 Readings.kt:1171-1171 Readings::knownToday	1171	changed conditional boundary	1
 Readings.kt:1237-1237 Readings::modernPiece	1237	changed conditional boundary	2
@@ -449,13 +451,12 @@ Readings.kt:3953-3953 Readings::said$lambda$3	3953	changed conditional boundary	
 Readings.kt:808-808 Readings::ipadicPieces	808	changed conditional boundary	1
 Readings.kt:877-877 Readings::drawnAuxiliaryHead	877	changed conditional boundary	2
 Readings.kt:921-921 Readings::longMarkLookup	921	changed conditional boundary	1
-Readings.kt:1023-1026 Readings::okurigana	1023	changed conditional boundary	2
-Readings.kt:1023-1026 Readings::okurigana	1026	changed conditional boundary	1
 ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	77	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 ReminderBell.kt:77-78 ReminderBellKt::ReminderBell$lambda$6	78	removed call to androidx/compose/foundation/layout/SpacerKt::Spacer	1
 RootShell.kt:13-13 RootShell$1::invoke	13	replaced Boolean return with False for com/astrovm/crosstune/RootShell$1::invoke	1
 RootShell.kt:13-13 RootShell$1::invoke	13	replaced Boolean return with True for com/astrovm/crosstune/RootShell$1::invoke	1
 RootShell.kt:18-18 RootShell::getRoot	18	replaced boolean return with true for com/astrovm/crosstune/RootShell::getRoot	1
+SettingsScreen.kt:1054-1054 SettingsScreenKt::NoticeLink	1054	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 SettingsScreen.kt:1301-1301 ComposableSingletons$SettingsScreenKt::lambda__631025737$lambda$0	1301	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 SettingsScreen.kt:1581-1581 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1581	Replaced Shift Right with Shift Left	1
 SettingsScreen.kt:1581-1581 SettingsScreenKt::ChoiceRow_PfoAEA0$lambda$1$0	1581	Replaced bitwise AND with OR	1
@@ -476,7 +477,6 @@ SettingsScreen.kt:699-699 SettingsScreenKt::StepsRow-0vH8DBg	699	removed call to
 SettingsScreen.kt:743-743 SettingsScreenKt::PageRow	743	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 SettingsScreen.kt:864-864 SettingsScreenKt::LicensesPage$lambda$21$0	864	removed call to com/astrovm/crosstune/SettingsScreenKt::LicensesPage$lambda$5	1
 SettingsScreen.kt:957-957 SettingsScreenKt::returnToLicenceRow$lambda$1	957	replaced boolean return with true for com/astrovm/crosstune/SettingsScreenKt::returnToLicenceRow$lambda$1	1
-SettingsScreen.kt:1054-1054 SettingsScreenKt::NoticeLink	1054	removed call to com/astrovm/crosstune/ComponentsKt::AppIcon-ww6aTOc	1
 ShazamSignature.kt:76-76 ShazamSignature::peaks	76	changed conditional boundary	1
 ShazamSignature.kt:90-90 ShazamSignature::pickPeaks	90	changed conditional boundary	1
 ShizukuShell.kt:18-18 ShizukuShell::getRoot	18	replaced boolean return with false for com/astrovm/crosstune/ShizukuShell::getRoot	1
@@ -484,6 +484,7 @@ SmallKanaTokenizer.kt:310-312 SmallKanaTokenizer::crossingWord	310	Replaced inte
 SmallKanaTokenizer.kt:310-312 SmallKanaTokenizer::crossingWord	311	Replaced integer subtraction with addition	1
 SmallKanaTokenizer.kt:310-312 SmallKanaTokenizer::crossingWord	312	Replaced integer subtraction with addition	1
 SmallKanaTokenizer.kt:326-326 SmallKanaTokenizer::adjectiveCrossing	326	Replaced integer addition with subtraction	1
+SongNames.kt:1079-1079 SongNames$TrailingMarks::<init>	1079	changed conditional boundary	2
 SongNames.kt:1252-1252 SongNames::wordsMatch	1252	changed conditional boundary	1
 SongNames.kt:1278-1278 SongNames::titleWordsMatch	1278	changed conditional boundary	1
 SongNames.kt:1328-1328 SongNames::addNote	1328	changed conditional boundary	1
@@ -492,19 +493,18 @@ SongNames.kt:1382-1396 SongNames$RecordingNotes::<init>	1383	negated conditional
 SongNames.kt:1382-1396 SongNames$RecordingNotes::<init>	1396	changed conditional boundary	1
 SongNames.kt:1388-1388 SongNames$RecordingNotes::languageUnknown_delegate$lambda$0	1388	Replaced integer addition with subtraction	1
 SongNames.kt:1407-1407 SongNames$RecordingNotes::<init>	1407	Replaced integer addition with subtraction	1
-SongNames.kt:187-187 SongNames::beginsWith	187	replaced boolean return with true for com/astrovm/crosstune/SongNames::beginsWith	1
 SongNames.kt:1452-1452 SongNames$RecordingNotes::location	1452	Replaced integer addition with subtraction	1
 SongNames.kt:1452-1452 SongNames$RecordingNotes::location	1452	changed conditional boundary	1
 SongNames.kt:1457-1457 SongNames$RecordingNotes::descriptor	1457	changed conditional boundary	1
 SongNames.kt:1471-1471 SongNames$RecordingNotes::language	1471	changed conditional boundary	1
 SongNames.kt:1775-1775 SongNames::bracketedGuestEnd	1775	changed conditional boundary	1
 SongNames.kt:1795-1795 SongNames::firstListArtist	1795	changed conditional boundary	1
+SongNames.kt:187-187 SongNames::beginsWith	187	replaced boolean return with true for com/astrovm/crosstune/SongNames::beginsWith	1
 SongNames.kt:295-299 SongNames::mayNameEdition	295	changed conditional boundary	1
 SongNames.kt:295-299 SongNames::mayNameEdition	296	negated conditional	1
 SongNames.kt:295-299 SongNames::mayNameEdition	297	changed conditional boundary	3
 SongNames.kt:295-299 SongNames::mayNameEdition	299	replaced boolean return with true for com/astrovm/crosstune/SongNames::mayNameEdition	1
 SongNames.kt:370-370 SongNames::isSign	370	changed conditional boundary	1
-SongNames.kt:1079-1079 SongNames$TrailingMarks::<init>	1079	changed conditional boundary	2
 SongRecognizers.kt:13-13 SongRecognizer::getPackageName	13	replaced return value with "" for com/astrovm/crosstune/SongRecognizer::getPackageName	1
 SongRecognizers.kt:60-60 RecognizeSongActivity::onCreate	60	removed call to android/app/Activity::onCreate	1
 SungTiming.kt:225-225 SungTiming::foundAgainInstead	225	changed conditional boundary	1
