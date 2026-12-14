@@ -2545,10 +2545,10 @@ internal object Readings {
      * Keep いちにち unless this line names the month or dates an event. Only the noun 付け dates it,
      * as in 1日付け, while 1日付けて can ask someone to wear something for a day.
      */
-    private fun List<Piece>.firstDay(before: Piece?, next: Piece?): String {
+    private fun List<Piece>.firstDay(before: Piece?, next: Piece?): String? {
         val month = if (before?.surface == "の") getOrNull(lastIndex - 2) else before
         val dated = next?.kind == "名詞" && next.surface in DATE_CUES
-        return if (monthBefore(month) || dated) "ついたち" else "いちにち"
+        return "ついたち".takeIf { monthBefore(month) || dated }
     }
 
     private val ONE_DAY = setOf("1日", "１日", "一日")
@@ -2674,10 +2674,11 @@ internal object Readings {
     }
 
     /**
-     * Whether the piece at [at] is a number after another, 三 of 十三日: a word JMdict lists from there, 三日 みっか, would read
-     * the end of the number as a word of its own, じゅうみっか, where it's said じゅうさんにち.
+     * A number keeps the following digit or day counter. JMdict's 三日 in 十三日 would give じゅうみっか
+     * instead of じゅうさんにち. Its 日限り in 1日限り would read ひぎり instead of にちかぎり.
      */
-    private fun numberGoesBefore(pieces: List<Piece>, at: Int) = pieces[at].subkind in NUMBERS && pieces.getOrNull(at - 1)?.subkind in NUMBERS
+    private fun numberGoesBefore(pieces: List<Piece>, at: Int) =
+        (pieces[at].subkind in NUMBERS || pieces[at].surface == "日") && pieces.getOrNull(at - 1)?.subkind in NUMBERS
 
     /**
      * Whether the [count] pieces at [at] start with a number and go on into a noun in kanji: then they're the start of a longer

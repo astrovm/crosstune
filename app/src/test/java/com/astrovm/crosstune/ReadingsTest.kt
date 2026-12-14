@@ -4635,6 +4635,16 @@ class ReadingsTest {
     }
 
     @Test
+    fun aDayOfTimeKeepsTheReadingOverEachKanji() {
+        fun check() {
+            assertEquals(listOf(Ruby("一", "いち"), Ruby("日", "にち"), Ruby("を")), reading("一日を").parts)
+            assertEquals(Ruby("一日", "ついたち"), reading("一日生まれ").parts.first())
+        }
+        check()
+        TestUniDic.reading(::check)
+    }
+
+    @Test
     fun theFirstOfTheMonthHasADateCueAndOneDayDoesNot() {
         val readings = mapOf(
             "1日付け" to "ついたちづけ", "１日生まれ" to "ついたちうまれ", "一日生まれ" to "ついたちうまれ",
